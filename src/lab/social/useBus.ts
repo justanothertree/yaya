@@ -77,6 +77,7 @@ import {
   leavingSaid,
   leavingSaidAt,
   lineWith,
+  pins,
   missedWords,
   phaseLine,
   riderWords,
@@ -243,6 +244,8 @@ type Local = {
   told: string | null
   /** the turn whose "Your turn to roll." the status region has had (busWords's turnSaid) */
   turnTold: string | null
+  /** the departure I last said no to here (`tour:n:toy`): the line above the toy stops floating */
+  declined: string | null
   /** the tour as it was when listening last stopped, when, and in which call (engine.restore) */
   kept: Kept
   /** a pause said so (GATE_SHUT, SHARING_OFF): what comes back says so too */
@@ -306,6 +309,7 @@ export function useBus(a: BusInputs): BusApi {
     noTo: null,
     told: null,
     turnTold: null,
+    declined: null,
     kept: null,
     paused: false,
     listenAt: 0,
@@ -735,6 +739,7 @@ export function useBus(a: BusInputs): BusApi {
       L.offer = null
       L.closed = null
       L.pending = null
+      L.declined = null
       apply(startTour(b, c, tourIdFrom(crypto.getRandomValues(new Uint8Array(8)))), c)
       run()
     }
@@ -775,6 +780,7 @@ export function useBus(a: BusInputs): BusApi {
         case 'come':
           if (!btn.toy || btn.n === undefined) return
           stopFollowing()
+          L.declined = null
           /* what it leaves is what its words said (bus.ts's leavesFrom), never what the page is doing */
           press(
             { t: 'ready', on: true, n: btn.n, toy: btn.toy },
@@ -784,6 +790,7 @@ export function useBus(a: BusInputs): BusApi {
         case 'no':
         case 'stay':
           if (!btn.toy || btn.n === undefined) return
+          L.declined = `${b.tour}:${btn.n}:${btn.toy}`
           press({ t: 'ready', on: false, n: btn.n, toy: btn.toy })
           break
         case 'go':
@@ -852,6 +859,7 @@ export function useBus(a: BusInputs): BusApi {
       L.noTo = null
       L.told = null
       L.turnTold = null
+      L.declined = null
       L.focusFaces = null
       L.rolled = null
       busNow.clear()
@@ -934,7 +942,7 @@ function placeOf(v: View, id: string, me: string): Place {
 /** everything the panel draws, in words (busWords.ts), from the bus and this browser's own part */
 function modelOf(
   v: View,
-  L: Pick<Local, 'offer' | 'flash' | 'pending' | 'closed' | 'hop' | 'consent'>,
+  L: Pick<Local, 'offer' | 'flash' | 'pending' | 'closed' | 'hop' | 'consent' | 'declined'>,
   me: string,
 ): BusModel {
   const b = v.bus
@@ -945,7 +953,9 @@ function modelOf(
     : (lineWith(v, L.offer) ?? { text: '', buttons: [] })
   /* above the toy: the hop itself while it shows, else what the bus wants of you (busLine) */
   const top = L.flash ? { text: L.flash.text, buttons: [] } : busLine(v, L.offer)
-  const above = top && { ...top, pin: false }
+  /* it floats in view while it asks something with a clock, never over your game, never after a
+     no (busWords's pins); the hop's own words never float */
+  const above = top && { ...top, pin: !L.flash && pins(v, top, L.declined) }
   /* the phone's row says the opening in a line, not a paragraph */
   const row =
     b.phase === 'pick' && !stop && line.text === startedWords(v) ? startedRow(v) : line.text

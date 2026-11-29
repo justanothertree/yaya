@@ -1,4 +1,11 @@
-import { useId, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react'
 import { PENDING, SLOT, type BusButton } from './busWords'
 import { busNow, type BusModel } from './busNow'
 import { Token } from './Token'
@@ -171,6 +178,11 @@ export function BusPanel({
  * of a countdown: handed down as a prop, or read from a store GpuLab subscribed to, each of those
  * seconds would render the whole picker. Subscribed here, a tick renders this line and no more.
  * ⚠️ NOT A LIVE REGION: what it says is said to the strip's status region, once (useBus).
+ *
+ * It stays in view while it asks something with a clock (busWords's pins): sticky, so it keeps its
+ * place in the page and floats under the nav only once that place has scrolled above the screen —
+ * the phone player at the stage, for whom the line exists. Measured on 26 Nov at 375, the line in
+ * its place was 108 px above the screen with the stage filling it.
  */
 export function BusLine() {
   const now = useSyncExternalStore(busNow.subscribe, busNow.get, busNow.get)
@@ -197,10 +209,26 @@ export function BusLine() {
       document.querySelector<HTMLElement>('.lab-line')
     next?.focus({ preventScroll: true })
   })
+  /* ⚠️ WHILE IT FLOATS, THE PAGE KNOWS HOW TALL IT IS (lab.css's scroll-padding-top): a control
+     the keyboard scrolls into view would otherwise come to rest under it (WCAG 2.4.11) */
+  const pin = !!line?.pin
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!pin || !el) return
+    const root = document.documentElement
+    const ro = new ResizeObserver(() =>
+      root.style.setProperty('--bus-pin-h', `${Math.round(el.getBoundingClientRect().height)}px`),
+    )
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      root.style.removeProperty('--bus-pin-h')
+    }
+  }, [pin])
   if (!line) return null
   const b = line.buttons[0]
   return (
-    <div className="lab-bus-line" ref={wrapRef}>
+    <div className={`lab-bus-line${pin ? ' is-pinned' : ''}`} ref={wrapRef}>
       <span className="lab-bus-line-say" id={textId}>
         {line.text}
       </span>

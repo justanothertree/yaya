@@ -39,6 +39,7 @@ import {
   stopLogWords,
   startedAtOnceWords,
   SLOT,
+  pins,
   turnSaid,
   type BusButton,
   type View,
@@ -1624,5 +1625,89 @@ describe('step 6: two sentences for a screen reader', () => {
     const told = turnSaid(null, next).told
     expect(turnSaid(told, next).text).toBeNull()
     expect(turnSaid(told, { ...next, now: NOW + 1000 }).text).toBeNull()
+  })
+})
+
+describe('the line floats only to ask something with a clock (pins)', () => {
+  const win = {
+    phase: 'ready' as const,
+    toy: 'fourrow',
+    ready: [0],
+    readyAt: NOW - 3000,
+    due: NOW + 12_000,
+    stops: [stop('lamps')],
+  }
+  const count = {
+    stops: [stop('lamps'), stop('fourrow')],
+    went: [0, 1, 2],
+    guide: 1,
+    leaveAt: NOW + 1000,
+    openAt: NOW + 30_000,
+  }
+  const thisWindow = 'tour0001:2:fourrow'
+  /** the line as drawn for `me`, and whether it floats */
+  const at = (me: string, p: Partial<Bus>, v: Partial<View>, declined: string | null) => {
+    const view_ = view(me, p, v)
+    const line = busLine(view_)!
+    return { line, pin: pins(view_, line, declined) }
+  }
+  it('take, stay and come float; never seated, in a match, or after a no to this departure', () => {
+    const yes = { consent: { tour: 'tour0001', n: 2, toy: 'fourrow', leaves: null } }
+    const asks: [string, string, Partial<Bus>, Partial<View>][] = [
+      ['take', DEE, win, {}],
+      ['stay', BO, win, yes],
+      ['stay, counting', BO, count, { ...yes, hopAt: NOW + 900 }],
+      ['come', DEE, count, {}],
+    ]
+    for (const [what, me, p, v] of asks)
+      for (const seated of [false, true])
+        for (const inMatch of [false, true])
+          for (const declined of [null, thisWindow, 'tour0001:1:lamps']) {
+            const { line, pin } = at(me, p, { ...v, seated, inMatch }, declined)
+            const c = [what, seated, inMatch, declined]
+            expect([c, line.buttons.length]).toEqual([c, 1])
+            /* the world: something to answer, against a clock, not over your own game, and not a
+               departure you already said no to */
+            expect([c, pin]).toEqual([c, !seated && !inMatch && declined !== thisWindow])
+          }
+  })
+  it('a no in the window is a no through the count and the landing: Come too there does not float', () => {
+    /* Cy said Not this one to stop 2's window; the bus left without her, and the line offers Come too */
+    const { line, pin } = at(CY, count, {}, thisWindow)
+    expect(line.buttons.map((b) => b.act)).toEqual(['come'])
+    expect(pin).toBe(false)
+  })
+  it('nothing without a clock floats: Catch up, an offer, the guide’s rows, waiting for your game', () => {
+    const rows: [string, string, Partial<Bus>, Partial<View>][] = [
+      ['catch up', DEE, { ...count, leaveAt: NOW - 9000, openAt: NOW + 9000 }, {}],
+      [
+        'the guide, soon',
+        BO,
+        { ...count, leaveAt: NOW - 9000, openAt: NOW + 9000 },
+        { myToy: 'fourrow' },
+      ],
+      [
+        'the guide, the turn',
+        BO,
+        { ...count, leaveAt: NOW - 30_000, openAt: NOW - 1 },
+        { myToy: 'fourrow' },
+      ],
+      [
+        'the guide picking',
+        BO,
+        { phase: 'choose', faces: ['hex', 'swarm', 'paint'], guide: 1 },
+        {},
+      ],
+      [
+        'your game',
+        ANN,
+        { ...count, leaveAt: NOW - 30_000, openAt: NOW - 1, busy: [0], holdUntil: NOW + 9000 },
+        { myToy: 'fourrow' },
+      ],
+    ]
+    for (const [what, me, p, v] of rows) {
+      const { line, pin } = at(me, p, v, null)
+      expect([what, !!line, pin]).toEqual([what, true, false])
+    }
   })
 })

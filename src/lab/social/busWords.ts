@@ -747,6 +747,32 @@ export function busLine(v: View, offer: HeldOffer | null = null): Line | null {
   return null
 }
 
+/**
+ * Whether the line above the toy stays in view while it is up (BusLine's `is-pinned`): while it
+ * asks you something with a clock on it — Take me there, Stay here, Come too — and only then.
+ *
+ * ⚠️ NEVER OVER A GAME YOU ARE IN, OR A MATCH YOU ARE WATCHING: the line floating over your board
+ * would be the bus pulling at you; it is in its place above the toy if you scroll up to it. ⚠️ AND
+ * NEVER AFTER YOUR NO: `declined` is the departure you said Not this one or Stay here to
+ * (`tour:n:toy`, the window's departure and the stop it became being the same numbers), so
+ * nothing chases you through the count and the landing. Catch up, the guide's rows and the hop
+ * itself never pin: none has a clock that runs out on you.
+ */
+export function pins(v: View, line: Line, declined: string | null): boolean {
+  const b = v.bus
+  if (v.seated || v.inMatch) return false
+  if (!line.buttons.some((x) => x.act === 'take' || x.act === 'stay' || x.act === 'come'))
+    return false
+  const stop = lastStop(b)
+  const key =
+    b.phase === 'ready'
+      ? `${b.tour}:${b.stops.length + 1}:${b.toy}`
+      : stop
+        ? `${b.tour}:${b.stops.length}:${stop.toy}`
+        : null
+  return key !== declined
+}
+
 /** the guide's turn, as the line above the toy says it: the phase line's own Roll or Finale */
 function turnLine(phase: Line | null, t: string): Line | null {
   const btn = phase?.buttons.find((x) => x.act === 'roll' || x.act === 'fin')
