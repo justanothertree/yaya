@@ -20,7 +20,6 @@ import { rescueFocus } from '../../gpu/focusRescue'
 import { heldSeat } from './held'
 import { hashParam } from '../links'
 import {
-  LEAD_SETTLE_MS,
   followStep,
   leadSaid,
   leadWords,
@@ -31,6 +30,7 @@ import {
   tourOf,
   whyWords,
   type FollowStep,
+  type LeadHeard,
   type Shadow,
 } from './tour'
 import { Token } from './Token'
@@ -78,7 +78,15 @@ const inMatchNow = () => !!hashParam('match')
  * was said in. ⚠️ IN THE MODULE, NOT THE STRIP: a strip that remounts — the Lab left for another
  * page and come back to — is not a follow starting, and would otherwise say it again.
  */
-let told: { room: string | null; heard: ReadonlySet<string> } = { room: null, heard: new Set() }
+let told: { room: string | null; heard: LeadHeard } = { room: null, heard: new Map() }
+/* ⚠️ AND FORGOTTEN WHEN THE CALL ENDS, WHEREVER YOU ARE. Kept by room alone, a call left from
+   another page and joined again in the same room — a dropped connection, a rejoin — still held
+   who had been told, so Bo following again at once was drawn and never said (measured on the dev
+   call, 28 Nov 2026: the line in the second call, nothing in the status region). The strip is not
+   mounted off the Lab to see the call end, so this is told here. */
+voiceSession.subscribe(() => {
+  if (!voiceSession.getState().inCall && told.heard.size) told = { room: null, heard: new Map() }
+})
 
 export function TourStrip({
   current,
@@ -225,30 +233,20 @@ export function TourStrip({
   const descId = useId()
 
   /* the leader hears a follow start, once (tour.ts's leadSaid): keyed on who follows and who is
-     quiet, so a heartbeat or a pointer moving asks nothing. Asked only while your own `where`
-     names your toy — the strip showing places, your tab visible — and nobody is let go until that
-     has lasted LEAD_SETTLE_MS, since every follower's `fol` waits for it */
+     quiet, so a heartbeat or a pointer moving asks nothing. Asked with places only while your own
+     `where` names your toy — the strip showing places, your tab visible — and with none otherwise,
+     which starts every follower's clock again: their `fol` waits for your toy */
   const people = tour?.why === null && !hidden ? tour.people : null
   const followKey = people ? people.map((p) => `${p.id}:${p.followsMe}:${p.place.at}`).join() : ''
   const peopleRef = useRef(people)
   peopleRef.current = people
-  const showingSince = useRef<number | null>(null)
-  const [settleTick, setSettleTick] = useState(0)
   const showing = people !== null
   useEffect(() => {
-    if (told.room !== room) told = { room, heard: new Set() }
-    const now = performance.now()
-    if (!showing) showingSince.current = null
-    else showingSince.current ??= now
-    const since = showingSince.current
-    const settled = since !== null && now - since >= LEAD_SETTLE_MS
-    const r = leadSaid(told.heard, peopleRef.current, settled)
+    if (told.room !== room) told = { room, heard: new Map() }
+    const r = leadSaid(told.heard, peopleRef.current, performance.now())
     told = { room, heard: r.heard }
     if (r.text) say(r.text)
-    if (since === null || settled) return
-    const t = window.setTimeout(() => setSettleTick((n) => n + 1), since + LEAD_SETTLE_MS - now + 5)
-    return () => window.clearTimeout(t)
-  }, [followKey, room, showing, settleTick, say])
+  }, [followKey, room, showing, say])
 
   /* what a screen reader hears: the follow starting, moving, offering and stopping — never the
      waits, which change as the leader wanders and would talk over the call.

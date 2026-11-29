@@ -1583,3 +1583,30 @@ today's behaviour, where a finished board is a finished board?
 
 **If it keeps waiting:** nothing breaks. The only effect is one more in a count of boards finished,
 for a board the person did finish.
+
+---
+
+## 28. The bus's floating line, for somebody not on the bus: no way to stop it (28 Nov 2026)
+
+**Already built** (docs/2026-11-22-lab-tour.md, step 6 and its review). The line above the toy
+floats under the nav while it asks something with a clock — Take me there, Stay here, Come too — so
+the person at the stage, on a phone two screens below the strip, can answer it. It never floats over
+a game you are seated in or a match you are watching, and a rider's no ends it once the bus moves on
+(a no in the window, and the departure's Come too does not chase them).
+
+**The ask.** Somebody on the call who has never boarded has no no to give: the window offers them
+only Take me there, so nothing they can press stops the floating. For every stop they get "🚌 Soaring
+in 12 s [Take me there]" over their toy for the window's 15 s, and then "🚌 Leaving for Soaring [Come
+too]" for the landing (measured by the step 6 review at 9:09 PM EST: Eve, never on the bus, through
+both). The line has room for one button, always one the panel offers too, so a ✕ is not one of
+them. Three ways it could go:
+
+- **Keep it** (as built): the line is the invitation, and it is gone in under 20 s a stop.
+- **Float it only for riders**: somebody not on the bus sees the line in its place above the toy
+  and only scrolls to it; the first Take me there makes them a rider, and from the next stop on it
+  floats for them too.
+- **Give non-riders "Not this one" too**, which would stop it floating the same way a rider's no
+  does — one more `ready` a stop on the wire from whoever presses it.
+
+**If it keeps waiting:** nothing breaks. A non-rider at the stage has the line over the top of their
+toy for about 20 s a stop while a tour is going.

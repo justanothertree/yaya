@@ -41,7 +41,10 @@ import {
   SLOT,
   pins,
   turnSaid,
+  answerOf,
   type BusButton,
+  type Declined,
+  type Line,
   type View,
 } from './busWords'
 
@@ -1061,6 +1064,11 @@ describe('step 6: every yes, every Catch up and the line above the toy, across t
     rider(CY),
     ...Array.from({ length: 13 }, (_, i) => rider(`z${i}`)),
   ]
+  /* everybody here has sent the window its three answers (bus.ts's READY_SENDS): the host takes no
+     more for that departure, Come too included — the same key (decide) */
+  const spent = Object.fromEntries(
+    [ANN, BO, CY, DEE].map((id) => [`${id}:2:fourrow`, KNOBS.READY_SENDS]),
+  )
   const landingAt = (over: Partial<Bus> = {}): Partial<Bus> => ({
     stops: [stop('lamps'), stop('fourrow')],
     went: [0, 1, 2],
@@ -1131,7 +1139,9 @@ describe('step 6: every yes, every Catch up and the line above the toy, across t
       },
     ],
     ['the count', landingAt()],
+    ['the count, three answers spent', landingAt({ presses: spent })],
     ['landing', landingAt({ leaveAt: NOW - 300 })],
+    ['landing, three answers spent', landingAt({ leaveAt: NOW - 300, presses: spent })],
     ['landing, a full bus', landingAt({ leaveAt: NOW - 300, riders: sixteen })],
     ['landed', landingAt({ leaveAt: NOW - 9000, openAt: NOW + 9000 })],
     ['the turn', landingAt({ leaveAt: NOW - 30_000, openAt: NOW - 1 })],
@@ -1253,7 +1263,7 @@ describe('step 6: every yes, every Catch up and the line above the toy, across t
   it('a yes leaves what its label says and nothing else (defect b)', () => {
     let seen = 0
     const said = new Set<string>()
-    for (const { at, where, line } of all())
+    for (const { at, v, where, line } of all())
       for (const b of line?.buttons ?? []) {
         if (b.act !== 'take' && b.act !== 'come') continue
         seen++
@@ -1276,6 +1286,26 @@ describe('step 6: every yes, every Catch up and the line above the toy, across t
           b.label,
           !/^(🚌 )?Leave /.test(b.label),
         ])
+        /* and pressed — by somebody who has sat down at the toy on screen since it was drawn — it
+           asks for what it said and leaves only that (answerOf, useBus's press) */
+        const a = answerOf(v.bus, b, 'swarm', 'swarm')!
+        expect([at, where, b.label, a.press]).toEqual([
+          at,
+          where,
+          b.label,
+          { t: 'ready', on: true, n: b.n, toy: b.toy },
+        ])
+        expect([at, where, b.label, a.leaves]).toEqual([
+          at,
+          where,
+          b.label,
+          /Leave my game/.test(b.label)
+            ? { seat: 'swarm' }
+            : /Leave this match/.test(b.label)
+              ? { match: true }
+              : null,
+        ])
+        expect([at, where, a.declined]).toEqual([at, where, null])
       }
     expect(seen).toBeGreaterThan(50)
     /* every shape was asked: plain, a game and a match, for Take me there and for Come too */
@@ -1334,6 +1364,18 @@ describe('step 6: every yes, every Catch up and the line above the toy, across t
       'The bus is leaving for Four in a row with 3 riders. The bus is full.',
     )
     expect(busLine(fullLanding)).toBeNull()
+    /* and three answers spent is a real refusal too: no Come too, and the words say you stay */
+    const spentLanding = view(DEE, phases.find(([p]) => p === 'landing, three answers spent')![1])
+    expect(takes(spentLanding, { act: 'come', label: '', n: 2, toy: 'fourrow' })).toBe(false)
+    expect(text(spentLanding)).toBe(
+      "The bus is leaving for Four in a row with 3 riders. You're staying here this stop.",
+    )
+    expect(busLine(spentLanding)).toBeNull()
+    /* one answer short of it, Come too is offered and taken */
+    const one = view(DEE, landingAt({ leaveAt: NOW - 300, presses: { [`${DEE}:2:fourrow`]: 2 } }))
+    const come = phaseLine(one)!.buttons.find((b) => b.act === 'come')!
+    expect(takes(one, come)).toBe(true)
+    expect(busLine(one)?.buttons).toEqual([come])
   })
 
   it('the line above the toy never offers what the panel does not', () => {
@@ -1557,6 +1599,24 @@ describe('step 6: two sentences for a screen reader', () => {
       "Ann didn't choose, so the dice chose Four in a row.",
     )
   })
+  it('a pick the host folded into one state with its roll is said all the same', () => {
+    /* ⚠️ THE CHOOSE IS NOT ALWAYS HEARD: the host's Outbox sends the latest of what it holds once a
+       STATE_GAP_MS, so a guide who rolls and picks inside a second sends pick → ready, and the
+       window opened in silence (measured on the dev call, 28 Nov 2026: phases pick, ready, pick on
+       the wire, and nothing said between "Ann started…" and the next stop) */
+    const before = busFor(BO, { phase: 'pick', stops: [stop('lamps')], guide: 0 })
+    expect(saidOf(before, view(BO, picked()))).toBe(
+      'Ann picked Four in a row for the next stop. Press Take me there to come along.',
+    )
+    expect(saidOf(busFor(ANN, before), view(ANN, picked()))).toBeNull()
+    /* and a skipped window, the next roll and its pick folded into one: the new window is said */
+    const skipped = busFor(CY, { ...picked('hex'), ready: [], guide: 0 })
+    expect(saidOf(skipped, view(CY, picked('fourrow', { guide: 1, ready: [1] })))).toBe(
+      'Bo picked Four in a row for the next stop. Press Take me there to come along.',
+    )
+    /* while a later state of one window, however it changed, is not a new one */
+    expect(saidOf(busFor(BO, picked()), view(BO, picked('fourrow', { ready: [] })))).toBeNull()
+  })
   it('your turn to roll is said once a stop, when it opens', () => {
     /* Bo is the guide at stop 2: the hook's run() asks at every moment, twice, as a render would */
     const at = (now: number, over: Partial<Bus> = {}) =>
@@ -1646,7 +1706,7 @@ describe('the line floats only to ask something with a clock (pins)', () => {
   }
   const thisWindow = 'tour0001:2:fourrow'
   /** the line as drawn for `me`, and whether it floats */
-  const at = (me: string, p: Partial<Bus>, v: Partial<View>, declined: string | null) => {
+  const at = (me: string, p: Partial<Bus>, v: Partial<View>, declined: Declined) => {
     const view_ = view(me, p, v)
     const line = busLine(view_)!
     return { line, pin: pins(view_, line, declined) }
@@ -1659,21 +1719,85 @@ describe('the line floats only to ask something with a clock (pins)', () => {
       ['stay, counting', BO, count, { ...yes, hopAt: NOW + 900 }],
       ['come', DEE, count, {}],
     ]
+    /* a no to this departure said in the window, one said during the count, one to another stop */
+    const nos: Declined[] = [
+      null,
+      { key: thisWindow, phase: 'ready' },
+      { key: thisWindow, phase: 'pick' },
+      { key: 'tour0001:1:lamps', phase: 'ready' },
+    ]
     for (const [what, me, p, v] of asks)
       for (const seated of [false, true])
         for (const inMatch of [false, true])
-          for (const declined of [null, thisWindow, 'tour0001:1:lamps']) {
+          for (const declined of nos) {
             const { line, pin } = at(me, p, { ...v, seated, inMatch }, declined)
             const c = [what, seated, inMatch, declined]
             expect([c, line.buttons.length]).toEqual([c, 1])
-            /* the world: something to answer, against a clock, not over your own game, and not a
-               departure you already said no to */
-            expect([c, pin]).toEqual([c, !seated && !inMatch && declined !== thisWindow])
+            /* the world: something to answer, against a clock, not over your own game — and not a
+               departure you said no to before it moved on (its phase has changed since) */
+            const phase = p.phase ?? 'pick'
+            const moved = declined?.key === thisWindow && declined.phase !== phase
+            expect([c, pin]).toEqual([c, !seated && !inMatch && !moved])
           }
+  })
+  it('a no keeps the way back under the finger: pressed in the floating line, it still floats', () => {
+    /* Dee, scrolled down to the stage, answers the window in the floating line and changes her
+       mind: each press lands on the button the last one left, and that button stays in view (the
+       26 Nov sketch measured the line's slot 108 px above the screen, so a line that stops floating
+       takes its button off the screen with the focus still on it — measured on the dev call at 375,
+       28 Nov 2026: the way back at top −99) */
+    let consent: View['consent'] = null
+    let declined: Declined = null
+    const press = (v: View, line: Line) => {
+      const a = answerOf(v.bus, line.buttons[0], null, null)!
+      declined = a.declined
+      consent = a.press.on
+        ? { tour: v.bus.tour, n: a.press.n, toy: a.press.toy, leaves: null }
+        : null
+    }
+    const seen: [string, string, boolean][] = []
+    const look = (p: Partial<Bus>, v: Partial<View> = {}) => {
+      const view_ = view(DEE, p, { consent, ...v })
+      const line = busLine(view_)!
+      const pin = pins(view_, line, declined)
+      seen.push([line.buttons[0].act, SLOT[line.buttons[0].act], pin])
+      return { view_, line }
+    }
+    for (let i = 0; i < 3; i++) {
+      const { view_, line } = look(win)
+      press(view_, line)
+    }
+    look(win) // the answer the third press left
+    expect(seen).toEqual([
+      ['take', 'yes', true],
+      ['stay', 'yes', true],
+      ['take', 'yes', true],
+      ['stay', 'yes', true],
+    ])
+    /* Stay here, then the bus leaves without her: Come too is not a way back from a press she made
+       in that line, and does not chase her through the landing */
+    const yes = look(win)
+    press(yes.view_, yes.line)
+    seen.length = 0
+    look(count)
+    expect(seen).toEqual([['come', 'yes', false]])
+    /* Bo, counting down to his own hop, presses Stay here in the floating line: Come too, on the same
+       element, is the way back, and floats while the riders land */
+    const bo = view(BO, count, {
+      consent: { tour: 'tour0001', n: 2, toy: 'fourrow', leaves: null },
+      hopAt: NOW + 900,
+    })
+    const stay = busLine(bo)!
+    expect(stay.buttons.map((b) => b.act)).toEqual(['stay'])
+    const a = answerOf(bo.bus, stay.buttons[0], null, null)!
+    const after = view(BO, count, { consent: null })
+    const come = busLine(after)!
+    expect(come.buttons.map((b) => SLOT[b.act])).toEqual([SLOT.stay])
+    expect(pins(after, come, a.declined)).toBe(true)
   })
   it('a no in the window is a no through the count and the landing: Come too there does not float', () => {
     /* Cy said Not this one to stop 2's window; the bus left without her, and the line offers Come too */
-    const { line, pin } = at(CY, count, {}, thisWindow)
+    const { line, pin } = at(CY, count, {}, { key: thisWindow, phase: 'ready' })
     expect(line.buttons.map((b) => b.act)).toEqual(['come'])
     expect(pin).toBe(false)
   })

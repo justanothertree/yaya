@@ -106,7 +106,10 @@ export type Knobs = {
   STALL_MS: number
   /** everyone: at most one request a second; later presses coalesce, the latest of each kind */
   ASK_GAP_MS: number
-  /** ready requests per person per window (a skipped one included); further presses stay local */
+  /**
+   * ready requests per person per window (a skipped one included), Come too to the stop it
+   * became counted with them; further presses stay local
+   */
   READY_SENDS: number
   /** sit requests per person per stop: one on, one off */
   SIT_SENDS: number
@@ -572,6 +575,55 @@ export const startWaitsUntil = (
   bus: Pick<Bus, 'asking' | 'hellos' | 'syncAt'>,
   k: Pick<Knobs, 'START_MS'>,
 ): number | null => (bus.asking && bus.hellos > 0 ? bus.syncAt + k.START_MS : null)
+
+/**
+ * Every moment after `ctx.now` at which this bus can change here by itself — a deadline it holds,
+ * the whole second of a countdown or the whole minute of a hold on screen — for the clock that
+ * drives it (useBus's rearm, which adds this page's own moments to these).
+ *
+ * ⚠️ A RULE THAT TURNS ON A TIME IS ONLY AS GOOD AS A CLOCK ARMED FOR IT. canStart's wait
+ * (startWaitsUntil) was a moment nothing woke for, and Start never came to two friends on the Lab;
+ * the list lived in the hook, where no test could ask it. Here, bus.test.ts drives a page by these
+ * moments alone and asks whether Start comes.
+ */
+export function wakesOf(bus: Bus, ctx: Ctx): number[] {
+  const { k, now } = ctx
+  const b = bus
+  const ts: number[] = []
+  const add = (t: number | null | undefined) => {
+    if (typeof t === 'number' && Number.isFinite(t) && t > now) ts.push(t)
+  }
+  /* a countdown on screen changes on the whole second, and a hold on the whole minute */
+  const every = (t: number, unit: number) => {
+    if (t > now) add(t - (Math.ceil((t - now) / unit) - 1) * unit)
+  }
+  if (!b.heard) add(b.syncAt + k.SYNC_MS)
+  if (b.asking && b.hellos === 1) add(b.lastHello + k.HELLO_RETRY_MS)
+  /* Start, once the wait for an answer is over */
+  add(startWaitsUntil(b, k))
+  if (holds(b) && b.phase !== 'end') {
+    add(b.due)
+    add(b.openAt)
+    add(b.freeAt)
+    add(b.holdUntil)
+    add(b.leaveAt)
+    add(landedAt(b, ctx.people))
+    if (b.phase === 'ready') {
+      add(b.readyAt + k.READY_MIN_MS)
+      every(b.due, 1000)
+    }
+    if (holdOn(b, ctx)) every(b.holdUntil, 60_000)
+    if (b.guideAway !== null) add(b.guideAway + k.GUIDE_GONE_MS)
+    if (b.quietSince !== null) add(b.quietSince + k.ABANDON_MS)
+    /* the moment nobody driving it would leave it abandoned here: Start is drawn then */
+    add(stallsAt(b, k))
+    /* ⚠️ AND, DECIDING IT, THE BEAT (tick): asked for nothing else, the clock may not wake again
+       before the tour's next deadline, ten minutes off between stops — and every screen holding it
+       would give it up in STALL_MS */
+    if (leads(b, ctx)) add(b.stateAt + k.BEAT_MS)
+  }
+  return ts
+}
 
 /* ── the host ──────────────────────────────────────────────────────────────────────────────── */
 
@@ -1072,7 +1124,9 @@ function requestFor(bus: Bus, ctx: Ctx, p: Press): Req | null {
  *
  * ⚠️ A PRESS PAST ITS CAP STAYS HERE. Three ready requests a window and two sits a stop are
  * what anybody's browser sends; a fourth press still changes this browser's own consent
- * (consentAfter), which is what moves it, and the host simply goes on believing the third.
+ * (consentAfter), which is what moves it, and the host simply goes on believing the third. Come
+ * too is counted with its window, here as at the host (adopt keeps the count through the
+ * departure), and is not offered once the three are spent (busWords's spentFor).
  */
 export function ask(bus: Bus, ctx: Ctx, p: Press): Step {
   if (!holds(bus) || !ctx.meLive || bus.phase === 'end') return none(bus)
@@ -1431,10 +1485,17 @@ function adopt(bus: Bus, s: State, from: string, ctx: Ctx): Bus {
     leaveAt: leaveOf(bus, s, ctx),
     heard: true,
     asking: false,
+    /* ⚠️ A WINDOW'S COUNT OUTLIVES ITS DEPARTURE, as the host's does: Come too is a `ready` for the
+       same departure and toy, and decide counts both under one key. Forgotten here as the bus left,
+       a Come too after three answers in the window was drawn, pressed and sent as a fourth — refused
+       by the host, while this page's own consent moved the rider anyway: "with 1 rider" on every
+       screen and two at the stop (measured on the dev call, 28 Nov 2026). Only a window that closed
+       without becoming the stop (a skip, the bus handed on) is forgotten. */
     presses: !same
       ? {}
       : bus.phase === 'ready' &&
-          !(s.phase === 'ready' && s.toy === bus.toy && s.stops.length === bus.stops.length)
+          !(s.phase === 'ready' && s.toy === bus.toy && s.stops.length === bus.stops.length) &&
+          !(s.stops.length === bus.stops.length + 1 && s.stops[bus.stops.length]?.toy === bus.toy)
         ? closeWindow(bus.presses, bus.stops.length + 1, bus.toy)
         : bus.presses,
     sits: same ? bus.sits : {},

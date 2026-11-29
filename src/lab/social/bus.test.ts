@@ -26,6 +26,7 @@ import {
   rollFaces,
   startTour,
   startWaitsUntil,
+  wakesOf,
   tick,
   windowGone,
   wireOf,
@@ -47,7 +48,7 @@ import {
   type State,
   type Step,
 } from './bus'
-import { STALLED, phaseLine, type BusButton, type View } from './busWords'
+import { STALLED, phaseLine, saidOf, type BusButton, type View } from './busWords'
 import { ROOM_TOYS } from './tour'
 
 /* toys to roll: every call-table toy, and plain ones; nobody starts on any of them */
@@ -4769,34 +4770,53 @@ describe('Come too from the line above the toy', () => {
     net.flush()
     return net
   }
-  it('shares the window’s three at the host: past them a Come too moves you, and the host does not list you', () => {
+  it('shares the window’s three with the host: past them no Come too is offered, and nothing more is sent', () => {
     const net = windowOpen(['p01', 'p02', 'p03'])
-    /* p03 changes their mind in the window — no, yes, no — and then presses Come too */
+    /* p03 changes their mind in the window — no, yes, no — and then the bus leaves */
     for (const on of [false, true, false]) {
       net.ready('p03', on)
       net.flush()
     }
     net.runUntil(() => net.bus('p01').stops.length === 1, 30_000)
-    expect(net.bus('p01').went.map((i) => net.bus('p01').riders[i].id)).not.toContain('p03')
     net.run(400)
+    expect(net.bus('p01').went.map((i) => net.bus('p01').riders[i].id)).not.toContain('p03')
+    /* the host counts the window and Come too under one key, and has had all three */
+    expect(net.bus('p01').presses['p03:1:fourrow']).toBe(KNOBS.READY_SENDS)
+    /* ⚠️ AND SO DOES p03'S OWN PAGE, ACROSS THE DEPARTURE. It used to forget the window's three as
+       the bus left (adopt's closeWindow), so a Come too was drawn, pressed, sent as a fourth — and
+       refused — while p03's own consent moved them anyway: the host said "with 1 rider" and p03
+       landed at the stop (measured on the dev call, 28 Nov 2026) */
+    expect(net.bus('p03').presses['p03:1:fourrow']).toBe(KNOBS.READY_SENDS)
+    const line = phaseLine(viewOfBus(net, 'p03'))!
+    expect(line.buttons.map((b) => b.act)).not.toContain('come')
+    expect(line.text).toBe(
+      "The bus is leaving for fourrow with 1 rider. You're staying here this stop.",
+    )
+    /* a Come too pressed anyway — a stale button — asks nothing of anybody */
+    const before = net.log.length
     net.ready('p03', true)
     net.flush()
-    /* the host counts the window and Come too under one key, and the fourth is not taken */
-    expect(net.bus('p01').presses['p03:1:fourrow']).toBe(KNOBS.READY_SENDS)
-    expect(net.bus('p01').went.map((i) => net.bus('p01').riders[i].id)).not.toContain('p03')
-    /* and the press still moves p03, after everybody: consent is this browser's own (hopPlan) */
-    net.run(5000)
-    expect(net.landings.map((l) => l.id)).toEqual(['p01', 'p03'])
-    /* ⚠️ ON THE WIRE IT IS NOT ONE COUNT: the sender forgets the window's three at the departure
-       (adopt's closeWindow), so a Come too after three window presses still goes out — refused —
-       and a person can put up to twice READY_SENDS on the wire for one departure. Counting it here
-       too reshuffles the liveness checker's random wire onto a coincidence open on main (busLive
-       seed 417), so it is recorded, not changed, in this step (docs/2026-11-22-lab-tour.md) */
+    expect(net.log.slice(before).filter((e) => e.from === 'p03' && e.m.t === 'ready')).toEqual([])
+    /* on the wire, one count for the departure: three, as figured */
     const sent = net.log.filter(
       (e) => e.from === 'p03' && e.m.t === 'ready' && e.m.n === 1 && e.m.toy === 'fourrow',
     )
-    expect(sent.length).toBe(KNOBS.READY_SENDS + 1)
-    expect(sent.length).toBeLessThanOrEqual(2 * KNOBS.READY_SENDS)
+    expect(sent.length).toBe(KNOBS.READY_SENDS)
+  })
+  it('a page keeps a window’s count through its departure, and a Come too inside it is taken', () => {
+    const net = windowOpen(['p01', 'p02', 'p03'])
+    net.ready('p03', false)
+    net.flush()
+    net.runUntil(() => net.bus('p01').stops.length === 1, 30_000)
+    net.run(400)
+    /* the departure: the window became the stop, and the count is still the stop's */
+    expect(net.bus('p03').presses).toEqual({ 'p03:1:fourrow': 1 })
+    /* a Come too after one no is offered, and the host takes it */
+    const come = phaseLine(viewOfBus(net, 'p03'))!.buttons.find((b) => b.act === 'come')
+    expect(come).toEqual(expect.objectContaining({ n: 1, toy: 'fourrow' }))
+    net.ready('p03', true)
+    net.flush()
+    expect(net.bus('p01').went.map((i) => net.bus('p01').riders[i].id)).toContain('p03')
   })
   it('lands after the last rider, and Dee, who pressed nothing, never moves', () => {
     const net = windowOpen(['p01', 'p02', 'p03', 'p04'])
@@ -4824,6 +4844,57 @@ describe('Come too from the line above the toy', () => {
   })
 })
 
+describe('the guide’s pick is said, however the host’s Outbox folds it', () => {
+  /* What each page's status region would say (busWords's saidOf), read off every change of the bus
+     it holds, with the host's Outbox between it and the wire (paced). A guide quick on the dice
+     rolls and picks inside one STATE_GAP_MS, and the choose between them never leaves the host. */
+  const sentences = (gapToRoll: number, gapToPick: number) => {
+    const net = party(['p01', 'p02', 'p03'], { paced: true })
+    net.run(KNOBS.START_MS + 600)
+    const held = new Map(['p02', 'p03'].map((id) => [id, net.bus(id)]))
+    const said: string[] = []
+    const watch = () => {
+      for (const [id, prev] of held) {
+        const b = net.bus(id)
+        if (b === prev) continue
+        const words = saidOf(prev, viewOfBus(net, id))
+        if (words) said.push(`${id}: ${words}`)
+        held.set(id, b)
+      }
+    }
+    const run = (ms: number) => {
+      for (let t = 0; t < ms; t += 50) {
+        net.run(50, 50)
+        watch()
+      }
+    }
+    net.start('p01')
+    run(gapToRoll)
+    net.press('p01', { t: 'roll', faces: ['chess', 'fourrow', 'swarm'] })
+    run(gapToPick)
+    net.press('p01', { t: 'pick', toy: 'fourrow' })
+    run(3000)
+    const phases = net.states('p01').map((e) => (e.m as { phase: string }).phase)
+    return { said, phases }
+  }
+  it('a roll and a pick inside one state gap: everybody but the guide still hears the pick', () => {
+    const quick = sentences(300, 0)
+    /* the fixture is the case: the choose never went out */
+    expect(quick.phases.slice(0, 2)).toEqual(['pick', 'ready'])
+    const picked = 'picked fourrow for the next stop. Press Take me there to come along.'
+    expect(quick.said.filter((x) => x.includes(picked))).toEqual([
+      `p02: p01 ${picked}`,
+      `p03: p01 ${picked}`,
+    ])
+    /* and the slow guide, whose choose did go out, is told the same, once each */
+    const slow = sentences(2500, 1500)
+    expect(slow.phases.slice(0, 3)).toEqual(['pick', 'choose', 'ready'])
+    expect(slow.said.filter((x) => x.includes(picked))).toEqual(
+      quick.said.filter((x) => x.includes(picked)),
+    )
+  })
+})
+
 describe('Start comes at a moment the clock is armed for', () => {
   it('a page that asked is offered Start exactly when its wait ends, and that moment is named', () => {
     /* two friends on the Lab, no tour: each asks, nobody answers */
@@ -4839,5 +4910,37 @@ describe('Start comes at a moment the clock is armed for', () => {
     expect(canStart(heard, ctxAt(at))).toBe(true)
     /* nobody asked — alone on the Lab — and there is nothing to wait for */
     expect(startWaitsUntil(listen('p09', 0), KNOBS)).toBeNull()
+  })
+  it('a clock that wakes only when it was armed to offers Start the moment the wait ends', () => {
+    /* useBus's clock sleeps until the next moment it was armed for — the bus's own (wakesOf), and
+       SYNC_MS after the page began listening — so the page is driven that way and no other. Two
+       friends on the Lab and no tour: it asks, nobody answers. ⚠️ ARMED FOR EVERYTHING BUT THIS
+       WAIT, the clock slept through it and Start never came (measured on the dev call, 28 Nov
+       2026: neither of two tabs offered it in 12 s) */
+    const both = new Set(['p01', 'p02'])
+    const at = (now: number): Ctx => ({
+      now,
+      present: both,
+      roster: both,
+      meLive: true,
+      subOf: () => null,
+      people: 2,
+      k: KNOBS,
+    })
+    let bus = listen('p01', 0)
+    let now = 0
+    let offered: number | null = null
+    const woke: number[] = []
+    for (let guard = 0; guard < 50 && offered === null; guard++) {
+      woke.push(now)
+      bus = tick(bus, at(now)).bus
+      if (canStart(bus, at(now))) offered = now
+      const next = [...wakesOf(bus, at(now)), KNOBS.SYNC_MS].filter((t) => t > now)
+      if (!next.length) break
+      now = Math.min(...next)
+    }
+    expect(offered).toBe(KNOBS.START_MS)
+    /* and woken for nothing else: listening over, the hello asked again, the wait over */
+    expect(woke).toEqual([0, KNOBS.SYNC_MS, KNOBS.HELLO_RETRY_MS, KNOBS.START_MS])
   })
 })

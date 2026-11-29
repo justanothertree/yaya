@@ -22,16 +22,13 @@ import {
   closeOf,
   closedFor,
   consentAfter,
-  holdOn,
   holds,
   hopPlan,
   hostOf,
   keepAside,
   keptFor,
   knobs,
-  landedAt,
   leads,
-  leavesFrom,
   listen,
   meant,
   mergeKnown,
@@ -41,9 +38,8 @@ import {
   rideStep,
   rollFaces,
   sitNow,
-  stallsAt,
   startTour,
-  startWaitsUntil,
+  wakesOf,
   tick,
   tourIdFrom,
   windowGone,
@@ -87,7 +83,9 @@ import {
   startedWords,
   toyOf,
   turnSaid,
+  answerOf,
   type BusButton,
+  type Declined,
   type View,
 } from './busWords'
 import { busNow, type BusModel, type BusNow, type Offer } from './busNow'
@@ -244,8 +242,9 @@ type Local = {
   told: string | null
   /** the turn whose "Your turn to roll." the status region has had (busWords's turnSaid) */
   turnTold: string | null
-  /** the departure I last said no to here (`tour:n:toy`): the line above the toy stops floating */
-  declined: string | null
+  /** my last no here, and the phase it was said in: the line above the toy stops floating once the
+      bus has moved on from it (busWords's pins) */
+  declined: Declined
   /** the tour as it was when listening last stopped, when, and in which call (engine.restore) */
   kept: Kept
   /** a pause said so (GATE_SHUT, SHARING_OFF): what comes back says so too */
@@ -632,43 +631,19 @@ export function useBus(a: BusInputs): BusApi {
       timer.current = 0
       const b = L.bus
       if (!b) return
-      const now = performance.now()
-      const people = inp().roster.size
-      const ts: number[] = []
+      const c = ctx()
+      const now = c.now
+      /* every moment the bus can change by itself (bus.ts's wakesOf), and this page's own */
+      const ts = wakesOf(b, c)
       const add = (t: number | null | undefined) => {
         if (typeof t === 'number' && Number.isFinite(t) && t > now) ts.push(t)
       }
-      /* a countdown on screen changes on the whole second, and a hold on the whole minute */
       const every = (t: number, unit: number) => {
         if (t > now) add(t - (Math.ceil((t - now) / unit) - 1) * unit)
       }
-      if (!b.heard) add(b.syncAt + k.SYNC_MS)
       add(L.listenAt + k.SYNC_MS)
-      if (b.asking && b.hellos === 1) add(b.lastHello + k.HELLO_RETRY_MS)
-      /* Start, once the wait for an answer is over (bus.ts's startWaitsUntil) */
-      add(startWaitsUntil(b, k))
-      if (holds(b) && b.phase !== 'end') {
-        add(b.due)
-        add(b.openAt)
-        add(b.freeAt)
-        add(b.holdUntil)
-        add(b.leaveAt)
-        add(landedAt(b, people))
-        if (b.phase === 'ready') {
-          add(b.readyAt + k.READY_MIN_MS)
-          every(b.due, 1000)
-          add(leavingSaidAt(b, k))
-        }
-        if (holdOn(b, { now, present: inp().present })) every(b.holdUntil, 60_000)
-        if (b.guideAway !== null) add(b.guideAway + k.GUIDE_GONE_MS)
-        if (b.quietSince !== null) add(b.quietSince + k.ABANDON_MS)
-        /* the moment nobody driving it would leave it abandoned here: Start is drawn then */
-        add(stallsAt(b, k))
-        /* ⚠️ AND, DECIDING IT, THE BEAT (bus.ts's tick): asked for nothing else, the clock may not
-           wake again before the tour's next deadline, ten minutes off between stops — and every
-           screen holding it would give it up in STALL_MS */
-        if (leads(b, ctx())) add(b.stateAt + k.BEAT_MS)
-      }
+      /* "about to leave", said once the departure is late (busWords's leavingSaidAt) */
+      if (holds(b) && b.phase === 'ready') add(leavingSaidAt(b, k))
       add(L.box.dueAt())
       if (L.hop) {
         add(L.hop.at)
@@ -778,21 +753,17 @@ export function useBus(a: BusInputs): BusApi {
           break
         case 'take':
         case 'come':
-          if (!btn.toy || btn.n === undefined) return
-          stopFollowing()
-          L.declined = null
-          /* what it leaves is what its words said (bus.ts's leavesFrom), never what the page is doing */
-          press(
-            { t: 'ready', on: true, n: btn.n, toy: btn.toy },
-            leavesFrom(btn.leaves, i.held, i.current),
-          )
-          break
         case 'no':
-        case 'stay':
-          if (!btn.toy || btn.n === undefined) return
-          L.declined = `${b.tour}:${btn.n}:${btn.toy}`
-          press({ t: 'ready', on: false, n: btn.n, toy: btn.toy })
+        case 'stay': {
+          /* what it asks is what its button said (busWords's answerOf): the departure and toy it
+             was drawn for, and for a yes what its words said it leaves, never what the page is doing */
+          const a = answerOf(b, btn, i.held, i.current)
+          if (!a) return
+          if (a.press.on) stopFollowing()
+          L.declined = a.declined
+          press(a.press, a.leaves)
           break
+        }
         case 'go':
           if (L.pending?.key === 'go') return
           press({ t: 'go' }, null, 'go')

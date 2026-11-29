@@ -19,12 +19,15 @@ import {
   holdOn,
   holds,
   landedAt,
+  leavesFrom,
   podium,
   stalled,
   upNext,
+  type Answer,
   type Bus,
   type Consent,
   type Knobs,
+  type Leaves,
   type Place,
 } from './bus'
 import { ROOM_TOYS, peopleWords, withWords } from './tour'
@@ -358,10 +361,18 @@ export function saidOf(prev: Bus, v: View): string | null {
   if (b.phase === 'end' && prev.phase !== 'end' && !b.riders.some((r) => r.on)) return ALL_OFF
   if (prev.phase === 'pick' && b.phase === 'choose' && guideId(b) === b.me)
     return roller(v) ? PICK_NEXT : ROLLED_FOR_YOU
-  if (prev.phase === 'choose' && b.phase === 'ready' && b.toy && !b.ready.length)
-    return diceChoseWords(v, guideId(prev), b.toy)
-  if (prev.phase === 'choose' && b.phase === 'ready' && b.toy && guideId(b) !== b.me)
-    return pickedWords(v, guideId(b), b.toy)
+  /* ⚠️ A WINDOW IS NEW WHEN IT WAS NOT THE ONE HELD, NOT ONLY WHEN `choose` CAME BEFORE IT. The
+     host's Outbox sends the latest of what it holds once a STATE_GAP_MS, so a guide who rolls and
+     picks inside a second sends pick → ready, and a skip with the next roll and pick inside one is
+     one window → another: the choose is never heard, and the window opened in silence (measured on
+     the dev call, 28 Nov 2026). The dice are always heard choosing, CHOOSE_MS after the roll. */
+  const opened =
+    b.phase === 'ready' &&
+    !!b.toy &&
+    !(prev.phase === 'ready' && prev.toy === b.toy && prev.stops.length === b.stops.length)
+  if (opened && prev.phase === 'choose' && !b.ready.length)
+    return diceChoseWords(v, guideId(prev), b.toy!)
+  if (opened && guideId(b) !== b.me) return pickedWords(v, guideId(b), b.toy!)
   if (prev.phase === 'ready' && b.phase === 'pick') {
     if (b.stops.length > prev.stops.length) {
       const toy = lastStop(b).toy
@@ -442,6 +453,17 @@ const bareButton = (b: BusButton): BusButton => ({ ...b, label: bare(b.label) })
  * them with no bus. ⚠️ EVERY YES ASKS THIS, Come too as well as Take me there.
  */
 const fullFor = (v: View) => myIndex(v.bus) < 0 && v.bus.riders.length >= v.k.MAX_RIDERS
+/**
+ * Your answers to this departure are spent: the window had its three (bus.ts's READY_SENDS), and
+ * the host counts Come too under the same key (decide), so it would refuse one — while the press
+ * moved you all the same, consent being this browser's own. ⚠️ COME TOO ASKS THIS AS IT ASKS
+ * fullFor: measured on the dev call (28 Nov 2026), a rider who said no, yes and no in the window
+ * pressed Come too, a fourth `ready` went out and was refused, every screen said "with 1 rider",
+ * and the rider landed at the stop. The page keeps the window's count through the departure for
+ * this (bus.ts's adopt).
+ */
+const spentFor = (v: View, n: number, toy: string) =>
+  (v.bus.presses[`${v.bus.me}:${n}:${toy}`] ?? 0) >= v.k.READY_SENDS
 
 function readyLine(v: View): Line {
   const b = v.bus
@@ -559,6 +581,11 @@ function pickLine(v: View): Line {
     const riders = count(b.went.length, 'rider', 'riders')
     if (!landed && fullFor(v))
       return { text: `The bus is leaving for ${t} with ${riders}. The bus is full.`, buttons: [] }
+    if (!landed && spentFor(v, n, stop.toy))
+      return {
+        text: `The bus is leaving for ${t} with ${riders}. You're staying here this stop.`,
+        buttons: [],
+      }
     if (!landed)
       return {
         text: `The bus is leaving for ${t} with ${riders}.`,
@@ -716,7 +743,8 @@ export function busLine(v: View, offer: HeldOffer | null = null): Line | null {
   if (v.myToy !== stop.toy && !mine && v.toy(stop.toy)) {
     /* the host takes Come too until the last rider has landed, so the line offers it as long */
     if (v.now < landedAt(b, v.people)) {
-      if (!fullFor(v)) return { text: `🚌 Leaving for ${t}`, buttons: [comeButton(v, n, stop.toy)] }
+      if (!fullFor(v) && !spentFor(v, n, stop.toy))
+        return { text: `🚌 Leaving for ${t}`, buttons: [comeButton(v, n, stop.toy)] }
     } else if (v.now < b.openAt)
       return {
         text: `🚌 The bus left for ${t}`,
@@ -748,17 +776,54 @@ export function busLine(v: View, offer: HeldOffer | null = null): Line | null {
 }
 
 /**
+ * Your last no here — Not this one, or Stay here — to one departure (`tour:n:toy`, the window's
+ * departure and the stop it became being the same numbers), and the phase it was said in: the
+ * window (`ready`) or your own count (`pick`). Kept by useBus for the line above the toy (pins).
+ */
+export type Declined = { key: string; phase: Bus['phase'] } | null
+
+/**
+ * What an answer's button asks when it is pressed here (useBus's act): the press, for the
+ * departure and the toy the button was drawn for; what a yes leaves, as its words said (bus.ts's
+ * leavesFrom), never what the page is doing at the press; and, for a no, the departure it declines
+ * (pins) — a yes clears it. Null for any other button, or one that lost what it was for.
+ *
+ * ⚠️ PURE SO IT CAN BE ASKED: in useBus's switch it was the one place defect (b) lived — the yes read
+ * off the page at the press — and no test could turn red without it.
+ */
+export function answerOf(
+  bus: Pick<Bus, 'tour' | 'phase'>,
+  btn: BusButton,
+  held: string | null,
+  current: string | null,
+): { press: Answer; leaves: Leaves; declined: Declined } | null {
+  if (btn.act !== 'take' && btn.act !== 'come' && btn.act !== 'no' && btn.act !== 'stay')
+    return null
+  if (!btn.toy || btn.n === undefined) return null
+  const on = btn.act === 'take' || btn.act === 'come'
+  return {
+    press: { t: 'ready', on, n: btn.n, toy: btn.toy },
+    leaves: on ? leavesFrom(btn.leaves, held, current) : null,
+    declined: on ? null : { key: `${bus.tour}:${btn.n}:${btn.toy}`, phase: bus.phase },
+  }
+}
+
+/**
  * Whether the line above the toy stays in view while it is up (BusLine's `is-pinned`): while it
  * asks you something with a clock on it — Take me there, Stay here, Come too — and only then.
  *
  * ⚠️ NEVER OVER A GAME YOU ARE IN, OR A MATCH YOU ARE WATCHING: the line floating over your board
  * would be the bus pulling at you; it is in its place above the toy if you scroll up to it. ⚠️ AND
- * NEVER AFTER YOUR NO: `declined` is the departure you said Not this one or Stay here to
- * (`tour:n:toy`, the window's departure and the stop it became being the same numbers), so
- * nothing chases you through the count and the landing. Catch up, the guide's rows and the hop
- * itself never pin: none has a clock that runs out on you.
+ * NOT AFTER YOUR NO, ONCE THE BUS HAS MOVED ON FROM WHERE YOU SAID IT: a no in the window is a no
+ * through the count and the landing, so Come too does not chase you there. ⚠️ BUT A NO DOES NOT
+ * STOP IT FLOATING IN THE PHASE IT WAS SAID IN. The line exists for somebody scrolled down to the
+ * stage, its slot above the screen, and a no is pressed in that floating line: unpinned at once,
+ * the way back — Take me there after all in the window, Come too after Stay here in your own count,
+ * on the very element pressed (SLOT) — went with the slot, off the screen, with the focus on it
+ * (measured on the dev call at 375, 28 Nov 2026: the line's top at −99 after Stay here). Catch up,
+ * the guide's rows and the hop itself never pin: none has a clock that runs out on you.
  */
-export function pins(v: View, line: Line, declined: string | null): boolean {
+export function pins(v: View, line: Line, declined: Declined): boolean {
   const b = v.bus
   if (v.seated || v.inMatch) return false
   if (!line.buttons.some((x) => x.act === 'take' || x.act === 'stay' || x.act === 'come'))
@@ -770,7 +835,7 @@ export function pins(v: View, line: Line, declined: string | null): boolean {
       : stop
         ? `${b.tour}:${b.stops.length}:${stop.toy}`
         : null
-  return key !== declined
+  return !(declined && declined.key === key && declined.phase !== b.phase)
 }
 
 /** the guide's turn, as the line above the toy says it: the phase line's own Roll or Finale */

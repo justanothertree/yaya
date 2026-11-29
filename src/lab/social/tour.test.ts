@@ -3,6 +3,7 @@ import {
   followersOf,
   followersWords,
   followStep,
+  LEAD_SETTLE_MS,
   leadSaid,
   leadWords,
   leaderSees,
@@ -18,6 +19,7 @@ import {
   whyWords,
   withWords,
   type FollowStep,
+  type LeadHeard,
   type Shadow,
 } from './tour'
 import { labFacts, labWhere, type Refusal } from './gate'
@@ -884,27 +886,32 @@ describe('who follows you, and who can tell (followsMe)', () => {
   }
   it('said once when somebody starts following you', () => {
     const said: (string | null)[] = []
-    let heard: ReadonlySet<string> = new Set()
-    const ask = (p: Shadow[] | null) => {
+    let heard: LeadHeard = new Map()
+    let t = 0
+    const ask = (p: Shadow[] | null, after: number) => {
+      t += after
       /* each moment asked twice, as a render that changes nothing would */
       for (let i = 0; i < 2; i++) {
-        const r = leadSaid(heard, p)
+        const r = leadSaid(heard, p, t)
         heard = r.heard
         said.push(r.text)
       }
     }
-    ask(people('not'))
-    ask(people('follows')) // Bo presses Follow
-    ask(people('follows')) // his heartbeat
-    ask(people('quiet')) // he hides his tab
-    ask(people('follows')) // and comes back
-    ask(null) // Ann's gate shuts for a moment
-    ask(people('follows'))
-    ask(people('not')) // Stop
-    ask(people('follows')) // Follow again
-    ask(people('follows', 'follows')) // and Cy too
-    ask(people('follows', 'follows').filter((p) => p.id !== BO)) // Bo leaves the call
-    ask(people('follows', 'follows')) // and rejoins, still following
+    ask(people('not'), 0)
+    ask(people('follows'), 1000) // Bo presses Follow
+    ask(people('follows'), 5000) // his heartbeat
+    ask(people('quiet'), 2000) // he hides his tab
+    ask(people('follows'), 10_000) // and comes back
+    ask(null, 1000) // Ann's gate shuts for a moment
+    ask(people('follows'), 1000)
+    ask(people('not'), 1000) // Stop
+    ask(people('follows'), LEAD_SETTLE_MS) // Follow again, the stop having lasted
+    ask(people('follows', 'follows'), 1000) // and Cy too
+    ask(
+      people('follows', 'follows').filter((p) => p.id !== BO),
+      1000,
+    ) // Bo leaves the call
+    ask(people('follows', 'follows'), 1000) // and rejoins, still following
     expect(said.filter(Boolean)).toEqual([
       'Bo is following you.',
       'Bo is following you.',
@@ -914,41 +921,114 @@ describe('who follows you, and who can tell (followsMe)', () => {
     /* and in order: the press, the second Follow, Cy, the rejoin — never a heartbeat, a return, a
        stop or a repeat */
     expect(said.map((x, i) => (x ? i : -1)).filter((i) => i >= 0)).toEqual([2, 16, 18, 22])
-    /* nothing changed is the same Set back */
-    const r = leadSaid(heard, people('follows', 'follows'))
+    /* nothing changed is the same Map back */
+    const r = leadSaid(heard, people('follows', 'follows'), t + 1000)
     expect(r.heard).toBe(heard)
-    expect(leadSaid(heard, null).heard).toBe(heard)
+    expect(leadSaid(heard, null, t + 2000).heard).toBe(heard)
   })
   it('the leader coming back, or their gate opening again, is not a new follow', () => {
     /* Bo follows Ann the whole time. Ann's own tab hides, and her gate shuts for a moment: each time
        Bo's `where` drops `fol` (he follows only somebody showing a toy, gate.ts's labWhere) until he
        has heard her again — so on her return his last word is a `where` without it, for a beat */
     const said: (string | null)[] = []
-    let heard: ReadonlySet<string> = new Set()
-    const ask = (p: Shadow[] | null, settled: boolean) => {
+    let heard: LeadHeard = new Map()
+    const ask = (p: Shadow[] | null, at: number) => {
       for (let i = 0; i < 2; i++) {
-        const r = leadSaid(heard, p, settled)
+        const r = leadSaid(heard, p, at)
         heard = r.heard
         said.push(r.text)
       }
     }
-    ask(people('follows'), true) // Bo presses Follow
-    ask(null, true) // Ann hides her tab: nobody is reading it (TourStrip asks nothing)
-    ask(people('not'), false) // back: Bo's heartbeat from while she was gone, without `fol`
-    ask(people('follows'), false) // his answer to her return
-    ask(people('follows'), true)
-    ask(null, true) // Ann's gate shuts for a moment
-    ask(people('not'), false) // open again, and Bo has not heard her toy yet
-    ask(people('follows'), false) // his next heartbeat
-    ask(people('not'), true) // and now a real Stop
-    ask(people('follows'), true) // and Follow again
+    ask(people('follows'), 0) // Bo presses Follow
+    ask(null, 1000) // Ann hides her tab: nobody is reading it (TourStrip asks nothing)
+    ask(people('not'), 41_000) // back: Bo's heartbeat from while she was gone, without `fol`
+    ask(people('follows'), 46_000) // his next heartbeat, five seconds on
+    ask(people('follows'), 51_000)
+    ask(null, 52_000) // Ann's gate shuts for a moment
+    ask(people('not'), 60_000) // open again, and Bo has not heard her toy yet
+    ask(people('follows'), 65_500) // his next heartbeat, and a wire's half second
+    ask(people('not'), 70_000) // and now a real Stop
+    ask(people('follows'), 70_000 + LEAD_SETTLE_MS) // and Follow again
     expect(said.map((x, i) => (x ? `${i}:${x}` : '')).filter(Boolean)).toEqual([
       '0:Bo is following you.',
       '18:Bo is following you.',
     ])
   })
+  it('one person in the call twice is one follow, whichever of their tabs spoke last', () => {
+    /* Bo is on the call from two tabs (one account, one id: party.ts keys `here` by sender). One
+       follows Ann; the other sits on Swarm. Each says its `where` every HERE_MS, so what Ann holds
+       of Bo is whichever spoke last — following, then not, then following — for as long as both
+       are open. Measured on the dev call, 28 Nov 2026: "Bo is following you." said every five
+       seconds. Asked at every offset between the two tabs' heartbeats, with jitter. */
+    const HERE_MS = 5000
+    for (let offset = 200; offset < HERE_MS; offset += 400) {
+      const beats: [number, 'follows' | 'not'][] = []
+      for (let k = 0; k < 24; k++) {
+        const j = ((k * 7919) % 300) - 150
+        beats.push([k * HERE_MS + j + 1000, 'follows'], [k * HERE_MS + offset - j, 'not'])
+      }
+      beats.sort((a, b) => a[0] - b[0])
+      let heard: LeadHeard = new Map()
+      const said: number[] = []
+      for (const [at, bo] of beats) {
+        const r = leadSaid(heard, people(bo), at)
+        heard = r.heard
+        if (r.text) said.push(at)
+      }
+      expect([offset, said.length]).toEqual([offset, 1])
+    }
+    /* and Ann looking away while the tab on Swarm spoke last is not his stop either: back half a
+       minute later, his following tab speaks within a heartbeat */
+    let heard: LeadHeard = new Map()
+    const said: number[] = []
+    const at = (t: number, bo: 'follows' | 'not' | null) => {
+      const r = leadSaid(heard, bo ? people(bo) : null, t)
+      heard = r.heard
+      if (r.text) said.push(t)
+    }
+    at(0, 'follows')
+    at(2500, 'not')
+    at(3000, null) // Ann hides her tab
+    at(33_000, 'not') // back: the Swarm tab's word is the last Ann holds
+    at(36_000, 'follows')
+    expect(said).toEqual([0])
+  })
+  it('a stop is a stop once it has lasted: Follow again after that is said again', () => {
+    /* one tab, the same Bo: Follow, Stop for longer than a follower's heartbeat and a second, Follow */
+    let heard: LeadHeard = new Map()
+    const said: number[] = []
+    const at = (t: number, bo: 'follows' | 'not') => {
+      const r = leadSaid(heard, people(bo), t)
+      heard = r.heard
+      if (r.text) said.push(t)
+    }
+    at(0, 'follows')
+    at(5000, 'follows')
+    at(8000, 'not') // Stop: his `where` at once, then a heartbeat every five seconds
+    at(13_000, 'not')
+    at(18_000, 'not')
+    at(20_000, 'follows')
+    expect(said).toEqual([0, 20_000])
+    /* a stop that had lasted before the leader looked away is still a stop when she is back */
+    heard = new Map()
+    said.length = 0
+    at(0, 'follows')
+    at(3000, 'not') // Stop
+    heard = leadSaid(heard, null, 11_000).heard // Ann hides her tab, eight seconds on
+    at(40_000, 'not') // back
+    at(42_000, 'follows')
+    expect(said).toEqual([0, 42_000])
+    /* ⚠️ AND A STOP SHORTER THAN THAT IS NOT TOLD FROM A SECOND TAB: Stop and Follow again three
+       seconds apart is one follow to the leader's screen reader, while the line shows both */
+    heard = new Map()
+    said.length = 0
+    at(0, 'follows')
+    at(3000, 'not')
+    at(6000, 'follows')
+    expect(said).toEqual([0])
+  })
   it('two starting together are said together', () => {
-    expect(leadSaid(new Set(), people('follows', 'follows')).text).toBe(
+    expect(leadSaid(new Map(), people('follows', 'follows'), 0).text).toBe(
       'Bo and Cy are following you.',
     )
   })
@@ -959,7 +1039,7 @@ describe('who follows you, and who can tell (followsMe)', () => {
         const names = followersOf(p).map((x) => x.name)
         expect(leadWords(p)).toBe(followersWords(names))
         /* the first thing said to a leader arriving is exactly what the line then shows */
-        expect(leadSaid(new Set(), p).text ?? '').toBe(leadWords(p))
+        expect(leadSaid(new Map(), p, 0).text ?? '').toBe(leadWords(p))
       }
   })
 })

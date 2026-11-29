@@ -141,47 +141,64 @@ export function leaderSees(s: FollowStep, hidden = false): boolean {
 }
 
 /**
- * How long after your own `where` starts naming your toy again — your tab back, your gate open
- * again, the Lab come back to — before a friend's `where` without `fol` can mean they stopped. A
- * follower says whom they follow only while the leader shows a toy (gate.ts's labWhere), so while
- * you were not showing yours every follower's `where` dropped it, and theirs says it again only once
- * they have heard yours: at once if they had dropped you (party.ts answers somebody new), else at
- * their next heartbeat — party.ts's HERE_MS, five seconds — and a second for the wire.
+ * How long a friend has to be seen not following you before that means they stopped: a follower's
+ * heartbeat — party.ts's HERE_MS, five seconds — and a second for the wire. Every `where` they send
+ * while following says `fol`, so a stop that has lasted this long is one.
  */
 export const LEAD_SETTLE_MS = 6000
 
 /**
+ * Who the leader's screen reader has been told follows them, each with since when they have been
+ * seen here not following (null: following, quiet, or not seen since your screen last showed
+ * places). Kept by the caller and handed back.
+ */
+export type LeadHeard = ReadonlyMap<string, number | null>
+
+/**
  * What the leader's screen reader hears: a follow starting, once — "Bo is following you." —
- * and nothing else. `heard` is who it has been said about, kept by the caller and handed back;
- * `people` null is a strip that may not show places, or a tab nobody is looking at, which changes
- * nothing.
+ * and nothing else. `people` null is a strip that may not show places, or a tab nobody is looking
+ * at; `now` is when it is asked.
  *
  * ⚠️ STARTS, NEVER STOPS. A stop is said by the line going, and at the moment somebody boards your
  * tour their `where` drops `fol` before your state naming them arrives — a stop said then would be
  * about somebody who has just joined you. And a person gone QUIET is kept: a hidden tab says `gone`,
- * and its return is not a new follow. Somebody who is here and no longer follows, or who left the
- * call, is let go silently, so following again is said again.
- * ⚠️ AND NOT LET GO WHILE YOU WERE THE ONE NOT SHOWING (`settled` false: LEAD_SETTLE_MS). Your own
- * tab hidden, your gate shut a moment, your Lab left for another page: each makes every follower's
- * `where` drop `fol` for a beat, because they follow only somebody showing a toy — and read as a
- * stop, the follow carrying on would be said again the moment you came back, about somebody who
- * never stopped.
+ * and its return is not a new follow. Somebody who left the call is let go at once, and so is
+ * somebody who has been here and not following for LEAD_SETTLE_MS — so following again is said
+ * again.
+ * ⚠️ NOT LET GO SOONER, BECAUSE ONE WORD WITHOUT `fol` IS NOT A STOP. One person on the call from
+ * two tabs is one id (party.ts keys `here` by sender), and Ann holds whichever tab spoke last: the
+ * one following, then the one on Swarm, then the first again, every HERE_MS — measured on the dev
+ * call, 28 Nov 2026, "Bo is following you." said every five seconds while he never stopped. So a
+ * Stop and a Follow again inside LEAD_SETTLE_MS is one follow to the screen reader, while the line,
+ * which shows what is true each moment, shows both.
+ * ⚠️ AND NOTHING IS LET GO ON WHAT WAS HEARD WHILE YOU WERE NOT SHOWING. Your own tab hidden, your
+ * gate shut a moment, your Lab left for another page: each makes every follower's `where` drop
+ * `fol` for a beat, because they follow only somebody showing a toy — so every clock starts again
+ * when your screen shows places again, and a follow carrying on is not said twice.
  */
 export function leadSaid(
-  heard: ReadonlySet<string>,
+  heard: LeadHeard,
   people: readonly Shadow[] | null,
-  settled = true,
-): { heard: ReadonlySet<string>; text: string | null } {
-  if (!people) return { heard, text: null }
-  const by = new Map(people.map((p) => [p.id, p]))
-  const next = new Set<string>()
-  for (const id of heard) {
+  now: number,
+): { heard: LeadHeard; text: string | null } {
+  /* seen here not following for long enough, while your screen showed places: a stop */
+  const stopped = (since: number | null) => since !== null && now - since >= LEAD_SETTLE_MS
+  const next = new Map<string, number | null>()
+  const by = new Map((people ?? []).map((p) => [p.id, p]))
+  for (const [id, since] of heard) {
+    if (stopped(since)) continue
+    if (!people) {
+      next.set(id, null)
+      continue
+    }
     const p = by.get(id)
-    if (p && (p.followsMe || p.place.at === 'quiet' || !settled)) next.add(id)
+    /* left the call */
+    if (!p) continue
+    next.set(id, p.followsMe || p.place.at === 'quiet' ? null : (since ?? now))
   }
-  const fresh = followersOf(people).filter((p) => !heard.has(p.id))
-  for (const p of fresh) next.add(p.id)
-  const same = next.size === heard.size && [...next].every((id) => heard.has(id))
+  const fresh = people ? followersOf(people).filter((p) => !next.has(p.id)) : []
+  for (const p of fresh) next.set(p.id, null)
+  const same = next.size === heard.size && [...next].every(([id, at]) => heard.get(id) === at)
   return {
     heard: same ? heard : next,
     text: fresh.length ? followersWords(fresh.map((p) => p.name)) : null,

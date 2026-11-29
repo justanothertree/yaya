@@ -690,9 +690,14 @@ div.lab-bus-face {
   font-weight: 600;
   font-size: 0.95rem;
 }
+/* ⚠️ THE FLOOR IS NEVER A PERCENTAGE. The line sizes itself to its content (fit-content), and a
+   percentage cannot be resolved while it does, so `min(160px, 100%)` was left out of that sum and
+   came back as 160 px at layout — wider than the words it was sized for, so the shortest line,
+   "🚌 Galaxy in 4 s", wrapped its button under them at every width (measured 28 Nov 2026: 257×76
+   at 375, 263×69 at 820, 277×72 at 1440). The viewport caps it for a screen too narrow for 160. */
 .lab-bus-line-say {
   flex: 1 1 160px;
-  min-width: min(160px, 100%);
+  min-width: min(160px, calc(100vw - 64px));
   overflow-wrap: anywhere;
 }
 .lab-bus-line-btn {
