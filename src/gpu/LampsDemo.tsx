@@ -40,7 +40,7 @@ import { otherName } from '../lab/matches/words'
 import { myHidden } from '../lab/matches/cloud'
 import { BeatBanner, BeatShare } from '../lab/BeatShare'
 import { useChallenge } from '../lab/useChallenge'
-import { newSeed, outcome, verdict, type Beat } from '../lab/beat'
+import { finishCounts, newSeed, verdict, type Beat } from '../lab/beat'
 
 const LOOK_NAMES: Record<Saved['look'], string> = {
   bulbs: 'Bulbs',
@@ -198,8 +198,7 @@ function LampsAlone() {
       setFinished(result)
       /* ⚠️ A LINK'S BOARD IS PRACTICE: its presses were in the address, and "start again" replays
          it. Unless it is today's board here — then it is your own today's, kept as Today's keeps it */
-      const onLink = challenge !== null && outcome(result, challenge) !== null
-      if (!onLink || daily)
+      if (finishCounts(result, challenge, daily))
         setSaved((s) => ({
           ...s,
           solvedCount: s.solvedCount + 1,

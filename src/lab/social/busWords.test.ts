@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { KNOBS, hopMs, listen, type Bus, type Rider } from './bus'
+import { KNOBS, decide, hopMs, hopPlan, listen, type Bus, type Rider } from './bus'
 import {
   ABOUT_TO_LEAVE,
   ALL_OFF,
@@ -38,6 +38,13 @@ import {
   starLineWords,
   stopLogWords,
   startedAtOnceWords,
+  SLOT,
+  pins,
+  turnSaid,
+  answerOf,
+  type BusButton,
+  type Declined,
+  type Line,
   type View,
 } from './busWords'
 
@@ -261,6 +268,10 @@ describe('the ready check (§1.2, 4–5)', () => {
     )
     expect(labels(dee)).toEqual(['🚌 Take me there'])
     expect(labels(view(DEE, ready(), { seated: true }))).toEqual(['🚌 Leave my game and go'])
+    /* and the line asks for the press by the button's own words */
+    expect(text(view(DEE, ready(), { seated: true }))).toBe(
+      'Next stop: Four in a row. The bus leaves in 12 s. Press Leave my game and go to come along.',
+    )
     expect(labels(view(DEE, ready(), { inMatch: true }))).toEqual(['🚌 Leave this match and go'])
   })
   it('nothing to press where there is nothing to do', () => {
@@ -287,8 +298,15 @@ describe('the ready check (§1.2, 4–5)', () => {
     const cy = view(CY, ready({ ready: [0, 1], no: [2] }))
     expect(text(cy)).toBe("You're staying here this stop. 2 going.")
     expect(labels(cy)).toEqual(['🚌 Take me there after all'])
-    /* a no is an answer: the line above the toy stops asking */
-    expect(busLine(cy)).toBeNull()
+    /* ⚠️ A NO KEEPS THE WAY BACK WHERE THE FINGER WAS. This said the line above the toy went quiet
+       after a no ("a no is an answer: the line stops asking") — and wired, that took the button
+       from under the finger that had just pressed Stay here in it. It says you are staying, and
+       offers the way back on the same element (SLOT: take and stay are one slot) */
+    expect(busLine(cy)).toEqual({
+      text: '🚌 Staying here: Four in a row in 12 s',
+      buttons: [{ act: 'take', label: 'Take me there after all', n: 2, toy: 'fourrow' }],
+    })
+    expect(SLOT.take).toBe(SLOT.stay)
     /* nobody going says so: the count does not vanish at zero */
     expect(text(view(CY, ready({ ready: [], no: [2] })))).toBe(
       "You're staying here this stop. 0 going.",
@@ -1033,5 +1051,787 @@ describe('"about to leave", said to a screen reader once (Evan, 27 Nov 2026)', (
     const said = sweep(views, second + 8000)
     expect(said.map(([, t]) => t)).toEqual([ABOUT_TO_LEAVE, ABOUT_TO_LEAVE])
     expect(said[1][0]).toBeGreaterThan(second - due)
+  })
+})
+
+/* ── step 6: the line above the toy, and Come too (and the five defects the design pass found) ── */
+
+describe('step 6: every yes, every Catch up and the line above the toy, across the tour', () => {
+  const EVE = 'u5'
+  const sixteen = [
+    rider(ANN),
+    rider(BO),
+    rider(CY),
+    ...Array.from({ length: 13 }, (_, i) => rider(`z${i}`)),
+  ]
+  /* everybody here has sent the window its three answers (bus.ts's READY_SENDS): the host takes no
+     more for that departure, Come too included — the same key (decide) */
+  const spent = Object.fromEntries(
+    [ANN, BO, CY, DEE].map((id) => [`${id}:2:fourrow`, KNOBS.READY_SENDS]),
+  )
+  const landingAt = (over: Partial<Bus> = {}): Partial<Bus> => ({
+    stops: [stop('lamps'), stop('fourrow')],
+    went: [0, 1, 2],
+    guide: 1,
+    leaveAt: NOW + 1000,
+    openAt: NOW + 1000 + 3 * hopMs(4, 'fourrow') + KNOBS.DWELL_MS,
+    freeAt: NOW + 60_000,
+    ...over,
+  })
+  const phases: [string, Partial<Bus>][] = [
+    ['started', {}],
+    ['choosing', { phase: 'choose', faces: ['fourrow', 'swarm', 'paint'] }],
+    [
+      'window',
+      {
+        phase: 'ready',
+        toy: 'fourrow',
+        ready: [0],
+        readyAt: NOW - 3000,
+        due: NOW + 12_000,
+        stops: [stop('lamps')],
+      },
+    ],
+    [
+      'window, out',
+      {
+        phase: 'ready',
+        toy: 'fourrow',
+        ready: [0],
+        readyAt: NOW - 20_000,
+        due: NOW - 500,
+        stops: [stop('lamps')],
+      },
+    ],
+    [
+      'window, Bo and Cy said no',
+      {
+        phase: 'ready',
+        toy: 'fourrow',
+        ready: [0],
+        no: [1, 2],
+        readyAt: NOW - 3000,
+        due: NOW + 12_000,
+        stops: [stop('lamps')],
+      },
+    ],
+    [
+      'window, not in the Lab',
+      {
+        phase: 'ready',
+        toy: 'secret',
+        ready: [0],
+        readyAt: NOW - 3000,
+        due: NOW + 12_000,
+        stops: [stop('lamps')],
+      },
+    ],
+    [
+      'window, a full bus',
+      {
+        phase: 'ready',
+        toy: 'fourrow',
+        ready: [0],
+        readyAt: NOW - 3000,
+        due: NOW + 12_000,
+        stops: [stop('lamps')],
+        riders: sixteen,
+      },
+    ],
+    ['the count', landingAt()],
+    ['the count, three answers spent', landingAt({ presses: spent })],
+    ['landing', landingAt({ leaveAt: NOW - 300 })],
+    ['landing, three answers spent', landingAt({ leaveAt: NOW - 300, presses: spent })],
+    ['landing, a full bus', landingAt({ leaveAt: NOW - 300, riders: sixteen })],
+    ['landed', landingAt({ leaveAt: NOW - 9000, openAt: NOW + 9000 })],
+    ['the turn', landingAt({ leaveAt: NOW - 30_000, openAt: NOW - 1 })],
+    [
+      'anybody may roll',
+      landingAt({ leaveAt: NOW - 90_000, openAt: NOW - 60_000, freeAt: NOW - 1 }),
+    ],
+    [
+      'held',
+      landingAt({ leaveAt: NOW - 30_000, openAt: NOW - 1, busy: [0, 1], holdUntil: NOW + 99_000 }),
+    ],
+    [
+      'last stop, dwell',
+      landingAt({ stops: ['a', 'b', 'c', 'lamps', 'fourrow'].map((t) => stop(t)) }),
+    ],
+    [
+      'last stop',
+      landingAt({
+        stops: ['a', 'b', 'c', 'lamps', 'fourrow'].map((t) => stop(t)),
+        leaveAt: NOW - 30_000,
+        openAt: NOW - 1,
+      }),
+    ],
+    [
+      'last stop, held',
+      landingAt({
+        stops: ['a', 'b', 'c', 'lamps', 'fourrow'].map((t) => stop(t)),
+        leaveAt: NOW - 30_000,
+        openAt: NOW - 1,
+        busy: [1],
+        holdUntil: NOW + 99_000,
+      }),
+    ],
+    ['stalled', landingAt({ stateAt: NOW - KNOBS.STALL_MS })],
+    ['over', { phase: 'end', stops: [stop('fourrow')] }],
+  ]
+  const windowYes = { tour: 'tour0001', n: 2, toy: 'fourrow', leaves: null }
+  const roles: [string, Partial<View>][] = [
+    ['Ann', {}],
+    ['Bo', {}],
+    ['Cy, at the stop', { myToy: 'fourrow' }],
+    ['Dee', {}],
+    ['Dee, seated', { seated: true }],
+    ['Dee, in a match', { inMatch: true }],
+    ['Bo, seated', { seated: true }],
+    ['Bo, in a match', { inMatch: true }],
+    ['Bo, going', { consent: windowYes }],
+    ['Bo, counting', { consent: windowYes, hopAt: NOW + 900 }],
+    ['Dee, coming too', { consent: { ...windowYes, come: true }, hopAt: NOW + 2000 }],
+  ]
+  const ids: Record<string, string> = { Ann: ANN, Bo: BO, Cy: CY, Dee: DEE }
+  const offers = (b: Bus) => {
+    const n = b.stops.length
+    const toy = b.stops[n - 1]?.toy ?? 'fourrow'
+    return [
+      null,
+      ...(['seat', 'match', 'away', 'late', 'unopenable'] as const).map((why) => ({
+        key: `${b.tour}:${n}`,
+        toy,
+        why,
+      })),
+      /* an offer from the stop before, which nothing clears when the bus moves on */
+      { key: `${b.tour}:1`, toy: 'lamps', why: 'seat' as const },
+    ]
+  }
+  /** every line anybody can be shown, with the view and offer it was drawn from */
+  const all = () => {
+    const out: {
+      at: string
+      v: View
+      offer: ReturnType<typeof offers>[number]
+      where: string
+      line: ReturnType<typeof phaseLine>
+    }[] = []
+    for (const [phase, p] of phases)
+      for (const [role, over] of roles) {
+        const v = view(ids[role.split(',')[0]], p, over)
+        for (const offer of offers(v.bus)) {
+          const at = `${phase} / ${role} / ${offer ? `${offer.why}@${offer.key}` : 'no offer'}`
+          out.push({ at, v, offer, where: 'panel', line: lineWith(v, offer) })
+          out.push({ at, v, offer, where: 'above the toy', line: busLine(v, offer) })
+        }
+        out.push({ at: `${phase} / ${role}`, v, offer: null, where: 'phase', line: phaseLine(v) })
+      }
+    return out
+  }
+
+  it('Catch up names the toy it goes to, in the panel and in an offer (defect e)', () => {
+    let seen = 0
+    for (const { at, v, offer, where, line } of all())
+      for (const b of line?.buttons ?? []) {
+        if (b.act !== 'catchUp') continue
+        seen++
+        /* it goes where the bus is (catchUpToy), and the words above it name that toy */
+        expect([at, where, b.toy]).toEqual([at, where, catchUpToy(v.bus, offer)])
+        expect([at, where, line!.text.includes(v.toy(b.toy!) ?? '∅')]).toEqual([at, where, true])
+      }
+    expect(seen).toBeGreaterThan(20)
+    for (const why of ['seat', 'match', 'away', 'late'] as const)
+      expect(offerWords(view(BO), 'hex', why).buttons).toEqual([
+        { act: 'catchUp', label: 'Catch up', toy: 'hex' },
+      ])
+    /* the fixture the defect was: an offer held from stop 1 while stop 2 lands — the line drawn is
+       the phase line's, and its Catch up goes to stop 2 */
+    const cy = view(
+      CY,
+      landingAt({ stops: [stop('fourrow'), stop('hex')], leaveAt: NOW - 9000, openAt: NOW + 9000 }),
+    )
+    const stale = { key: 'tour0001:1', toy: 'fourrow', why: 'seat' as const }
+    expect(lineWith(cy, stale)?.buttons).toEqual([
+      { act: 'catchUp', label: 'Catch up', toy: 'hex' },
+    ])
+    expect(busLine(cy, stale)).toEqual({
+      text: '🚌 The bus left for Hex',
+      buttons: [{ act: 'catchUp', label: 'Catch up', toy: 'hex' }],
+    })
+  })
+
+  it('a yes leaves what its label says and nothing else (defect b)', () => {
+    let seen = 0
+    const said = new Set<string>()
+    for (const { at, v, where, line } of all())
+      for (const b of line?.buttons ?? []) {
+        if (b.act !== 'take' && b.act !== 'come') continue
+        seen++
+        said.add(`${b.act}:${b.leaves ?? '-'}`)
+        expect([at, where, b.label, b.leaves === 'seat']).toEqual([
+          at,
+          where,
+          b.label,
+          /Leave my game/.test(b.label),
+        ])
+        expect([at, where, b.label, b.leaves === 'match']).toEqual([
+          at,
+          where,
+          b.label,
+          /Leave this match/.test(b.label),
+        ])
+        expect([at, where, b.label, b.leaves === undefined]).toEqual([
+          at,
+          where,
+          b.label,
+          !/^(🚌 )?Leave /.test(b.label),
+        ])
+        /* and pressed — by somebody who has sat down at the toy on screen since it was drawn — it
+           asks for what it said and leaves only that (answerOf, useBus's press) */
+        const a = answerOf(v.bus, b, 'swarm', 'swarm')!
+        expect([at, where, b.label, a.press]).toEqual([
+          at,
+          where,
+          b.label,
+          { t: 'ready', on: true, n: b.n, toy: b.toy },
+        ])
+        expect([at, where, b.label, a.leaves]).toEqual([
+          at,
+          where,
+          b.label,
+          /Leave my game/.test(b.label)
+            ? { seat: 'swarm' }
+            : /Leave this match/.test(b.label)
+              ? { match: true }
+              : null,
+        ])
+        expect([at, where, a.declined]).toEqual([at, where, null])
+      }
+    expect(seen).toBeGreaterThan(50)
+    /* every shape was asked: plain, a game and a match, for Take me there and for Come too */
+    expect([...said].sort()).toEqual([
+      'come:-',
+      'come:match',
+      'come:seat',
+      'take:-',
+      'take:match',
+      'take:seat',
+    ])
+  })
+
+  it('nobody new boards a full bus from any button (defect a)', () => {
+    /* the world's answer, from the host's own rule: would it take this yes? */
+    const ctx = {
+      now: NOW,
+      present: new Set([ANN, BO, CY, DEE]),
+      roster: new Set([ANN, BO, CY, DEE]),
+      meLive: true,
+      subOf: () => null,
+      people: 4,
+      k: KNOBS,
+    }
+    const takes = (v: View, b: BusButton) => {
+      const host = { ...v.bus, me: BO, from: BO }
+      const s = decide(host, ctx, v.bus.me, {
+        v: 1,
+        t: 'ready',
+        tour: host.tour,
+        n: b.n!,
+        toy: b.toy!,
+        on: true,
+      })
+      const j = s.bus.riders.findIndex((r) => r.id === v.bus.me)
+      return (
+        j >= 0 &&
+        s.bus.riders[j].on &&
+        (s.bus.phase === 'ready' ? s.bus.ready : s.bus.went).includes(j)
+      )
+    }
+    let seen = 0
+    for (const { at, v, where, line } of all())
+      for (const b of line?.buttons ?? []) {
+        if (b.act !== 'take' && b.act !== 'come') continue
+        seen++
+        expect([at, where, b.act, takes(v, b)]).toEqual([at, where, b.act, true])
+      }
+    expect(seen).toBeGreaterThan(50)
+    /* and the full bus is a real refusal, not a fixture the check cannot see */
+    const full = view(DEE, phases.find(([p]) => p === 'window, a full bus')![1])
+    expect(takes(full, { act: 'take', label: '', n: 2, toy: 'fourrow' })).toBe(false)
+    const fullLanding = view(DEE, phases.find(([p]) => p === 'landing, a full bus')![1])
+    expect(takes(fullLanding, { act: 'come', label: '', n: 2, toy: 'fourrow' })).toBe(false)
+    expect(text(fullLanding)).toBe(
+      'The bus is leaving for Four in a row with 3 riders. The bus is full.',
+    )
+    expect(busLine(fullLanding)).toBeNull()
+    /* and three answers spent is a real refusal too: no Come too, and the words say you stay */
+    const spentLanding = view(DEE, phases.find(([p]) => p === 'landing, three answers spent')![1])
+    expect(takes(spentLanding, { act: 'come', label: '', n: 2, toy: 'fourrow' })).toBe(false)
+    expect(text(spentLanding)).toBe(
+      "The bus is leaving for Four in a row with 3 riders. You're staying here this stop.",
+    )
+    expect(busLine(spentLanding)).toBeNull()
+    /* one answer short of it, Come too is offered and taken */
+    const one = view(DEE, landingAt({ leaveAt: NOW - 300, presses: { [`${DEE}:2:fourrow`]: 2 } }))
+    const come = phaseLine(one)!.buttons.find((b) => b.act === 'come')!
+    expect(takes(one, come)).toBe(true)
+    expect(busLine(one)?.buttons).toEqual([come])
+  })
+
+  it('the line above the toy never offers what the panel does not', () => {
+    const same = (a: BusButton, b: BusButton) =>
+      a.act === b.act && a.n === b.n && a.toy === b.toy && a.leaves === b.leaves
+    let seen = 0
+    for (const [phase, p] of phases)
+      for (const [role, over] of roles) {
+        const v = view(ids[role.split(',')[0]], p, over)
+        for (const offer of offers(v.bus)) {
+          const above = busLine(v, offer)
+          const panel = lineWith(v, offer)
+          for (const b of above?.buttons ?? []) {
+            seen++
+            const at = [phase, role, offer?.why ?? null, b.act]
+            expect([at, panel?.buttons.some((x) => same(x, b))]).toEqual([at, true])
+          }
+        }
+      }
+    expect(seen).toBeGreaterThan(80)
+  })
+
+  it('a no keeps the way back where the finger was (defect c)', () => {
+    const win = phases.find(([p]) => p === 'window, Bo and Cy said no')![1]
+    for (const over of [{}, { seated: true }, { inMatch: true }]) {
+      const cy = view(CY, win, over)
+      const above = busLine(cy)!
+      /* the way back is there, on the element the no was pressed on */
+      expect(above.buttons.map((b) => SLOT[b.act])).toEqual([SLOT.stay])
+      expect(above.buttons[0]).toEqual(
+        expect.objectContaining({ act: 'take', n: 2, toy: 'fourrow' }),
+      )
+      expect(above.text).toBe('🚌 Staying here: Four in a row in 12 s')
+    }
+    expect(busLine(view(CY, win, { seated: true }))!.buttons[0].label).toBe('Leave my game and go')
+    /* and once the count is out, what is true then */
+    expect(busLine(view(CY, { ...win, due: NOW - 1 }))!.text).toBe(
+      '🚌 Staying here: Four in a row is about to leave…',
+    )
+  })
+
+  it('the guide’s line never goes blank on the turn (defect d)', () => {
+    const turns = new Set<string>()
+    for (const last of [false, true])
+      for (const held of [false, true])
+        for (let now = NOW - 2000; now <= NOW + 70_000; now += 250) {
+          const stops = (last ? ['a', 'b', 'c', 'lamps', 'fourrow'] : ['lamps', 'fourrow']).map(
+            (t) => stop(t),
+          )
+          const v = view(
+            BO,
+            {
+              stops,
+              went: [0, 1, 2],
+              guide: 1,
+              leaveAt: NOW - 30_000,
+              openAt: NOW,
+              freeAt: NOW + 45_000,
+              ...(held ? { busy: [0], holdUntil: NOW + 30_000 } : {}),
+            },
+            { now, myToy: 'fourrow' },
+          )
+          const phase = phaseLine(v)!
+          const turn = phase.buttons.find((b) =>
+            ['roll', 'rollAnyway', 'fin', 'finAnyway'].includes(b.act),
+          )
+          const above = busLine(v)
+          const at = [last, held, now - NOW]
+          if (turn) {
+            turns.add(turn.act)
+            expect([at, above?.text]).toEqual([at, expect.stringContaining('Your turn')])
+            const own = phase.buttons.find((b) => b.act === 'roll' || b.act === 'fin')
+            expect([at, above?.buttons]).toEqual([at, own ? [own] : []])
+          }
+          if (now < NOW)
+            expect([at, above?.text]).toEqual([
+              at,
+              last ? '🚌 Your turn to open the finale soon' : '🚌 Your turn to roll soon',
+            ])
+        }
+    expect([...turns].sort()).toEqual(['fin', 'finAnyway', 'roll', 'rollAnyway'])
+    const v = view(BO, {
+      stops: [stop('lamps'), stop('fourrow')],
+      guide: 1,
+      openAt: NOW - 1,
+      busy: [0],
+      holdUntil: NOW + 9000,
+    })
+    expect(busLine(v)?.text).toBe('🚌 Your turn to roll when the game at Four in a row ends')
+    expect(
+      busLine(view(BO, { phase: 'choose', faces: ['fourrow', 'swarm', 'paint'], guide: 1 }))?.text,
+    ).toBe('🚌 Your turn to pick the next stop, in the party tour above')
+    expect(
+      busLine(view(ANN, { phase: 'choose', faces: ['fourrow', 'swarm', 'paint'], guide: 1 })),
+    ).toBeNull()
+  })
+
+  it('every line above the toy leads with 🚌, has one button at most, and names only this stop', () => {
+    const names = Object.values(LAB)
+    let seen = 0
+    for (const { at, v, where, line } of all()) {
+      if (where !== 'above the toy' || !line) continue
+      seen++
+      expect([at, line.text.startsWith('🚌 ')]).toEqual([at, true])
+      expect([at, line.buttons.length <= 1]).toEqual([at, true])
+      const b = v.bus
+      const allowed = [b.toy, b.stops[b.stops.length - 1]?.toy].map((t) => (t ? v.toy(t) : null))
+      for (const name of names)
+        if (line.text.includes(name))
+          expect([at, name, allowed.includes(name)]).toEqual([at, name, true])
+    }
+    expect(seen).toBeGreaterThan(100)
+  })
+
+  it('Come too is offered above the toy exactly while the riders are still landing, and lands after every one of them', () => {
+    /* Ann, Bo and Cy went; Eve said yes too and her request never reached the host, so she lands
+       after them (bus.ts's hopPlan); Dee pressed nothing. Five on the call. */
+    const people = 5
+    const gap = hopMs(people, 'fourrow')
+    const leaveAt = NOW + 3000
+    const bus = (me: string) =>
+      busFor(me, {
+        riders: [rider(ANN), rider(BO), rider(CY), rider(EVE)],
+        stops: [stop('lamps'), stop('fourrow')],
+        went: [0, 1, 2],
+        guide: 1,
+        leaveAt,
+        openAt: leaveAt + 4 * gap + KNOBS.DWELL_MS,
+        freeAt: leaveAt + 4 * gap + KNOBS.DWELL_MS + KNOBS.IDLE_MS,
+      })
+    const yes2 = { tour: 'tour0001', n: 2, toy: 'fourrow', leaves: null }
+    /* when each who said yes lands, from their own browser's plan: the departure heard 3 s early */
+    const hops = [ANN, BO, CY, EVE].map((id) =>
+      hopPlan(bus(id), leaveAt - 3000, yes2, people, new Set()),
+    )
+    const lastLanding = Math.max(...hops.map((h) => (h?.do === 'hop' ? h.at : -1)))
+    expect(hops.map((h) => h?.do)).toEqual(['hop', 'hop', 'hop', 'hop'])
+    const present = new Set([ANN, BO, CY, DEE, EVE])
+    let offered = 0
+    for (let now = leaveAt - 3000; now <= bus(DEE).openAt; now += 50) {
+      const dee = view(DEE, bus(DEE), { now, people, present, roster: present })
+      const above = busLine(dee)
+      const come = above?.buttons.find((b) => b.act === 'come')
+      /* the world: while somebody who said yes is still to land */
+      expect([now - leaveAt, !!come]).toEqual([now - leaveAt, now < lastLanding])
+      /* and the host agrees */
+      const host = { ...bus(BO), me: BO }
+      const ctx = {
+        now,
+        present,
+        roster: present,
+        meLive: true,
+        subOf: () => null,
+        people,
+        k: KNOBS,
+      }
+      const s = decide(host, ctx, DEE, {
+        v: 1,
+        t: 'ready',
+        tour: 'tour0001',
+        n: 2,
+        toy: 'fourrow',
+        on: true,
+      })
+      const took = s.bus.went.some((i) => s.bus.riders[i].id === DEE)
+      expect([now - leaveAt, took]).toEqual([now - leaveAt, !!come])
+      if (!come) continue
+      offered++
+      /* pressed now, Dee's own plan puts her after every rider, by rank × gap */
+      const mine = hopPlan(dee.bus, now, { ...yes2, come: true }, people, new Set())
+      expect([now - leaveAt, mine?.do === 'hop' && mine.at > lastLanding]).toEqual([
+        now - leaveAt,
+        true,
+      ])
+    }
+    expect(offered).toBeGreaterThan(10)
+  })
+})
+
+describe('step 6: two sentences for a screen reader', () => {
+  const choosing = (me: string, over: Partial<Bus> = {}) =>
+    busFor(me, {
+      phase: 'choose',
+      faces: ['fourrow', 'swarm', 'secret'],
+      guide: 0,
+      stops: [stop('lamps')],
+      ...over,
+    })
+  const picked = (toy = 'fourrow', over: Partial<Bus> = {}): Partial<Bus> => ({
+    phase: 'ready',
+    toy,
+    ready: [0],
+    readyAt: NOW,
+    due: NOW + 15_000,
+    stops: [stop('lamps')],
+    ...over,
+  })
+  it('a window the guide picked is said once, to everybody but the guide', () => {
+    expect(saidOf(choosing(BO), view(BO, picked()))).toBe(
+      'Ann picked Four in a row for the next stop. Press Take me there to come along.',
+    )
+    expect(saidOf(choosing(BO), view(BO, picked(), { seated: true }))).toBe(
+      'Ann picked Four in a row for the next stop. Press Leave my game and go to come along.',
+    )
+    expect(saidOf(choosing(DEE), view(DEE, picked('secret')))).toBe(
+      "Ann picked a toy that isn't in your Lab for the next stop, so you'll sit this one out.",
+    )
+    expect(saidOf(choosing(CY), view(CY, picked(), { myToy: 'fourrow' }))).toBe(
+      "Ann picked Four in a row for the next stop. You're already here.",
+    )
+    const sixteen = [rider(ANN), ...Array.from({ length: 15 }, (_, i) => rider(`z${i}`))]
+    expect(
+      saidOf(choosing(DEE, { riders: sixteen }), view(DEE, picked('fourrow', { riders: sixteen }))),
+    ).toBe('Ann picked Four in a row for the next stop. The bus is full.')
+    /* the guide picked it, and is told nothing */
+    expect(saidOf(choosing(ANN), view(ANN, picked()))).toBeNull()
+    /* a second state of the same window says nothing */
+    expect(saidOf(busFor(BO, picked()), view(BO, picked('fourrow', { ready: [0, 2] })))).toBeNull()
+    /* the dice choosing is still said as the dice */
+    expect(saidOf(choosing(BO), view(BO, picked('fourrow', { ready: [] })))).toBe(
+      "Ann didn't choose, so the dice chose Four in a row.",
+    )
+  })
+  it('a pick the host folded into one state with its roll is said all the same', () => {
+    /* ⚠️ THE CHOOSE IS NOT ALWAYS HEARD: the host's Outbox sends the latest of what it holds once a
+       STATE_GAP_MS, so a guide who rolls and picks inside a second sends pick → ready, and the
+       window opened in silence (measured on the dev call, 28 Nov 2026: phases pick, ready, pick on
+       the wire, and nothing said between "Ann started…" and the next stop) */
+    const before = busFor(BO, { phase: 'pick', stops: [stop('lamps')], guide: 0 })
+    expect(saidOf(before, view(BO, picked()))).toBe(
+      'Ann picked Four in a row for the next stop. Press Take me there to come along.',
+    )
+    expect(saidOf(busFor(ANN, before), view(ANN, picked()))).toBeNull()
+    /* and a skipped window, the next roll and its pick folded into one: the new window is said */
+    const skipped = busFor(CY, { ...picked('hex'), ready: [], guide: 0 })
+    expect(saidOf(skipped, view(CY, picked('fourrow', { guide: 1, ready: [1] })))).toBe(
+      'Bo picked Four in a row for the next stop. Press Take me there to come along.',
+    )
+    /* while a later state of one window, however it changed, is not a new one */
+    expect(saidOf(busFor(BO, picked()), view(BO, picked('fourrow', { ready: [] })))).toBeNull()
+  })
+  it('your turn to roll is said once a stop, when it opens', () => {
+    /* Bo is the guide at stop 2: the hook's run() asks at every moment, twice, as a render would */
+    const at = (now: number, over: Partial<Bus> = {}) =>
+      view(
+        BO,
+        {
+          stops: [stop('lamps'), stop('fourrow')],
+          guide: 1,
+          openAt: NOW,
+          freeAt: NOW + 45_000,
+          ...over,
+        },
+        { now },
+      )
+    let told: string | null = null
+    const said: [number, string][] = []
+    const ask = (v: View) => {
+      for (let i = 0; i < 2; i++) {
+        const r = turnSaid(told, v)
+        told = r.told
+        if (r.text) said.push([v.now - NOW, r.text])
+      }
+    }
+    for (let now = NOW - 5000; now <= NOW + 5000; now += 250) ask(at(now))
+    expect(said).toEqual([[0, 'Your turn to roll.']])
+    /* the next stop says it again, at its own openAt; the finale says its own */
+    for (let now = NOW + 30_000; now <= NOW + 40_000; now += 250)
+      ask(
+        at(now, {
+          stops: [stop('lamps'), stop('fourrow'), stop('hex')],
+          openAt: NOW + 35_000,
+          stateAt: NOW + 30_000,
+        }),
+      )
+    const fin = ['a', 'b', 'c', 'd', 'e'].map((t) => stop(t))
+    for (let now = NOW + 60_000; now <= NOW + 70_000; now += 250)
+      ask(at(now, { stops: fin, openAt: NOW + 65_000, stateAt: NOW + 60_000 }))
+    expect(said).toEqual([
+      [0, 'Your turn to roll.'],
+      [35_000, 'Your turn to roll.'],
+      [65_000, 'Your turn to open the finale.'],
+    ])
+    /* never at stop 0, nor to anybody who is not the guide */
+    expect(turnSaid(null, view(ANN, { guide: 0 })).text).toBeNull()
+    expect(
+      turnSaid(null, view(ANN, { stops: [stop('lamps')], guide: 1, openAt: NOW - 1 })).text,
+    ).toBeNull()
+  })
+  it('a turn passed in words is not said again when it opens', () => {
+    /* nobody took the bus to Hex, so it's Bo's turn — the skip is said (saidOf), and the hook counts
+       that as the turn told: what useBus's apply does is told = turnSaid(told, view).told */
+    const prev = busFor(BO, {
+      phase: 'ready',
+      toy: 'hex',
+      ready: [],
+      stops: [stop('lamps')],
+      guide: 0,
+    })
+    const next = view(BO, {
+      stops: [stop('lamps')],
+      guide: 1,
+      openAt: NOW - 60_000,
+      freeAt: NOW + 45_000,
+    })
+    expect(saidOf(prev, next)).toBe("Nobody took the bus to Hex, so it's your turn.")
+    const told = turnSaid(null, next).told
+    expect(turnSaid(told, next).text).toBeNull()
+    expect(turnSaid(told, { ...next, now: NOW + 1000 }).text).toBeNull()
+  })
+})
+
+describe('the line floats only to ask something with a clock (pins)', () => {
+  const win = {
+    phase: 'ready' as const,
+    toy: 'fourrow',
+    ready: [0],
+    readyAt: NOW - 3000,
+    due: NOW + 12_000,
+    stops: [stop('lamps')],
+  }
+  const count = {
+    stops: [stop('lamps'), stop('fourrow')],
+    went: [0, 1, 2],
+    guide: 1,
+    leaveAt: NOW + 1000,
+    openAt: NOW + 30_000,
+  }
+  const thisWindow = 'tour0001:2:fourrow'
+  /** the line as drawn for `me`, and whether it floats */
+  const at = (me: string, p: Partial<Bus>, v: Partial<View>, declined: Declined) => {
+    const view_ = view(me, p, v)
+    const line = busLine(view_)!
+    return { line, pin: pins(view_, line, declined) }
+  }
+  it('take, stay and come float; never seated, in a match, or after a no to this departure', () => {
+    const yes = { consent: { tour: 'tour0001', n: 2, toy: 'fourrow', leaves: null } }
+    const asks: [string, string, Partial<Bus>, Partial<View>][] = [
+      ['take', DEE, win, {}],
+      ['stay', BO, win, yes],
+      ['stay, counting', BO, count, { ...yes, hopAt: NOW + 900 }],
+      ['come', DEE, count, {}],
+    ]
+    /* a no to this departure said in the window, one said during the count, one to another stop */
+    const nos: Declined[] = [
+      null,
+      { key: thisWindow, phase: 'ready' },
+      { key: thisWindow, phase: 'pick' },
+      { key: 'tour0001:1:lamps', phase: 'ready' },
+    ]
+    for (const [what, me, p, v] of asks)
+      for (const seated of [false, true])
+        for (const inMatch of [false, true])
+          for (const declined of nos) {
+            const { line, pin } = at(me, p, { ...v, seated, inMatch }, declined)
+            const c = [what, seated, inMatch, declined]
+            expect([c, line.buttons.length]).toEqual([c, 1])
+            /* the world: something to answer, against a clock, not over your own game — and not a
+               departure you said no to before it moved on (its phase has changed since) */
+            const phase = p.phase ?? 'pick'
+            const moved = declined?.key === thisWindow && declined.phase !== phase
+            expect([c, pin]).toEqual([c, !seated && !inMatch && !moved])
+          }
+  })
+  it('a no keeps the way back under the finger: pressed in the floating line, it still floats', () => {
+    /* Dee, scrolled down to the stage, answers the window in the floating line and changes her
+       mind: each press lands on the button the last one left, and that button stays in view (the
+       26 Nov sketch measured the line's slot 108 px above the screen, so a line that stops floating
+       takes its button off the screen with the focus still on it — measured on the dev call at 375,
+       28 Nov 2026: the way back at top −99) */
+    let consent: View['consent'] = null
+    let declined: Declined = null
+    const press = (v: View, line: Line) => {
+      const a = answerOf(v.bus, line.buttons[0], null, null)!
+      declined = a.declined
+      consent = a.press.on
+        ? { tour: v.bus.tour, n: a.press.n, toy: a.press.toy, leaves: null }
+        : null
+    }
+    const seen: [string, string, boolean][] = []
+    const look = (p: Partial<Bus>, v: Partial<View> = {}) => {
+      const view_ = view(DEE, p, { consent, ...v })
+      const line = busLine(view_)!
+      const pin = pins(view_, line, declined)
+      seen.push([line.buttons[0].act, SLOT[line.buttons[0].act], pin])
+      return { view_, line }
+    }
+    for (let i = 0; i < 3; i++) {
+      const { view_, line } = look(win)
+      press(view_, line)
+    }
+    look(win) // the answer the third press left
+    expect(seen).toEqual([
+      ['take', 'yes', true],
+      ['stay', 'yes', true],
+      ['take', 'yes', true],
+      ['stay', 'yes', true],
+    ])
+    /* Stay here, then the bus leaves without her: Come too is not a way back from a press she made
+       in that line, and does not chase her through the landing */
+    const yes = look(win)
+    press(yes.view_, yes.line)
+    seen.length = 0
+    look(count)
+    expect(seen).toEqual([['come', 'yes', false]])
+    /* Bo, counting down to his own hop, presses Stay here in the floating line: Come too, on the same
+       element, is the way back, and floats while the riders land */
+    const bo = view(BO, count, {
+      consent: { tour: 'tour0001', n: 2, toy: 'fourrow', leaves: null },
+      hopAt: NOW + 900,
+    })
+    const stay = busLine(bo)!
+    expect(stay.buttons.map((b) => b.act)).toEqual(['stay'])
+    const a = answerOf(bo.bus, stay.buttons[0], null, null)!
+    const after = view(BO, count, { consent: null })
+    const come = busLine(after)!
+    expect(come.buttons.map((b) => SLOT[b.act])).toEqual([SLOT.stay])
+    expect(pins(after, come, a.declined)).toBe(true)
+  })
+  it('a no in the window is a no through the count and the landing: Come too there does not float', () => {
+    /* Cy said Not this one to stop 2's window; the bus left without her, and the line offers Come too */
+    const { line, pin } = at(CY, count, {}, { key: thisWindow, phase: 'ready' })
+    expect(line.buttons.map((b) => b.act)).toEqual(['come'])
+    expect(pin).toBe(false)
+  })
+  it('nothing without a clock floats: Catch up, an offer, the guide’s rows, waiting for your game', () => {
+    const rows: [string, string, Partial<Bus>, Partial<View>][] = [
+      ['catch up', DEE, { ...count, leaveAt: NOW - 9000, openAt: NOW + 9000 }, {}],
+      [
+        'the guide, soon',
+        BO,
+        { ...count, leaveAt: NOW - 9000, openAt: NOW + 9000 },
+        { myToy: 'fourrow' },
+      ],
+      [
+        'the guide, the turn',
+        BO,
+        { ...count, leaveAt: NOW - 30_000, openAt: NOW - 1 },
+        { myToy: 'fourrow' },
+      ],
+      [
+        'the guide picking',
+        BO,
+        { phase: 'choose', faces: ['hex', 'swarm', 'paint'], guide: 1 },
+        {},
+      ],
+      [
+        'your game',
+        ANN,
+        { ...count, leaveAt: NOW - 30_000, openAt: NOW - 1, busy: [0], holdUntil: NOW + 9000 },
+        { myToy: 'fourrow' },
+      ],
+    ]
+    for (const [what, me, p, v] of rows) {
+      const { line, pin } = at(me, p, v, null)
+      expect([what, !!line, pin]).toEqual([what, true, false])
+    }
   })
 })

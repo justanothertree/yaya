@@ -2,7 +2,8 @@ import { onParty, sendParty, voiceSession } from '../voice/voiceSession'
 import { together } from './together'
 import { isCursorSkin, myCursor, onCursorChange, type CursorSkin } from '../ui/cursorSkin'
 import { labSocial } from '../lab/social/social'
-import { isToyId } from '../lab/social/gate'
+import { isToyId, labFacts, labWhere } from '../lab/social/gate'
+import { follows } from '../lab/social/following'
 import { TOY_EVENT, currentToy } from '../lab/links'
 import { TAP_MS } from './cursorPlace'
 
@@ -175,6 +176,17 @@ export type PartyHere = {
    * arrival (isToyId); the Lab draws it only if it names a toy it has.
    */
   sub?: string
+  /**
+   * Whom they follow on the Lab (TourStrip's Follow), told so the one they follow can see it.
+   *
+   * ⚠️ A NEW THING LEAVING YOUR MACHINE, AND GATED LIKE `sub` (Evan, 26 Nov 2026: "a leader can see
+   * who is following them"). Said only beside your toy, and only while the one you follow is
+   * showing theirs (gate.ts's labWhere) — so it reaches only people who are friends of you both —
+   * and drawn only on the leader's own screen (tour.ts's followsMe). Never stored, never a
+   * control: the leader learns it and can do nothing with it, and it goes the moment the follow
+   * does. Checked on arrival (labFacts): only beside a toy, naming somebody else.
+   */
+  fol?: string
   at: number
 }
 
@@ -335,12 +347,19 @@ function announceHere() {
   const route = currentRoute()
   /* ⚠️ THE TOY ONLY WHEN THE LAB'S GATE SAYS SO: everyone else in the call is a friend. The page
      itself has always gone out to the whole call; which toy you are on is the new, finer fact,
-     and it goes to friends or to nobody. */
-  const toy = route === 'lab' && labSocial.allowed() ? currentToy() : null
+     and it goes to friends or to nobody. Whom you follow goes beside it, and only while they are
+     showing their own toy — one rule for both, gate.ts's labWhere. */
+  const following = follows.get()
   sendParty('where', {
     route,
     ...(id === 'system' ? {} : { skin: id }),
-    ...(toy ? { sub: toy } : {}),
+    ...labWhere({
+      route,
+      allowed: labSocial.allowed(),
+      toy: currentToy(),
+      following,
+      leader: following ? state.here[following] : undefined,
+    }),
   })
 }
 
@@ -349,7 +368,7 @@ function whereFrom(
   m: { from: string; name?: unknown },
   route: string,
   skin?: CursorSkin,
-  sub?: string | null,
+  said?: { sub?: unknown; fol?: unknown },
 ): PartyHere {
   return {
     id: m.from,
@@ -360,14 +379,10 @@ function whereFrom(
        second — rebuilt without this the skin would be wiped by the very next sample and the
        cursor would flicker back to the default arrow almost immediately. */
     skin: skin ?? state.here[m.from]?.skin,
-    /* a `where` says which toy outright (null: none); a pointer sample keeps the one known, the
-       same reason as the skin above — and a page that is not the Lab has no toy at all */
-    sub:
-      route !== 'lab'
-        ? undefined
-        : sub === undefined
-          ? state.here[m.from]?.sub
-          : (sub ?? undefined),
+    /* a `where` says which toy, and whom they follow, outright (none: none); a pointer sample
+       keeps what is known, the same reason as the skin above — and a page that is not the Lab
+       has neither (gate.ts's labFacts) */
+    ...labFacts(state.here[m.from], m.from, route, said),
     at: performance.now(),
   }
 }
@@ -413,15 +428,19 @@ export const party = {
         return
       }
       if (m.kind === 'where') {
-        const b = m.body as { route?: unknown; skin?: unknown; sub?: unknown }
+        const b = m.body as { route?: unknown; skin?: unknown; sub?: unknown; fol?: unknown }
         // somebody else's string, on its way into a lookup and a title attribute
         if (typeof b?.route !== 'string' || b.route.length > 64) return
         /* checked against the real list rather than taken as given: it decides which picture
            gets drawn, and the client that sent it is one anybody can rewrite */
         const skin = isCursorSkin(b.skin) && b.skin !== 'system' ? b.skin : undefined
-        const sub = isToyId(b.sub) ? b.sub : null
         const isNew = !state.here[m.from]
-        set({ here: { ...state.here, [m.from]: whereFrom(m, b.route, skin, sub) } })
+        set({
+          here: {
+            ...state.here,
+            [m.from]: whereFrom(m, b.route, skin, { sub: b.sub, fol: b.fol }),
+          },
+        })
         /* ⚠️ SOMEBODY HEARD FOR THE FIRST TIME IS ANSWERED AT ONCE. They may have just switched
            sharing on, and everything said before that went past them unheard (reciprocity, above)
            — so without a reply they learn where you are only at your next heartbeat, up to five
@@ -507,6 +526,11 @@ export const party = {
     window.addEventListener(TOY_EVENT, announceHere)
     // and the Lab's gate opening or closing changes what `where` may say, so say it again
     const offLab = labSocial.subscribe(announceHere)
+    /* and so does whom you follow: the one you follow sees it start and stop at once, not at the
+       next heartbeat. ⚠️ A CHANGE ONLY: the store notifies on nothing else, so this is one `where`
+       per Follow, Stop or pick that ends a follow — and the one you follow going quiet or coming
+       back sends nothing extra (the heartbeat, and the reply to a newcomer below, carry it) */
+    const offFollow = follows.subscribe(announceHere)
 
     const beat = window.setInterval(announceHere, HERE_MS)
 
@@ -564,6 +588,7 @@ export const party = {
       offVoice,
       offAll,
       offLab,
+      offFollow,
       () => window.removeEventListener(TOY_EVENT, announceHere),
       () => window.removeEventListener('pointermove', move),
       () => window.removeEventListener('pointerdown', tap),

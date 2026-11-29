@@ -24,6 +24,8 @@ import { onParty, sendParty, voiceSession } from '../voice/voiceSession'
  * Anyone may offer; nobody is made to follow. Following is a LOCAL decision and the sharer is
  * never told — there is no "Evan is watching your window" signal, because that would turn a
  * convenience into an audience, and people behave differently in front of an audience.
+ * (The Lab's Follow is the one exception, and an audience of one: its leader sees who follows
+ * them, Evan's call of 26 Nov 2026 — src/lab/social/gate.ts's labWhere. A shared window is not.)
  *
  * A follower's own controls keep working. Touching one stops you following rather than fighting
  * the incoming state, which is the only behaviour that does not feel broken: a slider that snaps

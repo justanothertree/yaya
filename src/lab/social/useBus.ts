@@ -22,14 +22,12 @@ import {
   closeOf,
   closedFor,
   consentAfter,
-  holdOn,
   holds,
   hopPlan,
   hostOf,
   keepAside,
   keptFor,
   knobs,
-  landedAt,
   leads,
   listen,
   meant,
@@ -40,8 +38,8 @@ import {
   rideStep,
   rollFaces,
   sitNow,
-  stallsAt,
   startTour,
+  wakesOf,
   tick,
   tourIdFrom,
   windowGone,
@@ -66,6 +64,7 @@ import {
   SHARING_OFF,
   TOUR_BACK,
   arrivedWords,
+  busLine,
   catchUpToy,
   faceCard,
   followEndedWords,
@@ -74,6 +73,7 @@ import {
   leavingSaid,
   leavingSaidAt,
   lineWith,
+  pins,
   missedWords,
   phaseLine,
   riderWords,
@@ -82,7 +82,10 @@ import {
   startedRow,
   startedWords,
   toyOf,
+  turnSaid,
+  answerOf,
   type BusButton,
+  type Declined,
   type View,
 } from './busWords'
 import { busNow, type BusModel, type BusNow, type Offer } from './busNow'
@@ -237,6 +240,11 @@ type Local = {
   noTo: string | null
   /** the window whose "about to leave" the status region has had (busWords's leavingSaid) */
   told: string | null
+  /** the turn whose "Your turn to roll." the status region has had (busWords's turnSaid) */
+  turnTold: string | null
+  /** my last no here, and the phase it was said in: the line above the toy stops floating once the
+      bus has moved on from it (busWords's pins) */
+  declined: Declined
   /** the tour as it was when listening last stopped, when, and in which call (engine.restore) */
   kept: Kept
   /** a pause said so (GATE_SHUT, SHARING_OFF): what comes back says so too */
@@ -299,6 +307,8 @@ export function useBus(a: BusInputs): BusApi {
     rolled: null,
     noTo: null,
     told: null,
+    turnTold: null,
+    declined: null,
     kept: null,
     paused: false,
     listenAt: 0,
@@ -445,7 +455,12 @@ export function useBus(a: BusInputs): BusApi {
       if (L.closed && !closedFor(L.closed, L.bus)) L.closed = null
       if (L.pending && L.bus.seq !== L.pending.seq) L.pending = null
       const said = saidOf(prev, view(c))
-      if (said) say(said)
+      if (said) {
+        say(said)
+        /* a turn passed in words — "…so it's your turn." — has been said: not again at openAt */
+        const turn = turnSaid(L.turnTold, view(c))
+        if (turn.text) L.turnTold = turn.told
+      }
     }
 
     /** what may go now goes — only while live, which is when my `where` names my toy */
@@ -616,41 +631,19 @@ export function useBus(a: BusInputs): BusApi {
       timer.current = 0
       const b = L.bus
       if (!b) return
-      const now = performance.now()
-      const people = inp().roster.size
-      const ts: number[] = []
+      const c = ctx()
+      const now = c.now
+      /* every moment the bus can change by itself (bus.ts's wakesOf), and this page's own */
+      const ts = wakesOf(b, c)
       const add = (t: number | null | undefined) => {
         if (typeof t === 'number' && Number.isFinite(t) && t > now) ts.push(t)
       }
-      /* a countdown on screen changes on the whole second, and a hold on the whole minute */
       const every = (t: number, unit: number) => {
         if (t > now) add(t - (Math.ceil((t - now) / unit) - 1) * unit)
       }
-      if (!b.heard) add(b.syncAt + k.SYNC_MS)
       add(L.listenAt + k.SYNC_MS)
-      if (b.asking && b.hellos === 1) add(b.lastHello + k.HELLO_RETRY_MS)
-      if (holds(b) && b.phase !== 'end') {
-        add(b.due)
-        add(b.openAt)
-        add(b.freeAt)
-        add(b.holdUntil)
-        add(b.leaveAt)
-        add(landedAt(b, people))
-        if (b.phase === 'ready') {
-          add(b.readyAt + k.READY_MIN_MS)
-          every(b.due, 1000)
-          add(leavingSaidAt(b, k))
-        }
-        if (holdOn(b, { now, present: inp().present })) every(b.holdUntil, 60_000)
-        if (b.guideAway !== null) add(b.guideAway + k.GUIDE_GONE_MS)
-        if (b.quietSince !== null) add(b.quietSince + k.ABANDON_MS)
-        /* the moment nobody driving it would leave it abandoned here: Start is drawn then */
-        add(stallsAt(b, k))
-        /* ⚠️ AND, DECIDING IT, THE BEAT (bus.ts's tick): asked for nothing else, the clock may not
-           wake again before the tour's next deadline, ten minutes off between stops — and every
-           screen holding it would give it up in STALL_MS */
-        if (leads(b, ctx())) add(b.stateAt + k.BEAT_MS)
-      }
+      /* "about to leave", said once the departure is late (busWords's leavingSaidAt) */
+      if (holds(b) && b.phase === 'ready') add(leavingSaidAt(b, k))
       add(L.box.dueAt())
       if (L.hop) {
         add(L.hop.at)
@@ -680,6 +673,10 @@ export function useBus(a: BusInputs): BusApi {
       const leaving = leavingSaid(L.told, shown(c))
       L.told = leaving.told
       if (leaving.text) say(leaving.text)
+      /* and the turn to roll, once a stop, at the moment it opens (openAt is a time, not a state) */
+      const turn = turnSaid(L.turnTold, shown(c))
+      L.turnTold = turn.told
+      if (turn.text) say(turn.text)
       pump(c.now)
       if (L.pending && c.now >= L.pending.until) L.pending = null
       if (L.flash && c.now >= L.flash.until) L.flash = null
@@ -717,15 +714,9 @@ export function useBus(a: BusInputs): BusApi {
       L.offer = null
       L.closed = null
       L.pending = null
+      L.declined = null
       apply(startTour(b, c, tourIdFrom(crypto.getRandomValues(new Uint8Array(8)))), c)
       run()
-    }
-
-    /** what a yes here would leave behind, as its label says it (busWords's takeLabel) */
-    const leavesNow = (): Leaves => {
-      const i = inp()
-      if (i.held !== null && i.held === i.current) return { seat: i.current }
-      return i.inMatch ? { match: true } : null
     }
 
     const act = (btn: BusButton) => pressing(() => acting(btn))
@@ -762,15 +753,17 @@ export function useBus(a: BusInputs): BusApi {
           break
         case 'take':
         case 'come':
-          if (!btn.toy || btn.n === undefined) return
-          stopFollowing()
-          press({ t: 'ready', on: true, n: btn.n, toy: btn.toy }, leavesNow())
-          break
         case 'no':
-        case 'stay':
-          if (!btn.toy || btn.n === undefined) return
-          press({ t: 'ready', on: false, n: btn.n, toy: btn.toy })
+        case 'stay': {
+          /* what it asks is what its button said (busWords's answerOf): the departure and toy it
+             was drawn for, and for a yes what its words said it leaves, never what the page is doing */
+          const a = answerOf(b, btn, i.held, i.current)
+          if (!a) return
+          if (a.press.on) stopFollowing()
+          L.declined = a.declined
+          press(a.press, a.leaves)
           break
+        }
         case 'go':
           if (L.pending?.key === 'go') return
           press({ t: 'go' }, null, 'go')
@@ -836,6 +829,8 @@ export function useBus(a: BusInputs): BusApi {
       L.asked = null
       L.noTo = null
       L.told = null
+      L.turnTold = null
+      L.declined = null
       L.focusFaces = null
       L.rolled = null
       busNow.clear()
@@ -918,7 +913,7 @@ function placeOf(v: View, id: string, me: string): Place {
 /** everything the panel draws, in words (busWords.ts), from the bus and this browser's own part */
 function modelOf(
   v: View,
-  L: Pick<Local, 'offer' | 'flash' | 'pending' | 'closed' | 'hop' | 'consent'>,
+  L: Pick<Local, 'offer' | 'flash' | 'pending' | 'closed' | 'hop' | 'consent' | 'declined'>,
   me: string,
 ): BusModel {
   const b = v.bus
@@ -927,6 +922,11 @@ function modelOf(
   const line = L.flash
     ? { text: L.flash.text, buttons: [] }
     : (lineWith(v, L.offer) ?? { text: '', buttons: [] })
+  /* above the toy: the hop itself while it shows, else what the bus wants of you (busLine) */
+  const top = L.flash ? { text: L.flash.text, buttons: [] } : busLine(v, L.offer)
+  /* it floats in view while it asks something with a clock, never over your game, never after a
+     no (busWords's pins); the hop's own words never float */
+  const above = top && { ...top, pin: !L.flash && pins(v, top, L.declined) }
   /* the phone's row says the opening in a line, not a paragraph */
   const row =
     b.phase === 'pick' && !stop && line.text === startedWords(v) ? startedRow(v) : line.text
@@ -939,6 +939,7 @@ function modelOf(
     view: v,
     heading: heading(v),
     line,
+    above,
     row,
     faces:
       b.phase === 'choose' && b.faces
