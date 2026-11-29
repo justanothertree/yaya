@@ -20,7 +20,11 @@ import { rescueFocus } from '../../gpu/focusRescue'
 import { heldSeat } from './held'
 import { hashParam } from '../links'
 import {
+  LEAD_SETTLE_MS,
   followStep,
+  leadSaid,
+  leadWords,
+  leaderSees,
   placeWords,
   summaryOf,
   surprise,
@@ -69,6 +73,12 @@ const START = { act: 'start', label: '🚌 Start a party tour' } as const
 const OFF = { act: 'off', label: 'Hop off' } as const
 /** viewing a saved match: the address carries `&match=`, and a move would rebuild it without */
 const inMatchNow = () => !!hashParam('match')
+/**
+ * Who the leader's screen reader has been told follows them (tour.ts's leadSaid), for the call it
+ * was said in. ⚠️ IN THE MODULE, NOT THE STRIP: a strip that remounts — the Lab left for another
+ * page and come back to — is not a follow starting, and would otherwise say it again.
+ */
+let told: { room: string | null; heard: ReadonlySet<string> } = { room: null, heard: new Set() }
 
 export function TourStrip({
   current,
@@ -158,7 +168,10 @@ export function TourStrip({
   /* ⚠️ ONE STATUS REGION FOR THE FOLLOW AND THE BUS, THE LATEST SENTENCE WINNING. Two regions
      would each be read out, in whichever order the screen reader takes them, and the bus ending a
      follow is one event that both of them would want to describe. */
-  const [said, say] = useState('')
+  /* a sentence said again is written again: kept as a count beside the words, so the region's
+     one line is a new node each time and "Bo is following you." twice is read twice */
+  const [said, setSaid] = useState({ text: '', n: 0 })
+  const say = useCallback((text: string) => setSaid((s) => ({ text, n: s.n + 1 })), [])
   const statusRef = useRef<HTMLParagraphElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const noteRef = useRef<HTMLParagraphElement>(null)
@@ -169,7 +182,7 @@ export function TourStrip({
       noteRef.current?.focus({ preventScroll: true })
     heldFocusRef.current = false
   }, [why])
-  const { step, follow } = useFollow({
+  const { step, hidden, follow } = useFollow({
     inCall: call !== '',
     onLabPage: route === 'lab',
     following,
@@ -209,6 +222,33 @@ export function TourStrip({
     say,
   })
   const riding = !!bus.model?.riding
+  const descId = useId()
+
+  /* the leader hears a follow start, once (tour.ts's leadSaid): keyed on who follows and who is
+     quiet, so a heartbeat or a pointer moving asks nothing. Asked only while your own `where`
+     names your toy — the strip showing places, your tab visible — and nobody is let go until that
+     has lasted LEAD_SETTLE_MS, since every follower's `fol` waits for it */
+  const people = tour?.why === null && !hidden ? tour.people : null
+  const followKey = people ? people.map((p) => `${p.id}:${p.followsMe}:${p.place.at}`).join() : ''
+  const peopleRef = useRef(people)
+  peopleRef.current = people
+  const showingSince = useRef<number | null>(null)
+  const [settleTick, setSettleTick] = useState(0)
+  const showing = people !== null
+  useEffect(() => {
+    if (told.room !== room) told = { room, heard: new Set() }
+    const now = performance.now()
+    if (!showing) showingSince.current = null
+    else showingSince.current ??= now
+    const since = showingSince.current
+    const settled = since !== null && now - since >= LEAD_SETTLE_MS
+    const r = leadSaid(told.heard, peopleRef.current, settled)
+    told = { room, heard: r.heard }
+    if (r.text) say(r.text)
+    if (since === null || settled) return
+    const t = window.setTimeout(() => setSettleTick((n) => n + 1), since + LEAD_SETTLE_MS - now + 5)
+    return () => window.clearTimeout(t)
+  }, [followKey, room, showing, settleTick, say])
 
   /* what a screen reader hears: the follow starting, moving, offering and stopping — never the
      waits, which change as the leader wanders and would talk over the call.
@@ -219,7 +259,7 @@ export function TourStrip({
      another new region when the tour did. */
   const live = (
     <p className="sr-only" role="status">
-      {said}
+      <span key={said.n}>{said.text}</span>
     </p>
   )
 
@@ -307,6 +347,7 @@ export function TourStrip({
           toyName={toyName}
           onGo={onGo}
           followed={following === p.id}
+          describedBy={descId}
           onFollow={() => {
             if (following === p.id) return follow(null)
             /* ⚠️ FOLLOW STAYS WHILE YOU RIDE, AND PRESSING IT IS GETTING OFF: a follow and a seat on
@@ -322,10 +363,26 @@ export function TourStrip({
       ))}
     </ul>
   )
+  /* what pressing Follow tells, said before the press: every Follow not yet pressed is described
+     by it. Hidden, so it is read as each one's description and never again as a line of its own */
+  const followTells = (
+    <span id={descId} hidden>
+      The friend you follow can see that you&apos;re following them.
+    </span>
+  )
 
+  /* the leader's one line: who follows them now — and nothing at nought (tour.ts's leadWords) */
+  const leadText = leadWords(tour.people)
+  const lead = leadText && (
+    <p className="lab-tour-lead">
+      <span aria-hidden>👣 </span>
+      {leadText}
+    </p>
+  )
   const row = following && step && (
     <FollowRow
       step={step}
+      sees={leaderSees(step, hidden)}
       name={leaderName}
       toyName={toyName}
       onGo={onLead}
@@ -356,7 +413,9 @@ export function TourStrip({
           )}
           {panel}
           {row}
+          {lead}
           {list}
+          {followTells}
         </section>
       </div>
     )
@@ -410,6 +469,7 @@ export function TourStrip({
         </div>
         {panel}
         {row}
+        {lead}
         {open && (
           <div className="lab-tour-head">
             <span className="lab-tour-acts">
@@ -420,6 +480,7 @@ export function TourStrip({
           </div>
         )}
         {list}
+        {followTells}
       </section>
     </div>
   )
@@ -430,12 +491,15 @@ function Chip({
   toyName,
   onGo,
   followed,
+  describedBy,
   onFollow,
 }: {
   p: Shadow
   toyName: (toy: string) => string
   onGo: (toy: string) => void
   followed: boolean
+  /** the sentence saying the one you follow can see it, for a Follow not yet pressed */
+  describedBy: string
   onFollow: () => void
 }) {
   const at = p.place
@@ -473,6 +537,7 @@ function Chip({
       <button
         className={`btn btn-ghost lab-tour-follow${followed ? ' is-on' : ''}`}
         aria-label={followed ? `Stop following ${p.name}` : `Follow ${p.name}`}
+        aria-describedby={followed ? undefined : describedBy}
         onClick={onFollow}
       >
         {followed ? 'Following' : 'Follow'}
@@ -481,8 +546,17 @@ function Chip({
   )
 }
 
-/** the follow row's words for a wait, an offer or a settled follow */
-function rowWords(step: FollowStep, name: string, toyName: (t: string) => string): string {
+/** what pressing Follow tells, said with the press while it is true (tour.ts's leaderSees) */
+const seesWords = (sees: boolean, name: string) =>
+  sees ? ` ${name} can see that you're following.` : ''
+
+/** the follow row's words for a wait, an offer or a settled follow; `sees`: tour.ts's leaderSees */
+function rowWords(
+  step: FollowStep,
+  sees: boolean,
+  name: string,
+  toyName: (t: string) => string,
+): string {
   if (step.do === 'offer') {
     const why =
       step.why === 'seat'
@@ -510,11 +584,14 @@ function rowWords(step: FollowStep, name: string, toyName: (t: string) => string
         return `You and ${name} swapped places. One of you will join the other in a moment.`
       default:
     }
-  return `You'll go where ${name} goes. Pick a toy yourself to stop.`
+  return sees
+    ? `You'll go where ${name} goes, and ${name} can see that you're following. Pick a toy yourself to stop.`
+    : `You'll go where ${name} goes. Pick a toy yourself to stop.`
 }
 
 function FollowRow({
   step,
+  sees,
   name,
   toyName,
   onGo,
@@ -522,6 +599,7 @@ function FollowRow({
   statusRef,
 }: {
   step: FollowStep
+  sees: boolean
   name: string
   toyName: (t: string) => string
   onGo: (toy: string) => void
@@ -533,7 +611,7 @@ function FollowRow({
       {/* focusable, so a follow move that takes away the control you were on leaves you here
           rather than on the page (useFollow), and the words you land on say why */}
       <p className="lab-tour-follow-say" ref={statusRef} tabIndex={-1}>
-        <b>👣 Following {name}.</b> {rowWords(step, name, toyName)}
+        <b>👣 Following {name}.</b> {rowWords(step, sees, name, toyName)}
       </p>
       <span className="lab-tour-follow-acts">
         {step.do === 'offer' && (
@@ -560,8 +638,10 @@ function FollowRow({
 /**
  * Following somebody: tour.ts's followStep, asked again whenever anything it reads changes, and
  * once more when a settle runs out. It moves you through GpuLab's `show` (onLead), which keeps the
- * follow; any toy you pick yourself goes through `pick`, which ends it. Nothing is sent that a
- * pick would not send: a move is one `where`, the same as choosing the toy by hand.
+ * follow; any toy you pick yourself goes through `pick`, which ends it. A move is one `where`, the
+ * same as choosing the toy by hand; and since the leader sees who follows them (gate.ts's
+ * labWhere), a change of whom you follow — Follow, Stop, a pick that ends it — is one `where` more,
+ * said at once so their strip is not a heartbeat behind (party.ts subscribes to following.ts).
  */
 function useFollow(a: {
   inCall: boolean
@@ -744,10 +824,13 @@ function useFollow(a: {
         statusRef.current?.focus({ preventScroll: true })
       left.current = { toy: current, at: now }
       onLead(s.toy)
-      setSaid(firstWords ?? `Following ${name} to ${toyName(s.toy)}.`)
+      setSaid(
+        firstWords ?? `Following ${name} to ${toyName(s.toy)}.${seesWords(leaderSees(s), name)}`,
+      )
       return
     }
-    if (started) setSaid(firstWords ?? `Following ${name}.`)
+    if (started)
+      setSaid(firstWords ?? `Following ${name}.${seesWords(leaderSees(s, hidden), name)}`)
     if (s.at !== undefined) {
       const t = window.setTimeout(() => setTick((n) => n + 1), Math.max(0, s.at - now) + 5)
       return () => window.clearTimeout(t)
@@ -785,5 +868,5 @@ function useFollow(a: {
     }
     a.onFollow(id)
   }
-  return { step, follow }
+  return { step, hidden, follow }
 }

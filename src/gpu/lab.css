@@ -408,6 +408,14 @@ html:has(.lab) {
   display: flex;
   gap: 0.4rem;
 }
+/* the leader's line: who follows them now. It wraps and never ellipses — on a phone it sits
+   outside the fold under the follow row, and a summary line that ellipses would cut the names */
+.lab-tour-lead {
+  margin: 0;
+  min-width: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
 .lab-tour-follow-say:focus {
   outline: none;
 }

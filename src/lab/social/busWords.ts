@@ -4,9 +4,11 @@
  * panel (later) only lays them out. The wording is the plan's (docs/2026-11-22-lab-tour.md, "What
  * friends see and do"), word for word where it gives one.
  *
- * ⚠️ COUNTS, NOT NAMES, FOR WHO IS GOING. The house rule is that a leader is never told who
- * follows (shared.ts, together.ts), so the ready check says "3 going so far" and names nobody. The
- * scoreboard names riders because boarding is a pressed, public act, as a seat at a table is.
+ * ⚠️ COUNTS, NOT NAMES, FOR WHO IS GOING, until Evan answers the bus plan's "Name who is going?".
+ * A Lab follow is told to its leader now (Evan, 26 Nov 2026; tour.ts's followsMe), and to nobody
+ * else; who is going is a different audience — everybody on the bus — so the ready check still
+ * says "3 going so far" and names nobody. The scoreboard names riders because boarding is a
+ * pressed, public act, as a seat at a table is.
  *
  * ⚠️ A TOY YOUR LAB DOES NOT LIST IS NEVER NAMED AS ONE YOU CAN OPEN. `{toy}` is the name in your
  * own Lab, or "a toy that isn't in your Lab" — hidden by its owner, or from a newer build.
