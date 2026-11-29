@@ -4,9 +4,9 @@ import type { Place } from './tour'
 /**
  * The party tour as this browser shows it now, and the one way to press any of its buttons — a
  * store in held.ts's shape, so what is drawn away from the strip can read the bus without
- * re-rendering the Lab round it: the line above the toy (BusLine) and the stars on the chips
- * (steps 6 and 7 of the plan), and a second Lab mounted at once, which draws from this and never
- * drives (useBus's owner token).
+ * re-rendering the Lab round it: the line above the toy (BusPanel's BusLine, step 6), the stars
+ * on the chips still to come (step 7 of the plan), and a second Lab mounted at once, which draws
+ * from this and never drives (useBus's owner token).
  *
  * useBus writes it, and only the Lab that drives the bus. Nothing here is sent or stored.
  */
@@ -51,6 +51,11 @@ export type BusModel = {
   line: Line
   /** the same, as a phone's one row says it */
   row: string
+  /**
+   * The line above the toy (BusPanel's BusLine): always led by 🚌, at most one button, null for
+   * none (busWords's busLine). `pin`: it stays in view while it asks something with a clock.
+   */
+  above: (Line & { pin: boolean }) | null
   faces: FaceEntry[] | null
   riders: RiderEntry[]
   /** the big 3-2-1 before your own hop, or null */

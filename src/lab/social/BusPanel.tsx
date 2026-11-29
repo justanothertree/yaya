@@ -1,6 +1,6 @@
-import { useId, type RefObject } from 'react'
-import { PENDING, type BusAct, type BusButton } from './busWords'
-import type { BusModel } from './busNow'
+import { useId, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
+import { PENDING, SLOT, type BusButton } from './busWords'
+import { busNow, type BusModel } from './busNow'
 import { Token } from './Token'
 
 /**
@@ -11,32 +11,9 @@ import { Token } from './Token'
  * line with one to three buttons, and the faces. On a phone it is one row under the summary,
  * outside the fold, like the follow row: the phase line and at most two buttons — Hop off lives in
  * the open list beside Call chat, and the riders are the chips'.
+ *
+ * And BusLine, the same tour in one line above the toy, for somebody scrolled down to the stage.
  */
-
-/**
- * ⚠️ A BUTTON KEEPS ITS ELEMENT WHEN IT TURNS INTO ITS OPPOSITE. Take me there becomes Stay here
- * where it stood, so the focus that pressed it is still on it; keyed by what it does, the press
- * would remount it and drop the focus on the page. And keyed by place it would be worse: Go now
- * arriving in front of a focused Stay here would make the focused element Go now.
- */
-const SLOT: Record<BusAct, string> = {
-  take: 'yes',
-  stay: 'yes',
-  come: 'yes',
-  no: 'no',
-  roll: 'roll',
-  rollFor: 'roll',
-  rollAnyway: 'roll',
-  go: 'go',
-  off: 'off',
-  fin: 'fin',
-  finAnyway: 'fin',
-  start: 'start',
-  another: 'start',
-  catchUp: 'catch',
-  close: 'close',
-  face: 'face',
-}
 
 /**
  * ⚠️ A BUS BUTTON THAT GOES HANDS THE FOCUS TO THE BUS, NEVER TO THE CONTROL BESIDE IT. The strip's
@@ -71,8 +48,8 @@ export function BusPanel({
   const headId = useId()
   if (!model || model.closed) return null
   const { line, faces, riders, count, pending } = model
-  /* the faces are cards of their own; Come too is the line above the toy's (step 6 of the plan) */
-  const own = line.buttons.filter((b) => b.act !== 'face' && b.act !== 'come')
+  /* the faces are cards of their own */
+  const own = line.buttons.filter((b) => b.act !== 'face')
   const buttons = wide
     ? /* the way off is always on screen for a rider, wherever the line is */
       model.riding && !own.some((b) => b.act === 'off')
@@ -179,6 +156,65 @@ export function BusPanel({
       )}
       {now}
       {cards}
+    </div>
+  )
+}
+
+/**
+ * The line above the toy: a direct child of the Lab, just before its `.lab-line`, at every width —
+ * what the bus wants of you now, always led by 🚌 and with at most one button (busWords's
+ * busLine), so somebody scrolled down to the stage, on a phone two screens below the strip, can
+ * still say Take me there, Stay here or Come too, and the guide can roll.
+ *
+ * ⚠️ IT READS busNow AND NOTHING ELSE, SO THE LAB ROUND IT NEVER RE-RENDERS. It sits between a
+ * 133-button picker and a toy that may be drawing every frame, and the bus changes on every second
+ * of a countdown: handed down as a prop, or read from a store GpuLab subscribed to, each of those
+ * seconds would render the whole picker. Subscribed here, a tick renders this line and no more.
+ * ⚠️ NOT A LIVE REGION: what it says is said to the strip's status region, once (useBus).
+ */
+export function BusLine() {
+  const now = useSyncExternalStore(busNow.subscribe, busNow.get, busNow.get)
+  const line = now.model?.above ?? null
+  const pending = now.model?.pending ?? null
+  const textId = useId()
+  const wrapRef = useRef<HTMLDivElement>(null)
+  /* ⚠️ A BUTTON THAT GOES HANDS THE FOCUS ON, as the strip's do. Take me there turns into Stay here
+     and back on the same element (SLOT), so those keep it; but the hop takes the button away, and
+     the end of the landing turns Come too into Catch up — and a focus left on a removed button
+     falls to the top of the page. Whether this line held it is read as the render begins, while
+     the old button is still there; afterwards it goes to the line's new button, or else to the
+     Lab's own line beneath, which says what the toy on screen is — never to the strip two screens
+     up, and never scrolled. */
+  const heldRef = useRef(false)
+  heldRef.current = !!wrapRef.current?.contains(document.activeElement)
+  useLayoutEffect(() => {
+    if (!heldRef.current) return
+    heldRef.current = false
+    const f = document.activeElement
+    if (f && f !== document.body) return
+    const next =
+      wrapRef.current?.querySelector<HTMLElement>('button') ??
+      document.querySelector<HTMLElement>('.lab-line')
+    next?.focus({ preventScroll: true })
+  })
+  if (!line) return null
+  const b = line.buttons[0]
+  return (
+    <div className="lab-bus-line" ref={wrapRef}>
+      <span className="lab-bus-line-say" id={textId}>
+        {line.text}
+      </span>
+      {b && (
+        /* named by its words and described by the line, so "Take me there" says where */
+        <button
+          key={SLOT[b.act]}
+          className="btn btn-ghost lab-bus-line-btn"
+          aria-describedby={textId}
+          onClick={() => busNow.act(b)}
+        >
+          {labelOf(b, pending)}
+        </button>
+      )}
     </div>
   )
 }

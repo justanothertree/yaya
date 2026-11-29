@@ -31,6 +31,7 @@ import { YourGames } from '../lab/matches/YourGames'
 import { useFriendsOnToys, useLabMe } from '../lab/social/where'
 import { withWords } from '../lab/social/tour'
 import { TourStrip } from '../lab/social/TourStrip'
+import { BusLine } from '../lab/social/BusPanel'
 import { follows } from '../lab/social/following'
 import { hueFor } from '../party/party'
 
@@ -385,7 +386,12 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
         })}
       </div>
 
-      <p className="lab-line">
+      {/* the party tour in one line, for somebody scrolled down to the toy: it reads its own store,
+          so a countdown ticking in it never renders this page (BusPanel.tsx). Before the Lab's
+          own line rather than inside it, so 🚌 is read first and ⭐ Featured after */}
+      <BusLine />
+      {/* focusable, so a bus button that goes away above it hands the focus here, unscrolled */}
+      <p className="lab-line" tabIndex={-1}>
         {currentFlags?.featured && <span className="lab-badge">⭐ Featured</span>}
         {currentFlags?.experiment && <span className="lab-badge">🧪 Rough edges</span>}
         {viewer.isAdmin && currentFlags?.hidden && (

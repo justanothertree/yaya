@@ -31,6 +31,7 @@ import {
   knobs,
   landedAt,
   leads,
+  leavesFrom,
   listen,
   meant,
   mergeKnown,
@@ -42,6 +43,7 @@ import {
   sitNow,
   stallsAt,
   startTour,
+  startWaitsUntil,
   tick,
   tourIdFrom,
   windowGone,
@@ -66,6 +68,7 @@ import {
   SHARING_OFF,
   TOUR_BACK,
   arrivedWords,
+  busLine,
   catchUpToy,
   faceCard,
   followEndedWords,
@@ -82,6 +85,7 @@ import {
   startedRow,
   startedWords,
   toyOf,
+  turnSaid,
   type BusButton,
   type View,
 } from './busWords'
@@ -237,6 +241,8 @@ type Local = {
   noTo: string | null
   /** the window whose "about to leave" the status region has had (busWords's leavingSaid) */
   told: string | null
+  /** the turn whose "Your turn to roll." the status region has had (busWords's turnSaid) */
+  turnTold: string | null
   /** the tour as it was when listening last stopped, when, and in which call (engine.restore) */
   kept: Kept
   /** a pause said so (GATE_SHUT, SHARING_OFF): what comes back says so too */
@@ -299,6 +305,7 @@ export function useBus(a: BusInputs): BusApi {
     rolled: null,
     noTo: null,
     told: null,
+    turnTold: null,
     kept: null,
     paused: false,
     listenAt: 0,
@@ -445,7 +452,12 @@ export function useBus(a: BusInputs): BusApi {
       if (L.closed && !closedFor(L.closed, L.bus)) L.closed = null
       if (L.pending && L.bus.seq !== L.pending.seq) L.pending = null
       const said = saidOf(prev, view(c))
-      if (said) say(said)
+      if (said) {
+        say(said)
+        /* a turn passed in words — "…so it's your turn." — has been said: not again at openAt */
+        const turn = turnSaid(L.turnTold, view(c))
+        if (turn.text) L.turnTold = turn.told
+      }
     }
 
     /** what may go now goes — only while live, which is when my `where` names my toy */
@@ -629,6 +641,8 @@ export function useBus(a: BusInputs): BusApi {
       if (!b.heard) add(b.syncAt + k.SYNC_MS)
       add(L.listenAt + k.SYNC_MS)
       if (b.asking && b.hellos === 1) add(b.lastHello + k.HELLO_RETRY_MS)
+      /* Start, once the wait for an answer is over (bus.ts's startWaitsUntil) */
+      add(startWaitsUntil(b, k))
       if (holds(b) && b.phase !== 'end') {
         add(b.due)
         add(b.openAt)
@@ -680,6 +694,10 @@ export function useBus(a: BusInputs): BusApi {
       const leaving = leavingSaid(L.told, shown(c))
       L.told = leaving.told
       if (leaving.text) say(leaving.text)
+      /* and the turn to roll, once a stop, at the moment it opens (openAt is a time, not a state) */
+      const turn = turnSaid(L.turnTold, shown(c))
+      L.turnTold = turn.told
+      if (turn.text) say(turn.text)
       pump(c.now)
       if (L.pending && c.now >= L.pending.until) L.pending = null
       if (L.flash && c.now >= L.flash.until) L.flash = null
@@ -721,13 +739,6 @@ export function useBus(a: BusInputs): BusApi {
       run()
     }
 
-    /** what a yes here would leave behind, as its label says it (busWords's takeLabel) */
-    const leavesNow = (): Leaves => {
-      const i = inp()
-      if (i.held !== null && i.held === i.current) return { seat: i.current }
-      return i.inMatch ? { match: true } : null
-    }
-
     const act = (btn: BusButton) => pressing(() => acting(btn))
     const acting = (btn: BusButton) => {
       const b = L.bus
@@ -764,7 +775,11 @@ export function useBus(a: BusInputs): BusApi {
         case 'come':
           if (!btn.toy || btn.n === undefined) return
           stopFollowing()
-          press({ t: 'ready', on: true, n: btn.n, toy: btn.toy }, leavesNow())
+          /* what it leaves is what its words said (bus.ts's leavesFrom), never what the page is doing */
+          press(
+            { t: 'ready', on: true, n: btn.n, toy: btn.toy },
+            leavesFrom(btn.leaves, i.held, i.current),
+          )
           break
         case 'no':
         case 'stay':
@@ -836,6 +851,7 @@ export function useBus(a: BusInputs): BusApi {
       L.asked = null
       L.noTo = null
       L.told = null
+      L.turnTold = null
       L.focusFaces = null
       L.rolled = null
       busNow.clear()
@@ -927,6 +943,9 @@ function modelOf(
   const line = L.flash
     ? { text: L.flash.text, buttons: [] }
     : (lineWith(v, L.offer) ?? { text: '', buttons: [] })
+  /* above the toy: the hop itself while it shows, else what the bus wants of you (busLine) */
+  const top = L.flash ? { text: L.flash.text, buttons: [] } : busLine(v, L.offer)
+  const above = top && { ...top, pin: false }
   /* the phone's row says the opening in a line, not a paragraph */
   const row =
     b.phase === 'pick' && !stop && line.text === startedWords(v) ? startedRow(v) : line.text
@@ -939,6 +958,7 @@ function modelOf(
     view: v,
     heading: heading(v),
     line,
+    above,
     row,
     faces:
       b.phase === 'choose' && b.faces

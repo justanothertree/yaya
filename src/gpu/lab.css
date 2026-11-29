@@ -179,6 +179,14 @@ html:has(.lab) {
   font-weight: 600;
   font-size: 0.95rem;
 }
+/* a bus button above it that goes away hands the focus here (BusPanel's BusLine) */
+.lab-line:focus {
+  outline: none;
+}
+.lab-line:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 /* a demo that takes keys: the wrapper holds focus, and shows it only when it came from a key */
 .lab-keys {
   display: grid;
@@ -661,6 +669,36 @@ div.lab-bus-face {
   padding: 0.35rem 0.5rem;
   border-color: var(--border);
 }
+/* the line above the toy (BusPanel's BusLine): a row of its own just before the Lab's line, in
+   the bus's tint so it never reads as one of that line's pills ("⭐ Featured"). As wide as it needs
+   and no wider; it wraps the button under the words rather than running off a phone — a toy's name
+   can be long, and so can "Leave this match and come too". The words have a floor in px (the root
+   size is fluid), so a long button cannot crush them to a column. */
+.lab-bus-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0.2rem 0.25rem 0.2rem 0.65rem;
+  border: 1px solid color-mix(in oklab, var(--accent), transparent 55%);
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--accent), transparent 90%);
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+.lab-bus-line-say {
+  flex: 1 1 160px;
+  min-width: min(160px, 100%);
+  overflow-wrap: anywhere;
+}
+.lab-bus-line-btn {
+  min-height: 36px;
+  padding: 0.2rem 0.75rem;
+}
 @media (prefers-reduced-motion: reduce) {
   .lab-bus-count,
   .lab-bus-face {
@@ -673,6 +711,7 @@ div.lab-bus-face {
   .lab-tour-dice,
   .lab-tour-toggle,
   .lab-bus-btn,
+  .lab-bus-line-btn,
   .lab-bus-face {
     min-height: 44px;
   }

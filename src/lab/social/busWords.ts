@@ -80,19 +80,60 @@ export type BusAct =
  * `toy` on a face, and on every answer — take, no, stay, come — with `n`: the departure and the
  * toy the line was drawn from, which the press carries (bus.ts's Answer), so a press handled
  * after the bus has moved on is read as what the button said and not as what the bus now means.
+ * `toy` on Catch up too: the stop it goes to, which its line names (catchUpToy).
+ *
+ * `leaves` on a yes whose words say what it costs — "Leave my game and go", "Leave this match and
+ * come too" — and on no other. ⚠️ THE YES LEAVES WHAT ITS LABEL SAID, NEVER WHAT THE PAGE IS DOING
+ * AT THE PRESS (bus.ts's leavesFrom). Read off the page, a plain "Take me there" drawn a moment
+ * before you sat down would take you out of a game it never mentioned — rideStep moves you out of
+ * a seat only when the press named it.
  */
-export type BusButton = { act: BusAct; label: string; toy?: string; n?: number }
+export type BusButton = {
+  act: BusAct
+  label: string
+  toy?: string
+  n?: number
+  leaves?: 'seat' | 'match'
+}
 export type Line = { text: string; buttons: BusButton[] }
+
+/**
+ * The key each bus button is drawn under, in the panel and in the line above the toy (BusPanel).
+ *
+ * ⚠️ A BUTTON KEEPS ITS ELEMENT WHEN IT TURNS INTO ITS OPPOSITE. Take me there becomes Stay here
+ * where it stood, so the focus that pressed it is still on it; keyed by what it does, the press
+ * would remount it and drop the focus on the page. And keyed by place it would be worse: Go now
+ * arriving in front of a focused Stay here would make the focused element Go now.
+ */
+export const SLOT: Record<BusAct, string> = {
+  take: 'yes',
+  stay: 'yes',
+  come: 'yes',
+  no: 'no',
+  roll: 'roll',
+  rollFor: 'roll',
+  rollAnyway: 'roll',
+  go: 'go',
+  off: 'off',
+  fin: 'fin',
+  finAnyway: 'fin',
+  start: 'start',
+  another: 'start',
+  catchUp: 'catch',
+  close: 'close',
+  face: 'face',
+}
 
 const button = (act: BusAct, label: string, toy?: string): BusButton =>
   toy ? { act, label, toy } : { act, label }
-/** an answer's button: what it is for goes with it */
-const answer = (act: BusAct, label: string, n: number, toy: string): BusButton => ({
-  act,
-  label,
-  toy,
-  n,
-})
+/** an answer's button: what it is for goes with it, and what it leaves when its words say so */
+const answer = (
+  act: BusAct,
+  label: string,
+  n: number,
+  toy: string,
+  leaves?: 'seat' | 'match',
+): BusButton => (leaves ? { act, label, toy, n, leaves } : { act, label, toy, n })
 
 /* ── the small words ───────────────────────────────────────────────────────────────────────── */
 
@@ -186,6 +227,19 @@ export const diceChoseWords = (v: View, guide: string, toy: string) =>
   guide === v.bus.me
     ? `You didn't choose, so the dice chose ${toyOf(v, toy)}.`
     : `${nameOf(v, guide)} didn't choose, so the dice chose ${toyOf(v, toy)}.`
+/**
+ * The guide picked, said to everybody else once: the window it opens is the moment to answer, and
+ * a screen reader was told nothing of it — saidOf spoke at choose → ready only when the dice
+ * chose. What to press is said as the button says it ("Leave my game and go").
+ */
+export function pickedWords(v: View, guide: string, toy: string): string {
+  const g = nameOf(v, guide)
+  if (!v.toy(toy)) return `${g} picked ${NOT_IN_LAB} for the next stop, so you'll sit this one out.`
+  const t = toyOf(v, toy)
+  if (v.myToy === toy) return `${g} picked ${t} for the next stop. You're already here.`
+  if (fullFor(v)) return `${g} picked ${t} for the next stop. The bus is full.`
+  return `${g} picked ${t} for the next stop. Press ${bare(takeLabel(v))} to come along.`
+}
 export const leavingWords = (v: View, toy: string, ms: number) =>
   `Leaving for ${toyOf(v, toy)} in ${count(secs(ms), 'second', 'seconds')}.`
 export const hopWords = (v: View, toy: string) => `🚌 Off to ${toyOf(v, toy)}!`
@@ -306,6 +360,8 @@ export function saidOf(prev: Bus, v: View): string | null {
     return roller(v) ? PICK_NEXT : ROLLED_FOR_YOU
   if (prev.phase === 'choose' && b.phase === 'ready' && b.toy && !b.ready.length)
     return diceChoseWords(v, guideId(prev), b.toy)
+  if (prev.phase === 'choose' && b.phase === 'ready' && b.toy && guideId(b) !== b.me)
+    return pickedWords(v, guideId(b), b.toy)
   if (prev.phase === 'ready' && b.phase === 'pick') {
     if (b.stops.length > prev.stops.length) {
       const toy = lastStop(b).toy
@@ -351,15 +407,41 @@ const yes = (v: View, n: number, toy: string) => {
   const c = v.consent
   return !!c && c.tour === v.bus.tour && c.n === n && c.toy === toy
 }
-/** the yes button says what it costs */
-const takeLabel = (v: View, after = false) =>
-  v.seated
-    ? '🚌 Leave my game and go'
-    : v.inMatch
-      ? '🚌 Leave this match and go'
-      : after
-        ? '🚌 Take me there after all'
-        : '🚌 Take me there'
+/**
+ * The yes button says what it costs, and what it says is what it leaves: the words and `leaves`
+ * come from one branch, so neither can be drawn without the other.
+ */
+function takeWords(v: View, after = false): { label: string; leaves?: 'seat' | 'match' } {
+  if (v.seated) return { label: '🚌 Leave my game and go', leaves: 'seat' }
+  if (v.inMatch) return { label: '🚌 Leave this match and go', leaves: 'match' }
+  return { label: after ? '🚌 Take me there after all' : '🚌 Take me there' }
+}
+export const takeLabel = (v: View, after = false) => takeWords(v, after).label
+/** Take me there, as drawn now: its words, and what they say it leaves */
+export function takeButton(v: View, n: number, toy: string, after = false): BusButton {
+  const w = takeWords(v, after)
+  return answer('take', w.label, n, toy, w.leaves)
+}
+/** Come too says what it costs as the yes does: "Leave my game and come too" */
+function comeWords(v: View): { label: string; leaves?: 'seat' | 'match' } {
+  if (v.seated) return { label: 'Leave my game and come too', leaves: 'seat' }
+  if (v.inMatch) return { label: 'Leave this match and come too', leaves: 'match' }
+  return { label: 'Come too' }
+}
+export const comeLabel = (v: View) => comeWords(v).label
+export function comeButton(v: View, n: number, toy: string): BusButton {
+  const w = comeWords(v)
+  return answer('come', w.label, n, toy, w.leaves)
+}
+/** a label as the line above the toy says it: that line already leads with 🚌 */
+const bare = (label: string) => label.replace(/^🚌 /, '')
+const bareButton = (b: BusButton): BusButton => ({ ...b, label: bare(b.label) })
+/**
+ * Somebody not on the bus, and no seat left on it: the host refuses them (bus.ts's settle), and
+ * consent is this browser's own (hopPlan: "consent decides") — so a yes offered here would move
+ * them with no bus. ⚠️ EVERY YES ASKS THIS, Come too as well as Take me there.
+ */
+const fullFor = (v: View) => myIndex(v.bus) < 0 && v.bus.riders.length >= v.k.MAX_RIDERS
 
 function readyLine(v: View): Line {
   const b = v.bus
@@ -385,18 +467,18 @@ function readyLine(v: View): Line {
   if (i >= 0 && b.no.includes(i))
     return {
       text: `You're staying here this stop. ${going.size} going.`,
-      buttons: [answer('take', takeLabel(v, true), n, toy)],
+      buttons: [takeButton(v, n, toy, true)],
     }
-  if (i < 0 && b.riders.length >= v.k.MAX_RIDERS)
-    return { text: `Next stop: ${t}. The bus is full.`, buttons: [] }
+  if (fullFor(v)) return { text: `Next stop: ${t}. The bus is full.`, buttons: [] }
   if (onRider(b))
     return {
       text: `Next stop: ${t}. Going? ${leaves}`,
-      buttons: [answer('take', takeLabel(v), n, toy), answer('no', 'Not this one', n, toy)],
+      buttons: [takeButton(v, n, toy), answer('no', 'Not this one', n, toy)],
     }
   return {
-    text: `Next stop: ${t}. ${leaves} Press Take me there to come along.`,
-    buttons: [answer('take', takeLabel(v), n, toy)],
+    /* the button's own words: "Press Leave my game and go" when that is what it says */
+    text: `Next stop: ${t}. ${leaves} Press ${bare(takeLabel(v))} to come along.`,
+    buttons: [takeButton(v, n, toy)],
   }
 }
 
@@ -475,15 +557,17 @@ function pickLine(v: View): Line {
     }
   if (v.myToy !== stop.toy && !mine) {
     const riders = count(b.went.length, 'rider', 'riders')
+    if (!landed && fullFor(v))
+      return { text: `The bus is leaving for ${t} with ${riders}. The bus is full.`, buttons: [] }
     if (!landed)
       return {
         text: `The bus is leaving for ${t} with ${riders}.`,
-        buttons: v.toy(stop.toy) ? [answer('come', 'Come too', n, stop.toy)] : [],
+        buttons: v.toy(stop.toy) ? [comeButton(v, n, stop.toy)] : [],
       }
     if (v.now < b.openAt)
       return {
         text: `The bus left for ${t} with ${riders}.`,
-        buttons: v.toy(stop.toy) ? [button('catchUp', 'Catch up')] : [],
+        buttons: v.toy(stop.toy) ? [button('catchUp', 'Catch up', stop.toy)] : [],
       }
   }
   const held = holdOn(b, v)
@@ -572,36 +656,141 @@ export function phaseLine(v: View): Line | null {
 }
 
 /**
- * The one line above the toy (BusLine), for somebody scrolled down to the stage: always led by 🚌,
- * so it can never read as the Lab's own "⭐ Featured", and at most one button.
+ * The one line above the toy (BusPanel's BusLine), for somebody scrolled down to the stage: what
+ * the bus wants of you now, in a line — the window, your own count, the bus leaving and Come too,
+ * Catch up, an offer made at your hop, your turn — and nothing when it wants nothing. Always led by
+ * 🚌, so it can never read as the Lab's own "⭐ Featured", and at most one button, which is always
+ * one the panel offers too (busWords.test.ts asks it of every phase and role).
+ *
+ * ⚠️ A NO KEEPS THE WAY BACK WHERE THE FINGER WAS. After Not this one or Stay here the line says you
+ * are staying, with Take me there after all on the very element you pressed (SLOT) —
+ * it used to go quiet, and the button vanished from under the finger that pressed Stay here in it.
+ * ⚠️ THE GUIDE'S LINE NEVER GOES BLANK ON THE TURN: "Your turn to roll soon" through the dwell, and
+ * at the moment it becomes true, "Your turn to roll" with the Roll itself. Roll anyway and Finale
+ * anyway stay in the panel, beside the names of whoever is still playing: that is a judgment about
+ * other people's game, and the line has no room for them.
  */
-export function busLine(v: View): Line | null {
+export function busLine(v: View, offer: HeldOffer | null = null): Line | null {
   const b = v.bus
   if (!holds(b) || b.phase === 'end' || b.quietSince !== null || stalled(b, v)) return null
   const i = myIndex(b)
+  const isGuide = guideId(b) === b.me
   if (b.phase === 'ready') {
     const toy = b.toy!
     if (!v.toy(toy) || v.myToy === toy) return null
+    const t = toyOf(v, toy)
     /* the count, or once it is out with no departure heard, what readyLine says then */
-    const when = v.now < b.due ? ` in ${secs(b.due - v.now)} s` : ': about to leave…'
+    const counting = v.now < b.due
+    const when = counting ? ` in ${secs(b.due - v.now)} s` : ': about to leave…'
     const n = b.stops.length + 1
     if (yes(v, n, toy))
       return {
-        text: `🚌 You're going to ${toyOf(v, toy)}${when}`,
+        text: `🚌 You're going to ${t}${when}`,
         buttons: [answer('stay', 'Stay here', n, toy)],
       }
-    if (i >= 0 && b.no.includes(i)) return null
-    return {
-      text: `🚌 ${toyOf(v, toy)}${when}`,
-      buttons: [answer('take', 'Take me there', n, toy)],
-    }
+    if (i >= 0 && b.no.includes(i))
+      return {
+        text: counting
+          ? `🚌 Staying here: ${t} in ${secs(b.due - v.now)} s`
+          : `🚌 Staying here: ${t} is about to leave…`,
+        buttons: [bareButton(takeButton(v, n, toy, true))],
+      }
+    if (fullFor(v)) return null
+    return { text: `🚌 ${t}${when}`, buttons: [bareButton(takeButton(v, n, toy))] }
   }
-  if (b.phase !== 'pick' || !b.stops.length) return null
+  if (b.phase === 'choose')
+    return isGuide
+      ? { text: '🚌 Your turn to pick the next stop, in the party tour above', buttons: [] }
+      : null
+  const phase = phaseLine(v)
+  const stop = lastStop(b)
+  if (!stop) return isGuide ? turnLine(phase, '') : null
+  const t = toyOf(v, stop.toy)
+  const n = b.stops.length
+  const mine = yes(v, n, stop.toy)
+  if (mine && v.hopAt !== null && v.now < v.hopAt)
+    return {
+      text: `🚌 Off to ${t} in ${secs(v.hopAt - v.now)}`,
+      buttons: [answer('stay', 'Stay here', n, stop.toy)],
+    }
+  if (v.myToy !== stop.toy && !mine && v.toy(stop.toy)) {
+    /* the host takes Come too until the last rider has landed, so the line offers it as long */
+    if (v.now < landedAt(b, v.people)) {
+      if (!fullFor(v)) return { text: `🚌 Leaving for ${t}`, buttons: [comeButton(v, n, stop.toy)] }
+    } else if (v.now < b.openAt)
+      return {
+        text: `🚌 The bus left for ${t}`,
+        buttons: [button('catchUp', 'Catch up', catchUpToy(b, offer) ?? stop.toy)],
+      }
+  }
+  /* an offer made at my hop, while the panel shows it: why is said there */
+  const o = offerNow(v, offer)
+  if (o)
+    return o.why === 'unopenable'
+      ? null
+      : {
+          text: `🚌 The bus went to ${toyOf(v, o.toy)}`,
+          buttons: [button('catchUp', 'Catch up', catchUpToy(b, offer) ?? o.toy)],
+        }
+  if (isGuide) {
+    const last = b.stops.length >= b.len
+    if (v.now < b.openAt)
+      return {
+        text: last ? '🚌 Your turn to open the finale soon' : '🚌 Your turn to roll soon',
+        buttons: [],
+      }
+    const turn = turnLine(phase, t)
+    if (turn) return turn
+  }
   if (holdOn(b, v) && b.busy.includes(i))
     return { text: '🚌 The bus waits for your game', buttons: [] }
-  if (guideId(b) === b.me && v.now < b.openAt && b.stops.length < b.len)
-    return { text: '🚌 Your turn to roll soon', buttons: [] }
   return null
+}
+
+/** the guide's turn, as the line above the toy says it: the phase line's own Roll or Finale */
+function turnLine(phase: Line | null, t: string): Line | null {
+  const btn = phase?.buttons.find((x) => x.act === 'roll' || x.act === 'fin')
+  if (btn)
+    return {
+      text: btn.act === 'fin' ? '🚌 Your turn to open the finale' : '🚌 Your turn to roll',
+      buttons: [btn],
+    }
+  const anyway = phase?.buttons.find((x) => x.act === 'rollAnyway' || x.act === 'finAnyway')
+  if (!anyway) return null
+  return {
+    text:
+      anyway.act === 'finAnyway'
+        ? `🚌 Your turn to open the finale when the game at ${t} ends`
+        : `🚌 Your turn to roll when the game at ${t} ends`,
+    buttons: [],
+  }
+}
+
+/**
+ * "Your turn to roll." for the status region, once a stop, at the moment it becomes true — the
+ * dwell over (openAt) with the Roll or the Finale on the guide's own line. `told` is the turn it was
+ * last said for, kept by the caller and handed back (as leavingSaid's is).
+ *
+ * ⚠️ `openAt` IS A TIME, NOT A STATE, so no change of the bus ever said it: a screen reader heard
+ * "Your turn to roll next, once everyone's had a moment" at the landing and then nothing, while
+ * the line and the panel grew a Roll. A turn that passed in words — a skip, a guide gone — has
+ * been said by them, and the hook counts it as told (useBus's apply).
+ */
+export function turnSaid(
+  told: string | null,
+  v: View,
+): { told: string | null; text: string | null } {
+  const b = v.bus
+  if (!holds(b) || b.phase !== 'pick' || !b.stops.length || guideId(b) !== b.me)
+    return { told, text: null }
+  const key = `${b.tour}:${b.stops.length}:${b.guide}`
+  if (told === key) return { told, text: null }
+  const btn = phaseLine(v)?.buttons.find((x) => x.act === 'roll' || x.act === 'fin')
+  if (!btn) return { told, text: null }
+  return {
+    told: key,
+    text: btn.act === 'fin' ? 'Your turn to open the finale.' : 'Your turn to roll.',
+  }
 }
 
 /* ── step 7's star sentences ───────────────────────────────────────────────────────────────── */
@@ -694,7 +883,7 @@ export function offerWords(
   why: 'seat' | 'match' | 'away' | 'late' | 'unopenable',
 ): Line {
   const t = toyOf(v, toy)
-  const catchUp = [button('catchUp', 'Catch up')]
+  const catchUp = [button('catchUp', 'Catch up', toy)]
   switch (why) {
     case 'seat':
       return {
@@ -726,16 +915,8 @@ export function offerWords(
 export type HeldOffer = { key: string; toy: string; why: Parameters<typeof offerWords>[2] }
 
 /**
- * The line the panel draws: the phase line, or an offer made at my hop while it is about the stop
- * just made and I am not on its toy.
- *
- * ⚠️ AN OFFER GIVES WAY TO A TURN. It stands until the next stop — somebody away for the whole
- * dwell still comes back to it — but whoever it was made to may be the next guide, and an offer
- * drawn over "Your turn to roll." left the tour with nobody able to roll: found on the dev call, a
- * guide who stayed in a game, was offered, and was never shown the dice.
- */
-/**
- * Where Catch up takes me: the stop the bus is at.
+ * Where Catch up takes me: the stop the bus is at — and the toy every Catch up button carries, in
+ * the panel and in the line above the toy, so the words over it and the press agree.
  *
  * ⚠️ NOT WHATEVER OFFER IS HELD. An offer stands until the next stop (lineWith) and nothing clears
  * it when the bus moves on, so the toy it names can be a stop behind. Read off the code in the step
@@ -750,10 +931,29 @@ export function catchUpToy(b: Pick<View['bus'], 'tour' | 'stops'>, offer: HeldOf
   return offer && offer.key === `${b.tour}:${n}` ? offer.toy : here
 }
 
-export function lineWith(v: View, offer: HeldOffer | null): Line | null {
+/**
+ * The offer the panel draws instead of the phase line, or null: one made at my hop, while it is
+ * about the stop just made, I am not on its toy, and the phase line asks nothing of me — an offer
+ * gives way to a turn (lineWith). The line above the toy asks it too (busLine).
+ */
+export function offerNow(v: View, offer: HeldOffer | null): HeldOffer | null {
   const b = v.bus
   const phase = phaseLine(v)
   const about = offer && b.phase === 'pick' && offer.key === `${b.tour}:${b.stops.length}`
   const yours = !!phase?.buttons.some((x) => x.act !== 'off')
-  return about && v.myToy !== offer.toy && !yours ? offerWords(v, offer.toy, offer.why) : phase
+  return about && v.myToy !== offer.toy && !yours ? offer : null
+}
+
+/**
+ * The line the panel draws: the phase line, or an offer made at my hop while it is about the stop
+ * just made and I am not on its toy.
+ *
+ * ⚠️ AN OFFER GIVES WAY TO A TURN. It stands until the next stop — somebody away for the whole
+ * dwell still comes back to it — but whoever it was made to may be the next guide, and an offer
+ * drawn over "Your turn to roll." left the tour with nobody able to roll: found on the dev call, a
+ * guide who stayed in a game, was offered, and was never shown the dice.
+ */
+export function lineWith(v: View, offer: HeldOffer | null): Line | null {
+  const o = offerNow(v, offer)
+  return o ? offerWords(v, o.toy, o.why) : phaseLine(v)
 }

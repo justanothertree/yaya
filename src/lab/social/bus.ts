@@ -557,8 +557,21 @@ export const abandoned = (bus: Bus, ctx: Pick<Ctx, 'now' | 'k'>) =>
 export const canStart = (bus: Bus, ctx: Ctx) =>
   bus.heard &&
   ctx.meLive &&
-  !(bus.asking && bus.hellos > 0 && ctx.now - bus.syncAt < ctx.k.START_MS) &&
+  ctx.now >= (startWaitsUntil(bus, ctx.k) ?? 0) &&
   (!holds(bus) || bus.phase === 'end' || abandoned(bus, ctx))
+/**
+ * When a page that has asked may be offered Start (canStart), or null while it is not waiting.
+ *
+ * ⚠️ A TIME THE CLOCK HAS TO BE ARMED FOR, AND IT WAS NOT. useBus wakes only at the moments the bus
+ * names; the hello's retry is at HELLO_RETRY_MS and this is half a second later, so with nothing
+ * else changing — two friends on the Lab and no tour — the clock slept through it and Start never
+ * came (measured on the dev call: neither of two tabs offered it in 12 s; with a third, only the
+ * one whose clock some other change happened to wake). Named here so the clock asks the rule.
+ */
+export const startWaitsUntil = (
+  bus: Pick<Bus, 'asking' | 'hellos' | 'syncAt'>,
+  k: Pick<Knobs, 'START_MS'>,
+): number | null => (bus.asking && bus.hellos > 0 ? bus.syncAt + k.START_MS : null)
 
 /* ── the host ──────────────────────────────────────────────────────────────────────────────── */
 
@@ -1701,6 +1714,25 @@ export function outbox(k: Pick<Knobs, 'STATE_GAP_MS' | 'ASK_GAP_MS'>): Outbox {
 
 /** what a press here said it would leave behind: the seat it named, or the match */
 export type Leaves = { seat: string } | { match: true } | null
+/**
+ * What a yes leaves behind, as its button SAID (busWords's `leaves`): the seat on the toy on
+ * screen for "Leave my game and go", while that is still where the seat is; the match for "Leave
+ * this match and go"; nothing for a plain Take me there.
+ *
+ * ⚠️ NEVER READ OFF THE PAGE AT THE PRESS. It was — seated means `{ seat }` — so a plain "Take me
+ * there" drawn a moment before you sat down, pressed a moment after, took you out of a game the
+ * button never mentioned; and the line above the toy, drawn from a store, can lag the page by a
+ * render. A yes that named nothing leaves nothing, and the hop offers instead (rideStep).
+ */
+export function leavesFrom(
+  said: 'seat' | 'match' | undefined,
+  held: string | null,
+  current: string | null,
+): Leaves {
+  if (said === 'seat')
+    return held !== null && current !== null && held === current ? { seat: current } : null
+  return said === 'match' ? { match: true } : null
+}
 /**
  * This browser's yes to one departure: the tour, which departure, and the toy — a move goes to
  * that toy for that departure or nowhere. `come` for Come too, which lands after everybody.

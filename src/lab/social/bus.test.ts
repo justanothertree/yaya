@@ -14,6 +14,7 @@ import {
   hostOf,
   knobs,
   leads,
+  leavesFrom,
   listen,
   meant,
   mergeKnown,
@@ -24,6 +25,7 @@ import {
   rideStep,
   rollFaces,
   startTour,
+  startWaitsUntil,
   tick,
   windowGone,
   wireOf,
@@ -4709,5 +4711,133 @@ describe('Start waits for the retry, and a tour carries its age (Evan, 28 Nov 20
     /* offered Start within a second of the tour's own bound, measured from its last move */
     expect(since).toBeGreaterThanOrEqual(KNOBS.STALL_MS)
     expect(since).toBeLessThan(KNOBS.STALL_MS + 1000)
+  })
+})
+
+/* ── step 6: what a yes leaves, and Come too from the line above the toy ─────────────────────── */
+
+describe('a yes leaves what its button said (busWords’s `leaves`)', () => {
+  /* p02 is seated in a game at Paint when the window opens, and presses a yes */
+  const ride = (said: 'seat' | undefined) => {
+    const net = party(['p01', 'p02', 'p03'])
+    net.run(KNOBS.START_MS)
+    net.start('p01')
+    net.flush()
+    net.press('p01', { t: 'roll', faces: ['chess', 'fourrow', 'swarm'] })
+    net.flush()
+    net.press('p01', { t: 'pick', toy: 'fourrow' })
+    net.flush()
+    const c = net.get('p02')
+    c.sub = 'paint'
+    c.seat = 'paint'
+    net.ready('p02', true, leavesFrom(said, c.seat, c.sub))
+    net.flush()
+    net.runUntil(() => net.bus('p01').stops.length === 1, 30_000)
+    net.run(5000)
+    return net
+  }
+  it('a button that doesn’t mention your game never takes you out of it', () => {
+    /* "Take me there", drawn before p02 sat down and pressed after: offered at the hop, not moved */
+    const plain = ride(undefined)
+    expect(plain.landings.map((l) => l.id)).not.toContain('p02')
+    expect(plain.get('p02').sub).toBe('paint')
+    /* "Leave my game and go": what it said is what it does */
+    const seat = ride('seat')
+    expect(seat.landings.map((l) => l.id)).toContain('p02')
+    expect(seat.get('p02').sub).toBe('fourrow')
+  })
+  it('reads the words, never the page', () => {
+    expect(leavesFrom(undefined, 'paint', 'paint')).toBeNull()
+    expect(leavesFrom('seat', 'paint', 'paint')).toEqual({ seat: 'paint' })
+    /* the seat is somewhere else by now: there is nothing on screen to leave */
+    expect(leavesFrom('seat', 'paint', 'chess')).toBeNull()
+    expect(leavesFrom('seat', null, 'paint')).toBeNull()
+    expect(leavesFrom('match', null, 'paint')).toEqual({ match: true })
+    expect(leavesFrom(undefined, null, 'paint')).toBeNull()
+  })
+})
+
+describe('Come too from the line above the toy', () => {
+  function windowOpen(ids: string[]) {
+    const net = party(ids)
+    net.run(KNOBS.START_MS)
+    net.start('p01')
+    net.flush()
+    net.press('p01', { t: 'roll', faces: ['chess', 'fourrow', 'swarm'] })
+    net.flush()
+    net.press('p01', { t: 'pick', toy: 'fourrow' })
+    net.flush()
+    return net
+  }
+  it('shares the window’s three at the host: past them a Come too moves you, and the host does not list you', () => {
+    const net = windowOpen(['p01', 'p02', 'p03'])
+    /* p03 changes their mind in the window — no, yes, no — and then presses Come too */
+    for (const on of [false, true, false]) {
+      net.ready('p03', on)
+      net.flush()
+    }
+    net.runUntil(() => net.bus('p01').stops.length === 1, 30_000)
+    expect(net.bus('p01').went.map((i) => net.bus('p01').riders[i].id)).not.toContain('p03')
+    net.run(400)
+    net.ready('p03', true)
+    net.flush()
+    /* the host counts the window and Come too under one key, and the fourth is not taken */
+    expect(net.bus('p01').presses['p03:1:fourrow']).toBe(KNOBS.READY_SENDS)
+    expect(net.bus('p01').went.map((i) => net.bus('p01').riders[i].id)).not.toContain('p03')
+    /* and the press still moves p03, after everybody: consent is this browser's own (hopPlan) */
+    net.run(5000)
+    expect(net.landings.map((l) => l.id)).toEqual(['p01', 'p03'])
+    /* ⚠️ ON THE WIRE IT IS NOT ONE COUNT: the sender forgets the window's three at the departure
+       (adopt's closeWindow), so a Come too after three window presses still goes out — refused —
+       and a person can put up to twice READY_SENDS on the wire for one departure. Counting it here
+       too reshuffles the liveness checker's random wire onto a coincidence open on main (busLive
+       seed 417), so it is recorded, not changed, in this step (docs/2026-11-22-lab-tour.md) */
+    const sent = net.log.filter(
+      (e) => e.from === 'p03' && e.m.t === 'ready' && e.m.n === 1 && e.m.toy === 'fourrow',
+    )
+    expect(sent.length).toBe(KNOBS.READY_SENDS + 1)
+    expect(sent.length).toBeLessThanOrEqual(2 * KNOBS.READY_SENDS)
+  })
+  it('lands after the last rider, and Dee, who pressed nothing, never moves', () => {
+    const net = windowOpen(['p01', 'p02', 'p03', 'p04'])
+    net.ready('p02', true)
+    net.flush()
+    net.ready('p03', false)
+    net.flush()
+    net.runUntil(() => net.bus('p01').stops.length === 1, 30_000)
+    /* p03 presses Come too 0.6 s after the departure */
+    net.run(600)
+    net.ready('p03', true)
+    net.flush()
+    const consents: unknown[] = []
+    for (let t = 0; t < 60; t++) {
+      net.run(100)
+      consents.push(net.get('p04').consent)
+    }
+    expect(net.landings.map((l) => l.id)).toEqual(['p01', 'p02', 'p03'])
+    const [a, b, c] = net.landings.map((l) => l.at)
+    expect(c).toBeGreaterThan(Math.max(a, b))
+    /* Dee: no consent at any moment, no hop, and still where she was */
+    expect(consents.every((x) => x === null)).toBe(true)
+    expect(net.get('p04').hop).toBeNull()
+    expect(net.get('p04').sub).toBe(START)
+  })
+})
+
+describe('Start comes at a moment the clock is armed for', () => {
+  it('a page that asked is offered Start exactly when its wait ends, and that moment is named', () => {
+    /* two friends on the Lab, no tour: each asks, nobody answers */
+    const net = party(['p01', 'p02'])
+    net.run(200)
+    const b = net.bus('p01')
+    expect(b.hellos).toBeGreaterThan(0)
+    const at = startWaitsUntil(b, KNOBS)!
+    expect(at).toBe(b.syncAt + KNOBS.START_MS)
+    const ctxAt = (now: number) => ({ ...net.ctx('p01'), now })
+    const heard = { ...b, heard: true }
+    expect(canStart(heard, ctxAt(at - 1))).toBe(false)
+    expect(canStart(heard, ctxAt(at))).toBe(true)
+    /* nobody asked — alone on the Lab — and there is nothing to wait for */
+    expect(startWaitsUntil(listen('p09', 0), KNOBS)).toBeNull()
   })
 })
