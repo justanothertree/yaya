@@ -394,7 +394,7 @@ function boarded(n: number, o: { k?: Knobs; people?: number } = {}) {
   const ids = named(n)
   const boarding = boardingOf(ids)
   const net = party(ids, o)
-  net.run(2000)
+  net.run(KNOBS.START_MS)
   net.start(boarding[0])
   net.flush()
   return { net, ids, boarding }
@@ -467,7 +467,7 @@ describe('a whole tour (3.1)', () => {
 function atTable(extra: string[] = []) {
   const ids = ['p01', 'p02', 'p03', ...extra]
   const net = party(ids)
-  net.run(2000)
+  net.run(KNOBS.START_MS)
   net.start('p03')
   net.flush()
   net.press('p03', { t: 'roll', faces: ['chess', 'fourrow', 'swarm'] })
@@ -1124,7 +1124,7 @@ describe('the landing (3.15)', () => {
   it('twelve on a call onto a table: lowest id first, each hop far enough apart, a lost request and Come too after', () => {
     const ids = named(12)
     const net = party(ids)
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     const boarding = boardingOf(ids)
     const [starter, ...rest] = boarding
     const riders = rest.slice(0, 8)
@@ -1305,7 +1305,7 @@ describe('the knobs', () => {
          they still have time to board before it may close without them */
       const ids = ['p01', 'p03', 'p02']
       const net = party(ids, { k, paced: true })
-      net.run(2000)
+      net.run(KNOBS.START_MS)
       net.start('p02')
       net.run(1500)
       const { toy } = rollAndPick(net, seeded(3))
@@ -1324,7 +1324,7 @@ describe('the knobs', () => {
     const k = knobs(0.25)
     const ids = ['p01', 'p03', 'p02']
     const net = party(ids, { k, paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p02')
     net.run(1500)
     rollAndPick(net, seeded(3))
@@ -1373,7 +1373,7 @@ describe('a yes stands until a host has heard it (askAgain)', () => {
         net.press(id, { t: 'ready', on: true, n: c.consent.n, toy: c.consent.toy })
       }
     }
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p01')
     net.run(1500)
     /* stops 1 and 2: p02 boards, then rolls; stop 3 is p01's turn again */
@@ -1537,9 +1537,14 @@ describe('a host coming back (3.8)', () => {
        it has, and its beat goes at once — at a count everybody else is past, so refused, and the
        deputy's answer to it is what would have handed it the bus had that not been lost too */
     expect(stale()).toBeLessThanOrEqual(1)
-    expect(
-      net.states().filter((e) => e.from === 'p01' && e.m.t === 'state' && e.m.seq > held),
-    ).toEqual([])
+    /* ⚠️ AND ONCE HANDED THE BUS, IT BEATS AT ONCE, FROM THE BUS IT WAS HANDED (§26b, 28 Nov): the
+       answer says how long ago the tour last moved, and that is more than BEAT_MS, so the host it
+       now is says it at the next count straight away — one state, on the bus everybody holds, never
+       a count its old bus could have reached */
+    const ahead = net
+      .states()
+      .filter((e) => e.from === 'p01' && e.m.t === 'state' && e.m.seq > held)
+    expect(ahead.map((e) => (e.m as State).seq)).toEqual(ahead.length ? [held + 1] : [])
     expect(net.agree()).toBe(true)
     net.run(10_000)
     expect(hellos(net, 'p01', from)).toBe(2)
@@ -1569,7 +1574,7 @@ describe('a host coming back (3.8)', () => {
 describe('two tours at once (3.9)', () => {
   const fresh = () => {
     const net = party(['p01', 'p02', 'p03', 'p04'])
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     return net
   }
   it('two Starts in the same moment, in either order: everybody ends on the lower starter’s', () => {
@@ -1965,7 +1970,7 @@ describe('what the host checks of every request (§2.4)', () => {
   })
   it('Come too names the stop the bus left for, or is refused', () => {
     const net = party(['p01', 'p02', 'p03'])
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p01')
     net.flush()
     net.press('p01', { t: 'roll', faces: ['chess', 'fourrow', 'swarm'] })
@@ -2070,7 +2075,7 @@ describe('what the bus costs (3.16)', () => {
       const net = party(ids, { paced: true })
       const boarding = boardingOf(ids)
       const rand = seeded(N)
-      net.run(2000)
+      net.run(KNOBS.START_MS)
       net.start(boarding[0])
       net.flush()
       const started = net.now
@@ -2353,7 +2358,7 @@ describe('boarding all at once', () => {
   it('everybody who says yes in one breath is on the bus, though a lower id boards first', () => {
     const ids = named(6)
     const net = party(ids, { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     /* p06 starts: every other id is lower, so each yes the host takes makes a new host */
     net.start('p06')
     net.flush()
@@ -2425,7 +2430,7 @@ describe('Gust is never a stop, whatever the wire says (Evan, 27 Nov 2026)', () 
 describe('Come too, twice at once', () => {
   it('two friends pressing it together land one after the other, not on top of each other', () => {
     const net = party(['p01', 'p02', 'p03', 'p04'])
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p01')
     net.flush()
     net.press('p01', { t: 'roll', faces: ['chess', 'fourrow', 'swarm'] })
@@ -2780,7 +2785,7 @@ describe('hosts handing over within a second (3.16)', () => {
     for (const N of [4, 6, 8]) {
       const ids = named(N)
       const net = party(ids, { paced: true })
-      net.run(2000)
+      net.run(KNOBS.START_MS)
       /* the highest id starts, so every boarder is a lower id: each one a new host */
       net.start(ids[N - 1])
       net.flush()
@@ -2829,7 +2834,7 @@ describe('a tour that ends and starts again', () => {
    */
   const lone = (stopsFirst: number) => {
     const net = party(['p01', 'p02', 'p04'], { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     const rand = seeded(11 + stopsFirst)
@@ -2872,7 +2877,7 @@ describe('a tour that ends and starts again', () => {
        it. A state of another tour from Dee is two tours at once, settled as ever — Ann's has a stop
        and Dee's fresh one none, so Ann's stands, on Ann's screen and on Bo's */
     const net = party(['p01', 'p02', 'p04'])
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     rollAndPick(net, seeded(3))
@@ -2940,7 +2945,7 @@ describe('Close closes the finished tour it was drawn on', () => {
   it('Another tour then Close, handled in that order, leaves the new tour on screen', () => {
     /* Dee's two presses, handled one after the other: the new tour is what Close is handled with */
     const net = party(['p01', 'p04'])
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.get('p04').bus = ended('p04')
     net.start('p04')
     const fresh = net.bus('p04')
@@ -2973,7 +2978,7 @@ describe('a lone host whose page goes, and comes back holding nothing', () => {
   const ids = ['p01', 'p02', 'p04']
   const loneWindow = (stopsFirst: number) => {
     const net = party(ids, { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     const rand = seeded(41 + stopsFirst)
@@ -3059,7 +3064,7 @@ describe('a Hop off pressed as the host changes', () => {
   const ids = ['p01', 'p02', 'p04']
   const twoAboard = () => {
     const net = party(ids, { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     const rand = seeded(31)
@@ -3101,7 +3106,7 @@ describe('a Hop off pressed as the host changes', () => {
          reach somebody else, since she never comes to decide it herself */
       const all = ['p01', 'p02', 'p03', 'p04']
       const net = party(all, { paced: true })
-      net.run(2000)
+      net.run(KNOBS.START_MS)
       net.start('p04')
       net.flush()
       const rand = seeded(31)
@@ -3156,7 +3161,7 @@ describe('two tours at once, decided by two', () => {
        decides it — so it is two tours at once, settled as ever: mine has two riders and Ann's one,
        so mine stands, on Dee's screen and on Bo's */
     const net = party(['p01', 'p02', 'p04'])
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     rollAndPick(net, seeded(3))
@@ -3205,7 +3210,7 @@ describe('the host away while the lowest friend’s page is new', () => {
   }
   const loneWindow = (stopsFirst: number) => {
     const net = party(ids, { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     const rand = seeded(41 + stopsFirst)
@@ -3364,7 +3369,7 @@ describe('the host back just as a friend presses Start', () => {
         for (const d of [-1000, -300, -80, 0, 80, 300, 1000])
           it(`${lat} ms apart, ${stopsFirst} stop(s) made, ${starter === 'p01' ? 'Bo' : 'Ann'} presses Start, Dee back ${d} ms after: one tour, moving, on every screen`, () => {
             const net = party(ids, { paced: true, ...(lat && { lat: () => lat }) })
-            net.run(2000)
+            net.run(KNOBS.START_MS)
             net.start('p04')
             net.flush()
             const rand = seeded(41 + stopsFirst)
@@ -3414,7 +3419,7 @@ describe('the verify’s two repros, as they were written', () => {
   it('Bo (p01) reloads while Dee (p04) is away; Dee comes back: Ann (p02) is not left on a dead window', () => {
     const ids = ['p01', 'p02', 'p04']
     const net = party(ids, { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     rollAndPick(net, seeded(42))
@@ -3450,7 +3455,7 @@ describe('the verify’s two repros, as they were written', () => {
   it('Dee comes back past ABANDON_MS just as Bo presses Start: everybody is on Bo’s tour', () => {
     const ids = ['p01', 'p02', 'p04']
     const net = party(ids, { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     rollAndPick(net, seeded(42))
@@ -3509,7 +3514,7 @@ describe('the liveness bound, and who hands a tour back', () => {
   const ids = ['p01', 'p02', 'p04']
   const crashed = () => {
     const net = party(ids, { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     const rand = seeded(5)
@@ -3590,7 +3595,7 @@ describe('the liveness bound, and who hands a tour back', () => {
   it('between stops too: a tour ten minutes from its own deadline stalls thirty seconds after its last state', () => {
     /* the shape the deadline-relative backstop missed (C and D): `due` is TOUR_IDLE_MS away */
     const net = party(ids, { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     rollAndPick(net, seeded(5))
@@ -3615,7 +3620,7 @@ describe('the liveness bound, and who hands a tour back', () => {
          may Ann take the tour over, and she must find it not yet given up anywhere */
       const lat = 150
       const net = party(['p01', 'p02', 'p03'], { paced: true, lat: () => lat })
-      net.run(2000)
+      net.run(KNOBS.START_MS)
       net.start('p01')
       net.flush()
       const rand = seeded(17)
@@ -3678,8 +3683,12 @@ describe('the liveness bound, and who hands a tour back', () => {
     expect(net.bus('p02').seq).toBe(ann.seq)
     net.run(1500, 10)
     expect(canStart(net.bus('p02'), net.ctx('p02'))).toBe(true)
-    /* then a state of Dee's one count on — her beat, late — and the tour is driven again */
-    net.wire.push({ from: 'p04', m: wireOf({ ...dee, seq: dee.seq + 1 }, net.here, net.now) })
+    /* then a state of Dee's one count on — her beat, late — and the tour is driven again. A beat
+       is a publish, so it goes out saying the tour has just moved (age 0, `sent`) */
+    net.wire.push({
+      from: 'p04',
+      m: wireOf({ ...dee, seq: dee.seq + 1, stateAt: net.now }, net.here, net.now),
+    })
     net.flush()
     expect(net.bus('p02').seq).toBe(dee.seq + 1)
     expect(canStart(net.bus('p02'), net.ctx('p02'))).toBe(false)
@@ -3711,7 +3720,7 @@ describe('the liveness bound, and who hands a tour back', () => {
        screen too — and back, with nobody to ask, she leads it after SYNC_MS and must not be
        offered Start, nor told it has stalled, on a tour she is moving along herself */
     const net = party(['p04'], { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     net.here.delete('p04')
@@ -3730,7 +3739,7 @@ describe('the liveness bound, and who hands a tour back', () => {
        arrives: handed the dead tour, he would hold it without Start, and every holder hearing
        the answer would count it as heard of. Then Dee is back, and gets it back. */
     const net = party(ids, { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     rollAndPick(net, seeded(9))
@@ -3767,7 +3776,7 @@ describe('the liveness bound, and who hands a tour back', () => {
       paced: true,
       lat: (from, to) => (from === 'p01' && to === 'p02' ? 150 : 0),
     })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     rollAndPick(net, seeded(41))
@@ -3843,7 +3852,7 @@ describe('the verify of 596d9b2d: every page that could drive a tour new at once
   const shapeC = () => {
     const ids = ['p01', 'p02', 'p04', 'p05']
     const net = party(ids, { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     rollAndPick(net, seeded(5))
@@ -3888,7 +3897,7 @@ describe('the verify of 596d9b2d: every page that could drive a tour new at once
       it(`D: in the ${when}, the two lowest riders reload at once${starter ? ', and Ann goes to press Start' : ''}: Dee is never left alone on it`, () => {
         const ids = ['p01', 'p02', 'p04']
         const net = party(ids, { paced: true })
-        net.run(2000)
+        net.run(KNOBS.START_MS)
         net.start('p01')
         net.flush()
         rollAndPick(net, seeded(12))
@@ -3942,7 +3951,7 @@ describe('the verify of 596d9b2d: every page that could drive a tour new at once
        the 16–18 s his presence lingered. The retry goes to Ann (p02), HELLO_RETRY_MS later */
     const ids = ['p01', 'p02', 'p03', 'p04']
     const net = party(ids, { paced: true, lat: () => 100 })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p03')
     net.flush()
     rollAndPick(net, seeded(21))
@@ -3975,7 +3984,7 @@ describe('the verify of 596d9b2d: every page that could drive a tour new at once
        the tour: the sweep of Bo moves the order on, and she answers the retry then (tick) */
     const ids = ['p01', 'p02', 'p03', 'p04']
     const net = party(ids, { paced: true, lat: () => 100 })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p01')
     net.flush()
     rollAndPick(net, seeded(23))
@@ -4012,7 +4021,7 @@ describe('the verify of 596d9b2d: every page that could drive a tour new at once
        Dee's to answer — counted as a third hello it would go to a third answerer, and there is none */
     const ids = ['p01', 'p02', 'p04']
     const net = party(ids, { paced: true })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p01')
     net.flush()
     rollAndPick(net, seeded(12))
@@ -4036,7 +4045,7 @@ describe('the verify of 596d9b2d: every page that could drive a tour new at once
     const ids = ['p01', 'p02', 'p04']
     const net = party(ids, { paced: true, lat: () => 100 })
     net.drop((to, _from, m) => to === 'p01' && m.t === 'hello')
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     rollAndPick(net, seeded(31))
@@ -4105,7 +4114,7 @@ describe('no Start while somebody decides (the verify of 596d9b2d, kept as guard
         paced: true,
         lat: (from) => (from === 'p04' && t >= slowFrom && t < slowTo ? slowTo - t + 150 : 150),
       })
-      net.run(2000)
+      net.run(KNOBS.START_MS)
       net.start('p04')
       net.flush()
       net.runUntil(() => net.now >= net.bus('p04').openAt)
@@ -4135,7 +4144,7 @@ describe('no Start while somebody decides (the verify of 596d9b2d, kept as guard
     })
   it('a host in a hidden tab with a rider here: 15 s hidden in the window, nobody offered Start', () => {
     const net = party(['p01', 'p02', 'p04', 'p05'], { paced: true, lat: () => 150 })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     rollAndPick(net, seeded(3))
@@ -4168,7 +4177,7 @@ describe('no Start while somebody decides (the verify of 596d9b2d, kept as guard
       paced: true,
       lat: (a, b) => 100 + ((a.charCodeAt(2) * 7 + b.charCodeAt(2) * 13) % 60),
     })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p04')
     net.flush()
     rollAndPick(net, seeded(8))
@@ -4461,12 +4470,16 @@ describe('a stray tour does not answer a hello for another (askers)', () => {
      shape the verify found: Ann's page crashes and lingers until the sweep, so she is first in Cy's
      answering order for both hellos; Bo and Dee reload together; Dee presses the Start she is
      offered inside the retry's gap, and Bo's new page takes that tour. Once Ann is swept, the four
-     riders' tour must be back on every screen still here, with somebody deciding it */
+     riders' tour must be back on every screen still here, with somebody deciding it.
+     ⚠️ SINCE 28 NOV THE GAP IS CLOSED (START_MS, §26a), so these two run with Start at SYNC_MS as it
+     was, on purpose: a stray tour can still come other ways (a friend starting one while you were
+     away), and the askers rule is what keeps it from losing the friends' tour */
+  const OLD_START = { ...KNOBS, START_MS: KNOBS.SYNC_MS }
   for (const hopOff of [true, false])
     it(`Dee's press in the retry's gap${hopOff ? ', then Hop off,' : ''} does not lose the four riders' tour`, () => {
       const ids = ['p01', 'p02', 'p03', 'p04']
-      const net = party(ids, { paced: true, lat: () => 150 })
-      net.run(2000)
+      const net = party(ids, { paced: true, lat: () => 150, k: OLD_START })
+      net.run(KNOBS.START_MS)
       net.start('p01')
       net.flush()
       rollAndPick(net, seeded(5))
@@ -4495,7 +4508,7 @@ describe('a stray tour does not answer a hello for another (askers)', () => {
       net.join('p04')
       const back = net.now
       net.run(2500)
-      /* the gap itself is documented and left (Evan's call): Start is offered here */
+      /* with Start at SYNC_MS, as before 28 Nov: offered here, inside the retry's gap */
       expect(canStart(net.bus('p04'), net.ctx('p04'))).toBe(true)
       net.start('p04')
       net.flush()
@@ -4524,7 +4537,7 @@ describe('a hello once answered stays answered (askers)', () => {
   const setUp = () => {
     const ids = ['p01', 'p02', 'p03', 'p04']
     const net = party(ids, { paced: true, lat: () => 150 })
-    net.run(2000)
+    net.run(KNOBS.START_MS)
     net.start('p01')
     net.flush()
     rollAndPick(net, seeded(5))
@@ -4564,5 +4577,137 @@ describe('a hello once answered stays answered (askers)', () => {
     net.ready('p02', true)
     net.run(1500)
     quietAfter(net)
+  })
+})
+
+describe('Start waits for the retry, and a tour carries its age (Evan, 28 Nov 2026)', () => {
+  const startable = (net: Net, id: string) => canStart(net.bus(id), net.ctx(id))
+  /** how long after now `id` is first offered Start, sampled every 100 ms, or null */
+  const firstStart = (net: Net, id: string, within: number) => {
+    const t0 = net.now
+    for (let t = 0; t <= within; t += 100) {
+      if (startable(net, id)) return net.now - t0
+      net.run(100)
+    }
+    return null
+  }
+  /* §26a: a new page that says hello while friends are on the Lab is not offered Start until its
+     retry could have been answered by the next one along (HELLO_RETRY_MS, plus a round trip) */
+  it('a page that asks while friends are on the Lab is offered Start at 3.5 s, not 1.5 s', () => {
+    const net = party(['p01', 'p02', 'p03'])
+    net.run(5000)
+    net.join('p04')
+    const at = firstStart(net, 'p04', 10_000)
+    expect(at).not.toBeNull()
+    expect(at!).toBeGreaterThanOrEqual(3500)
+    expect(at!).toBeLessThan(3700)
+  })
+  it('alone on the Lab, Start comes after listening for 1.5 s, as before', () => {
+    const net = party(['p01', 'p02', 'p03'])
+    net.here.clear()
+    net.join('p04')
+    const at = firstStart(net, 'p04', 10_000)
+    expect(at).not.toBeNull()
+    expect(at!).toBeGreaterThanOrEqual(1500)
+    expect(at!).toBeLessThan(1700)
+  })
+  it('a tour handed over inside the wait means no Start at all', () => {
+    const { net } = boarded(3)
+    net.run(5000)
+    net.join('p04')
+    expect(firstStart(net, 'p04', 10_000)).toBeNull()
+    expect(net.bus('p04').tour).toBe(net.bus('p01').tour)
+  })
+
+  it("the retry's gap is closed: Dee is never offered Start, and everybody is handed the four riders' tour", () => {
+    /* the shape that started a stray tour on 27 Nov: Ann's page crashes and lingers, first in Cy's
+       answering order for both hellos, and Bo and Dee reload together. With Start at START_MS the
+       retry is answered by the next one along before Dee can press anything */
+    const ids = ['p01', 'p02', 'p03', 'p04']
+    const net = party(ids, { paced: true, lat: () => 150 })
+    net.run(KNOBS.START_MS)
+    net.start('p01')
+    net.flush()
+    rollAndPick(net, seeded(5))
+    expect(net.runUntil(() => net.bus('p04').phase === 'ready')).toBe(true)
+    for (const id of ['p02', 'p03', 'p04']) net.ready(id, true)
+    expect(net.runUntil(() => net.bus('p03').stops.length === 1, 30_000)).toBe(true)
+    net.run(2000)
+    const tour = net.bus('p03').tour
+    net.get('p02').listening = false
+    net.run(500)
+    for (const id of ['p01', 'p04']) {
+      net.roster.delete(id)
+      net.here.delete(id)
+      net.get(id).listening = false
+    }
+    net.run(300)
+    net.join('p01')
+    net.join('p04')
+    const back = net.now
+    const offered: string[] = []
+    for (let t = 0; t <= 25_000; t += 100) {
+      for (const id of ['p01', 'p04'])
+        if (startable(net, id)) offered.push(`${id}@${net.now - back}`)
+      if (t === 17_000) net.here.delete('p02')
+      net.run(100)
+    }
+    expect(offered).toEqual([])
+    for (const id of ['p01', 'p03', 'p04']) expect([id, net.bus(id).tour]).toEqual([id, tour])
+    expect(net.leaders().filter((x) => net.bus(x).tour === tour)).not.toEqual([])
+  })
+
+  /* §26b: the 30 s counts from the last time the tour moved, as its sender knew it, so a screen
+     that takes a tour up from a hand-back does not start a fresh 30 s of its own */
+  it('a state carries how long ago the tour last moved, and refuses an age that is not one', () => {
+    const { net } = boarded(3)
+    net.run(5000)
+    const b = net.bus('p01')
+    const present = new Set(['p01', 'p02', 'p03'])
+    expect(wireOf(b, present, b.stateAt).age).toBe(0)
+    expect(wireOf(b, present, b.stateAt + 12_345).age).toBe(12_345)
+    const wire = wireOf(b, present, b.stateAt + 12_345)
+    expect((readBus(wire) as State).age).toBe(12_345)
+    const old: Record<string, unknown> = { ...wire }
+    delete old.age
+    expect(readBus(old)).not.toBeNull()
+    for (const age of [-1, 1.5, '12345', null, 600_001])
+      expect([age, readBus({ ...wire, age })]).toEqual([age, null])
+  })
+  it('a holder a count behind takes the tour at its age, not at the moment the state came', () => {
+    const { net } = boarded(3)
+    net.run(5000)
+    const b = net.bus('p01')
+    const now = net.now
+    const present = new Set(['p01', 'p02', 'p03'])
+    const ahead = wireOf({ ...b, seq: b.seq + 1, stateAt: now - 12_000 }, present, now)
+    const behind = net.bus('p02')
+    const got = receive(behind, net.ctx('p02'), 'p01', readBus(ahead)!).bus
+    expect(got.stateAt).toBe(now - 12_000)
+    /* an older build sends no age: the state is taken as just moved, as before */
+    const old: Record<string, unknown> = { ...ahead }
+    delete old.age
+    expect(receive(behind, net.ctx('p02'), 'p01', readBus(old)!).bus.stateAt).toBe(now)
+  })
+  it('a newcomer handed a tour nobody drives gives it up 30 s after its last move, not after the hand-back', () => {
+    const { net } = boarded(3)
+    net.run(5000)
+    /* whoever decides beats; its page crashes and stays on everybody's Lab, so nobody else drives */
+    const [host] = net.leaders()
+    expect(host).toBeDefined()
+    const n0 = net.states(host).length
+    expect(net.runUntil(() => net.states(host).length > n0, 10_000)).toBe(true)
+    const last = net.states(host).at(-1)!.at
+    const tour = net.bus(host).tour
+    net.get(host).listening = false
+    net.run(last + 20_000 - net.now)
+    net.join('p04')
+    const at = firstStart(net, 'p04', 40_000)
+    expect(at).not.toBeNull()
+    expect(net.bus('p04').tour).toBe(tour)
+    const since = net.now - last
+    /* offered Start within a second of the tour's own bound, measured from its last move */
+    expect(since).toBeGreaterThanOrEqual(KNOBS.STALL_MS)
+    expect(since).toBeLessThan(KNOBS.STALL_MS + 1000)
   })
 })

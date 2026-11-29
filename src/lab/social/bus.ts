@@ -35,7 +35,8 @@
  * answers — a rider on it before anybody else, and never a page still asking itself (`answerers`);
  * a retry goes to the next one along. A rider back from a reload takes its tour back that way, its
  * old page's answer left out of the window (adopt). ⚠️ NOBODY LEADS BEFORE LISTENING: a browser
- * may neither lead nor offer Start until it has heard the tour or listened for SYNC_MS, so
+ * may neither lead nor offer Start until it has heard the tour or listened for SYNC_MS (and,
+ * having asked anybody else here, Start waits START_MS for the retry to be answered), so
  * somebody arriving finds a tour already going rather than starting a second, and a host back from
  * a hidden tab does not lead from a bus everybody else has moved past. When one leads stale
  * anyway, its deputy answers it.
@@ -111,6 +112,8 @@ export type Knobs = {
   SIT_SENDS: number
   /** listen this long before leading, and before offering Start */
   SYNC_MS: number
+  /** having asked anybody else here for the tour, wait this long before offering Start */
+  START_MS: number
   /** one hello retry this long after the first */
   HELLO_RETRY_MS: number
   /** then at most one repair this often */
@@ -140,6 +143,7 @@ export const KNOBS: Knobs = {
   READY_SENDS: 3,
   SIT_SENDS: 2,
   SYNC_MS: 1_500,
+  START_MS: 3_500,
   HELLO_RETRY_MS: 3_000,
   HELLO_REPAIR_MS: 5_000,
   MAX_RIDERS: 16,
@@ -263,7 +267,8 @@ export type Bus = {
   freeAt: number
   leaveAt: number
   /* local only, never sent */
-  /** whether I may lead and offer Start: I have listened for SYNC_MS, or heard the tour */
+  /** whether I may lead and offer Start: I have listened for SYNC_MS, or heard the tour (Start
+      also waits START_MS once I have asked anybody else here: canStart) */
   heard: boolean
   /** when I started listening for it: on arriving, or on coming back as the one who would lead */
   syncAt: number
@@ -375,6 +380,12 @@ export type State = {
   free: number
   hold: number
   leave: number
+  /**
+   * How long ago the tour last moved its count on, as the sender knew it, in ms. Nought for a state
+   * that moves it (a publish, a beat); the time since for the bus handed on (a hello's answer, a
+   * stale host's repair). Absent from a build before 28 Nov 2026, and read as nought.
+   */
+  age?: number
 }
 export type Hello = { v: 1; t: 'hello' }
 export type Msg = Req | State | Hello
@@ -531,9 +542,23 @@ export const abandoned = (bus: Bus, ctx: Pick<Ctx, 'now' | 'k'>) =>
   holds(bus) &&
   ((bus.quietSince !== null && ctx.now - bus.quietSince >= ctx.k.ABANDON_MS) || stalled(bus, ctx))
 
-/** whether I may start a tour: I have listened, I am live, and there is no live tour to find */
+/**
+ * Whether I may start a tour: I have listened, I am live, my hello has had time to be answered, and
+ * there is no live tour to find.
+ *
+ * ⚠️ A PAGE THAT HAS ASKED WAITS FOR ITS RETRY TO BE ANSWERED (Evan, 28 Nov 2026,
+ * docs/OPEN-DECISIONS.md §26a). Start used to come at SYNC_MS, 1.5 s, but the first one in line to
+ * hand a returning rider its tour may have crashed and not yet been swept, and then the answer
+ * comes with the retry, HELLO_RETRY_MS later: a press in between started a second tour beside the
+ * friends' one (11 of the verify's 300 random calls). So once a hello has gone to anybody else on
+ * the Lab, Start waits START_MS from listening, the retry plus a round trip, unless a state comes
+ * first. Alone on the Lab nothing is asked, and Start still comes at SYNC_MS.
+ */
 export const canStart = (bus: Bus, ctx: Ctx) =>
-  bus.heard && ctx.meLive && (!holds(bus) || bus.phase === 'end' || abandoned(bus, ctx))
+  bus.heard &&
+  ctx.meLive &&
+  !(bus.asking && bus.hellos > 0 && ctx.now - bus.syncAt < ctx.k.START_MS) &&
+  (!holds(bus) || bus.phase === 'end' || abandoned(bus, ctx))
 
 /* ── the host ──────────────────────────────────────────────────────────────────────────────── */
 
@@ -1155,6 +1180,9 @@ export function wireOf(bus: Bus, present: ReadonlySet<string>, now: number): Sta
     free: remaining(bus.freeAt, now),
     hold: remaining(bus.holdUntil, now),
     leave: remaining(bus.leaveAt, now),
+    /* ⚠️ THE TOUR'S AGE GOES WITH IT, so the 30 s counts from the last time it moved (stalled)
+       on a screen that takes it up from a hand-back too, never from when the hand-back came */
+    age: remaining(now, bus.stateAt),
   }
 }
 
@@ -1277,8 +1305,9 @@ function readState(x: Record<string, unknown>): State | null {
   if (toy !== null && (!isToyId(toy) || visited.has(toy) || !mayStopAt(toy))) return null
   if (!indexes(ready, n) || !indexes(no, n) || !indexes(went, n) || !indexes(busy, n)) return null
   if (ready.some((i) => no.includes(i))) return null
-  const { left, open, free, hold, leave } = x
+  const { left, open, free, hold, leave, age } = x
   if (![left, open, free, hold, leave].every((t) => int(t, 0, MAX_TIMER_MS))) return null
+  if (age !== undefined && !int(age, 0, MAX_TIMER_MS)) return null
   /* a counted game stars at most its two players */
   const stars = rs.reduce((a, r) => a + (r[2] ?? 0), 0)
   if (stars > 2 * ss.reduce((a, s) => a + s.games.length, 0)) return null
@@ -1303,6 +1332,7 @@ function readState(x: Record<string, unknown>): State | null {
     free: free as number,
     hold: hold as number,
     leave: leave as number,
+    ...(age !== undefined && { age: age as number }),
   }
 }
 
@@ -1399,8 +1429,11 @@ function adopt(bus: Bus, s: State, from: string, ctx: Ctx): Bus {
     guideAway: same && s.guide === bus.guide ? bus.guideAway : null,
     quietSince: same ? bus.quietSince : null,
     /* ⚠️ THE LIVENESS CLOCK MOVES ONLY WITH THE COUNT: a tour taken up here, or a state of mine one
-       count on. The same count again is the bus handed on (stalled) */
-    stateAt: same && s.seq <= bus.seq ? bus.stateAt : now,
+       count on. The same count again is the bus handed on (stalled). ⚠️ AND IT IS SET TO WHEN THE
+       TOUR MOVED, NOT TO WHEN THIS STATE CAME (Evan, 28 Nov 2026, §26b): the sender says how long
+       ago that was (`age`), so a newcomer handed a tour nobody has driven for 20 s gives it up 10 s
+       later, where it used to wait a fresh STALL_MS from the hand-back, up to twice the bound */
+    stateAt: same && s.seq <= bus.seq ? bus.stateAt : now - (s.age ?? 0),
     /* ⚠️ A CLOCK RUN OUT IS SENT AS NOUGHT, so only a roll the first state of it shows came while
        `freeAt` was still ahead is known to be the guide's; whatever this browser knew of the same
        roll, by the same guide, stands */

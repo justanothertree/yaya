@@ -489,6 +489,20 @@ export function outcome(mine: Beat, link: Beat): 'beat' | 'level' | 'short' | nu
   return o < 0 ? 'beat' : o > 0 ? 'short' : 'level'
 }
 
+/**
+ * Whether a finish counts in the toy's own records (its boards-finished count, and its bests where
+ * it keeps them): always, except on the board of a link still on screen, which is practice, unless
+ * it is today's board here, which counts exactly as the Today's button's would.
+ *
+ * ⚠️ BACK KEEPS THE FINISH COUNTING (Evan, 28 Nov 2026, docs/OPEN-DECISIONS.md §27). Back clears
+ * the challenge from the address and leaves the board on screen, so by the finish there is no link
+ * and it counts as any other board would. Nothing is gained by it: the toys that ask this (Pipes,
+ * Cages, Island bridges, Tents, Lamps) keep a best only for Today's board. Stackfall is different
+ * on purpose: Play again replays a link's pieces, so its link stays with the run (`fromLink`).
+ */
+export const finishCounts = (mine: Beat, link: Beat | null, today: boolean) =>
+  today || link === null || outcome(mine, link) === null
+
 const says = (b: Beat) => loose(b.game).says(b)
 
 /** the end of a result line: how this game stood against the link's, or nothing off its board */

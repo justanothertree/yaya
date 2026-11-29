@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-11-27 for the Lab: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -1515,14 +1515,21 @@ friends playing one game over several days.
 
 ---
 
-## 26. The party tour's liveness bound — two calls it leaves open (27 Nov 2026)
+## 26. The party tour's liveness bound — two calls it leaves open (27 Nov 2026) — ✅ ANSWERED 28 Nov
 
 **Already built.** No screen on a party tour waits more than 30 s (`STALL_MS`) with nobody driving
 it and no Start, in any phase, between stops included: whoever decides re-sends the bus after 5 s
 of quiet (`BEAT_MS`), and a page back from a reload is handed its tour by the first friend here who
 holds it, the retry by the next one along. docs/2026-11-22-lab-tour.md, "The liveness bound".
 
-### 26a. Offer Start 3.5 s after arriving instead of 1.5 s?
+### 26a. Offer Start 3.5 s after arriving instead of 1.5 s? — ✅ DECIDED: yes
+
+**Evan, 28 Nov 2026:** "Start appears at 3.5 s." Built the same day as `START_MS` (bus.ts): a page
+that has asked anybody else on the Lab for the tour is offered Start 3.5 s after it started
+listening, unless a state comes first; alone on the Lab it is still 1.5 s. Measured in the verify's
+random checker (600 seeds): RETURN, a returning page offered Start beside a friend holding its tour,
+fell from 93 seeds to 30, and the retry's own gap from 73 to 14 (what is left has two pages ahead in
+line). The question as it was put:
 
 A rider's new page is offered Start from 1.5 s (`SYNC_MS`). When the friend first in line to hand
 its tour back has crashed and not yet been swept, the retry answers it at about 3.3 s, so a press
@@ -1536,7 +1543,15 @@ while anybody else is on it, tour or none.
 
 **If it keeps waiting:** nothing is blocked. The gap stays, and a stray press stays recoverable.
 
-### 26b. A host whose bus lags behind its presence gives the tour up at 30 s
+### 26b. A host whose bus lags behind its presence gives the tour up at 30 s — ✅ DECIDED
+
+**Evan, 28 Nov 2026:** "the 30 s limit stays but counts from the host's last tour message, not the
+call clock" — asked which that meant, he chose the tour's age on the wire. Built the same day: every
+state carries `age`, how long ago its sender last saw the tour's count move (nought on a publish or
+a beat), and a screen taking a state up sets its clock to that moment rather than to when the state
+came. So a newcomer handed a tour nobody has driven for 20 s gives it up 10 s later, where it used to
+wait a fresh 30 s from the hand-back. `STALL_MS` is unchanged. An older build sends no age and is read
+as before. The record as it was:
 
 Recorded so it is not mistaken for an accident. A host whose bus states reach friends more than
 about 28 s late, while its `here` keeps arriving on time, loses the tour at `STALL_MS`, where the
@@ -1547,7 +1562,12 @@ tolerance back**, which would mean a longer `STALL_MS` for everybody.
 
 ---
 
-## 27. Back on a puzzle's beat link: does the finish still count? (27 Nov 2026)
+## 27. Back on a puzzle's beat link: does the finish still count? (27 Nov 2026) — ✅ DECIDED: yes
+
+**Evan, 28 Nov 2026:** "Back on a beat link keeps the finish counting." That is how it was built, so
+nothing changes for anybody; the rule now lives in one place, `finishCounts` (src/lab/beat.ts), which
+the five puzzle toys (Pipes, Cages, Island bridges, Tents, Lamps) all ask, with a test that fails if
+Back is made to keep the link. The question as it was put:
 
 **Already built** (docs/2026-11-27-lab-beat-my-board.md, group g3). In Pipes, Cages, Island bridges
 and Tents, pressing Back after opening a friend's "beat my board" link clears the challenge and
