@@ -101,6 +101,11 @@ that render nothing at zero first**.
   suites stay in node exactly as they were, and the DOM is not free — measured 30 Nov 2026, the
   40 smallest pure files took 8.4 s under happy-dom against 3.6 s in node, about 0.12 s a file,
   which across the whole suite would be most of a minute spent building DOMs nothing reads.
+  **And a listener count wants React's own listener paid for first**: the first root in a
+  document adds a `selectionchange` listener to it that is never removed, so an unmount case read
+  it as a leak whenever it was the first to mount (`-t` alone, or 3 of 10 shuffled seeds) and
+  passed in file order only because an earlier case had paid. Mount and unmount an empty hook in
+  `beforeAll`; a leaked `visibilitychange` still goes red with it there.
 - **IT IS NOT ONLY `src/` ANY MORE, AND THE RULE THAT GOT IT THERE IS WORTH KEEPING.** It picks up
   `server/lib/*.test.mjs` and `supabase/functions/**/*.test.ts` as well, because the same sentence
   kept being true somewhere new: a rule written where nothing can call it is a rule nobody checks.

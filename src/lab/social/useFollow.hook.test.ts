@@ -17,7 +17,7 @@
  */
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { useState } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PartyHere } from '../../party/party'
 import { heldSeat } from './held'
 import { PLAY_HOLD_MS } from './tour'
@@ -133,6 +133,16 @@ function toyOnPage() {
   return { toy, knob }
 }
 
+/*
+ * React DOM puts one `selectionchange` listener on the document with the first root it makes in a
+ * document, and never takes it off, by design. Without this, an unmount count reads it as a leak
+ * whenever the unmount case is the first to mount in its file (`-t`, or a shuffled order), and
+ * passes in file order only because an earlier case paid it. Paying it here, before anything
+ * counts, keeps the count about the hook.
+ */
+beforeAll(() => {
+  renderHook(() => null).unmount()
+})
 beforeEach(() => {
   vi.useFakeTimers()
 })

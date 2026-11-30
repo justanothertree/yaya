@@ -23,7 +23,7 @@
  * sitting on DEFAULTS"). Each is varied by a case below, named for the wiring it holds.
  */
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PartyEnvelope } from '../../voice/voiceSession'
 import {
   KNOBS,
@@ -421,6 +421,16 @@ const take = (net: ReturnType<typeof call>) => {
   return b!
 }
 
+/*
+ * React DOM puts one `selectionchange` listener on the document with the first root it makes in a
+ * document, and never takes it off, by design. Without this, an unmount count reads it as a leak
+ * whenever the unmount case is the first to mount in its file (`-t`, or a shuffled order), and
+ * passes in file order only because an earlier case paid it. Paying it here, before anything
+ * counts, keeps the count about the hook.
+ */
+beforeAll(() => {
+  renderHook(() => null).unmount()
+})
 beforeEach(() => {
   vi.useFakeTimers()
   air.listeners.clear()
