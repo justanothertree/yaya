@@ -15,7 +15,8 @@ import { loungeIdOf, loungePresenceName, type LoungeId, type LoungeName } from '
 export function callNameFor(
   kind: 'lounge' | 'dm' | 'circuit' | undefined,
   lounge: LoungeName,
-  realName: string,
+  /** null while it has not answered — the call is held in a room that would announce it */
+  realName: string | null,
 ): string | null {
   return kind === 'lounge' ? loungePresenceName(lounge) : realName
 }

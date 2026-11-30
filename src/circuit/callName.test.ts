@@ -35,6 +35,18 @@ describe('the name a call joins with', () => {
     expect(callNameFor('circuit', known('Moth'), REAL)).toBe(REAL)
     expect(callNameFor(undefined, { status: 'failed' }, REAL)).toBe(REAL)
   })
+
+  /* ⚠️ found in review: Chat held the WHOLE call bar on the real name's read — the live strip with
+     Leave in it, and a Lounge call that never says that name. The name is held here instead, only
+     where it is the name a call announces. */
+  it('holds a call in a room that announces the real name, while that name is not known', () => {
+    expect(callNameFor('dm', LOUNGE_NAME_PENDING, null)).toBeNull()
+    expect(callNameFor('circuit', known('Moth'), null)).toBeNull()
+  })
+
+  it('does not hold a Lounge call on the real name, which the Lounge never hears', () => {
+    expect(callNameFor('lounge', known('Moth'), null)).toBe('Moth')
+  })
 })
 
 describe('the name presence carries for the room a call is in', () => {

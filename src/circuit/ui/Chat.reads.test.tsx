@@ -29,6 +29,8 @@ const ROOM = {
 let answers: Record<string, (Answer | Promise<Answer>)[]> = {}
 let session: 'ok' | 'fail' = 'ok'
 const calls: string[] = []
+/** the rooms mark_room_read was asked about, in order */
+const marked: unknown[] = []
 
 function next(fn: string): Answer | Promise<Answer> {
   calls.push(fn)
@@ -57,7 +59,10 @@ const fake = {
         ? { data: { session: { user: { id: 'me-1' } } }, error: null }
         : { data: { session: null }, error: { name: 'AuthRetryableFetchError', message: 'fetch' } },
   },
-  rpc: (fn: string) => Promise.resolve(next(fn)),
+  rpc: (fn: string, args?: { p_room?: unknown }) => {
+    if (fn === 'mark_room_read') marked.push(args?.p_room)
+    return Promise.resolve(next(fn))
+  },
   channel: (topic: string) => {
     const ch = {
       on: (_e: string, _f: unknown, cb: () => void) => {
@@ -83,9 +88,9 @@ vi.mock('../../dev/previewMember', () => ({
 vi.mock('../../hooks/notifySignal', () => ({ notificationsChanged: () => {} }))
 vi.mock('../../voice/useRoomPresence', () => ({ useRoomPresence: () => [] }))
 vi.mock('../../voice/VoiceBar', () => ({
-  VoiceBar: (p: { myName: string; meId: string | null }) => (
+  VoiceBar: (p: { myName: string | null; meId: string | null }) => (
     <div data-testid="voicebar">
-      call as {p.myName} ({p.meId})
+      call as {p.myName ?? '(held)'} ({p.meId ?? '(held)'})
     </div>
   ),
 }))
@@ -124,6 +129,7 @@ const settle = () =>
 
 beforeEach(() => {
   calls.length = 0
+  marked.length = 0
   session = 'ok'
   friends = []
   presenceId = undefined
@@ -192,12 +198,14 @@ describe('the Lounge', () => {
 })
 
 describe('your name for calls', () => {
-  it('a failed profile read offers no call rather than one announced as "You"', async () => {
+  it('a failed profile read holds the call rather than announcing you as "You"', async () => {
     window.location.hash = '#chat?room=r1'
     answers.get_my_profile = [refused, ok([{ first_name: 'Ada', username: 'ada1' }])]
     render(<Chat authed />)
     await settle()
-    expect(screen.queryByTestId('voicebar')).toBeNull()
+    /* the bar stays — its live strip, if you are in a call, is not about your name — and its Call
+       is held, which VoiceBar does for a null name */
+    expect(screen.getByTestId('voicebar').textContent).toBe('call as (held) (me-1)')
     expect(screen.getByText(/Couldn.t load your name for calls/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await settle()
@@ -318,5 +326,73 @@ describe('found in review', () => {
     theirs.release(refused)
     await settle()
     expect(screen.getByText('Tuesday crew')).toBeTruthy()
+  })
+})
+
+describe('found in the second review', () => {
+  const LOUNGE = { ...ROOM, id: 'lg', kind: 'lounge', name: 'The Lounge' }
+
+  it('a Lounge call is not held on the real name, which it never announces', async () => {
+    window.location.hash = '#chat?room=lg'
+    answers.list_chat_overview = [ok([ROOM, LOUNGE])]
+    answers.my_lounge_opt_in = [ok(true)]
+    answers.my_lounge_display_name = [ok('Moth')]
+    answers.my_lounge_presence_id = [ok('pid-1')]
+    answers.get_my_profile = [refused]
+    render(<Chat authed />)
+    await settle()
+    await settle()
+    expect(screen.getByTestId('voicebar').textContent).toBe('call as Moth (pid-1)')
+    expect(screen.queryByText(/your name for calls/)).toBeNull()
+  })
+
+  it('a refresh that fails after a good list keeps the list, and says nothing false', async () => {
+    answers.list_chat_overview = [ok([ROOM]), refused]
+    render(<Chat authed />)
+    await settle()
+    bump()
+    await settle()
+    expect(screen.getByText('Tuesday crew')).toBeTruthy()
+    expect(screen.queryByText(/Couldn.t load your conversations/)).toBeNull()
+  })
+
+  /* openPerson numbers its list read when it SENDS it: a refresh sent after it and landed first is
+     newer, and the older answer must not replace it */
+  it('opening a friend: its list read, landing after a newer one, does not replace it', async () => {
+    friends = [BO]
+    const R3 = { ...ROOM, id: 'r3', name: 'Third room' }
+    const theirs = held()
+    answers.list_chat_overview = [ok([ROOM]), theirs.p, ok([ROOM, DM, R3])]
+    render(<Chat authed />)
+    await settle()
+    fireEvent.click(friendButton()) // open_dm answers, then its list read is held
+    await settle()
+    bump() // newer, and lands first
+    await settle()
+    theirs.release(ok([ROOM, DM]))
+    await settle()
+    expect(screen.getByText('Third room')).toBeTruthy()
+    expect(openThread()).toBe('Bo')
+  })
+
+  /* the link is cancelled at the TAP: a list landing while open_dm is out must not open the
+     linked room — and mark it read — on the way to the one you asked for */
+  it('a ?room= link is cancelled the moment you tap a friend', async () => {
+    window.location.hash = '#chat?room=r1'
+    friends = [BO]
+    const dm = held()
+    answers.list_chat_overview = [refused, ok([ROOM, DM])]
+    answers.open_dm = [dm.p]
+    render(<Chat authed />)
+    await settle()
+    fireEvent.click(friendButton()) // open_dm is held
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' })) // a list lands meanwhile
+    await settle()
+    expect(marked).not.toContain('r1')
+    dm.release(ok('r2'))
+    await settle()
+    expect(openThread()).toBe('Bo')
+    expect(marked).not.toContain('r1')
   })
 })

@@ -676,16 +676,23 @@ export function Chat({
                 </div>
               )}
 
-              {/* Voice only makes sense with a real session — the DEV harness has no peers. And
-                only once you and your name have both answered: see `who` */}
-              {!previewMember && (idRead.state === 'failed' || nameRead.state === 'failed') && (
-                <CouldNotLoad
-                  what="your name for calls"
-                  onRetry={() => void retryWho()}
-                  retrying={whoRetrying}
-                />
-              )}
-              {!previewMember && sb && me && myName && (
+              {/* Voice only makes sense with a real session — the DEV harness has no peers. A read
+                that failed is said here: the account's always, and your name's only where a call
+                would announce it, which the Lounge never does */}
+              {!previewMember &&
+                (idRead.state === 'failed' ||
+                  (nameRead.state === 'failed' && room.kind !== 'lounge')) && (
+                  <CouldNotLoad
+                    what="your name for calls"
+                    onRetry={() => void retryWho()}
+                    retrying={whoRetrying}
+                  />
+                )}
+              {/* ⚠️ ON THE ACCOUNT ALONE, NOT THE NAME: the bar is also the live strip of a call
+                  you are in, with Leave on it, and a Lounge call never says your real name. A
+                  name that has not answered holds the Call button instead — see callNameFor
+                  (found in review: the whole bar used to wait on get_my_profile) */}
+              {!previewMember && sb && me && (
                 <VoiceBar
                   roomId={room.id}
                   roomName={room.name}
