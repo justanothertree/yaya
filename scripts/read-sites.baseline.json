@@ -1,5 +1,5 @@
 {
-  "total": 22,
+  "total": 17,
   "files": {
     "src/App.tsx": 1,
     "src/circuit/ui/Watchlist.tsx": 1,
@@ -9,8 +9,6 @@
     "src/game/leaderboard.ts": 1,
     "src/sections/AccountSettings.tsx": 2,
     "src/sections/AdminPanel.tsx": 2,
-    "src/sections/Profile.tsx": 7,
-    "src/voice/CallRoster.tsx": 1,
-    "src/voice/ProfileCall.tsx": 4
+    "src/sections/Profile.tsx": 7
   }
 }
