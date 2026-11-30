@@ -429,3 +429,23 @@ describe('found in the third review', () => {
     expect(screen.getByText(/Couldn.t load your account for calls/)).toBeTruthy()
   })
 })
+
+describe('found in the fourth review', () => {
+  /* the opening read can be overtaken by a refresh a message set off, and the newer list is the
+     one drawn — so it is the one that has to follow the link, or the link is lost with the
+     opening read it was waiting on */
+  it('a ?room= link is followed by a refresh that overtakes the opening read', async () => {
+    window.location.hash = '#chat?room=r1'
+    const opening = held()
+    answers.list_chat_overview = [opening.p, ok([ROOM])]
+    render(<Chat authed />)
+    await settle()
+    bump()
+    await settle()
+    expect(openThread()).toBe('Tuesday crew')
+    expect(marked).toContain('r1')
+    opening.release(ok([ROOM]))
+    await settle()
+    expect(openThread()).toBe('Tuesday crew')
+  })
+})
