@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
@@ -25,16 +25,30 @@ const ROOM = {
   peer_user_id: null,
 }
 
-/** what each rpc answers, one entry per call, the last repeating */
-let answers: Record<string, Answer[]> = {}
+/** what each rpc answers, one entry per call, the last repeating — a promise is held back */
+let answers: Record<string, (Answer | Promise<Answer>)[]> = {}
 let session: 'ok' | 'fail' = 'ok'
 const calls: string[] = []
 
-function next(fn: string): Answer {
+function next(fn: string): Answer | Promise<Answer> {
   calls.push(fn)
   const q = answers[fn] ?? [ok(null)]
   return q.length > 1 ? q.shift()! : q[0]
 }
+
+/** an answer the test releases when it chooses */
+function held() {
+  let release!: (a: Answer) => void
+  const p = new Promise<Answer>((r) => (release = r))
+  return { p, release }
+}
+
+/** a message landing somewhere you can see — what chat:overview's handler is told */
+let bump: () => void = () => {}
+/** the id usePeople was last handed, which is what presence subscribes on */
+let presenceId: string | null | undefined
+const BO = { username: 'bo', name: 'Bo', user_id: 'u-bo', rel: 'friend' as const }
+let friends: (typeof BO)[] = []
 
 const fake = {
   auth: {
@@ -44,8 +58,14 @@ const fake = {
         : { data: { session: null }, error: { name: 'AuthRetryableFetchError', message: 'fetch' } },
   },
   rpc: (fn: string) => Promise.resolve(next(fn)),
-  channel: () => {
-    const ch = { on: () => ch, subscribe: () => ch }
+  channel: (topic: string) => {
+    const ch = {
+      on: (_e: string, _f: unknown, cb: () => void) => {
+        if (topic === 'chat:overview') bump = cb
+        return ch
+      },
+      subscribe: () => ch,
+    }
     return ch
   },
   removeChannel: () => Promise.resolve(),
@@ -70,19 +90,22 @@ vi.mock('../../voice/VoiceBar', () => ({
   ),
 }))
 vi.mock('../usePeople', () => ({
-  usePeople: () => ({
-    people: [],
-    online: {},
-    q: '',
-    setQ: () => {},
-    busy: null,
-    err: null,
-    found: null,
-    looking: false,
-    act: async () => {},
-    lookUp: async () => {},
-    groups: { requests: [], friends: [], others: [] },
-  }),
+  usePeople: (_authed: boolean, meId: string | null) => {
+    presenceId = meId
+    return {
+      people: friends,
+      online: {},
+      q: '',
+      setQ: () => {},
+      busy: null,
+      err: null,
+      found: null,
+      looking: false,
+      act: async () => {},
+      lookUp: async () => {},
+      groups: { requests: [], friends, others: [] },
+    }
+  },
 }))
 vi.mock('../roomThread', () => ({
   useThread: () => ({ msgs: [], songs: {}, err: null, loaded: true }),
@@ -102,6 +125,9 @@ const settle = () =>
 beforeEach(() => {
   calls.length = 0
   session = 'ok'
+  friends = []
+  presenceId = undefined
+  bump = () => {}
   window.location.hash = '#chat'
   answers = {
     list_chat_overview: [ok([ROOM])],
@@ -109,8 +135,14 @@ beforeEach(() => {
     my_lounge_opt_in: [ok(false)],
     my_lounge_display_name: [ok('Ada')],
     mark_room_read: [ok(null)],
+    open_dm: [ok('r2')],
   }
 })
+
+const DM = { ...ROOM, id: 'r2', kind: 'dm', name: 'Bo', peer_user_id: 'u-bo', last_body: null }
+/** the name in the open thread's head — a circuit's name, or the friend a DM is with */
+const openThread = () => document.querySelector('.cz-thread-head .cz-thread-name')?.textContent
+const friendButton = () => screen.getByText('Bo', { selector: '.cz-conv-name' }).closest('button')!
 afterEach(cleanup)
 
 describe('your conversations', () => {
@@ -178,9 +210,10 @@ describe('your name for calls', () => {
     render(<Chat authed />)
     await settle()
     expect(screen.queryByTestId('voicebar')).toBeNull()
-    expect(screen.getByText(/Couldn.t load your name for calls/)).toBeTruthy()
+    const notice = screen.getByText(/Couldn.t load your name for calls/)
     session = 'ok'
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    /* the thread's own Retry — the list has one too, for who is online */
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
     await settle()
     expect(screen.getByTestId('voicebar').textContent).toBe('call as Ada (me-1)')
   })
@@ -190,5 +223,100 @@ describe('your name for calls', () => {
     render(<Chat authed />)
     await settle()
     expect(screen.getByTestId('voicebar').textContent).toBe('call as Ada (me-1)')
+  })
+})
+
+describe('found in review', () => {
+  /* ⚠️ the id and the name were one read, so a failed NAME took presence with it: every friend
+     drawn offline, and nothing said in the list */
+  it('a failed name read leaves presence on — it waits on the session alone', async () => {
+    answers.get_my_profile = [refused]
+    render(<Chat authed />)
+    await settle()
+    expect(presenceId).toBe('me-1')
+  })
+
+  it('a failed session read says so in the list, where presence is drawn', async () => {
+    session = 'fail'
+    render(<Chat authed />)
+    await settle()
+    expect(presenceId).toBeNull()
+    expect(screen.getByText(/Couldn.t load who.s online/)).toBeTruthy()
+    session = 'ok'
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(presenceId).toBe('me-1')
+    expect(screen.queryByText(/who.s online/)).toBeNull()
+  })
+
+  /* newest-wins was by REQUEST: a bump's read sent after the opening one made the opening
+     answer stale, and when the bump's own read then failed the screen said it could not load a
+     list it had been handed */
+  it('a good list is kept when a later refresh fails first', async () => {
+    const first = held()
+    answers.list_chat_overview = [first.p, refused]
+    render(<Chat authed />)
+    await settle()
+    bump()
+    await settle()
+    first.release(ok([ROOM]))
+    await settle()
+    expect(screen.getByText('Tuesday crew')).toBeTruthy()
+    expect(screen.queryByText(/Couldn.t load your conversations/)).toBeNull()
+  })
+
+  it('an older list landing after a newer one does not put the old one back', async () => {
+    const first = held()
+    answers.list_chat_overview = [first.p, ok([ROOM, DM])]
+    render(<Chat authed />)
+    await settle()
+    bump()
+    await settle()
+    first.release(ok([ROOM]))
+    await settle()
+    expect(calls.filter((c) => c === 'list_chat_overview')).toHaveLength(2)
+    /* the DM is only in the newer list, and it is still there */
+    expect(screen.getByText('Bo')).toBeTruthy()
+  })
+
+  it('opening a friend after a failed list opens their room and clears the failure', async () => {
+    friends = [BO]
+    answers.list_chat_overview = [refused, ok([ROOM, DM])]
+    render(<Chat authed />)
+    await settle()
+    fireEvent.click(friendButton())
+    await settle()
+    expect(openThread()).toBe('Bo')
+    expect(screen.queryByText(/Couldn.t load your conversations/)).toBeNull()
+  })
+
+  it('a ?room= link does not take you away from a room you opened yourself', async () => {
+    window.location.hash = '#chat?room=r1'
+    friends = [BO]
+    /* the opening list fails, opening Bo's room reads a list that fails too, and Retry's works */
+    answers.list_chat_overview = [refused, refused, ok([ROOM, DM])]
+    render(<Chat authed />)
+    await settle()
+    fireEvent.click(friendButton())
+    await settle()
+    expect(openThread()).toBe('Bo')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(openThread()).toBe('Bo')
+  })
+
+  it('opening a friend whose list read fails does not put back the list from before you tapped', async () => {
+    friends = [BO]
+    const theirs = held()
+    answers.list_chat_overview = [refused, theirs.p, ok([ROOM, DM])]
+    render(<Chat authed />)
+    await settle()
+    fireEvent.click(friendButton()) // its list read is held
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' })) // lands [ROOM, DM]
+    await settle()
+    theirs.release(refused)
+    await settle()
+    expect(screen.getByText('Tuesday crew')).toBeTruthy()
   })
 })

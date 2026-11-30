@@ -11,16 +11,15 @@ type Rpc = { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<An
 type Answer = { data: unknown; error: unknown; status?: number }
 type Auth = { auth: { getSession: () => PromiseLike<unknown> } }
 
-/** Who you are in a call: the account id and the name it announces. */
-export type Me = { id: string; name: string }
-
 /**
- * Your account and your name, for calls. ⚠️ BOTH HALVES OR NEITHER. A session read that failed on
- * the network used to give `me = null` — calls hidden and presence off, with nothing said — and a
- * failed profile read left the name at 'You', so a call announced its caller to everybody in it as
- * "You". A call is not offered until both have answered; the screen says which failed and retries.
+ * Your account id — for presence and for calls. ⚠️ A SESSION READ THAT FAILED IS NOT "SIGNED OUT":
+ * a refresh that failed on the network answers `session: null`, which used to give `me = null` —
+ * presence off and calls hidden, with nothing said.
+ *
+ * ⚠️ AND IT DOES NOT WAIT ON THE PROFILE. The first version of this read the id and the name as one,
+ * so a failed NAME took presence with it and every friend was drawn offline (found in review).
  */
-export async function loadMe(sb: Rpc & Auth): Promise<Read<Me | null>> {
+export async function loadMyId(sb: Auth): Promise<Read<string | null>> {
   let session
   try {
     session = sessionOf((await sb.auth.getSession()) as Parameters<typeof sessionOf>[0])
@@ -28,8 +27,17 @@ export async function loadMe(sb: Rpc & Auth): Promise<Read<Me | null>> {
     return { ok: false, why: String(e), transient: true }
   }
   if (session.state === 'unknown') return { ok: false, why: 'session', transient: true }
-  if (session.state === 'signed-out') return { ok: true, data: null }
-  const id = (session.user as { id: string }).id
+  return {
+    ok: true,
+    data: session.state === 'signed-in' ? (session.user as { id: string }).id : null,
+  }
+}
+
+/**
+ * The name a call announces you by. A failed read used to leave it at 'You', so a call introduced
+ * you to everybody in it as "You"; now a call is not offered until it has answered.
+ */
+export async function loadMyName(sb: Rpc): Promise<Read<string>> {
   const profile = await read(sb.rpc('get_my_profile'))
   if (!profile.ok) return profile
   const row = (Array.isArray(profile.data) ? profile.data[0] : profile.data) as {
@@ -38,7 +46,7 @@ export async function loadMe(sb: Rpc & Auth): Promise<Read<Me | null>> {
   } | null
   /* the order the server's display_name() resolves in, as far as get_my_profile returns it — a
      member with no profile row at all is a real answer, and the one place 'You' is still said */
-  return { ok: true, data: { id, name: row?.first_name || row?.username || 'You' } }
+  return { ok: true, data: row?.first_name || row?.username || 'You' }
 }
 
 /** Your conversations. list_chat_overview RETURNS TABLE, so `[]` is "none" and null is failure. */
