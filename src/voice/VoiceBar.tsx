@@ -28,7 +28,12 @@ export function VoiceBar({
 }: {
   roomId: string
   roomName: string
-  meId: string
+  /**
+   * Who the call is, on the wire — the `from` on every message — or null for "not known yet". In
+   * the Lounge it is the id the server issued, and ⚠️ NULL HOLDS THE CALL for the reason the name
+   * does: the only id there is to fall back to is the account's.
+   */
+  meId: string | null
   /**
    * Who the call announces you as, or null for "not known yet" — the Lounge before its name has
    * loaded. ⚠️ NULL HOLDS THE CALL rather than falling back to anything, because the only name
@@ -62,12 +67,13 @@ export function VoiceBar({
       <div className="voice-bar">
         <button
           className="btn"
-          disabled={v.joining || myName === null}
+          disabled={v.joining || myName === null || meId === null}
           onClick={() => {
-            if (myName !== null) void v.join(roomId, roomName, meId, myName, occupancy, roomKind)
+            if (myName !== null && meId !== null)
+              void v.join(roomId, roomName, meId, myName, occupancy, roomKind)
           }}
           title={
-            myName === null
+            myName === null || meId === null
               ? 'Your Lounge name has not loaded yet'
               : v.inCall
                 ? `Leave ${v.roomName} and join this call instead`

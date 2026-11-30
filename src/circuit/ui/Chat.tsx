@@ -24,11 +24,15 @@ import {
   LOUNGE_NAME_PENDING,
   canSendInLounge,
   joinLounge,
+  LOUNGE_ID_PENDING,
+  loungeIdOf,
+  loungeIdRead,
   loungeNameRead,
   loungePresenceName,
+  type LoungeId,
   type LoungeName,
 } from '../loungeName'
-import { callNameFor } from '../callName'
+import { callIdFor, callNameFor } from '../callName'
 
 /**
  * Chat — a real messaging screen, not a row of room chips. The left side is your friends, each
@@ -90,11 +94,37 @@ export function Chat({
    * first, which is how it ended up saying "5 here" to an empty room. Real-time presence,
    * tracked only while this thread is actually the one open.
    */
+  /**
+   * The id the Lounge knows you by, issued by the server — see loungeName.ts. ⚠️ NOT `me`: a
+   * presence key is visible to everybody on the channel, so keying the Lounge by the account id
+   * handed every member the account behind each alias. Asked for once the Lounge is open and its
+   * name is known, and again whenever that name changes, because a new name is a new id.
+   */
+  const [loungeId, setLoungeId] = useState<LoungeId>(LOUNGE_ID_PENDING)
+  const [loungeIdAsk, setLoungeIdAsk] = useState(0)
+  const inLounge = !previewMember && room?.kind === 'lounge'
+  const loungeShown = loungePresenceName(lounge)
+  useEffect(() => {
+    if (!sb || !inLounge || loungeShown === null) return
+    let live = true
+    void (async () => {
+      let next: LoungeId
+      try {
+        next = loungeIdRead(await sb.rpc('my_lounge_presence_id'))
+      } catch {
+        next = { status: 'failed' }
+      }
+      if (live) setLoungeId(next)
+    })()
+    return () => {
+      live = false
+    }
+  }, [sb, inLounge, loungeShown, loungeIdAsk])
   const loungeNames = useRoomPresence(
-    !previewMember && room?.kind === 'lounge' ? room.id : null,
-    me,
+    inLounge && room ? room.id : null,
+    loungeIdOf(loungeId),
     // the Lounge name the server confirmed, or no name at all — never the real one
-    loungePresenceName(lounge),
+    loungeShown,
   )
   const [loungeBusy, setLoungeBusy] = useState(false)
   /* the directory and your standing with everyone in it — presence only with a real session */
@@ -140,6 +170,7 @@ export function Chat({
   async function retryLoungeName() {
     setLoungeRetrying(true)
     await loadLoungeName()
+    setLoungeIdAsk((n) => n + 1)
     setLoungeRetrying(false)
   }
 
@@ -510,8 +541,15 @@ export function Chat({
                 <VoiceBar
                   roomId={room.id}
                   roomName={room.name}
-                  meId={me}
-                  /* the Lounge name in the Lounge, never the real one — see callName.ts */
+                  /* in the Lounge the id the server issued and the Lounge name, never the account
+                     id or the real name — see callName.ts */
+                  meId={callIdFor(
+                    room.kind === 'lounge' || room.kind === 'dm' || room.kind === 'circuit'
+                      ? room.kind
+                      : undefined,
+                    loungeId,
+                    me,
+                  )}
                   myName={callNameFor(
                     room.kind === 'lounge' || room.kind === 'dm' || room.kind === 'circuit'
                       ? room.kind
@@ -538,13 +576,14 @@ export function Chat({
                 </p>
               )}
 
-              {room.kind === 'lounge' && lounge.status === 'failed' && (
-                <CouldNotLoad
-                  what="your Lounge name"
-                  onRetry={() => void retryLoungeName()}
-                  retrying={loungeRetrying}
-                />
-              )}
+              {room.kind === 'lounge' &&
+                (lounge.status === 'failed' || loungeId.status === 'failed') && (
+                  <CouldNotLoad
+                    what="your Lounge name"
+                    onRetry={() => void retryLoungeName()}
+                    retrying={loungeRetrying}
+                  />
+                )}
 
               <Composer
                 key={room.id}

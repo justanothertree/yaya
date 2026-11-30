@@ -299,6 +299,36 @@ jobs:
             echo "RED as it should be: $wrong"; grep -h "ERROR" /tmp/trim.out | head -2
           done
 
+      # ✅ APPLIED 29 Nov 2026 as 20261130022430_lounge_presence_ids: the opaque id Lounge presence is
+      # keyed by, so an alias cannot be read back to its account. Loaded in one transaction as
+      # production ran it, then asked about. THEN MADE TO FAIL, every run: four wrong versions are
+      # loaded in turn, each inside a transaction the test's own failure rolls back, and the same
+      # file must go RED on every one — the account id handed out, an id that never changes with
+      # the name, a new id on every call, and a guest let in. A wrong version whose sed matched
+      # nothing is the right function, so it passes, and that fails this step too.
+      - name: Run the Lounge presence id checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          M=supabase/migrations/20261130022430_lounge_presence_ids.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$M"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/lounge-presence-id.sql
+          fn() { sed -n '/^create function/,/^\$\$;/p' "$M" | sed 's/^create function/create or replace function/'; }
+          for wrong in account-id never-rotates every-call guest; do
+            case "$wrong" in
+              account-id)     sql="$(fn | sed 's/^  return v_id;$/  return v_uid;/')" ;;
+              never-rotates)  sql="$(fn | sed 's/is distinct from excluded.issued_for/is distinct from l.issued_for/')" ;;
+              every-call)     sql="$(fn | sed 's/^    where l.issued_for is distinct from excluded.issued_for;$/    ;/')" ;;
+              guest)          sql="grant execute on function public.my_lounge_presence_id() to anon;" ;;
+            esac
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f supabase/tests/lounge-presence-id.sql > /tmp/lp.out 2>&1; then
+              echo "::error::the Lounge presence id test passed a wrong function: $wrong"; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -h -A3 "cases failed" /tmp/lp.out | head -4
+          done
+
       # ✅ APPLIED 26 Nov 2026 as 20261126161949_db_speed_tidy: the database speed tidy-up — an index
       # under each foreign key the advisors listed as unindexed, and `auth.uid()` made once per query
       # in the 54 policies they listed as slow (docs/applied/2026-11-25-db-speed-tidy.DRAFT.sql).
