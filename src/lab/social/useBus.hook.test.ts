@@ -55,6 +55,7 @@ import { GATE_SHUT, followEndedWords, missedWords, type BusButton } from './busW
 import { busNow } from './busNow'
 import { heldSeat } from './held'
 import { useBus, type BusInputs } from './useBus'
+import { LIVE_IN_CODE, SHARED_IN_CODE } from './__fixtures__/sharedInCode'
 
 /* the party channel: what the hook sends, and who listens */
 const air = vi.hoisted(() => ({
@@ -499,6 +500,52 @@ describe('useBus: what Bo sends is what bus.ts says, and only while he is live',
     expect(ann.phase).toBe('pick')
     expect(ann.riders.map((r) => r.id)).toEqual(['bo'])
   })
+
+  /*
+   * Evan, 29 Nov 2026: tours on a call "only route to shared ones". The hook rolls with GpuLab's
+   * own `rollable` — every toy listed to everybody, shared or not — so what keeps a toy nobody
+   * shares off the dice is the hook's one call to rollFaces. Here the list is mostly toys nobody
+   * shares (Swarm, Sand, Aurora, Tides; Paint is on screen), with four that are played together —
+   * Four in a row and Chess at a table, Hearts and Yacht by turns — and the roll is asked with the
+   * rand held at four points across its range, the top included. What counts as shared is read from
+   * the code (__fixtures__/sharedInCode.ts), never from ways.ts, which the hook's roll consults.
+   */
+  for (const u of [0, 0.3, 0.6, 0.99])
+    it(`Bo’s Roll puts on the wire only toys friends can play together (each draw at ${u})`, () => {
+      const net = call(['ann'], {
+        toys: new Map([...TOYS, ['hearts', 'Hearts'], ['chess', 'Chess'], ['yacht', 'Yacht']]),
+        rollable: [
+          'swarm',
+          'sand',
+          'fourrow',
+          'aurora',
+          'hearts',
+          'paint',
+          'tides',
+          'chess',
+          'yacht',
+        ],
+      })
+      net.run(KNOBS.START_MS + 200)
+      press(net, { act: 'start', label: '🚌 Start a party tour' })
+      net.runUntil(() => net.buttons().some((b) => b.act === 'roll'))
+      vi.spyOn(Math, 'random').mockReturnValue(u)
+      const n = sentBus().length
+      press(net, net.buttons().find((b) => b.act === 'roll')!)
+      net.run(3_000)
+      /* Bo hosts the tour he started, so his roll goes out as the state that carries it, once the
+         Outbox lets it (STATE_GAP_MS) */
+      const faces = sentBus()
+        .slice(n)
+        .flatMap((m) => (m.t === 'state' && m.faces ? [m.faces] : m.t === 'roll' ? [m.faces] : []))
+      expect(faces.length).toBeGreaterThan(0)
+      for (const f of faces) {
+        expect(f.filter((t) => !SHARED_IN_CODE.has(t))).toEqual([])
+        /* face 1 is a table while one is left (bus.ts's rollFaces) */
+        expect([f[0], LIVE_IN_CODE.has(f[0])]).toEqual([f[0], true])
+      }
+      expect(net.friends.get('ann')!.bus.faces).toEqual(faces.at(-1))
+    })
 
   it('a no pressed as the tab hides waits while hidden, and goes when Bo is back', () => {
     /* a yes, then Stay here: the no is paced behind the yes (ASK_GAP_MS), and the tab hides in
