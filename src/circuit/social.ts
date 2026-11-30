@@ -79,18 +79,35 @@ async function said(q: PromiseLike<{ data: unknown; error: unknown }>, failed: s
 }
 
 /**
+ * The signed-in account's id, asked now — null when the session is signed out or unreadable.
+ *
+ * ⚠️ ASKED AGAIN WHENEVER IT IS MISSING, not once on mount: an unknown session at mount left the
+ * feed with no uid for its whole life, so the "Try again" it now says could never succeed (found
+ * in review). The session is read locally, so asking again costs nothing when it is there.
+ */
+export async function whoNow(sb: SupabaseClient): Promise<string | null> {
+  try {
+    const s = sessionOf(await sb.auth.getSession())
+    return s.state === 'signed-in' ? (s.user as { id: string }).id : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * ⚠️ NO uid IS NOT "NOTHING TO DO". The uid comes from the session, and a session that could not
  * be read used to make posting return silently after the box had already been emptied.
  */
 export async function postComment(
   sb: SupabaseClient,
-  uid: string | null,
+  known: string | null,
   logId: string,
   body: string,
   authorName: string,
 ): Promise<string | null> {
   const text = body.trim()
   if (!text) return null
+  const uid = known ?? (await whoNow(sb))
   if (!uid) return 'Couldn’t tell who you are, so that wasn’t posted. Try again.'
   return said(
     sb
@@ -139,7 +156,13 @@ export async function removeComment(sb: SupabaseClient, id: string): Promise<str
  * empties only if it still holds what was sent, so a word typed meanwhile is not thrown away.
  */
 export const afterPost = (now: string, sent: string, why: string | null) =>
-  why ? now : now === sent ? '' : now
+  why
+    ? now
+    : now.startsWith(sent)
+      ? /* ⚠️ ONLY WHAT CAME AFTER: keeping all of `now` kept the comment that had just landed, so
+           the next Post sent it again (found in review) */
+        now.slice(sent.length)
+      : now
 
 /** Reactions + comments for the feed. `enabled` is false when signed out (no-op). */
 export function useFeedSocial(enabled: boolean): FeedSocial {
@@ -182,10 +205,7 @@ export function useFeedSocial(enabled: boolean): FeedSocial {
   useEffect(() => {
     if (!enabled || !sb) return
     /* the session, read locally — a refresh that failed is `unknown`, and posting then says so */
-    void sb.auth.getSession().then((res) => {
-      const s = sessionOf(res)
-      setUid(s.state === 'signed-in' ? s.user.id : null)
-    })
+    void whoNow(sb).then(setUid)
     void load()
     const ch = sb
       .channel('circuit-social', { config: { private: true } })
@@ -214,11 +234,13 @@ export function useFeedSocial(enabled: boolean): FeedSocial {
   const toggleReaction = useCallback(
     async (logId: string, emoji: string, authorName: string) => {
       if (!sb) return null
-      if (!uid) return 'Couldn’t tell who you are. Try again.'
+      const me = uid ?? (await whoNow(sb))
+      if (!me) return 'Couldn’t tell who you are. Try again.'
+      if (me !== uid) setUid(me)
       const mine = reactions.some(
-        (r) => r.log_id === logId && r.user_id === uid && r.emoji === emoji,
+        (r) => r.log_id === logId && r.user_id === me && r.emoji === emoji,
       )
-      const why = await toggleKudo(sb, uid, mine, logId, emoji, authorName)
+      const why = await toggleKudo(sb, me, mine, logId, emoji, authorName)
       await load()
       return why
     },
@@ -228,7 +250,9 @@ export function useFeedSocial(enabled: boolean): FeedSocial {
   const addComment = useCallback(
     async (logId: string, body: string, authorName: string) => {
       if (!sb) return null
-      const why = await postComment(sb, uid, logId, body, authorName)
+      const me = uid ?? (await whoNow(sb))
+      if (me && me !== uid) setUid(me)
+      const why = await postComment(sb, me, logId, body, authorName)
       if (!why) await load()
       return why
     },

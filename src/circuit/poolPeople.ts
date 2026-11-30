@@ -12,7 +12,16 @@ import { read, type Read } from '../lib/read'
 
 export type Candidate = { user_id: string; name: string; is_friend: boolean }
 
-export async function loadPoolCandidates(sb: SupabaseClient): Promise<Read<Candidate[]>> {
+/**
+ * ⚠️ SIGNED OUT, NOBODY IS ASKED: `list_member_directory` is granted to `authenticated` alone, so
+ * asking it from the signed-out sandbox failed every time and drew a "Couldn't load" whose Retry
+ * could never work (found in review). There is nobody to add without an account, which is an answer.
+ */
+export async function loadPoolCandidates(
+  sb: SupabaseClient,
+  signedIn: boolean,
+): Promise<Read<Candidate[]>> {
+  if (!signedIn) return { ok: true, data: [] }
   const r = await read<{ user_id: string; name: string; is_friend: boolean }[]>(
     sb.rpc('list_member_directory'),
   )

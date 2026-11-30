@@ -54,15 +54,31 @@ describe('who could be added', () => {
     const sb = client({
       list_member_directory: ok([{ user_id: 'a', name: 'Ada', is_friend: true }]),
     })
-    expect(await loadPoolCandidates(sb)).toEqual({
+    expect(await loadPoolCandidates(sb, true)).toEqual({
       ok: true,
       data: [{ user_id: 'a', name: 'Ada', is_friend: true }],
     })
   })
 
   it('is a failure when the directory did not load — never "nobody to add"', async () => {
-    expect(await loadPoolCandidates(client({ list_member_directory: down }))).toMatchObject({
+    expect(await loadPoolCandidates(client({ list_member_directory: down }), true)).toMatchObject({
       ok: false,
     })
+  })
+})
+
+describe('found in review, 29 Nov 2026', () => {
+  it('signed out, the account-only directory is not asked, and there is nobody to add', async () => {
+    /* list_member_directory is not granted to anon, so asking it signed out failed every time and
+       drew a "Couldn't load" whose Retry could never work */
+    let asked = false
+    const sb = {
+      rpc: () => {
+        asked = true
+        return Promise.resolve(down)
+      },
+    } as unknown as SupabaseClient
+    expect(await loadPoolCandidates(sb, false)).toEqual({ ok: true, data: [] })
+    expect(asked).toBe(false)
   })
 })

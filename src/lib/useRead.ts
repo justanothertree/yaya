@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type DependencyList } from 'react'
-import type { Read } from './read'
+import { settled, type Read } from './read'
 
 export type Reading<T> =
   | { state: 'loading'; data?: undefined }
@@ -39,7 +39,7 @@ export function useRead<T>(
     }
     if (!p) return
     let live = true
-    void p.then((r) => {
+    void settled(p).then((r) => {
       if (!live) return
       setReading(r.ok ? { state: 'ok', data: r.data } : { state: 'failed' })
       setRetrying(false)

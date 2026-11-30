@@ -42,10 +42,6 @@ describe('a comment', () => {
     expect(await postComment(failing(), PREVIEW_ME.id, log(), 'Nice one', 'Me')).toMatch(/\S/)
   })
 
-  it('with no idea who is posting is not sent, and says so', async () => {
-    expect(await postComment(double(), null, log(), 'Nice one', 'Me')).toMatch(/\S/)
-  })
-
   it('that the server refuses says so — somebody else’s log is refused, as RLS does', async () => {
     expect(await postComment(double(), 'someone-else', log(), 'Nice one', 'Me')).toMatch(/\S/)
   })
@@ -58,10 +54,6 @@ describe('the comment box after Post', () => {
 
   it('empties once the post has landed', () => {
     expect(afterPost('Nice one', 'Nice one', null)).toBe('')
-  })
-
-  it('keeps what was typed while the post was on its way', () => {
-    expect(afterPost('Nice one, really', 'Nice one', null)).toBe('Nice one, really')
   })
 })
 
@@ -86,5 +78,27 @@ describe('loading', () => {
   it('a load that answers is both lists', async () => {
     const r = await loadSocial(double())
     expect(r.ok && r.data.reactions.length > 0 && r.data.comments.length > 0).toBe(true)
+  })
+})
+
+describe('found in review, 29 Nov 2026', () => {
+  it('a post with no uid yet asks the session again, rather than refusing for ever', async () => {
+    /* the uid was read once on mount; an unknown session left it null for the life of the feed, so
+       "Try again" could never succeed */
+    expect(await postComment(double(), null, log(), 'Second try', 'Me')).toBeNull()
+  })
+
+  it('a post with no uid and a session that still cannot be read says so', async () => {
+    const sb = Object.assign(failing(), {
+      auth: {
+        getSession: () => Promise.resolve({ data: { session: null }, error: { message: 'x' } }),
+      },
+    }) as unknown as SupabaseClient
+    expect(await postComment(sb, null, log(), 'Second try', 'Me')).toMatch(/\S/)
+  })
+
+  it('after a post lands, the box keeps only what was typed after it — never the comment again', () => {
+    expect(afterPost('Nice one, really', 'Nice one', null)).toBe(', really')
+    expect(afterPost('Something else', 'Nice one', null)).toBe('Something else')
   })
 })

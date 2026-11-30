@@ -61,7 +61,26 @@ export function sessionOf<U>(res: {
   data: { session?: { user: U } | null; user?: U | null } | null
   error: unknown
 }): Session<U> {
-  if (res.error) return { state: 'unknown' }
+  /* getUser with no session at all answers AuthSessionMissingError: that is a real "signed out",
+     the one error here that is an answer rather than a failure to ask */
+  const missing =
+    !!res.error &&
+    typeof res.error === 'object' &&
+    (res.error as { name?: unknown }).name === 'AuthSessionMissingError'
+  if (res.error && !missing) return { state: 'unknown' }
   const user = res.data?.session?.user ?? res.data?.user ?? null
   return user ? { state: 'signed-in', user } : { state: 'signed-out' }
+}
+
+/**
+ * A load's promise, with a rejection turned into a failed read. ⚠️ `read()` already catches, but a
+ * screen can hand `useRead` any promise — a session read chained by hand, say — and one that
+ * rejected used to leave the screen at "loading" for ever, with Retry stuck on "Retrying…" (found in
+ * review: auth-js rethrows a full localStorage or a throwing auth listener out of getSession).
+ */
+export function settled<T>(p: PromiseLike<Read<T>>): Promise<Read<T>> {
+  return Promise.resolve(p).then(
+    (r) => r,
+    (e: unknown) => ({ ok: false as const, why: messageOf(e), transient: true }),
+  )
 }

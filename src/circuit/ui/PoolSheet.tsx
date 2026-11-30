@@ -73,10 +73,10 @@ export function PoolSheet({
      pool_can_invite() in the policies — the client must not offer what the server will refuse. */
   const loadCandidates = useCallback(async () => {
     if (!sb) return setCandidatesKnown('ok')
-    const r = await loadPoolCandidates(sb)
+    const r = await loadPoolCandidates(sb, !!meId)
     setCandidatesKnown(r.ok ? 'ok' : 'failed')
     if (r.ok) setCandidates(r.data)
-  }, [sb])
+  }, [sb, meId])
 
   const loadMembers = useCallback(async () => {
     if (!sb || !pool) return

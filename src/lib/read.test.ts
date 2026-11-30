@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { read, sessionOf } from './read'
+import { read, sessionOf, settled } from './read'
 
 /**
  * #471's bug class, as a type: supabase-js 2.x does not throw. A failed call RESOLVES as
@@ -84,5 +84,22 @@ describe('sessionOf: could not ask is not signed out', () => {
     expect(sessionOf({ data: { user: null }, error: { message: 'x', status: 500 } })).toEqual({
       state: 'unknown',
     })
+  })
+})
+
+describe('found in review, 29 Nov 2026', () => {
+  it('settled: a load whose promise rejects is a failed read, never one that never answers', async () => {
+    expect(await settled(Promise.reject(new Error('lock timed out')))).toMatchObject({ ok: false })
+    expect(await settled(Promise.resolve({ ok: true as const, data: 1 }))).toEqual({
+      ok: true,
+      data: 1,
+    })
+  })
+
+  it('sessionOf: getUser with no session at all is signed out, not unknown', () => {
+    const missing = Object.assign(new Error('Auth session missing!'), {
+      name: 'AuthSessionMissingError',
+    })
+    expect(sessionOf({ data: { user: null }, error: missing })).toEqual({ state: 'signed-out' })
   })
 })

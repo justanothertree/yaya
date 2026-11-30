@@ -1,6 +1,6 @@
 // Activity feed — multi-view: List · Month · Week · Day · Table.
 // All views share the person filter. Month/Table day cells drill into Day view.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCircuit } from '../store'
 import { peopleInGroup } from '../groupFilter'
 import { isImportedTotal, logPoints } from '../scoring'
@@ -257,7 +257,19 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
       setDraft((now) => afterPost(now, sent, why))
     })
   }
-  const kudo = (emoji: string) => void social.toggleReaction(logId, emoji, me).then(setSaid)
+  /* ⚠️ ONE KUDOS AT A TIME: whether it is yours is worked out from the list as it was, so a second
+     tap before the first has landed sent the same insert twice, and the key's refusal of the
+     second read as "Couldn't give that kudos" about one that had been given (found in review). A
+     ref, not state, so two taps inside one frame cannot both see it clear. */
+  const kudoing = useRef(false)
+  const kudo = (emoji: string) => {
+    if (kudoing.current) return
+    kudoing.current = true
+    void social.toggleReaction(logId, emoji, me).then((why) => {
+      kudoing.current = false
+      setSaid(why)
+    })
+  }
   return (
     <div
       onClick={stop}
