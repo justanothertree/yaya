@@ -539,7 +539,7 @@ export function useBus(a: BusInputs): BusApi {
           .filter((id) => id !== i.me && c.subOf(id) === r.toy)
           .map((id) => i.name(id) ?? '')
           .filter(Boolean)
-        /* ⚠️ THE FOCUS GOES SOMEWHERE THAT STAYS, as a follow's move does (TourStrip's useFollow):
+        /* ⚠️ THE FOCUS GOES SOMEWHERE THAT STAYS, as a follow's move does (useFollow.ts):
            a move remounts the toy, so a focused control inside it vanishes and the keyboard lands
            on the page. Moved BEFORE the toy changes, so the Lab's focus rescue sees it already
            outside the toy, and only a keyboard focus: a pointer that last touched the toy is

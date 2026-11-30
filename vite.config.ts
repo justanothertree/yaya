@@ -10,6 +10,9 @@ export default defineConfig({
   // Custom domain deploy uses root path
   base: '/',
   test: {
+    /* ⚠️ NO `environment` HERE, ON PURPOSE: every suite runs in node, and a hook test opts in to a
+       DOM on its own first line, `// @vitest-environment happy-dom`. A DOM costs about 0.12 s a
+       file to build, so set here it would be spent on every pure suite (CLAUDE.md §2). */
     /**
      * ⚠️ WORKTREES LIVE INSIDE THE REPO, AND VITEST WAS RUNNING ALL OF THEM. The desktop app
      * puts a background task's checkout in `.claude/worktrees/<name>/`, which is gitignored but

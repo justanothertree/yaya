@@ -83,8 +83,21 @@ that render nothing at zero first**.
   and for a long time nothing asked. It runs on pre-push and in CI.
   What belongs in it is anything with a UNIT or an INVARIANT in it: the pet-height conversions,
   a jump arc, a dodge's reach, a cast's radius, the gap between a fissure's steps, a round trip
-  through a saved format. What does not is anything needing a DOM — that is what the Browser
-  pane is for.
+  through a saved format. What does not is anything needing a real browser — layout, paint,
+  focus, a frame — and that is what the Browser pane is for. A hook's wiring is the exception
+  in the next bullet.
+- **A HOOK IS TESTED WITH `renderHook`, UNDER happy-dom, AND IT OPTS IN ONE FILE AT A TIME.**
+  The step 6 review found three fixes living in useBus's wiring — the Start wake, a yes reading
+  the page at the press, Catch up reading an older offer — and undoing any of them turned nothing
+  red, because vitest had no DOM and so nothing could mount the hook. `@testing-library/react`'s
+  `renderHook` mounts the real hook; `vi.mock` fakes only the transport (voiceSession's party
+  channel), the friends on the call are pages of the real bus.ts, and fake timers drive the
+  hook's own clock (`src/lab/social/useBus.hook.test.ts`, `useFollow.hook.test.ts`). Every new
+  hook keeps that coverage, each case made to fail once. **Per file, by
+  `// @vitest-environment happy-dom` on its first line, never in vite.config.ts**: the pure
+  suites stay in node exactly as they were, and the DOM is not free — measured 30 Nov 2026, the
+  40 smallest pure files took 8.4 s under happy-dom against 3.6 s in node, about 0.12 s a file,
+  which across the whole suite would be most of a minute spent building DOMs nothing reads.
 - **IT IS NOT ONLY `src/` ANY MORE, AND THE RULE THAT GOT IT THERE IS WORTH KEEPING.** It picks up
   `server/lib/*.test.mjs` and `supabase/functions/**/*.test.ts` as well, because the same sentence
   kept being true somewhere new: a rule written where nothing can call it is a rule nobody checks.
