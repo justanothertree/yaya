@@ -22,6 +22,12 @@ import { devFriends } from '../lab/social/friends'
  *   pace=0.25                        the party tour's timers (bus.ts's †) run this fast: 0 < pace
  *                                    <= 1, anything else is 1 (bus.ts's knobs says why only faster).
  *                                    Give every tab the same pace — it is read by each, not sent
+ *   hide=fourrow[,chess]             the owner hid these toys (catalog.ts's `hidden`): only an
+ *                                    admin's Lab lists them. Give every tab the same list — the
+ *                                    catalog is one, and each tab reads its own copy (GpuLab's
+ *                                    devCatalog)
+ *   admin=1                          this tab's Lab lists hidden toys, as an admin's does. Only the
+ *                                    listing: no owner tools, no catalog call, no session
  * The tab remembers its identity in sessionStorage and goes on to the Lab; a reload keeps it.
  * Close the tab, or open `#dev-call?off=1`, to leave.
  *
@@ -50,6 +56,9 @@ type Cfg = {
   unfriend?: string[]
   /** the party tour's pace, read by useBus's devPace */
   pace?: number
+  /** toys the owner hid, and whether this tab lists them as an admin's Lab does (GpuLab) */
+  hide?: string[]
+  admin?: boolean
 }
 type Msg =
   | { t: 'here'; id: string; name: string; stranger: boolean; unfriend?: string[] }
@@ -84,6 +93,12 @@ function readCfg(asked: string): Cfg | null {
     }
     const pace = Number(q.get('pace'))
     if (q.has('pace') && pace > 0 && pace <= 1) cfg.pace = pace
+    const hide = (q.get('hide') ?? '')
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean)
+    if (hide.length) cfg.hide = hide
+    if (q.get('admin') === '1') cfg.admin = true
     sessionStorage.setItem(KEY, JSON.stringify(cfg))
     location.hash = '#lab'
     return cfg

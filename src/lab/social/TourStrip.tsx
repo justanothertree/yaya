@@ -18,6 +18,7 @@ import { sharingNow } from './where'
 import { CallChatButton } from './CallChatButton'
 import { rescueFocus } from '../../gpu/focusRescue'
 import {
+  cantComeSaid,
   leadSaid,
   leadWords,
   leaderSees,
@@ -26,13 +27,16 @@ import {
   surprise,
   tourOf,
   whyWords,
+  type CantComeHeard,
   type FollowStep,
+  type Invite,
   type LeadHeard,
   type Shadow,
 } from './tour'
 import { Token } from './Token'
 import { useBus } from './useBus'
-import { onHash, rowWords, useFollow } from './useFollow'
+import { forgetLapse, onHash, rowWords, useFollow } from './useFollow'
+import { followAuto } from './following'
 import { BusPanel, FOCUS_NEXT } from './BusPanel'
 import { followOffWords } from './busWords'
 
@@ -177,7 +181,7 @@ export function TourStrip({
       noteRef.current?.focus({ preventScroll: true })
     heldFocusRef.current = false
   }, [why])
-  const { step, hidden, follow } = useFollow({
+  const { step, hidden, follow, invite, join, auto } = useFollow({
     inCall: call !== '',
     onLabPage: route === 'lab',
     following,
@@ -193,6 +197,11 @@ export function TourStrip({
     leaderName,
     statusRef,
     say,
+    friend: (id) => ({
+      leader: here[id],
+      onRoster: roster.some((p) => p.id === id),
+      name: seenNames.current.get(id) ?? 'your friend',
+    }),
   })
   const bus = useBus({
     inCall: call !== '',
@@ -218,6 +227,10 @@ export function TourStrip({
   })
   const riding = !!bus.model?.riding
   const descId = useId()
+  /* boarding the bus is a choice of its own: no invite comes of a follow you ended before it */
+  useEffect(() => {
+    if (riding) forgetLapse()
+  }, [riding])
 
   /* the leader hears a follow start, once (tour.ts's leadSaid): keyed on who follows and who is
      quiet, so a heartbeat or a pointer moving asks nothing. Asked with places only while your own
@@ -234,6 +247,17 @@ export function TourStrip({
     told = { room, heard: r.heard }
     if (r.text) say(r.text)
   }, [followKey, room, showing, say])
+  /* ⚠️ ON A TOY THE OWNER HID, the leader hears who cannot come, once per arrival (tour.ts's
+     cantComeSaid): only an admin's Lab lists it, so every follower waits on "a toy that isn't in
+     your Lab" — and said after leadSaid, so a follow starting here is said as the sentence that
+     matters, the one region showing the latest */
+  const hiddenHere = !rollable.includes(current)
+  const cantRef = useRef<CantComeHeard>(null)
+  useEffect(() => {
+    const r = cantComeSaid(cantRef.current, current, hiddenHere, peopleRef.current)
+    cantRef.current = r.heard
+    if (r.text) say(r.text)
+  }, [followKey, current, hiddenHere, showing, say])
 
   /* what a screen reader hears: the follow starting, moving, offering and stopping — never the
      waits, which change as the leader wanders and would talk over the call.
@@ -357,7 +381,7 @@ export function TourStrip({
   )
 
   /* the leader's one line: who follows them now — and nothing at nought (tour.ts's leadWords) */
-  const leadText = leadWords(tour.people)
+  const leadText = leadWords(tour.people, hiddenHere)
   const lead = leadText && (
     <p className="lab-tour-lead">
       <span aria-hidden>👣 </span>
@@ -370,8 +394,10 @@ export function TourStrip({
       sees={leaderSees(step, hidden)}
       name={leaderName}
       toyName={toyName}
-      onGo={onLead}
+      invite={invite}
+      onJoin={join}
       onStop={() => follow(null)}
+      auto={auto}
       statusRef={statusRef}
     />
   )
@@ -536,18 +562,26 @@ function FollowRow({
   sees,
   name,
   toyName,
-  onGo,
+  invite,
+  onJoin,
   onStop,
+  auto,
   statusRef,
 }: {
   step: FollowStep
   sees: boolean
   name: string
   toyName: (t: string) => string
-  onGo: (toy: string) => void
+  /** the offer's invite, the same one drawn above the toy (useFollow) */
+  invite: Invite | null
+  /** Join: through the same press as the line above the toy, so it leaves only what it says */
+  onJoin: (i: Invite) => void
   onStop: () => void
+  /** Go without asking (following.ts's followAuto) */
+  auto: boolean
   statusRef: RefObject<HTMLParagraphElement | null>
 }) {
+  const hintId = useId()
   return (
     <div className="lab-tour-follow-row">
       {/* focusable, so a follow move that takes away the control you were on leaves you here
@@ -556,13 +590,15 @@ function FollowRow({
         <b>👣 Following {name}.</b> {rowWords(step, sees, name, toyName)}
       </p>
       <span className="lab-tour-follow-acts">
-        {step.do === 'offer' && (
+        {step.do === 'offer' && invite && (
+          /* ⚠️ A GO THAT LEAVES A GAME SAYS SO: it used to read "Go" over a seat it threw away.
+             Otherwise the short word, named in full for a screen reader */
           <button
             className="btn btn-ghost lab-tour-go"
-            aria-label={`Go to ${toyName(step.toy)} with ${name}`}
-            onClick={() => onGo(step.toy)}
+            aria-label={invite.leaves ? undefined : `Go to ${toyName(step.toy)} with ${name}`}
+            onClick={() => onJoin(invite)}
           >
-            Go
+            {invite.leaves ? invite.label : 'Go'}
           </button>
         )}
         <button
@@ -572,6 +608,21 @@ function FollowRow({
         >
           Stop
         </button>
+      </span>
+      {/* Go without asking: kept in this browser, and sent to nobody (following.ts) */}
+      <span className="lab-tour-auto">
+        <label className="lab-tour-auto-box">
+          <input
+            type="checkbox"
+            checked={auto}
+            aria-describedby={hintId}
+            onChange={(e) => followAuto.set(e.currentTarget.checked)}
+          />
+          Go without asking
+        </label>
+        <span className="lab-tour-auto-hint" id={hintId}>
+          Never out of a game you&apos;re in or a match.
+        </span>
       </span>
     </div>
   )

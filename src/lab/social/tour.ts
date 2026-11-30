@@ -123,9 +123,59 @@ export const followersOf = (people: readonly Shadow[]) => people.filter((p) => p
 export const followersWords = (names: readonly string[]) =>
   names.length ? `${peopleWords(names)} ${names.length === 1 ? 'is' : 'are'} following you.` : ''
 
-/** the leader's line in the strip: who follows them now, from followersOf */
-export const leadWords = (people: readonly Shadow[]) =>
-  followersWords(followersOf(people).map((p) => p.name))
+/** why a follower cannot come to a toy the owner hid: it is in no friend's Lab (catalog.ts's listed) */
+const HIDDEN_WHY = "this toy is hidden, so it isn't in your friends' Labs."
+/** followers who are not with you on a toy the owner hid: they cannot open it, so they wait */
+const cantCome = (people: readonly Shadow[]) =>
+  followersOf(people).filter((p) => p.place.at !== 'with')
+
+/**
+ * The leader's line in the strip: who follows them now, from followersOf.
+ *
+ * ⚠️ ON A TOY THE OWNER HID (`hidden`: not in `rollable`, so only an admin's Lab lists it), IT SAYS
+ * WHO CANNOT COME. Evan, opening one, stranded every follower in silence: each waited on "a toy
+ * that isn't in your Lab" and his own line said only that they followed (measured 29 Nov 2026,
+ * docs/2026-11-22-lab-tour.md, "Bring friends"). A follower already with you came — an admin can
+ * open it — so they are only following. Still nothing at nought.
+ */
+export function leadWords(people: readonly Shadow[], hidden = false): string {
+  if (!hidden) return followersWords(followersOf(people).map((p) => p.name))
+  const away = cantCome(people).map((p) => p.name)
+  const came = followersOf(people)
+    .filter((p) => p.place.at === 'with')
+    .map((p) => p.name)
+  const cant = away.length
+    ? `${peopleWords(away)} ${away.length === 1 ? 'is' : 'are'} following you, but can't come: ${HIDDEN_WHY}`
+    : ''
+  return [followersWords(came), cant].filter(Boolean).join(' ')
+}
+
+/** what the leader's screen reader has been told about a hidden toy: which, and about whom */
+export type CantComeHeard = { toy: string; ids: ReadonlySet<string> } | null
+
+/**
+ * The leader's screen reader on a toy the owner hid: "Josh can't follow you here: this toy is
+ * hidden, so it isn't in your friends' Labs." — once per arrival, and once more for each follower
+ * who starts following while you are there. `people` null is a strip not showing places a moment
+ * (your tab hidden, your gate shut): that is not an arrival, so nothing is forgotten by it.
+ */
+export function cantComeSaid(
+  heard: CantComeHeard,
+  toy: string,
+  hidden: boolean,
+  people: readonly Shadow[] | null,
+): { heard: CantComeHeard; text: string | null } {
+  const here = heard && heard.toy === toy ? heard : { toy, ids: new Set<string>() }
+  if (!hidden) return { heard: here === heard ? heard : { toy, ids: new Set() }, text: null }
+  if (!people) return { heard: here, text: null }
+  const fresh = cantCome(people).filter((p) => !here.ids.has(p.id))
+  if (!fresh.length) return { heard: here, text: null }
+  const names = fresh.map((p) => p.name)
+  return {
+    heard: { toy, ids: new Set([...here.ids, ...fresh.map((p) => p.id)]) },
+    text: `${peopleWords(names)} can't follow you here: ${HIDDEN_WHY}`,
+  }
+}
 
 /**
  * Whether the one you follow can see that you follow them now: exactly when your `where` says
@@ -409,15 +459,21 @@ export type FollowStep =
  *    would be a surprise waiting for you. ⚠️ `solo` is asked BEFORE a seat, a match or play,
  *    because there is nothing to offer: the follow row has a Stop and no Go, and the leader's own
  *    chip keeps its Go, which is your own pick and ends the follow.
- * 3. OFFER, never move, when you are in something a move would throw away: a seat in an unfinished
+ * 3. WAIT while the leader's toy settles (settleMs, scaled by what a move there costs).
+ * 4. OFFER, never move, when you are in something a move would throw away: a seat in an unfinished
  *    call-table game, or a match you are viewing (the address would be rebuilt without it).
- * 4. WAIT while the leader's toy settles (settleMs, scaled by what a move there costs).
+ *    ⚠️ AFTER THE SETTLE (Bring friends, 30 Nov 2026), so a leader clicking through four toys is one
+ *    offer and one sentence, not four (measured: four sentences to a seated follower in 600 ms).
+ *    The press itself does not settle, so it still offers at once out of a seat.
  * 5. KEEP OFFERING a toy already offered this move: an offer is made once per leader move and you
- *    are never moved later for that toy — but its Go stays, so the choice is still yours.
+ *    are never moved later for that toy — but its Join stays above the toy (inviteOf), so the
+ *    choice is still yours. Not with Go without asking (`auto`): nothing holds you then but a seat
+ *    or a match, so once the game is over you go.
  * 6. WAIT on a crossing: two people who pressed Follow on each other at once would otherwise swap
  *    toys for ever. If the leader has just arrived on the toy you just left for theirs, only the one
  *    whose id sorts first goes; the other waits a moment, and they meet on one toy.
  * 7. OFFER when you were playing the toy in the last 15 s — so a press is never answered by a jump.
+ *    Not with `auto`, which is the person saying a jump is what they want.
  * 8. GO.
  *
  * `first` is the press itself: following somebody moves you at once, without settling or the play
@@ -450,6 +506,8 @@ export function followStep(a: {
   left?: { toy: string; at: number } | null
   /** whether your id sorts before the leader's: on a crossing, the first one goes */
   goesFirst?: boolean
+  /** Go without asking (following.ts's followAuto): playing and an earlier offer do not hold you */
+  auto?: boolean
 }): FollowStep {
   if (!a.onRoster) return { do: 'stop', why: 'left' }
   if (!a.gateOpen) return { do: 'stop', why: 'gate' }
@@ -463,20 +521,183 @@ export function followStep(a: {
   if (!a.openable(toy)) return { do: 'wait', why: 'unopenable' }
   if (!routable(toy)) return { do: 'wait', why: 'solo', toy }
   if (a.hidden) return { do: 'wait', why: 'hidden' }
-  if (a.seated) return { do: 'offer', toy, why: 'seat' }
-  if (a.inMatch) return { do: 'offer', toy, why: 'match' }
   const settle = settleMs(a.people, sendsFor(toy))
   if (!a.first) {
     const ready = a.since + settle
     if (a.now < ready) return { do: 'wait', why: 'settling', at: ready }
   }
-  if (a.offered === toy) return { do: 'offer', toy, why: 'offered' }
+  if (a.seated) return { do: 'offer', toy, why: 'seat' }
+  if (a.inMatch) return { do: 'offer', toy, why: 'match' }
+  if (a.offered === toy && !a.auto) return { do: 'offer', toy, why: 'offered' }
   if (a.left && a.left.toy === toy && !a.goesFirst) {
     const until = a.left.at + 2 * settle
     if (a.now < until) return { do: 'wait', why: 'crossed', at: until }
   }
-  if (!a.first && a.now - a.lastPlay < PLAY_HOLD_MS) return { do: 'offer', toy, why: 'playing' }
+  if (!a.first && !a.auto && a.now - a.lastPlay < PLAY_HOLD_MS)
+    return { do: 'offer', toy, why: 'playing' }
   return { do: 'go', toy }
+}
+
+/**
+ * How long an invite floats under the nav (BusLine's `is-pinned`) before it sits in its own place
+ * above the toy: long enough to be seen by somebody playing at the stage, short enough that it does
+ * not cover the top of their game for the rest of it. A game ending under it floats it again.
+ */
+export const INVITE_PIN_MS = 20_000
+
+/**
+ * Join, above the toy (Bring friends, Evan 29 Nov 2026: "when I open a specific toy on a call,
+ * followers get a one-tap 'Join Evan in <toy>'"). Drawn in BusLine's slot by useAboveLine.
+ */
+export type Invite = {
+  toy: string
+  /** the line's words: "👣 Evan went to Chess" */
+  text: string
+  /** the button's: "Join Evan in Chess", or what pressing it leaves */
+  label: string
+  /** what the press leaves — your seat, or the match you are viewing — and nothing else */
+  leaves?: 'seat' | 'match'
+  /** floating under the nav, for INVITE_PIN_MS: never over a seat or a match */
+  pin: boolean
+  /** said once, through the strip's one status region */
+  said: string
+  /** made after a follow you ended yourself: the press follows again, then moves */
+  lapsed?: true
+}
+
+/** the label of a Join: what it does, and what it leaves when it leaves something */
+function joinLabel(name: string, toy: string, leaves: Invite['leaves']) {
+  return leaves === 'seat'
+    ? `Leave my game and join ${name}`
+    : leaves === 'match'
+      ? `Leave this match and join ${name}`
+      : `Join ${name} in ${toy}`
+}
+const leavesNow = (seated: boolean, inMatch: boolean): Invite['leaves'] =>
+  seated ? 'seat' : inMatch ? 'match' : undefined
+
+/**
+ * The invite for a follow's offer, or null. Only the four offers — a seat, a match, playing, a toy
+ * offered already — and nothing else: a wait has nothing to press (the leader quiet, away, unsaid,
+ * on a toy you cannot open), a settle or a crossing resolves itself in seconds and would only
+ * flash, and a hidden tab is never asked.
+ *
+ * ⚠️ THE LABEL IS ABOUT NOW, NOT ABOUT THE OFFER. `seated` and `inMatch` are read at the moment of
+ * asking: an offer made while you were playing, asked again after you sat down, says it leaves your
+ * game — and the press itself checks again (useFollow's join), because a label is only true at the
+ * moment it was drawn.
+ * ⚠️ AND NEVER TO A TOY NOBODY SHARES (routable): followStep waits there (`solo`), and the invite
+ * asks for itself, so an offer from anywhere else cannot invite you to play alone.
+ */
+export function inviteOf(
+  s: FollowStep | null,
+  a: {
+    name: string
+    toyName: (toy: string) => string
+    seated: boolean
+    inMatch: boolean
+    /** when the offer was made, or the game under it ended: it floats from then */
+    madeAt: number
+    now: number
+  },
+): Invite | null {
+  if (!s || s.do !== 'offer' || !routable(s.toy)) return null
+  const t = a.toyName(s.toy)
+  const leaves = leavesNow(a.seated, a.inMatch)
+  const label = joinLabel(a.name, t, leaves)
+  const why =
+    leaves === 'seat'
+      ? "You're in a game here, so you stayed"
+      : leaves === 'match'
+        ? "You're watching a match here, so you stayed"
+        : 'You stayed'
+  return {
+    toy: s.toy,
+    text: `👣 ${a.name} went to ${t}`,
+    label,
+    ...(leaves ? { leaves } : {}),
+    pin: !leaves && a.now < a.madeAt + INVITE_PIN_MS,
+    said: `${a.name} went to ${t}. ${why}: ${label} is above the toy.`,
+  }
+}
+
+/** the one invite after a lapsed follow, once lapsedInviteOf says `invite` */
+export function lapsedInvite(
+  toy: string,
+  a: {
+    name: string
+    toyName: (toy: string) => string
+    seated: boolean
+    inMatch: boolean
+    madeAt: number
+    now: number
+  },
+): Invite {
+  const t = a.toyName(toy)
+  const leaves = leavesNow(a.seated, a.inMatch)
+  const label = joinLabel(a.name, t, leaves)
+  return {
+    toy,
+    text: `👣 ${a.name} opened ${t}`,
+    label,
+    ...(leaves ? { leaves } : {}),
+    pin: !leaves && a.now < a.madeAt + INVITE_PIN_MS,
+    said: `${a.name} opened ${t}. ${label} is above the toy.`,
+    lapsed: true,
+  }
+}
+
+export type LapseStep =
+  /** the lapse is over: nothing more will come of it */
+  | { do: 'forget' }
+  /** nothing to invite you to yet; `at` is when to ask again */
+  | { do: 'wait'; at?: number }
+  | { do: 'invite'; toy: string }
+
+/**
+ * One invite after a follow that LAPSED — ended by your own pick, or by leaving the Lab, never by
+ * Stop, the bus, the gate, sharing or the leader leaving (useFollow): the next time the leader
+ * settles on a different toy you can open and play together, "👣 Evan opened Hearts" with Join,
+ * which follows again. Josh, 29 Nov 2026, had picked a toy himself, and from then on nothing on
+ * his screen said where Evan went.
+ *
+ * ONE: once invited, the invite stands while the leader stays, and the lapse is forgotten the
+ * moment they name another toy — a follow you ended is not a standing subscription to their every
+ * move. Gone quiet or away is not naming another toy, as in a follow (useFollow's lastNamed). The
+ * toy they were on when the follow lapsed is never invited to: you left it.
+ * Every guard is followStep's, and the same settle.
+ */
+export function lapsedInviteOf(a: {
+  onRoster: boolean
+  gateOpen: boolean
+  sharing: boolean
+  leader: Pick<PartyHere, 'route' | 'sub'> | undefined
+  myToy: string | null
+  openable: (toy: string) => boolean
+  /** your own tab */
+  hidden: boolean
+  /** the leader's toy when the follow lapsed */
+  declined: string | undefined
+  /** the toy already invited to, once there is one */
+  invited: string | null
+  /** when the leader's toy last changed, and now, on one clock */
+  since: number
+  now: number
+  people: number
+}): LapseStep {
+  if (!a.onRoster || !a.gateOpen || !a.sharing) return { do: 'forget' }
+  const h = a.leader
+  if (!h || h.route !== 'lab' || !h.sub) return { do: 'wait' }
+  const toy = h.sub
+  if (toy === a.myToy) return { do: 'wait' }
+  if (a.invited !== null) {
+    if (toy !== a.invited) return { do: 'forget' }
+    return a.hidden ? { do: 'wait' } : { do: 'invite', toy }
+  }
+  if (toy === a.declined || !a.openable(toy) || !routable(toy) || a.hidden) return { do: 'wait' }
+  const ready = a.since + settleMs(a.people, sendsFor(toy))
+  if (a.now < ready) return { do: 'wait', at: ready }
+  return { do: 'invite', toy }
 }
 
 /**
