@@ -224,8 +224,13 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   const [blocksFailed, setBlocksFailed] = useState(false)
   const [blocksTry, setBlocksTry] = useState(0)
   const [blocksRetrying, setBlocksRetrying] = useState(false)
-  /** a friend action is out: its buttons wait for it, so a second tap is not refused as a stranger */
-  const [acting, setActing] = useState(false)
+  /**
+   * The page a friend action is out for: its buttons wait for it, so a second tap is not refused
+   * as a stranger. ⚠️ A PAGE, NOT A FLAG — a flag held the NEXT page's buttons while an action on
+   * the last one was still out (found in review).
+   */
+  const [actingFor, setActingFor] = useState<string | null>(null)
+  const acting = actingFor !== null && actingFor === u
   /** a friend action the server refused, and a refresh after one that did not answer */
   const [actErr, setActErr] = useState<string | null>(null)
   const [standingFailed, setStandingFailed] = useState(false)
@@ -459,6 +464,9 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   useEffect(() => {
     setBlocksFailed(false)
     setBlocksRetrying(false)
+    /* a Retry still out belongs to the page it was pressed on (found in review) */
+    setExtrasRetrying(false)
+    setStandingRetrying(false)
     setActErr(null)
     setStandingFailed(false)
   }, [u, demo, authed])
@@ -968,7 +976,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   ) {
     const sb = getSupabaseClient()
     const who = u
-    setActing(true)
+    setActingFor(who)
     try {
       const { error } =
         kind === 'respond_accept' || kind === 'respond_decline'
@@ -981,7 +989,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
       setActErr(null)
       await refreshStanding()
     } finally {
-      setActing(false)
+      /* only the action this page started: another page's may have taken its place */
+      setActingFor((now) => (now === who ? null : now))
     }
   }
   /**

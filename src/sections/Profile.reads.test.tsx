@@ -364,3 +364,44 @@ describe('found in review', () => {
     expect(screen.queryByText(/Couldn.t load activity/)).toBeNull()
   })
 })
+
+describe('found in the second review', () => {
+  /* the Retry in flight belonged to the last page, and its "Retrying…" was drawn — disabled — on
+     the next page's failure, which nobody had retried */
+  it('a Retry still out on one page does not leave the next page’s Retry disabled', async () => {
+    const boAgain = held()
+    const cyTrophies = held() // Cy's reads are not all back: its own run has not finished
+    answers.get_member_profile = [ok(BO), ok(CY)]
+    answers.get_member_trophies = [refused, boAgain.p, cyTrophies.p]
+    answers.get_member_activity = [ok([]), ok([]), refused]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Retry' })[0])
+    await settle()
+    walkTo('cy')
+    await settle()
+    const box = card(/Activity/) as HTMLElement
+    const retry = within(box).getByRole('button', { name: 'Retry' }) as HTMLButtonElement
+    expect(retry.disabled).toBe(false)
+    boAgain.release(ok([]))
+    cyTrophies.release(ok([]))
+    await settle()
+  })
+
+  /* the buttons wait for the action THEY started — one still out on Bo's page is not Cy's */
+  it('an action still out on one page does not hold the next page’s buttons', async () => {
+    const asked = held()
+    answers.get_member_profile = [ok(BO), ok(CY)]
+    answers.request_friend = [asked.p, ok(null)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    walkTo('cy')
+    await settle()
+    const add = screen.getByRole('button', { name: /Add friend/ }) as HTMLButtonElement
+    expect(add.disabled).toBe(false)
+    asked.release(ok(null))
+    await settle()
+  })
+})
