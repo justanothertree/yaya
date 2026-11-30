@@ -290,3 +290,15 @@ export function useFeedSocial(enabled: boolean): FeedSocial {
     deleteComment,
   }
 }
+
+/** The card's one line about the last thing that did not land, and which action said it. */
+export type Said = { text: string; from: string }
+
+/**
+ * The line after an action answers. A failure says so, replacing whatever was there; a success
+ * clears only ITS OWN earlier failure. ⚠️ Two different kudos may be in flight at once, and when the
+ * line was simply replaced by every answer, a sibling that landed a moment later wiped a refusal
+ * before anybody could read it (found in the third review).
+ */
+export const sayAfter = (prev: Said | null, from: string, why: string | null): Said | null =>
+  why ? { text: why, from } : prev?.from === from ? null : prev

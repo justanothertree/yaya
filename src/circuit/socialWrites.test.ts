@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { previewSocialClient, resetPreviewSocial } from '../dev/feedSocialPreview'
 import { pvCircuitLogs } from '../dev/chroniclePreview'
 import { PREVIEW_ME } from '../dev/previewMember'
-import { afterPost, loadSocial, postComment, removeComment, toggleKudo } from './social'
+import { afterPost, loadSocial, postComment, removeComment, sayAfter, toggleKudo } from './social'
 
 /**
  * Kudos and comments under a Circuit log (the Supabase failure audit, circuit/social.ts:81-154).
@@ -112,5 +112,23 @@ describe('found in the second review, 29 Nov 2026', () => {
     const r = await loadSocial(double())
     const mine = r.ok ? r.data.comments.find((c) => c.body === 'Signed properly') : undefined
     expect(mine?.author_name).toBe('Preview You')
+  })
+})
+
+describe('found in the third review, 29 Nov 2026', () => {
+  it('a kudos that failed keeps its message when a sibling kudos lands just after it', () => {
+    /* two emojis may now be in flight at once; they share one line, and the success that finished
+       last used to wipe the failure before anybody could read it */
+    const failed = sayAfter(null, 'kudo:🔥', 'Couldn’t give that kudos. Try again.')
+    expect(sayAfter(failed, 'kudo:👍', null)).toEqual(failed)
+  })
+
+  it('an action that lands clears its own earlier failure, and a new failure replaces any message', () => {
+    const failed = sayAfter(null, 'kudo:🔥', 'Couldn’t give that kudos. Try again.')
+    expect(sayAfter(failed, 'kudo:🔥', null)).toBeNull()
+    expect(sayAfter(failed, 'post', 'Couldn’t post that.')).toEqual({
+      text: 'Couldn’t post that.',
+      from: 'post',
+    })
   })
 })

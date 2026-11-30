@@ -9,11 +9,13 @@ import { GoalBar } from './GoalBar'
 import { dayOfMonth, todayISO as isoToday, localISO } from '../dates'
 import {
   afterPost,
+  sayAfter,
   useFeedSocial,
   KUDOS,
   COMMENT_MAX,
   type AuthorName,
   type FeedSocial,
+  type Said,
 } from '../social'
 import { kudosGroups, kudosLine } from '../kudos'
 import type { DayLog, Person } from '../types'
@@ -249,7 +251,7 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
     minHeight: 24,
   }
   /** what the last kudos, comment or delete came back with, when it did not land */
-  const [said, setSaid] = useState<string | null>(null)
+  const [said, setSaid] = useState<Said | null>(null)
   const [posting, setPosting] = useState(false)
   /* ⚠️ THE BOX KEEPS ITS TEXT UNTIL THE INSERT HAS LANDED. It was emptied the instant Post was
      pressed, so a comment the server refused — or one sent with no session to send it as — was
@@ -260,7 +262,7 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
     setPosting(true)
     void social.addComment(logId, sent, me).then((why) => {
       setPosting(false)
-      setSaid(why)
+      setSaid((was) => sayAfter(was, 'post', why))
       setDraft((now) => afterPost(now, sent, why))
     })
   }
@@ -276,7 +278,13 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
     kudoing.current.add(emoji)
     void social
       .toggleReaction(logId, emoji, me)
-      .then(setSaid, () => setSaid('Couldn’t change that kudos. Try again.'))
+      .then(
+        (why) => setSaid((was) => sayAfter(was, 'kudo:' + emoji, why)),
+        () =>
+          setSaid((was) =>
+            sayAfter(was, 'kudo:' + emoji, 'Couldn’t change that kudos. Try again.'),
+          ),
+      )
       .finally(() => kudoing.current.delete(emoji))
   }
   return (
@@ -393,7 +401,11 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
               {c.user_id === social.uid && (
                 <button
                   type="button"
-                  onClick={() => void social.deleteComment(c.id).then(setSaid)}
+                  onClick={() =>
+                    void social
+                      .deleteComment(c.id)
+                      .then((why) => setSaid((was) => sayAfter(was, 'delete:' + c.id, why)))
+                  }
                   aria-label="Delete your comment"
                   title="Delete"
                   style={{
@@ -441,7 +453,7 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
       )}
       {said && (
         <p className="muted" role="alert" style={{ margin: '4px 0 0', fontSize: '0.76rem' }}>
-          {said}
+          {said.text}
         </p>
       )}
     </div>
