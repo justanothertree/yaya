@@ -27,16 +27,38 @@ import { matchHash } from './words'
  * `lab_match_get` answers only the match's two players, still friends, and gives anybody else the
  * answer a match that never existed gets.
  *
- * ⚠️ A MOVE IS CHOSEN, THEN SENT. Playing on the board only proposes it (`pending`), shown on the
- * board with Undo beside it; Send is what reaches `lab-move`, which plays it by the toy's own rules
- * against the board at `seq` and refuses it if somebody moved first. A move is never sent behind
- * the player's back, and a refusal leaves the board as the server says it is.
+ * ⚠️ A MOVE GOES BY THE ACT THAT MAKES IT, as it does on a call's table. `play` reads the toy's row
+ * in games.ts (`MatchTurn`): on a `tap` toy the tap that completes the move sends it — the point,
+ * the pit, the landing that finishes a path — and on a `perform` toy the moment the performance is
+ * a move does; only a `confirm` toy (Pool's shot, Backgammon's whole turn) proposes it and waits
+ * for Send, with Undo beside it. Whatever goes, `lab-move` plays it by the toy's own rules against
+ * the board at `seq` and refuses it if somebody moved first. Nothing is ever sent without the
+ * player's own act, and a forced move is never played for them: `only` says the turn had one
+ * move, and the caller passes it only from the player's tap.
  *
- * The one exception is `commit`, for a toy whose move is performed live rather than chosen: a
- * curling throw is swept while it slides, so by the time it is a move the player has watched it
- * come to rest. Offering Undo then would let a stone be thrown again until it lay well.
+ * ⚠️ A MOVE ON ITS WAY IS SHOWN, AND IS THE ONLY ONE. For the round trip it is `flying`: on the
+ * board (`shown`), `sending` true, `canPlay` false — a tap that looked as if it did nothing would be
+ * tapped again. And it is held by a ref, not by state, because two taps inside one tick see the
+ * same render: measured before this, two commits in one act both returned true and sent seq 3
+ * twice. The second is refused here instead of by the server.
+ *
+ * ⚠️ HOW IT CAN FAIL DECIDES WHAT IS KEPT. A send that never reached the server (MatchError status
+ * 0: no network, or an answer this page could not read) keeps the move, on the board, with Send
+ * again — retried at the same `seq`, so a send that did land comes back 409 and the board reloads
+ * with it. A refusal (409, 403, 400…) drops the move at once, so the board is the server's again,
+ * and says why at the thumb (`sendError`), where the bar's own line may be scrolled away; a 409
+ * also reloads, since the board moved on. Undo is offered only where the move was chosen, never
+ * for a performance (`canUndo`).
+ *
+ * `commit` is the older way to send on the act, for toys that show no Send bar at all (curling,
+ * darts, lamps and the card games): it takes the same guard and the same flight, and a failure of
+ * either kind drops the move with its sentence in the bar, as it always has, because a kept move
+ * there would have no Send again to press.
  */
 export type LabMatch = ReturnType<typeof useLabMatch>
+
+/** a move as it is sent: what it is, and the board (`seq`) it was made on */
+type Move = { m: unknown; at: number }
 
 /** the match id in the address, if the address is about this toy */
 const idFor = (demo: string) =>
@@ -67,8 +89,14 @@ export function useLabMatch(
   /** the match is closed to whoever is looking because they are not signed in */
   const [needsSignIn, setNeedsSignIn] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [pending, setPending] = useState<unknown>(null)
-  const [hasPending, setHasPending] = useState(false)
+  /** a move waiting on Send: chosen on a confirm toy, or kept after a send that never arrived */
+  const [chosen, setChosen] = useState<Move | null>(null)
+  /** the move on its way to `lab-move`, shown on the board until the answer lands */
+  const [flying, setFlying] = useState<Move | null>(null)
+  /** why the last send did not land, said at the thumb until the next move */
+  const [sendError, setSendError] = useState<string | null>(null)
+  /* ⚠️ A REF, so a second tap in the same tick sees the first: state would not have rendered yet */
+  const inFlight = useRef(false)
   /* ⚠️ A GENERATION, so an answer for a match you have already left never lands on the next one */
   const gen = useRef(0)
 
@@ -115,11 +143,16 @@ export function useLabMatch(
 
   useEffect(() => {
     gen.current++
+    /* whatever the last match had on its way is that match's: its answer will not land here, and
+       neither may its busy, or the next match opens with every button greyed out */
+    inFlight.current = false
+    setBusy(false)
     setView(null)
     setError(null)
     setNeedsSignIn(false)
-    setPending(null)
-    setHasPending(false)
+    setChosen(null)
+    setFlying(null)
+    setSendError(null)
     void load()
   }, [load])
 
@@ -170,25 +203,25 @@ export function useLabMatch(
   )
   /** the side the viewer moves for: their own seat in versus, the team's (0) together */
   const side: Seat = view?.mode === 'together' ? 0 : (view?.you ?? 0)
+  /* ⚠️ A MOVE BELONGS TO THE BOARD IT WAS MADE ON. A look that lands while one waits (the friend
+     resigned, or a send whose answer was lost did land after all) has moved past it, so it is
+     gone rather than shown on, or sent against, a board it was never made for. */
+  const held = chosen && view?.seq === chosen.at ? chosen : null
+  const ahead = flying && view?.seq === flying.at ? flying : held
+  /** what the board shows: the move on its way, else the one waiting on Send, on the server's game */
   const shown = useMemo(
-    () => (preview && rules && game && hasPending ? rules.apply(game, pending, side) : game),
-    [preview, rules, game, pending, hasPending, side],
+    () => (preview && rules && game && ahead ? rules.apply(game, ahead.m, side) : game),
+    [preview, rules, game, ahead, side],
   )
+  const sending = flying !== null
   const myTurn = !!view && view.status === 'active' && view.turn === view.you
-  const canPlay = myTurn && !hasPending && !busy && !!rules && !!game && rules.turn(game) === side
+  const canPlay =
+    myTurn && !held && !sending && !busy && !!rules && !!game && rules.turn(game) === side
+  const turn = matchToy(demo)?.turn
+  /** whether a move waiting on Send may be taken back: never a performance */
+  const canUndo = !!held && turn?.sends !== 'perform'
 
-  /** propose a move: true if it is one, and it now waits for Send */
-  const play = (m: unknown) => {
-    if (!canPlay || !rules || !game || !rules.legal(game, m, side)) return false
-    setPending(m)
-    setHasPending(true)
-    return true
-  }
-  const undo = () => {
-    setPending(null)
-    setHasPending(false)
-  }
-
+  /** everything but a move: accept, decline, resign, claim, rematch */
   const run = async (fn: () => Promise<MatchView>, after?: (v: MatchView) => void) => {
     const g = gen.current
     setBusy(true)
@@ -203,27 +236,90 @@ export function useLabMatch(
     } catch (e) {
       if (g !== gen.current) return
       setError(e instanceof Error ? e.message : 'That did not work.')
-      // somebody moved first, or the match changed under us: show the board as it really is
+      // the match changed under us: show it as it really is
       if (e instanceof MatchError && e.status === 409) void load()
     } finally {
       if (g === gen.current) setBusy(false)
     }
   }
+
+  /** a move may go now: legal, the player's turn, and nothing already on its way */
+  const ready = (m: unknown) =>
+    !inFlight.current && canPlay && !!rules && !!game && rules.legal(game, m, side)
+
+  /**
+   * The move goes: shown at once, and the answer is the new board. `keep` is what happens when it
+   * never reached the server: kept for Send again (a move made by `play`), or dropped (`commit`).
+   */
+  const fly = (move: Move, keep: boolean) => {
+    if (!id || inFlight.current) return
+    const g = gen.current
+    inFlight.current = true
+    setFlying(move)
+    setSendError(null)
+    setError(null)
+    setBusy(true)
+    void (async () => {
+      try {
+        const v = await sendMove(id, move.at, move.m)
+        if (g !== gen.current) return
+        setView(v)
+        setChosen(null)
+        // this match changed: tell the other player's open page
+        tell(v.seq)
+      } catch (e) {
+        if (g !== gen.current) return
+        const said = e instanceof Error ? e.message : 'The move could not be sent.'
+        const status = e instanceof MatchError ? e.status : 0
+        setError(said)
+        if (status === 0 && keep) {
+          setChosen(move)
+          setSendError(said)
+        } else {
+          // refused: the board goes back to the server's, and a 409 means it has moved on
+          setChosen(null)
+          if (keep) setSendError(said)
+          if (status === 409) void load()
+        }
+      } finally {
+        if (g === gen.current) {
+          inFlight.current = false
+          setFlying(null)
+          setBusy(false)
+        }
+      }
+    })()
+  }
+
+  /**
+   * A move from the board, by the toy's row: sent at once, or (a `confirm` toy) proposed for Send.
+   * `only` says the turn had exactly one move, from the player's own tap on it, so even a confirm
+   * toy sends it. True if it is a move.
+   */
+  const play = (m: unknown, { only = false }: { only?: boolean } = {}) => {
+    if (!view || !ready(m)) return false
+    const move = { m, at: view.seq }
+    setSendError(null)
+    if (turn?.sends === 'confirm' && !only) setChosen(move)
+    else fly(move, true)
+    return true
+  }
+  const undo = () => {
+    if (!canUndo) return
+    setChosen(null)
+    setSendError(null)
+  }
+  /** send the move waiting on Send: the chosen one, or the one a lost connection kept */
   const send = () => {
-    if (!id || !view || !hasPending) return
-    return run(
-      () => sendMove(id, view.seq, pending),
-      () => undo(),
-    )
+    if (held) fly(held, true)
   }
   /**
-   * Play and send in one, for a move the player has just performed live (see the note above):
-   * pressing Throw and sweeping it was the choosing, so nothing is sent behind their back. A
-   * refusal shows the board as the server says it is, as Send's does.
+   * Play and send in one, for a toy with no Send bar (see the note above): its own press or throw
+   * was the choosing, so nothing is sent behind the player's back. A failure says why in the bar.
    */
   const commit = (m: unknown) => {
-    if (!canPlay || !id || !view || !rules || !game || !rules.legal(game, m, side)) return false
-    void run(() => sendMove(id, view.seq, m))
+    if (!view || !ready(m)) return false
+    fly({ m, at: view.seq }, false)
     return true
   }
   /** go to a match by its address: pushed, so Back returns to where you were */
@@ -249,7 +345,10 @@ export function useLabMatch(
     side,
     myTurn,
     canPlay,
-    hasPending,
+    hasPending: held !== null,
+    sending,
+    canUndo,
+    sendError,
     play,
     undo,
     send,

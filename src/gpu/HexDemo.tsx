@@ -198,8 +198,9 @@ export function HexDemo() {
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
-     the board over whatever else was showing; leaving it puts the toy back as it was. A stone
-     shows at once and waits for Send; the server plays it and the board comes back. */
+     the board over whatever else was showing; leaving it puts the toy back as it was. A stone, or
+     the Swap press, shows at once and goes, as it does on the call's table; the server plays it
+     and the board comes back. */
   const lm = useLabMatch('hex')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()

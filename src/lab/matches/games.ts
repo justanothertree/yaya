@@ -81,8 +81,29 @@ import { MATCH_NAMES } from './names'
  * for Deno and re-deployed by hand: a change made here for the browser must never quietly become a
  * change to what is deployed.
  */
+/**
+ * What one move of a toy's turn is, in a match by turns: what `useLabMatch.play` does with it.
+ *
+ * - `tap`: the act that completes the move sends it — a point, a pit, the landing that finishes a
+ *   path, the press that names it. The live call table already sends on that act; a second press
+ *   for Send was a confirm protecting nothing.
+ * - `confirm`: the move is chosen, shown, and waits for Send, with Undo beside it. Kept only where
+ *   the confirm really protects something, and every one says what in `why`.
+ * - `perform`: the move is performed live and sent the moment it is one, and never undone: by the
+ *   time it is a move the player has watched it happen, and a take-back would let it be performed
+ *   again until it came out well.
+ *
+ * ⚠️ REQUIRED, ON PURPOSE: `npm run typecheck` refuses a new toy without a row, and a confirm or a
+ * performance without the reason for it.
+ */
+export type MatchTurn = { sends: 'tap' } | { sends: 'confirm' | 'perform'; why: string }
+
+const TAP: MatchTurn = { sends: 'tap' }
+
 export type MatchToy = {
   name: string
+  /** what one move is, and so whether it goes on the act or waits for Send (MatchTurn) */
+  turn: MatchTurn
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   rulesFor: (settings: Record<string, unknown>) => Rules<any, any> | null
   /** what Together may ask the computer to play at, easiest first */
@@ -103,6 +124,7 @@ export type MatchToy = {
 export const MATCH_TOYS: Record<string, MatchToy> = {
   reversi: {
     name: MATCH_NAMES.reversi,
+    turn: TAP,
     rulesFor: (s) => {
       const size = s.size ?? 8
       return (SIZES as readonly unknown[]).includes(size) ? reversiRules(size as number) : null
@@ -110,10 +132,25 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
     levels: REVERSI_LEVELS,
     sizes: SIZES,
   },
-  chess: { name: MATCH_NAMES.chess, rulesFor: () => chessRules, levels: CHESS_LEVELS },
-  pool: { name: MATCH_NAMES.pool, rulesFor: () => poolRules, levels: POOL_LEVELS },
+  chess: {
+    name: MATCH_NAMES.chess,
+    // the square that completes the move, or the press in the promotion picker
+    turn: TAP,
+    rulesFor: () => chessRules,
+    levels: CHESS_LEVELS,
+  },
+  pool: {
+    name: MATCH_NAMES.pool,
+    turn: {
+      sends: 'confirm',
+      why: 'a drag of about 3 px takes the shot, on a table that does not scroll, and one shot can lose the match (the 8 potted early, or a scratch on it): Take the shot / Aim again stays, for good',
+    },
+    rulesFor: () => poolRules,
+    levels: POOL_LEVELS,
+  },
   gomoku: {
     name: MATCH_NAMES.gomoku,
+    turn: TAP,
     rulesFor: (s) => {
       const size = s.size ?? 13
       return (GOMOKU_SIZES as readonly unknown[]).includes(size)
@@ -123,9 +160,16 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
     levels: GOMOKU_LEVELS,
     sizes: GOMOKU_SIZES,
   },
-  draughts: { name: MATCH_NAMES.draughts, rulesFor: () => draughtsRules, levels: DRAUGHTS_LEVELS },
+  draughts: {
+    name: MATCH_NAMES.draughts,
+    // the landing that makes the path whole
+    turn: TAP,
+    rulesFor: () => draughtsRules,
+    levels: DRAUGHTS_LEVELS,
+  },
   dots: {
     name: MATCH_NAMES.dots,
+    turn: TAP,
     rulesFor: (s) => {
       const size = s.size ?? 4
       return (DOTS_SIZES as readonly unknown[]).includes(size) ? dotsRules(size as number) : null
@@ -135,6 +179,7 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   fourrow: {
     name: MATCH_NAMES.fourrow,
+    turn: TAP,
     rulesFor: (s) => {
       const read = readFourSettings(s)
       return read ? fourRowMatchRules(...read) : null
@@ -143,15 +188,24 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   mancala: {
     name: MATCH_NAMES.mancala,
+    turn: TAP,
     rulesFor: (s) => {
       const read = readMancalaSettings(s)
       return read ? mancalaRules(read) : null
     },
     levels: MANCALA_LEVELS,
   },
-  morris: { name: MATCH_NAMES.morris, rulesFor: () => morrisRules, levels: MORRIS_LEVELS },
+  morris: {
+    name: MATCH_NAMES.morris,
+    // the point, or after a mill the man taken
+    turn: TAP,
+    rulesFor: () => morrisRules,
+    levels: MORRIS_LEVELS,
+  },
   hex: {
     name: MATCH_NAMES.hex,
+    // a cell, or the Swap press
+    turn: TAP,
     rulesFor: (s) => {
       const read = readHexSettings(s)
       return read ? hexRules(...read) : null
@@ -159,9 +213,15 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
     levels: HEX_LEVELS,
     sizes: HEX_SIZES,
   },
-  ultimate: { name: MATCH_NAMES.ultimate, rulesFor: () => ultimateRules, levels: ULTIMATE_LEVELS },
+  ultimate: {
+    name: MATCH_NAMES.ultimate,
+    turn: TAP,
+    rulesFor: () => ultimateRules,
+    levels: ULTIMATE_LEVELS,
+  },
   breakthrough: {
     name: MATCH_NAMES.breakthrough,
+    turn: TAP,
     rulesFor: (s) => {
       const size = readBreakthroughSize(s)
       return size === null ? null : breakthroughRules(size)
@@ -171,6 +231,8 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   fences: {
     name: MATCH_NAMES.fences,
+    // a step on the lit square; a fence by touch is still aimed, then tapped again to put down
+    turn: TAP,
     rulesFor: (s) => {
       const size = readFencesSize(s)
       return size === null ? null : fencesRules(size)
@@ -178,10 +240,17 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
     levels: FENCES_LEVELS,
     sizes: FENCES_SIZES,
   },
-  halma: { name: MATCH_NAMES.halma, rulesFor: () => halmaRules, levels: HALMA_LEVELS },
-  go: { name: MATCH_NAMES.go, rulesFor: () => goRules, levels: GO_LEVELS },
+  halma: { name: MATCH_NAMES.halma, turn: TAP, rulesFor: () => halmaRules, levels: HALMA_LEVELS },
+  go: {
+    name: MATCH_NAMES.go,
+    // a point or a pass; the pass that ends the game asks once, in place (GoDemo)
+    turn: TAP,
+    rulesFor: () => goRules,
+    levels: GO_LEVELS,
+  },
   fox: {
     name: MATCH_NAMES.fox,
+    turn: TAP,
     rulesFor: (s) => {
       const side = readFoxSide(s)
       return side ? foxMatchRules(side) : null
@@ -193,23 +262,67 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
       return mine ? { ...settings, side: mine === 'geese' ? 'fox' : 'geese' } : settings
     },
   },
-  cube: { name: MATCH_NAMES.cube, rulesFor: () => cubeRules, levels: CUBE_LEVELS },
+  cube: { name: MATCH_NAMES.cube, turn: TAP, rulesFor: () => cubeRules, levels: CUBE_LEVELS },
   artillery: {
     name: MATCH_NAMES.artillery,
+    turn: {
+      sends: 'confirm',
+      why: 'until 3B: 💥 Fire already names the whole shot, and 3B makes it send on the press',
+    },
     rulesFor: () => artilleryRules,
     levels: ARTILLERY_LEVELS,
   },
-  bowling: { name: MATCH_NAMES.bowling, rulesFor: () => bowlingRules, levels: BOWLING_LEVELS },
-  curling: { name: MATCH_NAMES.curling, rulesFor: () => curlingMatchRules, levels: CURLING_LEVELS },
-  putt: { name: MATCH_NAMES.putt, rulesFor: () => puttRules, levels: PUTT_LEVELS },
-  darts: { name: MATCH_NAMES.darts, rulesFor: () => dartsMatchRules, levels: DARTS_LEVELS },
+  bowling: {
+    name: MATCH_NAMES.bowling,
+    turn: {
+      sends: 'confirm',
+      why: 'until 3B, which makes it a performance sent on release: Undo here lets a ball the line said would stray be bowled again on a fresh needle',
+    },
+    rulesFor: () => bowlingRules,
+    levels: BOWLING_LEVELS,
+  },
+  curling: {
+    name: MATCH_NAMES.curling,
+    turn: {
+      sends: 'perform',
+      why: 'a throw is swept live while it slides and sent when its stone comes to rest: a take-back would let it be thrown again until it lay well',
+    },
+    rulesFor: () => curlingMatchRules,
+    levels: CURLING_LEVELS,
+  },
+  putt: {
+    name: MATCH_NAMES.putt,
+    turn: {
+      sends: 'confirm',
+      why: 'until 3B, which makes it a performance sent on release, as the call table already does',
+    },
+    rulesFor: () => puttRules,
+    levels: PUTT_LEVELS,
+  },
+  darts: {
+    name: MATCH_NAMES.darts,
+    turn: {
+      sends: 'perform',
+      why: 'a dart is thrown live and sent where it lands: a take-back would let it be thrown again until it scored well',
+    },
+    rulesFor: () => dartsMatchRules,
+    levels: DARTS_LEVELS,
+  },
   backgammon: {
     name: MATCH_NAMES.backgammon,
+    turn: {
+      sends: 'confirm',
+      why: 'a turn is two to four steps built from four to eight taps on points 24 px wide, with steps taken back on the way: Play this turn sends the whole of it, for good. Only a roll with one way to play goes on its tap (`only`, wired in 3B)',
+    },
     rulesFor: () => backgammonRules,
     levels: BACKGAMMON_LEVELS,
   },
   seabattle: {
     name: MATCH_NAMES.seabattle,
+    turn: {
+      sends: 'confirm',
+      why: 'the first shot also fixes your fleet for the game, so it keeps its confirm for good; 3B sends every later shot on the tap',
+    },
     rulesFor: (s) => {
       const set = readSeaSettings(s)
       return set === null ? null : seaRules(set)
@@ -217,11 +330,39 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
     levels: SEA_LEVELS,
     sizes: SEA_SIZES,
   },
-  dice: { name: MATCH_NAMES.dice, rulesFor: () => diceRules, levels: DICE_LEVELS },
-  yacht: { name: MATCH_NAMES.yacht, rulesFor: () => yachtRules, levels: YACHT_LEVELS },
-  shut: { name: MATCH_NAMES.shut, rulesFor: () => shutRules, levels: SHUT_LEVELS },
+  dice: {
+    name: MATCH_NAMES.dice,
+    turn: {
+      sends: 'confirm',
+      why: 'until 3B: Keep and roll and Keep and bank already name the move, and 3B sends them on the press',
+    },
+    rulesFor: () => diceRules,
+    levels: DICE_LEVELS,
+  },
+  yacht: {
+    name: MATCH_NAMES.yacht,
+    turn: {
+      sends: 'confirm',
+      why: 'until 3B: Roll again and each score box name the move, and 3B sends them on the press, with a box that would score 0 asking once in place',
+    },
+    rulesFor: () => yachtRules,
+    levels: YACHT_LEVELS,
+  },
+  shut: {
+    name: MATCH_NAMES.shut,
+    turn: {
+      sends: 'confirm',
+      why: 'until 3B: Roll two, Roll one and the tile that completes the total name the move, and 3B sends them on the press',
+    },
+    rulesFor: () => shutRules,
+    levels: SHUT_LEVELS,
+  },
   codebreaker: {
     name: MATCH_NAMES.codebreaker,
+    turn: {
+      sends: 'confirm',
+      why: 'until 3B: Guess names the move, and on the turn that also hides your code 3B labels the press for that before it sends on it',
+    },
     rulesFor: (s) => {
       const rules = readCodeSettings(s)
       return rules === null ? null : codeRules(rules)
@@ -230,6 +371,10 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   shadowbox: {
     name: MATCH_NAMES.shadowbox,
+    turn: {
+      sends: 'confirm',
+      why: 'until 3B: Play round names the move, and on a round that also hides a box 3B labels the press for that before it sends on it',
+    },
     rulesFor: (s) => {
       const set = readBoxSettings(s)
       return set === null ? null : boxRules(set.rounds)
@@ -238,6 +383,10 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   rps: {
     name: MATCH_NAMES.rps,
+    turn: {
+      sends: 'confirm',
+      why: 'until 3B: a hand names the move, and 3B sends it on the press',
+    },
     rulesFor: (s) => {
       const set = readRpsSettings(s)
       return set === null ? null : rpsRules(set.firstTo)
@@ -246,6 +395,7 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   gin: {
     name: MATCH_NAMES.gin,
+    turn: TAP,
     rulesFor: (s) => {
       const set = readGinSettings(s)
       return set === null ? null : ginRules(set.target)
@@ -254,11 +404,13 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   cribbage: {
     name: MATCH_NAMES.cribbage,
+    turn: TAP,
     rulesFor: () => cribRules,
     levels: ['easy', 'fair', 'hard'],
   },
   dominoes: {
     name: MATCH_NAMES.dominoes,
+    turn: TAP,
     rulesFor: (s) => {
       const set = readDominoSettings(s)
       return set === null ? null : dominoRules(set.target)
@@ -267,6 +419,7 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   hearts: {
     name: MATCH_NAMES.hearts,
+    turn: TAP,
     rulesFor: (s) => {
       const set = readHeartsSettings(s)
       return set === null ? null : heartsRules(set.end, set.level)
@@ -276,6 +429,7 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   spades: {
     name: MATCH_NAMES.spades,
+    turn: TAP,
     rulesFor: (s) => {
       const set = readSpadesSettings(s)
       return set === null ? null : spadesRules(set.target, set.level)
@@ -284,6 +438,7 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   eights: {
     name: MATCH_NAMES.eights,
+    turn: TAP,
     rulesFor: (s) => {
       const set = readEightsSettings(s)
       return set === null ? null : eightsRules(set.target)
@@ -292,6 +447,7 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   liars: {
     name: MATCH_NAMES.liars,
+    turn: TAP,
     rulesFor: (s) => {
       const set = readLiarsSettings(s)
       return set === null ? null : liarsRules(set.wild)
@@ -300,11 +456,13 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   poker: {
     name: MATCH_NAMES.poker,
+    turn: TAP,
     rulesFor: () => holdemRules,
     levels: ['easy', 'fair', 'hard'],
   },
   lamps: {
     name: MATCH_NAMES.lamps,
+    turn: TAP,
     rulesFor: (s) => {
       const set = readDuelSettings(s)
       return set === null ? null : duelRules(set.size, set.pattern)
@@ -314,6 +472,7 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   twentyone: {
     name: MATCH_NAMES.twentyone,
+    turn: TAP,
     rulesFor: (s) => {
       const set = readTwentyOneSettings(s)
       return set === null ? null : twentyOneRules(set.rounds)

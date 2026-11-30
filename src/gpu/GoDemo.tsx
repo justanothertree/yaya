@@ -64,7 +64,8 @@ export function GoDemo() {
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
      the board over whatever else was showing; leaving it puts the toy back as it was. A point or
-     a pass shows at once and waits for Send; the server plays it and the board comes back. */
+     a pass goes on the tap, as it does on the call's table; the server plays it and the board
+     comes back. */
   const lm = useLabMatch('go')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()
@@ -81,6 +82,16 @@ export function GoDemo() {
   /** the colour I play in a call: white only in seat 1 of a versus game */
   const mine: Who = room?.mode === 'versus' && words.mySeat === 1 ? 2 : 1
   const myMove = inMatch ? lm.canPlay : !!room && lab.live && myTurn(goRules, room)
+  /**
+   * ⚠️ THE PASS THAT ENDS THE GAME ASKS ONCE, IN PLACE. Shared, a pass goes on the press, and
+   * straight after the other side's pass that press ends the game and counts the board — one tap,
+   * nothing to take back, a whole game decided by a thumb aimed at the board. So that one press
+   * reads "Pass…" and asks "Yes, pass and count" or "Keep playing"; every other pass goes at once.
+   * The question belongs to the board it was asked on (`moves`), so any move cancels it.
+   */
+  const [askedAt, setAskedAt] = useState<number | null>(null)
+  const passEnds = shared && myMove && view.passes === 1 && !view.over
+  const asking = passEnds && askedAt === view.moves
   const nameOf = (w: Who) =>
     inMatch && lm.view
       ? lm.view.mode === 'together'
@@ -170,6 +181,7 @@ export function GoDemo() {
     if (shared) {
       // in the call the host decides, in a match the server: this asks, and the board comes back
       if (!myMove) return
+      setAskedAt(null)
       const why = whyNot(view, i)
       setNote(why)
       if (why) return
@@ -192,6 +204,12 @@ export function GoDemo() {
   const pass = () => {
     if (shared) {
       if (!myMove) return
+      if (passEnds && !asking) {
+        setAskedAt(view.moves)
+        setNote('They passed: passing too ends the game, and the board is counted.')
+        return
+      }
+      setAskedAt(null)
       setNote(null)
       if (inMatch) lm.play(PASS)
       else lab.act({ t: 'move', move: PASS })
@@ -309,13 +327,30 @@ export function GoDemo() {
             ))}
           </div>
         )}
-        <button
-          className="btn btn-ghost"
-          onClick={pass}
-          disabled={shared ? !myMove : mode !== 'bot' || !!end || thinking || game.turn !== you}
-        >
-          Pass
-        </button>
+        {asking ? (
+          <>
+            <button className="btn" onClick={pass} disabled={!myMove}>
+              Yes, pass and count
+            </button>
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                setAskedAt(null)
+                setNote(null)
+              }}
+            >
+              Keep playing
+            </button>
+          </>
+        ) : (
+          <button
+            className="btn btn-ghost"
+            onClick={pass}
+            disabled={shared ? !myMove : mode !== 'bot' || !!end || thinking || game.turn !== you}
+          >
+            {passEnds ? 'Pass…' : 'Pass'}
+          </button>
+        )}
         {mode === 'bot' && !inMatch && (
           <>
             <button className="btn btn-ghost" onClick={resign} disabled={!!end || game.moves === 0}>

@@ -7509,9 +7509,31 @@ div.beat-banner {
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
   }
 }
+/* ⚠️ AND SO DOES WHAT BECAME OF A SEND, AT EVERY WIDTH. Only a phone's corner was sticky, and a
+   wide screen's sits under the board: measured at 820 and at 1440 by 900 high, a Gomoku refusal
+   said there began at y 970-977, below the window, and the bar that had said it before was off
+   the top whenever the tap was low on the board (y -137 at 820, -136 at 1440). With nothing else
+   to send, a sentence nobody can see is a move that vanished for no reason. */
+.match-send.is-said {
+  /* as wide as what it says, so on a wide screen it is a note at the thumb, not a banner */
+  width: fit-content;
+  max-width: 100%;
+  position: sticky;
+  bottom: calc(var(--bottom-guard, 0px) + 0.5rem);
+  z-index: 2;
+  padding: 0.4rem;
+  border-radius: 10px;
+  background: var(--panel, #fff);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+}
 .match-send .btn {
   min-height: 44px;
   min-width: 6rem;
+}
+/* the sentence: its own line, above Send again */
+.match-send .lab-warn {
+  flex-basis: 100%;
+  margin: 0;
 }
 .match-link {
   overflow-wrap: anywhere;
