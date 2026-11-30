@@ -211,10 +211,11 @@ export function useFollow(a: {
   /* what the press itself said, when its first sentence is somebody else's (the bus's) */
   const opening = useRef<string | null>(null)
   /* when the invite standing now was made — or the game under it ended — so it floats from then;
-     whether you were in a seat at the last ask; and Go without asking as it was then */
+     and whether you were in a seat at the last ask. (Ticking Go without asking under a standing
+     offer goes at once with nothing kept here: `auto` is asked again, and followStep keeps no
+     latch for it) */
   const madeAt = useRef(0)
   const wasSeated = useRef(false)
-  const wasAuto = useRef(auto)
   /* a finger on the stage, counted as playing while it is down — and taken back if the browser
      takes it for a scroll (pointercancel) */
   const touch = useRef<{ id: number; before: number } | null>(null)
@@ -364,13 +365,6 @@ export function useFollow(a: {
       latest.current.onFollow(null)
       return
     }
-    /* ⚠️ TICKING GO WITHOUT ASKING CLEARS A STANDING OFFER, SO IT GOES NOW: the person has just
-       said what they wanted that offer to be */
-    if (auto && !wasAuto.current) {
-      offered.current = null
-      lastOffer.current = null
-    }
-    wasAuto.current = auto
     const started = seen.current.who !== following
     if (started || seen.current.sub !== leaderSub)
       seen.current = { who: following, sub: leaderSub, at: now }

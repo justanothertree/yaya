@@ -1273,6 +1273,49 @@ describe('Follow, with Bring friends (followStep)', () => {
     /* and it does not skip the settle: a leader hopping through still moves you once */
     expect(step({ auto: true, now: base.since + 1 })).toMatchObject({ do: 'wait', why: 'settling' })
   })
+  it('with auto on, no follower costs more than 2.5 messages a second either (the bound holds)', () => {
+    /* an hour of a leader hopping at random — every 50 ms to every 20 s — onto plain toys and
+       tables, a follower who is always playing, and auto on: every offer is now a move, so the
+       move count is the whole bill. Each move costs sendsFor(toy) sends, metered once per person
+       on the call (tour.ts's settleMs) */
+    let seed = 7
+    const rand = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31
+    const toys = ['hearts', 'yacht', 'gin', 'fourrow', 'chess', 'spades']
+    for (const people of [2, 4, 12]) {
+      let t = 0
+      let since = 0
+      let lead = 'hearts'
+      let mine: string | null = 'yacht'
+      let metered = 0
+      let next = 0
+      while (t < 3_600_000) {
+        if (t >= next) {
+          const to = toys[Math.floor(rand() * toys.length)]
+          if (to !== lead) {
+            lead = to
+            since = t
+          }
+          next = t + 50 + Math.floor(rand() * 20_000)
+        }
+        const s = followStep({
+          ...base,
+          leader: { route: 'lab', sub: lead },
+          myToy: mine,
+          since,
+          now: t,
+          people,
+          lastPlay: t,
+          auto: true,
+        })
+        if (s.do === 'go') {
+          metered += sendsFor(s.toy) * people
+          mine = s.toy
+        }
+        t += 50
+      }
+      expect([people, metered / 3600 <= 2.5]).toEqual([people, true])
+    }
+  })
 })
 
 describe('one invite after a follow you ended yourself (lapsedInviteOf)', () => {
