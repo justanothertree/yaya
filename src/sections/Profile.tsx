@@ -223,6 +223,9 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   /** the read view's blocks could not be read — never drawn as an empty page */
   const [blocksFailed, setBlocksFailed] = useState(false)
   const [blocksTry, setBlocksTry] = useState(0)
+  const [blocksRetrying, setBlocksRetrying] = useState(false)
+  /** a friend action is out: its buttons wait for it, so a second tap is not refused as a stranger */
+  const [acting, setActing] = useState(false)
   /** a friend action the server refused, and a refresh after one that did not answer */
   const [actErr, setActErr] = useState<string | null>(null)
   const [standingFailed, setStandingFailed] = useState(false)
@@ -446,9 +449,19 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     setTrophies([])
     setAchievements([])
     setUnreadFlags({})
+  }, [u, authed])
+  /**
+   * ⚠️ WHAT FAILED ON ONE PAGE BELONGS TO THAT PAGE. These were cleared beside the arrays above,
+   * which return early with no member in the address — and the demo has none, so walking back to
+   * it drew the last page's failure over it, with a Retry that asked about nobody (found in
+   * review). Unconditional, on every walk.
+   */
+  useEffect(() => {
+    setBlocksFailed(false)
+    setBlocksRetrying(false)
     setActErr(null)
     setStandingFailed(false)
-  }, [u, authed])
+  }, [u, demo, authed])
   /**
    * The reads themselves, again on Retry. ⚠️ A FAILURE IS SAID, NOT DRAWN AS NONE — see Unread.
    * Trophies are separate from the activity feed on purpose: that one is time-ordered and capped
@@ -498,9 +511,12 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     setSeed(null)
     setRefused(null)
     const preview = previewMember && !!PREVIEW_PROFILES[u]?.is_me
-    setBlocksFailed(false)
+    /* ⚠️ NOT cleared here: a Retry keeps saying it could not load until the answer lands —
+       cleared first, the page drew as empty while the read was out, and the Seen-by row said the
+       very thing this flag exists to stop it saying (found in review). A walk clears it above. */
     const take = (read: BlocksRead) => {
       if (!live) return
+      setBlocksRetrying(false)
       /* ⚠️ a failure is not an empty page: drawn as one, the read view showed nothing and the
          owner's "Seen by" row said nothing on the page was set to the level they picked */
       const ok = !read.error && Array.isArray(read.data)
@@ -587,8 +603,11 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
       } else if (
         (e.type === 'written' || e.type === 'advanced') &&
         shownU.current.toLowerCase() === e.name.toLowerCase()
-      )
+      ) {
         setBlocks(e.page)
+        /* the page arrived another way, so the read's failure is no longer true of it */
+        setBlocksFailed(false)
+      }
     })
   }, [writer])
 
@@ -948,14 +967,22 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     kind: 'request_friend' | 'remove_friend' | 'respond_accept' | 'respond_decline',
   ) {
     const sb = getSupabaseClient()
-    const { error } =
-      kind === 'respond_accept' || kind === 'respond_decline'
-        ? await sb.rpc('respond_friend', { p_username: u, p_accept: kind === 'respond_accept' })
-        : await sb.rpc(kind, { p_username: u })
-    /* ⚠️ a refusal used to be dropped, so the button looked like it did nothing */
-    if (error) return setActErr(error.message)
-    setActErr(null)
-    await refreshStanding()
+    const who = u
+    setActing(true)
+    try {
+      const { error } =
+        kind === 'respond_accept' || kind === 'respond_decline'
+          ? await sb.rpc('respond_friend', { p_username: who, p_accept: kind === 'respond_accept' })
+          : await sb.rpc(kind, { p_username: who })
+      /* an answer about a page you have since left is not said on the one you are on */
+      if (uNow.current !== who) return
+      /* ⚠️ a refusal used to be dropped, so the button looked like it did nothing */
+      if (error) return setActErr(error.message)
+      setActErr(null)
+      await refreshStanding()
+    } finally {
+      setActing(false)
+    }
   }
   /**
    * The page again, so the head shows the standing the action left. ⚠️ A FAILED REFRESH IS SAID:
@@ -1323,6 +1350,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                   className="btn"
                   title="Remove friend"
                   onClick={() => void act('remove_friend')}
+                  disabled={acting}
                   style={{ opacity: 0.7 }}
                 >
                   ✓ Friends
@@ -1334,26 +1362,32 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                 className="btn"
                 title="Cancel request"
                 onClick={() => void act('remove_friend')}
+                disabled={acting}
               >
                 Request sent
               </button>
             )}
             {p.friend_status === 'pending_in' && (
               <>
-                <button className="btn" onClick={() => void act('respond_accept')}>
+                <button
+                  className="btn"
+                  disabled={acting}
+                  onClick={() => void act('respond_accept')}
+                >
                   Accept friend
                 </button>
                 <button
                   className="btn"
                   style={{ opacity: 0.7 }}
                   onClick={() => void act('respond_decline')}
+                  disabled={acting}
                 >
                   Decline
                 </button>
               </>
             )}
             {!p.friend_status && (
-              <button className="btn" onClick={() => void act('request_friend')}>
+              <button className="btn" disabled={acting} onClick={() => void act('request_friend')}>
                 ➕ Add friend
               </button>
             )}
@@ -1439,39 +1473,59 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           )}
         </p>
       ) : p.is_me && editing && seed && writer ? (
-        <ProfileBlocksEditor
-          /* a new starting point is a new editor */
-          key={`${u}:${seed.rev}`}
-          writer={writer}
-          seedRev={seed.rev}
-          onReload={() => setSeed(null)}
-          page={pageStyle}
-          onPage={(next) => {
-            /* ⚠️ Shown immediately, saved in the background. The page redrawing a beat after you
+        <>
+          {unread && (
+            /* the editor's previews say what failed but cannot hold a button — see Unloaded */
+            <CouldNotLoad
+              what={[
+                unread.activity && 'activity',
+                unread.trophies && 'trophies',
+                unread.achievements && 'achievements',
+              ]
+                .filter(Boolean)
+                .join(', ')}
+              onRetry={unread.retry}
+              retrying={unread.retrying}
+            />
+          )}
+          <ProfileBlocksEditor
+            /* a new starting point is a new editor */
+            key={`${u}:${seed.rev}`}
+            writer={writer}
+            seedRev={seed.rev}
+            onReload={() => setSeed(null)}
+            page={pageStyle}
+            onPage={(next) => {
+              /* ⚠️ Shown immediately, saved in the background. The page redrawing a beat after you
                pressed a width would make choosing one feel like waiting for the server to agree. */
-            setPageStyle(next)
-            void getSupabaseClient()
-              .rpc('set_my_page_style', { p_style: next })
-              .then(({ data, error }) => {
-                if (!error) setPageStyle(data)
-              })
-          }}
-          initial={seed.page}
-          username={p.username}
-          activity={activity}
-          trophies={trophies}
-          achievements={achievements}
-          unread={unread}
-          snakeBest={p.snake_best}
-          /* ⚠️ THE SAME ACTION THE HEAD BUTTON TAKES, through one function, because two copies
+              setPageStyle(next)
+              void getSupabaseClient()
+                .rpc('set_my_page_style', { p_style: next })
+                .then(({ data, error }) => {
+                  if (!error) setPageStyle(data)
+                })
+            }}
+            initial={seed.page}
+            username={p.username}
+            activity={activity}
+            trophies={trophies}
+            achievements={achievements}
+            unread={unread}
+            snakeBest={p.snake_best}
+            /* ⚠️ THE SAME ACTION THE HEAD BUTTON TAKES, through one function, because two copies
              of "stop editing" is two places to forget rememberEditPref — see stopEditing. */
-          onDone={stopEditing}
-        />
+            onDone={stopEditing}
+          />
+        </>
       ) : authed && blocksFailed ? (
         /* ⚠️ never drawn as an empty page — see blocksFailed */
         <CouldNotLoad
           what={p.is_me ? 'your page' : `${display}’s page`}
-          onRetry={() => setBlocksTry((n) => n + 1)}
+          onRetry={() => {
+            setBlocksRetrying(true)
+            setBlocksTry((n) => n + 1)
+          }}
+          retrying={blocksRetrying}
         />
       ) : (
         /* ⚠️ `guest` is anyone signed OUT, not just the demo. A friend's published page has

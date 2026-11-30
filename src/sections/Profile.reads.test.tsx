@@ -72,12 +72,25 @@ vi.mock('../lab/matches/ProfileChallenge', () => ({
   ProfileChallengeButton: () => null,
 }))
 vi.mock('../components/friendRoster', () => ({ useFriendRoster: () => null }))
+/** what the page writer tells its subscribers — the test says it through this */
+let writerSays: (e: { type: string; name: string; page: unknown }) => void = () => {}
 vi.mock('../profile/pageWriterLive', () => ({
   writerFor: () => ({
     known: () => null,
     peekOrphan: () => null,
-    subscribe: () => () => {},
-    load: async () => ({ failed: 'failed' }),
+    subscribe: (fn: typeof writerSays) => {
+      writerSays = fn
+      return () => {}
+    },
+    load: async () => ({ page: BLOCKS, rev: 1 }),
+    /* what the editor asks of it — attached, idle, nothing to save */
+    attach: () => 1,
+    statusOf: () => ({ kind: 'idle' }),
+    release: () => {},
+    stage: () => {},
+    unstage: () => {},
+    discard: () => {},
+    flushNow: async () => {},
   }),
 }))
 
@@ -91,7 +104,7 @@ function held() {
 }
 /** walk to another page the way a link does: the hash changes under a mounted page */
 const walkTo = (u: string) => {
-  window.location.hash = '#profile?u=' + u
+  window.location.hash = u === 'demo' ? '#profile?demo=1' : '#profile?u=' + u
   window.dispatchEvent(new HashChangeEvent('hashchange'))
 }
 const CY = { ...BO_FIELDS(), username: 'cy', first_name: 'Cy' }
@@ -104,6 +117,9 @@ const settle = () =>
 
 beforeEach(() => {
   calls.length = 0
+  writerSays = () => {}
+  /* open your own page in the read view unless a test says otherwise */
+  localStorage.setItem('profile_open_in_edit_v1', 'view')
   window.location.hash = '#profile?u=bo'
   answers = {
     get_member_profile: [ok(BO)],
@@ -249,5 +265,102 @@ describe('an answer for a page you have walked away from', () => {
     cyFeed.release(ok([]))
     await settle()
     expect(screen.getByText(/Nothing public here/)).toBeTruthy()
+  })
+})
+
+describe('found in review', () => {
+  const ME = { ...BO_FIELDS(), is_me: true }
+
+  /* ⚠️ the flags were cleared only by effects that return early with no member in the address —
+     and the demo has none, so the last page's failure was drawn over the demo with a dead Retry */
+  it('walking to the demo leaves the last page’s failures behind', async () => {
+    answers.get_profile_blocks = [refused]
+    answers.get_demo_profile = [ok({ ...CY, blocks: BLOCKS })]
+    answers.request_friend = [{ data: null, error: { message: 'Not now.' } }]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    expect(screen.getByText(/Couldn.t load Bo.s page/)).toBeTruthy()
+    expect(screen.getByText('Not now.')).toBeTruthy()
+    walkTo('demo')
+    await settle()
+    expect(screen.queryByText(/Couldn.t load/)).toBeNull()
+    expect(screen.queryByText('Not now.')).toBeNull()
+  })
+
+  /* the writer is a second way the page arrives, and it never cleared the failure */
+  it('a page the writer delivers clears "Couldn’t load your page"', async () => {
+    answers.get_member_profile = [ok(ME)]
+    answers.get_profile_blocks = [refused]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText(/Couldn.t load your page/)).toBeTruthy()
+    await act(async () => writerSays({ type: 'written', name: 'bo', page: BLOCKS }))
+    await settle()
+    expect(screen.queryByText(/Couldn.t load your page/)).toBeNull()
+    expect(screen.getByText('Nothing to show yet.')).toBeTruthy()
+  })
+
+  /* clearing the flag at the start of a Retry drew the page as empty while the read was out */
+  it('the page is not drawn empty while its Retry is out', async () => {
+    const again = held()
+    answers.get_profile_blocks = [refused, again.p]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByText(/Couldn.t load Bo.s page/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Retrying…' })).toBeTruthy()
+    again.release(ok(BLOCKS))
+    await settle()
+    expect(screen.queryByText(/Bo.s page/)).toBeNull()
+  })
+
+  it('a refusal for a page you have left is not said on the next one', async () => {
+    const asked = held()
+    answers.get_member_profile = [ok(BO), ok(CY)]
+    answers.request_friend = [asked.p]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    walkTo('cy')
+    await settle()
+    asked.release({ data: null, error: { message: 'Not now.' } })
+    await settle()
+    expect(screen.queryByText('Not now.')).toBeNull()
+  })
+
+  /* a second tap of Accept, while the first was out, was refused and drew a false alert under
+     "✓ Friends" — the buttons wait for the action they started */
+  it('the friend buttons wait while an action is out', async () => {
+    const asked = held()
+    answers.request_friend = [asked.p]
+    render(<Profile authed />)
+    await settle()
+    const add = screen.getByRole('button', { name: /Add friend/ }) as HTMLButtonElement
+    fireEvent.click(add)
+    await settle()
+    expect(add.disabled).toBe(true)
+    asked.release(ok(null))
+    await settle()
+  })
+
+  /* the editor's canvas takes every click to select a block, so a Retry drawn inside a preview
+     could never be pressed — the previews say it, and the one Retry sits above the editor */
+  it('in the editor, the failure is said in the previews and retried above them', async () => {
+    localStorage.setItem('profile_open_in_edit_v1', 'edit')
+    answers.get_member_profile = [ok(ME)]
+    answers.get_member_activity = [refused, ok([])]
+    render(<Profile authed />)
+    await settle()
+    await settle()
+    const retries = screen.getAllByRole('button', { name: 'Retry' })
+    expect(retries).toHaveLength(1)
+    expect(screen.getAllByText(/Couldn.t load activity/).length).toBeGreaterThan(1)
+    fireEvent.click(retries[0])
+    await settle()
+    expect(screen.queryByText(/Couldn.t load activity/)).toBeNull()
   })
 })

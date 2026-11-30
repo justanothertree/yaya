@@ -328,6 +328,20 @@ export type Unread = {
   retrying?: boolean
 }
 
+/**
+ * A failed read, where a block would have drawn its answer. ⚠️ AN EDITOR PREVIEW HAS NO RETRY: the
+ * canvas takes every click to select the block under it (`.profile-canvas-cell > .profile-block`
+ * is `pointer-events: none`), so a button there could never be pressed — the page above the editor
+ * carries the one Retry instead (found in review).
+ */
+function Unloaded({ what, unread, inert }: { what: string; unread: Unread; inert?: boolean }) {
+  return inert ? (
+    <p className="muted could-not-load">Couldn’t load {what}.</p>
+  ) : (
+    <CouldNotLoad what={what} onRetry={unread.retry} retrying={unread.retrying} />
+  )
+}
+
 /** One block, rendered as a reader sees it — no edit controls here at all. */
 function BlockView({
   block,
@@ -339,6 +353,7 @@ function BlockView({
   isMe,
   guest,
   unread,
+  inert,
 }: {
   block: ProfileBlock
   activity: ActivityItem[]
@@ -346,6 +361,8 @@ function BlockView({
   achievements?: Achievement[]
   /** what the page could not read — see Unread */
   unread?: Unread
+  /** an editor's preview, which takes no clicks — see Unloaded */
+  inert?: boolean
   snakeBest: { score: number; game_mode: string | null } | null
   /** whose page this is — a banner with no colour picked falls back to their own */
   username: string
@@ -462,7 +479,7 @@ function BlockView({
             )}
           </p>
           {!guest && unread?.trophies ? (
-            <CouldNotLoad what="trophies" onRetry={unread.retry} retrying={unread.retrying} />
+            <Unloaded what="trophies" unread={unread} inert={inert} />
           ) : (
             <p className="muted" style={{ margin: '0.3rem 0 0' }}>
               {/* ⚠️ "0 trophies" to a signed-out reader is a LIE, not a lock — the list arrives as
@@ -508,7 +525,7 @@ function BlockView({
               and the heading is the cheapest place on a page to sound like a person. */}
           <h3 style={{ marginTop: 0 }}>{blockHeading(cfg) ?? '🏆 Trophies'}</h3>
           {!guest && unread?.achievements && !unread.trophies && (
-            <CouldNotLoad what="achievements" onRetry={unread.retry} retrying={unread.retrying} />
+            <Unloaded what="achievements" unread={unread} inert={inert} />
           )}
           {got.length > 0 && (
             <div className="profile-acts">
@@ -533,7 +550,7 @@ function BlockView({
             </div>
           )}
           {!guest && unread?.trophies ? (
-            <CouldNotLoad what="trophies" onRetry={unread.retry} retrying={unread.retrying} />
+            <Unloaded what="trophies" unread={unread} inert={inert} />
           ) : won.length ? (
             <div className="profile-trophies">
               {won.map((a, i) => (
@@ -600,7 +617,7 @@ function BlockView({
               and the heading is the cheapest place on a page to sound like a person. */}
           <h3 style={{ marginTop: 0 }}>{blockHeading(cfg) ?? '🕓 Activity'}</h3>
           {unread?.activity ? (
-            <CouldNotLoad what="activity" onRetry={unread.retry} retrying={unread.retrying} />
+            <Unloaded what="activity" unread={unread} inert={inert} />
           ) : items.length ? (
             <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>
               {items.map((a, i) => (
@@ -3490,6 +3507,7 @@ export function ProfileBlocksEditor({
                 trophies={trophies}
                 achievements={achievements}
                 unread={unread}
+                inert
                 snakeBest={snakeBest}
                 username={username}
                 isMe
