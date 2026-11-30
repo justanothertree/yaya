@@ -1,3 +1,5 @@
+import { sessionOf } from '../lib/read'
+
 /** What this tab knows about who is signed in — one state, so no two flags can disagree. */
 export type Who =
   | { state: 'pending' }
@@ -22,4 +24,21 @@ export function mayEditBoard(a: { who: Who; isAdmin: boolean; owner: string | nu
   if (a.who.state === 'signed-out') return true
   if (a.who.state !== 'signed-in') return false
   return a.isAdmin || a.owner === a.who.uid
+}
+
+/**
+ * Who is signed in, asked now. ⚠️ A READ THAT REJECTS IS `unknown`, which keeps its Retry. auth-js
+ * rethrows a full localStorage or a throwing auth listener out of getSession, and with no catch the
+ * board stayed at `pending` — locked, and drawing neither the lock notice nor Retry, so every edit
+ * did nothing with no word (found in the second review).
+ */
+export async function readWho(sb: { auth: { getSession: () => Promise<unknown> } }): Promise<Who> {
+  try {
+    const s = sessionOf((await sb.auth.getSession()) as Parameters<typeof sessionOf>[0])
+    return s.state === 'signed-in'
+      ? { state: 'signed-in', uid: (s.user as { id: string }).id }
+      : { state: s.state }
+  } catch {
+    return { state: 'unknown' }
+  }
 }

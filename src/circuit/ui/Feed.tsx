@@ -7,7 +7,14 @@ import { isImportedTotal, logPoints } from '../scoring'
 import { catColor } from '../catColors'
 import { GoalBar } from './GoalBar'
 import { dayOfMonth, todayISO as isoToday, localISO } from '../dates'
-import { afterPost, useFeedSocial, KUDOS, COMMENT_MAX, type FeedSocial } from '../social'
+import {
+  afterPost,
+  useFeedSocial,
+  KUDOS,
+  COMMENT_MAX,
+  type AuthorName,
+  type FeedSocial,
+} from '../social'
 import { kudosGroups, kudosLine } from '../kudos'
 import type { DayLog, Person } from '../types'
 import { useSeenPicture } from '../../pictures/seen'
@@ -72,7 +79,7 @@ function LogCard({
   onOpen?: () => void
   compact?: boolean
   social?: FeedSocial
-  me?: string
+  me?: AuthorName
 }) {
   const p = person
   const pts = Math.round(logPoints(p, log))
@@ -220,7 +227,7 @@ function LogPhoto({
 }
 
 // ── kudos + comments under a log card ────────────────────────────────────────
-function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; me: string }) {
+function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; me: AuthorName }) {
   const [open, setOpen] = useState(false)
   const [picker, setPicker] = useState(false)
   const [draft, setDraft] = useState('')
@@ -257,18 +264,20 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
       setDraft((now) => afterPost(now, sent, why))
     })
   }
-  /* ⚠️ ONE KUDOS AT A TIME: whether it is yours is worked out from the list as it was, so a second
-     tap before the first has landed sent the same insert twice, and the key's refusal of the
-     second read as "Couldn't give that kudos" about one that had been given (found in review). A
-     ref, not state, so two taps inside one frame cannot both see it clear. */
-  const kudoing = useRef(false)
+  /* ⚠️ ONE OF EACH KUDOS AT A TIME: whether it is yours is worked out from the list as it was, so a
+     second tap on the same emoji before the first had landed sent the same insert twice, and the
+     key's refusal read as "Couldn't give that kudos" about one that had been given (found in
+     review). PER EMOJI, because a guard for the whole card dropped a different emoji tapped
+     meanwhile without a word (found in the second review). A ref, not state, so two taps inside one
+     frame cannot both see it clear, and cleared however the call ends. */
+  const kudoing = useRef(new Set<string>())
   const kudo = (emoji: string) => {
-    if (kudoing.current) return
-    kudoing.current = true
-    void social.toggleReaction(logId, emoji, me).then((why) => {
-      kudoing.current = false
-      setSaid(why)
-    })
+    if (kudoing.current.has(emoji)) return
+    kudoing.current.add(emoji)
+    void social
+      .toggleReaction(logId, emoji, me)
+      .then(setSaid, () => setSaid('Couldn’t change that kudos. Try again.'))
+      .finally(() => kudoing.current.delete(emoji))
   }
   return (
     <div
@@ -457,9 +466,11 @@ export function Feed({
     [state.people, viewGroup],
   )
   // the current member's display name (their own person's name) for kudos/comments
+  /* how to name whoever a kudos or comment goes out as — resolved from the uid it is actually
+     sent with, never worked out in advance from a uid that may not be known yet (social.ts) */
   const me = useMemo(
-    () => state.people.find((p) => social.uid && p.ownerUserId === social.uid)?.name ?? 'Me',
-    [state.people, social.uid],
+    () => (uid: string) => state.people.find((p) => p.ownerUserId === uid)?.name ?? 'Me',
+    [state.people],
   )
   const cardSocial = authed ? social : undefined
   const [view, setView] = useState<View>('list')
@@ -949,7 +960,7 @@ function WeekView({
   onDay: (date: string) => void
   onOpenLog?: (personId: string, date: string) => void
   social?: FeedSocial
-  me?: string
+  me?: AuthorName
 }) {
   const sow = startOfWeek(cur)
   const days = Array.from({ length: 7 }, (_, i) => isoAdd(sow, i))
@@ -1046,7 +1057,7 @@ function DayView({
   onPhoto: (src: string, alt?: string | null) => void
   onOpenLog?: (personId: string, date: string) => void
   social?: FeedSocial
-  me?: string
+  me?: AuthorName
 }) {
   const logs = (logsByDate[cur] || [])
     .slice()

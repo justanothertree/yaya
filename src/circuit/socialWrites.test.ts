@@ -102,3 +102,15 @@ describe('found in review, 29 Nov 2026', () => {
     expect(afterPost('Something else', 'Nice one', null)).toBe('Something else')
   })
 })
+
+describe('found in the second review, 29 Nov 2026', () => {
+  it('a post that had to find out who you are is signed with YOUR name, not "Me"', async () => {
+    /* the name was worked out before the uid was known, so a recovered post was stored for good as
+       written by "Me"; the name is now resolved from the uid the post actually goes out as */
+    const nameFor = (uid: string) => (uid === PREVIEW_ME.id ? 'Preview You' : 'Me')
+    expect(await postComment(double(), null, log(), 'Signed properly', nameFor)).toBeNull()
+    const r = await loadSocial(double())
+    const mine = r.ok ? r.data.comments.find((c) => c.body === 'Signed properly') : undefined
+    expect(mine?.author_name).toBe('Preview You')
+  })
+})

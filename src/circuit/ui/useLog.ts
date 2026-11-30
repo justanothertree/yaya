@@ -5,8 +5,8 @@ import { isImportedTotal } from '../scoring'
 import { daySave } from '../daySave'
 import { todayISO, localISO } from '../dates'
 import { getSupabaseClientOrNull } from '../../finance/client'
-import { read, sessionOf } from '../../lib/read'
-import { mayEditBoard, type Who } from '../boardAccess'
+import { read } from '../../lib/read'
+import { mayEditBoard, readWho, type Who } from '../boardAccess'
 
 /**
  * Everything the Circuit's log holds: whose day it is and which day, the numbers being typed,
@@ -126,11 +126,11 @@ export function useLog({
       return
     }
     // local session first (instant, no network) so the owner default lands fast
-    void sb.auth.getSession().then(async (res) => {
+    /* readWho, so a getSession that rejects lands on `unknown` and its Retry — see boardAccess.ts */
+    void readWho(sb).then(async (w) => {
       if (cancelled) return
-      const s = sessionOf(res)
-      setWho(s.state === 'signed-in' ? { state: 'signed-in', uid: s.user.id } : { state: s.state })
-      const u = s.state === 'signed-in' ? s.user.id : null
+      setWho(w)
+      const u = w.state === 'signed-in' ? w.uid : null
       if (!u) {
         setAuthReady(true)
         return

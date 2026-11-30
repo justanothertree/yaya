@@ -45,6 +45,14 @@ function groupByLog<T extends { log_id: string }>(rows: T[]): Record<string, T[]
  * audit, social.ts:124-154). They returned nothing, so a refused comment, kudos or delete was simply
  * redrawn back by the next load with no word — and a comment's box had already been emptied.
  */
+/**
+ * Who a kudos or comment is signed as: a name, or how to name the uid it actually goes out as.
+ * ⚠️ A FUNCTION FOR THE FEED, because the name it worked out before the uid was known is "Me", and a
+ * post that recovered the uid on the spot was stored for good as written by "Me" (found in review).
+ */
+export type AuthorName = string | ((uid: string) => string)
+const nameOf = (n: AuthorName, uid: string) => (typeof n === 'function' ? n(uid) : n)
+
 export interface FeedSocial {
   uid: string | null
   reactionsByLog: Record<string, Reaction[]>
@@ -52,8 +60,8 @@ export interface FeedSocial {
   /** the last load failed, so what is drawn may be out of date or missing — see `retry` */
   failed: boolean
   retry: () => void
-  toggleReaction: (logId: string, emoji: string, authorName: string) => Promise<string | null>
-  addComment: (logId: string, body: string, authorName: string) => Promise<string | null>
+  toggleReaction: (logId: string, emoji: string, authorName: AuthorName) => Promise<string | null>
+  addComment: (logId: string, body: string, authorName: AuthorName) => Promise<string | null>
   deleteComment: (id: string) => Promise<string | null>
 }
 
@@ -103,7 +111,7 @@ export async function postComment(
   known: string | null,
   logId: string,
   body: string,
-  authorName: string,
+  authorName: AuthorName,
 ): Promise<string | null> {
   const text = body.trim()
   if (!text) return null
@@ -112,7 +120,7 @@ export async function postComment(
   return said(
     sb
       .from('circuit_log_comments')
-      .insert({ log_id: logId, user_id: uid, body: text, author_name: authorName }),
+      .insert({ log_id: logId, user_id: uid, body: text, author_name: nameOf(authorName, uid) }),
     'Couldn’t post that. It’s still in the box — try again.',
   )
 }
@@ -232,7 +240,7 @@ export function useFeedSocial(enabled: boolean): FeedSocial {
   const commentsByLog = useMemo(() => groupByLog(comments), [comments])
 
   const toggleReaction = useCallback(
-    async (logId: string, emoji: string, authorName: string) => {
+    async (logId: string, emoji: string, authorName: AuthorName) => {
       if (!sb) return null
       const me = uid ?? (await whoNow(sb))
       if (!me) return 'Couldn’t tell who you are. Try again.'
@@ -240,7 +248,7 @@ export function useFeedSocial(enabled: boolean): FeedSocial {
       const mine = reactions.some(
         (r) => r.log_id === logId && r.user_id === me && r.emoji === emoji,
       )
-      const why = await toggleKudo(sb, me, mine, logId, emoji, authorName)
+      const why = await toggleKudo(sb, me, mine, logId, emoji, nameOf(authorName, me))
       await load()
       return why
     },
@@ -248,7 +256,7 @@ export function useFeedSocial(enabled: boolean): FeedSocial {
   )
 
   const addComment = useCallback(
-    async (logId: string, body: string, authorName: string) => {
+    async (logId: string, body: string, authorName: AuthorName) => {
       if (!sb) return null
       const me = uid ?? (await whoNow(sb))
       if (me && me !== uid) setUid(me)
