@@ -133,5 +133,8 @@ Evan asked for one line of recommendation per question and to proceed on those d
 
 1. **Build it in this shape**, one module per PR, privacy and data-loss sites first.
 2. **Start the rule at `warn`**, and the PR that brings the count to 0 turns it to `error`.
+   ⚠️ Corrected when it was built: `npm run lint` runs with `--max-warnings 0`, so `warn` is
+   `error` here and the first push failed on the 35 known hits. The rule is off in the gate and
+   counted by `npm run reads` instead; at 0 it moves into the gate at `error`.
 3. **Say, for all 15**; the one that loses typed text (a Circuit comment) keeps it in its box until the
    insert lands, which is the draft rule rather than an outbox.

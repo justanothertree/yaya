@@ -128,16 +128,19 @@ export default defineConfig([
    * shape behind 75 of the 91 sites the Supabase failure audit left for this. `read()` in
    * src/lib/read.ts is the replacement (docs/2026-11-28-supabase-read-helper-proposal.md).
    *
-   * ⚠️ AT `warn` UNTIL THE COUNT IS ZERO, and the PR that gets it there turns it to `error` — the
-   * answer to the proposal's second question. A rule at `error` with dozens of known hits would
-   * only teach the gate to be bypassed. Tests are left out: they hand these shapes in on purpose.
+   * ⚠️ OFF IN THE GATE UNTIL THE COUNT IS ZERO, and on only for `npm run reads`, which prints that
+   * count. The proposal answered "start at warn", and here warn IS error: `npm run lint` runs with
+   * `--max-warnings 0`, so the first push with this at warn and 35 known hits failed. A gate red
+   * for dozens of known sites only teaches people to bypass it. The PR that brings the count to
+   * zero deletes the condition and sets `error`. Tests are left out: they use these shapes on
+   * purpose.
    */
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-syntax': [
-        'warn',
+        process.env.YAYA_READ_SITES === '1' ? 'warn' : 'off',
         {
           selector:
             "VariableDeclarator[id.type='ObjectPattern'][id.properties.length=1][id.properties.0.key.name='data'] > AwaitExpression CallExpression[callee.property.name=/^(rpc|from|invoke)$/]",
