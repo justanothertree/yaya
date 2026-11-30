@@ -19,9 +19,10 @@ import {
   drumName,
 } from '../audio/synth'
 import { CHORDS, chordNotes, usesScale, type ChordId } from '../audio/chords'
-import { STRUMS, strumDelays, type StrumId } from '../audio/strum'
+import { STRUMS, type StrumId } from '../audio/strum'
 import { ARPS, arpRunner, type ArpId, type ArpRunner } from '../audio/arp'
 import { keyName, keySpeller, nameChord, noteLabel } from '../audio/chordName'
+import { makeHands, TYPING_KEYS, type Hands } from '../audio/hands'
 import { pedalBook, type PedalBook } from '../audio/pedal'
 import { MAJOR_DEGREES, SCALES, degreesOf } from '../audio/scales'
 import { soundingBook, type SoundingBook } from '../audio/sounding'
@@ -122,49 +123,6 @@ import { vizStartsOpen } from '../instrument/vizStartsOpen'
  * shortcut of firing a fixed-length blip on keydown makes every patch sound identical and makes
  * the pad and the pluck indistinguishable, which is most of what a synth has to offer.
  */
-
-/**
- * The FL Studio typing layout — four rows, two octaves.
- *
- * Two piano keyboards stacked: ZXCVBNM is the lower octave's white keys with SDGHJ as its black
- * ones, and QWERTYU sits an octave above with 234567 above that. Anyone who has used FL, Ableton
- * or a tracker already has this in their fingers, which is worth more than a layout I invent.
- *
- * ⚠️ LETTERS AND DIGITS ONLY, and nothing needing a modifier. Browsers own the modifier
- * combinations — ctrl+W closes the tab and no preventDefault can stop it — so a layout using any
- * of them would be a trap rather than a shortcut. The handler already bails on ctrl, meta and
- * alt. Deliberately no slash or apostrophe either: both open quick-find in Firefox.
- */
-const KEY_MAP: Record<string, number> = {
-  // lower octave — white keys on the bottom row, black keys on the home row
-  z: 0,
-  s: 1,
-  x: 2,
-  d: 3,
-  c: 4,
-  v: 5,
-  g: 6,
-  b: 7,
-  h: 8,
-  n: 9,
-  j: 10,
-  m: 11,
-  ',': 12,
-  // upper octave — white keys on the QWERTY row, black keys on the number row
-  q: 12,
-  '2': 13,
-  w: 14,
-  '3': 15,
-  e: 16,
-  r: 17,
-  '5': 18,
-  t: 19,
-  '6': 20,
-  y: 21,
-  '7': 22,
-  u: 23,
-  i: 24,
-}
 
 const INST_KEY = 'instrument_v1'
 const OCT_KEY = 'instrument_octave_v1'
@@ -284,8 +242,6 @@ export function InstrumentRoom({
      where the pedal is silently down means your first chord never stops and nothing on screen
      says why — the one setting whose wrong state is indistinguishable from a broken synth. */
   const [hold, setHold] = useState(false)
-  /** whether the pedal currently down was put there by Shift rather than by the button */
-  const shiftPedal = useRef(false)
   /* ⚠️ ONLY THE ARPEGGIO SWINGS, so unlike the Arpeggio picker this one genuinely has no
      effect when there is nothing to swing — which is what makes hiding it honest rather than
      the trap the arp picker was. See the note on its own `&&` below. */
@@ -565,7 +521,7 @@ export function InstrumentRoom({
      * song the currently played notes hang". Letting go first costs the tail of whatever was
      * sounding; not letting go costs a note that never ends. See hushScheduled.
      *
-     * ⚠️ AND THE LIVE KEYS TOO, for the older reason the blur handler gives: a dialog takes
+     * ⚠️ AND THE LIVE KEYS TOO, for the older reason hands.letGoAll gives: a dialog takes
      * focus, so a key you were holding when you pressed Keep never delivers its keyup.
      */
     hushScheduled()
@@ -856,194 +812,33 @@ export function InstrumentRoom({
     setLead(book.leads())
   }, [book])
 
-  /** A press: several notes, because one key is not always one note. */
-  const press = useCallback(
-    (id: string, notes: number[]) => {
-      const { stop, play } = book.start(id, notes)
-      /* a retrigger on a live id — the book hands back what it was holding so none is left open */
-      for (const v of stop) {
-        noteOff(v.voice)
-        report(v.midi, false)
-      }
-      /**
-       * ⚠️ THE PEDAL FORGETS WHAT IS BEING STRUCK AGAIN, and this is the subtle half of the
-       * whole feature. `noteOn` retriggers by id, so pressing a key whose last note is still
-       * pedalled replaces that voice under the same name. Leaving the stale entry in the pedal
-       * means lifting the pedal later sends a note-off to the NEW note — cutting off a key the
-       * person is still holding down, from a control they have just released.
-       */
-      pedal.forget(play.map((v) => v.voice))
-      /**
-       * ⚠️ DELAYS, NOT A TIMER. Every note is started by this one call with its own `when`, so
-       * a rolled chord has no process behind it: nothing to tear down, nothing still firing
-       * after you let go, and the book holds every voice from the moment you press — which is
-       * what lets `lift` release a chord that has not finished arriving.
-       */
-      /**
-       * ⚠️ WITH AN ARPEGGIO RUNNING, NOTHING IS SOUNDED HERE. The book still records what is
-       * HELD — which is what the lit keys and `lift` need — but the notes are handed to the
-       * runner, which plays them one at a time. Hence the two branches rather than a flag: a
-       * held chord and an arpeggiated one are different things happening, and pretending
-       * otherwise is how `press` ends up sounding a chord the runner is also playing.
-       */
-      if (live.current.arp !== 'off') {
-        arping.update(
-          book.notes(),
-          live.current.arp,
-          live.current.bpm,
-          gridNow(),
-          live.current.swing ? 1 : 0,
-        )
-        show()
-        return
-      }
-      const now = sharedCtx().currentTime
-      const delays = strumDelays(live.current.strum, play.length)
-      play.forEach((v, i) => {
-        const at = now + delays[i]
-        noteOn(v.voice, live.current.inst, v.midi, at)
-        report(v.midi, true, at)
-      })
-      show()
-    },
-    /* `arping` is one runner per mount, so this stays referentially stable */
-    [book, report, show, arping, gridNow, pedal],
-  )
-
   /**
-   * ⚠️ A POINTER OWNS EXACTLY ONE NOTE, and re-entering the key it already owns does
-   * nothing.
+   * Every way a hand reaches the keys — a pointer, a typing key, Shift's pedal — and the
+   * listeners that end a press whatever happens to the element that started it. See hands.ts,
+   * which is where a release is guaranteed and where the tests can ask about it.
    *
-   * pointerenter used to call press() unconditionally whenever a button was down. That is right
-   * for a mouse, which stays where you put it, and wrong for a finger, which does not: a fingertip
-   * resting on a phone wobbles a pixel or two, and if it is anywhere near a key edge the browser
-   * sends leave/enter/leave/enter for as long as you hold. Every one of those enters restarted the
-   * voice. A held note was therefore not held at all — it was being retriggered tens of times a
-   * second, which is heard as crackling rather than as repeated notes because each restart is only
-   * a few milliseconds from the last.
-   *
-   * Keyed by pointerId rather than by midi, so two fingers on the same key are two voices and
-   * neither steals the other's.
+   * ⚠️ THE LAZY FORM, for the book's reason: one per mount, built once, so every listener bound
+   * to it stays bound to the same object.
    */
-  const owned = useRef(new Map<number, number>())
-  const setOwned = useCallback(
-    (pointerId: number, midi: number | null) => {
-      const now = owned.current.get(pointerId)
-      if (now === midi) return // the jitter case: same finger, same key, nothing to do
-      if (now !== undefined) lift('p:' + pointerId)
-      if (midi == null) owned.current.delete(pointerId)
-      else {
-        owned.current.set(pointerId, midi)
-        press('p:' + pointerId, live.current.notesFor(midi))
-      }
+  const handsRef = useRef<Hands | null>(null)
+  const hands = (handsRef.current ??= makeHands({
+    book,
+    pedal,
+    arping,
+    synth: { noteOn, noteOff, stopLive, allNotesOff, now: () => sharedCtx().currentTime },
+    report,
+    live: () => live.current,
+    gridNow,
+    notesFor: (midi) => live.current.notesFor(midi),
+    typedNotes: (key) => {
+      const off = TYPING_KEYS[key]
+      return off === undefined ? null : live.current.notesFor(live.current.noteAt(off))
     },
-    // press and lift are stable useCallbacks with no deps
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  )
-
-  /**
-   * ⚠️ The end of a press is caught on WINDOW, not on the key.
-   *
-   * Capture is deliberately released so a press can slide between keys, which also means the
-   * pointerup lands on whatever happens to be under the finger — and if that is the gap below the
-   * keyboard, the key's own handler never runs and the note sounds forever. Listening at the top
-   * means a finger that leaves the keys still ends its note.
-   */
-  useEffect(() => {
-    const end = (e: PointerEvent) => setOwned(e.pointerId, null)
-    window.addEventListener('pointerup', end)
-    window.addEventListener('pointercancel', end)
-    return () => {
-      window.removeEventListener('pointerup', end)
-      window.removeEventListener('pointercancel', end)
-    }
-  }, [setOwned])
-
-  /**
-   * ⚠️ IT TAKES NO PITCH, AND THAT IS THE FIX.
-   *
-   * It used to take one, and the keyboard handler supplied it by WORKING IT OUT AGAIN —
-   * `lift('k:' + key, live.current.noteAt(off))`, a fresh computation from the octave, scale and
-   * key as they stood at release time. Those agree with the press only while nothing moves
-   * underneath them, and the octave buttons move one of them: measured in the pane, hold `z`,
-   * press Octave up, let go and come back to octave 4, and **C4 is lit with nothing pressed**.
-   *
-   * The sound was always right, because the synth releases by voice id rather than by pitch —
-   * which is precisely what let it go unnoticed. What was wrong were the four things fed from
-   * that recomputed pitch: the lit key, the note-off written into a take, the note-off sent to
-   * everyone jamming with you, and the rolling history Capture reads. A stuck highlight is the
-   * only one of the four you can see.
-   *
-   * The scale and key pickers had each been given `stopLive(); setHeld([])` to dodge this, which
-   * is §4's "a rule only one path keeps is one you get around" wearing a UI hat — two paths
-   * patched, one missed, and the patched ones cut your note off to do it. Now nobody computes a
-   * pitch twice, so changing the octave mid-hold simply keeps sounding.
-   */
-  const lift = useCallback(
-    (id: string) => {
-      const gone = book.end(id)
-      if (live.current.hold && live.current.arp === 'off') {
-        /* ⚠️ THE NOTE-OFF IS NOT REPORTED EITHER. The note has not stopped, so telling the
-           recorder and the jam that it has would write a short note into a take that sounds
-           long — the take and the room would disagree about the thing you just played. It is
-           reported when the pedal comes up, which is when it actually ends. */
-        pedal.hold(gone)
-      } else {
-        for (const v of gone) {
-          /* ⚠️ a no-op while arpeggiating, because these voices were never started — `noteOff`
-             returns early for an id the synth does not know. That is what lets one `lift` serve
-             both branches instead of growing a mode of its own. */
-          noteOff(v.voice)
-          report(v.midi, false)
-        }
-      }
-      if (live.current.arp !== 'off')
-        arping.update(
-          book.notes(),
-          live.current.arp,
-          live.current.bpm,
-          gridNow(),
-          live.current.swing ? 1 : 0,
-        )
-      show()
-    },
-    /* `arping` is one runner per mount, so this stays referentially stable */
-    [book, report, show, arping, gridNow, pedal],
-  )
-
-  /**
-   * Let go of everything — the panic paths, where no keyup is ever coming.
-   *
-   * ⚠️ IT REPORTS THE NOTE-OFFS, which the seven `stopLive(); setHeld([])` pairs it replaces did
-   * not. Alt-tabbing mid-hold silenced your speakers and left the note open in the take being
-   * recorded and open on the screen of everyone jamming with you. The book knows exactly what
-   * was sounding, so saying so costs one loop.
-   */
-  const hush = useCallback(
-    (mode: 'live' | 'all' = 'live') => {
-      for (const v of book.clear()) report(v.midi, false)
-      /* ⚠️ Panic has to reach the pedal or "make it stop" does not. These are `k:`/`p:` ids so
-         `stopLive` would catch them anyway, but the recorder and the jam would never hear that
-         they ended — and the book would still think they were ringing. */
-      for (const v of pedal.release()) {
-        noteOff(v.voice)
-        report(v.midi, false)
-      }
-      /* ⚠️ `stopLive()` only kills `k:` and `p:` voices, so it cannot reach an `arp:` one —
-         Panic would silence your hands and leave the arpeggio ringing. The runner hands over
-         whatever is still sounding so it can be stopped by name. */
-      for (const n of arping.stop()) {
-        noteOff(n.voice)
-        report(n.midi, false)
-      }
-      if (mode === 'all') allNotesOff()
-      else stopLive()
-      show()
-    },
-    /* `arping` and `pedal` are one per mount, so this stays referentially stable */
-    [book, report, show, arping, pedal],
-  )
+    show,
+    setHold,
+  }))
+  const hush = hands.hush
+  useEffect(() => hands.listen(window, document), [hands])
 
   /**
    * Computer keyboard.
@@ -1100,6 +895,10 @@ export function InstrumentRoom({
       !!t && (t.tagName === 'BUTTON' || t.tagName === 'SUMMARY' || t.tagName === 'A')
 
     const down = (e: KeyboardEvent) => {
+      /* ⚠️ BEFORE ANY RETURN, because the two things it watches for are exactly the keys the
+         returns below throw away: Cmd, which on a Mac swallows the keyups of everything held
+         under it, and a Shift that came up while somebody else had focus. See hands.sense. */
+      hands.sense(e)
       /**
        * ⚠️ CTRL+Z AND ITS REDOS, BEFORE THE MODIFIER RETURN BELOW and allowed to repeat, as undo
        * does everywhere. Not while typing — a field has its own undo — and not while the note
@@ -1134,7 +933,7 @@ export function InstrumentRoom({
        * letting a chord ring while you move your hands, meant reaching for the mouse in the
        * middle of it.
        *
-       * `-` and `=` because they sit together, are not in KEY_MAP, and are the pair trackers
+       * `-` and `=` because they sit together, are not in TYPING_KEYS, and are the pair trackers
        * and DAWs have used for this for thirty years. The shifted `_` and `+` are accepted too,
        * so a caps-lock or a stray thumb does not make the control vanish. NOT the arrow keys:
        * this listener is on `window`, so capturing them would stop the page scrolling for
@@ -1158,49 +957,29 @@ export function InstrumentRoom({
        * latched would silently switch the latch off.
        */
       if (e.key === 'Shift') {
-        if (!live.current.hold) {
-          shiftPedal.current = true
-          setHold(true)
-        }
+        hands.shift(true)
         return
       }
-      const off = KEY_MAP[e.key.toLowerCase()]
-      if (off === undefined) return
-      e.preventDefault()
-      press('k:' + e.key.toLowerCase(), live.current.notesFor(live.current.noteAt(off)))
+      if (hands.keyDown(e)) e.preventDefault()
     }
     const up = (e: KeyboardEvent) => {
       if (e.key === 'Shift') {
-        /* only if the pedal is the thing that put it down — see the note on the way in */
-        if (shiftPedal.current) {
-          shiftPedal.current = false
-          setHold(false)
-          for (const v of pedal.release()) {
-            noteOff(v.voice)
-            report(v.midi, false)
-          }
-        }
+        hands.shift(false)
         return
       }
-      const off = KEY_MAP[e.key.toLowerCase()]
-      if (off === undefined) return
-      lift('k:' + e.key.toLowerCase())
+      hands.keyUp(e)
     }
-    // a key still down when the window loses focus never gets its keyup — that is the classic
-    // stuck note, and it hangs until you press the same key again
-    const blur = () => hush()
+    /* the window losing focus — the classic stuck note — is one of hands.listen's, beside the
+       pointer's and the tab's, so this effect only has the keys */
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
-    window.addEventListener('blur', blur)
     return () => {
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
-      window.removeEventListener('blur', blur)
     }
-    /* all of them are referentially stable — `book`, `pedal` and `arping` are one object per
-       mount and `report` has no deps — so this binds once, which is what the comments above
+    /* `hands` is one object per mount, so this binds once, which is what the comments above
        about a listener capturing a stale `playing` are relying on */
-  }, [press, lift, hush, pedal, report])
+  }, [hands])
 
   // leaving the page must not leave a note ringing forever
   useEffect(
@@ -1209,11 +988,11 @@ export function InstrumentRoom({
          silences the audio, which is not the same as stopping a `setInterval` that will go on
          committing notes to a context that has gone — the one leak this feature could have,
          and the reason the runner owns a `stop` at all. */
-      arping.stop()
+      hands.dispose()
       stopLoop()
       closeSynth()
     },
-    [arping],
+    [hands],
   )
 
   /**
@@ -1369,16 +1148,20 @@ export function InstrumentRoom({
                * interaction in the room was one exception away from silence, for the sake of a
                * convenience.
                */
-              setOwned(e.pointerId, midi)
+              /* ⚠️ THE MAIN BUTTON ONLY, for a mouse. A right-click opens a menu that takes the
+                 pointerup with it on a Mac, which is a note nothing ends. */
+              if (e.pointerType === 'mouse' && e.button !== 0) return
+              hands.sense(e)
+              hands.pointer(e.pointerId, midi)
               try {
                 e.currentTarget.releasePointerCapture(e.pointerId)
               } catch {
                 /* it was never captured; the glissando just works differently for this pointer */
               }
             }}
-            onPointerUp={(e) => setOwned(e.pointerId, null)}
+            onPointerUp={(e) => hands.pointer(e.pointerId, null)}
             onPointerEnter={(e) => {
-              if (e.buttons > 0) setOwned(e.pointerId, midi)
+              if (e.buttons > 0) hands.pointer(e.pointerId, midi)
             }}
           >
             {/* ⚠️ Drums say WHICH DRUM, not which note. A twelve-piece kit laid out as
@@ -1476,11 +1259,7 @@ export function InstrumentRoom({
             aria-pressed={hold}
             disabled={arp !== 'off'}
             onClick={() => {
-              if (hold)
-                for (const v of pedal.release()) {
-                  noteOff(v.voice)
-                  report(v.midi, false)
-                }
+              if (hold) hands.pedalUp()
               setHold(!hold)
             }}
             title={
