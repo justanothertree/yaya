@@ -1,3 +1,5 @@
+import { loadKept, writeKept } from '../../gpu/stored'
+
 /**
  * Whom you follow on the Lab (TourStrip's Follow), or null — a store in held.ts's shape, so the
  * party can read it when it says where you are (party.ts's announceHere, through gate.ts's
@@ -41,21 +43,15 @@ export const follows = {
 const AUTO_KEY = 'lab_follow_auto_v1'
 let auto: boolean | null = null
 const autoListeners = new Set<() => void>()
-const storedAuto = () => {
-  try {
-    return localStorage.getItem(AUTO_KEY) === '1'
-  } catch {
-    return false
-  }
-}
 
 export const followAuto = {
-  get: (): boolean => (auto ??= storedAuto()),
+  get: (): boolean => (auto ??= loadKept(AUTO_KEY, (t) => t === '1')),
   set(on: boolean) {
     if (followAuto.get() === on) return
     auto = on
+    /* through writeKept, as every Lab write is (resultWatch.test.ts) */
     try {
-      localStorage.setItem(AUTO_KEY, on ? '1' : '0')
+      writeKept(AUTO_KEY, on ? '1' : '0')
     } catch {
       /* private mode: kept for this visit */
     }
