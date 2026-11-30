@@ -136,5 +136,8 @@ Evan asked for one line of recommendation per question and to proceed on those d
    ⚠️ Corrected when it was built: `npm run lint` runs with `--max-warnings 0`, so `warn` is
    `error` here and the first push failed on the 35 known hits. The rule is off in the gate and
    counted by `npm run reads` instead; at 0 it moves into the gate at `error`.
+   Since 30 Nov 2026 that count is a ratchet: `npm run reads` fails in the pre-push gate and the
+   Lint workflow when any file rises above `scripts/read-sites.baseline.json`, or falls below it
+   without the baseline being lowered (`npm run reads -- --write`).
 3. **Say, for all 15**; the one that loses typed text (a Circuit comment) keeps it in its box until the
    insert lands, which is the draft rule rather than an outbox.
