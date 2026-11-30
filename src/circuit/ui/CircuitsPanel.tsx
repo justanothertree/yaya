@@ -6,6 +6,8 @@
 // Supabase session.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getSupabaseClient } from '../../finance/client'
+import { sessionOf } from '../../lib/read'
+import { CouldNotLoad } from '../../ui/CouldNotLoad'
 import { useCircuit } from '../store'
 import { showToast } from '../toast'
 import { VisibilityPicker } from '../../components/VisibilityPicker'
@@ -36,6 +38,14 @@ export function CircuitsPanel() {
   const [newName, setNewName] = useState('')
   const [joinCode, setJoinCode] = useState('')
   const [uid, setUid] = useState<string | null>(null)
+  /**
+   * ⚠️ WHO YOU ARE COULD NOT BE READ — not "you own nothing" (the Supabase failure audit,
+   * CircuitsPanel.tsx:66). A failed getUser left no uid, so Your Circuit and its visibility picker
+   * vanished and every circuit you are on offered ➕ Add me — the action that makes a second, empty
+   * board for you. Unknown now offers neither, and says so.
+   */
+  const [whoFailed, setWhoFailed] = useState(false)
+  const [whoAsk, setWhoAsk] = useState(0)
   const [busy, setBusy] = useState(false)
   const [claimOpen, setClaimOpen] = useState(false)
   const [addFor, setAddFor] = useState<string | null>(null)
@@ -63,8 +73,12 @@ export function CircuitsPanel() {
   }, [refresh])
 
   useEffect(() => {
-    void sb.auth.getUser().then(({ data }) => setUid(data.user?.id ?? null))
-  }, [sb])
+    void sb.auth.getSession().then((res) => {
+      const s = sessionOf(res)
+      setWhoFailed(s.state === 'unknown')
+      setUid(s.state === 'signed-in' ? s.user.id : null)
+    })
+  }, [sb, whoAsk])
 
   /**
    * Someone tapped a circuit invite in their messages and landed here.
@@ -258,7 +272,7 @@ export function CircuitsPanel() {
                         Offering it when you're already on the board invited a second, empty
                         board for yourself — which is the duplicate-person bug we closed at
                         the database level. Don't offer the action that causes it. */}
-                    {myPeople.some((p) => p.groupIds?.includes(c.id)) ? (
+                    {whoFailed ? null : myPeople.some((p) => p.groupIds?.includes(c.id)) ? (
                       <span className="muted" style={{ fontSize: '0.76rem' }}>
                         ✓ you’re on this board
                       </span>
@@ -504,6 +518,9 @@ export function CircuitsPanel() {
         </div>
       </section>
 
+      {whoFailed && (
+        <CouldNotLoad what="which circuits are yours" onRetry={() => setWhoAsk((n) => n + 1)} />
+      )}
       {/* your own Circuit(s): just yours, with the public-board opt-in */}
       {myPeople.length > 0 && (
         <section>
