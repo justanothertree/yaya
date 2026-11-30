@@ -7,11 +7,12 @@ import { isImportedTotal, logPoints } from '../scoring'
 import { catColor } from '../catColors'
 import { GoalBar } from './GoalBar'
 import { dayOfMonth, todayISO as isoToday, localISO } from '../dates'
-import { useFeedSocial, KUDOS, COMMENT_MAX, type FeedSocial } from '../social'
+import { afterPost, useFeedSocial, KUDOS, COMMENT_MAX, type FeedSocial } from '../social'
 import { kudosGroups, kudosLine } from '../kudos'
 import type { DayLog, Person } from '../types'
 import { useSeenPicture } from '../../pictures/seen'
 import { useBigPicture } from '../../pictures/useBigPicture'
+import { CouldNotLoad } from '../../ui/CouldNotLoad'
 
 type View = 'list' | 'month' | 'week' | 'day' | 'table'
 function isoAdd(iso: string, days: number): string {
@@ -240,10 +241,23 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
        to 38 over this, as for the board's log-today ＋. */
     minHeight: 24,
   }
+  /** what the last kudos, comment or delete came back with, when it did not land */
+  const [said, setSaid] = useState<string | null>(null)
+  const [posting, setPosting] = useState(false)
+  /* ⚠️ THE BOX KEEPS ITS TEXT UNTIL THE INSERT HAS LANDED. It was emptied the instant Post was
+     pressed, so a comment the server refused — or one sent with no session to send it as — was
+     simply gone (the Supabase failure audit, social.ts:90 and :144). See afterPost. */
   const post = () => {
-    void social.addComment(logId, draft, me)
-    setDraft('')
+    const sent = draft
+    if (!sent.trim() || posting) return
+    setPosting(true)
+    void social.addComment(logId, sent, me).then((why) => {
+      setPosting(false)
+      setSaid(why)
+      setDraft((now) => afterPost(now, sent, why))
+    })
   }
+  const kudo = (emoji: string) => void social.toggleReaction(logId, emoji, me).then(setSaid)
   return (
     <div
       onClick={stop}
@@ -258,7 +272,7 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
           <button
             key={info.emoji}
             className="cz-tap"
-            onClick={() => void social.toggleReaction(logId, info.emoji, me)}
+            onClick={() => kudo(info.emoji)}
             title={info.names.join(', ')}
             /* the names in the accessible name too: a screen reader on a phone may not read a
                title, and the chip's own text is an emoji and a number (OPEN-DECISIONS §22d) */
@@ -305,7 +319,7 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
                 <button
                   key={e}
                   onClick={() => {
-                    void social.toggleReaction(logId, e, me)
+                    kudo(e)
                     setPicker(false)
                   }}
                   style={{
@@ -358,7 +372,7 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
               {c.user_id === social.uid && (
                 <button
                   type="button"
-                  onClick={() => void social.deleteComment(c.id)}
+                  onClick={() => void social.deleteComment(c.id).then(setSaid)}
                   aria-label="Delete your comment"
                   title="Delete"
                   style={{
@@ -396,13 +410,18 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
             <button
               className="btn btn-ghost"
               onClick={post}
-              disabled={!draft.trim()}
+              disabled={!draft.trim() || posting}
               style={{ fontSize: '0.76rem' }}
             >
-              Post
+              {posting ? 'Posting…' : 'Post'}
             </button>
           </div>
         </div>
+      )}
+      {said && (
+        <p className="muted" role="alert" style={{ margin: '4px 0 0', fontSize: '0.76rem' }}>
+          {said}
+        </p>
       )}
     </div>
   )
@@ -550,6 +569,10 @@ export function Feed({
           ))}
         </span>
       </div>
+
+      {/* once, here, rather than under every card: the kudos and comments did not load, so what
+          the cards show may be missing or out of date — never "nobody has said anything" */}
+      {cardSocial?.failed && <CouldNotLoad what="kudos and comments" onRetry={cardSocial.retry} />}
 
       {/* person filter (collapsible) */}
       <div

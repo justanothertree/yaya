@@ -14,6 +14,7 @@ import { useSeenPicture } from '../../pictures/seen'
 import { setLogPicture } from '../picture'
 import { LogSheet } from './LogSheet'
 import { useLog } from './useLog'
+import { CouldNotLoad } from '../../ui/CouldNotLoad'
 
 export function Log({
   defaultPersonId,
@@ -35,6 +36,8 @@ export function Log({
     celebrate,
     uid,
     authReady,
+    sessionFailed,
+    retrySession,
     pid,
     person,
     isMine,
@@ -85,7 +88,13 @@ export function Log({
         })}
       </div>
 
-      {authReady && !isMine && person && (
+      {sessionFailed && (
+        <CouldNotLoad
+          what="who you are, so nothing here can be changed yet"
+          onRetry={retrySession}
+        />
+      )}
+      {authReady && !sessionFailed && !isMine && person && (
         <div
           className="card"
           style={{

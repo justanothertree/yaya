@@ -1,0 +1,90 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { previewSocialClient, resetPreviewSocial } from '../dev/feedSocialPreview'
+import { pvCircuitLogs } from '../dev/chroniclePreview'
+import { PREVIEW_ME } from '../dev/previewMember'
+import { afterPost, loadSocial, postComment, removeComment, toggleKudo } from './social'
+
+/**
+ * Kudos and comments under a Circuit log (the Supabase failure audit, circuit/social.ts:81-154).
+ * Every write's answer was thrown away and every failed read became "nobody has said anything":
+ *   · a comment the server refused vanished — the box had already been emptied, so the TEXT was
+ *     gone, and nothing said why (the data-loss site the proposal's third answer names);
+ *   · a getUser that failed left no uid, and posting returned silently, same loss;
+ *   · a failed load drew every card with no kudos and no comments;
+ *   · a refused kudo, un-kudo or delete was redrawn back without a word.
+ * Against the double (dev/feedSocialPreview.ts, which keeps the server's rules) and a client that
+ * fails, because both are things the live site does.
+ */
+const double = () => previewSocialClient() as unknown as SupabaseClient
+const log = () => pvCircuitLogs()[0].id
+const failing = (status = 0) => {
+  const no = { data: null, error: { message: 'TypeError: Failed to fetch' }, status }
+  const q = {
+    select: () => q,
+    order: () => Promise.resolve(no),
+    insert: () => Promise.resolve(no),
+    delete: () => q,
+    eq: () => q,
+    then: (res: (a: unknown) => unknown) => Promise.resolve(no).then(res),
+  }
+  return { from: () => q } as unknown as SupabaseClient
+}
+
+beforeEach(() => resetPreviewSocial())
+
+describe('a comment', () => {
+  it('that lands answers null', async () => {
+    expect(await postComment(double(), PREVIEW_ME.id, log(), 'Nice one', 'Me')).toBeNull()
+  })
+
+  it('that the server cannot take says so, rather than nothing', async () => {
+    expect(await postComment(failing(), PREVIEW_ME.id, log(), 'Nice one', 'Me')).toMatch(/\S/)
+  })
+
+  it('with no idea who is posting is not sent, and says so', async () => {
+    expect(await postComment(double(), null, log(), 'Nice one', 'Me')).toMatch(/\S/)
+  })
+
+  it('that the server refuses says so — somebody else’s log is refused, as RLS does', async () => {
+    expect(await postComment(double(), 'someone-else', log(), 'Nice one', 'Me')).toMatch(/\S/)
+  })
+})
+
+describe('the comment box after Post', () => {
+  it('keeps the text when the post failed', () => {
+    expect(afterPost('Nice one', 'Nice one', 'Couldn’t post that')).toBe('Nice one')
+  })
+
+  it('empties once the post has landed', () => {
+    expect(afterPost('Nice one', 'Nice one', null)).toBe('')
+  })
+
+  it('keeps what was typed while the post was on its way', () => {
+    expect(afterPost('Nice one, really', 'Nice one', null)).toBe('Nice one, really')
+  })
+})
+
+describe('kudos and deleting', () => {
+  it('a kudo given twice is refused by the key, and says so', async () => {
+    expect(await toggleKudo(double(), PREVIEW_ME.id, false, log(), '👍', 'Me')).toBeNull()
+    expect(await toggleKudo(double(), PREVIEW_ME.id, false, log(), '👍', 'Me')).toMatch(/\S/)
+  })
+
+  it('a kudo or a delete that cannot reach the server says so', async () => {
+    expect(await toggleKudo(failing(), PREVIEW_ME.id, false, log(), '👍', 'Me')).toMatch(/\S/)
+    expect(await toggleKudo(failing(), PREVIEW_ME.id, true, log(), '👍', 'Me')).toMatch(/\S/)
+    expect(await removeComment(failing(), 'pv-c-1')).toMatch(/\S/)
+  })
+})
+
+describe('loading', () => {
+  it('a failed load is a failure, never "no kudos and no comments"', async () => {
+    expect(await loadSocial(failing(500))).toMatchObject({ ok: false })
+  })
+
+  it('a load that answers is both lists', async () => {
+    const r = await loadSocial(double())
+    expect(r.ok && r.data.reactions.length > 0 && r.data.comments.length > 0).toBe(true)
+  })
+})
