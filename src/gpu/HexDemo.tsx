@@ -221,7 +221,7 @@ export function HexDemo() {
     : room?.mode === 'versus' && words.mySeat === 1
       ? 2
       : 1
-  // the board on screen is the match's, whenever it changes — the move waiting to be sent included
+  // the board on screen is the match's, whenever it changes — the move on its way included
   useEffect(() => {
     if (!matchGame) return
     window.clearTimeout(timer.current)

@@ -1,0 +1,196 @@
+# Lab matches by turns: a move goes on the tap that makes it (step 3A)
+
+Evan's plan, step 3: _"Single-move games: when a turn has exactly one legal move, or the move is
+unambiguous, send it on tap with no separate Send button; keep Send only where a confirm really
+matters."_
+
+This file is the record of step 3A: what changed, what it was measured against, what was checked
+in a browser and what only by tests, and what step 3B still has to do. Nothing here touches the
+server, the SQL, `lab-move`, the realtime messages or what leaves the machine.
+
+## 1. The decision
+
+Every live call table already sent a move on the tap that completed it (`lab.act({t:'move'})` in
+all 22 live toys; `CallTable.tsx` has no Send). Only a match by turns asked twice: 28 of its 40
+toys proposed the move with `lm.play` and then waited for `<MatchSend>`. The other 12 (curling,
+darts, Lamps and every card game) already sent on the act with `lm.commit`.
+
+So a match move now goes the way the call's does, on the act that completes it, and a confirm stays
+only where it protects something real. Each toy says which, in one required row of `games.ts`.
+
+## 2. What was measured first (29 Nov 2026, 22:05–22:25 EST, on `aaf502cb`)
+
+These are the design's figures. They are measured claims with a date: the scripts lived in a
+scratch folder and are not in the repository, so re-measure before leaning on a number.
+
+**How often a turn has exactly one legal move.** Seeded random play: the one-tap boards against
+the toy's own `fair` computer; chess, draughts and backgammon random against random.
+
+| Toy                                        | Turns with exactly one move           |
+| ------------------------------------------ | ------------------------------------- |
+| Reversi 8×8                                | 14.9% of 1,109                        |
+| Draughts                                   | 18.8% of 4,475 (mostly forced takes)  |
+| Mancala                                    | 8.5% of 468                           |
+| Dots                                       | 1.7% of 539                           |
+| Chess                                      | 0.53% of 16,717                       |
+| Go                                         | 0.3% of 349                           |
+| Gomoku, Hex, Four in a row, Cube, Ultimate | 0%                                    |
+| Backgammon (28,356 rolls)                  | 12.8% one end position, 5.3% one play |
+| Shut the box (13,708 tile picks)           | 38.4% one combination                 |
+
+Another 4.6% of backgammon rolls have no move at all, and the server already passes those.
+
+**Forced-move fixtures**, checked by the toys' own rules and used by the tests:
+
+- Chess after `e2e4 f7f5 d1h5`: Black's only legal move is `g7g6`.
+- Draughts after `[21,16] [9,14] [24,21] [14,17] [21,14]`: seat 1's only move is the take `[10,17]`
+  (`matchTurns.hook.test.tsx`, "Draughts: a take").
+- Backgammon, seed 5 of the random play: seat 0 to play 6-4 from the bar, where the two orders
+  end in the same place (`BACKGAMMON_FORCED` in `useLabMatch.hook.test.ts`, H7).
+
+**Target sizes at 375** (headless Chrome, mobile emulation with touch, default boards): Gomoku
+13×13 24×24 (the WCAG 2.5.8 floor), Sea battle 28, Fences squares 31, Go 36, Draughts 39, Chess 40,
+Mancala pits 60, Backgammon points 24 wide, the canvas boards 325 px wide (Reversi about 40 a cell).
+At 820 Gomoku is 38 and Backgammon 28 wide. Hex is about 25 px at size 9 and 20 at size 11, computed
+from the canvas width rather than measured.
+
+**Pool fires on a drag of about 3 px**: `power > 0.03` with `power = d / 0.7` on a 2.24-unit table
+drawn 325 px wide, with `touch-action: none` so the drag cannot be a scroll. One shot can lose the
+match (the 8 potted early, or a scratch on it). Putt fires at about 4 px (`power = d / 6 > 0.02`
+on a 10-unit green), in calls and solo alike.
+
+**Two commits in one tick sent twice**: `useLabMatch.commit` called twice in one act returned true
+both times and sent `['m1',3,0]` and `['m1',3,1]`. Separate real taps were protected only because
+React re-rendered between them. And while a commit was in flight the board still showed the old
+position, so with send on tap a tap would have looked like it did nothing for a whole round trip.
+
+## 3. What 3A changed
+
+- **`games.ts`: a required `turn` row on all 40 toys** (`MatchTurn`). `npm run typecheck` refuses a
+  new toy without one, and a `confirm` or `perform` without the reason for it in `why`.
+  - `tap`: the one-tap boards (Reversi, Gomoku, Hex and its Swap, Go, Mancala, Four in a row, Dots,
+    Cube, Ultimate) and the from-then-to boards (Chess, Breakthrough, Fox, Halma, Morris, Draughts,
+    Fences), where the move goes on the tap that completes it. Fences keeps its touch
+    arm-then-tap-again for a fence, which is the in-board confirm the call uses; a mouse is one
+    click. The card toys and Lamps are `tap` too, and send through `commit` as before.
+  - `confirm` until 3B, each saying so: Artillery, Bowling, Putt, Ten thousand, Yacht, Shut the box,
+    Codebreaker, Shadow box, Rock paper scissors, and Sea battle's later shots.
+  - `confirm` for good: Pool's shot, Backgammon's whole turn, Sea battle's first shot.
+  - `perform`: Curling and Darts, which already send on the act and are never undone.
+  - `games.ts` stays out of the `lab-move` bundle: `core.test.ts`'s `--check` is green.
+- **`useLabMatch`** routes `play` by the row, and a move on its way is `flying`:
+  - shown on the board (`shown`), `sending` true and `canPlay` false for the round trip;
+  - held by a ref as well as state, so a second tap in the same tick is refused here rather than by
+    the server;
+  - a send that never reached the server (`MatchError` status 0) keeps the move with Send again,
+    retried at the same `seq`, so a send that did land comes back 409 and the board reloads;
+  - a refusal (409, 403, 400) drops the move at once, says why at the thumb (`sendError`), and a 409
+    reloads the board;
+  - `canUndo` is false for a `perform` toy;
+  - an answer for a match you have since left never lands (a generation counter).
+- **`MatchBar`, `MatchSend`, `words.ts`**: the line is `'none' | 'chosen' | 'sending'`, and
+  'sending' reads "Sending your move…". The corner after the board shows Send and Undo only for a
+  chosen move or after a send that did not arrive, and shows a refusal itself (`is-said`, sticky at
+  every width, said once as one alert). On a `tap` toy it is empty until something goes wrong.
+- **Go's game-ending pass asks once**, at the call's table and in a match: straight after the other
+  side's pass the button reads "Pass…", then "Yes, pass and count" or "Keep playing". Any point
+  tapped meanwhile takes the question away. Every other pass goes on the press.
+- **The copy**: every comment and sentence that said a flipped toy's move "waits for Send" now says
+  it goes. What still says Send belongs to a `confirm` toy, where it is still true.
+- **Back to top no longer covers the corner's sentence on a phone** (`lab.css`). The arrow is lifted
+  to exactly the height the corner sticks at, and z-index 30 is above the corner's 2. Send and Undo
+  sit on the left and never met it, but a sentence runs the full width. Measured at 375 before the
+  fix, the arrow covered 291 px² of "…this is the board now." and 250 px² of a 403's sentence. After
+  it, 0 at 375, 600, 700, 820 and 1440. A said corner below 820 now stops 56 px short of the right.
+
+## 4. Checked in a browser (30 Nov 2026, 13:27–13:39 EST)
+
+Playwright's Chromium against this branch's own dev server, with `VITE_SUPABASE_URL` pointed at a
+port nothing listens on. Every request to it was answered by `page.route` in the probe, and anything
+else was aborted, so nothing left the machine and production was never asked.
+
+- **The corner in every state**, Gomoku at seq 5, at 375 (the mobile preset, with touch and a
+  coarse pointer), at 820 (the coarse rules injected by hand, 5,273 characters) and at 1440:
+  - none: no corner, "Your move.";
+  - sending: the stone on the board, "Sending your move…", no corner, one POST at seq 5;
+  - answered: "Josh's move.", no corner;
+  - refused (409): the stone gone, the sentence at the thumb as one alert, nothing in the bar, one
+    reload;
+  - lost (aborted request): the stone kept, the sentence plus Send again and Undo (44 px tall), the
+    line "Send your move, or undo it and choose again."; Send again posted the same move at the same
+    seq 5;
+  - Pool chosen: "Take the shot / Aim again", nothing posted until pressed;
+  - Go's ending pass: "Pass…", then "Yes, pass and count" and "Keep playing", nothing posted until
+    the yes.
+- **`mobileAudit` made to speak first, every time**: a 16×16 button and a 600 px child in a 120 px
+  box were planted in the corner (or the bar) and it named both (`tooSmall` 1 of 1 planted, `spills`
+  naming the planted box). With them removed it reported 0 sideways, 0 off the edge, 0 clipped, 0
+  too small, 0 spills, 0 wordless and 0 inside out, in all 18 states measured across the three
+  widths. It examined 164 to 341 controls a page.
+- **The sticky spot at 375**: with A13 in the middle of the window, the corner's own place in the
+  page began at y 757, behind the bottom bar, and sticky held it at y 631–744, 68 px above the
+  bottom of the 812 px window and clear of the bar.
+- **The keyboard at 1440**: arrow then Enter, and arrow then Space, each sent one move on Reversi,
+  Hex, Dots and Four in a row, and the focus stayed on the board. Enter and Space on a Gomoku point
+  each sent it, and the focus stayed on the point. Enter on Mancala, Go, Cube, Ultimate, Chess
+  (piece then square), Breakthrough and Morris sent one move each and left the focus on a control:
+  the one pressed, or where `focusRescue.ts` moved it when the pressed control was disabled
+  (Mancala: "Show where a pit ends"). Never on the body.
+- **Focus when the corner goes**: Send again answered, and Undo, each left the focus on the next
+  control after the board (Gomoku's "Wood"), moved there by `focusRescue.ts`. Not lost, but not back
+  on the board either.
+- **Call tables, through the dev call stand-in** (two tabs, `#dev-call?name=Ann` and `Bo`): Go's E5
+  reached Bo on the tap, Bo's pass went on the press, Ann's next pass asked once, Keep playing took
+  the question away, and the yes ended the game ("You win, black 81 to white 6.5 with 6.5 komi").
+  Gomoku, Chess (e2 then e4), Reversi (keys), Mancala and Ultimate each reached Bo's page on the
+  act, with no Send anywhere.
+- **Solo**: Gomoku and Go each played a point and the computer answered. All 16 flipped toys opened
+  alone with no page error.
+- **And unchanged by construction**: for 15 of the 16 flipped toys the change is comments only, or
+  nothing (Fox's file is untouched). Each changed file at the base and at this branch was compiled
+  by esbuild with comments dropped and the output compared: byte-identical for all 14, and
+  `GoDemo.tsx` reported as changed, which is the one that did change.
+
+## 5. Exercised only by component and hook tests
+
+- Two taps in one tick (H3): a real browser cannot be made to deliver two clicks inside one React
+  act on purpose.
+- An answer for a match you have left (H9), a look that lands mid-flight (H10), and a chosen move
+  dropped when the board moves on under it (H11).
+- Backgammon's `only` (H7): no tap passes it until 3B.
+- A `perform` toy's kept move with no Undo (H8): Curling and Darts send through `commit`, which
+  drops a failed move, so no toy reaches this through `play` until Bowling and Putt do in 3B.
+- A 400 refusal: the browser drove 409 and 403; the hook treats every non-zero status the same way.
+- From the per-toy file only: Hex's Swap press, Chess's promotion picker, Morris's mill and then the
+  man taken, Draughts' take and its man-then-landing, Fox and Halma, and all three Fences cases (a
+  step, a fence by touch on the second tap, a fence by mouse on one click).
+- What a screen reader says. The browser saw the `aria-live` line and the `role="alert"`; no
+  assistive technology was run.
+- Firefox and Safari: not measured. Nothing here touches audio or canvas timing.
+
+## 6. Left for 3B
+
+- The presses: Ten thousand, Yacht (a box that scores 0 asks once in place), Shut the box, Rock
+  paper scissors, Codebreaker and Shadow box (each labelled for what else the press does), and
+  Artillery's Fire.
+- The performances: Bowling sends on release, which closes the hole where Undo lets a ball the line
+  said would stray be bowled again on a fresh needle; Putt sends on release, as its call table does.
+- Forced moves: Chess and Draughts preselect the only piece, Backgammon sends a forced roll on one
+  tap (`only`), and Shut the box sends a single combination on any of its tiles.
+- Sea battle's later shots on the tap, the first keeping its confirm.
+
+## 7. Risks that stay
+
+- A mis-tap is final on a small board: Gomoku 13 at 24 px, Hex 11 at about 20 px. The live call
+  tables have had exactly this risk all along.
+- Enter on the wrong cursor cell is final for a keyboard player.
+- A refused move appears and then goes; the sentence saying why is at the thumb.
+
+## For Evan — defaults, 30 Nov 2026
+
+None of these blocks, and each can be overturned in a line:
+
+1. **Pool keeps its confirm**, for good: "Take the shot / Aim again".
+2. **Backgammon keeps "Play this turn"** unless the roll is forced, which 3B sends on one tap.
+3. **Go's ending pass asks once**: "Pass…", then "Yes, pass and count" or "Keep playing".
+4. **Putt sends on release** (3B), as it already does on the call's table.

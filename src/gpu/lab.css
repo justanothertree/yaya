@@ -7526,6 +7526,16 @@ div.beat-banner {
   background: var(--panel, #fff);
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
 }
+/* ⚠️ AND CLEAR OF BACK TO TOP, which a phone lifts above its bottom bar (index.css) to exactly
+   the height this corner sticks at. Send and Undo sit on the left and never reached it, but a
+   sentence runs the full width: measured at 375, the arrow (x 315-363, z-index 30, over this
+   corner's 2) covered the end of "…this is the board now." by 291 px² and of a 403's sentence by
+   250. Short of the arrow's column, the corner stops before it rather than under it. */
+@media (max-width: 819.98px) {
+  .match-send.is-said {
+    max-width: calc(100% - 56px);
+  }
+}
 .match-send .btn {
   min-height: 44px;
   min-width: 6rem;
