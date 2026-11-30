@@ -45,8 +45,15 @@ export type PedalBook = {
   /**
    * These voice ids are about to be struck again, so the pedal no longer owns them.
    * The synth retriggers them by id on its own — nothing needs stopping, only forgetting.
+   *
+   * ⚠️ AND IT SAYS WHAT IT FORGOT, because "nothing needs stopping" is true of the SOUND and
+   * false of the bookkeeping. The voice the synth replaces was a note-on the take and the jam
+   * both heard, and its note-off was being saved for pedal-up — which now will never send it. A
+   * mouse is always pointer 1, so with Hold on, clicking C and then D re-struck `p:1`: C stopped
+   * here and rang on for ever in a friend's browser, and stayed open in the take. The caller
+   * reports these as ended. See hands.test.ts.
    */
-  forget: (ids: string[]) => void
+  forget: (ids: string[]) => Voice[]
   /** Pedal up, or Panic: everything still ringing, and the book is emptied. */
   release: () => Voice[]
   /** What is ringing without a finger on it. */
@@ -62,7 +69,13 @@ export function pedalBook(): PedalBook {
       for (const v of voices) held.set(v.voice, v)
     },
     forget(ids) {
-      for (const id of ids) held.delete(id)
+      const gone: Voice[] = []
+      for (const id of ids) {
+        const v = held.get(id)
+        if (v) gone.push(v)
+        held.delete(id)
+      }
+      return gone
     },
     release() {
       const all = [...held.values()]
