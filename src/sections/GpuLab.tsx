@@ -116,8 +116,9 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
     stopRescue.current?.()
     stopRescue.current = el ? rescueFocus(el) : null
   }, [])
-  /** the friend whose toy you are going to wherever it goes (src/lab/social/TourStrip.tsx), or
-      null — a store rather than state, because your `where` tells them (party.ts reads it) */
+  /** the friend whose toy you go to whenever it is one you can play together (TourStrip.tsx's
+      Follow; useFollow waits out the rest, tour.ts's `solo`), or null — a store rather than
+      state, because your `where` tells them (party.ts reads it) */
   const following = useSyncExternalStore(follows.subscribe, follows.get, follows.get)
   /* ⚠️ A FOLLOW ENDS WITH THE LAB. As this component's state it went when the Lab unmounted;
      kept in a module it would outlive the page and go on telling the leader */

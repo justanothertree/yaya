@@ -32,7 +32,7 @@ import {
 } from './tour'
 import { Token } from './Token'
 import { useBus } from './useBus'
-import { onHash, rowWords, useFollow } from './useFollow'
+import { onHash, rowGo, rowWords, useFollow } from './useFollow'
 import { BusPanel, FOCUS_NEXT } from './BusPanel'
 import { followOffWords } from './busWords'
 
@@ -548,6 +548,7 @@ function FollowRow({
   onStop: () => void
   statusRef: RefObject<HTMLParagraphElement | null>
 }) {
+  const go = rowGo(step)
   return (
     <div className="lab-tour-follow-row">
       {/* focusable, so a follow move that takes away the control you were on leaves you here
@@ -556,11 +557,11 @@ function FollowRow({
         <b>👣 Following {name}.</b> {rowWords(step, sees, name, toyName)}
       </p>
       <span className="lab-tour-follow-acts">
-        {step.do === 'offer' && (
+        {go !== null && (
           <button
             className="btn btn-ghost lab-tour-go"
-            aria-label={`Go to ${toyName(step.toy)} with ${name}`}
-            onClick={() => onGo(step.toy)}
+            aria-label={`Go to ${toyName(go)} with ${name}`}
+            onClick={() => onGo(go)}
           >
             Go
           </button>
