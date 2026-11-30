@@ -5,6 +5,8 @@ import { isImportedTotal } from '../scoring'
 import { daySave } from '../daySave'
 import { todayISO, localISO } from '../dates'
 import { getSupabaseClientOrNull } from '../../finance/client'
+import { read } from '../../lib/read'
+import { mayEditBoard, readWho, type Who } from '../boardAccess'
 
 /**
  * Everything the Circuit's log holds: whose day it is and which day, the numbers being typed,
@@ -41,19 +43,42 @@ export function useLog({
   const [savedPulse, setSavedPulse] = useState(0) // bumps to flash the "saved" indicator
   const [celebrate, setCelebrate] = useState(false) // brief flourish when you cross the goal
   const prevHit = useRef(false) // tracks goal-hit so the celebration fires only on the cross
-  const [uid, setUid] = useState<string | null | undefined>(undefined) // undefined=loading, null=out
+  /** who is signed in, as one state — see Who in boardAccess.ts */
+  const [who, setWho] = useState<Who>({ state: 'pending' })
+  /* the shape the board's callers already read: undefined while not known, null when signed out */
+  const uid = who.state === 'signed-in' ? who.uid : who.state === 'signed-out' ? null : undefined
   const [isAdmin, setIsAdmin] = useState(false)
   // true once BOTH uid and admin status have resolved — until then we don't render the
   // Read-only badge, so a signed-in admin doesn't flash "read-only" on a default person
   // during the beat between the session resolving and is_admin() returning.
   const [authReady, setAuthReady] = useState(false)
+  /**
+   * ⚠️ THE SESSION COULD NOT BE READ — which is NOT signed out (the Supabase failure audit,
+   * useLog.ts:96). A refresh that failed came back as `session: null`, the board took that for the
+   * signed-out sandbox, made every board editable, and autosave sent the typed numbers to somebody
+   * else's board for RLS to refuse and the reload to throw away. Unknown edits nothing.
+   *
+   * ⚠️ AND RETRY GOES BACK TO PENDING, WHICH EDITS NOTHING EITHER. The first version cleared a
+   * separate `sessionFailed` flag on Retry while `uid` was still unset, which the old rule read as
+   * the sandbox — the hole reopened for as long as the refresh kept retrying — and only Retry ever
+   * cleared it, so a later good read left the board locked (both found in review). Every answer
+   * now sets `who`, and that is the only thing either rule reads.
+   */
+  const sessionFailed = who.state === 'unknown'
+  const [sessionAsk, setSessionAsk] = useState(0)
+  const retrySession = () => {
+    setWho({ state: 'pending' })
+    /* not ready again either, or "pending" would draw the Read-only card while it asks */
+    setAuthReady(false)
+    setSessionAsk((n) => n + 1)
+  }
 
   const pid = selPid || people[0]?.id || ''
   const person = state.people.find((p) => p.id === pid)
   // Can the signed-in user edit this person? Signed out = local demo sandbox (always editable);
   // signed in = only your OWN Circuit, or admin. Mirrors the server RLS and surfaces it so edits
   // to someone else's board aren't silently dropped.
-  const isMine = uid == null || isAdmin || person?.ownerUserId === uid
+  const isMine = mayEditBoard({ who, isAdmin, owner: person?.ownerUserId })
   /**
    * ⚠️ AND ONLY ON A BOARD THAT LOADED. Every edit here autosaves the day as the board has it, with
    * the typed cells in — so on days that did not load, typing overwrote the row's other cells and its
@@ -96,15 +121,16 @@ export function useLog({
        sandbox, which is what a session that came back empty does below */
     const sb = getSupabaseClientOrNull()
     if (!sb) {
-      setUid(null)
+      setWho({ state: 'signed-out' })
       setAuthReady(true)
       return
     }
     // local session first (instant, no network) so the owner default lands fast
-    void sb.auth.getSession().then(async ({ data }) => {
+    /* readWho, so a getSession that rejects lands on `unknown` and its Retry — see boardAccess.ts */
+    void readWho(sb).then(async (w) => {
       if (cancelled) return
-      const u = data.session?.user?.id ?? null
-      setUid(u)
+      setWho(w)
+      const u = w.state === 'signed-in' ? w.uid : null
       if (!u) {
         setAuthReady(true)
         return
@@ -113,15 +139,16 @@ export function useLog({
         const mine = state.people.find((p) => p.ownerUserId === u)
         if (mine) setSelPid(mine.id)
       }
-      const { data: adm } = await sb.rpc('is_admin')
+      /* a failed ask is "not an admin", which only ever withholds — never grants — editing */
+      const adm = await read<boolean>(sb.rpc('is_admin'))
       if (cancelled) return
-      setIsAdmin(adm === true)
+      setIsAdmin(adm.ok && adm.data === true)
       setAuthReady(true)
     })
     return () => {
       cancelled = true
     }
-  }, [defaultPersonId, selPid, state.people])
+  }, [defaultPersonId, selPid, state.people, sessionAsk])
 
   // load saved values when person/date (or underlying data) changes; this is not a user
   // edit, so clear the dirty flag so it doesn't trigger an autosave.
@@ -261,6 +288,8 @@ export function useLog({
     celebrate,
     uid,
     authReady,
+    sessionFailed,
+    retrySession,
     pid,
     person,
     isMine,

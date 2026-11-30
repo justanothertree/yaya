@@ -15,9 +15,9 @@ import { errText } from '../../ui/errText'
 import { circuitStore } from '../store'
 import { getSupabaseClientOrNull } from '../../finance/client'
 import { Modal } from './Modal'
+import { CouldNotLoad } from '../../ui/CouldNotLoad'
+import { loadPoolCandidates, loadPoolMembers, type Candidate } from '../poolPeople'
 import type { Pool, PoolAudience } from '../types'
-
-type Candidate = { user_id: string; name: string; is_friend: boolean }
 
 const AUDIENCE_LABEL: Record<PoolAudience, string> = {
   just_me: 'Just me',
@@ -54,6 +54,12 @@ export function PoolSheet({
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
+  /* ⚠️ what is known, not what was drawn: a box cannot be ticked against a list that did not
+     load, and "Nobody to add" is only said when the directory answered that (see poolPeople.ts) */
+  const [membersKnown, setMembersKnown] = useState<'loading' | 'ok' | 'failed'>(
+    pool ? 'loading' : 'ok',
+  )
+  const [candidatesKnown, setCandidatesKnown] = useState<'loading' | 'ok' | 'failed'>('loading')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   /* ⚠️ Two presses, and the second one says what goes with it. Deleting a pool cascades to
@@ -66,28 +72,19 @@ export function PoolSheet({
   /* who you may put in a pool: the people this account can already see and message. Mirrors
      pool_can_invite() in the policies — the client must not offer what the server will refuse. */
   const loadCandidates = useCallback(async () => {
-    if (!sb) return
-    const { data } = await sb.rpc('list_member_directory')
-    setCandidates(
-      ((data as { user_id: string; name: string; is_friend: boolean }[] | null) ?? []).map((p) => ({
-        user_id: p.user_id,
-        name: p.name,
-        is_friend: !!p.is_friend,
-      })),
-    )
-  }, [sb])
+    if (!sb) return setCandidatesKnown('ok')
+    const r = await loadPoolCandidates(sb, !!meId)
+    setCandidatesKnown(r.ok ? 'ok' : 'failed')
+    if (r.ok) setCandidates(r.data)
+  }, [sb, meId])
 
   const loadMembers = useCallback(async () => {
     if (!sb || !pool) return
-    const [people, resolved] = await Promise.all([
-      sb.from('pool_people').select('user_id').eq('pool_id', pool.id),
-      sb.rpc('pool_names', { p_pool: pool.id }),
-    ])
-    setChosen(new Set(((people.data as { user_id: string }[] | null) ?? []).map((r) => r.user_id)))
-    const map: Record<string, string> = {}
-    for (const r of (resolved.data as { user_id: string; name: string }[] | null) ?? [])
-      map[r.user_id] = r.name
-    setNames(map)
+    const r = await loadPoolMembers(sb, pool.id)
+    setMembersKnown(r.ok ? 'ok' : 'failed')
+    if (!r.ok) return
+    setChosen(new Set(r.data.chosen))
+    if (r.data.names) setNames(r.data.names)
   }, [sb, pool])
 
   useEffect(() => {
@@ -238,7 +235,16 @@ export function PoolSheet({
 
           {audience === 'selected' && (
             <div className="cz-pick-people">
-              {candidates.length === 0 && (
+              {candidatesKnown === 'failed' && (
+                <CouldNotLoad what="who you can add" onRetry={() => void loadCandidates()} />
+              )}
+              {membersKnown === 'failed' && (
+                <CouldNotLoad
+                  what="who is in this pool, so nobody can be added or taken out yet"
+                  onRetry={() => void loadMembers()}
+                />
+              )}
+              {candidatesKnown === 'ok' && candidates.length === 0 && (
                 <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
                   Nobody to add yet — add a friend in Chat first.
                 </p>
@@ -261,6 +267,7 @@ export function PoolSheet({
                           <input
                             type="checkbox"
                             checked={chosen.has(c.user_id)}
+                            disabled={membersKnown !== 'ok'}
                             onChange={() => void toggle(c.user_id)}
                           />
                           <span>{c.name}</span>
@@ -279,6 +286,9 @@ export function PoolSheet({
               ? 'Shared with the friends of whoever made it.'
               : 'Shared with the people picked by whoever made it.'}
           </p>
+          {membersKnown === 'failed' && (
+            <CouldNotLoad what="who this is shared with" onRetry={() => void loadMembers()} />
+          )}
           {roster.length > 0 && (
             <p className="muted" style={{ fontSize: '0.85rem' }}>
               {roster.map((id) => names[id] ?? 'Someone').join(', ')}

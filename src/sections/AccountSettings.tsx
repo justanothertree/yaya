@@ -11,6 +11,7 @@ import {
 import { previewMember, PREVIEW_ME, PREVIEW_GROUPS } from '../dev/previewMember'
 import { hasFinanceSupabaseEnv } from '../finance/env'
 import { getSupabaseClient } from '../finance/client'
+import { read } from '../lib/read'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { site } from '../config/site'
 import { VisibilityPicker } from '../components/VisibilityPicker'
@@ -500,6 +501,13 @@ function SnakeVisibility() {
   const [tier, setTier] = useState<VisibilityTier | null>(null)
   const [handles, setHandles] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  /**
+   * ⚠️ A FAILED READ IS NOT "NOTHING CLAIMED" (the Supabase failure audit, AccountSettings:510).
+   * It hid this control outright, so a member whose old handles say who they are could not see
+   * or change who may learn that — the one setting here about a privacy choice already made.
+   */
+  const [failed, setFailed] = useState(false)
+  const [ask, setAsk] = useState(0)
 
   useEffect(() => {
     if (previewMember) {
@@ -508,19 +516,27 @@ function SnakeVisibility() {
       return
     }
     let live = true
-    void getSupabaseClient()
-      .rpc('my_snake_handles')
-      .then(({ data }) => {
-        if (!live || !data) return
-        const rows = data as { player_name: string; visibility: VisibilityTier }[]
-        setHandles(rows.map((r) => r.player_name))
-        setTier(rows[0]?.visibility ?? 'friends')
-      })
+    void read<{ player_name: string; visibility: VisibilityTier }[]>(
+      getSupabaseClient().rpc('my_snake_handles'),
+    ).then((r) => {
+      if (!live) return
+      setFailed(!r.ok)
+      if (!r.ok) return
+      setHandles(r.data.map((x) => x.player_name))
+      setTier(r.data[0]?.visibility ?? 'friends')
+    })
     return () => {
       live = false
     }
-  }, [])
+  }, [ask])
 
+  if (failed)
+    return (
+      <CouldNotLoad
+        what="your Snake handles and who can tell they are you"
+        onRetry={() => setAsk((n) => n + 1)}
+      />
+    )
   // nothing claimed yet means nothing to decide about
   if (!tier || handles.length === 0) return null
 

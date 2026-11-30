@@ -231,6 +231,8 @@ function selecting(table: string) {
 const client = {
   auth: {
     getUser: () => Promise.resolve({ data: { user: { id: PREVIEW_ME.id } }, error: null }),
+    getSession: () =>
+      Promise.resolve({ data: { session: { user: { id: PREVIEW_ME.id } } }, error: null }),
   },
   from(table: string) {
     return {

@@ -24,6 +24,9 @@ import {
 import type { ActivityItem } from './activityLine'
 import { TIER_SHORT as TIER_LABEL } from '../components/visibilityLabels'
 import { VisibilityPicker } from '../components/VisibilityPicker'
+import { sessionOf } from '../lib/read'
+import { useRead } from '../lib/useRead'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { useFriendRoster } from '../components/friendRoster'
 import { ProfileChallenge, ProfileChallengeButton } from '../lab/matches/ProfileChallenge'
 
@@ -234,8 +237,27 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    * keyed on the uid rather than on a row. Read from the session rather than plumbed through,
    * the way CircuitsPanel does it; null until it arrives, and the chooser waits rather than
    * rendering a control with nothing to save to.
+   *
+   * ⚠️ AND A FAILED READ SAYS SO (the Supabase failure audit, Profile.tsx:689). `data.user?.id ??
+   * null` made a failed /auth/v1/user the same as waiting, so with Activity at Certain friends the
+   * chooser of who those friends are simply was not there, with nothing to say why. It is the
+   * session, read locally, and a failure is `unknown` — never "nobody to key a list on".
    */
-  const [myUid, setMyUid] = useState<string | null>(null)
+  const me = useRead<string>(
+    () =>
+      authed
+        ? getSupabaseClient()
+            .auth.getSession()
+            .then((res) => {
+              const s = sessionOf(res)
+              return s.state === 'signed-in'
+                ? { ok: true as const, data: s.user.id }
+                : { ok: false as const, why: s.state, transient: s.state === 'unknown' }
+            })
+        : null,
+    [authed],
+  )
+  const myUid = me.state === 'ok' ? me.data : null
   /** the same accepted-friend list the Certain chooser uses, so the two cannot disagree */
   const roster = useFriendRoster()
   /**
@@ -681,20 +703,6 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     }
   }, [authed])
 
-  /* the account's own id — the key the activity stream's Certain list hangs on */
-  useEffect(() => {
-    if (!authed) return
-    let live = true
-    void getSupabaseClient()
-      .auth.getUser()
-      .then(({ data }) => {
-        if (live) setMyUid(data.user?.id ?? null)
-      })
-    return () => {
-      live = false
-    }
-  }, [authed])
-
   /**
    * The demo profile, for anybody at all.
    *
@@ -1061,6 +1069,13 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                      rather than appearing and saving nowhere. */
                   {...(myUid ? { certainItem: { kind: 'profile_activity', id: myUid } } : {})}
                 />
+                {p.activity_visibility === 'certain' && me.state === 'failed' && (
+                  <CouldNotLoad
+                    what="who your certain friends are"
+                    onRetry={me.retry}
+                    retrying={me.retrying}
+                  />
+                )}
               </div>
             </details>
             <button

@@ -121,4 +121,39 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+
+  /**
+   * #471's bug class, kept fixed. A supabase-js call RESOLVES on failure as `{ data: null, error }`,
+   * so a site that takes `data` and never looks at `error` reads every failure as an answer — the
+   * shape behind 75 of the 91 sites the Supabase failure audit left for this. `read()` in
+   * src/lib/read.ts is the replacement (docs/2026-11-28-supabase-read-helper-proposal.md).
+   *
+   * ⚠️ OFF IN THE GATE UNTIL THE COUNT IS ZERO, and on only for `npm run reads`, which prints that
+   * count. The proposal answered "start at warn", and here warn IS error: `npm run lint` runs with
+   * `--max-warnings 0`, so the first push with this at warn and 35 known hits failed. A gate red
+   * for dozens of known sites only teaches people to bypass it. The PR that brings the count to
+   * zero deletes the condition and sets `error`. Tests are left out: they use these shapes on
+   * purpose.
+   */
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        process.env.YAYA_READ_SITES === '1' ? 'warn' : 'off',
+        {
+          selector:
+            "VariableDeclarator[id.type='ObjectPattern'][id.properties.length=1][id.properties.0.key.name='data'] > AwaitExpression CallExpression[callee.property.name=/^(rpc|from|invoke)$/]",
+          message:
+            'Takes `data` and never looks at `error`, so a failed call reads as an answer. Use read() from src/lib/read.ts.',
+        },
+        {
+          selector:
+            "CallExpression[callee.property.name='then'] > ArrowFunctionExpression > ObjectPattern[properties.length=1][properties.0.key.name='data']",
+          message:
+            'Takes `data` and never looks at `error`, so a failed call reads as an answer. Use read() from src/lib/read.ts.',
+        },
+      ],
+    },
+  },
 ])
