@@ -2,7 +2,9 @@
  * The Lab tour: friends on the same call seeing each other on the Lab's toys, the way players see
  * each other on a board. Pure, so tour.test.ts can ask it without a call or a page —
  * docs/2026-11-22-lab-tour.md has the plan: everything here is a new reading of messages the call
- * already carries, and only the party tour (bus.ts) adds a kind of its own, `bus`.
+ * already carries, and Follow's `fol` — one optional field on the `where` that already goes out,
+ * so a leader can see who follows them (gate.ts's labWhere) — and only the party tour (bus.ts)
+ * adds a kind of its own, `bus`.
  */
 
 import type { PartyHere } from '../../party/party'
@@ -45,6 +47,8 @@ export type Shadow = {
   skin?: CursorSkin
   speaking: boolean
   place: Place
+  /** they follow you (their `where` says so, beside their toy): drawn on your screen and no other */
+  followsMe: boolean
 }
 
 /** what the tour can show: nothing at all, a sentence about why not, or everybody's place */
@@ -76,7 +80,7 @@ export function tourOf(a: {
   me: string | null
   /** everybody else on the call, in the call's order */
   roster: readonly { id: string; name: string; speaking: boolean }[]
-  here: Readonly<Record<string, Pick<PartyHere, 'route' | 'sub' | 'skin'>>>
+  here: Readonly<Record<string, Pick<PartyHere, 'route' | 'sub' | 'skin' | 'fol'>>>
   /** the toy on your screen */
   myToy: string | null
   /** whether your Lab lists a toy, so Go can open it */
@@ -95,9 +99,110 @@ export function tourOf(a: {
       ...(h?.skin ? { skin: h.skin } : {}),
       speaking: p.speaking,
       place: placeOf(h, a.myToy, a.openable),
+      /* ⚠️ ONLY WHERE PLACES ARE DRAWN AT ALL — your gate open, you sharing, them on the roster —
+         and only about you: "Bo follows Ann" is never drawn on Cy's screen, though Cy's party may
+         hold it (a `where` reaches the whole channel; gate.ts's labWhere keeps that channel to
+         friends of both) */
+      followsMe: h?.route === 'lab' && !!h.sub && h.fol === a.me,
     }
   })
   return { why: null, me: a.me, people }
+}
+
+/** everybody who follows you: the one list behind every figure about it (the lead line, leadSaid) */
+export const followersOf = (people: readonly Shadow[]) => people.filter((p) => p.followsMe)
+
+/**
+ * "Bo is following you.", "Bo and Cy are following you.", "Bo, Cy and 3 others are following you."
+ *
+ * ⚠️ NOTHING AT NOUGHT, AND NEVER "NOBODY IS FOLLOWING YOU": a friend on an older build follows
+ * without saying so (its `where` has no `fol`), so a zero here would be a claim this screen cannot
+ * make. It says who it knows follows, and only that.
+ */
+export const followersWords = (names: readonly string[]) =>
+  names.length ? `${peopleWords(names)} ${names.length === 1 ? 'is' : 'are'} following you.` : ''
+
+/** the leader's line in the strip: who follows them now, from followersOf */
+export const leadWords = (people: readonly Shadow[]) =>
+  followersWords(followersOf(people).map((p) => p.name))
+
+/**
+ * Whether the one you follow can see that you follow them now: exactly when your `where` says
+ * `fol` (gate.ts's labWhere) — beside your toy, while they show theirs. followStep reaches `go`,
+ * `offer` and the last four waits only once the leader's toy is known, and stops or waits before
+ * it otherwise. ⚠️ AND NEVER FROM A HIDDEN TAB, which sends `gone` and no `where` at all: followStep
+ * answers `with` and `unopenable` before it asks whether you are hidden, so that is asked here.
+ */
+export function leaderSees(s: FollowStep, hidden = false): boolean {
+  if (hidden) return false
+  if (s.do === 'go' || s.do === 'offer') return true
+  if (s.do === 'stop') return false
+  return s.why === 'with' || s.why === 'unopenable' || s.why === 'settling' || s.why === 'crossed'
+}
+
+/**
+ * How long a friend has to be seen not following you before that means they stopped: a follower's
+ * heartbeat — party.ts's HERE_MS, five seconds — and a second for the wire. Every `where` they send
+ * while following says `fol`, so a stop that has lasted this long is one.
+ */
+export const LEAD_SETTLE_MS = 6000
+
+/**
+ * Who the leader's screen reader has been told follows them, each with since when they have been
+ * seen here not following (null: following, quiet, or not seen since your screen last showed
+ * places). Kept by the caller and handed back.
+ */
+export type LeadHeard = ReadonlyMap<string, number | null>
+
+/**
+ * What the leader's screen reader hears: a follow starting, once — "Bo is following you." —
+ * and nothing else. `people` null is a strip that may not show places, or a tab nobody is looking
+ * at; `now` is when it is asked.
+ *
+ * ⚠️ STARTS, NEVER STOPS. A stop is said by the line going, and at the moment somebody boards your
+ * tour their `where` drops `fol` before your state naming them arrives — a stop said then would be
+ * about somebody who has just joined you. And a person gone QUIET is kept: a hidden tab says `gone`,
+ * and its return is not a new follow. Somebody who left the call is let go at once, and so is
+ * somebody who has been here and not following for LEAD_SETTLE_MS — so following again is said
+ * again.
+ * ⚠️ NOT LET GO SOONER, BECAUSE ONE WORD WITHOUT `fol` IS NOT A STOP. One person on the call from
+ * two tabs is one id (party.ts keys `here` by sender), and Ann holds whichever tab spoke last: the
+ * one following, then the one on Swarm, then the first again, every HERE_MS — measured on the dev
+ * call, 28 Nov 2026, "Bo is following you." said every five seconds while he never stopped. So a
+ * Stop and a Follow again inside LEAD_SETTLE_MS is one follow to the screen reader, while the line,
+ * which shows what is true each moment, shows both.
+ * ⚠️ AND NOTHING IS LET GO ON WHAT WAS HEARD WHILE YOU WERE NOT SHOWING. Your own tab hidden, your
+ * gate shut a moment, your Lab left for another page: each makes every follower's `where` drop
+ * `fol` for a beat, because they follow only somebody showing a toy — so every clock starts again
+ * when your screen shows places again, and a follow carrying on is not said twice.
+ */
+export function leadSaid(
+  heard: LeadHeard,
+  people: readonly Shadow[] | null,
+  now: number,
+): { heard: LeadHeard; text: string | null } {
+  /* seen here not following for long enough, while your screen showed places: a stop */
+  const stopped = (since: number | null) => since !== null && now - since >= LEAD_SETTLE_MS
+  const next = new Map<string, number | null>()
+  const by = new Map((people ?? []).map((p) => [p.id, p]))
+  for (const [id, since] of heard) {
+    if (stopped(since)) continue
+    if (!people) {
+      next.set(id, null)
+      continue
+    }
+    const p = by.get(id)
+    /* left the call */
+    if (!p) continue
+    next.set(id, p.followsMe || p.place.at === 'quiet' ? null : (since ?? now))
+  }
+  const fresh = people ? followersOf(people).filter((p) => !next.has(p.id)) : []
+  for (const p of fresh) next.set(p.id, null)
+  const same = next.size === heard.size && [...next].every(([id, at]) => heard.get(id) === at)
+  return {
+    heard: same ? heard : next,
+    text: fresh.length ? followersWords(fresh.map((p) => p.name)) : null,
+  }
 }
 
 function placeOf(
@@ -290,8 +395,11 @@ export type FollowStep =
 
 /**
  * What following somebody does now. A standing, local, opt-in choice: nobody is moved who did not
- * press Follow, and the leader is never told (shared.ts and together.ts: sharing never makes anybody
- * follow). Checked in this order, and the order is the design:
+ * press Follow, and the leader gets no say in it (shared.ts and together.ts: sharing never makes
+ * anybody follow). ⚠️ THE LEADER IS TOLD, AND ONLY THE LEADER (Evan, 26 Nov 2026): your `where`
+ * says whom you follow while they show a toy (gate.ts's labWhere), their strip draws it, and you
+ * are told they can see it (leaderSees) — the Lab's one exception to shared.ts's "never told", and
+ * an audience of one. Checked in this order, and the order is the design:
  *
  * 1. STOP when the follow can no longer mean anything: the leader left the call, your gate shut, or
  *    you stopped sharing — the last two because the leader's toy is no longer yours to see.

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  followersOf,
+  followersWords,
   followStep,
+  LEAD_SETTLE_MS,
+  leadSaid,
+  leadWords,
+  leaderSees,
   ROOM_TOYS,
   sendsFor,
   peopleWords,
@@ -12,9 +18,11 @@ import {
   tourOf,
   whyWords,
   withWords,
+  type FollowStep,
+  type LeadHeard,
   type Shadow,
 } from './tour'
-import type { Refusal } from './gate'
+import { labFacts, labWhere, type Refusal } from './gate'
 import { rollFaces } from './bus'
 import { CATEGORIES, META, entries, listed as listedFor } from '../catalog'
 import { matchToy } from '../matches/games'
@@ -100,6 +108,7 @@ describe('the tour (tourOf)', () => {
       skin: 'pen',
       speaking: true,
       place: { at: 'toy', toy: 'chess' },
+      followsMe: false,
     })
     expect(t.people[4].skin).toBe('star')
     expect(t.people[1].skin).toBeUndefined()
@@ -197,7 +206,9 @@ describe('the phone’s one line (summaryOf)', () => {
     )
   })
   it('says that nobody is sharing rather than going blank', () => {
-    const quiet: Shadow[] = [{ id: 'a', name: 'Ann', speaking: false, place: { at: 'quiet' } }]
+    const quiet: Shadow[] = [
+      { id: 'a', name: 'Ann', speaking: false, place: { at: 'quiet' }, followsMe: false },
+    ]
     expect(summaryOf(quiet, name)).toBe('Nobody else is showing where they are')
     expect(summaryOf([], name)).toBe('')
   })
@@ -617,5 +628,418 @@ describe('Gust is never a tour stop (Evan, 27 Nov 2026)', () => {
     /* ROOM_TOYS is held to the toys whose source opens a room (above); GustDemo opens none */
     expect(ROOM_TOYS.has('gust')).toBe(false)
     expect(matchToy('gust')).toBeNull()
+  })
+})
+
+/*
+ * A leader sees who is following them (Evan, 26 Nov 2026), and nobody else does. The whole path
+ * is pure — Bo's browser says it (gate.ts's labWhere), each receiver believes it or not (labFacts),
+ * and each receiver's strip draws it or not (tourOf) — so it is walked end to end here, with the
+ * expectation written from who may know what, never from any of the three functions' sums.
+ */
+describe('who follows you, and who can tell (followsMe)', () => {
+  const BO = 'bo'
+  const ANN = 'ann'
+  const CY = 'cy'
+  /* every field away from its default: skins, somebody talking, toys said, Dee following Cy, and
+     an id the call never had saying it follows whoever is looking */
+  const roster = [
+    { id: BO, name: 'Bo', speaking: true },
+    { id: ANN, name: 'Ann', speaking: false },
+    { id: CY, name: 'Cy', speaking: false },
+    { id: 'dee', name: 'Dee', speaking: false },
+  ]
+  const listed = new Set(['chess', 'swarm', 'paint', 'lamps'])
+  /** what a receiver's party holds after Bo's `where` — and everybody else's, fixed */
+  type Held = Parameters<typeof tourOf>[0]['here']
+  const heldAt = (me: string, bo: { route?: string; sub?: string; fol?: string } | null): Held => ({
+    ...(bo ? { [BO]: { route: 'lab', skin: 'pen' as const, ...bo } } : {}),
+    ...(me !== ANN ? { [ANN]: { route: 'lab', sub: 'chess' } } : {}),
+    ...(me !== CY ? { [CY]: { route: 'lab', sub: 'lamps', skin: 'star' as const } } : {}),
+    dee: { route: 'lab', sub: 'paint', fol: CY },
+    ghost: { route: 'lab', sub: 'swarm', fol: me },
+  })
+  const tourAt = (me: string, here: Held, over: Partial<Parameters<typeof tourOf>[0]> = {}) =>
+    tourOf({
+      inCall: true,
+      onLabPage: true,
+      sharing: true,
+      verdict: { allowed: true },
+      me,
+      roster: roster.filter((p) => p.id !== me),
+      here,
+      myToy: me === ANN ? 'chess' : 'lamps',
+      openable: (t) => listed.has(t),
+      ...over,
+    })
+  const leaderShapes = [
+    ['quiet', undefined],
+    ['on another page', { route: 'paint' }],
+    ['on the Lab, no toy', { route: 'lab' }],
+    ['showing a toy', { route: 'lab', sub: 'chess' }],
+  ] as const
+
+  it('Bo pressing Follow on Ann shows on Ann’s strip and nowhere else', () => {
+    let drawn = 0
+    let cases = 0
+    for (const boGate of [true, false])
+      for (const boRoute of ['lab', 'paint'])
+        for (const target of [ANN, CY, null])
+          for (const [shape, leader] of leaderShapes)
+            for (const receiver of [ANN, CY])
+              for (const recvGate of [true, false])
+                for (const recvSharing of [true, false]) {
+                  cases++
+                  /* Bo's browser: what his `where` says, from his own state */
+                  const body = {
+                    route: boRoute,
+                    ...labWhere({
+                      route: boRoute,
+                      allowed: boGate,
+                      toy: 'swarm',
+                      following: target,
+                      leader: target ? leader : undefined,
+                    }),
+                  }
+                  /* the receiver's party: reciprocity first — not sharing holds nothing at all */
+                  const facts = labFacts(undefined, BO, body.route, body)
+                  const here = recvSharing ? heldAt(receiver, { route: body.route, ...facts }) : {}
+                  const t = tourAt(receiver, here, {
+                    verdict: recvGate ? { allowed: true } : { allowed: false, why: 'stranger' },
+                    sharing: recvSharing,
+                  })
+                  const bo = t && t.why === null ? t.people.find((p) => p.id === BO) : undefined
+                  /* the world's shape: Bo's gate open, Bo on the Lab, Bo follows THIS receiver,
+                     the receiver is showing a toy as far as Bo knows, and the receiver may see
+                     places at all — their gate open and them sharing */
+                  const want =
+                    boGate &&
+                    boRoute === 'lab' &&
+                    target === receiver &&
+                    shape === 'showing a toy' &&
+                    recvGate &&
+                    recvSharing
+                  const c = { boGate, boRoute, target, shape, receiver, recvGate, recvSharing }
+                  expect([c, bo?.followsMe ?? false]).toEqual([c, want])
+                  if (want) drawn++
+                }
+    expect(cases).toBe(2 * 2 * 3 * 4 * 2 * 2 * 2)
+    /* once to Ann and once to Cy: whoever Bo follows, while they show a toy */
+    expect(drawn).toBe(2)
+  })
+  it('the rest of the strip is unchanged by it, and only the one followed is told', () => {
+    const facts = labFacts(
+      undefined,
+      BO,
+      'lab',
+      labWhere({
+        route: 'lab',
+        allowed: true,
+        toy: 'swarm',
+        following: ANN,
+        leader: { route: 'lab', sub: 'chess' },
+      }),
+    )
+    const ann = tourAt(ANN, heldAt(ANN, facts))!
+    const cy = tourAt(CY, heldAt(CY, facts))!
+    if (ann.why !== null || cy.why !== null) throw new Error('not touring')
+    expect(ann.people.find((p) => p.id === BO)).toEqual({
+      id: BO,
+      name: 'Bo',
+      skin: 'pen',
+      speaking: true,
+      place: { at: 'toy', toy: 'swarm' },
+      followsMe: true,
+    })
+    /* Cy holds the same `where` and is not drawn it */
+    expect(cy.people.find((p) => p.id === BO)?.followsMe).toBe(false)
+    /* Dee follows Cy: Cy is told, Ann is not */
+    expect(ann.people.find((p) => p.id === 'dee')?.followsMe).toBe(false)
+    expect(cy.people.find((p) => p.id === 'dee')?.followsMe).toBe(true)
+    /* an id the call never had is never drawn, whatever it claims */
+    expect(ann.people.some((p) => p.id === 'ghost')).toBe(false)
+    /* and a `fol` held without a toy beside it, or off the Lab, is not a follow: only a client
+       that has been rewritten sends one, and labFacts drops it — this is the strip's own half */
+    for (const dee of [
+      { route: 'lab', fol: ANN },
+      { route: 'paint', fol: ANN },
+    ]) {
+      const t = tourAt(ANN, { ...heldAt(ANN, facts), dee })!
+      if (t.why !== null) throw new Error('not touring')
+      expect([dee, t.people.find((p) => p.id === 'dee')?.followsMe]).toEqual([dee, false])
+    }
+    expect(followersOf(ann.people).map((p) => p.id)).toEqual([BO])
+    expect(followersOf(cy.people).map((p) => p.id)).toEqual(['dee'])
+  })
+
+  it('the follower is told the leader can see it exactly when it is said on the wire', () => {
+    /* every followStep outcome, for every shape of leader, with Bo on the Lab, visible unless the
+       step is about his own hidden tab, sharing, his gate open and a toy on screen */
+    const seen = new Set<string>()
+    const base = {
+      onRoster: true,
+      gateOpen: true,
+      sharing: true,
+      myToy: 'swarm' as string | null,
+      openable: (t: string) => t !== 'secret',
+      hidden: false,
+      seated: false,
+      inMatch: false,
+      first: false,
+      since: 0,
+      now: 100_000,
+      people: 3,
+      lastPlay: -1e9,
+      offered: null as string | null,
+    }
+    const leaders = [
+      undefined,
+      { route: 'paint' },
+      { route: 'lab' },
+      { route: 'lab', sub: 'chess' },
+      { route: 'lab', sub: 'swarm' },
+      { route: 'lab', sub: 'secret' },
+    ]
+    for (const leader of leaders)
+      for (const over of [
+        {},
+        { hidden: true },
+        { seated: true },
+        { inMatch: true },
+        { since: 99_000 },
+        { offered: 'chess' },
+        { lastPlay: 99_000 },
+        { left: { toy: 'chess', at: 99_900 }, goesFirst: false },
+        { onRoster: false },
+        { gateOpen: false },
+        { sharing: false },
+      ]) {
+        const s: FollowStep = followStep({ ...base, leader, ...over })
+        seen.add(s.do === 'go' ? 'go' : `${s.do}:${s.why}`)
+        const st = { ...base, ...over }
+        /* what Bo's browser actually sends: a hidden tab sends no `where`, and a stop is no follow */
+        const wire = st.hidden
+          ? undefined
+          : labWhere({
+              route: 'lab',
+              allowed: st.gateOpen,
+              toy: st.myToy,
+              following: s.do === 'stop' ? null : ANN,
+              leader,
+            }).fol
+        const c = { leader, over, s }
+        expect([c, leaderSees(s, st.hidden)]).toEqual([c, wire !== undefined])
+      }
+    /* every outcome was asked */
+    expect([...seen].sort()).toEqual(
+      [
+        'go',
+        'offer:match',
+        'offer:offered',
+        'offer:playing',
+        'offer:seat',
+        'stop:gate',
+        'stop:left',
+        'stop:sharing',
+        'wait:away',
+        'wait:crossed',
+        'wait:hidden',
+        'wait:quiet',
+        'wait:settling',
+        'wait:unopenable',
+        'wait:unsaid',
+        'wait:with',
+      ].sort(),
+    )
+    expect(leaderSees({ do: 'wait', why: 'hidden' })).toBe(false)
+  })
+
+  it('followersWords names everybody, and the count is the rest', () => {
+    expect(followersWords([])).toBe('')
+    expect(followersWords(['Bo'])).toBe('Bo is following you.')
+    expect(followersWords(['Bo', 'Cy'])).toBe('Bo and Cy are following you.')
+    expect(followersWords(['Bo', 'Cy', 'Dee'])).toBe('Bo, Cy and Dee are following you.')
+    expect(followersWords(['Bo', 'Cy', 'Dee', 'Eve'])).toBe(
+      'Bo, Cy, Dee and Eve are following you.',
+    )
+    for (let n = 5; n <= 12; n++) {
+      const names = Array.from({ length: n }, (_, i) => `P${i}`)
+      const said = followersWords(names)
+      const m = /^(.*) and (\d+) others are following you\.$/.exec(said)
+      expect(m).not.toBeNull()
+      const named = m![1].split(', ')
+      /* every name said, plus the number given, is everybody following: never the total again */
+      expect(named.length + Number(m![2])).toBe(n)
+      for (const x of named) expect(names).toContain(x)
+    }
+  })
+
+  /** Ann's tour after a sequence of what Bo's `where` said (null: Bo quiet) */
+  const people = (bo: 'follows' | 'not' | 'quiet', cy: 'follows' | 'not' = 'not') => {
+    const here: Record<string, { route: string; sub?: string; fol?: string }> = {}
+    if (bo !== 'quiet')
+      here[BO] = { route: 'lab', sub: 'swarm', ...(bo === 'follows' ? { fol: ANN } : {}) }
+    here[CY] = { route: 'lab', sub: 'lamps', ...(cy === 'follows' ? { fol: ANN } : {}) }
+    const t = tourAt(ANN, here)!
+    if (t.why !== null) throw new Error('not touring')
+    return t.people
+  }
+  it('said once when somebody starts following you', () => {
+    const said: (string | null)[] = []
+    let heard: LeadHeard = new Map()
+    let t = 0
+    const ask = (p: Shadow[] | null, after: number) => {
+      t += after
+      /* each moment asked twice, as a render that changes nothing would */
+      for (let i = 0; i < 2; i++) {
+        const r = leadSaid(heard, p, t)
+        heard = r.heard
+        said.push(r.text)
+      }
+    }
+    ask(people('not'), 0)
+    ask(people('follows'), 1000) // Bo presses Follow
+    ask(people('follows'), 5000) // his heartbeat
+    ask(people('quiet'), 2000) // he hides his tab
+    ask(people('follows'), 10_000) // and comes back
+    ask(null, 1000) // Ann's gate shuts for a moment
+    ask(people('follows'), 1000)
+    ask(people('not'), 1000) // Stop
+    ask(people('follows'), LEAD_SETTLE_MS) // Follow again, the stop having lasted
+    ask(people('follows', 'follows'), 1000) // and Cy too
+    ask(
+      people('follows', 'follows').filter((p) => p.id !== BO),
+      1000,
+    ) // Bo leaves the call
+    ask(people('follows', 'follows'), 1000) // and rejoins, still following
+    expect(said.filter(Boolean)).toEqual([
+      'Bo is following you.',
+      'Bo is following you.',
+      'Cy is following you.',
+      'Bo is following you.',
+    ])
+    /* and in order: the press, the second Follow, Cy, the rejoin — never a heartbeat, a return, a
+       stop or a repeat */
+    expect(said.map((x, i) => (x ? i : -1)).filter((i) => i >= 0)).toEqual([2, 16, 18, 22])
+    /* nothing changed is the same Map back */
+    const r = leadSaid(heard, people('follows', 'follows'), t + 1000)
+    expect(r.heard).toBe(heard)
+    expect(leadSaid(heard, null, t + 2000).heard).toBe(heard)
+  })
+  it('the leader coming back, or their gate opening again, is not a new follow', () => {
+    /* Bo follows Ann the whole time. Ann's own tab hides, and her gate shuts for a moment: each time
+       Bo's `where` drops `fol` (he follows only somebody showing a toy, gate.ts's labWhere) until he
+       has heard her again — so on her return his last word is a `where` without it, for a beat */
+    const said: (string | null)[] = []
+    let heard: LeadHeard = new Map()
+    const ask = (p: Shadow[] | null, at: number) => {
+      for (let i = 0; i < 2; i++) {
+        const r = leadSaid(heard, p, at)
+        heard = r.heard
+        said.push(r.text)
+      }
+    }
+    ask(people('follows'), 0) // Bo presses Follow
+    ask(null, 1000) // Ann hides her tab: nobody is reading it (TourStrip asks nothing)
+    ask(people('not'), 41_000) // back: Bo's heartbeat from while she was gone, without `fol`
+    ask(people('follows'), 46_000) // his next heartbeat, five seconds on
+    ask(people('follows'), 51_000)
+    ask(null, 52_000) // Ann's gate shuts for a moment
+    ask(people('not'), 60_000) // open again, and Bo has not heard her toy yet
+    ask(people('follows'), 65_500) // his next heartbeat, and a wire's half second
+    ask(people('not'), 70_000) // and now a real Stop
+    ask(people('follows'), 70_000 + LEAD_SETTLE_MS) // and Follow again
+    expect(said.map((x, i) => (x ? `${i}:${x}` : '')).filter(Boolean)).toEqual([
+      '0:Bo is following you.',
+      '18:Bo is following you.',
+    ])
+  })
+  it('one person in the call twice is one follow, whichever of their tabs spoke last', () => {
+    /* Bo is on the call from two tabs (one account, one id: party.ts keys `here` by sender). One
+       follows Ann; the other sits on Swarm. Each says its `where` every HERE_MS, so what Ann holds
+       of Bo is whichever spoke last — following, then not, then following — for as long as both
+       are open. Measured on the dev call, 28 Nov 2026: "Bo is following you." said every five
+       seconds. Asked at every offset between the two tabs' heartbeats, with jitter. */
+    const HERE_MS = 5000
+    for (let offset = 200; offset < HERE_MS; offset += 400) {
+      const beats: [number, 'follows' | 'not'][] = []
+      for (let k = 0; k < 24; k++) {
+        const j = ((k * 7919) % 300) - 150
+        beats.push([k * HERE_MS + j + 1000, 'follows'], [k * HERE_MS + offset - j, 'not'])
+      }
+      beats.sort((a, b) => a[0] - b[0])
+      let heard: LeadHeard = new Map()
+      const said: number[] = []
+      for (const [at, bo] of beats) {
+        const r = leadSaid(heard, people(bo), at)
+        heard = r.heard
+        if (r.text) said.push(at)
+      }
+      expect([offset, said.length]).toEqual([offset, 1])
+    }
+    /* and Ann looking away while the tab on Swarm spoke last is not his stop either: back half a
+       minute later, his following tab speaks within a heartbeat */
+    let heard: LeadHeard = new Map()
+    const said: number[] = []
+    const at = (t: number, bo: 'follows' | 'not' | null) => {
+      const r = leadSaid(heard, bo ? people(bo) : null, t)
+      heard = r.heard
+      if (r.text) said.push(t)
+    }
+    at(0, 'follows')
+    at(2500, 'not')
+    at(3000, null) // Ann hides her tab
+    at(33_000, 'not') // back: the Swarm tab's word is the last Ann holds
+    at(36_000, 'follows')
+    expect(said).toEqual([0])
+  })
+  it('a stop is a stop once it has lasted: Follow again after that is said again', () => {
+    /* one tab, the same Bo: Follow, Stop for longer than a follower's heartbeat and a second, Follow */
+    let heard: LeadHeard = new Map()
+    const said: number[] = []
+    const at = (t: number, bo: 'follows' | 'not') => {
+      const r = leadSaid(heard, people(bo), t)
+      heard = r.heard
+      if (r.text) said.push(t)
+    }
+    at(0, 'follows')
+    at(5000, 'follows')
+    at(8000, 'not') // Stop: his `where` at once, then a heartbeat every five seconds
+    at(13_000, 'not')
+    at(18_000, 'not')
+    at(20_000, 'follows')
+    expect(said).toEqual([0, 20_000])
+    /* a stop that had lasted before the leader looked away is still a stop when she is back */
+    heard = new Map()
+    said.length = 0
+    at(0, 'follows')
+    at(3000, 'not') // Stop
+    heard = leadSaid(heard, null, 11_000).heard // Ann hides her tab, eight seconds on
+    at(40_000, 'not') // back
+    at(42_000, 'follows')
+    expect(said).toEqual([0, 42_000])
+    /* ⚠️ AND A STOP SHORTER THAN THAT IS NOT TOLD FROM A SECOND TAB: Stop and Follow again three
+       seconds apart is one follow to the leader's screen reader, while the line shows both */
+    heard = new Map()
+    said.length = 0
+    at(0, 'follows')
+    at(3000, 'not')
+    at(6000, 'follows')
+    expect(said).toEqual([0])
+  })
+  it('two starting together are said together', () => {
+    expect(leadSaid(new Map(), people('follows', 'follows'), 0).text).toBe(
+      'Bo and Cy are following you.',
+    )
+  })
+  it('every figure about who follows you comes from one list', () => {
+    for (const bo of ['follows', 'not', 'quiet'] as const)
+      for (const cy of ['follows', 'not'] as const) {
+        const p = people(bo, cy)
+        const names = followersOf(p).map((x) => x.name)
+        expect(leadWords(p)).toBe(followersWords(names))
+        /* the first thing said to a leader arriving is exactly what the line then shows */
+        expect(leadSaid(new Map(), p, 0).text ?? '').toBe(leadWords(p))
+      }
   })
 })

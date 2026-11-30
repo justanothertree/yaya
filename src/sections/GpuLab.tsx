@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react'
 import {
@@ -30,6 +31,8 @@ import { YourGames } from '../lab/matches/YourGames'
 import { useFriendsOnToys, useLabMe } from '../lab/social/where'
 import { withWords } from '../lab/social/tour'
 import { TourStrip } from '../lab/social/TourStrip'
+import { BusLine } from '../lab/social/BusPanel'
+import { follows } from '../lab/social/following'
 import { hueFor } from '../party/party'
 
 /**
@@ -113,8 +116,12 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
     stopRescue.current?.()
     stopRescue.current = el ? rescueFocus(el) : null
   }, [])
-  /** the friend whose toy you are going to wherever it goes (src/lab/social/TourStrip.tsx), or null */
-  const [following, setFollowing] = useState<string | null>(null)
+  /** the friend whose toy you are going to wherever it goes (src/lab/social/TourStrip.tsx), or
+      null — a store rather than state, because your `where` tells them (party.ts reads it) */
+  const following = useSyncExternalStore(follows.subscribe, follows.get, follows.get)
+  /* ⚠️ A FOLLOW ENDS WITH THE LAB. As this component's state it went when the Lab unmounted;
+     kept in a module it would outlive the page and go on telling the leader */
+  useEffect(() => () => follows.set(null), [])
   // and a link clicked while the Lab is already open changes only the hash
   useEffect(() => {
     const on = () => {
@@ -122,7 +129,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
       /* a toy named by a link, the roster's 🧪 or a typed address is a toy YOU chose: it ends a
          follow, exactly as the picker does (a follow's own moves replace the address and fire no
          hashchange) */
-      if (linked) setFollowing(null)
+      if (linked) follows.set(null)
       if (linked && DEMOS.some((d) => d.id === linked)) setDemo(linked)
     }
     window.addEventListener('hashchange', on)
@@ -233,9 +240,11 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
       window.dispatchEvent(new Event(TOY_EVENT))
     }
   }, [])
-  /** a toy you chose yourself — which is also how you stop following somebody */
+  /** a toy you chose yourself — which is also how you stop following somebody. ⚠️ THE FOLLOW
+      ENDS FIRST, so the `where` the move sends names no leader (party.ts says the stop at once,
+      then the move says the toy) */
   const pick = (id: DemoId) => {
-    setFollowing(null)
+    follows.set(null)
     show(id)
   }
   const patchFlags = (id: string, patch: Partial<Flags>) =>
@@ -300,7 +309,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
         toys={toys}
         onGo={pick}
         following={following}
-        onFollow={setFollowing}
+        onFollow={follows.set}
         onLead={show}
         filter={filter}
         kindOf={kindOf}
@@ -377,7 +386,12 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
         })}
       </div>
 
-      <p className="lab-line">
+      {/* the party tour in one line, for somebody scrolled down to the toy: it reads its own store,
+          so a countdown ticking in it never renders this page (BusPanel.tsx). Before the Lab's
+          own line rather than inside it, so 🚌 is read first and ⭐ Featured after */}
+      <BusLine />
+      {/* focusable, so a bus button that goes away above it hands the focus here, unscrolled */}
+      <p className="lab-line" tabIndex={-1}>
         {currentFlags?.featured && <span className="lab-badge">⭐ Featured</span>}
         {currentFlags?.experiment && <span className="lab-badge">🧪 Rough edges</span>}
         {viewer.isAdmin && currentFlags?.hidden && (

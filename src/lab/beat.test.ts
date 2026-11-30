@@ -9,6 +9,7 @@ import {
   beatsStack,
   dealRand,
   dropBeat,
+  finishCounts,
   flag,
   newSeed,
   oneOf,
@@ -1045,5 +1046,27 @@ describe('g4: Slide, an endless board from its own seeds', () => {
     expect(beatMessage({ ...link, pushes: 30 }, 'L', link)).toBe(
       '🏁 My go at Slide: 30 pushes on a hard board — the link I was sent said 23 pushes on a hard board. Same board, your go:\nL',
     )
+  })
+})
+
+describe('a finish counts unless it is on a link still on screen (§27, Evan 28 Nov 2026)', () => {
+  const link: Beat = {
+    game: 'pipes',
+    seed: 3_000_000_001,
+    size: 9,
+    wrap: true,
+    secs: 95,
+    turns: 61,
+  }
+  const mine: Beat = { ...link, secs: 80, turns: 58 }
+  it("Back clears the link, and the finish on the board it leaves counts as any other board's", () => {
+    /* the link still on screen: its board is practice */
+    expect(finishCounts(mine, link, false)).toBe(false)
+    /* after Back the address holds no link, so the same finish counts */
+    expect(finishCounts(mine, null, false)).toBe(true)
+  })
+  it("today's board counts on a link too, and a finish on another board is not the link's", () => {
+    expect(finishCounts(mine, link, true)).toBe(true)
+    expect(finishCounts({ ...mine, seed: 7 }, link, false)).toBe(true)
   })
 })

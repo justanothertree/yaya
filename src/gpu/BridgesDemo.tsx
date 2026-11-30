@@ -21,7 +21,7 @@ import { clock, dayNumber } from './daily'
 import { useKept } from './kept'
 import { BeatBanner, BeatShare } from '../lab/BeatShare'
 import { useChallenge } from '../lab/useChallenge'
-import { newSeed, outcome, verdict, type Beat } from '../lab/beat'
+import { finishCounts, newSeed, verdict, type Beat } from '../lab/beat'
 
 const LOOK_NAMES: Record<Saved['look'], string> = { sea: 'Sea', map: 'Old map', night: 'Night' }
 /** seconds added for each hint */
@@ -121,8 +121,7 @@ export function BridgesDemo() {
     setResult(mine)
     /* ⚠️ A LINK'S MAP IS PRACTICE, unless it is today's map here: then it counts exactly as the
        Today's button's would, and the banner said so */
-    const onLink = challenge !== null && outcome(mine, challenge) !== null
-    if (!onLink || daily)
+    if (finishCounts(mine, challenge, daily))
       setSaved((s) => ({
         ...s,
         solvedCount: s.solvedCount + 1,

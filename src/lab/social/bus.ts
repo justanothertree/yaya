@@ -35,7 +35,8 @@
  * answers — a rider on it before anybody else, and never a page still asking itself (`answerers`);
  * a retry goes to the next one along. A rider back from a reload takes its tour back that way, its
  * old page's answer left out of the window (adopt). ⚠️ NOBODY LEADS BEFORE LISTENING: a browser
- * may neither lead nor offer Start until it has heard the tour or listened for SYNC_MS, so
+ * may neither lead nor offer Start until it has heard the tour or listened for SYNC_MS (and,
+ * having asked anybody else here, Start waits START_MS for the retry to be answered), so
  * somebody arriving finds a tour already going rather than starting a second, and a host back from
  * a hidden tab does not lead from a bus everybody else has moved past. When one leads stale
  * anyway, its deputy answers it.
@@ -105,12 +106,17 @@ export type Knobs = {
   STALL_MS: number
   /** everyone: at most one request a second; later presses coalesce, the latest of each kind */
   ASK_GAP_MS: number
-  /** ready requests per person per window (a skipped one included); further presses stay local */
+  /**
+   * ready requests per person per window (a skipped one included), Come too to the stop it
+   * became counted with them; further presses stay local
+   */
   READY_SENDS: number
   /** sit requests per person per stop: one on, one off */
   SIT_SENDS: number
   /** listen this long before leading, and before offering Start */
   SYNC_MS: number
+  /** having asked anybody else here for the tour, wait this long before offering Start */
+  START_MS: number
   /** one hello retry this long after the first */
   HELLO_RETRY_MS: number
   /** then at most one repair this often */
@@ -140,6 +146,7 @@ export const KNOBS: Knobs = {
   READY_SENDS: 3,
   SIT_SENDS: 2,
   SYNC_MS: 1_500,
+  START_MS: 3_500,
   HELLO_RETRY_MS: 3_000,
   HELLO_REPAIR_MS: 5_000,
   MAX_RIDERS: 16,
@@ -263,7 +270,8 @@ export type Bus = {
   freeAt: number
   leaveAt: number
   /* local only, never sent */
-  /** whether I may lead and offer Start: I have listened for SYNC_MS, or heard the tour */
+  /** whether I may lead and offer Start: I have listened for SYNC_MS, or heard the tour (Start
+      also waits START_MS once I have asked anybody else here: canStart) */
   heard: boolean
   /** when I started listening for it: on arriving, or on coming back as the one who would lead */
   syncAt: number
@@ -375,6 +383,12 @@ export type State = {
   free: number
   hold: number
   leave: number
+  /**
+   * How long ago the tour last moved its count on, as the sender knew it, in ms. Nought for a state
+   * that moves it (a publish, a beat); the time since for the bus handed on (a hello's answer, a
+   * stale host's repair). Absent from a build before 28 Nov 2026, and read as nought.
+   */
+  age?: number
 }
 export type Hello = { v: 1; t: 'hello' }
 export type Msg = Req | State | Hello
@@ -531,9 +545,85 @@ export const abandoned = (bus: Bus, ctx: Pick<Ctx, 'now' | 'k'>) =>
   holds(bus) &&
   ((bus.quietSince !== null && ctx.now - bus.quietSince >= ctx.k.ABANDON_MS) || stalled(bus, ctx))
 
-/** whether I may start a tour: I have listened, I am live, and there is no live tour to find */
+/**
+ * Whether I may start a tour: I have listened, I am live, my hello has had time to be answered, and
+ * there is no live tour to find.
+ *
+ * ⚠️ A PAGE THAT HAS ASKED WAITS FOR ITS RETRY TO BE ANSWERED (Evan, 28 Nov 2026,
+ * docs/OPEN-DECISIONS.md §26a). Start used to come at SYNC_MS, 1.5 s, but the first one in line to
+ * hand a returning rider its tour may have crashed and not yet been swept, and then the answer
+ * comes with the retry, HELLO_RETRY_MS later: a press in between started a second tour beside the
+ * friends' one (11 of the verify's 300 random calls). So once a hello has gone to anybody else on
+ * the Lab, Start waits START_MS from listening, the retry plus a round trip, unless a state comes
+ * first. Alone on the Lab nothing is asked, and Start still comes at SYNC_MS.
+ */
 export const canStart = (bus: Bus, ctx: Ctx) =>
-  bus.heard && ctx.meLive && (!holds(bus) || bus.phase === 'end' || abandoned(bus, ctx))
+  bus.heard &&
+  ctx.meLive &&
+  ctx.now >= (startWaitsUntil(bus, ctx.k) ?? 0) &&
+  (!holds(bus) || bus.phase === 'end' || abandoned(bus, ctx))
+/**
+ * When a page that has asked may be offered Start (canStart), or null while it is not waiting.
+ *
+ * ⚠️ A TIME THE CLOCK HAS TO BE ARMED FOR, AND IT WAS NOT. useBus wakes only at the moments the bus
+ * names; the hello's retry is at HELLO_RETRY_MS and this is half a second later, so with nothing
+ * else changing — two friends on the Lab and no tour — the clock slept through it and Start never
+ * came (measured on the dev call: neither of two tabs offered it in 12 s; with a third, only the
+ * one whose clock some other change happened to wake). Named here so the clock asks the rule.
+ */
+export const startWaitsUntil = (
+  bus: Pick<Bus, 'asking' | 'hellos' | 'syncAt'>,
+  k: Pick<Knobs, 'START_MS'>,
+): number | null => (bus.asking && bus.hellos > 0 ? bus.syncAt + k.START_MS : null)
+
+/**
+ * Every moment after `ctx.now` at which this bus can change here by itself — a deadline it holds,
+ * the whole second of a countdown or the whole minute of a hold on screen — for the clock that
+ * drives it (useBus's rearm, which adds this page's own moments to these).
+ *
+ * ⚠️ A RULE THAT TURNS ON A TIME IS ONLY AS GOOD AS A CLOCK ARMED FOR IT. canStart's wait
+ * (startWaitsUntil) was a moment nothing woke for, and Start never came to two friends on the Lab;
+ * the list lived in the hook, where no test could ask it. Here, bus.test.ts drives a page by these
+ * moments alone and asks whether Start comes.
+ */
+export function wakesOf(bus: Bus, ctx: Ctx): number[] {
+  const { k, now } = ctx
+  const b = bus
+  const ts: number[] = []
+  const add = (t: number | null | undefined) => {
+    if (typeof t === 'number' && Number.isFinite(t) && t > now) ts.push(t)
+  }
+  /* a countdown on screen changes on the whole second, and a hold on the whole minute */
+  const every = (t: number, unit: number) => {
+    if (t > now) add(t - (Math.ceil((t - now) / unit) - 1) * unit)
+  }
+  if (!b.heard) add(b.syncAt + k.SYNC_MS)
+  if (b.asking && b.hellos === 1) add(b.lastHello + k.HELLO_RETRY_MS)
+  /* Start, once the wait for an answer is over */
+  add(startWaitsUntil(b, k))
+  if (holds(b) && b.phase !== 'end') {
+    add(b.due)
+    add(b.openAt)
+    add(b.freeAt)
+    add(b.holdUntil)
+    add(b.leaveAt)
+    add(landedAt(b, ctx.people))
+    if (b.phase === 'ready') {
+      add(b.readyAt + k.READY_MIN_MS)
+      every(b.due, 1000)
+    }
+    if (holdOn(b, ctx)) every(b.holdUntil, 60_000)
+    if (b.guideAway !== null) add(b.guideAway + k.GUIDE_GONE_MS)
+    if (b.quietSince !== null) add(b.quietSince + k.ABANDON_MS)
+    /* the moment nobody driving it would leave it abandoned here: Start is drawn then */
+    add(stallsAt(b, k))
+    /* ⚠️ AND, DECIDING IT, THE BEAT (tick): asked for nothing else, the clock may not wake again
+       before the tour's next deadline, ten minutes off between stops — and every screen holding it
+       would give it up in STALL_MS */
+    if (leads(b, ctx)) add(b.stateAt + k.BEAT_MS)
+  }
+  return ts
+}
 
 /* ── the host ──────────────────────────────────────────────────────────────────────────────── */
 
@@ -1034,7 +1124,9 @@ function requestFor(bus: Bus, ctx: Ctx, p: Press): Req | null {
  *
  * ⚠️ A PRESS PAST ITS CAP STAYS HERE. Three ready requests a window and two sits a stop are
  * what anybody's browser sends; a fourth press still changes this browser's own consent
- * (consentAfter), which is what moves it, and the host simply goes on believing the third.
+ * (consentAfter), which is what moves it, and the host simply goes on believing the third. Come
+ * too is counted with its window, here as at the host (adopt keeps the count through the
+ * departure), and is not offered once the three are spent (busWords's spentFor).
  */
 export function ask(bus: Bus, ctx: Ctx, p: Press): Step {
   if (!holds(bus) || !ctx.meLive || bus.phase === 'end') return none(bus)
@@ -1155,6 +1247,9 @@ export function wireOf(bus: Bus, present: ReadonlySet<string>, now: number): Sta
     free: remaining(bus.freeAt, now),
     hold: remaining(bus.holdUntil, now),
     leave: remaining(bus.leaveAt, now),
+    /* ⚠️ THE TOUR'S AGE GOES WITH IT, so the 30 s counts from the last time it moved (stalled)
+       on a screen that takes it up from a hand-back too, never from when the hand-back came */
+    age: remaining(now, bus.stateAt),
   }
 }
 
@@ -1277,8 +1372,9 @@ function readState(x: Record<string, unknown>): State | null {
   if (toy !== null && (!isToyId(toy) || visited.has(toy) || !mayStopAt(toy))) return null
   if (!indexes(ready, n) || !indexes(no, n) || !indexes(went, n) || !indexes(busy, n)) return null
   if (ready.some((i) => no.includes(i))) return null
-  const { left, open, free, hold, leave } = x
+  const { left, open, free, hold, leave, age } = x
   if (![left, open, free, hold, leave].every((t) => int(t, 0, MAX_TIMER_MS))) return null
+  if (age !== undefined && !int(age, 0, MAX_TIMER_MS)) return null
   /* a counted game stars at most its two players */
   const stars = rs.reduce((a, r) => a + (r[2] ?? 0), 0)
   if (stars > 2 * ss.reduce((a, s) => a + s.games.length, 0)) return null
@@ -1303,6 +1399,7 @@ function readState(x: Record<string, unknown>): State | null {
     free: free as number,
     hold: hold as number,
     leave: leave as number,
+    ...(age !== undefined && { age: age as number }),
   }
 }
 
@@ -1388,10 +1485,17 @@ function adopt(bus: Bus, s: State, from: string, ctx: Ctx): Bus {
     leaveAt: leaveOf(bus, s, ctx),
     heard: true,
     asking: false,
+    /* ⚠️ A WINDOW'S COUNT OUTLIVES ITS DEPARTURE, as the host's does: Come too is a `ready` for the
+       same departure and toy, and decide counts both under one key. Forgotten here as the bus left,
+       a Come too after three answers in the window was drawn, pressed and sent as a fourth — refused
+       by the host, while this page's own consent moved the rider anyway: "with 1 rider" on every
+       screen and two at the stop (measured on the dev call, 28 Nov 2026). Only a window that closed
+       without becoming the stop (a skip, the bus handed on) is forgotten. */
     presses: !same
       ? {}
       : bus.phase === 'ready' &&
-          !(s.phase === 'ready' && s.toy === bus.toy && s.stops.length === bus.stops.length)
+          !(s.phase === 'ready' && s.toy === bus.toy && s.stops.length === bus.stops.length) &&
+          !(s.stops.length === bus.stops.length + 1 && s.stops[bus.stops.length]?.toy === bus.toy)
         ? closeWindow(bus.presses, bus.stops.length + 1, bus.toy)
         : bus.presses,
     sits: same ? bus.sits : {},
@@ -1399,8 +1503,11 @@ function adopt(bus: Bus, s: State, from: string, ctx: Ctx): Bus {
     guideAway: same && s.guide === bus.guide ? bus.guideAway : null,
     quietSince: same ? bus.quietSince : null,
     /* ⚠️ THE LIVENESS CLOCK MOVES ONLY WITH THE COUNT: a tour taken up here, or a state of mine one
-       count on. The same count again is the bus handed on (stalled) */
-    stateAt: same && s.seq <= bus.seq ? bus.stateAt : now,
+       count on. The same count again is the bus handed on (stalled). ⚠️ AND IT IS SET TO WHEN THE
+       TOUR MOVED, NOT TO WHEN THIS STATE CAME (Evan, 28 Nov 2026, §26b): the sender says how long
+       ago that was (`age`), so a newcomer handed a tour nobody has driven for 20 s gives it up 10 s
+       later, where it used to wait a fresh STALL_MS from the hand-back, up to twice the bound */
+    stateAt: same && s.seq <= bus.seq ? bus.stateAt : now - (s.age ?? 0),
     /* ⚠️ A CLOCK RUN OUT IS SENT AS NOUGHT, so only a roll the first state of it shows came while
        `freeAt` was still ahead is known to be the guide's; whatever this browser knew of the same
        roll, by the same guide, stands */
@@ -1668,6 +1775,25 @@ export function outbox(k: Pick<Knobs, 'STATE_GAP_MS' | 'ASK_GAP_MS'>): Outbox {
 
 /** what a press here said it would leave behind: the seat it named, or the match */
 export type Leaves = { seat: string } | { match: true } | null
+/**
+ * What a yes leaves behind, as its button SAID (busWords's `leaves`): the seat on the toy on
+ * screen for "Leave my game and go", while that is still where the seat is; the match for "Leave
+ * this match and go"; nothing for a plain Take me there.
+ *
+ * ⚠️ NEVER READ OFF THE PAGE AT THE PRESS. It was — seated means `{ seat }` — so a plain "Take me
+ * there" drawn a moment before you sat down, pressed a moment after, took you out of a game the
+ * button never mentioned; and the line above the toy, drawn from a store, can lag the page by a
+ * render. A yes that named nothing leaves nothing, and the hop offers instead (rideStep).
+ */
+export function leavesFrom(
+  said: 'seat' | 'match' | undefined,
+  held: string | null,
+  current: string | null,
+): Leaves {
+  if (said === 'seat')
+    return held !== null && current !== null && held === current ? { seat: current } : null
+  return said === 'match' ? { match: true } : null
+}
 /**
  * This browser's yes to one departure: the tour, which departure, and the toy — a move goes to
  * that toy for that departure or nowhere. `come` for Come too, which lands after everybody.
