@@ -218,7 +218,9 @@ describe('your name for calls', () => {
     render(<Chat authed />)
     await settle()
     expect(screen.queryByTestId('voicebar')).toBeNull()
-    const notice = screen.getByText(/Couldn.t load your name for calls/)
+    /* what failed is the account, not the name, and the notice says so (third review) */
+    expect(screen.queryByText(/your name for calls/)).toBeNull()
+    const notice = screen.getByText(/Couldn.t load your account for calls/)
     session = 'ok'
     /* the thread's own Retry — the list has one too, for who is online */
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
@@ -394,5 +396,36 @@ describe('found in the second review', () => {
     await settle()
     expect(openThread()).toBe('Bo')
     expect(marked).not.toContain('r1')
+  })
+})
+
+describe('found in the third review', () => {
+  const LOUNGE = { ...ROOM, id: 'lg', kind: 'lounge', name: 'The Lounge' }
+
+  /* the first version of this asserted only "no Join" after Retry — which an unknown answer
+     satisfies as well as "in", so Retry could have asked nothing and passed */
+  it('Retry of a failed opt-in read brings back Leave for a member who is in', async () => {
+    window.location.hash = '#chat?room=lg'
+    answers.list_chat_overview = [ok([ROOM, LOUNGE])]
+    answers.my_lounge_opt_in = [refused, ok(true)]
+    answers.my_lounge_presence_id = [ok('pid-1')]
+    render(<Chat authed />)
+    await settle()
+    expect(screen.queryByRole('button', { name: /^Leave/ })).toBeNull()
+    const notice = screen.getByText(/Couldn.t load whether you.re in the Lounge/)
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Leave' })).toBeTruthy()
+  })
+
+  it('a failed session read in the Lounge is said as the account, never as your name', async () => {
+    window.location.hash = '#chat?room=lg'
+    session = 'fail'
+    answers.list_chat_overview = [ok([ROOM, LOUNGE])]
+    answers.my_lounge_opt_in = [ok(true)]
+    render(<Chat authed />)
+    await settle()
+    expect(screen.queryByText(/your name for calls/)).toBeNull()
+    expect(screen.getByText(/Couldn.t load your account for calls/)).toBeTruthy()
   })
 })

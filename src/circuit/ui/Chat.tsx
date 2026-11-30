@@ -683,7 +683,10 @@ export function Chat({
                 (idRead.state === 'failed' ||
                   (nameRead.state === 'failed' && room.kind !== 'lounge')) && (
                   <CouldNotLoad
-                    what="your name for calls"
+                    /* the account when that is what failed — the name only where a call says it */
+                    what={
+                      idRead.state === 'failed' ? 'your account for calls' : 'your name for calls'
+                    }
                     onRetry={() => void retryWho()}
                     retrying={whoRetrying}
                   />
