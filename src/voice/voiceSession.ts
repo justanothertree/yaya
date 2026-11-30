@@ -96,6 +96,12 @@ export type VoiceState = {
    * presence may carry for the call's room. In the Lounge it is the Lounge name (callName.ts).
    */
   myName: string | null
+  /**
+   * The id this call joined with — the `from` on everything it sends, and so the only key voice
+   * presence may carry for the call's room. In the Lounge it is the id the server issued, never
+   * the account id (callName.ts).
+   */
+  myId: string | null
   /** true from pressing Call until the room accepts (or refuses) us — the button says so,
    *  and a second press while it's set is ignored rather than double-opening the mic */
   joining: boolean
@@ -425,6 +431,7 @@ const IDLE: VoiceState = {
   roomKind: null,
   inCall: false,
   myName: null,
+  myId: null,
   joining: false,
   muted: false,
   peers: [],
@@ -745,6 +752,7 @@ export function devCall(
     roomName: 'Dev call',
     roomKind,
     myName: me.name,
+    myId: me.id,
     muted: true,
     peers: [],
   })
@@ -1525,6 +1533,7 @@ export const voiceSession = {
       roomName,
       roomKind: roomKind ?? null,
       myName: displayName,
+      myId: userId,
       muted: false,
       peers: [],
     })

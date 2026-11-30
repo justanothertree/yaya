@@ -13,13 +13,19 @@ import { getSupabaseClient } from '../finance/client'
  * and gates it through the same `chat_room_member` rule every room kind already uses.
  *
  * Same shape as useVoicePresence for the same reasons: one channel per room (so the gate
- * applies per room, never a single broadcast that leaks who's where), presence keyed by user id
+ * applies per room, never a single broadcast that leaks who's where), presence keyed by PERSON
  * (a shared key undercounts), and you only ever announce yourself in the room you're actually
  * looking at.
+ *
+ * ⚠️ BY PERSON, NOT BY ACCOUNT ID. A presence key is visible to everybody on the channel, and this
+ * hook's only caller is the Lounge — where the account behind an alias is the one thing nobody
+ * may read. So the key is the opaque id `my_lounge_presence_id()` issues (loungeName.ts): one per
+ * person, stable across their tabs, and new with every new Lounge name.
  */
 export function useRoomPresence(
   roomId: string | null,
-  myId: string | null,
+  /** the key to announce yourself under — null until it is known, which watches without it */
+  myKey: string | null,
   /**
    * what to announce yourself as — or `null` to announce NOTHING while still seeing who is here.
    * The Lounge passes null until the server has confirmed your Lounge name, so a failed read can
@@ -30,7 +36,7 @@ export function useRoomPresence(
   const [names, setNames] = useState<string[]>([])
 
   useEffect(() => {
-    if (!myId || !roomId) {
+    if (!roomId) {
       setNames([])
       return
     }
@@ -54,14 +60,15 @@ export function useRoomPresence(
       }
       if (gone) return // unmounted while we waited — don't subscribe a channel nobody owns
       ch = sb.channel(`room:${roomId}`, {
-        config: { presence: { key: myId }, private: true },
+        /* with no key of our own, the server assigns one; nothing is tracked under it */
+        config: { presence: { key: myKey ?? '' }, private: true },
       })
       ch.on('presence', { event: 'sync' }, () => {
         const state = ch!.presenceState() as Record<string, Array<{ name?: string }>>
         setNames(Object.entries(state).map(([, metas]) => metas[0]?.name || 'Someone'))
       })
       ch.subscribe((status) => {
-        if (status === 'SUBSCRIBED' && myName) void ch!.track({ name: myName })
+        if (status === 'SUBSCRIBED' && myKey && myName) void ch!.track({ name: myName })
       })
     })()
     return () => {
@@ -71,7 +78,7 @@ export function useRoomPresence(
         void sb.removeChannel(ch)
       }
     }
-  }, [roomId, myId, myName])
+  }, [roomId, myKey, myName])
 
   return names
 }

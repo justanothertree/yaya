@@ -60,7 +60,7 @@ import { useReveal } from './hooks/useReveal'
 import { useNoPullToRefresh } from './hooks/useNoPullToRefresh'
 import { useNotifications, type Notice } from './hooks/useNotifications'
 import { useVoicePresence } from './voice/useVoicePresence'
-import { presenceNameInCall } from './circuit/callName'
+import { presenceKeyInCall, presenceNameInCall } from './circuit/callName'
 import { armRingtone, playCallSound } from './voice/ringtone'
 import { startIdleWatch } from './hooks/presenceStatus'
 import { useVoiceSession } from './voice/useVoiceSession'
@@ -840,7 +840,9 @@ export default function App() {
   const voice = useVoiceSession()
   const livePresence = useVoicePresence(
     previewMember ? [] : notifications.rooms.map((r) => r.id),
-    peekPersistedUserId(),
+    /* the key the call joined with — the issued id in a Lounge call, never the account id, which
+       every Lounge member could read off the channel (see callName.ts) */
+    presenceKeyInCall(voice, peekPersistedUserId()),
     /* the name the call joined with — the Lounge name in a Lounge call, never the full real name,
        which every Lounge member's room list and bell would show (see callName.ts) */
     presenceNameInCall(voice, me.name ?? 'Someone'),

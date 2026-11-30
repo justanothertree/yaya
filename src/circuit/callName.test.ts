@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { LOUNGE_NAME_PENDING, type LoungeName } from './loungeName'
-import { callNameFor, presenceNameInCall } from './callName'
+import {
+  LOUNGE_ID_PENDING,
+  LOUNGE_NAME_PENDING,
+  loungeIdRead,
+  type LoungeId,
+  type LoungeName,
+} from './loungeName'
+import { callIdFor, callNameFor, presenceKeyInCall, presenceNameInCall } from './callName'
 
 /**
  * Who a call announces you as.
@@ -38,5 +44,75 @@ describe('the name presence carries for the room a call is in', () => {
 
   it('is your usual name when there is no call', () => {
     expect(presenceNameInCall({ inCall: false, myName: null }, REAL)).toBe(REAL)
+  })
+})
+
+/**
+ * Who a call and its presence say you ARE — the half the alias fixes above left standing.
+ *
+ * ⚠️ A NAME IS NOT THE ONLY THING A CHANNEL SHOWS. Lounge presence was keyed by the account id
+ * (`presence: { key: myId }`), and a presence key is visible to everybody on the channel; the
+ * Lounge call stamped every hello, offer and ice with `from: <account id>` beside the alias. So any
+ * member could read the account behind an alias out of presenceState() (Evan, 29 Nov 2026: "Key
+ * Lounge presence by a server-issued opaque id, so an alias can't be linked back to an account").
+ */
+const ACCOUNT = '6f1c2b1e-0000-4000-a000-0000000000aa'
+const ISSUED = '9d0e4a77-0000-4000-b000-0000000000bb'
+const issued = (id: string | null): LoungeId => ({ status: 'known', id })
+
+describe('the id a call is in as', () => {
+  it('in the Lounge it is the id the server issued, never the account id', () => {
+    expect(callIdFor('lounge', issued(ISSUED), ACCOUNT)).toBe(ISSUED)
+  })
+
+  it('in the Lounge, with that id pending, failed or never issued, there is no id — no call', () => {
+    expect(callIdFor('lounge', LOUNGE_ID_PENDING, ACCOUNT)).toBeNull()
+    expect(callIdFor('lounge', { status: 'failed' }, ACCOUNT)).toBeNull()
+    expect(callIdFor('lounge', issued(null), ACCOUNT)).toBeNull()
+  })
+
+  it('everywhere else it is the account id, as before — those rooms know who you are', () => {
+    expect(callIdFor('dm', issued(ISSUED), ACCOUNT)).toBe(ACCOUNT)
+    expect(callIdFor('circuit', LOUNGE_ID_PENDING, ACCOUNT)).toBe(ACCOUNT)
+    expect(callIdFor(undefined, { status: 'failed' }, ACCOUNT)).toBe(ACCOUNT)
+  })
+})
+
+describe('the key voice presence carries for the room a call is in', () => {
+  it('is the id the call joined with — the issued one in a Lounge call', () => {
+    expect(presenceKeyInCall({ inCall: true, myId: ISSUED }, ACCOUNT)).toBe(ISSUED)
+  })
+
+  it('is the account id with no call, when nothing is tracked under it', () => {
+    expect(presenceKeyInCall({ inCall: false, myId: null }, ACCOUNT)).toBe(ACCOUNT)
+  })
+
+  it('nothing a Lounge call is keyed by, or stamps on what it sends, is the account id', () => {
+    /* the world's question, asked of the whole chain: join with what Chat hands VoiceBar, then
+       key presence with what App derives from the call that joined */
+    const joined = callIdFor('lounge', issued(ISSUED), ACCOUNT)
+    const key = presenceKeyInCall({ inCall: true, myId: joined }, ACCOUNT)
+    expect([joined, key]).not.toContain(ACCOUNT)
+  })
+})
+
+describe('reading the issued id', () => {
+  it('an answer is the id', () => {
+    expect(loungeIdRead({ data: ISSUED, error: null })).toEqual(issued(ISSUED))
+  })
+
+  it('no id, because there is no Lounge name to be present as, is an answer too', () => {
+    expect(loungeIdRead({ data: null, error: null })).toEqual(issued(null))
+  })
+
+  it('an error is a failure, never an id — and never the account id standing in for one', () => {
+    expect(loungeIdRead({ data: null, error: { message: 'offline' } })).toEqual({
+      status: 'failed',
+    })
+  })
+
+  it('an answer that is not an id is a failure rather than something to key presence with', () => {
+    expect(loungeIdRead({ data: 42, error: null })).toEqual({ status: 'failed' })
+    expect(loungeIdRead({ data: '', error: null })).toEqual({ status: 'failed' })
   })
 })

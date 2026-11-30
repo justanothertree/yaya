@@ -116,3 +116,32 @@ export async function joinLounge(
   const { error } = await rpc('set_lounge_opt_in', { p_on: true })
   return { joined: !error, lounge, problem: error ? error.message : null }
 }
+
+/**
+ * The id the Lounge knows you by — issued by `my_lounge_presence_id()`, never the account id.
+ *
+ * ⚠️ THE SAME THREE STATES AS THE NAME, for the same reason. Presence keys and a call's `from` are
+ * read by everybody on the channel, so "not loaded" must mean "not announced", never "use the
+ * account id meanwhile" — a stand-in here would publish the exact link this id exists to break.
+ * `known` with no id is the server saying there is no Lounge name to be present as.
+ */
+export type LoungeId =
+  | { status: 'pending' }
+  | { status: 'failed' }
+  | { status: 'known'; id: string | null }
+
+export const LOUNGE_ID_PENDING: LoungeId = { status: 'pending' }
+
+/** A supabase-js answer, read so that only a real id is believed. */
+export function loungeIdRead(res: { data: unknown; error: unknown }): LoungeId {
+  if (res.error) return { status: 'failed' }
+  if (res.data === null) return { status: 'known', id: null }
+  return typeof res.data === 'string' && res.data
+    ? { status: 'known', id: res.data }
+    : { status: 'failed' }
+}
+
+/** The id to be present as, or null — nothing is announced under null. */
+export function loungeIdOf(s: LoungeId): string | null {
+  return s.status === 'known' ? s.id : null
+}
