@@ -1,0 +1,253 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+/**
+ * A profile page as a member sees it when one of its reads fails — rendered, not reasoned about.
+ * Every case is a read that used to take `data` and draw the failure as an answer: "Nothing to
+ * show yet", "0 trophies", no People card, an empty page, a friend button that kept its old
+ * standing (docs/2026-11-27-supabase-failure-audit.md, Profile.tsx). The children that are not
+ * about these reads are stand-ins; ProfileBlocksView is the real one, because it is where the
+ * answers are drawn.
+ */
+
+type Answer = { data: unknown; error: unknown; status?: number }
+const ok = (data: unknown): Answer => ({ data, error: null, status: 200 })
+const refused: Answer = { data: null, error: { message: 'upstream timeout' }, status: 504 }
+
+const BLOCKS = [
+  { id: 'a', block_type: 'activity', size: 'half', config: {}, visibility: 'friends' },
+  { id: 's', block_type: 'stats', size: 'half', config: {}, visibility: 'friends' },
+  { id: 't', block_type: 'trophies', size: 'half', config: {}, visibility: 'friends' },
+]
+/* every field ProfileData declares, so the page renders as it would for a real member */
+const BO_FIELDS = () => ({
+  username: 'bo',
+  first_name: 'Bo',
+  member_since: '2026-01-01T00:00:00Z',
+  is_me: false,
+  friend_status: null,
+  shared_circuits: [],
+  movies_rated: 0,
+  snake_best: null,
+  viewer_snake_best: null,
+  activity_visibility: 'friends',
+  look: null,
+})
+const BO = BO_FIELDS()
+
+/** what each rpc answers, one entry per call, the last repeating — a promise is held back */
+let answers: Record<string, (Answer | Promise<Answer>)[]> = {}
+const calls: string[] = []
+function next(fn: string): Answer | Promise<Answer> {
+  calls.push(fn)
+  const q = answers[fn] ?? [ok([])]
+  return q.length > 1 ? q.shift()! : q[0]
+}
+
+const fake = {
+  auth: { getSession: async () => ({ data: { session: { user: { id: 'me-1' } } }, error: null }) },
+  rpc: (fn: string) => Promise.resolve(next(fn)),
+  channel: () => {
+    const ch = { on: () => ch, subscribe: () => ch }
+    return ch
+  },
+  removeChannel: () => Promise.resolve(),
+}
+
+vi.mock('../finance/client', () => ({
+  getSupabaseClient: () => fake,
+  getSupabaseClientOrNull: () => fake,
+}))
+vi.mock('../dev/previewMember', () => ({
+  previewMember: false,
+  PREVIEW_ME: { id: 'x', name: 'x' },
+  PREVIEW_PROFILES: {},
+  previewMyBlocks: () => [],
+}))
+vi.mock('../profile/SiteBackdrop', () => ({ SiteBackdrop: () => null }))
+vi.mock('../voice/ProfileCall', () => ({ ProfileCall: () => null }))
+vi.mock('../lab/matches/ProfileChallenge', () => ({
+  ProfileChallenge: () => null,
+  ProfileChallengeButton: () => null,
+}))
+vi.mock('../components/friendRoster', () => ({ useFriendRoster: () => null }))
+vi.mock('../profile/pageWriterLive', () => ({
+  writerFor: () => ({
+    known: () => null,
+    peekOrphan: () => null,
+    subscribe: () => () => {},
+    load: async () => ({ failed: 'failed' }),
+  }),
+}))
+
+const { Profile } = await import('./Profile')
+
+/** an answer the test releases when it chooses */
+function held() {
+  let release!: (a: Answer) => void
+  const p = new Promise<Answer>((r) => (release = r))
+  return { p, release }
+}
+/** walk to another page the way a link does: the hash changes under a mounted page */
+const walkTo = (u: string) => {
+  window.location.hash = '#profile?u=' + u
+  window.dispatchEvent(new HashChangeEvent('hashchange'))
+}
+const CY = { ...BO_FIELDS(), username: 'cy', first_name: 'Cy' }
+const SNAKE = { kind: 'snake_score', at: '2026-11-01T00:00:00Z', detail: null, score: 4242 }
+
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+  })
+
+beforeEach(() => {
+  calls.length = 0
+  window.location.hash = '#profile?u=bo'
+  answers = {
+    get_member_profile: [ok(BO)],
+    get_profile_blocks: [ok(BLOCKS)],
+    get_member_activity: [ok([])],
+    get_member_trophies: [ok([])],
+    list_achievements: [ok([])],
+    list_member_directory: [ok([{ username: 'cy', name: 'Cy', is_friend: true }])],
+    get_public_profile: [ok({ ...BO, blocks: BLOCKS })],
+    get_public_activity: [ok([])],
+    request_friend: [ok(null)],
+  }
+})
+afterEach(cleanup)
+
+/** the card a block heading sits in */
+const card = (heading: RegExp) => screen.getByText(heading, { selector: 'h3' }).closest('.card')!
+
+describe('a page whose reads all answered', () => {
+  it('says plainly that there is nothing yet', async () => {
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText('Nothing to show yet.')).toBeTruthy()
+    expect(screen.getByText('0 trophies')).toBeTruthy()
+    expect(screen.queryByText(/Couldn.t load/)).toBeNull()
+  })
+})
+
+describe('a page whose reads failed', () => {
+  it('activity: said, never "Nothing to show yet", and Retry asks again', async () => {
+    answers.get_member_activity = [refused, ok([])]
+    render(<Profile authed />)
+    await settle()
+    const box = card(/Activity/)
+    expect(within(box as HTMLElement).queryByText('Nothing to show yet.')).toBeNull()
+    fireEvent.click(within(box as HTMLElement).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByText('Nothing to show yet.')).toBeTruthy()
+    expect(screen.queryByText(/Couldn.t load activity/)).toBeNull()
+  })
+
+  it('trophies: said in both places that count them, never "0 trophies"', async () => {
+    answers.get_member_trophies = [refused]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.queryByText('0 trophies')).toBeNull()
+    expect(screen.getAllByText(/Couldn.t load trophies/)).toHaveLength(2)
+  })
+
+  it('the People list: said where the card was left out, and Retry brings it', async () => {
+    answers.list_member_directory = [refused, ok([{ username: 'cy', name: 'Cy', is_friend: true }])]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText(/Couldn.t load the people list/)).toBeTruthy()
+    fireEvent.click(within(card(/People/) as HTMLElement).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.queryByText(/the people list/)).toBeNull()
+    expect(screen.getByText('Cy')).toBeTruthy()
+  })
+
+  it('the page itself: said, never an empty page', async () => {
+    answers.get_profile_blocks = [refused, ok(BLOCKS)]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText(/Couldn.t load Bo.s page/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.queryByText(/Bo.s page/)).toBeNull()
+    expect(screen.getByText('Nothing to show yet.')).toBeTruthy()
+  })
+})
+
+describe('a friend action', () => {
+  it('a refresh that fails after it is said, and Retry shows the new standing', async () => {
+    answers.get_member_profile = [ok(BO), refused, ok({ ...BO, friend_status: 'pending_out' })]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    expect(screen.getByText(/Couldn.t load where you stand with Bo/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+    expect(screen.queryByText(/where you stand/)).toBeNull()
+  })
+
+  it('a refusal is said, not dropped', async () => {
+    answers.request_friend = [{ data: null, error: { message: 'You cannot add yourself.' } }]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    expect(screen.getByText('You cannot add yourself.')).toBeTruthy()
+  })
+})
+
+describe('a published page, seen signed out', () => {
+  it('a failed feed is said, never "Nothing public here"', async () => {
+    answers.get_public_activity = [refused, ok([])]
+    render(<Profile authed={false} />)
+    await settle()
+    expect(screen.queryByText(/Nothing public here/)).toBeNull()
+    expect(screen.getByText(/Couldn.t load activity/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByText(/Nothing public here/)).toBeTruthy()
+  })
+})
+
+describe('an answer for a page you have walked away from', () => {
+  it('a friend action’s refresh does not put Bo back on Cy’s page', async () => {
+    const refresh = held()
+    answers.get_member_profile = [ok(BO), refresh.p, ok(CY)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    walkTo('cy')
+    await settle()
+    refresh.release(ok({ ...BO, friend_status: 'pending_out' }))
+    await settle()
+    expect(screen.queryByRole('button', { name: 'Request sent' })).toBeNull()
+    expect(screen.getAllByText('Cy').length).toBeGreaterThan(0)
+  })
+
+  /* the next page's own feed read would supersede it — but only once that page has loaded, and
+     until then its blocks would be drawn with the last page's feed */
+  it('a published page’s feed does not land on the next published page', async () => {
+    const boFeed = held()
+    const cyPage = held()
+    const cyFeed = held()
+    answers.get_public_profile = [ok({ ...BO, blocks: BLOCKS }), cyPage.p]
+    answers.get_public_activity = [boFeed.p, cyFeed.p]
+    render(<Profile authed={false} />)
+    await settle()
+    walkTo('cy')
+    await settle()
+    boFeed.release(ok([SNAKE])) // lands while Cy's page is still loading
+    await settle()
+    cyPage.release(ok({ ...CY, blocks: BLOCKS })) // Cy's page draws; its own feed is still out
+    await settle()
+    expect(screen.queryByText(/4242/)).toBeNull()
+    cyFeed.release(ok([]))
+    await settle()
+    expect(screen.getByText(/Nothing public here/)).toBeTruthy()
+  })
+})
