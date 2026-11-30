@@ -1,4 +1,4 @@
-import { loungePresenceName, type LoungeName } from './loungeName'
+import { loungeIdOf, loungePresenceName, type LoungeId, type LoungeName } from './loungeName'
 
 /**
  * Who a call announces you as — the second half of "the Lounge never gets your real name".
@@ -26,4 +26,32 @@ export function presenceNameInCall(
   realName: string,
 ): string {
   return voice.inCall && voice.myName ? voice.myName : realName
+}
+
+/**
+ * Who a call IS, on the wire — the `from` on its hello, offer, ice and every party message.
+ *
+ * ⚠️ A NAME IS NOT THE ONLY THING A CHANNEL SHOWS. With the alias held everywhere, the Lounge still
+ * published the account behind it twice over: presence was keyed by the account id, and the call
+ * stamped it on everything it sent. So a Lounge call is in as the id `my_lounge_presence_id()`
+ * issued — or is not in at all while that id is not known, because the only stand-in there is to
+ * reach for is the account id. Every other room is among people who know who you are.
+ */
+export function callIdFor(
+  kind: 'lounge' | 'dm' | 'circuit' | undefined,
+  lounge: LoungeId,
+  realId: string,
+): string | null {
+  return kind === 'lounge' ? loungeIdOf(lounge) : realId
+}
+
+/**
+ * The key voice presence carries for the call's room: the id the call joined with. Only that room
+ * is ever tracked, so with no call the key is never shown to anybody.
+ */
+export function presenceKeyInCall(
+  voice: { inCall: boolean; myId: string | null },
+  realId: string | null,
+): string | null {
+  return voice.inCall && voice.myId ? voice.myId : realId
 }
