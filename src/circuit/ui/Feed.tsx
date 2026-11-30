@@ -252,6 +252,11 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
   }
   /** what the last kudos, comment or delete came back with, when it did not land */
   const [said, setSaid] = useState<Said | null>(null)
+  /* every kudos, post and delete takes a place in line, so the message line can tell an action
+     begun after a failure appeared from one that was already in flight beside it — see sayAfter */
+  const line = useRef(0)
+  const answer = (from: string, started: number, why: string | null) =>
+    setSaid((was) => sayAfter(was, from, why, started, line.current))
   const [posting, setPosting] = useState(false)
   /* ⚠️ THE BOX KEEPS ITS TEXT UNTIL THE INSERT HAS LANDED. It was emptied the instant Post was
      pressed, so a comment the server refused — or one sent with no session to send it as — was
@@ -260,9 +265,10 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
     const sent = draft
     if (!sent.trim() || posting) return
     setPosting(true)
+    const started = ++line.current
     void social.addComment(logId, sent, me).then((why) => {
       setPosting(false)
-      setSaid((was) => sayAfter(was, 'post', why))
+      answer('post', started, why)
       setDraft((now) => afterPost(now, sent, why))
     })
   }
@@ -276,14 +282,12 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
   const kudo = (emoji: string) => {
     if (kudoing.current.has(emoji)) return
     kudoing.current.add(emoji)
+    const started = ++line.current
     void social
       .toggleReaction(logId, emoji, me)
       .then(
-        (why) => setSaid((was) => sayAfter(was, 'kudo:' + emoji, why)),
-        () =>
-          setSaid((was) =>
-            sayAfter(was, 'kudo:' + emoji, 'Couldn’t change that kudos. Try again.'),
-          ),
+        (why) => answer('kudo:' + emoji, started, why),
+        () => answer('kudo:' + emoji, started, 'Couldn’t change that kudos. Try again.'),
       )
       .finally(() => kudoing.current.delete(emoji))
   }
@@ -401,11 +405,12 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
               {c.user_id === social.uid && (
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    const started = ++line.current
                     void social
                       .deleteComment(c.id)
-                      .then((why) => setSaid((was) => sayAfter(was, 'delete:' + c.id, why)))
-                  }
+                      .then((why) => answer('delete:' + c.id, started, why))
+                  }}
                   aria-label="Delete your comment"
                   title="Delete"
                   style={{

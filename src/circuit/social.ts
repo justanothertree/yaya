@@ -291,14 +291,32 @@ export function useFeedSocial(enabled: boolean): FeedSocial {
   }
 }
 
-/** The card's one line about the last thing that did not land, and which action said it. */
-export type Said = { text: string; from: string }
+/**
+ * The card's one line about the last thing that did not land: what it says, which action said it,
+ * and the latest place in line handed out when it appeared.
+ */
+export type Said = { text: string; from: string; seen: number }
 
 /**
- * The line after an action answers. A failure says so, replacing whatever was there; a success
- * clears only ITS OWN earlier failure. ⚠️ Two different kudos may be in flight at once, and when the
- * line was simply replaced by every answer, a sibling that landed a moment later wiped a refusal
- * before anybody could read it (found in the third review).
+ * The line after an action answers. Every action takes a place in line (`started`) when it begins;
+ * `now` is the latest place handed out when its answer arrives.
+ *
+ * A failure says so, replacing whatever was there. A success clears the line when it is the same
+ * action's, or when it was STARTED AFTER the failure appeared — the person has acted since seeing it.
+ * ⚠️ BOTH HALVES WERE FOUND IN REVIEW. Replaced by every answer, a sibling kudos that was already in
+ * flight wiped a refusal the moment after it appeared (third review); cleared only by the same
+ * action, a failed delete stayed for ever, because the comment was gone and its own success could
+ * never come (fourth review). In flight beside it, keep it; begun after it, clear it.
  */
-export const sayAfter = (prev: Said | null, from: string, why: string | null): Said | null =>
-  why ? { text: why, from } : prev?.from === from ? null : prev
+export const sayAfter = (
+  prev: Said | null,
+  from: string,
+  why: string | null,
+  started: number,
+  now: number,
+): Said | null =>
+  why
+    ? { text: why, from, seen: now }
+    : prev && (prev.from === from || started > prev.seen)
+      ? null
+      : prev

@@ -115,18 +115,26 @@ describe('found in the second review, 29 Nov 2026', () => {
   })
 })
 
-describe('found in the third review, 29 Nov 2026', () => {
-  it('a kudos that failed keeps its message when a sibling kudos lands just after it', () => {
-    /* two emojis may now be in flight at once; they share one line, and the success that finished
-       last used to wipe the failure before anybody could read it */
-    const failed = sayAfter(null, 'kudo:🔥', 'Couldn’t give that kudos. Try again.')
-    expect(sayAfter(failed, 'kudo:👍', null)).toEqual(failed)
+describe('the card’s message line (third and fourth reviews, 29 Nov 2026)', () => {
+  /* sayAfter(prev, from, why, started, now): `started` is the action's place in line, `now` the
+     latest place handed out when its answer arrives */
+  it('a failure stays when a sibling that was already in flight lands just after it', () => {
+    /* two emojis in flight at once share one line; the later success used to wipe the refusal */
+    const failed = sayAfter(null, 'kudo:🔥', 'Couldn’t give that kudos. Try again.', 1, 2)
+    expect(sayAfter(failed, 'kudo:👍', null, 2, 2)).toEqual(failed)
   })
 
-  it('an action that lands clears its own earlier failure, and a new failure replaces any message', () => {
-    const failed = sayAfter(null, 'kudo:🔥', 'Couldn’t give that kudos. Try again.')
-    expect(sayAfter(failed, 'kudo:🔥', null)).toBeNull()
-    expect(sayAfter(failed, 'post', 'Couldn’t post that.')).toEqual({
+  it('a failure clears once anything the person does AFTER seeing it lands', () => {
+    /* keyed to the failed action alone, a failed delete stayed for ever: the comment was gone, so
+       its own success could never come */
+    const failed = sayAfter(null, 'delete:c1', 'Couldn’t delete that comment. Try again.', 1, 1)
+    expect(sayAfter(failed, 'kudo:👍', null, 2, 2)).toBeNull()
+  })
+
+  it('the action that failed clears its own line when it lands, and a new failure replaces any', () => {
+    const failed = sayAfter(null, 'kudo:🔥', 'Couldn’t give that kudos. Try again.', 1, 1)
+    expect(sayAfter(failed, 'kudo:🔥', null, 1, 1)).toBeNull()
+    expect(sayAfter(failed, 'post', 'Couldn’t post that.', 2, 2)).toMatchObject({
       text: 'Couldn’t post that.',
       from: 'post',
     })
