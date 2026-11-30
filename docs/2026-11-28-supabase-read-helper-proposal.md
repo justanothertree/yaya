@@ -2,7 +2,7 @@
 
 Written 28 Nov 2026, after the serious tiers of the
 [Supabase failure audit](2026-11-27-supabase-failure-audit.md) were fixed one by one. **This proposes
-a helper; it builds nothing.** The decisions to take are at the end.
+a helper; it builds nothing.** The decisions, now answered, are at the end.
 
 ## What is left
 
@@ -127,8 +127,11 @@ About ten PRs. None of them needs a database change.
 - **It does not cover realtime channel status.** That is a different shape — subscribe callbacks — and
   had no wrong-answer findings in the audit.
 
-## Decisions for you
+## Decisions (answered 29 Nov 2026)
 
-1. Build it in this shape, or keep fixing the remaining sites one by one?
-2. Should the lint rule start at `warn`, and when should it become `error`?
-3. Owe or say: which of the 15 ignored writes are worth an outbox? The proposed default is "say".
+Evan asked for one line of recommendation per question and to proceed on those defaults.
+
+1. **Build it in this shape**, one module per PR, privacy and data-loss sites first.
+2. **Start the rule at `warn`**, and the PR that brings the count to 0 turns it to `error`.
+3. **Say, for all 15**; the one that loses typed text (a Circuit comment) keeps it in its box until the
+   insert lands, which is the draft rule rather than an outbox.
