@@ -17,3 +17,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      # the read helper's ratchet (scripts/read-sites.mjs): fails when a bare Supabase read is added
+      - run: npm run reads

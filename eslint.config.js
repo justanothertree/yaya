@@ -134,6 +134,10 @@ export default defineConfig([
    * for dozens of known sites only teaches people to bypass it. The PR that brings the count to
    * zero deletes the condition and sets `error`. Tests are left out: they use these shapes on
    * purpose.
+   *
+   * Until then the count is a RATCHET: `npm run reads` compares it per file against
+   * scripts/read-sites.baseline.json in the pre-push gate and the Lint workflow, and fails when a
+   * file goes up — or down without the baseline following it (scripts/read-sites.mjs says why).
    */
   {
     files: ['src/**/*.{ts,tsx}'],
