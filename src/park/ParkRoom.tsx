@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { paintDrawing, type Drawing, loopFrames } from '../draw/strokes'
 import { InviteFriends } from '../components/InviteFriends'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
+import type { Read } from '../lib/read'
 import { PetView } from '../pets/PetView'
 import { livesOf, placesOf, type Door, type MapDoc, stampFrame } from './mapDoc'
 import {
@@ -1116,7 +1118,9 @@ export function ParkRoom({
    * treats an invite as an explicit grant — verified, a guest holding one walks into a private
    * room while the same guest without one sees nothing at all.
    */
-  const [guests, setGuests] = useState<Invitee[]>([])
+  /** who the host has let in — `null` until asked, and a failed read is said, never `[]` */
+  const [guests, setGuests] = useState<Read<Invitee[]> | null>(null)
+  const [guestsRetrying, setGuestsRetrying] = useState(false)
   const [doorWidth, setDoorWidth] = useState<ParkAudience>('friends')
   const loadGuests = useCallback(async () => {
     setGuests(await parkInvites())
@@ -4616,7 +4620,7 @@ export function ParkRoom({
                             : 'Your park is open — friends can walk in.',
                     )
                     if (nowOpen) void loadGuests()
-                    else setGuests([])
+                    else setGuests(null)
                   })
                 }}
               >
@@ -4706,7 +4710,17 @@ ${parkLink(hostName)}`
                     return null
                   }}
                 />
-                {guests.map((g) => (
+                {guests?.ok === false && (
+                  <CouldNotLoad
+                    what="who can come in"
+                    retrying={guestsRetrying}
+                    onRetry={() => {
+                      setGuestsRetrying(true)
+                      void loadGuests().then(() => setGuestsRetrying(false))
+                    }}
+                  />
+                )}
+                {(guests?.ok ? guests.data : []).map((g) => (
                   <button
                     key={g.username}
                     className="btn"
@@ -4724,7 +4738,7 @@ ${parkLink(hostName)}`
                     {g.name} ✕
                   </button>
                 ))}
-                {!guests.length && doorWidth === 'private' && (
+                {guests?.ok && !guests.data.length && doorWidth === 'private' && (
                   <span className="muted">Nobody yet — only you can get in.</span>
                 )}
               </span>

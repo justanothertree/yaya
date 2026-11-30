@@ -11,6 +11,9 @@ import { activityLine, type ActivityItem } from './activityLine'
 import { createPortal } from 'react-dom'
 import { moveTab } from '../ui/tabStrip'
 import { getSupabaseClient } from '../finance/client'
+import { read } from '../lib/read'
+import { useRead } from '../lib/useRead'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 import {
   memberChronicle,
   type MemberChronicle,
@@ -2530,19 +2533,16 @@ export function ProfileBlocksEditor({
    * composition.
    */
   const [heldLook, setHeldLook] = useState<Record<string, unknown> | null>(null)
-  /** whether this page is published — decides what the word "Anyone" currently reaches */
-  const [pagePublic, setPagePublic] = useState(false)
-  useEffect(() => {
-    let live = true
-    void getSupabaseClient()
-      .rpc('get_my_public_page')
-      .then(({ data }) => {
-        if (live) setPagePublic(data === true)
-      })
-    return () => {
-      live = false
-    }
-  }, [])
+  /**
+   * Whether this page is published — decides what the word "Anyone" currently reaches.
+   *
+   * ⚠️ A FAILED READ IS NOT "UNPUBLISHED" (the Supabase failure audit, ProfileBlocks.tsx:2538). It
+   * was `data === true`, so a read that failed said "Anyone means any member, until you publish"
+   * on a page that WAS published — understating who could see a public block, which is the one
+   * direction a privacy note must never err in — and hid the published count below.
+   */
+  const published = useRead<boolean>(() => read(getSupabaseClient().rpc('get_my_public_page')), [])
+  const pagePublic = published.state === 'ok' && published.data === true
 
   /**
    * ⚠️ FOCUS IS THE SELECTION, once a keyboard is involved. The arrow keys read which cell the
@@ -3666,13 +3666,23 @@ export function ProfileBlocksEditor({
                    * what it currently reaches is said underneath it, where it can be true in both
                    * states instead of being a guess baked into a label.
                    */}
-                  {selected.visibility === 'public' && (
-                    <p className="muted" style={{ margin: 0, fontSize: '0.75rem' }}>
-                      {pagePublic
-                        ? '● Your page is published, so “Anyone” means anyone at all — signed in or not.'
-                        : '“Anyone” means any member, until you publish your page in Account.'}
-                    </p>
-                  )}
+                  {selected.visibility === 'public' &&
+                    (published.state === 'failed' ? (
+                      /* not knowing whether the page is published, "Anyone" may mean anyone */
+                      <CouldNotLoad
+                        what="whether your page is published, so “Anyone” may mean anyone at all"
+                        onRetry={published.retry}
+                        retrying={published.retrying}
+                      />
+                    ) : (
+                      published.state === 'ok' && (
+                        <p className="muted" style={{ margin: 0, fontSize: '0.75rem' }}>
+                          {pagePublic
+                            ? '● Your page is published, so “Anyone” means anyone at all — signed in or not.'
+                            : '“Anyone” means any member, until you publish your page in Account.'}
+                        </p>
+                      )
+                    ))}
                 </div>
 
                 {/**

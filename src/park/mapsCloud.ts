@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '../finance/client'
+import { read, type Read } from '../lib/read'
 import { packMapDoc } from './maps'
 import { readMapDoc, type MapDoc } from './mapDoc'
 
@@ -210,11 +211,17 @@ export type Invitee = { username: string; name: string }
  * ⚠️ THE OWNER'S ALONE, and the RPC is where that is decided rather than here — `r.owner =
  * auth.uid()` is its whole access rule, so a guest asking gets an empty list rather than
  * somebody else's guest list. Verified: host 1, guest 0, anon refused outright.
+ *
+ * ⚠️ A FAILURE IS NOT AN EMPTY LIST (the Supabase failure audit, mapsCloud.ts:215). It was `[]`,
+ * so a host whose read failed saw no guests and no ✕ to send anybody away — and on a private
+ * door, "Nobody yet — only you can get in", about a park other people could walk into.
  */
-export async function parkInvites(): Promise<Invitee[]> {
-  const { data, error } = await getSupabaseClient().rpc('list_park_room_invites')
-  if (error || !Array.isArray(data)) return []
-  return data as Invitee[]
+export async function parkInvites(): Promise<Read<Invitee[]>> {
+  const r = await read<unknown>(getSupabaseClient().rpc('list_park_room_invites'))
+  if (!r.ok) return r
+  return Array.isArray(r.data)
+    ? { ok: true, data: r.data as Invitee[] }
+    : { ok: false, why: 'not a list', transient: false }
 }
 
 export async function inviteToPark(username: string): Promise<Said> {
