@@ -19,7 +19,8 @@ const onVisible = (fn: () => void) => {
 const tabHidden = () => document.visibilityState !== 'visible'
 /** viewing a saved match: the address carries `&match=`, and a move would rebuild it without */
 const inMatchNow = () => !!hashParam('match')
-const onHash = (fn: () => void) => {
+/** the address changing: TourStrip's route reads it too, through this one subscription */
+export const onHash = (fn: () => void) => {
   window.addEventListener('hashchange', fn)
   return () => window.removeEventListener('hashchange', fn)
 }

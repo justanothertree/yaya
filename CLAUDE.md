@@ -93,7 +93,10 @@ that render nothing at zero first**.
   `renderHook` mounts the real hook; `vi.mock` fakes only the transport (voiceSession's party
   channel), the friends on the call are pages of the real bus.ts, and fake timers drive the
   hook's own clock (`src/lab/social/useBus.hook.test.ts`, `useFollow.hook.test.ts`). Every new
-  hook keeps that coverage, each case made to fail once. **Per file, by
+  hook keeps that coverage, each case made to fail once. ⚠️ **A harness has defaults too**, and
+  this one's first version sat on them: friends arriving in Bo's own instant, a tab always
+  visible, a gate never shut, a wire carrying only well-formed messages — and 12 of 37 mutations
+  of the wiring stayed green behind those until each was varied. **Per file, by
   `// @vitest-environment happy-dom` on its first line, never in vite.config.ts**: the pure
   suites stay in node exactly as they were, and the DOM is not free — measured 30 Nov 2026, the
   40 smallest pure files took 8.4 s under happy-dom against 3.6 s in node, about 0.12 s a file,

@@ -32,7 +32,7 @@ import {
 } from './tour'
 import { Token } from './Token'
 import { useBus } from './useBus'
-import { useFollow } from './useFollow'
+import { onHash, useFollow } from './useFollow'
 import { BusPanel, FOCUS_NEXT } from './BusPanel'
 import { followOffWords } from './busWords'
 
@@ -55,10 +55,6 @@ import { followOffWords } from './busWords'
 const callNow = () => {
   const v = voiceSession.getState()
   return v.inCall ? JSON.stringify(v.peers.map((p) => [p.id, p.name, p.speaking])) : ''
-}
-const onHash = (fn: () => void) => {
-  window.addEventListener('hashchange', fn)
-  return () => window.removeEventListener('hashchange', fn)
 }
 const roomNow = () => voiceSession.getState().roomId
 /* the strip's own two bus buttons, pressed through the same path as the panel's */

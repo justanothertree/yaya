@@ -9,12 +9,18 @@
  * Mounted the way TourStrip mounts it: `following` is state that onFollow sets (GpuLab's), the
  * leader is the party's entry for whoever is followed, and a move puts its toy on screen (onLead,
  * GpuLab's show) before the next render reads `current`. Only voiceSession is faked, for one id.
+ *
+ * ⚠️ AND NOTHING SITS ON A DEFAULT IT NEVER LEAVES: Bo's tab hides, the leader crosses him and goes
+ * quiet, because with his tab always visible and the leader only ever moving forward, three of the
+ * hook's rules — your hidden tab, a crossing, a toy declined staying declined — could be deleted
+ * with every case still green (CLAUDE.md §2, "a fixture sitting on DEFAULTS").
  */
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PartyHere } from '../../party/party'
 import { heldSeat } from './held'
+import { PLAY_HOLD_MS } from './tour'
 import { useFollow } from './useFollow'
 
 vi.mock('../../voice/voiceSession', () => ({ myPeerId: () => 'bo' }))
@@ -111,6 +117,12 @@ function strip(initial: Partial<World> = {}) {
   }
 }
 
+/** Bo's tab hidden or shown, as the browser says it */
+const tab = (state: 'hidden' | 'visible') => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+  act(() => void document.dispatchEvent(new Event('visibilitychange')))
+}
+
 /** a toy on the page, the way the Lab mounts one: a press inside it is playing it */
 function toyOnPage() {
   const toy = document.createElement('div')
@@ -129,6 +141,7 @@ afterEach(() => {
   heldSeat.clear('sand')
   heldSeat.clear('paint')
   document.body.innerHTML = ''
+  Reflect.deleteProperty(document, 'visibilityState')
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
@@ -203,6 +216,58 @@ describe('useFollow: following moves you, offers or stops as followStep says', (
     shut.set({ gateOpen: false })
     expect(shut.follows).toEqual(['ann', null])
     expect(shut.said).toContain("Toys are private in this call now. You've stopped following.")
+  })
+
+  it('your own tab hidden: the follow waits, and moves you the moment you are back', () => {
+    /* a move made while nobody is looking is a surprise waiting for you (tour.ts) */
+    const s = strip()
+    s.follow('ann')
+    tab('hidden')
+    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    s.wait(5_000)
+    expect(s.leads).toEqual(['sand'])
+    expect(s.hook.result.current.step).toEqual({ do: 'wait', why: 'hidden' })
+    expect(s.hook.result.current.following).toBe('ann')
+    tab('visible')
+    s.wait(0)
+    expect(s.leads).toEqual(['sand', 'swarm'])
+  })
+
+  it('a crossing: the leader arrives on the toy you just left, and you wait twice the settle', () => {
+    /* two people who pressed Follow on each other would otherwise swap toys for ever; Bo's id
+       sorts after Ann's, so he is the one who waits */
+    const s = strip()
+    s.follow('ann')
+    expect(s.leads).toEqual(['sand'])
+    s.set({ ann: { route: 'lab', sub: 'paint' } })
+    /* past the one-second settle that any other move would wait */
+    s.wait(1_100)
+    expect(s.leads).toEqual(['sand'])
+    expect(s.hook.result.current.step).toMatchObject({ do: 'wait', why: 'crossed' })
+    s.wait(1_000)
+    expect(s.leads).toEqual(['sand', 'paint'])
+  })
+
+  it('a toy offered stays offered when the leader goes quiet and comes back on it', () => {
+    /* ⚠️ A TOY DECLINED STAYS DECLINED UNTIL THE LEADER NAMES ANOTHER (useFollow): a hidden tab
+       goes quiet and comes back on the same toy, which is not a move — and by then the play that
+       made it an offer is long over, so only the offer remembered keeps Bo where he chose to be */
+    const { knob } = toyOnPage()
+    const s = strip()
+    s.follow('ann')
+    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    s.wait(500)
+    knob.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    s.wait(600)
+    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'swarm', why: 'playing' })
+    s.set({ ann: undefined })
+    s.wait(PLAY_HOLD_MS + 1_000)
+    expect(s.hook.result.current.step).toEqual({ do: 'wait', why: 'quiet' })
+    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    s.wait(5_000)
+    expect(s.leads).toEqual(['sand'])
+    /* and the offer keeps the reason it was first made for */
+    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'swarm', why: 'playing' })
   })
 })
 
