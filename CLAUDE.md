@@ -1054,12 +1054,14 @@ Three places, each with a job, and keeping them separate is what stops any of th
 - **Commit messages** — long, and deliberately so. They explain the failure a change fixes, not
   just the change. Conventional Commits, and commitlint rejects a capitalised subject.
 
-`npm run lint && npm run build` runs on pre-push, so the remote cannot receive a broken tree.
+`.husky/pre-push` runs `npm run lint`, `npm run reads`, `npm run test` and `npm run build`, so the
+remote cannot receive a broken tree, and CI runs each of them again.
 
 The one thing that does **not** belong in any of them is a list that has to be maintained by hand
 to stay true. `docs/rpc-inventory.md` used to be a table of 116 functions; it drifted in four weeks
 and was wrong in both directions. It is now the queries that answer the questions, which cannot go
-stale.
+stale. `scripts/read-sites.baseline.json` is a list too, and is allowed because the gate compares it
+with the tree on every push: it cannot drift without failing.
 
 ## 12 · A note on the owner's notes
 
