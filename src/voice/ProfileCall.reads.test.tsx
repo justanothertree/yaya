@@ -14,9 +14,9 @@ type Answer = { data: unknown; error: unknown; status?: number }
 const ok = (data: unknown): Answer => ({ data, error: null, status: 200 })
 const refused: Answer = { data: null, error: { message: 'upstream timeout' }, status: 504 }
 
-let answers: Record<string, Answer[]> = {}
+let answers: Record<string, (Answer | Promise<Answer>)[]> = {}
 let session: 'ok' | 'fail' = 'ok'
-function next(fn: string): Answer {
+function next(fn: string): Answer | Promise<Answer> {
   const q = answers[fn] ?? [ok([])]
   return q.length > 1 ? q.shift()! : q[0]
 }
@@ -41,6 +41,13 @@ vi.mock('./useVoiceSession', () => ({
 }))
 
 const { ProfileCall } = await import('./ProfileCall')
+
+/** an answer the test releases when it chooses */
+function held() {
+  let release!: (a: Answer) => void
+  const p = new Promise<Answer>((r) => (release = r))
+  return { p, release }
+}
 
 const settle = () =>
   act(async () => {
@@ -153,5 +160,40 @@ describe('somebody’s call, when a read fails', () => {
     expect(ready.disabled).toBe(false)
     fireEvent.click(ready)
     expect(joined[0]?.[3]).toBe('Ada')
+  })
+})
+
+describe('found in review', () => {
+  /* the card draws nothing until the room has answered: with Start on screen meanwhile, one press
+     of "Open to friends" — an upsert of the audience — would widen an invite-only call */
+  it('offers no Start while the room read is still out', async () => {
+    answers.get_profile_room = [held().p]
+    render(<ProfileCall username="ada1" displayName="Ada" isMe />)
+    await settle()
+    expect(screen.queryByText(/Start a call/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /Open to friends/ })).toBeNull()
+  })
+
+  /* each load takes a number and only the latest may land: a Retry still out when Close's own
+     reload lands must not put the call back on screen */
+  it('an older load landing last does not put back a call that was closed', async () => {
+    const retried = held()
+    answers.get_profile_room = [ok([OPEN]), refused, retried.p, ok([])]
+    answers.invite_to_profile_room = [ok(null)]
+    answers.close_profile_room = [ok(null)]
+    render(<ProfileCall username="ada1" displayName="Ada" isMe />)
+    await settle()
+    const box = screen.getByPlaceholderText('username')
+    fireEvent.change(box, { target: { value: 'cy' } })
+    fireEvent.keyDown(box, { key: 'Enter' }) // its reload fails
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' })) // held
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Close/ })) // its reload: no call
+    await settle()
+    expect(screen.getByText(/Start a call on your own page/)).toBeTruthy()
+    retried.release(ok([OPEN])) // older, from before the close
+    await settle()
+    expect(screen.getByText(/Start a call on your own page/)).toBeTruthy()
   })
 })

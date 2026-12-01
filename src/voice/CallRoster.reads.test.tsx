@@ -12,12 +12,15 @@ const ok = (data: unknown): Answer => ({ data, error: null, status: 200 })
 const refused: Answer = { data: null, error: { message: 'upstream timeout' }, status: 504 }
 
 let answers: Answer[] = []
+let lookups = 0
+let roomKind: string | null = 'circuit'
 const fake = {
-  rpc: () => Promise.resolve(answers.length > 1 ? answers.shift()! : answers[0]),
+  rpc: () => (lookups++, Promise.resolve(answers.length > 1 ? answers.shift()! : answers[0])),
 }
 vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
 vi.mock('./useVoiceSession', () => ({
   useVoiceSession: () => ({
+    roomKind,
     peers: [{ id: 'u1', name: 'Bo', status: 'connected', speaking: false, relayed: false }],
   }),
 }))
@@ -32,6 +35,8 @@ const settle = () =>
 
 beforeEach(() => {
   answers = [ok([{ user_id: 'u1', username: 'bo' }])]
+  lookups = 0
+  roomKind = 'circuit'
 })
 afterEach(cleanup)
 
@@ -52,5 +57,20 @@ describe('the roster', () => {
     await settle()
     expect(screen.getByTitle('View profile')).toBeTruthy()
     expect(screen.queryByText(/whose page is whose/)).toBeNull()
+  })
+})
+
+/* found in review: a Lounge peer's id is a presence id the server made up, never an account, so
+   the lookup can only answer "nobody" there — and a failed one said it could not load pages the
+   Lounge never links, which is the very link the Lounge exists not to make */
+describe('in the Lounge', () => {
+  it('asks nobody’s page, so there is no failure to say', async () => {
+    roomKind = 'lounge'
+    answers = [refused]
+    render(<CallRoster onClose={() => {}} />)
+    await settle()
+    expect(lookups).toBe(0)
+    expect(screen.queryByText(/whose page is whose/)).toBeNull()
+    expect(screen.queryByTitle('View profile')).toBeNull()
   })
 })

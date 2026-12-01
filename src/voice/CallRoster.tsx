@@ -59,7 +59,7 @@ export function CallRoster({
   /** the admin's Realtime meter */
   showMeter?: boolean
 }) {
-  const { peers } = useVoiceSession()
+  const { peers, roomKind } = useVoiceSession()
   const [names, setNames] = useState<Record<string, Resolved>>({})
   /** ⚠️ a failed lookup took everybody's 👤 and 💬 away exactly as if they were all guests */
   const [namesFailed, setNamesFailed] = useState(false)
@@ -75,7 +75,10 @@ export function CallRoster({
 
   useEffect(() => {
     const ids = peers.map((p) => p.id)
-    if (!ids.length) return
+    /* ⚠️ not in the Lounge: a Lounge peer is in the call as the id my_lounge_presence_id() made
+       up, never an account, so this could only ever answer "nobody" — and a failed lookup said it
+       could not load pages the Lounge exists not to link (found in review) */
+    if (!ids.length || roomKind === 'lounge') return
     let live = true
     /* a failure keeps whoever was already known, and says the rest could not be looked up */
     void loadUsernames(getSupabaseClient(), ids).then((r) => {
@@ -91,7 +94,7 @@ export function CallRoster({
     }
     // re-resolve when the ROSTER changes, not on every field of every peer (speaking/share churn)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [peers.map((p) => p.id).join(','), namesTry])
+  }, [peers.map((p) => p.id).join(','), namesTry, roomKind])
 
   /** Same flow as the People directory: open (or create) the DM room, then navigate to it. */
   const message = async (username: string) => {
