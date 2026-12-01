@@ -243,6 +243,9 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    * new visit — see the walk effect.
    */
   const visit = useRef(0)
+  /* whether THIS render is signed in, for an answer that lands after a sign-out — see act */
+  const authedNow = useRef(authed)
+  authedNow.current = authed
   /* each standing refresh takes a number; on one visit only the latest asked may land — a Retry
      and an action's refresh can both be out (found in review) */
   const standingAsk = useRef(0)
@@ -996,7 +999,10 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
          this is a LATER visit to the same page, its standing was read before the action landed,
          so it is read again rather than left as it was (found in review) */
       if (visit.current !== here) {
-        if (shownU.current === who) await refreshStanding()
+        /* ⚠️ and only while still signed in: a sign-out is a new visit to the same page, and a
+           re-read asked as nobody could only fail — a member's notice shown to a stranger,
+           with a Retry that could never work (found in review) */
+        if (shownU.current === who && authedNow.current) await refreshStanding()
         return
       }
       /* ⚠️ a refusal used to be dropped, so the button looked like it did nothing */
@@ -1367,9 +1373,11 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           accept — so to a signed-out visitor on the demo page they were four controls that could
           only fail. The home page now sends first-time visitors straight here, and a dead
           "Add friend" is the first thing they would have pressed. */}
-        {/* ⚠️ not on the demo: get_demo_profile says "no friendship" whatever is true, and `u` is
-            empty there, so an action could only fail — and say "no such member" about a real one */}
-        {!p.is_me && authed && !demo && (
+        {/* ⚠️ only when the address names somebody: on the demo it names nobody (`u` is ''), and
+            get_demo_profile says "no friendship" whatever is true, so an action could only fail —
+            and say "no such member" about a real one. Asked of `u`, not of the demo flag, which a
+            pinned window reads from the hash when it opens (found in review). */}
+        {!p.is_me && authed && !!u && (
           <span className="profile-head-actions">
             {p.friend_status === 'friends' && (
               <>

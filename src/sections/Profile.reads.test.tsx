@@ -542,3 +542,35 @@ describe('found in the fifth review', () => {
     expect(screen.queryByRole('button', { name: /Add friend/ })).toBeNull()
   })
 })
+
+describe('found in the sixth review', () => {
+  /* a late action's re-read ran after a sign-out: asked as nobody it could only fail, and a
+     signed-out visitor was shown a member's notice with a Retry that could never work */
+  it('an action landing after a sign-out says nothing to the signed-out visitor', async () => {
+    const asked = held()
+    answers.get_member_profile = [ok(BO), refused]
+    answers.request_friend = [asked.p]
+    const view = render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    view.rerender(<Profile authed={false} />) // signed out, still on Bo's published page
+    await settle()
+    const asking = calls.length
+    asked.release(ok(null))
+    await settle()
+    /* nothing members-only is asked as nobody, so there is no failure to say */
+    expect(calls.slice(asking)).not.toContain('get_member_profile')
+    expect(screen.queryByText(/where you stand/)).toBeNull()
+  })
+
+  /* the demo guard asked the demo FLAG, which a pinned window reads from the hash when it opens —
+     so a window pinned to a real member, opened from the demo, lost its friend buttons */
+  it('a window pinned to a member offers friend actions, whatever the address says', async () => {
+    window.location.hash = '#profile?demo=1'
+    answers.get_demo_profile = [held().p] // the demo's own read never lands here
+    render(<Profile authed username="bo" />)
+    await settle()
+    expect(screen.getByRole('button', { name: /Add friend/ })).toBeTruthy()
+  })
+})
