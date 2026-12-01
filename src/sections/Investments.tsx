@@ -70,14 +70,14 @@ export function Investments({ demo = false }: { demo?: boolean }) {
   /** whether you run the fund could not be read — said, never taken for "no" */
   const [adminFailed, setAdminFailed] = useState(false)
   const [adminRetrying, setAdminRetrying] = useState(false)
-  /* whether this page is still on screen, for an admin answer that lands after it left */
-  const mounted = useRef(true)
-  useEffect(
-    () => () => {
-      mounted.current = false
-    },
-    [],
-  )
+  /**
+   * Whether the load now on screen is still current — each load puts its own here, so a Retry
+   * holds the one it started in and its answer is dropped after a sign-out or once the page has
+   * gone. ⚠️ PER LOAD, NOT A "STILL MOUNTED" FLAG: StrictMode runs every cleanup once on mount in
+   * dev, so a flag that was only ever cleared stayed false for the life of the page and the Retry
+   * hung on "Retrying…" with its answer thrown away (found in review).
+   */
+  const loadIsLive = useRef<() => boolean>(() => false)
 
   /**
    * Whether you run the fund, and the fund's view when you do. ⚠️ ITS OWN QUESTION, so its Retry
@@ -103,14 +103,15 @@ export function Investments({ demo = false }: { demo?: boolean }) {
   }
 
   async function retryAdmin() {
+    const isLive = loadIsLive.current
     setAdminRetrying(true)
     try {
-      await askAdmin(() => mounted.current)
+      await askAdmin(isLive)
     } catch (e: unknown) {
       /* the admin's own fund reads failing is the page's failure, as it is on a first load */
-      if (mounted.current) setError(errText(e))
+      if (isLive()) setError(errText(e))
     } finally {
-      if (mounted.current) setAdminRetrying(false)
+      if (isLive()) setAdminRetrying(false)
     }
   }
   const [mode, setMode] = useState<'mine' | 'all' | 'trades' | 'tax'>('mine')
@@ -125,12 +126,25 @@ export function Investments({ demo = false }: { demo?: boolean }) {
   }
 
   useEffect(() => {
+    /* ⚠️ A LOAD STARTS WITH THE ADMIN QUESTION UNANSWERED. Signing out keeps this same component
+       and flips `demo`, so what the signed-in load knew — a failure notice, or the fund view with
+       every member's account in it — carried straight onto the signed-out sample page. */
+    setAdminFailed(false)
+    setAdminRetrying(false)
+    setIsAdmin(false)
+    setAll(null)
+    setMembers([])
+    setTlAll(null)
+    setMode('mine')
+    let alive = true
+    loadIsLive.current = () => alive
     if (demo) {
       setMine(DEMO_PORTFOLIO)
       setTl(demoTimeline())
-      return
+      return () => {
+        alive = false
+      }
     }
-    let alive = true
     void (async () => {
       try {
         const admin = askAdmin(() => alive)
