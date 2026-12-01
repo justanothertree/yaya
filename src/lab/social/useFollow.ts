@@ -226,8 +226,8 @@ export function useFollow(a: {
      latch for it) */
   const madeAt = useRef(0)
   const wasSeated = useRef(false)
-  /* a finger on the stage, counted as playing while it is down — and taken back if the browser
-     takes it for a scroll (pointercancel) */
+  /* a finger on the stage: playing from the moment it lands and again when it lifts — and taken
+     back if the browser takes it for a scroll (pointercancel) */
   const touch = useRef<{ id: number; before: number } | null>(null)
   /* the latest callbacks and names, read by the effect without making it re-run on every render */
   const latest = useRef(a)
@@ -251,7 +251,11 @@ export function useFollow(a: {
    * in the toy and held a follower for 15 s — the likeliest reason Josh was never moved. A touch
    * counts from the moment it lands, as any press does, and is taken back if the browser cancels it
    * to scroll (pointercancel, which Chrome sends when it takes a touch for a pan); a toy that keeps
-   * its own gestures (touch-action: none) is never cancelled, so its drags still count.
+   * its own gestures (touch-action: none) is never cancelled, so its drags still count. A lift
+   * counts again, so a finger that rested 14 s on a piece holds the follower 15 s from the lift.
+   * (Counting only at the lift was the other rule: it would pull somebody away mid-stroke. What
+   * this one leaves is the ~120 ms before the browser decides — measured 117 ms in Chromium — in
+   * which a settle running out still offers, with Join above the toy.)
    */
   useEffect(() => {
     if (!inCall) return

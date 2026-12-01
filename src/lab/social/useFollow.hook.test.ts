@@ -113,10 +113,16 @@ function strip(initial: Partial<World> = {}) {
     },
     { initialProps: { ...world, current } },
   )
-  /** GpuLab's show: the toy a move went to is on screen at the next render */
+  /** GpuLab's show: the toy a move went to is on screen at the next render — a NEW move only.
+      ⚠️ It used to put the last move back on screen at every render, so a toy Bo picked himself
+      after a follow move was undone at the next one: Bo "on Yacht" was on Hearts again, and a
+      lapsed invite over a seat at Yacht was asked as if he stood at Hearts (measured: it passed) */
+  let shown = 0
   const settle = () => {
+    if (leads.length === shown) return
+    shown = leads.length
     const last = leads[leads.length - 1]
-    if (last && last !== current) {
+    if (last !== current) {
       current = last
       hook.rerender({ ...world, current })
     }
@@ -559,6 +565,11 @@ describe('Bring friends: the invite above the toy (Evan, 29 Nov 2026)', () => {
     s.set({ ann: { route: 'lab', sub: 'spades' } })
     seconds(s, 2)
     expect(s.invite).toMatchObject({ leaves: 'seat', pin: false })
+    /* ⚠️ THE GAME GOES ON PAST THE FLOAT'S OWN 20 s, so the float after it can only be a new one:
+       ended 2 s after the offer, the first 20 s were still running and a hook that never floated
+       again passed this case (measured: it stayed green) */
+    seconds(s, 40)
+    expect(s.invite).toMatchObject({ leaves: 'seat', pin: false })
     const before = s.said.length
     act(() => heldSeat.clear('hearts'))
     /* the offer stands (it was made once for Spades), and only the line changes */
@@ -568,7 +579,10 @@ describe('Bring friends: the invite above the toy (Evan, 29 Nov 2026)', () => {
     expect(s.said.slice(before)).toEqual([
       'Your game is over. Join Ann in Spades is above the toy.',
     ])
-    seconds(s, 21)
+    /* for 20 s from the game's end, not from the offer */
+    seconds(s, 19)
+    expect(s.invite?.pin).toBe(true)
+    seconds(s, 2)
     expect(s.invite).toMatchObject({ label: 'Join Ann in Spades', pin: false })
     expect(s.said.slice(before)).toHaveLength(1)
   })
@@ -603,7 +617,7 @@ describe('Bring friends: the invite above the toy (Evan, 29 Nov 2026)', () => {
     press(toy, 'pointerup', 'touch')
     s.wait(800)
     expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'gin', why: 'playing' })
-    /* and a finger held down on the toy is playing while it is down */
+    /* and a finger that has just landed on the toy is playing, before it lifts or is cancelled */
     s.join(s.invite)
     seconds(s, 16)
     s.set({ ann: { route: 'lab', sub: 'dominoes' } })
@@ -611,6 +625,23 @@ describe('Bring friends: the invite above the toy (Evan, 29 Nov 2026)', () => {
     press(toy, 'pointerdown', 'touch')
     s.wait(800)
     expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'dominoes', why: 'playing' })
+  })
+
+  it('a long touch counts from its lift: held 14 s on a piece, it holds 15 s more', () => {
+    /* a finger resting on a piece, then lifted, has just played: measured from its landing alone,
+       a 14 s hold left one second of the 15, and the leader's next toy took the follower away a
+       second after the lift (a touch counted only at pointerdown stayed green on the case above) */
+    const { toy } = toyOnPage()
+    const s = strip()
+    s.follow('ann')
+    seconds(s, 16)
+    press(toy, 'pointerdown', 'touch')
+    seconds(s, 14)
+    press(toy, 'pointerup', 'touch')
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
+    seconds(s, 2)
+    expect(s.leads).toEqual(['hearts'])
+    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'spades', why: 'playing' })
   })
 })
 
@@ -674,7 +705,15 @@ describe('Bring friends: one invite after a follow you ended yourself', () => {
       said: OPENED,
       lapsed: true,
     })
-    seconds(s, 5)
+    /* said once however often it is asked again: past the float's end, which asks again, and a
+       tab hidden and shown (5 s stood with nothing to ask again, and a hook saying it on every ask
+       passed: measured) */
+    seconds(s, 25)
+    expect(s.invite).toMatchObject({ toy: 'spades', pin: false })
+    tab('hidden')
+    tab('visible')
+    s.wait(0)
+    expect(s.invite?.toy).toBe('spades')
     expect(s.said.filter((x) => x === OPENED)).toHaveLength(1)
     s.join(s.invite)
     /* followed again (one `where` for that) and moved (one for the toy) */
@@ -682,6 +721,28 @@ describe('Bring friends: one invite after a follow you ended yourself', () => {
     expect(s.hook.result.current.following).toBe('ann')
     expect(s.current).toBe('spades')
     expect(s.invite).toBeNull()
+  })
+
+  it('seated after a lapse, the invite says it leaves the game and never floats', () => {
+    /* the same seat rule as a follow's invite: Bo picked Yacht himself and sat down there */
+    const s = strip()
+    s.follow('ann')
+    s.pick('yacht')
+    act(() => heldSeat.set('yacht'))
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
+    seconds(s, 2)
+    expect(s.invite).toEqual({
+      toy: 'spades',
+      text: '👣 Ann opened Spades',
+      label: 'Leave my game and join Ann',
+      leaves: 'seat',
+      pin: false,
+      said: 'Ann opened Spades. Leave my game and join Ann is above the toy.',
+      lapsed: true,
+    })
+    s.join(s.invite)
+    expect(s.follows).toEqual(['ann', null, 'ann'])
+    expect(s.current).toBe('spades')
   })
 
   it('an invite not taken is forgotten when the leader moves on', () => {

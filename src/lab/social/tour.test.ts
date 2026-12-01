@@ -1274,28 +1274,41 @@ describe('Follow, with Bring friends (followStep)', () => {
     expect(step({ auto: true, now: base.since + 1 })).toMatchObject({ do: 'wait', why: 'settling' })
   })
   it('with auto on, no follower costs more than 2.5 messages a second either (the bound holds)', () => {
-    /* an hour of a leader hopping at random — every 50 ms to every 20 s — onto plain toys and
-       tables, a follower who is always playing, and auto on: every offer is now a move, so the
+    /* an hour of a follower who is always playing, with auto on: every offer is now a move, so the
        move count is the whole bill. Each move costs sendsFor(toy) sends, metered once per person
-       on the call (tour.ts's settleMs) */
-    let seed = 7
-    const rand = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31
+       on the call (tour.ts's settleMs). Three leaders, because a random one never comes near the
+       bound (measured 0.31 to 0.64 a second) and a test that cannot reach the bound cannot see it
+       broken: one hopping at random every 50 ms to 20 s; one hopping onto a fresh toy every 50 ms,
+       who moves nobody, since the settle never runs out; and the worst there is, who hops again
+       50 ms after each settle runs out, which is the bound itself (measured 2.24 to 2.48) */
     const toys = ['hearts', 'yacht', 'gin', 'fourrow', 'chess', 'spades']
-    for (const people of [2, 4, 12]) {
+    const perSecond = (people: number, leader: 'random' | 'every 50 ms' | 'past each settle') => {
+      let seed = 7
+      const rand = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31
       let t = 0
       let since = 0
       let lead = 'hearts'
       let mine: string | null = 'yacht'
       let metered = 0
       let next = 0
+      let i = 0
       while (t < 3_600_000) {
         if (t >= next) {
-          const to = toys[Math.floor(rand() * toys.length)]
-          if (to !== lead) {
+          if (leader === 'random') {
+            const to = toys[Math.floor(rand() * toys.length)]
+            if (to !== lead) {
+              lead = to
+              since = t
+            }
+            next = t + 50 + Math.floor(rand() * 20_000)
+          } else {
+            /* round the list to a toy neither theirs nor yours: tables and plain toys in turn */
+            let to = toys[i++ % toys.length]
+            while (to === lead || to === mine) to = toys[i++ % toys.length]
             lead = to
             since = t
+            next = t + 50 + (leader === 'every 50 ms' ? 0 : settleMs(people, sendsFor(to)))
           }
-          next = t + 50 + Math.floor(rand() * 20_000)
         }
         const s = followStep({
           ...base,
@@ -1313,7 +1326,13 @@ describe('Follow, with Bring friends (followStep)', () => {
         }
         t += 50
       }
-      expect([people, metered / 3600 <= 2.5]).toEqual([people, true])
+      return metered / 3600
+    }
+    for (const people of [2, 4, 12]) {
+      expect([people, perSecond(people, 'random') <= 2.5]).toEqual([people, true])
+      expect([people, perSecond(people, 'every 50 ms')]).toEqual([people, 0])
+      const worst = perSecond(people, 'past each settle')
+      expect([people, worst > 2 && worst <= 2.5]).toEqual([people, true])
     }
   })
 })
