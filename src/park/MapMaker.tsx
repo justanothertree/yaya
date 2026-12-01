@@ -1569,7 +1569,9 @@ export function MapMaker() {
             <span className="muted map-size-say">{say(zfat)}</span>
           </label>
           <button
-            className="btn"
+            /* ghost: an action in a row whose other two buttons are a choice, where a solid fill
+               now means "the one chosen" — solid, it would read as a third option, switched on */
+            className="btn btn-ghost"
             disabled={!block}
             onClick={() => {
               /* ⚠️ it was one-way too, like everything here that is not a ground stroke */

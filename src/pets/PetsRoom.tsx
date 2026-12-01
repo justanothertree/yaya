@@ -359,11 +359,7 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                 <div className="pets-stances">
                   {/* ⚠️ apart from the five, because it is not one of them: those are poses to
                       leave a creature in, and this one gives the creature back after a moment */}
-                  <button
-                    className={'btn' + (pouncing ? ' is-on' : '')}
-                    onClick={pounce}
-                    title={`Make ${chosen.name} pounce`}
-                  >
+                  <button className="btn" onClick={pounce} title={`Make ${chosen.name} pounce`}>
                     ⚡ Pounce
                   </button>
                   {STANCES.map(([id, label]) => (

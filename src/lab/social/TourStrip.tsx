@@ -520,7 +520,7 @@ function Chip({
       {/* a name that says what pressing does, rather than aria-pressed AND a name that changes:
           "Follow Ann", then "Stop following Ann" — each holds the word on the button */}
       <button
-        className={`btn btn-ghost lab-tour-follow${followed ? ' is-on' : ''}`}
+        className={`btn btn-ghost lab-tour-follow${followed ? ' is-following' : ''}`}
         aria-label={followed ? `Stop following ${p.name}` : `Follow ${p.name}`}
         aria-describedby={followed ? undefined : describedBy}
         onClick={onFollow}

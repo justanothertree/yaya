@@ -389,7 +389,10 @@ html:has(.lab) {
 .lab-tour-wrap {
   display: contents;
 }
-.lab-tour-follow.is-on {
+/* `is-following`, not `is-on`: the button's NAME says the state ("Stop following Ann"), on purpose
+   — see TourStrip — and `is-on` is the class that means "chosen" and must carry aria-pressed
+   (scripts/pressed-markup.test.mjs). Same wash as before. */
+.lab-tour-follow.is-following {
   background: color-mix(in oklab, var(--accent), transparent 78%);
   border-color: var(--accent);
 }

@@ -102,7 +102,7 @@ export function TakesPanel({ takes }: { takes: ReturnType<typeof useTakes> }) {
   return (
     <div className="inst-row inst-takes">
       <button
-        className={'btn' + (going ? ' is-on' : '')}
+        className="btn"
         onClick={() => void (going ? finish() : begin())}
         title={going ? 'Stop and keep it' : 'Sing or play something into the microphone'}
       >
@@ -195,6 +195,7 @@ export function TakesPanel({ takes }: { takes: ReturnType<typeof useTakes> }) {
                   this says the outcome, which is the thing somebody is deciding between. */}
               <button
                 className={'btn btn-ghost' + (onLoop.some((t) => t.id === r.id) ? ' is-on' : '')}
+                aria-pressed={onLoop.some((t) => t.id === r.id)}
                 onClick={() => void toLoop(r)}
                 title={
                   onLoop.some((t) => t.id === r.id)
@@ -219,6 +220,7 @@ export function TakesPanel({ takes }: { takes: ReturnType<typeof useTakes> }) {
                   belongs to the recording now and a preview plays through the same chain. */}
               <button
                 className={'btn btn-ghost' + (open === r.id ? ' is-on' : '')}
+                aria-expanded={open === r.id}
                 onClick={() => {
                   setDry(false)
                   setOpen(open === r.id ? null : r.id)
@@ -234,6 +236,7 @@ export function TakesPanel({ takes }: { takes: ReturnType<typeof useTakes> }) {
                   exist otherwise; a waveform always does. */}
               <button
                 className={'btn btn-ghost' + (cut === r.id ? ' is-on' : '')}
+                aria-expanded={cut === r.id}
                 onClick={() => setCut(cut === r.id ? null : r.id)}
                 title="Look at it and choose a part"
               >
@@ -260,7 +263,7 @@ export function TakesPanel({ takes }: { takes: ReturnType<typeof useTakes> }) {
                */}
               {sure === r.id ? (
                 <button
-                  className="btn is-danger"
+                  className="btn btn-ghost is-danger"
                   onClick={() => void bin(r.id)}
                   title="This cannot be undone"
                 >

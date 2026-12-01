@@ -3054,7 +3054,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
 
                   {party.following ? (
                     <button
-                      className="btn is-on"
+                      className="btn"
                       onClick={party.stopFollowing}
                       title="Go back to your own settings"
                     >
@@ -3062,9 +3062,11 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                     </button>
                   ) : (
                     party.offers.map((o) => (
+                      /* ghost beside the Share toggle, where a filled `.btn` means "on"; once
+                         you join, ✓ Following is the filled one — the label says the state */
                       <button
                         key={o.by}
-                        className="btn"
+                        className="btn btn-ghost"
                         onClick={() => party.follow(o.by)}
                         title={`Watch ${o.name}'s visualiser — their settings, your sound`}
                       >

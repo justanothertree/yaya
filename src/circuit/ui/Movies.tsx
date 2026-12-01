@@ -237,21 +237,7 @@ export function Movies({
               ['stats', '📊 Stats'],
             ] as ['board' | 'stats', string][]
           ).map(([k, label]) => (
-            <button
-              key={k}
-              className="btn"
-              onClick={() => setView(k)}
-              aria-pressed={view === k}
-              style={
-                view === k
-                  ? {
-                      background: 'var(--accent, #7c6af7)',
-                      color: 'var(--btn-text)',
-                      borderColor: 'transparent',
-                    }
-                  : undefined
-              }
-            >
+            <button key={k} className="btn" onClick={() => setView(k)} aria-pressed={view === k}>
               {label}
             </button>
           ))}
@@ -263,6 +249,7 @@ export function Movies({
         <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.6rem' }}>
           <button
             className={'cz-chip' + (kindFilter === '' ? ' cz-on' : '')}
+            aria-pressed={kindFilter === ''}
             style={
               kindFilter === ''
                 ? { background: 'var(--accent, #7c6af7)', color: 'var(--btn-text)' }
@@ -278,6 +265,7 @@ export function Movies({
               <button
                 key={rk.id}
                 className={'cz-chip' + (kindFilter === rk.id ? ' cz-on' : '')}
+                aria-pressed={kindFilter === rk.id}
                 style={
                   kindFilter === rk.id
                     ? { background: 'var(--accent, #7c6af7)', color: 'var(--btn-text)' }
@@ -360,21 +348,7 @@ export function Movies({
               ['date', 'Date'],
             ] as [SortKey, string][]
           ).map(([k, label]) => (
-            <button
-              key={k}
-              className="btn"
-              onClick={() => setSortKey(k)}
-              aria-pressed={sort === k}
-              style={
-                sort === k
-                  ? {
-                      background: 'var(--accent, #7c6af7)',
-                      color: 'var(--btn-text)',
-                      borderColor: 'transparent',
-                    }
-                  : undefined
-              }
-            >
+            <button key={k} className="btn" onClick={() => setSortKey(k)} aria-pressed={sort === k}>
               {label}
               {arrow(k)}
             </button>

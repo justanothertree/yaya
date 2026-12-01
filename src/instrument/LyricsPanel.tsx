@@ -411,7 +411,7 @@ export function LyricsPanel({
       </p>
       <div className="inst-row">
         <button
-          className={'btn' + (singing ? ' is-on' : '')}
+          className="btn"
           onClick={singing ? stopSinging : startSinging}
           disabled={!singing && !sungBars}
           title={

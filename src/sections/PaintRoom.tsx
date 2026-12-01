@@ -3941,6 +3941,7 @@ export function PaintRoom() {
                 />
                 <button
                   className={'btn' + (bg === null ? ' is-on' : '')}
+                  aria-pressed={bg === null}
                   onClick={() => {
                     setBg(null)
                     drawParty.paper(null)

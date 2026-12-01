@@ -440,20 +440,7 @@ export function Watchlist() {
   }
 
   const sortBtn = (k: SortW, label: string) => (
-    <button
-      key={k}
-      className="btn cz-tap"
-      onClick={() => setSort(k)}
-      style={
-        sort === k
-          ? {
-              background: 'var(--accent,#7c6af7)',
-              color: 'var(--btn-text)',
-              borderColor: 'transparent',
-            }
-          : {}
-      }
-    >
+    <button key={k} className="btn cz-tap" onClick={() => setSort(k)} aria-pressed={sort === k}>
       {label}
     </button>
   )
@@ -587,20 +574,7 @@ export function Watchlist() {
                   aria-label="Rotten Tomatoes score, optional"
                 />
               )}
-              <button
-                className="btn cz-tap"
-                onClick={addTyped}
-                disabled={!typed}
-                style={
-                  typed
-                    ? {
-                        background: 'var(--accent,#7c6af7)',
-                        color: 'var(--btn-text)',
-                        borderColor: 'transparent',
-                      }
-                    : {}
-                }
-              >
+              <button className="btn cz-tap" onClick={addTyped} disabled={!typed}>
                 ＋ Add
               </button>
             </div>
@@ -612,6 +586,7 @@ export function Watchlist() {
                   <button
                     key={k.id}
                     className={'cz-chip' + (kind === k.id ? ' cz-on' : '')}
+                    aria-pressed={kind === k.id}
                     style={
                       kind === k.id
                         ? { background: 'var(--accent,#7c6af7)', color: 'var(--btn-text)' }
@@ -760,6 +735,7 @@ export function Watchlist() {
             >
               <button
                 className={'cz-chip' + (kindFilter === '' ? ' cz-on' : '')}
+                aria-pressed={kindFilter === ''}
                 style={
                   kindFilter === ''
                     ? { background: 'var(--accent,#7c6af7)', color: 'var(--btn-text)' }
@@ -775,6 +751,7 @@ export function Watchlist() {
                   <button
                     key={k.id}
                     className={'cz-chip' + (kindFilter === k.id ? ' cz-on' : '')}
+                    aria-pressed={kindFilter === k.id}
                     style={
                       kindFilter === k.id
                         ? { background: 'var(--accent,#7c6af7)', color: 'var(--btn-text)' }
@@ -863,6 +840,7 @@ export function Watchlist() {
                 <div className="cz-lib-head">
                   <button
                     className={'btn cz-tap' + (libKind === '' ? ' is-on' : '')}
+                    aria-pressed={libKind === ''}
                     onClick={() => setLibKind('')}
                   >
                     All
@@ -871,6 +849,7 @@ export function Watchlist() {
                     <button
                       key={k}
                       className={'btn cz-tap' + (libKind === k ? ' is-on' : '')}
+                      aria-pressed={libKind === k}
                       onClick={() => setLibKind(k)}
                       title={k}
                     >

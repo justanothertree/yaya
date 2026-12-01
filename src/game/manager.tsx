@@ -3529,7 +3529,10 @@ export function GameManager({
                         return
                       }
                     }}
-                    aria-pressed={!paused}
+                    /* ⚠️ NO aria-pressed. It is only drawn in versus, where it says Ready and is an
+                       action. It used to mirror `paused`, which says nothing about being ready, and
+                       under the site's pressed rule a false one draws a `.btn` hollow — "off" — on
+                       top of the board, on the one button you came here to press. */
                     title={paused ? 'Play' : 'Pause'}
                     disabled={
                       mode === 'versus' &&
@@ -3731,6 +3734,7 @@ export function GameManager({
                             <button
                               key={id}
                               className={'preview-pick' + (watching === id ? ' is-on' : '')}
+                              aria-pressed={watching === id}
                               onClick={() => setWatching(watching === id ? null : id)}
                               title={
                                 watching === id

@@ -238,7 +238,9 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
       <button
         className={'btn' + (rosterOpen ? ' is-on' : '')}
         onClick={() => setRosterOpen((v) => !v)}
-        aria-pressed={rosterOpen}
+        /* it opens a panel, like 💬 and ⚙ beside it — expanded, not pressed, or it alone would
+           go hollow while the dock's other two openers stayed filled */
+        aria-expanded={rosterOpen}
         title="Who's in this call"
       >
         👥 {peers.length + 1}

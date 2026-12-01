@@ -1044,7 +1044,7 @@ function LyricsRow({
         {lines.map((w, b) => (
           <button
             key={b}
-            className={'inst-bar-cell inst-word-cell' + (w.trim() ? ' is-on' : '')}
+            className={'inst-bar-cell inst-word-cell' + (w.trim() ? ' has-words' : '')}
             onClick={(e) => {
               pressed(e)
               showLyrics(b)

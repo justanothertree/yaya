@@ -871,6 +871,7 @@ function LooksBlock({ block }: { block: ProfileBlock }) {
           <button
             key={l.name}
             className={'plook' + (worn === l.name ? ' is-on' : '')}
+            aria-pressed={worn === l.name}
             disabled={!live}
             title={live ? `Put ${l.name} on` : l.name}
             onClick={() => {
@@ -3084,7 +3085,8 @@ export function ProfileBlocksEditor({
         {!arranging && (
           <button
             className={'btn' + (starters ? ' is-on' : '')}
-            aria-pressed={starters}
+            /* it opens the layouts, so expanded: an opener keeps its fill (see `.btn.is-on`) */
+            aria-expanded={starters}
             onClick={() => setStarters((v) => !v)}
             title={
               blocks.length
@@ -3404,8 +3406,9 @@ export function ProfileBlocksEditor({
                 >
                   🎨
                 </button>
+                {/* ghost: the one action among five toggles, and a filled `.btn` now means "on" */}
                 <button
-                  className="btn"
+                  className="btn btn-ghost"
                   title={'Make another ' + BLOCK_LABEL[b.block_type] + ' just like this one'}
                   disabled={blocks.length >= 20}
                   onClick={() => duplicateAt(i)}
