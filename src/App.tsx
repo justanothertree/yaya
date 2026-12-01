@@ -135,6 +135,7 @@ import {
   type BackdropId,
 } from './profile/backdrops'
 import { SiteBackdrop } from './profile/SiteBackdrop'
+import { read } from './lib/read'
 const AdminPanel = lazyRetry(
   () => import('./sections/AdminPanel'),
   (m) => m.AdminPanel,
@@ -790,6 +791,9 @@ export default function App() {
     email: string | null
     username: string | null
   }>({ name: null, email: null, username: null })
+  /** your profile's read failed — the menu says so where "My profile" would be */
+  const [meFailed, setMeFailed] = useState(false)
+  const [meTry, setMeTry] = useState(0)
   useEffect(() => {
     if (previewMember) {
       setMe({ name: PREVIEW_ME.name, email: PREVIEW_ME.email, username: PREVIEW_ME.username })
@@ -797,6 +801,7 @@ export default function App() {
     }
     if (!hasFinanceSupabaseEnv() || !isFinanceAuthed) {
       setMe({ name: null, email: null, username: null })
+      setMeFailed(false)
       return
     }
     let live = true
@@ -804,24 +809,26 @@ export default function App() {
       const u = await getSessionUser().catch(() => null)
       if (!live) return
       setMe((m) => ({ ...m, email: u?.email ?? null }))
-      try {
-        const { data } = await getSupabaseClient().rpc('get_my_profile')
-        const row = (Array.isArray(data) ? data[0] : data) as {
-          username?: string | null
-          first_name?: string | null
-          last_name?: string | null
-        } | null
-        if (!live || !row) return
-        const full = [row.first_name, row.last_name].filter(Boolean).join(' ')
-        setMe((m) => ({ ...m, name: full || row.username || null, username: row.username ?? null }))
-      } catch {
-        // no profile row (not a member yet) — the email still greets them
-      }
+      /* ⚠️ A FAILED READ IS SAID: it used to be caught as "not a member yet", which took "My
+         profile" out of the menu with nothing said (Supabase failure audit, App.tsx:808) */
+      const r = await read(getSupabaseClient().rpc('get_my_profile'))
+      if (!live) return
+      setMeFailed(!r.ok)
+      if (!r.ok) return
+      const row = (Array.isArray(r.data) ? r.data[0] : r.data) as {
+        username?: string | null
+        first_name?: string | null
+        last_name?: string | null
+      } | null
+      // no profile row (not a member yet) — the email still greets them
+      if (!row) return
+      const full = [row.first_name, row.last_name].filter(Boolean).join(' ')
+      setMe((m) => ({ ...m, name: full || row.username || null, username: row.username ?? null }))
     })()
     return () => {
       live = false
     }
-  }, [isFinanceAuthed])
+  }, [isFinanceAuthed, meTry])
   // ANY mounted canvas (home's or the Circuit's own) announces itself; the global zoom
   // is suspended while one is up — CSS zoom fights the fixed full-screen surface and
   // used to push a "full screen" window past the viewport (scroll to see it all).
@@ -2130,6 +2137,7 @@ export default function App() {
                     }
                   : undefined
               }
+              profileFailed={meFailed ? { retry: () => setMeTry((n) => n + 1) } : undefined}
               onSignIn={() => goTo('signin')}
               onSignOut={() => {
                 void signOut().catch(() => {

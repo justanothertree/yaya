@@ -48,7 +48,8 @@ import {
   weightedPick,
 } from '../poolRoll'
 import { useScrollFade } from '../../hooks/useScrollFade'
-import { getSupabaseClientOrNull } from '../../finance/client'
+import { usePoolNames } from './usePoolNames'
+import { CouldNotLoad } from '../../ui/CouldNotLoad'
 import { peekPersistedUserId } from '../../finance/auth'
 import { PoolSheet } from './PoolSheet'
 import { voteId, type Pool, type WatchlistItem } from '../types'
@@ -102,7 +103,6 @@ export function Watchlist() {
   const [libOpen, setLibOpen] = useState(false)
   const [libKind, setLibKind] = useState('')
   const [sheet, setSheet] = useState<'new' | 'edit' | null>(null)
-  const [names, setNames] = useState<Record<string, string>>({})
   const boxRef = useRef<HTMLInputElement | null>(null)
   /* the strip is one swipeable row on a phone — this fades its right edge only while swiping
      still gets you somewhere, so a half-cut chip reads as an invitation, not as clipping */
@@ -199,22 +199,8 @@ export function Watchlist() {
    */
   const voteCount = allVotes.length
   const namesFor = shareable ? pool.id : null
-  useEffect(() => {
-    const sb = getSupabaseClientOrNull()
-    if (!sb || !namesFor) return
-    let live = true
-    void sb.rpc('pool_names', { p_pool: namesFor }).then(({ data }) => {
-      if (!live) return
-      const map: Record<string, string> = {}
-      for (const r of (data as { user_id: string; name: string }[] | null) ?? [])
-        map[r.user_id] = r.name
-      setNames(map)
-    })
-    return () => {
-      live = false
-    }
-    // a new voter needs a name, so the vote count is a dependency on purpose
-  }, [namesFor, voteCount])
+  const poolNames = usePoolNames(namesFor, voteCount)
+  const names = poolNames.names
 
   const nameOf = useCallback(
     (id: string) => (id === voter ? 'You' : (names[id] ?? 'Someone')),
@@ -504,6 +490,14 @@ export function Watchlist() {
 
   return (
     <div>
+      {/* who these people are could not be read: said, rather than every one of them "Someone" */}
+      {poolNames.failed && (
+        <CouldNotLoad
+          what="who these people are"
+          onRetry={poolNames.retry}
+          retrying={poolNames.retrying}
+        />
+      )}
       {/* ── which pool, and who it is for ── */}
       <div className="cz-pool-head">
         <h3 style={{ margin: 0 }}>
