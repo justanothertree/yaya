@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-01: §29 closes out the shared read helper, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -1654,3 +1654,190 @@ the merge, and relay-smoke saw the new build answer afterwards.
   the sample page should show no member's account.
 - **`setMembers([])` in the sign-out reset.** A defensive line no screen can reveal, so no test can
   tell it is there. It is kept, and the commit that added it says so.
+
+---
+
+## 30. What a new member's first walk-through raised (1 Dec 2026)
+
+A friend-tester account (@gemini) went through the signed-in site as a new member, made a circuit, a
+song, an animation and a minion, and built a profile from them. The bugs in that report are fixed in
+their own PRs. These six are design calls, so they are asked rather than built. Each was traced in the
+code; the file references are to main at cd06a2a.
+
+### 30a. Where does a signed-in member land?
+
+**Already built.** An empty or unknown hash resolves to Home for everybody (`sectionOf`,
+`src/nav/places.ts:297-305`), signing in sends you to Home (`src/App.tsx:1343-1345`), and the PWA's
+`start_url` is `/`. Home is the public portfolio (`EvanCook`); being signed in adds exactly one tile
+(Chat). There is no member home and no stored landing preference. It is that way on purpose so far:
+AcceptInvite sends a new member to Home because "Home is what this place actually is"
+(`AcceptInvite.tsx:207-211`), and the phone bar already puts Home then Feed first for members.
+
+**The ask.** Three ways it could go:
+
+- **Keep it** (as built): the résumé is the front door for everybody; members reach Feed through
+  the nav or the phone bar's second slot.
+- **Members land on Feed**, only when there is no hash or straight after signing in; a typed `#home`
+  still opens the portfolio, and visitors are unchanged. The cost: a brand-new member's first Feed
+  is thin, because the only friendship a signup creates is with whoever invited them (6ec10877).
+- **A member home**: a new page, or a members' band at the top of Home (what is due in Chronicle,
+  unread chat, friends' recent activity) above the portfolio. The most work.
+
+**Recommendation: members land on Feed.** It is a small, pure change to the landing rule (a
+function of hash and viewer, testable beside `sectionOf`), it matches the phone bar, and it keeps
+the portfolio exactly where a visitor and a typed link expect it. A thin first Feed is better
+answered by its own empty state (who invited you, what to try) than by landing on a résumé. The
+AcceptInvite copy ("Take a look around") would be re-read with it.
+
+**If it keeps waiting:** nothing breaks. Every member's visit starts on the résumé.
+
+### 30b. The top nav: 13 links for a new member — group them?
+
+**Already built.** One list, `PLACES` (`src/nav/places.ts:58-198`), drives the desktop strip, the
+phone launcher and the arrow keys. A member with no finance access who is not an admin gets 13:
+Home, Feed, Circuit, Ratings, Chat, Chronicle, Account, Games, Visualiser, Instrument, Paint, Lab,
+Contact. Evan gets 15. The strip scrolls sideways with an edge fade and ‹ › arrows on a mouse
+(7bd67f85); below 820px it is replaced by a five-item bottom bar and a ☰ launcher. Account is also
+in the ⚙ menu, so it is listed twice.
+
+**Measured** (1 Dec, Browser pane, Chromium, default text size): with a member's 13 labels in the
+real strip, at **1440px it is 38px too narrow** and Contact is off the end; at **1280px it is 165px
+short** and Paint, Lab and Contact are off the end. Evan's 15 are longer still. (The preview
+workbench does not sign the nav in, so the four member-only labels were cloned into the live strip
+from an existing link; the CSS that lays them out is the real one.)
+
+**The ask.** You suggested about five: Feed, Chat, Trackers, Play and the account menu. Three ways:
+
+- **Keep it** (as built): the strip scrolls and says so.
+- **Thin it**: drop the duplicate Account link (the ⚙ menu has it) and move Contact to the footer
+  beside GitHub and LinkedIn. 13 becomes 11 with no new concept.
+- **Group it**: **Home, Feed, Chat, Trackers ▾** (Circuit, Ratings, Chronicle, and Investments for
+  those who have it) **and Play ▾** (Games, Visualiser, Instrument, Paint, Lab), with Account, Admin
+  and Contact in the ⚙ menu or the footer. The groups would be a field on each place in `PLACES`,
+  never a second list (the header of places.ts records Paint going missing from the phone for its
+  whole life because of a second list), so the launcher and the arrow keys keep one order.
+
+**Recommendation: group it, as above.** It is your five plus Home, which stays because it is also
+where visitors are. Two things to know: a hidden link also hides the party rings drawn inside it
+(`App.tsx:2074-2088`), so a group header should show a ring if any room in it has somebody; and
+`places.test.ts` pins that every place is reachable somewhere, which the grouping must keep true.
+
+**If it keeps waiting:** nothing breaks. The strip goes on scrolling.
+
+### 30c. "＋ Add contact & payment details" in Account
+
+**Already built.** Under "Your info", a member without finance who has never filled any of them sees
+one button (`AccountSettings.tsx:418-429`). Behind it: Phone, Birthday, Address, Venmo, Cash App,
+Zelle, under "Contact & payment details", with "Optional, and nothing on the site asks for them…"
+and a line saying only you and Evan can see them. The fields were once shown to everybody, and
+nine people were asked for their address and their Venmo to vote on films; one filled them in.
+They were hidden, and the button came back as "one quiet button that says what it is for"
+(3231e896, 5 Sep).
+
+**The ask.** It reads corporate, and "Contact" already names the email field above it; a birthday
+is neither contact nor payment. Three ways:
+
+- **Keep it** (as built).
+- **Reword it** to what is behind it, plainly: **"＋ More about you (optional)"**, with the opened
+  heading "More about you" and the "nothing on the site asks for them" line unchanged. Copy only.
+- **Remove the door for non-finance members**, keeping it only for anybody who already saved
+  something there (so it can still be cleared). This reverses 3231e896.
+
+**Recommendation: reword it**, as above. It keeps your 5 Sep decision and only changes words.
+
+**If it keeps waiting:** nothing breaks.
+
+### 30d. Chronicle, Pool, and Circles vs Circuits are not clear to a newcomer
+
+**Already built.**
+
+- **Chronicle** (🗓 in the nav) is a stopwatch for what you are doing plus goals by horizon, with a
+  Friends half. Signed-out visitors get a two-line explanation; the signed-in room shows only the
+  heading, because you asked for it to need no reading (`Chronicle.tsx:1215-1231`).
+- **Pool** is a Ratings tab (`🎲 Pool`, id and links still `watchlist`): a shortlist friends add to
+  and vote on, with 🎲 Pick for us. The Ratings subtitle still says "reviews & watchlist", which went
+  stale with the 30 Jul rename. The Lab's eight-ball toy is also called Pool.
+- **Circuit** means three things: the room, a group (the 👥 Circuits tab, "A circuit is your crew"),
+  and your own board ("Your Circuit", "Claim your Circuit"). **Circles** are the named friend lists
+  behind "Certain friends" (Account → Your circles), but the word is also used loosely for circuits
+  and co-members: Ratings' "shared with your circles", Chat's "People in your circles". Account
+  shows "Your circuits & friends" directly above "Your circles".
+
+**The ask.** Options per name:
+
+- **Chronicle**: keep the name and give the signed-in heading one short subtitle, as the Circuit has
+  (for example "Time what you do. Aim at what matters."); or rename it ("Tracker", "Day"), keeping
+  `#chronicle` as an alias.
+- **Pool**: keep "🎲 Pool" and fix only the stale subtitle; or rename the Ratings tab ("🎲 Pick one")
+  so only the Lab toy is called Pool.
+- **Circles vs Circuits**: keep "circle" for the friend lists only and replace the loose uses with
+  "circuits" or "friends"; or rename the friend lists ("Friend lists") and leave "circles" loose.
+  Separately, whether one person's board needs its own word ("your board").
+
+**Recommendation:** Chronicle keeps its name and gains the one-line subtitle; Pool keeps its name and
+the stale subtitle is fixed; "circle" is reserved for the friend lists and the loose uses say
+"circuits" (Ratings) or "friends" (Chat). All copy, no routes change. A one-word nav rename would need
+an alias, which `places.test.ts` already enforces.
+
+**If it keeps waiting:** nothing breaks; newcomers keep guessing.
+
+### 30e. First-run guidance in four rooms
+
+**Already built.**
+
+- **Visualiser**: with nothing live, the stage shows one muted line along its bottom edge ("Nothing
+  playing on anything yet. Drop a track on this page, use your mic, or play the instrument"), with
+  `pointer-events: none` and no button. Every source is on the 🔊 Sound tab; the panel opens on
+  ◉ Modes on purpose.
+- **Instrument**: "New in Instrument" (your 16 Nov request) shows to everybody until Got it, and sits
+  between the keys and the 1-2-3 starter row, so a newcomer reads a changelog for things they have
+  never used before reaching the steps. The starter row never mentions Keep.
+- **Chat**: on a desktop no conversation opens by itself, and the right half says only "Pick a friend
+  or a room to start reading." Phones hide that empty half.
+- **Keep**: Instrument's ⬇ Keep this song is inside 📁 Songs, closed by default, by your 14 Nov call
+  (f48c9fab). Paint's ⬇ Keep is visible and was already enlarged on 11 Oct (cb825e30), in a row of
+  six above the canvas.
+
+**The ask, and a recommendation for each:**
+
+- **Visualiser**: keep it; or open on 🔊 Sound when nothing is live; or **put three buttons on the
+  empty stage — 🎵 Open a track, 🎤 My mic, 🎹 Play the instrument** (recommended: an empty stage
+  should offer the way out, and the buttons go as soon as anything plays).
+- **Instrument news**: keep it; **or move it below the song area** (recommended: it stays under the
+  keys, which its comment requires, and the starter row comes first); or show it only to returning
+  visitors, which needs a "has been here" signal that does not exist.
+- **Chat**: keep the sentence; or open the latest conversation (not recommended: opening one marks it
+  read and changes the bell); **or fill the empty half with how to start** — who invited you, the
+  Lounge, how to add a friend (recommended).
+- **Keep**: keep it; **or add a fourth starter step, "4. Keep it — 📁 Songs"** (recommended: it
+  points at Keep without reversing your 14 Nov call); or put Keep back in the transport once a song
+  has a layer. Paint: leave it as enlarged on 11 Oct.
+
+**If it keeps waiting:** nothing breaks; first visits stay harder than they need to be.
+
+### 30f. Circuit: "Add me" on a circuit you are already on, and which circuit you are viewing
+
+**Already built — and the first half is a bug, found while tracing this.** A circuit's card decides
+"✓ you're on this board" from the Circuit store, but creating or joining a circuit refreshes only the
+circuit list (`CircuitsPanel.tsx:60-69`), never the store, and the store's realtime does not include
+`circuit_person_groups`. The server has already put your board in the new circuit (`create_circuit`
+and `join_circuit` both call `_circuit_add_self`), so the card goes on offering "➕ Add me" for a
+circuit you are on, until the room is re-entered. Pressing it is harmless. The same staleness can keep
+"You're not in a circuit yet…" on screen.
+
+The second half is a design call. The 👥 picker appears only from two circuits up; the heading is
+always "The Circuit"; with one circuit the view is "all", which for a new member includes Evan's
+public board; and no tab prints which circuit you are looking at.
+
+**The ask.**
+
+- **"Add me"**: may I fix it? The smallest fix is to refresh the store after a create or join
+  succeeds; the alternative is adding circuit membership to the store's realtime, which refetches for
+  every member on every membership change (coalesced at 180ms). **Recommendation: refresh after
+  create or join**, test-first, in its own PR.
+- **Which circuit**: keep it; **or always name it** — the circuit's name (or "All circuits") under the
+  heading, and the picker from one circuit up (recommended); or default the view to your own circuit
+  once you have one, which also changes Ratings, because the two share `circuit_view_group`.
+
+**If it keeps waiting:** nothing breaks. A new circuit's card is wrong until you leave and come back,
+and a newcomer cannot tell their circuit from Evan's public board.
