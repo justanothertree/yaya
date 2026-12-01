@@ -99,7 +99,14 @@ function useAccountUsage() {
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         })
         const body = (await r.json()) as Account
-        if (live) setData(r.ok ? body : { configured: true, error: 'not permitted' })
+        /* a 503 is the relay's admin check that could not be made, not a refusal — and neither is
+           Cloudflare's doing, which the message below used to say */
+        if (live)
+          setData(
+            r.ok
+              ? body
+              : { configured: true, error: r.status === 503 ? 'could not check' : 'not permitted' },
+          )
       } catch {
         if (live) setData(null)
       } finally {
@@ -439,7 +446,11 @@ export function UsagePanel() {
           {accountBytes !== null ? (
             <>Everyone’s calls, from Cloudflare’s own billing data.</>
           ) : data?.configured && data.error ? (
-            <>Couldn’t reach Cloudflare ({data.error}) — showing this device only.</>
+            data.error === 'could not check' ? (
+              <>Couldn’t check you’re the admin — showing this device only.</>
+            ) : (
+              <>Couldn’t reach Cloudflare ({data.error}) — showing this device only.</>
+            )
           ) : (
             <>
               This device only. Add <code>CF_ACCOUNT_ID</code> and <code>CF_ANALYTICS_TOKEN</code>{' '}
