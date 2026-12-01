@@ -11,7 +11,6 @@ import { activityLine, type ActivityItem } from './activityLine'
 import { createPortal } from 'react-dom'
 import { moveTab } from '../ui/tabStrip'
 import { getSupabaseClient } from '../finance/client'
-import { read } from '../lib/read'
 import { useRead } from '../lib/useRead'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
 import {
@@ -71,6 +70,7 @@ import { ArtBlock } from '../profile/ProfileArt'
 import { CONFIG_LIMIT, configSize } from '../profile/blockSize'
 import { preflight } from '../profile/pageStore'
 import { withSong } from '../profile/newBlock'
+import { loadPublishing } from '../profile/profileReads'
 import type { PageWriter, PutOutcome, Status } from '../profile/pageWriter'
 import type { Song } from '../audio/songFile'
 import { ARROW_STEP, gridKey } from '../profile/gridKeys'
@@ -119,6 +119,19 @@ export type Achievement = {
   goal: number
   have: number
 }
+
+/**
+ * The achievements somebody has actually earned, as opposed to the ones still being worked on.
+ *
+ * ⚠️ ONE DEFINITION, BECAUSE TWO PLACES COUNT TROPHIES. The Trophies card draws every Snake medal
+ * and every earned achievement under one heading; the stats block said "N trophies" from the medals
+ * alone, so the same page could read "0 trophies" above a card full of them. Both ask this now.
+ */
+const earned = (acts: readonly Achievement[] = []) => acts.filter((a) => a.have >= a.goal)
+
+/** what the Trophies card shows as won: every Snake medal, and every achievement earned */
+const trophyCount = (medals: readonly ProfileTrophy[], acts?: readonly Achievement[]) =>
+  medals.length + earned(acts).length
 
 /** one glyph per module, so an achievement says where it came from without spelling it out */
 const MODULE_ICON: Record<string, string> = {
@@ -461,7 +474,8 @@ function BlockView({
         </div>
       )
     }
-    case 'stats':
+    case 'stats': {
+      const won = trophyCount(trophies, achievements)
       return (
         <div className={'card profile-block is-' + block.size}>
           {/* ⚠️ YOUR WORDS IF YOU WROTE ANY, the type's name otherwise. A guestbook that says
@@ -478,19 +492,27 @@ function BlockView({
               <span className="muted">No Snake score yet</span>
             )}
           </p>
-          {!guest && unread?.trophies ? (
-            <Unloaded what="trophies" unread={unread} inert={inert} />
+          {/* ⚠️ EITHER READ FAILING LEAVES THE COUNT SHORT, now that it counts achievements as
+              well as medals — and a figure that is quietly too low is the lie Unread exists to
+              stop. So it says which list it could not read rather than giving half a sum. */}
+          {!guest && (unread?.trophies || unread?.achievements) ? (
+            <Unloaded
+              what={unread.trophies ? 'trophies' : 'achievements'}
+              unread={unread}
+              inert={inert}
+            />
           ) : (
             <p className="muted" style={{ margin: '0.3rem 0 0' }}>
               {/* ⚠️ "0 trophies" to a signed-out reader is a LIE, not a lock — the list arrives as
                   props and a stranger is handed an empty one, so a shelf full of them counts as
                   none. The snake score above it is real, because the payload carries that. And
                   to a member it was the same lie whenever the read failed — see Unread. */}
-              {guest ? 'Sign in to see trophies' : `${trophies.length} trophies`}
+              {guest ? 'Sign in to see trophies' : `${won} ${won === 1 ? 'trophy' : 'trophies'}`}
             </p>
           )}
         </div>
       )
+    }
     case 'status': {
       const text = typeof cfg.text === 'string' ? cfg.text.trim() : ''
       const emoji = typeof cfg.emoji === 'string' && cfg.emoji ? cfg.emoji : '💭'
@@ -508,10 +530,11 @@ function BlockView({
     }
     case 'trophies': {
       // Snake trophies already existed and were only ever COUNTED (the stats block says "3
-      // trophies"). Naming them is the difference between a number and something worth showing.
+      // trophies", and counts what this card shows — see trophyCount). Naming them is the
+      // difference between a number and something worth showing.
       const won = trophies
       const acts = achievements ?? []
-      const got = acts.filter((a) => a.have >= a.goal)
+      const got = earned(acts)
       /* ⚠️ the nearest few, not every locked one. Fifteen greyed-out rows is a chore list; the
          three you are closest to is a nudge. Sorted by how far along you are. */
       const near = acts
@@ -574,7 +597,11 @@ function BlockView({
                 </span>
               ))}
             </div>
-          ) : (
+          ) : /* ⚠️ "NONE" IS AN ANSWER ABOUT BOTH LISTS. It was the medal list's empty branch
+               alone, so a member with earned achievements and no Snake medal read "No trophies
+               yet" directly under them — and a failed achievements read said it about a list
+               nobody had read. Locked ones in progress do not count: nothing earned is none. */
+          got.length > 0 || (!guest && unread?.achievements) ? null : (
             <p className="muted" style={{ margin: 0 }}>
               {guest
                 ? 'Sign in to see these.'
@@ -2095,16 +2122,19 @@ function BlockFields({
           />
         </div>
       )
+    /* ⚠️ Said from what each block DRAWS. The trophies line used to say "the Snake rounds
+       you've won" over a card that also shows the achievements earned in every module, and the
+       stats count now counts those too (trophyCount). */
     case 'stats':
       return (
         <p className="muted" style={{ margin: 0 }}>
-          Fills in automatically from your Snake results — nothing to set here.
+          Fills in from your Snake best and your trophies — nothing to set here.
         </p>
       )
     case 'trophies':
       return (
         <p className="muted" style={{ margin: 0 }}>
-          Fills in from the Snake rounds you&apos;ve won — nothing to set here.
+          Fills in with your Snake medals and the achievements you earn — nothing to set here.
         </p>
       )
     case 'guestbook':
@@ -2593,9 +2623,14 @@ export function ProfileBlocksEditor({
    * was `data === true`, so a read that failed said "Anyone means any member, until you publish"
    * on a page that WAS published — understating who could see a public block, which is the one
    * direction a privacy note must never err in — and hid the published count below.
+   *
+   * ⚠️ AND THE FLAG IS NOT THE PAGE BEING OPEN. `get_public_profile` serves it only while
+   * `may_publish_a_page` admits the owner (the admin alone, today), and the flag can be on without
+   * that — so the count below told members what "a visitor who is not signed in sees" of a page no
+   * such visitor can load. Both are asked, and the page is open only when both say so.
    */
-  const published = useRead<boolean>(() => read(getSupabaseClient().rpc('get_my_public_page')), [])
-  const pagePublic = published.state === 'ok' && published.data === true
+  const published = useRead(() => loadPublishing(getSupabaseClient()), [])
+  const pagePublic = published.state === 'ok' && published.data.on && published.data.may
 
   /**
    * ⚠️ FOCUS IS THE SELECTION, once a keyboard is involved. The arrow keys read which cell the
@@ -3730,7 +3765,10 @@ export function ProfileBlocksEditor({
                         retrying={published.retrying}
                       />
                     ) : (
-                      published.state === 'ok' && (
+                      /* not to an account that may not publish: Account offers it nothing to
+                         publish with, and the picker above already says who such a block reaches */
+                      published.state === 'ok' &&
+                      published.data.may && (
                         <p className="muted" style={{ margin: 0, fontSize: '0.75rem' }}>
                           {pagePublic
                             ? '● Your page is published, so “Anyone” means anyone at all — signed in or not.'
@@ -4179,7 +4217,7 @@ export function ProfileBlocksEditor({
             <strong>
               {blocks.filter((b) => b.visibility === 'public').length} of {blocks.length}
             </strong>{' '}
-            {blocks.length === 1 ? 'block' : 'blocks'}. The rest are members only.
+            {blocks.length === 1 ? 'block' : 'blocks'}.
           </span>
         )}
         {blocked && (

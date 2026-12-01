@@ -601,3 +601,95 @@ describe('found in the seventh review', () => {
     expect(reads.map((a) => a.args?.p_username)).not.toContain('bo')
   })
 })
+
+/**
+ * Who your own page can be previewed as, and what the editor says a stranger sees. ⚠️ Both
+ * promised "Anyone" to accounts that cannot reach it: the Seen-by row was a fixed list of all five
+ * levels, so a member capped at "Anyone with an account" could preview as Anyone and be told to
+ * "set a block's audience to Anyone" — which their own picker does not offer — and the editor
+ * counted what "a visitor who is not signed in sees" of a page `get_public_profile` will not open.
+ *
+ * ⚠️ `useMyCeiling` CACHES FOR THE SESSION in module state, so the page is imported afresh for each
+ * test: the first ceiling answered would otherwise be every test's ceiling.
+ */
+describe('your own page’s audience', () => {
+  const ME = { ...BO_FIELDS(), is_me: true }
+  let Fresh: typeof Profile
+  beforeEach(async () => {
+    vi.resetModules()
+    ;({ Profile: Fresh } = await import('./Profile'))
+    answers.get_member_profile = [ok(ME)]
+  })
+
+  /** the labels in the Seen-by row, in order */
+  const levels = () =>
+    within(screen.getByRole('group', { name: 'Preview this page as' }))
+      .getAllByRole('button')
+      .map((b) => b.textContent)
+
+  /* the row speaks in the short names (TIER_SHORT): "Members" is "Anyone with an account" */
+  it('an adult account previews as far as Members, and not as Anyone', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    render(<Fresh authed />)
+    await settle()
+    expect(levels()).toEqual(['Me', 'Certain friends', 'Friends', 'Members'])
+  })
+
+  it('an account capped at Friends previews as far as Friends', async () => {
+    answers.my_visibility_ceiling = [ok('friends')]
+    render(<Fresh authed />)
+    await settle()
+    expect(levels()).toEqual(['Me', 'Certain friends', 'Friends'])
+  })
+
+  it('the one account that may choose Anyone can preview as Anyone', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    render(<Fresh authed />)
+    await settle()
+    expect(levels()).toEqual(['Me', 'Certain friends', 'Friends', 'Members', 'Anyone'])
+  })
+
+  /* ⚠️ never the whole ladder because the answer did not come — the picker's own rule */
+  it('a ceiling that could not be read offers nothing past Me, and says so', async () => {
+    answers.my_visibility_ceiling = [refused]
+    render(<Fresh authed />)
+    await settle()
+    expect(levels()).toEqual(['Me'])
+    expect(
+      within(screen.getByRole('group', { name: 'Preview this page as' })).getByText(
+        /Couldn.t check which levels this account can use/,
+      ),
+    ).toBeTruthy()
+  })
+
+  describe('the editor’s line about a stranger', () => {
+    beforeEach(() => {
+      localStorage.setItem('profile_open_in_edit_v1', 'edit')
+      answers.my_visibility_ceiling = [ok('public')]
+      answers.get_my_public_page = [ok(true)]
+    })
+    const STRANGER = /Published — a visitor who is not signed in sees/
+
+    it('a page switched on that may not open says nothing about what a stranger sees', async () => {
+      answers.may_i_publish_a_page = [ok(false)]
+      render(<Fresh authed />)
+      await settle()
+      await settle()
+      /* the editor is open, so the line's absence is a decision rather than a missing editor */
+      expect(screen.getAllByRole('button', { name: /Done editing/ }).length).toBeGreaterThan(0)
+      expect(screen.queryByText(STRANGER)).toBeNull()
+    })
+
+    it('a page that is open counts what a stranger sees, and nothing more', async () => {
+      answers.may_i_publish_a_page = [ok(true)]
+      render(<Fresh authed />)
+      await settle()
+      await settle()
+      const line = screen.getByText(STRANGER)
+      /* BLOCKS holds three, none of them set to Anyone */
+      expect(line.textContent).toBe(
+        'Published — a visitor who is not signed in sees 0 of 3 blocks.',
+      )
+    })
+  })
+})

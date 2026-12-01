@@ -45,6 +45,29 @@ export const loadAchievements = (sb: Rpc, u: string) =>
 
 export const loadDirectory = (sb: Rpc) => list<Person>(sb.rpc('list_member_directory'))
 
+/**
+ * Whether your page is published, and whether it is allowed to be — two switches, read together.
+ *
+ * ⚠️ `public_page` ALONE DOES NOT OPEN A PAGE. `get_public_profile` serves one only while
+ * `may_publish_a_page` admits its owner — today the admin alone — and `set_my_public_page` never
+ * asks, so the flag can be on for a page no stranger can load. Read without the second half, the
+ * Account card offered "Publish my page" to every member and called the result live, and the
+ * editor told them what "a visitor who is not signed in sees". Neither returns null (a `coalesce`
+ * and an `exists`), so null is a failure, and a failure of either is a failure of both: "may
+ * publish" is never something a read that did not answer gets to say.
+ */
+export async function loadPublishing(sb: Rpc): Promise<Read<{ on: boolean; may: boolean }>> {
+  const [on, may] = await Promise.all([
+    read(sb.rpc('get_my_public_page')),
+    read(sb.rpc('may_i_publish_a_page')),
+  ])
+  if (!on.ok) return on
+  if (!may.ok) return may
+  return typeof on.data === 'boolean' && typeof may.data === 'boolean'
+    ? { ok: true, data: { on: on.data, may: may.data } }
+    : { ok: false, why: 'not a flag', transient: false }
+}
+
 /** the page again, after a friend action — so the head shows the standing it now has */
 export const loadMemberProfile = (sb: Rpc, u: string): Promise<Read<ProfileData>> =>
   read(

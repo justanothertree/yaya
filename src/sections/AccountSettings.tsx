@@ -25,6 +25,8 @@ import { PhoneAlertsCard } from '../notify/PhoneAlertsCard'
 import { Toast } from '../circuit/ui/Toast'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { loadMyCircuits, loadMyDetails } from './accountReads'
+import { loadPublishing } from '../profile/profileReads'
+import { useRead } from '../lib/useRead'
 import { readNicknames, maySaveNicknames, type NicknamesRead } from './nicknamesRead'
 import {
   backupName,
@@ -1237,27 +1239,23 @@ function BackupCard() {
  * ⚠️ IT SAYS WHAT CHANGES, in the words of the thing that changes. Not "make profile public"
  * — what actually happens is that the blocks you already marked "Anyone" stop meaning "any
  * member" and start meaning anyone at all, which is a sentence somebody can act on.
+ *
+ * ⚠️ AND IT IS ONLY OFFERED TO AN ACCOUNT THAT MAY USE IT. `get_public_profile` opens a page only
+ * while `may_publish_a_page` admits its owner — the admin alone, today — and the switch never
+ * asked, so every member could flip it, read "Your page is live" and "● Live to anyone with the
+ * link", and hand out a link that showed a stranger "This page is not published". So it asks
+ * `may_i_publish_a_page` beside the flag (loadPublishing). A member it does not admit is told so
+ * in one line; one who already flipped it keeps the way back, because a flag left on is a page
+ * that opens by itself the day publishing does. A failed read says so and offers neither, since
+ * "may publish" is the one answer a read that did not arrive must never give.
  */
-function PublishCard() {
-  const [on, setOn] = useState<boolean | null>(null)
+export function PublishCard() {
+  /* ⚠️ The workbench has no session, so both reads would fail there; it is left unasked and the
+     card is not drawn, which is what the workbench has always shown. */
+  const page = useRead(() => (previewMember ? null : loadPublishing(getSupabaseClient())), [])
+  /** what the switch last answered — newer than the read, so it wins */
+  const [flipped, setFlipped] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
-  const [missing, setMissing] = useState(false)
-
-  useEffect(() => {
-    let live = true
-    void getSupabaseClient()
-      .rpc('get_my_public_page')
-      .then(({ data, error }) => {
-        if (!live) return
-        /* the migration has not been run — say so rather than drawing a switch that does
-           nothing, which is the failure this whole page keeps being about */
-        if (error) setMissing(true)
-        else setOn(data === true)
-      })
-    return () => {
-      live = false
-    }
-  }, [])
 
   const flip = async (next: boolean) => {
     setBusy(true)
@@ -1267,18 +1265,53 @@ function PublishCard() {
       showToast('Could not change that — ' + error.message)
       return
     }
-    setOn(data === true)
-    showToast(data === true ? 'Your page is live' : 'Your page is members-only again')
+    setFlipped(data === true)
+    showToast(data === true ? 'Your page is live' : 'Your page is members-only')
   }
 
-  if (missing || on === null) return null
+  if (page.state === 'failed')
+    return (
+      <article className="card" style={{ display: 'grid', gap: 10 }}>
+        <h3 style={{ margin: 0 }}>Your page</h3>
+        <CouldNotLoad
+          what="who your page is open to"
+          onRetry={page.retry}
+          retrying={page.retrying}
+        />
+      </article>
+    )
+  if (page.state !== 'ok') return null
+  const on = flipped ?? page.data.on
+  const { may } = page.data
+
+  if (!may)
+    return (
+      <article className="card" style={{ display: 'grid', gap: 10 }}>
+        <h3 style={{ margin: 0 }}>Your page</h3>
+        <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+          Pages can’t be opened to people without an account yet.
+        </p>
+        {on && (
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button className="btn" type="button" disabled={busy} onClick={() => void flip(false)}>
+              {busy ? '…' : 'Make it members-only'}
+            </button>
+            <span className="muted" style={{ fontSize: '0.78rem' }}>
+              Yours is set to open once they can.
+            </span>
+          </div>
+        )}
+      </article>
+    )
 
   return (
     <article className="card" style={{ display: 'grid', gap: 10 }}>
       <h3 style={{ margin: 0 }}>Your page</h3>
       <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+        {/* ⚠️ "what you set to Anyone", not "the blocks": your activity reaches a stranger too
+            when it is set to Anyone (get_public_activity), which this used to say it never did */}
         {on
-          ? 'Anyone with the link can open your page. They see only the blocks set to “Anyone”; the guestbook and your activity stay between members.'
+          ? 'Anyone with the link can open your page. They see only what you set to “Anyone”; the guestbook stays between members.'
           : 'Members only. Turn this on and “Anyone” starts meaning anyone at all.'}
       </p>
       <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>

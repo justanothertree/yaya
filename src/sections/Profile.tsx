@@ -33,7 +33,8 @@ import {
   type Person,
 } from '../profile/profileReads'
 import type { ActivityItem } from './activityLine'
-import { TIER_SHORT as TIER_LABEL } from '../components/visibilityLabels'
+import { TIER_SHORT as TIER_LABEL, openness } from '../components/visibilityLabels'
+import { useMyCeiling } from '../components/useMyCeiling'
 import { VisibilityPicker } from '../components/VisibilityPicker'
 import { sessionOf } from '../lib/read'
 import { useRead } from '../lib/useRead'
@@ -121,6 +122,60 @@ const rememberEditPref = (editing: boolean) => {
 
 /** viewer's choice: do other people's themes apply on their pages */
 const LOOK_KEY = 'profile_wear_their_look_v1'
+
+/**
+ * The levels your own page can be previewed as — "Me", and each audience this account can reach.
+ *
+ * ⚠️ ONLY THE ONES IT CAN REACH. This was a fixed list of all five, so every member could preview
+ * as Anyone and be told "Nothing on your page is set to Anyone … Set a block's audience to Anyone"
+ * — an instruction their own audience picker cannot carry out, because only the admin's ceiling
+ * reaches it. A preview of a level nobody can choose is a promise, not a preview.
+ *
+ * ⚠️ AND NOTHING PAST "Me" UNTIL THE CEILING IS KNOWN, for the reason VisibilityPicker holds still:
+ * not knowing is not "no limit". A read that failed says so rather than falling back to the whole
+ * ladder, which would reinstate exactly the levels this exists to stop offering.
+ *
+ * Its own component so the ceiling is asked only where the row is drawn — on your own page —
+ * rather than on every visit to anybody's.
+ */
+function SeenAsLevels({
+  seenAs,
+  onPick,
+}: {
+  seenAs: Tier | null
+  onPick: (t: Tier | null) => void
+}) {
+  const { tier: ceiling, failed } = useMyCeiling()
+  const levels = ([null, 'certain', 'friends', 'members', 'public'] as const).filter(
+    (t) => t === null || (ceiling !== undefined && openness(t) <= openness(ceiling)),
+  )
+  return (
+    <>
+      {levels.map((t) => (
+        <button
+          key={t ?? 'me'}
+          className={'btn' + (seenAs === t ? ' is-on' : '')}
+          aria-pressed={seenAs === t}
+          onClick={() => onPick(t)}
+          title={
+            t === null
+              ? 'Everything, including what only you can see'
+              : t === 'certain'
+                ? 'One friend in particular — pick who, and see the page as them'
+                : `Only what ${TIER_LABEL[t].toLowerCase()} are sent`
+          }
+        >
+          {t === null ? 'Me' : TIER_LABEL[t]}
+        </button>
+      ))}
+      {failed && (
+        <span className="muted profile-seenas-note">
+          Couldn’t check which levels this account can use. Reload the page to try again.
+        </span>
+      )}
+    </>
+  )
+}
 
 /**
  * `username` PINS this instance to one person, instead of following the hash.
@@ -1288,23 +1343,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
         {p.is_me && !editing && (
           <div className="profile-seenas" role="group" aria-label="Preview this page as">
             <span className="muted">Seen by</span>
-            {([null, 'certain', 'friends', 'members', 'public'] as const).map((t) => (
-              <button
-                key={t ?? 'me'}
-                className={'btn' + (seenAs === t ? ' is-on' : '')}
-                aria-pressed={seenAs === t}
-                onClick={() => setSeenAs(t)}
-                title={
-                  t === null
-                    ? 'Everything, including what only you can see'
-                    : t === 'certain'
-                      ? 'One friend in particular — pick who, and see the page as them'
-                      : `Only what ${TIER_LABEL[t].toLowerCase()} are sent`
-                }
-              >
-                {t === null ? 'Me' : TIER_LABEL[t]}
-              </button>
-            ))}
+            <SeenAsLevels seenAs={seenAs} onPick={setSeenAs} />
             {/**
              * ⚠️ IT ASKS WHICH FRIEND, because at this level there is no such person as "a
              * viewer at this tier". A Certain list belongs to one block, so two friends looking
