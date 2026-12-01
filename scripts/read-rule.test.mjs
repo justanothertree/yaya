@@ -1,0 +1,57 @@
+import { join } from 'node:path'
+import { beforeAll, describe, expect, it } from 'vitest'
+
+/**
+ * The read helper's rule, at the strength it has once the count is zero: `npm run lint` fails on a
+ * Supabase read that takes `data` and never looks at `error` (docs/2026-11-28-supabase-read-helper-
+ * proposal.md). Until 1 Dec 2026 it was off in the gate and counted by a ratchet
+ * (scripts/read-sites.mjs, removed with this); at zero the ratchet has nothing left to count and
+ * the rule itself is the gate.
+ *
+ * Asked through ESLint with the repository's own config and NO environment switch — the thing
+ * `npm run lint` runs — so a selector that stops matching, or a config block that stops reaching
+ * src, shows up here as a missing error rather than as a gate that passes because it sees nothing.
+ */
+const cwd = process.cwd()
+let eslint
+beforeAll(async () => {
+  const { ESLint } = await import('eslint')
+  eslint = new ESLint({ cwd })
+  /* ESLint's first call loads the whole config, typescript-eslint's parser included: paid here,
+     under a limit that fits a loaded gate (63s measured once against a 20s default) */
+  await eslint.lintText('', { filePath: join(cwd, 'src/__read_rule_probe__.ts') })
+}, 180_000)
+
+const errorsIn = async (code, file = 'src/__read_rule_probe__.ts') => {
+  const [r] = await eslint.lintText(code, { filePath: join(cwd, file), warnIgnored: false })
+  return (r?.messages ?? []).filter(
+    (m) => m.ruleId === 'no-restricted-syntax' && m.message.includes('read() from src/lib/read.ts'),
+  )
+}
+
+describe('the read rule, in the gate', () => {
+  it('is an ERROR for a read that takes data alone, in both shapes', async () => {
+    const shapes = [
+      "export async function f(sb){ const { data } = await sb.from('t').select('*'); return data }",
+      "export async function f(sb){ const { data } = await sb.rpc('x'); return data }",
+      "export function f(sb){ return sb.rpc('x').then(({ data }) => data) }",
+    ]
+    for (const code of shapes) {
+      const found = await errorsIn(code)
+      expect(found).toHaveLength(1)
+      expect(found[0].severity).toBe(2)
+    }
+  })
+
+  it('says nothing about a read that looks at error', async () => {
+    const code =
+      "export async function f(sb){ const { data, error } = await sb.rpc('x'); return error ? null : data }"
+    expect(await errorsIn(code)).toHaveLength(0)
+  })
+
+  it('leaves tests and files outside src alone', async () => {
+    const bare = "export async function f(sb){ const { data } = await sb.rpc('x'); return data }"
+    expect(await errorsIn(bare, 'src/__read_rule_probe__.test.ts')).toHaveLength(0)
+    expect(await errorsIn(bare, 'scripts/__read_rule_probe__.ts')).toHaveLength(0)
+  })
+})

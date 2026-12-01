@@ -128,23 +128,18 @@ export default defineConfig([
    * shape behind 75 of the 91 sites the Supabase failure audit left for this. `read()` in
    * src/lib/read.ts is the replacement (docs/2026-11-28-supabase-read-helper-proposal.md).
    *
-   * ⚠️ OFF IN THE GATE UNTIL THE COUNT IS ZERO, and on only for `npm run reads`, which prints that
-   * count. The proposal answered "start at warn", and here warn IS error: `npm run lint` runs with
-   * `--max-warnings 0`, so the first push with this at warn and 35 known hits failed. A gate red
-   * for dozens of known sites only teaches people to bypass it. The PR that brings the count to
-   * zero deletes the condition and sets `error`. Tests are left out: they use these shapes on
-   * purpose.
-   *
-   * Until then the count is a RATCHET: `npm run reads` compares it per file against
-   * scripts/read-sites.baseline.json in the pre-push gate and the Lint workflow, and fails when a
-   * file goes up — or down without the baseline following it (scripts/read-sites.mjs says why).
+   * ⚠️ AN ERROR, IN THE GATE, SINCE THE COUNT REACHED ZERO (1 Dec 2026). Until then it was off in
+   * `npm run lint` — which allows no warnings, so the 35 known sites would have failed every push —
+   * and counted by a per-file ratchet (scripts/read-sites.mjs, removed when it had nothing left to
+   * count). scripts/read-rule.test.mjs asks ESLint, with this config, that a bare read is an error.
+   * Tests are left out: they use these shapes on purpose.
    */
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-syntax': [
-        process.env.YAYA_READ_SITES === '1' ? 'warn' : 'off',
+        'error',
         {
           selector:
             "VariableDeclarator[id.type='ObjectPattern'][id.properties.length=1][id.properties.0.key.name='data'] > AwaitExpression CallExpression[callee.property.name=/^(rpc|from|invoke)$/]",
