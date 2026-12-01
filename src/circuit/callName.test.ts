@@ -6,7 +6,13 @@ import {
   type LoungeId,
   type LoungeName,
 } from './loungeName'
-import { callIdFor, callNameFor, presenceKeyInCall, presenceNameInCall } from './callName'
+import {
+  callIdFor,
+  callNameFor,
+  heldBecause,
+  presenceKeyInCall,
+  presenceNameInCall,
+} from './callName'
 
 /**
  * Who a call announces you as.
@@ -34,6 +40,18 @@ describe('the name a call joins with', () => {
     expect(callNameFor('dm', LOUNGE_NAME_PENDING, REAL)).toBe(REAL)
     expect(callNameFor('circuit', known('Moth'), REAL)).toBe(REAL)
     expect(callNameFor(undefined, { status: 'failed' }, REAL)).toBe(REAL)
+  })
+
+  /* ⚠️ found in review: Chat held the WHOLE call bar on the real name's read — the live strip with
+     Leave in it, and a Lounge call that never says that name. The name is held here instead, only
+     where it is the name a call announces. */
+  it('holds a call in a room that announces the real name, while that name is not known', () => {
+    expect(callNameFor('dm', LOUNGE_NAME_PENDING, null)).toBeNull()
+    expect(callNameFor('circuit', known('Moth'), null)).toBeNull()
+  })
+
+  it('does not hold a Lounge call on the real name, which the Lounge never hears', () => {
+    expect(callNameFor('lounge', known('Moth'), null)).toBe('Moth')
   })
 })
 
@@ -114,5 +132,26 @@ describe('reading the issued id', () => {
   it('an answer that is not an id is a failure rather than something to key presence with', () => {
     expect(loungeIdRead({ data: 42, error: null })).toEqual({ status: 'failed' })
     expect(loungeIdRead({ data: '', error: null })).toEqual({ status: 'failed' })
+  })
+})
+
+/* ⚠️ found in the third review: the held Call's reason was written when only the Lounge could hold
+   one, and Chat now holds a DM's on the real name too — which the old words called "your Lounge
+   name" */
+describe('heldBecause — why a Call is held, in the room it is held in', () => {
+  it('says nothing when the call can go', () => {
+    expect(heldBecause('dm', 'Ada', 'me-1')).toBeNull()
+    expect(heldBecause('lounge', 'Moth', 'pid-1')).toBeNull()
+  })
+
+  it('names the Lounge only in the Lounge', () => {
+    expect(heldBecause('lounge', null, 'pid-1')).toBe('Your Lounge name has not loaded yet')
+    expect(heldBecause('lounge', 'Moth', null)).toBe('Your Lounge name has not loaded yet')
+  })
+
+  it('names your own name everywhere else', () => {
+    expect(heldBecause('dm', null, 'me-1')).toBe('Your name has not loaded yet')
+    expect(heldBecause('circuit', null, 'me-1')).toBe('Your name has not loaded yet')
+    expect(heldBecause(undefined, null, 'me-1')).toBe('Your name has not loaded yet')
   })
 })
