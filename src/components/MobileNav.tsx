@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { navFor, type Section, type Viewer } from '../nav/places'
 import { occupancy, usePartyHere } from '../party/whereEveryone'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 
 /**
  * The phone's navigation. A cramped horizontal scroll strip is the wrong shape for a
@@ -47,6 +48,7 @@ export function MobileNav({
   onAppearance,
   suspended,
   onProfile,
+  profileFailed,
   unreadChats = 0,
   friendRequests = 0,
 }: {
@@ -62,6 +64,8 @@ export function MobileNav({
   onAppearance: () => void
   suspended: boolean
   onProfile?: () => void
+  /** your profile could not be read: said where "My profile" would be, with Retry — see App */
+  profileFailed?: { retry: () => void }
   /** what's waiting, so the bar can pip it without opening anything */
   unreadChats?: number
   friendRequests?: number
@@ -309,6 +313,9 @@ export function MobileNav({
               >
                 🎨 Appearance
               </button>
+              {!onProfile && member && profileFailed && (
+                <CouldNotLoad what="your profile" onRetry={profileFailed.retry} />
+              )}
               {onProfile && member && (
                 <button
                   className="mlaunch-foot-btn"
