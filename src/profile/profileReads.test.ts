@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { activityLine } from '../sections/activityLine'
 import {
   loadAchievements,
   loadActivity,
@@ -88,6 +89,41 @@ describe('the page’s own reads ask about the page in the address', () => {
       { p_username: 'ada' },
       { p_username: 'ada' },
     ])
+  })
+})
+
+/**
+ * A workout on a profile's Activity block is the day it was logged. The server sends
+ * `circuit_logs.date` as `l.date::timestamptz` — midnight UTC — and read as an instant west of UTC
+ * that is the evening before, so the line said 30/11 about a workout done on 1/12. The expected
+ * day is the one logged, as a literal.
+ */
+describe('the activity reads put a workout on the day it was logged', () => {
+  const workout = {
+    kind: 'circuit_log',
+    at: '2026-12-01T00:00:00+00:00',
+    detail: null,
+    score: 118,
+    items: [{ name: 'Push-ups', unit: 'reps', val: 40, points: 40 }],
+  }
+  const rating = { kind: 'rating', at: '2026-12-01T00:30:00+00:00', detail: 'Mistfall', score: 94 }
+
+  it.each([
+    ['activity', loadActivity],
+    ['public activity', loadPublicActivity],
+  ] as const)('%s, west of UTC', async (_name, load) => {
+    vi.stubEnv('TZ', 'America/New_York')
+    try {
+      const r = await load(client(ok([workout, rating])), 'ada')
+      if (!r.ok) throw new Error('expected an answer')
+      expect(new Date(r.data[0].at).toLocaleDateString('en-CA')).toBe('2026-12-01')
+      // and the sentence the block draws says that day, as this reader's calendar writes it
+      expect(activityLine(r.data[0])).toContain(new Date(2026, 11, 1, 12).toLocaleDateString())
+      // a rating carries a real clock, so it is left at the instant the server sent
+      expect(r.data[1]).toEqual(rating)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
 

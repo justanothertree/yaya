@@ -1,5 +1,6 @@
 import { getSupabaseClient } from '../finance/client'
 import { previewMember } from '../dev/previewMember'
+import { calendarAt, todayISO } from '../circuit/dates'
 import {
   COMMENT_PLACES,
   MADE_KINDS,
@@ -32,6 +33,18 @@ const KINDS: ReadonlySet<string> = new Set<FeedKind>([
 ])
 
 /**
+ * When an event happened, as this reader's calendar should file it.
+ *
+ * ⚠️ A WORKOUT IS A DAY, AND THE SERVER SENDS IT AS AN INSTANT. `circuit_logs.date` has no clock;
+ * `get_member_activity` casts it to that date's UTC midnight, which west of UTC is the evening
+ * before — so this morning's workout sat under "Yesterday". It is re-anchored to the logged day's
+ * LOCAL midnight (`calendarAt`), and `at` itself is moved rather than a day field added beside it:
+ * `mergeEvents` sorts by `at` and `groupByDay` buckets by it, and a day that disagreed with the
+ * order would split one day into two headings. Every other kind carries a real clock.
+ */
+const whenOf = (kind: string, at: string): string => (kind === 'circuit_log' ? calendarAt(at) : at)
+
+/**
  * One row from the RPC into one event.
  *
  * ⚠️ IT RETURNS NULL FOR ANYTHING IT DOES NOT RECOGNISE, rather than coercing. A row with no
@@ -62,7 +75,7 @@ export function toEvent(r: Record<string, unknown>): FeedEvent | null {
     id,
     who: String(r.who ?? ''),
     name: String(r.name ?? r.who ?? ''),
-    at,
+    at: whenOf(kind, at),
     until: typeof r.until === 'string' ? r.until : null,
     detail: typeof r.detail === 'string' ? r.detail : null,
     score: num(r.score),
@@ -94,7 +107,8 @@ export async function fetchFeed(
   perMember = 40,
   scope: FeedScope = 'you_and_friends',
 ): Promise<FeedEvent[]> {
-  if (previewMember) return previewFeed(scope)
+  /* the workbench's rows are stamped as the server stamps them, so they take the same translation */
+  if (previewMember) return previewFeed(scope).map((e) => ({ ...e, at: whenOf(e.kind, e.at) }))
   const { data, error } = await getSupabaseClient().rpc('feed_recent', {
     p_from: fromISO,
     p_to: toISO,
@@ -146,7 +160,9 @@ export function previewFeed(scope: FeedScope = 'all_members'): FeedEvent[] {
       id: 'pv-f-2',
       who: 'marlow',
       name: 'Marlow',
-      at: ago(200),
+      /* ⚠️ AS THE SERVER SENDS IT — a logged day cast to UTC midnight, never a full instant. The
+         stand-in used to stamp a real one, so the workbench could not show the day going wrong */
+      at: `${todayISO()}T00:00:00+00:00`,
       detail: 'The Crew',
       score: 118,
       items: [
@@ -195,8 +211,8 @@ export function previewFeed(scope: FeedScope = 'all_members'): FeedEvent[] {
       score: 870,
       mine: true,
     },
-    /* the three places a comment is left, both sides of "your", and one preview the server cut
-       at 80 characters -- the longest a row ever has to hold */
+    /* the three places a comment is left, both sides of "your", one preview the server cut at 80
+       characters -- the longest a row ever has to hold -- and one carrying a recorded result */
     {
       kind: 'comment',
       id: 'workout:pv-f-7',
@@ -232,6 +248,19 @@ export function previewFeed(scope: FeedScope = 'all_members'): FeedEvent[] {
       on: 'lab',
       about: 'fluid',
       mine: true,
+    },
+    /* a Lab note carrying a recorded result, exactly as feed_preview flattens "Great game" + a
+       Bowling card -- the line break gone, the marker in the middle of the one line */
+    {
+      kind: 'comment',
+      id: 'lab:pv-f-18',
+      who: 'quill',
+      name: 'Quill',
+      at: ago(700),
+      detail: 'Great game ⟦recorded bowling⟧ Bowling: 212 pins',
+      score: null,
+      on: 'lab',
+      about: 'bowling',
     },
     /* made: three of somebody else's drawings in one sitting, which the room folds into one row
        (oneMadePerDay), and one of yours */

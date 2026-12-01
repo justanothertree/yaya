@@ -1,3 +1,4 @@
+import { calendarAt } from '../circuit/dates'
 import { read, sessionOf, type Read } from '../lib/read'
 import type { ActivityItem } from '../sections/activityLine'
 import type { Achievement, ProfileTrophy } from '../sections/ProfileBlocks'
@@ -29,13 +30,28 @@ async function list<T>(q: PromiseLike<Answer>): Promise<Read<T[]>> {
     : { ok: false, why: 'not a list', transient: false }
 }
 
+/**
+ * ⚠️ A WORKOUT'S `at` IS A DAY THE SERVER DRESSED AS AN INSTANT. `circuit_logs.date` has no clock,
+ * and `get_member_activity` casts it to that date's UTC midnight — west of UTC, the evening before,
+ * so the Activity block dated a workout a day early. It is re-anchored to the logged day's local
+ * midnight (`calendarAt`), as the Feed's reader does; every other kind carries a real clock.
+ */
+const onItsDay = (r: Read<ActivityItem[]>): Read<ActivityItem[]> =>
+  r.ok
+    ? {
+        ok: true,
+        data: r.data.map((a) => (a.kind === 'circuit_log' ? { ...a, at: calendarAt(a.at) } : a)),
+      }
+    : r
+
 export const loadActivity = (sb: Rpc, u: string) =>
-  list<ActivityItem>(sb.rpc('get_member_activity', { p_username: u, p_limit: 20 }))
+  list<ActivityItem>(sb.rpc('get_member_activity', { p_username: u, p_limit: 20 })).then(onItsDay)
 
 /** get_public_activity answers [] for a feed that is private as well as one that is empty — the
- *  copy beside it is worded to be true either way; only a failure is new here */
+ *  copy beside it is worded to be true either way; only a failure is new here. It answers with
+ *  get_member_activity's own rows, so a workout there is the same day dressed the same way. */
 export const loadPublicActivity = (sb: Rpc, u: string) =>
-  list<ActivityItem>(sb.rpc('get_public_activity', { p_username: u, p_limit: 20 }))
+  list<ActivityItem>(sb.rpc('get_public_activity', { p_username: u, p_limit: 20 })).then(onItsDay)
 
 export const loadTrophies = (sb: Rpc, u: string) =>
   list<ProfileTrophy>(sb.rpc('get_member_trophies', { p_username: u }))

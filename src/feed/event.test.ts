@@ -80,9 +80,10 @@ describe('mergeEvents', () => {
 
   /**
    * ⚠️ THE PROPERTY IS "THE READER SEES THE SAME ORDER", not "the sort is stable". Two events can
-   * honestly share an instant — a circuit log and a rating are both stamped at a date with no
-   * clock — and if the tie goes to whichever room answered first, the feed reshuffles under
-   * somebody's thumb on every refresh. So: same events, sources in a different order, same list.
+   * honestly share an instant — every workout logged on one day is stamped at that day's
+   * midnight, because a log has a date and no clock — and if the tie goes to whichever room
+   * answered first, the feed reshuffles under somebody's thumb on every refresh. So: same events,
+   * sources in a different order, same list.
    */
   it('orders events sharing an instant the same way whatever order the rooms answer in', () => {
     const at = local(2026, 10, 5, 0, 0)
@@ -151,6 +152,81 @@ describe('dayKeyOf / groupByDay', () => {
     const days = groupByDay(mergeEvents([d5a, d6, d5b]))
     expect(days.map(([k]) => k)).toEqual([dayKeyOf(d6.at), dayKeyOf(d5a.at)])
     expect(days[1][1].map((e) => e.id)).toEqual(['b', 'a'])
+  })
+})
+
+/**
+ * A workout is a DAY, not an instant.
+ *
+ * ⚠️ THE SERVER SENDS ONE AS AN INSTANT ANYWAY. `circuit_logs.date` is the local calendar day the
+ * person logged against (todayISO), and `get_member_activity` hands it over as
+ * `l.date::timestamptz` — that date's midnight in the database's zone, which is UTC:
+ * `2026-12-01T00:00:00+00:00`. Read as an instant in New York that is 7pm on 30 November, so a
+ * workout done this morning sat under "Yesterday" with an invented "7:00 PM" beside it.
+ *
+ * Every expectation is the date the person logged, written as a literal — never derived from the
+ * function that files it.
+ */
+describe('a workout lands on the day it was logged', () => {
+  const ROW = {
+    kind: 'circuit_log',
+    id: 'l1',
+    who: 'sam',
+    name: 'Sam',
+    at: '2026-12-01T00:00:00+00:00',
+    detail: null,
+    score: 10,
+  }
+
+  it("files this morning's workout under today, west of UTC, apart from last night", () => {
+    vi.stubEnv('TZ', 'America/New_York')
+    try {
+      const log = toEvent(ROW)!
+      /* 01:00 UTC on the 1st is 8pm on 30 November in New York: last night, a real instant */
+      const eve = ev({ kind: 'sitting', id: 's1', at: '2026-12-01T01:00:00Z' })
+      const days = groupByDay(mergeEvents([log, eve]))
+      expect(days.map(([k, rows]) => [k, rows.map((e) => e.id)])).toEqual([
+        ['2026-12-01', ['l1']],
+        ['2026-11-30', ['s1']],
+      ])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('is the logged day in every zone, east of UTC as much as west', () => {
+    for (const tz of [
+      'Pacific/Honolulu',
+      'America/Los_Angeles',
+      'America/New_York',
+      'UTC',
+      'Europe/Berlin',
+      'Asia/Kolkata',
+      'Pacific/Auckland',
+      'Pacific/Kiritimati',
+    ]) {
+      vi.stubEnv('TZ', tz)
+      try {
+        const log = toEvent(ROW)!
+        /* asked through Intl, which shares no arithmetic with dayKeyOf or the fix */
+        expect(new Date(log.at).toLocaleDateString('en-CA'), tz).toBe('2026-12-01')
+        expect(dayKeyOf(log.at), tz).toBe('2026-12-01')
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    }
+  })
+
+  it('leaves every other kind at the instant the server sent', () => {
+    vi.stubEnv('TZ', 'America/New_York')
+    try {
+      for (const kind of KINDS.filter((k) => k !== 'circuit_log' && k !== 'match')) {
+        const e = toEvent({ ...ROW, kind, on: 'lab', detail: kind === 'made' ? 'art' : 'x' })
+        expect(e?.at, kind).toBe('2026-12-01T00:00:00+00:00')
+      }
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
 
@@ -269,6 +345,36 @@ describe('a comment and a thing made, in words', () => {
     expect(comment({ on: 'lab', about: 'fluid' })).toBe('Left a note on Fluid: “Nice one”')
     expect(comment({ on: 'lab', about: 'a-toy-from-next-week' })).toMatch(
       /^Left a note on a-toy-from-next-week/,
+    )
+  })
+
+  /**
+   * ⚠️ A LAB NOTE CAN CARRY A RECORDED RESULT, AND IT ARRIVES AS A MARKER IN THE WORDS. The card is
+   * the comment's last line (lab/recorded.ts), and `feed_preview` joins lines with a space — so
+   * the preview below is exactly what the server sends for "Great game" + a Bowling card. It was
+   * quoted whole: "⟦recorded bowling⟧" on everybody's Feed.
+   */
+  it('takes a recorded result out of a Lab note, and says it was recorded', () => {
+    const lab = (detail: string) => comment({ on: 'lab', about: 'bowling', detail })
+    expect(lab('Great game ⟦recorded bowling⟧ Bowling: 212 pins')).toBe(
+      'Left a note on Bowling: “Great game” · 🏆 Bowling: 212 pins · recorded',
+    )
+    // a card with no words is the result alone, never an empty quote
+    expect(lab('⟦recorded bowling⟧ Bowling: 212 pins')).toBe(
+      'Left a note on Bowling · 🏆 Bowling: 212 pins · recorded',
+    )
+    // a card the 80-character cut went through is dropped, and the words before it stay
+    expect(
+      lab('I spent the whole evening on this one, and I finally got over 200!! ⟦recorded b…'),
+    ).toBe(
+      'Left a note on Bowling: “I spent the whole evening on this one, and I finally got over 200!!”',
+    )
+  })
+
+  it('leaves a workout or guestbook comment as it was written, marker or not', () => {
+    /* those bodies are never scrubbed, so a bracket there is somebody's own words */
+    expect(comment({ on: 'guestbook', about: 'Quill', detail: '⟦recorded bowling⟧ hi' })).toBe(
+      "Signed Quill's guestbook: “⟦recorded bowling⟧ hi”",
     )
   })
 
