@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 /* before eslint.config.js is loaded, which is when it reads this — the same order the script keeps */
 process.env.YAYA_READ_SITES = '1'
@@ -158,6 +158,14 @@ describe('the committed baseline', () => {
  */
 describe('the rule the count is made of', () => {
   const count = (code, file = 'src/__ratchet_probe__.ts') => sitesIn(code, join(cwd, file))
+
+  /**
+   * ⚠️ ESLINT'S FIRST CALL LOADS THE WHOLE CONFIG, typescript-eslint's parser included, and under
+   * the full suite that is not 2 seconds: measured 30 Nov 2026 in the pre-push gate, the first
+   * lintText took 63s and failed the 20s limit while every assertion was fine. So the cold start is
+   * paid here, under a limit that fits a loaded machine, and the cases below time only themselves.
+   */
+  beforeAll(() => count(''), 180_000)
 
   it('counts a read that takes data alone, in both shapes', async () => {
     expect(
