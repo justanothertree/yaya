@@ -10,7 +10,6 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint . --max-warnings 0",
-    "reads": "node scripts/read-sites.mjs",
     "typecheck": "tsc -b --pretty false --noEmit",
     "preview": "vite preview",
     "prepare": "husky",
