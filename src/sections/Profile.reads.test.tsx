@@ -39,6 +39,8 @@ const BO = BO_FIELDS()
 /** what each rpc answers, one entry per call, the last repeating — a promise is held back */
 let answers: Record<string, (Answer | Promise<Answer>)[]> = {}
 const calls: string[] = []
+/** every rpc with what it was asked about — the queue above answers by order, not by name */
+const asked: { fn: string; args?: Record<string, unknown> }[] = []
 function next(fn: string): Answer | Promise<Answer> {
   calls.push(fn)
   const q = answers[fn] ?? [ok([])]
@@ -47,7 +49,10 @@ function next(fn: string): Answer | Promise<Answer> {
 
 const fake = {
   auth: { getSession: async () => ({ data: { session: { user: { id: 'me-1' } } }, error: null }) },
-  rpc: (fn: string) => Promise.resolve(next(fn)),
+  rpc: (fn: string, args?: Record<string, unknown>) => {
+    asked.push({ fn, args })
+    return Promise.resolve(next(fn))
+  },
   channel: () => {
     const ch = { on: () => ch, subscribe: () => ch }
     return ch
@@ -117,6 +122,7 @@ const settle = () =>
 
 beforeEach(() => {
   calls.length = 0
+  asked.length = 0
   writerSays = () => {}
   /* open your own page in the read view unless a test says otherwise */
   localStorage.setItem('profile_open_in_edit_v1', 'view')
@@ -572,5 +578,26 @@ describe('found in the sixth review', () => {
     render(<Profile authed username="bo" />)
     await settle()
     expect(screen.getByRole('button', { name: /Add friend/ })).toBeTruthy()
+  })
+})
+
+describe('found in the seventh review', () => {
+  /* the queue answers by order and ignores the name, so a re-read of the WRONG page answered with
+     the right page's profile and nothing could see it — asked here by what was asked for */
+  it('an action landing on another page’s visit does not re-read its own page there', async () => {
+    const out = held()
+    answers.get_member_profile = [ok(BO), ok(CY)]
+    answers.request_friend = [out.p]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    walkTo('cy')
+    await settle()
+    const from = asked.length
+    out.release(ok(null))
+    await settle()
+    const reads = asked.slice(from).filter((a) => a.fn === 'get_member_profile')
+    expect(reads.map((a) => a.args?.p_username)).not.toContain('bo')
   })
 })
