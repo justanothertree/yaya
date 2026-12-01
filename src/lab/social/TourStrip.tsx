@@ -35,7 +35,7 @@ import {
 } from './tour'
 import { Token } from './Token'
 import { useBus } from './useBus'
-import { forgetLapse, onHash, rowWords, useFollow } from './useFollow'
+import { forgetLapse, onHash, rowGo, rowWords, useFollow } from './useFollow'
 import { followAuto } from './following'
 import { BusPanel, FOCUS_NEXT } from './BusPanel'
 import { followOffWords } from './busWords'
@@ -582,6 +582,7 @@ function FollowRow({
   statusRef: RefObject<HTMLParagraphElement | null>
 }) {
   const hintId = useId()
+  const go = rowGo(step)
   return (
     <div className="lab-tour-follow-row">
       {/* focusable, so a follow move that takes away the control you were on leaves you here
@@ -590,12 +591,12 @@ function FollowRow({
         <b>👣 Following {name}.</b> {rowWords(step, sees, name, toyName)}
       </p>
       <span className="lab-tour-follow-acts">
-        {step.do === 'offer' && invite && (
+        {go !== null && invite?.toy === go && (
           /* ⚠️ A GO THAT LEAVES A GAME SAYS SO: it used to read "Go" over a seat it threw away.
              Otherwise the short word, named in full for a screen reader */
           <button
             className="btn btn-ghost lab-tour-go"
-            aria-label={invite.leaves ? undefined : `Go to ${toyName(step.toy)} with ${name}`}
+            aria-label={invite.leaves ? undefined : `Go to ${toyName(go)} with ${name}`}
             onClick={() => onJoin(invite)}
           >
             {invite.leaves ? invite.label : 'Go'}

@@ -130,7 +130,7 @@ export function rowWords(
       case 'unopenable':
         return `${name} is on a toy that isn't in your Lab.`
       case 'solo':
-        /* no Go in the row (FollowRow draws one only for an offer): there is nothing to play
+        /* no Go in the row (rowGo, below, is an offer's alone): there is nothing to play
            together there, and the leader's chip keeps its own Go for anybody who wants it anyway */
         return `${name} is on ${toyName(step.toy)}, a toy you'd each play alone, so you stayed. You'll go when they open one you can play together.`
       case 'settling':
@@ -145,6 +145,16 @@ export function rowWords(
     ? `You'll go with ${name} to any toy you can play together, and ${name} can see that you're following. Pick a toy yourself to stop.`
     : `You'll go with ${name} to any toy you can play together. Pick a toy yourself to stop.`
 }
+
+/**
+ * The toy the follow row's Go takes you to, or null for no Go: an offer's toy and nothing else.
+ * An offer is the one step where you stayed behind a toy you could play together, so it is the one
+ * a press should take you to; every wait — `solo` above all, a leader on a toy you would each play
+ * alone — has nowhere together to go, and the leader's own chip keeps its Go for anybody who wants
+ * it anyway (that press is their own pick, and ends the follow). Moved out of FollowRow so a test
+ * can ask it: with the decision inline, a Go drawn on the solo row turned nothing red.
+ */
+export const rowGo = (step: FollowStep): string | null => (step.do === 'offer' ? step.toy : null)
 
 /**
  * Following somebody: tour.ts's followStep, asked again whenever anything it reads changes, and

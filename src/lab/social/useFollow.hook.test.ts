@@ -22,7 +22,7 @@ import type { PartyHere } from '../../party/party'
 import { followAuto } from './following'
 import { heldSeat } from './held'
 import { INVITE_PIN_MS, PLAY_HOLD_MS, leaderSees, settleMs, type Invite } from './tour'
-import { rowWords, useFollow } from './useFollow'
+import { rowGo, rowWords, useFollow } from './useFollow'
 
 /* the call: one id, and whether Bo is in it — a call ending is told the way voiceSession tells it */
 const call = vi.hoisted(() => ({ inCall: true, fns: new Set<() => void>() }))
@@ -391,6 +391,9 @@ describe('useFollow: a leader on a toy you would each play alone (followStep’s
     expect(s.hook.result.current.following).toBe('ann')
     /* the row says why, and the leader still sees the follow (gate.ts's labWhere says `fol`) */
     expect(rowWords(step, leaderSees(step), 'Ann', name)).toBe(SOLO_WORDS)
+    /* with Stop and no Go: there is nothing to play together on Swarm for a press to take Bo to,
+       and Ann's chip in the list keeps its own Go, which is his own pick and ends the follow */
+    expect(rowGo(step)).toBeNull()
     /* and a wait is drawn, never announced: nothing reached the screen reader */
     expect(s.said.slice(saidBefore)).toEqual([])
     /* a table settles at four sends: 3.2 s for two people (tour.ts's settleMs) */
@@ -426,7 +429,7 @@ describe('useFollow: a leader on a toy you would each play alone (followStep’s
   })
 
   it('in a seat, or playing, a leader on Swarm is still a wait — never an offer with a Go', () => {
-    /* FollowRow draws a Go only for an offer, so there is none in the row for a toy nobody shares */
+    /* FollowRow draws the Go rowGo names, an offer's toy alone, so none for a toy nobody shares */
     const { knob } = toyOnPage()
     act(() => heldSeat.set('yacht'))
     const s = strip({ ann: { route: 'lab', sub: 'swarm' } })
@@ -435,11 +438,14 @@ describe('useFollow: a leader on a toy you would each play alone (followStep’s
     for (let i = 0; i < 3; i++) s.wait(1_000)
     expect(s.leads).toEqual([])
     expect(s.hook.result.current.step).toEqual({ do: 'wait', why: 'solo', toy: 'swarm' })
-    /* and the seat is the reason once the leader opens a toy you could play together */
+    expect(rowGo(s.hook.result.current.step!)).toBeNull()
+    /* and the seat is the reason once the leader opens a toy you could play together — where the
+       row does draw a Go, to Spades, the one toy here Bo could go and play with Ann */
     s.set({ ann: { route: 'lab', sub: 'spades' } })
     for (let i = 0; i < 3; i++) s.wait(1_000)
     expect(s.leads).toEqual([])
     expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'spades', why: 'seat' })
+    expect(rowGo(s.hook.result.current.step!)).toBe('spades')
   })
 })
 
