@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { afterAll, beforeAll, describe, it } from 'vitest'
 import { openSocket, sleep, startRelay, until } from './relay-harness.mjs'
@@ -18,9 +19,11 @@ import { openSocket, sleep, startRelay, until } from './relay-harness.mjs'
  *   `park` roster, so a refusal is no roster, `members-only` when the window closes, and nothing
  *   it says reaching anybody who was let in;
  * - /ice, whose TURN relay is for members: a check that could not be made is a 503, "could not
- *   check", which hands out nothing — the client keeps the config it had and asks again;
+ *   check", which hands out nothing — the client keeps the config it had while that still works
+ *   (src/voice/iceExpiry.test.ts) and asks again;
  * - /relay-config, as the admin gate every admin route shares: the same 503, never the 403 a
- *   real "not an admin" gets.
+ *   real "not an admin" gets — and /usage and /import-trades through it, plus the import's
+ *   second look at the token before it writes.
  *
  * ⚠️ BOTH USED TO ANSWER AN OUTAGE AS A REFUSAL (STUN alone with `relay: false`, and 403 "admin
  * only"), which was fail-closed and false: it told the admin they were not one, and ImportPanel
@@ -55,8 +58,11 @@ const hungUp = (key) => until(() => abandoned.has(key), 3000)
 
 /**
  * A Supabase that answers by the token's name: `ok…` is a user, `down…` a 503, `hang…` nothing at
- * all. Standing reads `standing-down` and `standing-hang` the same way, and admin `admin-ok`,
- * `admin-down` and `admin-hang`.
+ * all. Standing reads `standing-down` and `standing-hang` the same way, and admin `admin-ok…`,
+ * `admin-down…` and `admin-hang…` — by PREFIX, so each case gets a token, and a count, of its own:
+ * two concurrent cases sharing one token share its counter, and a case asserting it was asked
+ * once reads the other's question (found in review). `user-down` anywhere in a token is an admin
+ * whose own sign-in then cannot be read, for the import's second look.
  */
 const supabase = createServer((req, res) => {
   const token = (req.headers.authorization || '').replace(/^Bearer /, '')
@@ -73,6 +79,7 @@ const supabase = createServer((req, res) => {
   req.resume()
   req.on('end', () => {
     if (path === '/auth/v1/user') {
+      if (token.includes('user-down')) return json(503, { msg: 'stand-in outage' })
       if (token.startsWith('hang')) return
       if (token.startsWith('down')) return json(503, { msg: 'stand-in outage' })
       if (token.startsWith('ok')) return json(200, { id: `user-${token}`, aud: 'authenticated' })
@@ -84,17 +91,22 @@ const supabase = createServer((req, res) => {
       return json(200, false)
     }
     if (path === '/rest/v1/rpc/is_admin') {
-      if (token === 'admin-hang') return
-      if (token === 'admin-down') return json(502, { message: 'stand-in outage' })
-      return json(200, token === 'admin-ok')
+      if (token.startsWith('admin-hang')) return
+      if (token.startsWith('admin-down')) return json(502, { message: 'stand-in outage' })
+      return json(200, token.startsWith('admin-ok'))
     }
     json(404, { message: 'not in the stand-in' })
   })
 })
 
-/** the relay with a Supabase that cannot answer, and one with none configured at all */
+/**
+ * the relay with a Supabase that cannot answer, one with none configured at all, and one that can
+ * write — the import's commit needs a service key before it asks anything, and that key is kept
+ * off the other two so nothing else they do changes
+ */
 let relay
 let bare
+let writer
 beforeAll(async () => {
   await new Promise((r) => supabase.listen(0, '127.0.0.1', r))
   const shared = {
@@ -102,17 +114,19 @@ beforeAll(async () => {
     PARK_VOUCH_MS: String(VOUCH_MS),
     OUTBOUND_TIMEOUT_MS: String(TIMEOUT_MS),
   }
-  ;[relay, bare] = await Promise.all([
-    startRelay({
-      ...shared,
-      SUPABASE_URL: `http://127.0.0.1:${supabase.address().port}`,
-      SUPABASE_ANON_KEY: 'anon-key-for-the-stand-in',
-    }),
+  const configured = {
+    ...shared,
+    SUPABASE_URL: `http://127.0.0.1:${supabase.address().port}`,
+    SUPABASE_ANON_KEY: 'anon-key-for-the-stand-in',
+  }
+  ;[relay, bare, writer] = await Promise.all([
+    startRelay(configured),
     startRelay(shared),
+    startRelay({ ...configured, SUPABASE_SERVICE_ROLE_KEY: 'service-key-for-the-stand-in' }),
   ])
 })
 afterAll(async () => {
-  await Promise.all([relay?.stop(), bare?.stop()])
+  await Promise.all([relay?.stop(), bare?.stop(), writer?.stop()])
   supabase.closeAllConnections()
   await new Promise((r) => supabase.close(r))
 })
@@ -278,12 +292,28 @@ describe.concurrent('/ice hands out nothing when the token cannot be checked', (
     const { body } = await ask(relay, '/ice', 'ok-ice')
     expect(body.relay).toBe(true)
   })
+
+  /* the "no" half: only a doubt is a 503. A visitor with no session, or a token Supabase did
+     refuse, has a definite answer, and still gets STUN, as it always has. */
+  it('while a signed-out visitor still gets STUN', async ({ expect }) => {
+    const { status, body } = await ask(relay, '/ice', null)
+    expect(status).toBe(200)
+    expect(body.relay).toBe(false)
+    expect(body.iceServers.length).toBeGreaterThan(0)
+  })
+
+  it('and so does a token Supabase refused', async ({ expect }) => {
+    const { status, body } = await ask(relay, '/ice', 'refused-ice')
+    expect(count('/auth/v1/user', 'refused-ice')).toBe(1)
+    expect(status).toBe(200)
+    expect(body.relay).toBe(false)
+  })
 })
 
 describe.concurrent('the admin gate stays shut, and says why, when is_admin cannot answer', () => {
   it('is_admin answered 502', async ({ expect }) => {
-    const { status, body } = await ask(relay, '/relay-config', 'admin-down')
-    expect(count('/rest/v1/rpc/is_admin', 'admin-down')).toBe(1)
+    const { status, body } = await ask(relay, '/relay-config', 'admin-down-config')
+    expect(count('/rest/v1/rpc/is_admin', 'admin-down-config')).toBe(1)
     expect(status).toBe(503)
     expect(body).toEqual({ error: 'could not check' })
   })
@@ -296,7 +326,8 @@ describe.concurrent('the admin gate stays shut, and says why, when is_admin cann
   })
 
   it('/usage keeps the same gate', async ({ expect }) => {
-    const { status, body } = await ask(relay, '/usage', 'admin-down')
+    const { status, body } = await ask(relay, '/usage', 'admin-down-usage')
+    expect(count('/rest/v1/rpc/is_admin', 'admin-down-usage')).toBe(1)
     expect(status).toBe(503)
     expect(body).toEqual({ error: 'could not check' })
   })
@@ -309,5 +340,48 @@ describe.concurrent('the admin gate stays shut, and says why, when is_admin cann
   it('and an admin is let through', async ({ expect }) => {
     const { status } = await ask(relay, '/relay-config', 'admin-ok')
     expect(status).toBe(200)
+  })
+})
+
+/** POST a broker export to the import, as the admin panel does */
+const SAMPLE_CSV = readFileSync(new URL('./fixtures/robinhood-sample.csv', import.meta.url), 'utf8')
+async function importAs(on, token, { commit = false } = {}) {
+  const r = await fetch(`${on.http}/import-trades${commit ? '?commit=1' : ''}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'sample.csv', csv: SAMPLE_CSV }),
+    signal: AbortSignal.timeout(5000),
+  })
+  return { status: r.status, body: await r.json() }
+}
+
+describe.concurrent('the import asks twice, and a doubt either time is "could not check"', () => {
+  it('its admin gate: is_admin answered 502', async ({ expect }) => {
+    const { status, body } = await importAs(writer, 'admin-down-import')
+    expect(count('/rest/v1/rpc/is_admin', 'admin-down-import')).toBe(1)
+    expect(status).toBe(503)
+    expect(body).toEqual({ error: 'could not check' })
+  })
+
+  it('its second look before writing: the sign-in could not be read', async ({ expect }) => {
+    const token = 'admin-ok-user-down-import'
+    const { status, body } = await importAs(writer, token, { commit: true })
+    expect(count('/auth/v1/user', token)).toBe(1)
+    expect(status).toBe(503)
+    expect(body).toEqual({ error: 'could not check' })
+  })
+
+  it('while a sign-in Supabase refused is still "admin only"', async ({ expect }) => {
+    const token = 'admin-ok-user-refused-import'
+    const { status, body } = await importAs(writer, token, { commit: true })
+    expect(count('/auth/v1/user', token)).toBe(1)
+    expect(status).toBe(403)
+    expect(body).toEqual({ error: 'admin only' })
+  })
+
+  it('and an admin’s dry run reads the file', async ({ expect }) => {
+    const { status, body } = await importAs(writer, 'admin-ok-dry-run')
+    expect(status).toBe(200)
+    expect(body.committed).toBe(false)
   })
 })

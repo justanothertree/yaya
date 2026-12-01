@@ -25,6 +25,7 @@ import { keepYes, sureOf } from './lib/supabaseAnswer.mjs'
 /* what an `auth` frame's answers mean, and when a doubt is asked again — see the header there */
 import { nextTry, signInStep, standingOf } from './lib/signIn.mjs'
 import { adminOf, refusalFor } from './lib/adminCheck.mjs'
+import { turnSecondsLeft } from './lib/turnLife.mjs'
 import { OWNER_RETRY_MS, makeParkHosts, ownerOfRoom } from './lib/parkHost.mjs'
 import { stampOfServer } from './lib/buildStamp.mjs'
 /* the largest frame read from a client, and why it is that size — see the header of that file */
@@ -75,12 +76,12 @@ const BUILD = (() => {
 /**
  * ⚠️ HOW LONG THE RELAY WAITS ON ANYTHING OUTSIDE ITSELF. Every `fetch` below had no timeout at
  * all, so a Supabase or Cloudflare endpoint that accepts a connection and then says nothing holds
- * the handler open indefinitely — and in `tokenAnswer`/`standingAnswer`/`isAdmin` that means a
+ * the handler open indefinitely — and in `tokenAnswer`/`standingAnswer`/`adminAnswer` that means a
  * join request that never answers rather than one that is refused.
  *
- * Every one of those three catches, and a catch lets nobody in (`isAdmin` returns false; the two
- * answers say 'unsure', which no door reads as a yes — the `auth` frame asks again, inside
- * PARK_VOUCH_MS, and every other caller refuses). The two Cloudflare ones and
+ * Every one of those three catches, and a catch lets nobody in: all three say 'unsure', which no
+ * door reads as a yes — the `auth` frame asks again, inside PARK_VOUCH_MS, and every HTTP door
+ * answers 503 "could not check" and hands out nothing. The two Cloudflare ones and
  * `finalize_round_rpc` either catch or throw into a caller that does — so a timeout lands on the
  * existing failure path and the auth checks stay FAIL-CLOSED, which is the property that mattered
  * before adding this. scripts/relay-fail-closed.test.mjs holds every door to that.
@@ -1450,14 +1451,23 @@ const server = createServer((req, res) => {
      * stranger nothing that was ours and still connects the majority of calls.
      */
     /* ⚠️ a check that could not be made hands out nothing: a 503, which the client answers by
-       keeping the config it had and asking again. It used to be STUN alone with `relay: false`,
-       which could replace a working config and blamed the relay. Only a relay with no Supabase
-       configured — which can never check — still gives STUN as its definite answer. */
+       keeping the config it had — while it still works — and asking again. It used to be STUN
+       alone with `relay: false`, which could replace a working config and blamed the relay. Only
+       a relay with no Supabase configured — which can never check — still gives STUN as its
+       definite answer. TURN goes out with `expiresIn`, its seconds left, which is how the client
+       knows when what it kept has stopped working (server/lib/turnLife.mjs). */
     void tokenAnswer(bearer(req)).then(async ({ user, sure }) => {
       if (sure === 'unsure' && SUPABASE_URL && SUPABASE_ANON_KEY) return refuse(res, 'unsure')
       const servers = user ? await iceServers() : FALLBACK_ICE
+      const minted = servers === iceCache.servers
       res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ iceServers: servers, relay: !!user }))
+      res.end(
+        JSON.stringify({
+          iceServers: servers,
+          relay: !!user,
+          ...(minted && { expiresIn: turnSecondsLeft(iceCache.at, TURN_TTL, Date.now()) }),
+        }),
+      )
     })
     return
   }
