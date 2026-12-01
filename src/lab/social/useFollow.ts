@@ -30,6 +30,66 @@ const seesWords = (sees: boolean, name: string) =>
   sees ? ` ${name} can see that you're following.` : ''
 
 /**
+ * The follow row's words for a wait, an offer or a settled follow, after "👣 Following Ann." —
+ * `sees`: tour.ts's leaderSees. Moved here from TourStrip.tsx so a test can ask them of the
+ * step this hook produces (a .tsx module exports components only). Drawn, never announced: a wait
+ * says nothing to the screen reader, and the row is where it can be read.
+ */
+export function rowWords(
+  step: FollowStep,
+  sees: boolean,
+  name: string,
+  toyName: (t: string) => string,
+): string {
+  if (step.do === 'offer') {
+    const why =
+      step.why === 'seat'
+        ? "You're in a game here, so you stayed."
+        : step.why === 'match'
+          ? "You're watching a match here, so you stayed."
+          : step.why === 'playing'
+            ? 'You were playing, so you stayed.'
+            : 'You stayed.'
+    return `${name} went to ${toyName(step.toy)}. ${why}`
+  }
+  if (step.do === 'wait')
+    switch (step.why) {
+      case 'quiet':
+        return `Waiting for ${name}: they're not showing where they are right now.`
+      case 'away':
+        return `${name} is elsewhere on the site. You'll go when they're back on a toy.`
+      case 'unsaid':
+        return `${name} is in the Lab but isn't saying which toy.`
+      case 'unopenable':
+        return `${name} is on a toy that isn't in your Lab.`
+      case 'solo':
+        /* no Go in the row (rowGo, below, is an offer's alone): there is nothing to play
+           together there, and the leader's chip keeps its own Go for anybody who wants it anyway */
+        return `${name} is on ${toyName(step.toy)}, a toy you'd each play alone, so you stayed. You'll go when they open one you can play together.`
+      case 'settling':
+        return `${name} is moving. You'll follow when they settle.`
+      case 'crossed':
+        return `You and ${name} swapped places. One of you will join the other in a moment.`
+      default:
+    }
+  /* ⚠️ NOT "wherever they go" since 30 Nov 2026: a toy you would each play alone is waited out
+     (`solo`), so the promise is the toys you can play together */
+  return sees
+    ? `You'll go with ${name} to any toy you can play together, and ${name} can see that you're following. Pick a toy yourself to stop.`
+    : `You'll go with ${name} to any toy you can play together. Pick a toy yourself to stop.`
+}
+
+/**
+ * The toy the follow row's Go takes you to, or null for no Go: an offer's toy and nothing else.
+ * An offer is the one step where you stayed behind a toy you could play together, so it is the one
+ * a press should take you to; every wait — `solo` above all, a leader on a toy you would each play
+ * alone — has nowhere together to go, and the leader's own chip keeps its Go for anybody who wants
+ * it anyway (that press is their own pick, and ends the follow). Moved out of FollowRow so a test
+ * can ask it: with the decision inline, a Go drawn on the solo row turned nothing red.
+ */
+export const rowGo = (step: FollowStep): string | null => (step.do === 'offer' ? step.toy : null)
+
+/**
  * Following somebody: tour.ts's followStep, asked again whenever anything it reads changes, and
  * once more when a settle runs out. It moves you through GpuLab's `show` (onLead), which keeps the
  * follow; any toy you pick yourself goes through `pick`, which ends it. A move is one `where`, the

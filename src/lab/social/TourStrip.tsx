@@ -32,7 +32,7 @@ import {
 } from './tour'
 import { Token } from './Token'
 import { useBus } from './useBus'
-import { onHash, useFollow } from './useFollow'
+import { onHash, rowGo, rowWords, useFollow } from './useFollow'
 import { BusPanel, FOCUS_NEXT } from './BusPanel'
 import { followOffWords } from './busWords'
 
@@ -531,45 +531,6 @@ function Chip({
   )
 }
 
-/** the follow row's words for a wait, an offer or a settled follow; `sees`: tour.ts's leaderSees */
-function rowWords(
-  step: FollowStep,
-  sees: boolean,
-  name: string,
-  toyName: (t: string) => string,
-): string {
-  if (step.do === 'offer') {
-    const why =
-      step.why === 'seat'
-        ? "You're in a game here, so you stayed."
-        : step.why === 'match'
-          ? "You're watching a match here, so you stayed."
-          : step.why === 'playing'
-            ? 'You were playing, so you stayed.'
-            : 'You stayed.'
-    return `${name} went to ${toyName(step.toy)}. ${why}`
-  }
-  if (step.do === 'wait')
-    switch (step.why) {
-      case 'quiet':
-        return `Waiting for ${name}: they're not showing where they are right now.`
-      case 'away':
-        return `${name} is elsewhere on the site. You'll go when they're back on a toy.`
-      case 'unsaid':
-        return `${name} is in the Lab but isn't saying which toy.`
-      case 'unopenable':
-        return `${name} is on a toy that isn't in your Lab.`
-      case 'settling':
-        return `${name} is moving. You'll follow when they settle.`
-      case 'crossed':
-        return `You and ${name} swapped places. One of you will join the other in a moment.`
-      default:
-    }
-  return sees
-    ? `You'll go where ${name} goes, and ${name} can see that you're following. Pick a toy yourself to stop.`
-    : `You'll go where ${name} goes. Pick a toy yourself to stop.`
-}
-
 function FollowRow({
   step,
   sees,
@@ -587,6 +548,7 @@ function FollowRow({
   onStop: () => void
   statusRef: RefObject<HTMLParagraphElement | null>
 }) {
+  const go = rowGo(step)
   return (
     <div className="lab-tour-follow-row">
       {/* focusable, so a follow move that takes away the control you were on leaves you here
@@ -595,11 +557,11 @@ function FollowRow({
         <b>👣 Following {name}.</b> {rowWords(step, sees, name, toyName)}
       </p>
       <span className="lab-tour-follow-acts">
-        {step.do === 'offer' && (
+        {go !== null && (
           <button
             className="btn btn-ghost lab-tour-go"
-            aria-label={`Go to ${toyName(step.toy)} with ${name}`}
-            onClick={() => onGo(step.toy)}
+            aria-label={`Go to ${toyName(go)} with ${name}`}
+            onClick={() => onGo(go)}
           >
             Go
           </button>
