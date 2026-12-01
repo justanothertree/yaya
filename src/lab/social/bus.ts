@@ -59,7 +59,7 @@
 
 import { newer, readSeats, type Seats } from './room'
 import { isToyId } from './gate'
-import { ROOM_TOYS, mayStopAt, sendsFor } from './tour'
+import { ROOM_TOYS, mayStopAt, routable, sendsFor } from './tour'
 
 /* ── the knobs ─────────────────────────────────────────────────────────────────────────────── */
 
@@ -673,7 +673,12 @@ function mayRoll(bus: Bus, ctx: Ctx, from: string, anyway: boolean) {
   return !anyway && !!r?.on && ctx.present.has(from) && ctx.now >= bus.freeAt
 }
 
-/** three distinct toys, none already a stop, and none a toy a tour never stops at (tour.ts) */
+/**
+ * Three distinct toys, none already a stop, and none a toy a tour never stops at (tour.ts's
+ * mayStopAt). ⚠️ NOT `routable`, WHICH THIS BUILD'S OWN DICE ASK: a roll comes from whoever guides,
+ * and an older build on the same call still rolls toys nobody shares. Refusing its roll would leave
+ * its guide pressing Roll for nothing — so the registry chooses here and never refuses.
+ */
 function facesFit(bus: Bus, faces: Faces) {
   const visited = new Set(bus.stops.map((s) => s.toy))
   return new Set(faces).size === 3 && faces.every((f) => !visited.has(f) && mayStopAt(f))
@@ -1348,6 +1353,11 @@ function readState(x: Record<string, unknown>): State | null {
   if (!int(guide, 0, n - 1) || !PHASES.includes(phase as Phase)) return null
   if (!Array.isArray(stops) || stops.length > len) return null
   const ss: Stop[] = []
+  /* ⚠️ mayStopAt, NEVER `routable` (tour.ts), here and at the faces and toy below: an older host
+     on the same call still stops at toys nobody shares, and a stop stays in `stops` for the rest of
+     the tour — so a newer reader that refused it would refuse every state that host sent after,
+     and the bus would stall on that screen. What this build chooses is narrower; what it reads is
+     never narrowed. */
   for (const s of stops) {
     if (!isObj(s) || !isToyId(s.toy) || !mayStopAt(s.toy) || !int(s.cap, 1, 3)) return null
     const cap = s.cap as Stop['cap']
@@ -1364,7 +1374,8 @@ function readState(x: Record<string, unknown>): State | null {
   const visited = new Set(ss.map((s) => s.toy))
   if (visited.size !== ss.length) return null
   /* the faces exactly while choosing, the toy exactly while boarding: neither already a stop, nor
-     anything a stop may never be (tour.ts's NEVER_A_STOP) — so no screen offers one, whoever sent it */
+     anything a stop may never be (tour.ts's NEVER_A_STOP) — so no screen offers one, whoever sent
+     it. Like the stops above, never narrowed to `routable`: an older guide's faces are read whole */
   if ((phase === 'choose') !== (faces !== null)) return null
   if (faces !== null && (!isFaces(faces) || faces.some((f) => visited.has(f) || !mayStopAt(f))))
     return null
@@ -2072,9 +2083,10 @@ export function rideStep(a: {
  * Three faces for the guide to choose from, or null with fewer than three places left to go.
  *
  * Drawn from `rollable` alone — the toys this viewer's friends can see (catalog.ts's `listed` with
- * admin false), never a toy hidden from them — leaving out every stop so far, the toy on screen
- * and every toy a tour never stops at (tour.ts's NEVER_A_STOP: Gust), from the kind the picker
- * brings forward when it has three, like 🎲 Surprise us.
+ * admin false), never a toy hidden from them — and from those only the toys friends can play
+ * together (tour.ts's routable: ways.ts, and never NEVER_A_STOP's Gust), leaving out every stop so
+ * far and the toy on screen, from the kind the picker brings forward when it has three, like 🎲
+ * Surprise us.
  * ⚠️ FACE 1 IS A GAME FOR TWO AT A TABLE whenever one is left: it is the face the dice choose when
  * the guide does not, and a stop with a table is a stop with a game to win.
  */
@@ -2088,7 +2100,7 @@ export function rollFaces(
 ): Faces | null {
   const gone = new Set(bus.stops.map((s) => s.toy))
   if (current) gone.add(current)
-  const base = [...new Set(rollable)].filter((id) => !gone.has(id) && mayStopAt(id))
+  const base = [...new Set(rollable)].filter((id) => !gone.has(id) && routable(id))
   const kind = filter === 'all' ? base : base.filter((id) => kindOf(id) === filter)
   const pool = kind.length >= 3 ? kind : base
   if (pool.length < 3) return null

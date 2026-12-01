@@ -116,8 +116,9 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
     stopRescue.current?.()
     stopRescue.current = el ? rescueFocus(el) : null
   }, [])
-  /** the friend whose toy you are going to wherever it goes (src/lab/social/TourStrip.tsx), or
-      null — a store rather than state, because your `where` tells them (party.ts reads it) */
+  /** the friend whose toy you go to whenever it is one you can play together (TourStrip.tsx's
+      Follow; useFollow waits out the rest, tour.ts's `solo`), or null — a store rather than
+      state, because your `where` tells them (party.ts reads it) */
   const following = useSyncExternalStore(follows.subscribe, follows.get, follows.get)
   /* ⚠️ A FOLLOW ENDS WITH THE LAB. As this component's state it went when the Lab unmounted;
      kept in a module it would outlive the page and go on telling the leader */
@@ -286,8 +287,9 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
   const kindOf = useCallback((id: string) => META[id]?.category, [])
   /* ⚠️ WHAT THE DICE MAY LAND ON IS WHAT EVERYBODY CAN OPEN. An admin's picker lists the toys the
      owner hid, and a roll is a pick the whole call is taken to: landing on a hidden one would send
-     anybody following to "a toy that isn't in your Lab", and leave them behind. Gust is listed
-     here and left out by the dice themselves (tour.ts's NEVER_A_STOP: never a tour stop). */
+     anybody following to "a toy that isn't in your Lab", and leave them behind. Toys nobody can
+     play together, and Gust, are listed here and left out by the dice themselves — 🎲 Surprise us
+     and the bus's both (tour.ts's routable: ways.ts, and NEVER_A_STOP's never a tour stop). */
   const rollable = useMemo(() => all.filter((e) => listed(e, false)).map((e) => e.id), [all])
   /* every toy this Lab lists, by id — the only ones the tour's Go may open */
   const toys = useMemo(() => new Map(shownDemos.map((d) => [d.id, d.name])), [shownDemos])

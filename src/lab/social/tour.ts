@@ -10,6 +10,7 @@
 import type { PartyHere } from '../../party/party'
 import type { CursorSkin } from '../../ui/cursorSkin'
 import type { Refusal, Verdict } from './gate'
+import { playedTogether, toysWith } from './ways'
 
 /**
  * "with Ann", "with Ann and Bo", "with Ann, Bo and Cy", "with Ann, Bo and 2 more" — who is on your
@@ -129,15 +130,23 @@ export const leadWords = (people: readonly Shadow[]) =>
 /**
  * Whether the one you follow can see that you follow them now: exactly when your `where` says
  * `fol` (gate.ts's labWhere) — beside your toy, while they show theirs. followStep reaches `go`,
- * `offer` and the last four waits only once the leader's toy is known, and stops or waits before
- * it otherwise. ⚠️ AND NEVER FROM A HIDDEN TAB, which sends `gone` and no `where` at all: followStep
- * answers `with` and `unopenable` before it asks whether you are hidden, so that is asked here.
+ * `offer` and the waits `with`, `unopenable`, `solo`, `settling` and `crossed` only once the
+ * leader's toy is known, and stops or waits before it otherwise — so a follower waiting out a toy
+ * they would each play alone is still seen following. ⚠️ AND NEVER FROM A HIDDEN TAB, which sends
+ * `gone` and no `where` at all: followStep answers `with`, `unopenable` and `solo` before it asks
+ * whether you are hidden, so that is asked here.
  */
 export function leaderSees(s: FollowStep, hidden = false): boolean {
   if (hidden) return false
   if (s.do === 'go' || s.do === 'offer') return true
   if (s.do === 'stop') return false
-  return s.why === 'with' || s.why === 'unopenable' || s.why === 'settling' || s.why === 'crossed'
+  return (
+    s.why === 'with' ||
+    s.why === 'unopenable' ||
+    s.why === 'solo' ||
+    s.why === 'settling' ||
+    s.why === 'crossed'
+  )
 }
 
 /**
@@ -304,41 +313,17 @@ export function summaryOf(people: readonly Shadow[], toyName: (toy: string) => s
 
 /**
  * The 22 toys with a call table (useLabRoom): arriving on one opens its room, which sends more than
- * a `where`. Kept true by tour.test.ts, which reads every toy's source and the Lab's registry — a
- * list nobody checks would drift the first time a toy gained a table.
+ * a `where`. The toys ways.ts marks live — written there once, and held to every toy's source by
+ * ways.test.ts, so a list nobody checks cannot drift the first time a toy gains a table.
  */
-export const ROOM_TOYS: ReadonlySet<string> = new Set([
-  'artillery',
-  'bowling',
-  'breakthrough',
-  'chess',
-  'cube',
-  'curling',
-  'darts',
-  'dots',
-  'draughts',
-  'fences',
-  'fourrow',
-  'fox',
-  'go',
-  'gomoku',
-  'halma',
-  'hex',
-  'lamps',
-  'mancala',
-  'morris',
-  'putt',
-  'reversi',
-  'ultimate',
-])
+export const ROOM_TOYS: ReadonlySet<string> = new Set(toysWith('live'))
 /**
- * The toys a tour never stops at, each with its reason — the one rule every way a tour lands on a
- * toy asks: 🎲 Surprise us (surprise, below), the bus's dice (bus.ts's rollFaces), and so the
- * dice's own choice and the guide's pick, which are only ever a face; the host refuses a roll that
- * names one, and every reader a state that does (bus.ts's facesFit and readState).
+ * The toys a tour never stops at, each with its reason — the rule every reader of the wire asks:
+ * the host refuses a roll that names one, and every reader a state that does (bus.ts's facesFit
+ * and readState). What this build itself chooses asks `routable`, below, which is stricter.
  *
  * Evan, 27 Nov 2026: "Gust is not a tour stop; keep it out of online play." Its other online
- * surfaces never had it: no call table (ROOM_TOYS, held to the sources by tour.test.ts) and no
+ * surfaces never had it: no call table (ROOM_TOYS, held to the sources by ways.test.ts) and no
  * match by turns (matches/games.ts, and lab-move's own list).
  *
  * ⚠️ TAKING ONE OUT AGAIN IS A WIRE CHANGE: a tab on an older build refuses any state naming it, so
@@ -352,6 +337,17 @@ export const NEVER_A_STOP: ReadonlyMap<string, string> = new Map([
 ])
 /** whether a tour may stop at this toy: everywhere but NEVER_A_STOP */
 export const mayStopAt = (toy: string) => !NEVER_A_STOP.has(toy)
+/**
+ * Whether this build takes the call to this toy: a stop that may be made, on a toy friends can play
+ * together (ways.ts) — Evan, 29 Nov 2026: "Tours and following on a call skip toys with nothing
+ * shared … and only route to shared ones." Asked by everything that CHOOSES a toy for the call: 🎲
+ * Surprise us (surprise, below), the bus's dice (bus.ts's rollFaces) — and so the dice's own choice
+ * and the guide's pick, which are only ever a face — and Follow (followStep's `solo`).
+ *
+ * ⚠️ NEVER BY WHAT READS THE WIRE, which asks mayStopAt alone: an older build on the same call
+ * still rolls and stops at toys nobody shares, and a newer one refusing those states would stall.
+ */
+export const routable = (toy: string) => mayStopAt(toy) && playedTogether(toy)
 
 /**
  * What one move onto a toy puts on the call, in sends. A plain toy: the `where` any pick sends. A
@@ -388,6 +384,8 @@ export type FollowStep =
       why: 'quiet' | 'away' | 'unsaid' | 'with' | 'unopenable' | 'hidden' | 'settling' | 'crossed'
       at?: number
     }
+  /** the leader is on a toy you would each play alone (routable): you stay, and the follow holds */
+  | { do: 'wait'; why: 'solo'; toy: string; at?: undefined }
   /** the leader moved and you stay, with a Go that keeps the follow */
   | { do: 'offer'; toy: string; why: 'seat' | 'match' | 'playing' | 'offered' }
   /** move to the leader's toy, keeping the follow */
@@ -405,8 +403,12 @@ export type FollowStep =
  *    you stopped sharing — the last two because the leader's toy is no longer yours to see.
  * 2. WAIT, holding the follow, while there is nowhere to go: the leader is quiet (a hidden tab sends
  *    `gone`, so a leader who alt-tabs would otherwise end every follower's tour), on another page,
- *    on the Lab with no toy said, already with you, on a toy your Lab does not list — or your own
- *    tab is hidden, where a move would be a surprise waiting for you.
+ *    on the Lab with no toy said, already with you, on a toy your Lab does not list, on a toy you
+ *    would each play alone (`solo`: nothing on it is shared, so going there would only move you —
+ *    Evan, 29 Nov 2026, "only route to shared ones") — or your own tab is hidden, where a move
+ *    would be a surprise waiting for you. ⚠️ `solo` is asked BEFORE a seat, a match or play,
+ *    because there is nothing to offer: the follow row has a Stop and no Go, and the leader's own
+ *    chip keeps its Go, which is your own pick and ends the follow.
  * 3. OFFER, never move, when you are in something a move would throw away: a seat in an unfinished
  *    call-table game, or a match you are viewing (the address would be rebuilt without it).
  * 4. WAIT while the leader's toy settles (settleMs, scaled by what a move there costs).
@@ -421,7 +423,8 @@ export type FollowStep =
  * `first` is the press itself: following somebody moves you at once, without settling or the play
  * rule (you pressed Follow; you are not mid-game in the sense that matters), but never out of a seat
  * or a match. It is spent on the first ask, whatever that answers — a press made while the leader is
- * away is not a standing pass for their arrival minutes later (useFollow).
+ * away, or on a toy you would each play alone, is not a standing pass for their next toy minutes
+ * later (useFollow): that one settles like any other move.
  */
 export function followStep(a: {
   onRoster: boolean
@@ -458,6 +461,7 @@ export function followStep(a: {
   const toy = h.sub
   if (toy === a.myToy) return { do: 'wait', why: 'with' }
   if (!a.openable(toy)) return { do: 'wait', why: 'unopenable' }
+  if (!routable(toy)) return { do: 'wait', why: 'solo', toy }
   if (a.hidden) return { do: 'wait', why: 'hidden' }
   if (a.seated) return { do: 'offer', toy, why: 'seat' }
   if (a.inMatch) return { do: 'offer', toy, why: 'match' }
@@ -476,10 +480,10 @@ export function followStep(a: {
 }
 
 /**
- * 🎲 Surprise us: a toy chosen at random for the call to go to — any toy your Lab lists except the
- * one on screen and the ones a tour never stops at (NEVER_A_STOP), from the kind brought forward
- * when a filter is set, or from all of them when that kind has nothing else. Null when there is
- * nowhere else to go. `rand` is a parameter so a test can seed it; the button passes Math.random.
+ * 🎲 Surprise us: a toy chosen at random for the call to go to — any toy your Lab lists that friends
+ * can play together (routable), except the one on screen, from the kind brought forward when a
+ * filter is set, or from all of them when that kind has none. Null when there is nowhere else to
+ * go. `rand` is a parameter so a test can seed it; the button passes Math.random.
  *
  * It is a pick like any other, so it ends your own follow and anybody following you comes along —
  * which is the point: the dice are how a leader takes the call somewhere nobody chose.
@@ -491,7 +495,7 @@ export function surprise(
   filter: string,
   rand: () => number,
 ): string | null {
-  const others = ids.filter((id) => id !== current && mayStopAt(id))
+  const others = ids.filter((id) => id !== current && routable(id))
   if (!others.length) return null
   const kind = filter === 'all' ? others : others.filter((id) => kindOf(id) === filter)
   const pool = kind.length ? kind : others
