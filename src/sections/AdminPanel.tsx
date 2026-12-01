@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../ui/errText'
 import { getSupabaseClient } from '../finance/client'
+import { loadMemberFeatures, loadReporterNames } from './accountReads'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { UsagePanel } from '../components/UsagePanel'
 import { FundPanel } from '../components/FundPanel'
 import { MessagesPanel } from '../components/MessagesPanel'
@@ -116,6 +118,12 @@ export function AdminPanel() {
   }>({ first_name: '', email: '', role: 'friend' })
   const [savingMember, setSavingMember] = useState(false)
   const [features, setFeatures] = useState<Record<string, boolean>>({})
+  /**
+   * ⚠️ A FAILED READ IS NOT "EVERY FEATURE OFF". It used to come back {}, so each switch was drawn
+   * off — beside "saves immediately" — over a value nobody had read. The switches wait for a read.
+   */
+  const [featuresFailed, setFeaturesFailed] = useState(false)
+  const [featuresRetrying, setFeaturesRetrying] = useState(false)
   /** unhandled reports, so the tab says whether it is worth opening */
   const [bugsWaiting, setBugsWaiting] = useState(0)
   /**
@@ -322,15 +330,14 @@ export function AdminPanel() {
         role: d.role === 'family' ? 'family' : 'friend',
       })
     }
-    const { data: feat } = await sb.rpc('admin_member_features', { p_user_id: userId })
-    setFeatures(
-      Object.fromEntries(
-        ((feat as { feature: string; enabled: boolean }[]) ?? []).map((f) => [
-          f.feature,
-          f.enabled,
-        ]),
-      ),
-    )
+    await readFeatures(userId)
+  }
+
+  async function readFeatures(userId: string) {
+    const r = await loadMemberFeatures(sb, userId)
+    setFeaturesRetrying(false)
+    setFeaturesFailed(!r.ok)
+    setFeatures(r.ok ? r.data : {})
   }
 
   async function toggleFeature(userId: string, feature: string, enabled: boolean) {
@@ -1084,27 +1091,38 @@ export function AdminPanel() {
                                 >
                                   Features
                                 </div>
-                                <label
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '0.45rem',
-                                    fontSize: '0.85rem',
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={!!features.finance}
-                                    onChange={(e) =>
-                                      void toggleFeature(m.user_id, 'finance', e.target.checked)
-                                    }
+                                {featuresFailed ? (
+                                  <CouldNotLoad
+                                    what="their features"
+                                    onRetry={() => {
+                                      setFeaturesRetrying(true)
+                                      void readFeatures(m.user_id)
+                                    }}
+                                    retrying={featuresRetrying}
                                   />
-                                  💰 Finance / Investments
-                                  <span className="muted" style={{ fontSize: '0.72rem' }}>
-                                    (saves immediately)
-                                  </span>
-                                </label>
+                                ) : (
+                                  <label
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '0.45rem',
+                                      fontSize: '0.85rem',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={!!features.finance}
+                                      onChange={(e) =>
+                                        void toggleFeature(m.user_id, 'finance', e.target.checked)
+                                      }
+                                    />
+                                    💰 Finance / Investments
+                                    <span className="muted" style={{ fontSize: '0.72rem' }}>
+                                      (saves immediately)
+                                    </span>
+                                  </label>
+                                )}
                               </div>
 
                               <div
@@ -1246,8 +1264,10 @@ type BugRow = {
  * states; this needs one person to know what is still on him. Handled or not is the whole model,
  * and delete is there for the tests and the duplicates.
  */
-function BugsPanel({ onCount }: { onCount: (n: number) => void }) {
+/** exported for its test (AdminPanel.reads.test.tsx) */
+export function BugsPanel({ onCount }: { onCount: (n: number) => void }) {
   const [rows, setRows] = useState<BugRow[]>([])
+  const [namesFailed, setNamesFailed] = useState(false)
   const [names, setNames] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<string | null>(null)
@@ -1275,14 +1295,14 @@ function BugsPanel({ onCount }: { onCount: (n: number) => void }) {
        foreign key, and bug_report.reporter points at auth.users rather than at profiles — so the
        embed silently returns nothing rather than failing, which is the worst of both. */
     const ids = [...new Set(list.map((r) => r.reporter).filter(Boolean))] as string[]
+    /* ⚠️ a failed lookup is said: it used to leave every sender as "a member" */
     if (ids.length) {
-      const { data: who } = await sb.from('profiles').select('user_id, username').in('user_id', ids)
-      const map: Record<string, string> = {}
-      for (const p of (who ?? []) as Array<{ user_id: string; username: string | null }>) {
-        if (p.username) map[p.user_id] = p.username
-      }
-      setNames(map)
-    }
+      const who = await loadReporterNames(
+        sb.from('profiles').select('user_id, username').in('user_id', ids),
+      )
+      setNamesFailed(!who.ok)
+      if (who.ok) setNames(who.data)
+    } else setNamesFailed(false)
     setLoading(false)
   }
 
@@ -1313,6 +1333,7 @@ function BugsPanel({ onCount }: { onCount: (n: number) => void }) {
 
   return (
     <div className="bug-list">
+      {namesFailed && <CouldNotLoad what="who sent these" onRetry={() => void load()} />}
       {rows.map((r) => (
         <article key={r.id} className={'card bug-row' + (r.handled ? ' is-done' : '')}>
           <p className="bug-row-meta muted">

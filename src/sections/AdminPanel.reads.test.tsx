@@ -1,0 +1,114 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+/**
+ * The admin panel when a read fails — rendered, not reasoned about. A member's features used to
+ * come back {} on a failure, so every switch was drawn off and "saves immediately" sat beside a
+ * value nobody had read; and bug reports' senders all became "a member" (Supabase failure audit,
+ * AdminPanel.tsx:325 and :1279).
+ */
+type Answer = { data: unknown; error: unknown; status?: number }
+const ok = (data: unknown): Answer => ({ data, error: null, status: 200 })
+const refused: Answer = { data: null, error: { message: 'upstream timeout' }, status: 504 }
+
+let answers: Record<string, Answer[]> = {}
+function next(key: string): Answer {
+  const q = answers[key] ?? [ok([])]
+  return q.length > 1 ? q.shift()! : q[0]
+}
+/** a query builder that answers by table once awaited, whatever is chained on it */
+function table(name: string) {
+  const b: Record<string, unknown> = {}
+  for (const m of ['select', 'order', 'in', 'eq']) b[m] = () => b
+  b.then = (res: (a: Answer) => unknown, rej?: (e: unknown) => unknown) =>
+    Promise.resolve(next('from:' + name)).then(res, rej)
+  return b
+}
+const fake = {
+  rpc: (fn: string) => Promise.resolve(next(fn)),
+  from: (name: string) => table(name),
+}
+vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
+vi.mock('../dev/previewMember', () => ({ previewMember: false }))
+
+const { AdminPanel, BugsPanel } = await import('./AdminPanel')
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+  })
+
+const MEMBER = {
+  user_id: 'u1',
+  username: 'bo',
+  display_name: 'Bo',
+  first_name: 'Bo',
+  email: 'bo@example.test',
+  role: 'friend',
+  created_at: '2026-01-01T00:00:00Z',
+  suspended: false,
+}
+/** the members tab, then Bo's Edit */
+async function openBo() {
+  fireEvent.click(screen.getByRole('button', { name: /^Members/ }))
+  await settle()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  await settle()
+}
+
+beforeEach(() => {
+  answers = {
+    list_members: [ok([MEMBER])],
+    admin_get_member: [ok([MEMBER])],
+    admin_member_features: [ok([{ feature: 'finance', enabled: true }])],
+    admin_attention: [ok({ integrity: 0, messages: 0, undecided: 0 })],
+    'from:bug_report': [
+      ok([
+        { id: 'b1', body: 'it broke', created_at: '2026-11-30', handled: false, reporter: 'u1' },
+      ]),
+    ],
+    'from:profiles': [ok([{ user_id: 'u1', username: 'bo' }])],
+  }
+})
+afterEach(cleanup)
+
+const finance = () => screen.queryByRole('checkbox', { name: /Finance/ }) as HTMLInputElement | null
+
+describe('a member’s features', () => {
+  it('answers: drawn as they are', async () => {
+    render(<AdminPanel />)
+    await settle()
+    await openBo()
+    expect(finance()?.checked).toBe(true)
+  })
+
+  it('a failed read is said, and no switch is drawn off over a value nobody read', async () => {
+    answers.admin_member_features = [refused, ok([{ feature: 'finance', enabled: true }])]
+    render(<AdminPanel />)
+    await settle()
+    await openBo()
+    expect(finance()).toBeNull()
+    const notice = screen.getByText(/Couldn.t load their features/)
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(finance()?.checked).toBe(true)
+  })
+})
+
+describe('bug reports', () => {
+  it('names the sender when the lookup answers', async () => {
+    render(<BugsPanel onCount={() => {}} />)
+    await settle()
+    expect(screen.getByText('bo')).toBeTruthy()
+  })
+
+  it('a failed lookup is said, not every sender drawn as "a member"', async () => {
+    answers['from:profiles'] = [refused, ok([{ user_id: 'u1', username: 'bo' }])]
+    render(<BugsPanel onCount={() => {}} />)
+    await settle()
+    const notice = screen.getByText(/Couldn.t load who sent these/)
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByText('bo')).toBeTruthy()
+  })
+})

@@ -3,6 +3,8 @@ import { getSupabaseClient } from '../finance/client'
 import { fetchRecentReviews, setSymbolDesignation, type RecentReview } from '../finance/portfolio'
 import { type ReviewTrade } from '../finance/reviewGroups'
 import { TradeReview } from './TradeReview'
+import { loadBacklogSize } from '../sections/accountReads'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 
 /**
  * Importing a broker CSV without a terminal.
@@ -98,6 +100,9 @@ export function ImportPanel() {
    * that looks precise and is a ceiling.
    */
   const [undecidedTotal, setUndecidedTotal] = useState<number | null>(null)
+  /** ⚠️ the backlog's size could not be read: said, never the capped list's length in its place */
+  const [totalFailed, setTotalFailed] = useState(false)
+  const [totalRetrying, setTotalRetrying] = useState(false)
   /**
    * What the price pass after an import did — or why it could not.
    *
@@ -135,9 +140,10 @@ export function ImportPanel() {
     }
     setUndecided((data ?? []) as Undecided[])
     /* the real depth of the backlog, which the capped list above cannot tell you */
-    const { data: att } = await getSupabaseClient().rpc('admin_attention')
-    const n = (att as { undecided?: number } | null)?.undecided
-    if (typeof n === 'number') setUndecidedTotal(n)
+    const n = await loadBacklogSize(getSupabaseClient())
+    setTotalRetrying(false)
+    setTotalFailed(!n.ok)
+    if (n.ok) setUndecidedTotal(n.data)
   }, [])
 
   const loadRecent = useCallback(async () => {
@@ -587,6 +593,16 @@ export function ImportPanel() {
        * answered nothing and this list was always empty. The writes stay here; the screen is
        * `TradeReview`, and the arithmetic is in `src/finance/reviewGroups.ts` with its own tests.
        */}
+      {totalFailed && (
+        <CouldNotLoad
+          what="how many wait in all"
+          onRetry={() => {
+            setTotalRetrying(true)
+            void loadUndecided()
+          }}
+          retrying={totalRetrying}
+        />
+      )}
       {(undecided !== null || recent !== null) && (
         <TradeReview
           trades={undecided ?? []}
