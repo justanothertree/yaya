@@ -3,6 +3,8 @@ import { getSupabaseClient } from '../finance/client'
 import { useVoiceSession } from './useVoiceSession'
 import { useFriendsOnToys, useToyNames } from '../lab/social/where'
 import { partyMeter } from './voiceSession'
+import { loadUsernames } from './callReads'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 
 /**
  * Who's in the call — the Discord-style member list.
@@ -57,8 +59,11 @@ export function CallRoster({
   /** the admin's Realtime meter */
   showMeter?: boolean
 }) {
-  const { peers } = useVoiceSession()
+  const { peers, roomKind } = useVoiceSession()
   const [names, setNames] = useState<Record<string, Resolved>>({})
+  /** ⚠️ a failed lookup took everybody's 👤 and 💬 away exactly as if they were all guests */
+  const [namesFailed, setNamesFailed] = useState(false)
+  const [namesTry, setNamesTry] = useState(0)
   /* which Lab toy each friend is on — friends only, see src/lab/social/gate.ts */
   const onToys = useFriendsOnToys()
   const toyNames = useToyNames(onToys.length > 0)
@@ -70,24 +75,26 @@ export function CallRoster({
 
   useEffect(() => {
     const ids = peers.map((p) => p.id)
-    if (!ids.length) return
+    /* ⚠️ not in the Lounge: a Lounge peer is in the call as the id my_lounge_presence_id() made
+       up, never an account, so this could only ever answer "nobody" — and a failed lookup said it
+       could not load pages the Lounge exists not to link (found in review) */
+    if (!ids.length || roomKind === 'lounge') return
     let live = true
-    getSupabaseClient()
-      .rpc('get_usernames_for_users', { p_user_ids: ids })
-      .then(({ data }) => {
-        if (!live || !data) return
-        const next: Record<string, Resolved> = {}
-        for (const row of data as Array<{ user_id: string; username: string }>) {
-          next[row.user_id] = { username: row.username }
-        }
-        setNames(next)
-      })
+    /* a failure keeps whoever was already known, and says the rest could not be looked up */
+    void loadUsernames(getSupabaseClient(), ids).then((r) => {
+      if (!live) return
+      setNamesFailed(!r.ok)
+      if (!r.ok) return
+      const next: Record<string, Resolved> = {}
+      for (const [id, username] of Object.entries(r.data)) next[id] = { username }
+      setNames(next)
+    })
     return () => {
       live = false
     }
     // re-resolve when the ROSTER changes, not on every field of every peer (speaking/share churn)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [peers.map((p) => p.id).join(',')])
+  }, [peers.map((p) => p.id).join(','), namesTry, roomKind])
 
   /** Same flow as the People directory: open (or create) the DM room, then navigate to it. */
   const message = async (username: string) => {
@@ -168,6 +175,9 @@ export function CallRoster({
         })}
         {!peers.length && <li className="muted callroster-empty">Nobody else here yet.</li>}
       </ul>
+      {namesFailed && peers.length > 0 && (
+        <CouldNotLoad what="whose page is whose" onRetry={() => setNamesTry((n) => n + 1)} />
+      )}
       {showMeter && <MeterLine />}
     </div>
   )
