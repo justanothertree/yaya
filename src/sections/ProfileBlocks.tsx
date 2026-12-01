@@ -125,10 +125,10 @@ const MODULE_ICON: Record<string, string> = {
   circuit: '🏆',
   snake: '🎮',
   reviewer: '⭐',
-  profile: '🪪',
+  profile: '🧑',
   paint: '🎨',
   instrument: '🎹',
-  visual: '🎚️',
+  visual: '🌈',
 }
 
 export type ProfileBlock = {
@@ -284,10 +284,10 @@ const BLOCK_LABEL: Record<ProfileBlock['block_type'], string> = {
   trophies: '🏆 Trophies',
   song: '🎵 Song',
   visualizer: '◉ Visualiser',
-  art: '🖼 Art',
+  art: '🖼️ Art',
   pet: '🐾 Minion',
   looks: '🎭 Looks',
-  chronicle: '🗓 Chronicle',
+  chronicle: '🗓️ Chronicle',
 }
 
 /**

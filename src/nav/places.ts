@@ -169,7 +169,8 @@ export const PLACES = [
   /* ⚠️ Snake is one of the things in here now, not the whole of it — see GamesRoom, and see
      SECTION_ALIASES below for why `#snake` did not stop meaning anything when this was renamed. */
   { id: 'games', label: 'Games', icon: '🎮', title: 'Games', nav: () => true },
-  { id: 'visualizer', label: 'Visualiser', icon: '🎚️', title: 'Visualiser', nav: () => true },
+  /* not the level slider: Windows 10 draws that as a grey box at this size */
+  { id: 'visualizer', label: 'Visualiser', icon: '🌈', title: 'Visualiser', nav: () => true },
   { id: 'instrument', label: 'Instrument', icon: '🎹', title: 'Instrument', nav: () => true },
   { id: 'paint', label: 'Paint', icon: '🎨', title: 'Paint', nav: () => true },
   /**
@@ -194,7 +195,8 @@ export const PLACES = [
    * a second list of sections is exactly what this file exists to prevent.
    */
   { id: 'invite', label: 'Accept invite', icon: '📨', title: 'Accept invite', nav: () => false },
-  { id: 'profile', label: 'Profile', icon: '🪪', title: 'Profile', nav: () => false },
+  /* not the identification card: Windows 10 draws it as a box (tryThese.ts, src/site/glyphs.test.ts) */
+  { id: 'profile', label: 'Profile', icon: '🧑', title: 'Profile', nav: () => false },
 ] as const satisfies readonly PlaceShape[]
 
 /**
