@@ -148,7 +148,9 @@ export function ImportPanel() {
     const n = await loadBacklogSize(getSupabaseClient())
     setTotalRetrying(false)
     setTotalFailed(!n.ok)
-    if (n.ok) setUndecidedTotal(n.data)
+    /* ⚠️ a failed count clears the last one rather than leaving it stated as exact: a designation
+       or an import changes the backlog by more than the rows that were answered (found in review) */
+    setUndecidedTotal(n.ok ? n.data : null)
   }, [])
 
   const loadRecent = useCallback(async () => {

@@ -122,6 +122,29 @@ describe('the trade review’s backlog', () => {
     expect(screen.queryByText(/how many wait in all/)).toBeNull()
   })
 
+  /* found in the second review: a count that FAILS after one that answered left the old number,
+     stated as exact — designating a symbol settles trades the answered rows never counted */
+  it('a failed count after an answered one does not leave the old total standing', async () => {
+    const t = (i: number, symbol: string) => ({ ...trade(i), symbol })
+    answers.admin_unallocated_trades = [
+      ok([t(1, 'ABC'), t(2, 'ABC'), t(3, 'XYZ'), t(4, 'XYZ'), t(5, 'XYZ')]),
+      ok([t(3, 'XYZ')]), // after ABC is settled, two more XYZ were split by it too
+    ]
+    answers.admin_attention = [ok({ undecided: 5 }), refused]
+    render(<ImportPanel />)
+    await settle()
+    expect(screen.getByText(/^5 trades/)).toBeTruthy()
+    const also = screen
+      .getByText(/treat ABC/)
+      .closest('label')!
+      .querySelector('input')!
+    fireEvent.click(also)
+    fireEvent.click(screen.getByRole('button', { name: 'All 2 mine' }))
+    await settle()
+    /* the list is under the cap, so its length is the backlog: 1, never the stale 5 - 2 */
+    expect(screen.getByText(/^1 trade — was any/)).toBeTruthy() // the heading, not the group row
+  })
+
   /* found in review: a Retry whose list read failed returned before clearing "Retrying…" */
   it('a Retry whose list read fails does not stay on "Retrying…"', async () => {
     answers.admin_unallocated_trades = [ok(FULL), refused]
