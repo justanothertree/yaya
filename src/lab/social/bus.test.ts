@@ -50,9 +50,12 @@ import {
 } from './bus'
 import { STALLED, phaseLine, saidOf, type BusButton, type View } from './busWords'
 import { ROOM_TOYS } from './tour'
+import { LIVE_IN_CODE, TURNS_IN_CODE } from './__fixtures__/sharedInCode'
 
-/* toys to roll: every call-table toy, and plain ones; nobody starts on any of them */
-const PLAIN = ['swarm', 'paint', 'aurora', 'tides', 'boids', 'mandala', 'orbit', 'ripple']
+/* toys to roll: every call-table toy, and toys shared by turns alone — ⚠️ NEVER TOYS NOBODY
+   SHARES, which the dice no longer roll (tour.ts's routable), so a list of them here would leave
+   every random ride stopping only at tables. Nobody starts on any of them. */
+const PLAIN = ['hearts', 'spades', 'yacht', 'backgammon', 'dominoes', 'gin', 'cribbage', 'eights']
 const TOYS = [...ROOM_TOYS, ...PLAIN]
 const START = 'sand'
 
@@ -1426,22 +1429,28 @@ describe('a yes stands until a host has heard it (askAgain)', () => {
 })
 
 describe('the dice (rollFaces)', () => {
+  it('the rides here roll toys shared by turns alone besides the tables, never one nobody shares', () => {
+    /* read from the code: a match by turns can be played on each, and none opens a call table */
+    for (const t of PLAIN)
+      expect([t, TURNS_IN_CODE.has(t), LIVE_IN_CODE.has(t)]).toEqual([t, true, false])
+    expect([...ROOM_TOYS].sort()).toEqual([...LIVE_IN_CODE].sort())
+  })
   it('draws only from what may be rolled, never a stop or the toy on screen, a table first', () => {
     const bus = { stops: [{ toy: 'chess', cap: 1 as const, games: [], won: [] }] }
-    const rollable = ['chess', 'fourrow', 'hex', 'swarm', 'paint']
+    const rollable = ['chess', 'fourrow', 'hex', 'swarm', 'hearts']
     for (let seed = 1; seed < 60; seed++) {
       const f = rollFaces(rollable, bus, 'swarm', () => undefined, 'all', seeded(seed))!
       expect(new Set(f).size).toBe(3)
-      for (const x of f) expect(['fourrow', 'hex', 'paint']).toContain(x)
+      for (const x of f) expect(['fourrow', 'hex', 'hearts']).toContain(x)
       expect(ROOM_TOYS.has(f[0])).toBe(true)
     }
     expect(
-      rollFaces(['chess', 'swarm', 'paint'], bus, 'swarm', () => undefined, 'all', seeded()),
+      rollFaces(['chess', 'swarm', 'hearts'], bus, 'swarm', () => undefined, 'all', seeded()),
     ).toBeNull()
     /* the kind brought forward, when it has three */
-    const kind = (id: string) => (['hex', 'paint', 'tides'].includes(id) ? 'pretty' : 'other')
-    const f = rollFaces([...rollable, 'tides'], bus, null, kind, 'pretty', seeded(3))!
-    expect([...f].sort()).toEqual(['hex', 'paint', 'tides'])
+    const kind = (id: string) => (['hex', 'hearts', 'yacht'].includes(id) ? 'pretty' : 'other')
+    const f = rollFaces([...rollable, 'yacht'], bus, null, kind, 'pretty', seeded(3))!
+    expect([...f].sort()).toEqual(['hearts', 'hex', 'yacht'])
     expect(f[0]).toBe('hex')
   })
 })
@@ -2427,6 +2436,41 @@ describe('Gust is never a stop, whatever the wire says (Evan, 27 Nov 2026)', () 
     expect(readBus({ ...st, faces: ['go', 'hockey', 'paint'] })).not.toBeNull()
     expect(readBus({ ...st, phase: 'ready', faces: null, toy: 'hockey' })).not.toBeNull()
     expect(readBus({ ...st, stops: stopWith({ toy: 'hockey' }) })).not.toBeNull()
+  })
+})
+
+describe('an older build on the call is still heard: the wire is not what this build rolls', () => {
+  /*
+   * A newer build's dice, Surprise us and Follow go only to toys friends can play together
+   * (tour.ts's routable). An older build's go anywhere a tour may stop — and its states and rolls
+   * still have to be read, or a newer rider refuses every state from an older host for the rest of
+   * the tour (a stop stays in `stops`), and the bus stalls on that screen. Life, Tides and Sand
+   * are toys nobody shares (and the state below already stopped at Swarm and offers Paint, two
+   * more); each is asked as a face, the next stop and a stop made.
+   */
+  it("an older host's state naming a toy nobody shares is read whole, wherever it names it", () => {
+    expect((st.stops as { toy: string }[]).map((x) => x.toy)).toEqual(['fourrow', 'swarm'])
+    expect(st.faces).toEqual(['go', 'hex', 'paint'])
+    expect(readBus(st)).not.toBeNull()
+    for (const toy of ['life', 'tides', 'sand']) {
+      expect([toy, readBus({ ...st, faces: ['go', 'hex', toy] })]).not.toEqual([toy, null])
+      expect([toy, readBus({ ...st, phase: 'ready', faces: null, toy })]).not.toEqual([toy, null])
+      expect([toy, readBus({ ...st, stops: stopWith({ toy }) })]).not.toEqual([toy, null])
+    }
+    expect(
+      readBus({ ...st, faces: ['life', 'paint', 'tides'], stops: stopWith({ toy: 'sand' }) }),
+    ).not.toBeNull()
+  })
+  it("an older guide's roll naming toys nobody shares is taken by a newer host, and boarded", () => {
+    const net = atTable()
+    net.at(net.bus('p01').openAt)
+    net.press('p02', { t: 'roll', faces: ['chess', 'life', 'paint'] })
+    net.flush()
+    expect(phase(net)).toBe('choose')
+    expect(net.bus('p03').faces).toEqual(['chess', 'life', 'paint'])
+    net.press('p02', { t: 'pick', toy: 'life' })
+    net.flush()
+    expect([phase(net), net.bus('p01').toy, net.bus('p03').toy]).toEqual(['ready', 'life', 'life'])
   })
 })
 

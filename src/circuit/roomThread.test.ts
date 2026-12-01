@@ -236,4 +236,19 @@ describe('your own message, arriving from another tab or device', () => {
       off()
     })
   }
+
+  /* found in the fifth review: a re-ask that ALSO fails must not be the last one — the next row
+     that could be yours asks again, which only the reset of the in-flight ask allows */
+  it('is asked again on a later row when a re-ask fails too', async () => {
+    sessions = ['fail', 'fail', 'ok']
+    const off = watchThread(ROOM, 'dm', true, () => {})
+    await settle()
+    made[0].fire(fromMe('c1')) // its re-ask fails
+    await settle()
+    expect(mine('c1')).toBe(false)
+    made[0].fire(fromMe('c2')) // the network is back
+    await settle()
+    expect(mine('c2')).toBe(true)
+    off()
+  })
 })
