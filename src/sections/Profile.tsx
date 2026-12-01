@@ -20,7 +20,18 @@ import {
   type ProfileBlock,
   type Tier,
   type Achievement,
+  type Unread,
 } from './ProfileBlocks'
+import {
+  loadAchievements,
+  loadActivity,
+  loadDirectory,
+  loadMemberProfile,
+  loadPublicActivity,
+  loadTrophies,
+  loadWriterUid,
+  type Person,
+} from '../profile/profileReads'
 import type { ActivityItem } from './activityLine'
 import { TIER_SHORT as TIER_LABEL } from '../components/visibilityLabels'
 import { VisibilityPicker } from '../components/VisibilityPicker'
@@ -108,8 +119,6 @@ const rememberEditPref = (editing: boolean) => {
   }
 }
 
-type Person = { username: string; name: string; is_friend: boolean }
-
 /** viewer's choice: do other people's themes apply on their pages */
 const LOOK_KEY = 'profile_wear_their_look_v1'
 
@@ -126,6 +135,9 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   const pinned = username != null
   const [u, setU] = useState(() => username ?? userFromHash())
   const [people, setPeople] = useState<Person[]>([])
+  /** ⚠️ the directory's read — a failure used to leave the People card out with nothing said */
+  const [peopleRead, setPeopleRead] = useState<'loading' | 'ok' | 'failed'>('loading')
+  const [peopleTry, setPeopleTry] = useState(0)
   const [state, setState] = useState<
     | { kind: 'loading' }
     | { kind: 'missing' }
@@ -179,13 +191,14 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     if (!authed) return setWriterUid(null)
     if (import.meta.env.DEV && previewMember) return setWriterUid(PREVIEW_ME.id)
     let live = true
-    void getSupabaseClient()
-      .auth.getSession()
-      .then(({ data }) => {
-        if (!live) return
-        setWriterUid(data.session?.user.id ?? null)
-        setNoSession(!data.session)
-      })
+    /* ⚠️ a read that THREW used to be caught by nothing, and the page sat at "Opening your page…"
+       for ever; a failure or a real "nobody" both offer the door's Try again */
+    void loadWriterUid(getSupabaseClient()).then((r) => {
+      if (!live) return
+      const uid = r.ok ? r.data : null
+      setWriterUid(uid)
+      setNoSession(!uid)
+    })
     return () => {
       live = false
     }
@@ -199,6 +212,45 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   /* every module's achievements, earned and locked, derived server-side — see
      docs/2026-09-06-achievements-are-derived.sql */
   const [achievements, setAchievements] = useState<Achievement[]>([])
+  /**
+   * Which of activity, trophies and achievements this page could NOT read — see Unread in
+   * ProfileBlocks. They used to arrive as [] on any failure, so a blip drew "Nothing to show yet"
+   * and "0 trophies" about a member as if it were true.
+   */
+  const [unreadFlags, setUnreadFlags] = useState<Omit<Unread, 'retry' | 'retrying'>>({})
+  const [extrasTry, setExtrasTry] = useState(0)
+  const [extrasRetrying, setExtrasRetrying] = useState(false)
+  /** the read view's blocks could not be read — never drawn as an empty page */
+  const [blocksFailed, setBlocksFailed] = useState(false)
+  const [blocksTry, setBlocksTry] = useState(0)
+  const [blocksRetrying, setBlocksRetrying] = useState(false)
+  /**
+   * The pages a friend action is out for: their buttons wait for it, so a second tap is not
+   * refused as a stranger. ⚠️ PAGES, NOT A FLAG AND NOT ONE SLOT — a flag held the NEXT page's
+   * buttons while the last one's action was out, and one slot forgot Bo's action the moment one
+   * started on Cy, so walking back to Bo re-opened the double tap (both found in review).
+   */
+  const [actingOn, setActingOn] = useState<ReadonlySet<string>>(() => new Set())
+  const acting = actingOn.has(u)
+  /** a friend action the server refused, and a refresh after one that did not answer */
+  const [actErr, setActErr] = useState<string | null>(null)
+  const [standingFailed, setStandingFailed] = useState(false)
+  const [standingRetrying, setStandingRetrying] = useState(false)
+  /**
+   * Which VISIT this is, for an answer that lands after you have walked elsewhere. ⚠️ A VISIT, NOT
+   * THE PAGE: the page was the check at first, and walking Bo → Cy → Bo let a refresh from the
+   * first visit fail late over the second visit's good read (found in review). Every walk is a
+   * new visit — see the walk effect.
+   */
+  const visit = useRef(0)
+  /* whether THIS render is signed in, for an answer that lands after a sign-out — see act */
+  const authedNow = useRef(authed)
+  authedNow.current = authed
+  /* each standing refresh takes a number; on one visit only the latest asked may land — a Retry
+     and an action's refresh can both be out (found in review) */
+  const standingAsk = useRef(0)
+  /* each public-activity ask takes a number; only the latest may land */
+  const publicAsk = useRef(0)
   /**
    * ⚠️ FOLLOWS THE HASH, exactly like `u` does, and for the same reason: a hash change does not
    * remount this component. Fixed at mount it stuck — walking from the demo to a real profile
@@ -407,30 +459,68 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    */
   useEffect(() => {
     if (!authed || !u) return
-    let live = true
     setEditing(false)
     setBlocks([])
     setActivity([])
     setTrophies([])
     setAchievements([])
+    setUnreadFlags({})
+  }, [u, authed])
+  /**
+   * ⚠️ WHAT FAILED ON ONE PAGE BELONGS TO THAT PAGE. These were cleared beside the arrays above,
+   * which return early with no member in the address — and the demo has none, so walking back to
+   * it drew the last page's failure over it, with a Retry that asked about nobody (found in
+   * review). Unconditional, on every walk.
+   */
+  useEffect(() => {
+    visit.current++
+    setBlocksFailed(false)
+    setBlocksRetrying(false)
+    /* a Retry still out belongs to the page it was pressed on (found in review) */
+    setExtrasRetrying(false)
+    setStandingRetrying(false)
+    setActErr(null)
+    setStandingFailed(false)
+  }, [u, demo, authed])
+  /**
+   * The reads themselves, again on Retry. ⚠️ A FAILURE IS SAID, NOT DRAWN AS NONE — see Unread.
+   * Trophies are separate from the activity feed on purpose: that one is time-ordered and capped
+   * at 20, so trophies older than a member's last twenty events silently vanished from their
+   * profile. Achievements are no longer read behind the trophies: they never depended on them.
+   */
+  useEffect(() => {
+    if (!authed || !u) return
+    let live = true
+    let left = 3
+    const landed = () => {
+      if (--left === 0 && live) setExtrasRetrying(false)
+    }
     const sb = getSupabaseClient()
-    void sb.rpc('get_member_activity', { p_username: u, p_limit: 20 }).then(({ data }) => {
-      if (live) setActivity(Array.isArray(data) ? (data as ActivityItem[]) : [])
+    void loadActivity(sb, u).then((r) => {
+      if (live) {
+        setActivity(r.ok ? r.data : [])
+        setUnreadFlags((f) => ({ ...f, activity: !r.ok }))
+      }
+      landed()
     })
-    // ⚠️ Separate from the activity feed on purpose: that one is time-ordered and capped at 20,
-    // so trophies older than a member's last twenty events silently vanished from their profile.
-    void sb.rpc('get_member_trophies', { p_username: u }).then(({ data }) => {
-      /* ⚠️ read defensively: before the migration runs this RPC does not exist, and a profile
-       that fails to render because an achievement list is missing would be a poor trade */
-      void sb.rpc('list_achievements', { p_username: u }).then(({ data }) => {
-        if (live) setAchievements(Array.isArray(data) ? (data as Achievement[]) : [])
-      })
-      if (live) setTrophies(Array.isArray(data) ? (data as ProfileTrophy[]) : [])
+    void loadTrophies(sb, u).then((r) => {
+      if (live) {
+        setTrophies(r.ok ? r.data : [])
+        setUnreadFlags((f) => ({ ...f, trophies: !r.ok }))
+      }
+      landed()
+    })
+    void loadAchievements(sb, u).then((r) => {
+      if (live) {
+        setAchievements(r.ok ? r.data : [])
+        setUnreadFlags((f) => ({ ...f, achievements: !r.ok }))
+      }
+      landed()
     })
     return () => {
       live = false
     }
-  }, [u, authed])
+  }, [u, authed, extrasTry])
 
   /**
    * The page's blocks, for the read view. The editor does not start from these — see `seed`.
@@ -441,8 +531,17 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     setSeed(null)
     setRefused(null)
     const preview = previewMember && !!PREVIEW_PROFILES[u]?.is_me
+    /* ⚠️ NOT cleared here: a Retry keeps saying it could not load until the answer lands —
+       cleared first, the page drew as empty while the read was out, and the Seen-by row said the
+       very thing this flag exists to stop it saying (found in review). A walk clears it above. */
     const take = (read: BlocksRead) => {
-      if (live) setBlocks(Array.isArray(read.data) ? (read.data as ProfileBlock[]) : [])
+      if (!live) return
+      setBlocksRetrying(false)
+      /* ⚠️ a failure is not an empty page: drawn as one, the read view showed nothing and the
+         owner's "Seen by" row said nothing on the page was set to the level they picked */
+      const ok = !read.error && Array.isArray(read.data)
+      setBlocks(ok ? (read.data as ProfileBlock[]) : [])
+      setBlocksFailed(!ok)
     }
     /* ⚠️ A STAND-IN FOR YOUR OWN PAGE, because without one the "Seen by" row filters an
        empty list and reports success at every level. `previewMember` has no session, so this RPC
@@ -456,13 +555,14 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
         live = false
       }
     }
-    void getSupabaseClient()
-      .rpc('get_profile_blocks', { p_username: u })
-      .then(({ data, error }) => take({ data, error }))
+    void Promise.resolve(getSupabaseClient().rpc('get_profile_blocks', { p_username: u })).then(
+      ({ data, error }) => take({ data, error }),
+      (e: unknown) => take({ data: null, error: e }),
+    )
     return () => {
       live = false
     }
-  }, [u, authed])
+  }, [u, authed, blocksTry])
 
   /**
    * The editor's starting page, from the writer: read, proved yours (an empty page by asking whose
@@ -523,8 +623,11 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
       } else if (
         (e.type === 'written' || e.type === 'advanced') &&
         shownU.current.toLowerCase() === e.name.toLowerCase()
-      )
+      ) {
         setBlocks(e.page)
+        /* the page arrived another way, so the read's failure is no longer true of it */
+        setBlocksFailed(false)
+      }
     })
   }, [writer])
 
@@ -693,15 +796,15 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   useEffect(() => {
     if (!authed) return
     let live = true
-    void getSupabaseClient()
-      .rpc('list_member_directory')
-      .then(({ data }) => {
-        if (live && data) setPeople(data as Person[])
-      })
+    void loadDirectory(getSupabaseClient()).then((r) => {
+      if (!live) return
+      if (r.ok) setPeople(r.data)
+      setPeopleRead(r.ok ? 'ok' : 'failed')
+    })
     return () => {
       live = false
     }
-  }, [authed])
+  }, [authed, peopleTry])
 
   /**
    * The demo profile, for anybody at all.
@@ -752,6 +855,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
       setBlocks(Array.isArray(row.blocks) ? row.blocks : [])
       setTrophies([])
       setAchievements([])
+      setUnreadFlags({})
       setEditing(false)
       /**
        * ⚠️ A SECOND CALL, because activity is a second decision.
@@ -761,14 +865,39 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
        * have made one imply the other. This asks for it separately and takes [] for an answer,
        * which is what it gets unless both switches are on.
        */
-      void sb.rpc('get_public_activity', { p_username: u, p_limit: 20 }).then(({ data: a }) => {
-        if (live) setActivity(Array.isArray(a) ? (a as ActivityItem[]) : [])
-      })
+      void askPublicActivity(u)
     })
     return () => {
       live = false
+      /* a counter, not a node, and bumping it here is the point: an answer for this page must
+         not land on the next one */
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      publicAsk.current++
     }
   }, [authed, demo, u])
+
+  /** a stranger's view of a published page's feed — said as a failure when it is one */
+  async function askPublicActivity(who: string) {
+    const sb = getSupabaseClientOrNull()
+    if (!sb) return
+    const ask = ++publicAsk.current
+    const r = await loadPublicActivity(sb, who)
+    if (ask !== publicAsk.current) return
+    setActivity(r.ok ? r.data : [])
+    setUnreadFlags((f) => ({ ...f, activity: !r.ok }))
+    setExtrasRetrying(false)
+  }
+
+  function retryExtras() {
+    setExtrasRetrying(true)
+    if (authed) setExtrasTry((n) => n + 1)
+    else if (u) void askPublicActivity(u)
+  }
+
+  const unread: Unread | undefined =
+    unreadFlags.activity || unreadFlags.trophies || unreadFlags.achievements
+      ? { ...unreadFlags, retry: retryExtras, retrying: extrasRetrying }
+      : undefined
 
   useEffect(() => {
     if (!demo) return
@@ -793,6 +922,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
       setActivity([])
       setTrophies([])
       setAchievements([])
+      setUnreadFlags({})
       setEditing(false)
     })
     return () => {
@@ -857,18 +987,56 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     kind: 'request_friend' | 'remove_friend' | 'respond_accept' | 'respond_decline',
   ) {
     const sb = getSupabaseClient()
-    const { error } =
-      kind === 'respond_accept' || kind === 'respond_decline'
-        ? await sb.rpc('respond_friend', { p_username: u, p_accept: kind === 'respond_accept' })
-        : await sb.rpc(kind, { p_username: u })
-    if (!error) {
-      // refetch so the button reflects the new standing
-      const { data } = await sb.rpc('get_member_profile', { p_username: u })
-      if (data) {
-        setState({ kind: 'ok', p: data as ProfileData })
-        setPageStyle((data as { page?: unknown }).page)
+    const who = u
+    const here = visit.current
+    setActingOn((on) => new Set(on).add(who))
+    try {
+      const { error } =
+        kind === 'respond_accept' || kind === 'respond_decline'
+          ? await sb.rpc('respond_friend', { p_username: who, p_accept: kind === 'respond_accept' })
+          : await sb.rpc(kind, { p_username: who })
+      /* an answer about a visit you have since left is not said on the one you are on — but if
+         this is a LATER visit to the same page, its standing was read before the action landed,
+         so it is read again rather than left as it was (found in review) */
+      if (visit.current !== here) {
+        /* ⚠️ and only while still signed in: a sign-out is a new visit to the same page, and a
+           re-read asked as nobody could only fail — a member's notice shown to a stranger,
+           with a Retry that could never work (found in review) */
+        if (shownU.current === who && authedNow.current) await refreshStanding()
+        return
       }
+      /* ⚠️ a refusal used to be dropped, so the button looked like it did nothing */
+      if (error) return setActErr(error.message)
+      setActErr(null)
+      await refreshStanding()
+    } finally {
+      setActingOn((on) => {
+        const next = new Set(on)
+        next.delete(who)
+        return next
+      })
     }
+  }
+  /**
+   * The page again, so the head shows the standing the action left. ⚠️ A FAILED REFRESH IS SAID:
+   * it used to keep the old standing with no word — "➕ Add friend" still offered after the
+   * request had gone. And an answer for a page you have since left is dropped.
+   */
+  async function refreshStanding() {
+    const who = u
+    const here = visit.current
+    const ask = ++standingAsk.current
+    setStandingRetrying(true)
+    const r = await loadMemberProfile(getSupabaseClient(), who)
+    /* whose answer it is first: a visit you have left must not clear this one's Retrying… — the
+       walk already cleared the flag for the visit that was left — and an older ask on this visit
+       must not overwrite a newer one (both found in review) */
+    if (visit.current !== here || ask !== standingAsk.current) return
+    setStandingRetrying(false)
+    setStandingFailed(!r.ok)
+    if (!r.ok) return
+    setState({ kind: 'ok', p: r.data })
+    setPageStyle((r.data as { page?: unknown }).page)
   }
   async function message() {
     const sb = getSupabaseClient()
@@ -1162,6 +1330,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
               </label>
             )}
             {seenAsTier &&
+              !blocksFailed &&
               !blocks.some((b) => tierSees(seenAsTier, b.visibility, onCertainList(b))) && (
                 <span className="muted profile-seenas-note">
                   {/* ⚠️ An empty page is the one answer that needs saying out loud. Without this the
@@ -1204,7 +1373,11 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           accept — so to a signed-out visitor on the demo page they were four controls that could
           only fail. The home page now sends first-time visitors straight here, and a dead
           "Add friend" is the first thing they would have pressed. */}
-        {!p.is_me && authed && (
+        {/* ⚠️ only when the address names somebody: on the demo it names nobody (`u` is ''), and
+            get_demo_profile says "no friendship" whatever is true, so an action could only fail —
+            and say "no such member" about a real one. Asked of `u`, not of the demo flag, which a
+            pinned window reads from the hash when it opens (found in review). */}
+        {!p.is_me && authed && !!u && (
           <span className="profile-head-actions">
             {p.friend_status === 'friends' && (
               <>
@@ -1219,6 +1392,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                   className="btn"
                   title="Remove friend"
                   onClick={() => void act('remove_friend')}
+                  disabled={acting}
                   style={{ opacity: 0.7 }}
                 >
                   ✓ Friends
@@ -1230,32 +1404,50 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                 className="btn"
                 title="Cancel request"
                 onClick={() => void act('remove_friend')}
+                disabled={acting}
               >
                 Request sent
               </button>
             )}
             {p.friend_status === 'pending_in' && (
               <>
-                <button className="btn" onClick={() => void act('respond_accept')}>
+                <button
+                  className="btn"
+                  disabled={acting}
+                  onClick={() => void act('respond_accept')}
+                >
                   Accept friend
                 </button>
                 <button
                   className="btn"
                   style={{ opacity: 0.7 }}
                   onClick={() => void act('respond_decline')}
+                  disabled={acting}
                 >
                   Decline
                 </button>
               </>
             )}
             {!p.friend_status && (
-              <button className="btn" onClick={() => void act('request_friend')}>
+              <button className="btn" disabled={acting} onClick={() => void act('request_friend')}>
                 ➕ Add friend
               </button>
             )}
           </span>
         )}
       </div>
+      {!p.is_me && actErr && (
+        <p className="muted" role="alert">
+          {actErr}
+        </p>
+      )}
+      {!p.is_me && standingFailed && (
+        <CouldNotLoad
+          what={`where you stand with ${display}`}
+          onRetry={() => void refreshStanding()}
+          retrying={standingRetrying}
+        />
+      )}
 
       {challenging && !p.is_me && p.friend_status === 'friends' && (
         <ProfileChallenge username={p.username} name={display} />
@@ -1323,32 +1515,59 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           )}
         </p>
       ) : p.is_me && editing && seed && writer ? (
-        <ProfileBlocksEditor
-          /* a new starting point is a new editor */
-          key={`${u}:${seed.rev}`}
-          writer={writer}
-          seedRev={seed.rev}
-          onReload={() => setSeed(null)}
-          page={pageStyle}
-          onPage={(next) => {
-            /* ⚠️ Shown immediately, saved in the background. The page redrawing a beat after you
+        <>
+          {unread && (
+            /* the editor's previews say what failed but cannot hold a button — see Unloaded */
+            <CouldNotLoad
+              what={[
+                unread.activity && 'activity',
+                unread.trophies && 'trophies',
+                unread.achievements && 'achievements',
+              ]
+                .filter(Boolean)
+                .join(', ')}
+              onRetry={unread.retry}
+              retrying={unread.retrying}
+            />
+          )}
+          <ProfileBlocksEditor
+            /* a new starting point is a new editor */
+            key={`${u}:${seed.rev}`}
+            writer={writer}
+            seedRev={seed.rev}
+            onReload={() => setSeed(null)}
+            page={pageStyle}
+            onPage={(next) => {
+              /* ⚠️ Shown immediately, saved in the background. The page redrawing a beat after you
                pressed a width would make choosing one feel like waiting for the server to agree. */
-            setPageStyle(next)
-            void getSupabaseClient()
-              .rpc('set_my_page_style', { p_style: next })
-              .then(({ data, error }) => {
-                if (!error) setPageStyle(data)
-              })
-          }}
-          initial={seed.page}
-          username={p.username}
-          activity={activity}
-          trophies={trophies}
-          achievements={achievements}
-          snakeBest={p.snake_best}
-          /* ⚠️ THE SAME ACTION THE HEAD BUTTON TAKES, through one function, because two copies
+              setPageStyle(next)
+              void getSupabaseClient()
+                .rpc('set_my_page_style', { p_style: next })
+                .then(({ data, error }) => {
+                  if (!error) setPageStyle(data)
+                })
+            }}
+            initial={seed.page}
+            username={p.username}
+            activity={activity}
+            trophies={trophies}
+            achievements={achievements}
+            unread={unread}
+            snakeBest={p.snake_best}
+            /* ⚠️ THE SAME ACTION THE HEAD BUTTON TAKES, through one function, because two copies
              of "stop editing" is two places to forget rememberEditPref — see stopEditing. */
-          onDone={stopEditing}
+            onDone={stopEditing}
+          />
+        </>
+      ) : authed && blocksFailed ? (
+        /* ⚠️ never drawn as an empty page — see blocksFailed */
+        <CouldNotLoad
+          what={p.is_me ? 'your page' : `${display}’s page`}
+          onRetry={() => {
+            setBlocksRetrying(true)
+            setBlocksTry((n) => n + 1)
+          }}
+          retrying={blocksRetrying}
         />
       ) : (
         /* ⚠️ `guest` is anyone signed OUT, not just the demo. A friend's published page has
@@ -1359,6 +1578,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           activity={activity}
           trophies={trophies}
           achievements={achievements}
+          unread={unread}
           snakeBest={p.snake_best}
           username={p.username}
           isMe={p.is_me}
@@ -1415,6 +1635,12 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
         )}
 
         {/* everyone else — the door to their pages */}
+        {authed && peopleRead === 'failed' && (
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>🧑‍🤝‍🧑 People</h3>
+            <CouldNotLoad what="the people list" onRetry={() => setPeopleTry((n) => n + 1)} />
+          </div>
+        )}
         {people.length > 0 && (
           <div className="card">
             <h3 style={{ marginTop: 0 }}>🧑‍🤝‍🧑 People</h3>

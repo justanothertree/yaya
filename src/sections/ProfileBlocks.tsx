@@ -314,6 +314,34 @@ export type ProfileTrophy = {
   game_mode: string | null
 }
 
+/**
+ * What the page could NOT read, for the blocks that draw it. ⚠️ A FAILED READ IS NOT AN EMPTY ONE:
+ * these lists used to arrive as [] on any failure, so a blip drew "Nothing to show yet", "None yet"
+ * and "0 trophies" — something false about a member, said as if it were true (Supabase failure
+ * audit, Profile.tsx). A block whose read failed says so where its empty answer would have been.
+ */
+export type Unread = {
+  activity?: boolean
+  trophies?: boolean
+  achievements?: boolean
+  retry: () => void
+  retrying?: boolean
+}
+
+/**
+ * A failed read, where a block would have drawn its answer. ⚠️ AN EDITOR PREVIEW HAS NO RETRY: the
+ * canvas takes every click to select the block under it (`.profile-canvas-cell > .profile-block`
+ * is `pointer-events: none`), so a button there could never be pressed — the page above the editor
+ * carries the one Retry instead (found in review).
+ */
+function Unloaded({ what, unread, inert }: { what: string; unread: Unread; inert?: boolean }) {
+  return inert ? (
+    <p className="muted could-not-load">Couldn’t load {what}.</p>
+  ) : (
+    <CouldNotLoad what={what} onRetry={unread.retry} retrying={unread.retrying} />
+  )
+}
+
 /** One block, rendered as a reader sees it — no edit controls here at all. */
 function BlockView({
   block,
@@ -324,11 +352,17 @@ function BlockView({
   username,
   isMe,
   guest,
+  unread,
+  inert,
 }: {
   block: ProfileBlock
   activity: ActivityItem[]
   trophies: ProfileTrophy[]
   achievements?: Achievement[]
+  /** what the page could not read — see Unread */
+  unread?: Unread
+  /** an editor's preview, which takes no clicks — see Unloaded */
+  inert?: boolean
   snakeBest: { score: number; game_mode: string | null } | null
   /** whose page this is — a banner with no colour picked falls back to their own */
   username: string
@@ -444,12 +478,17 @@ function BlockView({
               <span className="muted">No Snake score yet</span>
             )}
           </p>
-          <p className="muted" style={{ margin: '0.3rem 0 0' }}>
-            {/* ⚠️ "0 trophies" to a signed-out reader is a LIE, not a lock — the list arrives as
-                props and a stranger is handed an empty one, so a shelf full of them counts as
-                none. The snake score above it is real, because the payload carries that. */}
-            {guest ? 'Sign in to see trophies' : `${trophies.length} trophies`}
-          </p>
+          {!guest && unread?.trophies ? (
+            <Unloaded what="trophies" unread={unread} inert={inert} />
+          ) : (
+            <p className="muted" style={{ margin: '0.3rem 0 0' }}>
+              {/* ⚠️ "0 trophies" to a signed-out reader is a LIE, not a lock — the list arrives as
+                  props and a stranger is handed an empty one, so a shelf full of them counts as
+                  none. The snake score above it is real, because the payload carries that. And
+                  to a member it was the same lie whenever the read failed — see Unread. */}
+              {guest ? 'Sign in to see trophies' : `${trophies.length} trophies`}
+            </p>
+          )}
         </div>
       )
     case 'status': {
@@ -485,6 +524,9 @@ function BlockView({
               "leave me something rude" is a different invitation from one that says "Guestbook",
               and the heading is the cheapest place on a page to sound like a person. */}
           <h3 style={{ marginTop: 0 }}>{blockHeading(cfg) ?? '🏆 Trophies'}</h3>
+          {!guest && unread?.achievements && !unread.trophies && (
+            <Unloaded what="achievements" unread={unread} inert={inert} />
+          )}
           {got.length > 0 && (
             <div className="profile-acts">
               {got.map((a) => (
@@ -507,7 +549,9 @@ function BlockView({
               ))}
             </div>
           )}
-          {won.length ? (
+          {!guest && unread?.trophies ? (
+            <Unloaded what="trophies" unread={unread} inert={inert} />
+          ) : won.length ? (
             <div className="profile-trophies">
               {won.map((a, i) => (
                 <span
@@ -572,7 +616,9 @@ function BlockView({
               "leave me something rude" is a different invitation from one that says "Guestbook",
               and the heading is the cheapest place on a page to sound like a person. */}
           <h3 style={{ marginTop: 0 }}>{blockHeading(cfg) ?? '🕓 Activity'}</h3>
-          {items.length ? (
+          {unread?.activity ? (
+            <Unloaded what="activity" unread={unread} inert={inert} />
+          ) : items.length ? (
             <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>
               {items.map((a, i) => (
                 <li key={i}>{activityLine(a)}</li>
@@ -637,6 +683,7 @@ export function ProfileBlocksView({
   activity,
   trophies,
   achievements,
+  unread,
   snakeBest,
   username,
   isMe = false,
@@ -649,6 +696,8 @@ export function ProfileBlocksView({
   activity: ActivityItem[]
   trophies: ProfileTrophy[]
   achievements?: Achievement[]
+  /** what the page could not read — see Unread */
+  unread?: Unread
   snakeBest: { score: number; game_mode: string | null } | null
   username: string
   isMe?: boolean
@@ -781,6 +830,7 @@ export function ProfileBlocksView({
               activity={activity}
               trophies={trophies}
               achievements={achievements}
+              unread={unread}
               snakeBest={snakeBest}
               username={username}
               isMe={isMe}
@@ -2313,6 +2363,7 @@ export function ProfileBlocksEditor({
   activity,
   trophies,
   achievements,
+  unread,
   snakeBest,
   writer,
   seedRev,
@@ -2327,6 +2378,8 @@ export function ProfileBlocksEditor({
   activity: ActivityItem[]
   trophies: ProfileTrophy[]
   achievements?: Achievement[]
+  /** what the page could not read, so a preview says so too — see Unread */
+  unread?: Unread
   snakeBest: { score: number; game_mode: string | null } | null
   /**
    * The one way this page is written (profile/pageWriter.ts). The editor hands it every change;
@@ -3453,6 +3506,8 @@ export function ProfileBlocksEditor({
                 activity={activity}
                 trophies={trophies}
                 achievements={achievements}
+                unread={unread}
+                inert
                 snakeBest={snakeBest}
                 username={username}
                 isMe
