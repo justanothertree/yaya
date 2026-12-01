@@ -1,0 +1,175 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { BACKOFF_MS, START, startWithOneRetry, transient } from './supabase-start.mjs'
+
+/**
+ * The db-guards job's `supabase start`, which is the step that has failed this job every time it
+ * has failed for a reason that was not the code: a host port already taken (54324 on 16 and
+ * 17 Nov, 54322 on 1 Dec at 61bcdec) and the image registry answering "Rate exceeded". Each was
+ * a manual re-run, and each re-run passed.
+ *
+ * What these tests hold it to is the SHAPE of a resilient start, not the script's own sums:
+ * a clean slate before every attempt, exactly one more attempt and only for a failure that is
+ * known to be the world's rather than the code's, a wait before it, and the same exclusion on
+ * both attempts. A broken migration fails `supabase start` too (it applies the migrations), and
+ * that must stay a single red run, never a second identical one.
+ */
+
+const ok = { code: 0, out: 'Started supabase local development setup.\n' }
+const rateLimited = {
+  code: 1,
+  out: 'error from registry: Rate exceeded\nRetrying after 4s: public.ecr.aws/supabase/logflare:1.50.15\nfailed to pull image: Rate exceeded\n',
+}
+/* the 1 Dec failure, verbatim apart from the endpoint id */
+const portTaken = {
+  code: 1,
+  out:
+    'Starting database...\nStopping containers...\nfailed to start docker container "supabase_db_yaya": Error response from daemon: ' +
+    'failed to set up container networking: driver failed programming external connectivity on endpoint supabase_db_yaya (b5e4): ' +
+    'failed to bind host port 0.0.0.0:54322/tcp: address already in use\n',
+}
+/* a migration the code broke: the code's fault, so it must not be retried */
+const migrationBroke = {
+  code: 1,
+  out: 'Applying migration 20261201000000_oops.sql...\nERROR: relation "public.nope" does not exist (SQLSTATE 42P01)\n',
+}
+
+/**
+ * A stand-in for the commands, recording every call in order. `starts` is what each
+ * `supabase start` answers in turn; `leftovers` is what `docker ps -a` lists the first time.
+ */
+function world({ starts, leftovers = '' }) {
+  const calls = []
+  const slept = []
+  let listed = false
+  const run = async (cmd, args) => {
+    calls.push(`${cmd} ${args.join(' ')}`)
+    if (cmd === 'supabase' && args[0] === 'start') {
+      const next = starts.shift()
+      if (!next) throw new Error('started more times than the test allows')
+      return next
+    }
+    if (cmd === 'docker' && args[0] === 'ps') {
+      const out = listed ? '' : leftovers
+      listed = true
+      return { code: 0, out }
+    }
+    return { code: 0, out: '' }
+  }
+  const sleep = async (ms) => {
+    slept.push(ms)
+    calls.push(`sleep ${ms}`)
+  }
+  return { run, sleep, calls, slept, log: () => {} }
+}
+
+const startsIn = (calls) => calls.filter((c) => c.startsWith('supabase start'))
+/** the index of every start, and of every stop, so "a clean slate before each start" can be asked */
+const at = (calls, prefix) => calls.flatMap((c, i) => (c.startsWith(prefix) ? [i] : []))
+
+describe('what counts as the world failing rather than the code', () => {
+  it('a registry rate limit, in either of the forms registries give it', () => {
+    expect(transient(rateLimited.out)).toBe(true)
+    expect(transient('toomanyrequests: You have reached your pull rate limit.')).toBe(true)
+  })
+  it('a host port somebody else holds', () => {
+    expect(transient(portTaken.out)).toBe(true)
+  })
+  it('and NOT a migration that does not apply, or anything else', () => {
+    expect(transient(migrationBroke.out)).toBe(false)
+    expect(transient('')).toBe(false)
+  })
+})
+
+describe('starting the throwaway database', () => {
+  it('starts once when the first start works, with nothing to wait for', async () => {
+    const w = world({ starts: [ok] })
+    const r = await startWithOneRetry(w)
+    expect(r.ok).toBe(true)
+    expect(startsIn(w.calls)).toHaveLength(1)
+    expect(w.slept).toEqual([])
+  })
+
+  it('clears what an earlier run left behind before the first start', async () => {
+    const w = world({ starts: [ok], leftovers: 'aaa111\nbbb222\n' })
+    await startWithOneRetry(w)
+    const [start] = at(w.calls, 'supabase start')
+    const stops = at(w.calls, 'supabase stop').filter((i) => i < start)
+    const removed = w.calls.findIndex((c) => c === 'docker rm -f aaa111 bbb222')
+    expect(stops.length).toBeGreaterThan(0)
+    expect(removed).toBeGreaterThan(-1)
+    expect(removed).toBeLessThan(start)
+  })
+
+  it('and only removes supabase containers, by name', async () => {
+    const w = world({ starts: [ok] })
+    await startWithOneRetry(w)
+    const list = w.calls.find((c) => c.startsWith('docker ps'))
+    expect(list).toMatch(/-a/)
+    expect(list).toMatch(/--filter name=supabase_/)
+  })
+
+  for (const [name, failure] of [
+    ['a rate limit', rateLimited],
+    ['a port already in use', portTaken],
+  ]) {
+    it(`tries once more after ${name}, waiting first and starting from a clean slate`, async () => {
+      const w = world({ starts: [failure, ok] })
+      const r = await startWithOneRetry(w)
+      expect(r.ok).toBe(true)
+      const starts = at(w.calls, 'supabase start')
+      expect(starts).toHaveLength(2)
+      expect(w.slept).toEqual([BACKOFF_MS])
+      /* the wait, and a stop, both sit between the two starts */
+      const sleptAt = w.calls.indexOf(`sleep ${BACKOFF_MS}`)
+      expect(sleptAt).toBeGreaterThan(starts[0])
+      expect(sleptAt).toBeLessThan(starts[1])
+      expect(at(w.calls, 'supabase stop').some((i) => i > starts[0] && i < starts[1])).toBe(true)
+    })
+  }
+
+  it('gives up after the second failure rather than trying a third time', async () => {
+    const w = world({ starts: [portTaken, rateLimited] })
+    const r = await startWithOneRetry(w)
+    expect(r.ok).toBe(false)
+    expect(startsIn(w.calls)).toHaveLength(2)
+  })
+
+  it('does not retry a failure that is the code’s: a broken migration is one red run', async () => {
+    const w = world({ starts: [migrationBroke, ok] })
+    const r = await startWithOneRetry(w)
+    expect(r.ok).toBe(false)
+    expect(startsIn(w.calls)).toHaveLength(1)
+    expect(w.slept).toEqual([])
+  })
+
+  it('keeps the mail catcher excluded on every attempt', async () => {
+    const w = world({ starts: [rateLimited, ok] })
+    await startWithOneRetry(w)
+    for (const s of startsIn(w.calls)) expect(s).toBe(`supabase ${START.join(' ')}`)
+    expect(START).toEqual(['start', '-x', 'mailpit'])
+  })
+
+  it('hands back every attempt’s output, so the exclusion checks read all of it', async () => {
+    const w = world({ starts: [rateLimited, ok] })
+    const r = await startWithOneRetry(w)
+    expect(r.out).toContain('Rate exceeded')
+    expect(r.out).toContain('Started supabase local development setup.')
+  })
+
+  it('waits long enough to be a backoff, not a stutter', () => {
+    /* the CLI already retries a rate limit after 4s on its own; one more try only helps if it
+       waits well past that */
+    expect(BACKOFF_MS).toBeGreaterThanOrEqual(20_000)
+  })
+})
+
+describe('the workflow uses it', () => {
+  const yml = readFileSync(new URL('../.github/workflows/db-guards.yml', import.meta.url), 'utf8')
+  it('starts the database through this script and still checks the exclusion afterwards', () => {
+    expect(yml).toMatch(/node scripts\/supabase-start\.mjs \/tmp\/supabase-start\.log/)
+    expect(yml).not.toMatch(/^\s*supabase start -x mailpit/m)
+    expect(yml).toContain("grep -q 'not valid to exclude' /tmp/supabase-start.log")
+    expect(yml).toMatch(/grep -qE 'inbucket\|mailpit'/)
+  })
+})
