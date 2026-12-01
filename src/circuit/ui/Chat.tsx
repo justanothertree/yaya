@@ -33,6 +33,11 @@ import {
   type LoungeName,
 } from '../loungeName'
 import { callIdFor, callNameFor } from '../callName'
+import { loadLoungeIn, loadMyId, loadMyName, loadOverview as readOverview } from '../chatReads'
+import { settled, type Read } from '../../lib/read'
+
+/** a read as this screen holds it — only `failed` says it could not ask */
+type Asked<T> = { state: 'pending' } | { state: 'failed' } | { state: 'ok'; value: T }
 
 /**
  * Chat — a real messaging screen, not a row of room chips. The left side is your friends, each
@@ -61,12 +66,48 @@ export function Chat({
   const [err, setErr] = useState<string | null>(null)
   /** a refusal that happened in the LIST — shown there, since on a phone the thread is hidden */
   const [listErr, setListErr] = useState<string | null>(null)
-  const [me, setMe] = useState<string | null>(previewMember ? PREVIEW_ME.id : null)
-  // Your own name, for voice. It used to be the literal string 'You', which meant every
-  // participant announced themselves as "You" — so the call read "in call with You", two
-  // friends showed as "You, You", and the presence count never rose above 1 because they
-  // all shared one identity. A real name per person fixes all three.
-  const [myName, setMyName] = useState<string>(previewMember ? 'Preview You' : 'You')
+  /**
+   * Your account, for presence and calls, and your own name, for calls — see chatReads.ts. The
+   * name used to be the literal string 'You', which meant every participant announced themselves
+   * as "You" — so the call read "in call with You", two friends showed as "You, You", and the
+   * presence count never rose above 1 because they all shared one identity. ⚠️ And a FAILED read
+   * left it there: so the call is offered only once both have answered, and a failure says so.
+   *
+   * ⚠️ TWO READS, NOT ONE. They were one at first, and a failed NAME took presence down with it —
+   * every friend drawn offline, nothing said in the list (found in review). Presence waits on the
+   * id alone.
+   */
+  const [idRead, setIdRead] = useState<Asked<string | null>>(
+    previewMember ? { state: 'ok', value: PREVIEW_ME.id } : { state: 'pending' },
+  )
+  const [nameRead, setNameRead] = useState<Asked<string>>(
+    previewMember ? { state: 'ok', value: 'Preview You' } : { state: 'pending' },
+  )
+  const [idRetrying, setIdRetrying] = useState(false)
+  const [whoRetrying, setWhoRetrying] = useState(false)
+  const idAsk = useRef(0)
+  const nameAsk = useRef(0)
+  const me = idRead.state === 'ok' ? idRead.value : null
+  const myName = nameRead.state === 'ok' ? nameRead.value : null
+  /**
+   * The conversation list's read. ⚠️ A FAILURE IS NOT "NO CONVERSATIONS": the list used to stay
+   * empty, which looks exactly like having none, and a ?room= link opened nothing. Once a list has
+   * loaded, a later refresh that fails keeps it — it is stale, not false.
+   */
+  const [roomsRead, setRoomsRead] = useState<'loading' | 'ok' | 'failed'>(
+    previewMember ? 'ok' : 'loading',
+  )
+  const [roomsRetrying, setRoomsRetrying] = useState(false)
+  /**
+   * ⚠️ NEWEST WINS BY WHAT LANDS, NOT BY WHAT WAS SENT. Each list read takes a number when it is
+   * sent, and an answer is drawn unless a NEWER one is already on screen. Numbering by request
+   * alone meant a realtime bump sent after the opening read made that read stale before it
+   * landed — and when the bump's own read then failed, the screen said it could not load a list
+   * it had been handed (found in review).
+   */
+  const roomsAsk = useRef(0)
+  const roomsShown = useRef(0)
+  const roomsLoaded = useRef(previewMember)
   /**
    * What OTHER Lounge members see you as — deliberately separate from `myName`.
    *
@@ -88,6 +129,11 @@ export function Chat({
   // The Lounge is opt-in: nobody is placed in a room with every other account by
   // default. null = not looked up yet, so the invite card doesn't flash on load.
   const [loungeIn, setLoungeIn] = useState<boolean | null>(previewMember ? PREVIEW_LOUNGE_IN : null)
+  /** ⚠️ and a failed read is neither: it used to be "not in", which offered Join to a member
+   *  already there and took away their Leave button */
+  const [loungeInFailed, setLoungeInFailed] = useState(false)
+  const [loungeInRetrying, setLoungeInRetrying] = useState(false)
+  const loungeInAsk = useRef(0)
   /**
    * "N here" now means CURRENTLY VIEWING the Lounge, not "has ever opted in" -- the earlier
    * version (get_lounge_names) answered the second question while the label claimed the
@@ -138,16 +184,100 @@ export function Chat({
   // subscribers to one `vp:<room>` topic is not two channels — realtime-js dedupes by topic,
   // so whichever one tears down first takes the other's subscription with it.
 
+  /**
+   * Ask for the conversation list again. Newest wins: a refresh sent before a Retry cannot land
+   * after it. ⚠️ A ?room= link is followed by the first list that ARRIVES, not by the first one
+   * asked for — a realtime bump can overtake the opening read, and the link used to be read only
+   * from that one, so it would have been dropped with it; and after a failed first load it is
+   * the Retry's list that opens it. Tapping a room yourself first cancels it.
+   */
+  const follow = useRef(true)
   const loadOverview = useCallback(async () => {
     if (previewMember) {
       setRooms(previewOverview())
       return
     }
     if (!sb) return
-    const { data } = await sb.rpc('list_chat_overview')
-    if (data) setRooms(data as Overview[])
+    const ask = ++roomsAsk.current
+    const r = await settled(readOverview(sb))
+    if (!landRooms(ask, r) || !follow.current) return
+    follow.current = false
+    const wanted = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('room')
+    const hit = wanted ? (r.data.find((x) => x.id === wanted) ?? null) : null
+    if (!hit) return
+    setRoom(hit)
+    setRooms((prev) => prev.map((x) => (x.id === hit.id ? { ...x, unread: 0 } : x)))
+    void sb.rpc('mark_room_read', { p_room: hit.id }).then(() => notificationsChanged())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authed])
+
+  /** Draw a list read's answer, unless a newer one is already drawn. True when it was drawn. */
+  function landRooms(ask: number, r: Read<Overview[]>): r is { ok: true; data: Overview[] } {
+    if (!r.ok) {
+      if (!roomsLoaded.current) setRoomsRead('failed')
+      return false
+    }
+    if (ask < roomsShown.current) return false
+    roomsShown.current = ask
+    roomsLoaded.current = true
+    setRoomsRead('ok')
+    setRooms(r.data)
+    return true
+  }
+
+  async function retryRooms() {
+    setRoomsRetrying(true)
+    await loadOverview()
+    setRoomsRetrying(false)
+  }
+
+  async function askId() {
+    if (!sb) return
+    const ask = ++idAsk.current
+    const r = await settled(loadMyId(sb))
+    if (ask === idAsk.current)
+      setIdRead(r.ok ? { state: 'ok', value: r.data } : { state: 'failed' })
+  }
+
+  async function askName() {
+    if (!sb) return
+    const ask = ++nameAsk.current
+    const r = await settled(loadMyName(sb))
+    if (ask === nameAsk.current)
+      setNameRead(r.ok ? { state: 'ok', value: r.data } : { state: 'failed' })
+  }
+
+  /** the list's Retry: presence needs only the id */
+  async function retryId() {
+    setIdRetrying(true)
+    await askId()
+    setIdRetrying(false)
+  }
+
+  /** the thread's Retry: a call needs both, and asks again for whichever failed */
+  async function retryWho() {
+    setWhoRetrying(true)
+    await Promise.all([
+      idRead.state === 'failed' ? askId() : null,
+      nameRead.state === 'failed' ? askName() : null,
+    ])
+    setWhoRetrying(false)
+  }
+
+  async function askLoungeIn() {
+    if (!sb) return
+    const ask = ++loungeInAsk.current
+    const r = await settled(loadLoungeIn(sb))
+    if (ask !== loungeInAsk.current) return
+    if (r.ok) setLoungeIn(r.data)
+    setLoungeInFailed(!r.ok)
+  }
+
+  async function retryLoungeIn() {
+    setLoungeInRetrying(true)
+    await askLoungeIn()
+    setLoungeInRetrying(false)
+  }
 
   /**
    * What to announce yourself as in the Lounge. The server falls back to the same chain as
@@ -176,7 +306,6 @@ export function Chat({
 
   // initial load — plus a ?room= deep link (the profile's Message button) opens that thread
   useEffect(() => {
-    let live = true
     if (previewMember) {
       const list = previewOverview()
       setRooms(list)
@@ -195,36 +324,12 @@ export function Chat({
       return
     }
     if (!sb) return
-    void sb.auth.getSession().then(({ data }) => live && setMe(data.session?.user.id ?? null))
-    void sb.rpc('get_my_profile').then(({ data }) => {
-      const row = (Array.isArray(data) ? data[0] : data) as {
-        nickname?: string | null
-        first_name?: string | null
-        username?: string | null
-      } | null
-      // same order the server's display_name() resolver uses
-      const n = row?.nickname || row?.first_name || row?.username
-      if (live && n) setMyName(n)
-    })
-    void sb.rpc('my_lounge_opt_in').then(({ data }) => live && setLoungeIn(data === true))
+    /* each newest-wins on its own counter, so nothing here needs a `live` flag */
+    void askId()
+    void askName()
+    void askLoungeIn()
     void loadLoungeName()
-    void sb.rpc('list_chat_overview').then(({ data }) => {
-      if (!live || !data) return
-      const rs = data as Overview[]
-      setRooms(rs)
-      const wanted = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('room')
-      if (wanted) {
-        const r = rs.find((x) => x.id === wanted) ?? null
-        setRoom(r)
-        if (r) {
-          setRooms((prev) => prev.map((x) => (x.id === r.id ? { ...x, unread: 0 } : x)))
-          void sb.rpc('mark_room_read', { p_room: r.id }).then(() => notificationsChanged())
-        }
-      }
-    })
-    return () => {
-      live = false
-    }
+    void loadOverview()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authed])
 
@@ -289,6 +394,7 @@ export function Chat({
   const msgs = thread.msgs
 
   function openRoom(r: Overview) {
+    follow.current = false // you chose a room: a list arriving later must not take you elsewhere
     setRoom(r)
     setErr(null)
     setListErr(null)
@@ -327,6 +433,7 @@ export function Chat({
       return
     }
     if (!sb || opening) return
+    follow.current = false // you chose somebody: a list arriving later must not take you elsewhere
     setOpening(p.username)
     const { data, error } = await sb.rpc('open_dm', { p_username: p.username })
     if (error || !data) {
@@ -334,10 +441,14 @@ export function Chat({
       setListErr(error?.message ?? `Could not open a conversation with ${p.name}.`)
       return
     }
-    const { data: fresh } = await sb.rpc('list_chat_overview')
+    /* numbered like any other list read, and a failure draws nothing: the list on screen stays,
+       stale rather than false. ⚠️ It used to write back the list from the moment of the tap, which
+       threw away a newer one landed while open_dm was out (found in review). `rooms` here is only
+       for finding the new room; the row below covers a list that does not have it. */
+    const ask = ++roomsAsk.current
+    const fresh = await settled(readOverview(sb))
     setOpening(null)
-    const list = (fresh as Overview[] | null) ?? rooms
-    setRooms(list)
+    const list = landRooms(ask, fresh) ? fresh.data : rooms
     /* A brand-new room has no message, and the overview may order or omit it differently from
        a room with history — so fall back to a row built from what is already known rather than
        leaving the tap with nothing to open. */
@@ -388,7 +499,9 @@ export function Chat({
       }
       if (out.problem) setListErr(out.problem)
       if (out.joined) {
+        loungeInAsk.current++ // a read still on its way answers about before you joined
         setLoungeIn(true)
+        setLoungeInFailed(false)
         await loadOverview()
         // joined on your usual name while it had not loaded: ask again rather than hold Send
         if (out.lounge.status !== 'known') void loadLoungeName()
@@ -408,7 +521,9 @@ export function Chat({
     if (error) {
       setErr(error.message)
     } else {
+      loungeInAsk.current++
       setLoungeIn(false)
+      setLoungeInFailed(false)
       if (room?.kind === 'lounge') setRoom(null)
       await loadOverview()
     }
@@ -450,6 +565,31 @@ export function Chat({
             busy: loungeBusy,
             join: () => void joinTheLounge(),
           }}
+          notice={
+            <>
+              {roomsRead === 'failed' && (
+                <CouldNotLoad
+                  what="your conversations"
+                  onRetry={() => void retryRooms()}
+                  retrying={roomsRetrying}
+                />
+              )}
+              {idRead.state === 'failed' && (
+                <CouldNotLoad
+                  what="who’s online"
+                  onRetry={() => void retryId()}
+                  retrying={idRetrying}
+                />
+              )}
+              {loungeInFailed && (
+                <CouldNotLoad
+                  what="whether you’re in the Lounge"
+                  onRetry={() => void retryLoungeIn()}
+                  retrying={loungeInRetrying}
+                />
+              )}
+            </>
+          }
         />
 
         {/* ── the open thread ───────────────────────────────────────────── */}
@@ -536,7 +676,25 @@ export function Chat({
                 </div>
               )}
 
-              {/* Voice only makes sense with a real session — the DEV harness has no peers. */}
+              {/* Voice only makes sense with a real session — the DEV harness has no peers. A read
+                that failed is said here: the account's always, and your name's only where a call
+                would announce it, which the Lounge never does */}
+              {!previewMember &&
+                (idRead.state === 'failed' ||
+                  (nameRead.state === 'failed' && room.kind !== 'lounge')) && (
+                  <CouldNotLoad
+                    /* the account when that is what failed — the name only where a call says it */
+                    what={
+                      idRead.state === 'failed' ? 'your account for calls' : 'your name for calls'
+                    }
+                    onRetry={() => void retryWho()}
+                    retrying={whoRetrying}
+                  />
+                )}
+              {/* ⚠️ ON THE ACCOUNT ALONE, NOT THE NAME: the bar is also the live strip of a call
+                  you are in, with Leave on it, and a Lounge call never says your real name. A
+                  name that has not answered holds the Call button instead — see callNameFor
+                  (found in review: the whole bar used to wait on get_my_profile) */}
               {!previewMember && sb && me && (
                 <VoiceBar
                   roomId={room.id}
