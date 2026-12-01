@@ -8,6 +8,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  */
 type Call = { kind: 'rpc' | 'upsert' | 'delete'; name: string; args?: unknown }
 const calls: Call[] = []
+/** every function asked, readers included — `calls` keeps only the writes */
+const asked: string[] = []
+/** what the board's realtime channel was given to call on a change */
+const onChange: Array<() => void> = []
 let rpcAnswer: (
   name: string,
   args: Record<string, unknown>,
@@ -56,13 +60,16 @@ const fake = {
     }
   },
   rpc(name: string, args: Record<string, unknown>) {
-    /* the two readers run on every load; the calls recorded are the writes */
+    asked.push(name)
+    /* the readers run on every load; the calls recorded are the writes */
     if (name !== 'circuit_session_sums' && name !== 'circuit_manual_sums')
       calls.push({ kind: 'rpc', name, args })
     if (failing.has(name)) return Promise.resolve(failure(name))
     return Promise.resolve({ data: null, error: null, ...rpcAnswer(name, args) })
   },
-  channel: () => ({ on: () => undefined }),
+  channel: () => ({
+    on: (_kind: string, _filter: unknown, cb: () => void) => void onChange.push(cb),
+  }),
 }
 /* the suite runs without a DOM; the adapter caches the board in localStorage, so it gets a fresh one */
 const store = new Map<string, string>()
@@ -102,6 +109,8 @@ const person = (id: string, owner: string | null) => ({
 
 beforeEach(() => {
   calls.length = 0
+  asked.length = 0
+  onChange.length = 0
   failing.clear()
   held = null
   tables.circuit_people = [person('mine', 'user-1'), person('nobody', null)]
@@ -205,9 +214,42 @@ describe('saving a day for a person nobody has claimed', () => {
 })
 
 /**
- * ⚠️ THE STATE PRODUCTION IS IN AFTER THE RELEASE, and for as long as no cutover runs: the grid's
- * readers exist and the conversion's does not (OPEN-DECISIONS §20d). The board must load exactly as
- * the rows say — the refused call read as "nobody is converted", never as a broken board.
+ * ⚠️ THE STATE PRODUCTION IS IN, and for as long as no cutover runs: the grid's readers exist and
+ * the conversion's does not (OPEN-DECISIONS §20d). So the board does not ask for the conversion's
+ * reader at all. It used to ask on every load and read the 404 as "nobody is converted", which was
+ * the right answer and left a red POST rpc/circuit_manual_sums in every member's console, on the
+ * Circuit and on Ratings alike, again on every reopen and every friend's edit.
+ */
+describe('the conversion reader, which production does not have', () => {
+  it('is not asked for when the board loads', async () => {
+    await createSupabaseAdapter().load()
+    expect(asked).toContain('circuit_session_sums')
+    expect(asked).not.toContain('circuit_manual_sums')
+  })
+
+  it('is not asked for by the refresh behind a kept board, a reopen, or a friend’s edit', async () => {
+    await createSupabaseAdapter().reload!()
+    expect(localStorage.getItem(CACHE)).not.toBeNull()
+    asked.length = 0
+    const a = createSupabaseAdapter()
+    a.subscribe(() => undefined)
+    await a.load()
+    await settle()
+    await a.reload!()
+    onChange[0]()
+    /* the refetch waits a beat to gather a burst of changes into one load */
+    await new Promise((r) => setTimeout(r, 400))
+    /* three loads, each asking the reader production does have — so the count shows each one ran */
+    expect(asked.filter((n) => n === 'circuit_session_sums')).toHaveLength(3)
+    expect(asked).not.toContain('circuit_manual_sums')
+  })
+})
+
+/**
+ * ⚠️ THE DAY THE CONVERSION IS DEPLOYED, `{ conversion: true }` is that board. The reader not being
+ * there is still excused on this path, because a cutover that flips the switch before the draft
+ * lands must not break every board in the meantime — the refused call reads as "nobody is
+ * converted", never as a broken board.
  */
 describe('a server missing a reader', () => {
   const missing = (fn: string) => ({
@@ -220,7 +262,8 @@ describe('a server missing a reader', () => {
         : name === 'circuit_manual_sums'
           ? missing(name)
           : {}
-    const s = await createSupabaseAdapter().load()
+    const s = await createSupabaseAdapter({ conversion: true }).load()
+    expect(asked).toContain('circuit_manual_sums')
     const day = s.logs.find((l) => l.id === 'l-mine-2026-11-07')!
     expect(day.entries).toEqual([{ eid: 'quad', val: 20 }])
     expect(day.sessions).toEqual([{ eid: 'quad', val: 12 }])
@@ -233,8 +276,9 @@ describe('a server missing a reader', () => {
         : name === 'circuit_manual_sums'
           ? missing(name)
           : {}
-    const a = createSupabaseAdapter()
+    const a = createSupabaseAdapter({ conversion: true })
     const s = await a.load()
+    expect(asked).toContain('circuit_manual_sums')
     expect(JSON.parse(localStorage.getItem(CACHE)!).logs).toEqual(s.logs)
     await a.saveLog({ ...s.logs[0], entries: [{ eid: 'quad', val: 25 }] })
     expect(calls.map((c) => `${c.kind} ${c.name}`)).toEqual(['rpc circuit_cell_set'])
@@ -356,7 +400,7 @@ describe('a board whose reads did not all answer', () => {
 
   it('takes a conversion reader that is there and fails as a failed load, not as nobody converted', async () => {
     failing.add('circuit_manual_sums')
-    const a = createSupabaseAdapter()
+    const a = createSupabaseAdapter({ conversion: true })
     const s = await a.load()
     const day = s.logs.find((l) => l.id === 'l-mine-2026-11-07')!
     await expect(a.saveLog({ ...day, entries: [{ eid: 'quad', val: 25 }] })).rejects.toThrow()
