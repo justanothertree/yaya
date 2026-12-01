@@ -332,9 +332,14 @@ export function GoDemo() {
             <button className="btn" onClick={pass} disabled={!myMove}>
               Yes, pass and count
             </button>
+            {/* ⚠️ THEN ANY BUTTON, because the match can take the question away under it: the
+                friend resigns or claims the time, or stands up at a call's table, and Pass comes
+                back disabled. Naming Pass… alone, the rescue waited for it with the focus on the
+                page (measured: BODY, and a key did nothing); `button` is the toy's first usable
+                one, ↻ Rematch once a match is over. */}
             <button
               className="btn btn-ghost go-keep"
-              data-focus-next=".go-pass"
+              data-focus-next=".go-pass || button"
               onClick={() => {
                 setAskedAt(null)
                 setNote(null)

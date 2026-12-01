@@ -323,6 +323,95 @@ describe('one-tap boards send on the tap', () => {
       expect(screen.getByRole('button', { name: 'Yes, pass and count' })).toBeTruthy()
     })
 
+    /**
+     * ⚠️ THE MATCH CAN TAKE THE QUESTION AWAY WHILE KEEP PLAYING HOLDS THE FOCUS. The friend
+     * resigns or claims the time, Keep playing goes, and "Pass" comes back disabled, so a hint
+     * naming only Pass… found nothing usable and the rescue waited for it: measured on the first
+     * version of this hint, the focus sat on the page (BODY) in happy-dom and in Chromium, with no
+     * ring and Enter or Space doing nothing, while ↻ Rematch and Copy link were there to be had.
+     */
+    describe('the match ends while Keep playing has the focus', () => {
+      /** the look that brings the end, as it brings a friend's move */
+      const ends = async (how: 'resigned' | 'timeout') => {
+        net.view = {
+          ...(net.view as MatchView),
+          seq: SEQ + 1,
+          status: 'finished',
+          turn: null,
+          // resigned: Bo gave up; timeout: Bo claimed the win on Ann's time
+          result: { winner: how === 'resigned' ? 0 : 1, how },
+        }
+        await act(async () => {
+          window.dispatchEvent(new Event('online'))
+          await new Promise((r) => setTimeout(r, 0))
+        })
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 0))
+        })
+        expect(
+          screen.getByText(how === 'resigned' ? /Bo resigned/ : /Bo claimed the win/),
+        ).toBeTruthy()
+      }
+      /** where the focus is, by name: BODY when it is on nothing */
+      const focused = () => {
+        const at = document.activeElement as HTMLElement | null
+        return !at || at === document.body
+          ? 'BODY'
+          : (at.getAttribute('aria-label') ?? at.textContent)
+      }
+      /** a key can use it: an enabled button on the page, and not a point on a board that is over */
+      const usable = () => {
+        const at = document.activeElement as HTMLButtonElement | null
+        return (
+          !!at &&
+          at !== document.body &&
+          at.isConnected &&
+          at.tagName === 'BUTTON' &&
+          !at.disabled &&
+          at.getAttribute('role') !== 'gridcell'
+        )
+      }
+      /** Pass… pressed, from the keyboard (it held the focus) or not, and the question open */
+      const asked = async (byKeys: boolean) => {
+        const rules = MATCH_TOYS.go.rulesFor({})!
+        await open(GoDemo, 'go', {}, rules.decode({ moves: [40, 41, 30, PASS] }))
+        const pass = screen.getByRole('button', { name: 'Pass…' })
+        if (byKeys) pass.focus()
+        await press(pass)
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 0))
+        })
+        expect(screen.getByRole('button', { name: 'Yes, pass and count' })).toBeTruthy()
+      }
+
+      it.each([
+        ['resigns', 'resigned'],
+        ['claims the win on time', 'timeout'],
+      ] as const)(
+        'after Enter on Pass… parked it there, Bo %s: the focus goes to a control',
+        async (_, how) => {
+          await asked(true)
+          // the rescue moved the focus from Pass… to Keep playing, as the fix for two presses does
+          expect(focused()).toBe('Keep playing')
+          await ends(how)
+          expect(screen.queryByRole('button', { name: 'Keep playing' })).toBeNull()
+          expect(focused()).not.toBe('BODY')
+          expect(usable()).toBe(true)
+          expect(net.sends).toEqual([])
+        },
+      )
+
+      it('Keep playing focused by hand, then Bo resigns: the focus goes to a control', async () => {
+        await asked(false)
+        screen.getByRole('button', { name: 'Keep playing' }).focus()
+        expect(focused()).toBe('Keep playing')
+        await ends('resigned')
+        expect(focused()).not.toBe('BODY')
+        expect(usable()).toBe(true)
+        expect(net.sends).toEqual([])
+      })
+    })
+
     it('an ordinary pass hands the focus on to a control, as before: no hint that waits for nothing', async () => {
       const rules = MATCH_TOYS.go.rulesFor({})!
       await open(GoDemo, 'go', {}, rules.decode({ moves: [40, 41, 30, 31] }))

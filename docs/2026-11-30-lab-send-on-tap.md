@@ -180,7 +180,11 @@ failed on the unchanged code, then the fix, then each part of the fix undone onc
   still seated. "Yes, pass and count" by Shift+Tab and Enter still sends one pass. The toy-file
   test mounts `rescueFocus` round the toy as GpuLab does; without the hint the second press sent
   `['m1', 5, 0]`, and a hint on every pass (not only the asking one) left an ordinary pass's focus
-  on a disabled button.
+  on a disabled button. The recheck (1 Dec) found Keep playing's own hint had the same flaw: when
+  the match took the question away (the friend resigned or claimed the time, or left the call),
+  Pass came back disabled and the focus sat on BODY in happy-dom and Chromium, so it now names
+  `.go-pass || button` and lands on ↻ Rematch (at a call's table, "Against the computer") with a
+  ring, nothing sent.
 - **The floating chat covered a lost send's sentence from 700 to 820.** Measured as the sentence's
   own text rectangles under the chat's: 2,857 px² at 700, 2,021 at 768, 1,253 at 820, and a tap
   there landed in the chat's input. After it, 0 px² of text and 0 of the corner's box under the
