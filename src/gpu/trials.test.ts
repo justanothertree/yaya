@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import code from './trials.wgsl?raw'
 import { wgslLayout } from './wgslLayout'
+import { scriptedRider } from './__fixtures__/riders'
 import {
   ANCHORS,
+  GHOST,
+  GHOST_TINTS,
   MAX_DUST,
+  MAX_GHOSTS,
   TEXEL,
   TRIAL,
   fieldFor,
+  packGhosts,
   packSegments,
   packTrial,
   readBest,
@@ -27,6 +32,7 @@ import {
   tick,
   type Bike,
   type Course,
+  type GhostPose,
   type Input,
 } from './trials'
 
@@ -167,22 +173,8 @@ describe('the bike', () => {
 })
 
 describe('a run of the Quarry', () => {
-  /**
-   * A scripted rider, a few lines long: throttle on, and lean to keep the bike's angle near the
-   * ground's slope a little ahead, a touch back in the air. If it finishes, the course can be.
-   */
-  const rider = (b: Bike): Input => {
-    const ahead = groundAt(QUARRY, b.x + 1.2)
-    const here = groundAt(QUARRY, b.x - 0.3)
-    const want = ahead !== null && here !== null ? Math.atan2(ahead - here, 1.5) : 0.1
-    const air = !b.touching[0] && !b.touching[1]
-    const err = want + (air ? 0.05 : 0.08) - b.a
-    return {
-      gas: b.vx < (air ? 99 : 9),
-      brake: false,
-      lean: Math.max(-1, Math.min(1, err * 3 - b.w * 0.4)),
-    }
-  }
+  /** a scripted rider, a few lines long (__fixtures__/riders.ts): if it finishes, the course can be */
+  const rider = scriptedRider
 
   it('can be finished — the scripted rider gets to the flag without crashing — and the clock is whole frames', () => {
     let run = startRun(QUARRY)
@@ -225,6 +217,14 @@ describe('a run of the Quarry', () => {
   })
 })
 
+/** a ghost's pose where every number is its own, so a field written to the wrong place shows */
+const pose = (k: number): GhostPose => ({
+  body: [10 * k + 0.5, k + 0.25, 0.1 * k, k % 3 === 0 ? -1 : 1],
+  rear: [10 * k - 0.25, k - 0.5, -2 * k],
+  front: [10 * k + 1.25, k - 0.75, -3 * k],
+  colour: k + 2,
+})
+
 describe('the shader and this file describe one ride', () => {
   const wgsl = wgslLayout(code, 'Trial')
   it('agrees about where every field of the uniform lives', () => {
@@ -251,6 +251,7 @@ describe('the shader and this file describe one ride', () => {
           course: QUARRY,
           passed: 2,
           dust: 77,
+          ghosts: [pose(1), pose(2), pose(3)],
         },
         123,
       ),
@@ -258,13 +259,15 @@ describe('the shader and this file describe one ride', () => {
     const u = (k: string, i = 0) => v.getUint32(wgsl.offsets[k] + 4 * i, true)
     const f = (k: string, i = 0) => v.getFloat32(wgsl.offsets[k] + 4 * i, true)
     const field = fieldFor(QUARRY)
-    expect([u('size'), u('size', 1), u('segments'), u('dust'), u('grid'), u('grid', 1)]).toEqual([
-      640,
-      360,
-      123,
-      77,
-      ...field.grid,
-    ])
+    expect([
+      u('size'),
+      u('size', 1),
+      u('segments'),
+      u('dust'),
+      u('ghosts'),
+      u('grid'),
+      u('grid', 1),
+    ]).toEqual([640, 360, 123, 77, 3, ...field.grid])
     expect([f('cam'), f('cam', 1), f('scale'), f('time'), f('texel')]).toEqual(
       [12, 2, 40, 9, TEXEL].map(Math.fround),
     )
@@ -278,6 +281,57 @@ describe('the shader and this file describe one ride', () => {
     expect([f('finish'), f('finish', 1)]).toEqual(
       [QUARRY.finish, groundAt(QUARRY, QUARRY.finish)!].map(Math.fround),
     )
+  })
+  it('agrees about a ghost, and packs each where the shader reads it — never more than eleven', () => {
+    const ghost = wgslLayout(code, 'Ghost')
+    const { bytes, ...rest } = GHOST
+    expect(ghost.offsets).toEqual(rest)
+    expect(ghost.bytes).toBe(bytes)
+    /* the binding the drawing reads them from is an array of exactly that struct */
+    expect(code).toMatch(/@binding\(6\) var<storage, read> ghosts: array<Ghost>;/)
+    const poses = Array.from({ length: 12 }, (_, k) => pose(k + 1))
+    const v = new DataView(packGhosts(poses))
+    expect(v.byteLength).toBe(MAX_GHOSTS * ghost.bytes)
+    const f = (k: number, field: string, i: number) =>
+      v.getFloat32(k * ghost.bytes + ghost.offsets[field] + 4 * i, true)
+    for (let k = 0; k < MAX_GHOSTS; k++) {
+      const p = poses[k]
+      expect([k, [0, 1, 2, 3].map((i) => f(k, 'body', i))]).toEqual([k, p.body.map(Math.fround)])
+      expect([k, [0, 1, 2, 3].map((i) => f(k, 'rear', i))]).toEqual([
+        k,
+        [...p.rear, p.colour % GHOST_TINTS.length].map(Math.fround),
+      ])
+      expect([k, [0, 1, 2].map((i) => f(k, 'front', i))]).toEqual([k, p.front.map(Math.fround)])
+    }
+    /* a twelfth pose has nowhere to go, and the uniform never says more than the buffer holds */
+    const count = (n: number) =>
+      new DataView(
+        packTrial(
+          {
+            w: 1,
+            h: 1,
+            cam: [0, 0],
+            scale: 1,
+            time: 0,
+            bike: spawn([3, 0]),
+            lean: 0,
+            course: QUARRY,
+            passed: -1,
+            dust: 0,
+            ghosts: poses.slice(0, n),
+          },
+          1,
+        ),
+      ).getUint32(wgsl.offsets.ghosts, true)
+    expect([0, 1, 11, 12].map(count)).toEqual([0, 1, 11, 11])
+  })
+  it("tints each ghost as the legend's dot does", () => {
+    /* the shader's ghost_tint, read out of its source: six vec3f, in order */
+    const body = /fn ghost_tint[^{]*\{([\s\S]*?)\}/.exec(code)?.[1] ?? ''
+    const tints = [...body.matchAll(/vec3f\(([^)]*)\)/g)].map((m) => m[1].split(',').map(Number))
+    expect(tints).toEqual(GHOST_TINTS.map((t) => [...t]))
+    expect(body).toMatch(/\[k % 6u\]/)
+    expect(GHOST_TINTS.length).toBe(6)
   })
   it('bakes every edge, the closing ones too, so the shader counts crossings as inGround does', () => {
     const segs = packSegments(QUARRY)

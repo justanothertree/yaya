@@ -41,11 +41,11 @@ export const LAB_IDS: readonly string[] = [...registry.matchAll(/^ {4}id: '([a-z
  */
 export const LIVE_CALLS: readonly string[] = ['useLabRoom(']
 /**
- * ⚠️ EMPTY TODAY, AND THAT IS A FACT ABOUT THE CODE: no ghost crosses a call yet (Time trial's is
- * your own best lap, kept on your machine). Step 4 — a friend's ghost in Bike trials — adds its
- * hook's call here and `trials: ['ghosts']` to ways.ts IN THE SAME COMMIT, or ways.test.ts fails.
+ * A toy shares ghosts when its source mounts a call's ghosts (lab/social/useCallGhosts.ts): Bike
+ * trials, since 1 Dec 2026. Time trial's ghost is your own best lap, kept on your machine, and is
+ * not this.
  */
-export const GHOST_CALLS: readonly string[] = []
+export const GHOST_CALLS: readonly string[] = ['useCallGhosts(']
 
 /**
  * The Lab toys whose module source contains one of `calls`, sorted — and the toy files that do but

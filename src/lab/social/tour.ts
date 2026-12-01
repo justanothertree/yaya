@@ -318,6 +318,12 @@ export function summaryOf(people: readonly Shadow[], toyName: (toy: string) => s
  */
 export const ROOM_TOYS: ReadonlySet<string> = new Set(toysWith('live'))
 /**
+ * The toys whose friends' best runs ride beside yours on a call (useCallGhosts): arriving on one
+ * asks the call for them, which is one send more than the `where`. ways.ts marks them, and
+ * ways.test.ts holds that to every toy's source.
+ */
+export const GHOST_TOYS: ReadonlySet<string> = new Set(toysWith('ghosts'))
+/**
  * The toys a tour never stops at, each with its reason — the rule every reader of the wire asks:
  * the host refuses a roll that names one, and every reader a state that does (bus.ts's facesFit
  * and readState). What this build itself chooses asks `routable`, below, which is stricter.
@@ -354,8 +360,12 @@ export const routable = (toy: string) => mayStopAt(toy) && playedTogether(toy)
  * toy with a call table: that, the room's `hello`, and the host's `state` on seeing you arrive and
  * again in answer to the hello — measured on the dev call on 23 Nov 2026 as one `where`, a `hello`
  * and two `state`s (the dev build's StrictMode sends the hello twice, which production does not).
+ * A toy with ghosts: the `where` and the ghosts' one ask (useCallGhosts). Its answers are other
+ * people's sends, at most one each per ANSWER_MS however many arrive (ghosts.ts), and nobody has a
+ * run to answer with on a toy the call has only just reached.
  */
-export const sendsFor = (toy: string | undefined) => (toy && ROOM_TOYS.has(toy) ? 4 : 1)
+export const sendsFor = (toy: string | undefined) =>
+  toy && ROOM_TOYS.has(toy) ? 4 : toy && GHOST_TOYS.has(toy) ? 2 : 1
 
 /**
  * How long a leader's toy has to hold still before a follower is moved: one second for two people,

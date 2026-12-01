@@ -18,10 +18,17 @@
  * from, which would only ask the codec whether it agrees with itself (CLAUDE.md §2).
  */
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { scriptedRider } from '../../gpu/__fixtures__/riders'
 import { QUARRY, startRun, tick } from '../../gpu/trials'
-import { TRIALS_GHOSTS, ghostAt, newRecorder, packTrialsGhost } from '../../gpu/trialsGhost'
+import {
+  TRIALS_GHOSTS,
+  ghostAt,
+  newRecorder,
+  packTrialsGhost,
+  type GhostSample,
+} from '../../gpu/trialsGhost'
+import { ANSWER_MS } from './ghosts'
 import type { PartyEnvelope, RoomKind } from '../../voice/voiceSession'
 
 type CallState = {
@@ -107,23 +114,101 @@ async function open(id: string, name: string) {
 }
 type Opened = Awaited<ReturnType<typeof open>>
 
-/** everybody in `who` on one call of `kind`, all each other's friends unless said otherwise */
-function seat(who: Opened[], kind: RoomKind = 'dm', room = 'call-1') {
+/**
+ * Everybody in `who` on one call of `kind`, each the others' friend — except `strangers`, whom
+ * nobody counts as a friend and who count nobody (friendship goes both ways, as labCall.ts's does).
+ */
+function seat(who: Opened[], kind: RoomKind = 'dm', room = 'call-1', strangers: string[] = []) {
   act(() => {
     for (const { page } of who) {
+      const others = who.filter((o) => o.page !== page).map((o) => o.page)
       page.state = {
         inCall: true,
         roomId: room,
         roomKind: kind,
-        peers: who
-          .filter((o) => o.page !== page)
-          .map((o) => ({ id: o.page.id, name: o.page.name, status: 'connected', speaking: false })),
+        peers: others.map((o) => ({
+          id: o.id,
+          name: o.name,
+          status: 'connected',
+          speaking: false,
+        })),
       }
-      page.friends = new Set(who.filter((o) => o.page !== page).map((o) => o.page.id))
+      page.friends = new Set(
+        strangers.includes(page.id)
+          ? []
+          : others.filter((o) => !strangers.includes(o.id)).map((o) => o.id),
+      )
     }
     for (const { page } of who) page.subs.forEach((fn) => fn())
   })
 }
+
+/** somebody leaves the call: their `bye` takes them off everybody's roster */
+function leave(who: Opened) {
+  act(() => {
+    who.page.state = { inCall: false, roomId: null, roomKind: null, peers: [] }
+    for (const p of air.pages.values())
+      p.state = { ...p.state, peers: p.state.peers.filter((x) => x.id !== who.page.id) }
+    for (const p of air.pages.values()) p.subs.forEach((fn) => fn())
+  })
+}
+
+/** a page's ghost sends: its asks, or its runs */
+const sends = (o: Opened, what: 'ask' | 'run') =>
+  o.page.sent.filter((s) => s.kind === 'ghost' && (s.body as { act?: string }).act === what)
+
+/**
+ * A run of `frames` on the clock, packed — a steady roll from the start, every field on the wire
+ * moving — for the cases about who holds what; the ride itself is the first case's.
+ */
+function runOf(frames: number) {
+  const at = [...Array.from({ length: Math.floor(frames / 3) + 1 }, (_, i) => i * 3)]
+  if (at[at.length - 1] !== frames) at.push(frames)
+  const samples: GhostSample[] = at.map((frame, i) => ({
+    frame,
+    x: 300 + 4 * i,
+    y: 78 - (i % 3),
+    a: (i % 5) - 2,
+    lean: ((i % 3) - 1) as -1 | 0 | 1,
+    rear: -10 + (i % 4),
+    front: 8 - (i % 4),
+    cut: false,
+  }))
+  const text = packTrialsGhost(samples)
+  if (text === null) throw new Error(`a run of ${frames} did not pack`)
+  return text
+}
+
+/** a friends call of `names`, everybody sharing, everybody's toy mounted and every hello heard */
+async function friendsCall(...names: string[]) {
+  const pages: Opened[] = []
+  for (const n of names) pages.push(await open(n.toLowerCase(), n))
+  seat(pages)
+  for (const p of pages) p.share(true)
+  const hooks = pages.map((p) => p.hook())
+  deliver()
+  return { pages, hooks }
+}
+
+type Mounted = {
+  result: { current: { offer(frames: number, run: string): boolean } }
+}
+/** a finish on that page: its run offered to the call, as TrialsDemo's finish does; whether it went */
+function finish(h: Mounted, frames: number) {
+  let went = false
+  act(() => {
+    went = h.result.current.offer(frames, runOf(frames))
+  })
+  return went
+}
+
+/** one step of everybody's clock, then everything in the air lands */
+const wait = (ms: number) => {
+  act(() => void vi.advanceTimersByTime(ms))
+  deliver()
+}
+const held = (h: { result: { current: { ghosts: readonly { id: string; frames: number }[] } } }) =>
+  h.result.current.ghosts.map((g) => [g.id, g.frames])
 
 /** every message sent so far reaches every other page in its room, in the order it was sent */
 function deliver() {
@@ -178,8 +263,12 @@ function replayTheQuarry() {
 beforeAll(() => {
   renderHook(() => null).unmount()
 })
+beforeEach(() => {
+  vi.useFakeTimers()
+})
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   air.pages.clear()
   air.queue.length = 0
   vi.doUnmock('../../voice/voiceSession')
@@ -224,5 +313,261 @@ describe("a friend's Bike trials ghost on the call", () => {
     }
     expect(body).toBeLessThan(0.15)
     expect(wheel).toBeLessThan(0.2)
+  })
+
+  it('nothing is sent and nothing shows while the Lab may not share: a stranger, a Lounge call, sharing off', async () => {
+    const ride = runOf(2470)
+    for (const how of ['stranger', 'lounge', 'not sharing'] as const) {
+      cleanup()
+      air.pages.clear()
+      air.queue.length = 0
+      const evan = await open('evan', 'Evan')
+      const josh = await open('josh', 'Josh')
+      const zed = await open('zed', 'Zed')
+      seat(
+        how === 'stranger' ? [evan, josh, zed] : [evan, josh],
+        how === 'lounge' ? 'lounge' : 'dm',
+        'call-1',
+        how === 'stranger' ? ['zed'] : [],
+      )
+      evan.share(how !== 'not sharing')
+      josh.share(true)
+      const onEvan = evan.hook()
+      josh.hook()
+      deliver()
+      expect([how, onEvan.result.current.live]).toEqual([how, false])
+      /* Evan's finish goes nowhere, and Evan never asked */
+      expect([how, finish(onEvan, 2470)]).toEqual([how, false])
+      expect([how, sends(evan, 'run').length, sends(evan, 'ask').length]).toEqual([how, 0, 0])
+      /* Josh's run — sent while his own gate is open, as on the dm call — is never drawn */
+      air.queue.push({
+        from: 'josh',
+        name: 'Josh',
+        kind: 'ghost',
+        body: {
+          act: 'run',
+          toy: 'trials',
+          v: 1,
+          course: 'quarry',
+          frames: 2470,
+          every: 3,
+          run: ride,
+        },
+        room: 'call-1',
+      })
+      deliver()
+      expect([how, held(onEvan)]).toEqual([how, []])
+    }
+  })
+
+  it("Evan's best this call goes out, and only a run that beats it", async () => {
+    const {
+      pages: [evan],
+      hooks: [onEvan],
+    } = await friendsCall('Evan', 'Josh')
+    expect([2470, 2600, 2470, 2400].map((f) => finish(onEvan, f))).toEqual([
+      true,
+      false,
+      false,
+      true,
+    ])
+    expect(sends(evan, 'run').map((s) => (s.body as { frames: number }).frames)).toEqual([
+      2470, 2400,
+    ])
+  })
+
+  it('asks on arriving, and answers three asks in a second with two runs: at once, and once more at the end', async () => {
+    const {
+      pages: [evan],
+      hooks: [onEvan],
+    } = await friendsCall('Evan')
+    /* alone, the gate is shut: Evan's toy is up and asks nobody until a friend is there */
+    expect(sends(evan, 'ask')).toHaveLength(0)
+    const ann = await open('ann', 'Ann')
+    seat([evan, ann])
+    ann.share(true)
+    deliver()
+    expect(sends(evan, 'ask')).toHaveLength(1)
+    finish(onEvan, 2470)
+    deliver()
+    wait(ANSWER_MS + 1000)
+    const answers = () => sends(evan, 'run').length - 1
+    /* Ann, then Bo half a second later, then Cy: each arrives on Bike trials, which asks */
+    const onAnn = ann.hook()
+    deliver()
+    expect(answers()).toBe(1)
+    const bo = await open('bo', 'Bo')
+    seat([evan, ann, bo])
+    bo.share(true)
+    wait(500)
+    const onBo = bo.hook()
+    deliver()
+    expect(answers()).toBe(1)
+    const cy = await open('cy', 'Cy')
+    seat([evan, ann, bo, cy])
+    cy.share(true)
+    wait(500)
+    const onCy = cy.hook()
+    deliver()
+    expect(answers()).toBe(1)
+    wait(500)
+    expect(answers()).toBe(1)
+    wait(499)
+    expect(answers()).toBe(1)
+    wait(1)
+    expect(answers()).toBe(2)
+    wait(ANSWER_MS * 3)
+    expect(answers()).toBe(2)
+    /* and everybody who asked holds Evan's run, Bo and Cy from the trailing answer alone */
+    for (const h of [onAnn, onBo, onCy]) expect(held(h)).toEqual([['evan', 2470]])
+  })
+
+  it("Josh's ghost goes when he leaves the call, and his colour is free for the next friend", async () => {
+    const {
+      pages: [evan, josh],
+      hooks: [onEvan, onJosh],
+    } = await friendsCall('Evan', 'Josh')
+    finish(onJosh, 2470)
+    deliver()
+    expect(held(onEvan)).toEqual([['josh', 2470]])
+    leave(josh)
+    expect(held(onEvan)).toEqual([])
+    const ann = await open('ann', 'Ann')
+    seat([evan, ann])
+    ann.share(true)
+    const onAnn = ann.hook()
+    deliver()
+    finish(onAnn, 2600)
+    deliver()
+    expect(onEvan.result.current.ghosts.map((g) => [g.id, g.colour])).toEqual([['ann', 0]])
+  })
+
+  it('a call ending ends every best in it: the next call starts from nothing', async () => {
+    const {
+      pages: [evan, josh],
+      hooks: [onEvan, onJosh],
+    } = await friendsCall('Evan', 'Josh')
+    finish(onEvan, 2470)
+    finish(onJosh, 2500)
+    deliver()
+    expect(held(onEvan)).toEqual([['josh', 2500]])
+    leave(josh)
+    leave(evan)
+    seat([evan, josh], 'dm', 'call-2')
+    evan.share(true)
+    josh.share(true)
+    deliver()
+    expect(held(onEvan)).toEqual([])
+    /* slower than last call's best, and Evan's first finish of this one: it goes out */
+    expect(finish(onEvan, 2600)).toBe(true)
+    deliver()
+    expect(held(onJosh)).toEqual([['evan', 2600]])
+  })
+
+  it('a run for another toy or another course is not a Bike trials ghost', async () => {
+    const {
+      hooks: [onEvan],
+    } = await friendsCall('Evan', 'Josh')
+    const run = (body: object) =>
+      air.queue.push({
+        from: 'josh',
+        name: 'Josh',
+        kind: 'ghost',
+        body: {
+          act: 'run',
+          toy: 'trials',
+          v: 1,
+          course: 'quarry',
+          frames: 2470,
+          every: 3,
+          run: runOf(2470),
+          ...body,
+        },
+        room: 'call-1',
+      })
+    run({ toy: 'timetrial' })
+    run({ course: 'canyon' })
+    run({ v: 2 })
+    run({ every: 2 })
+    run({ frames: 2471 })
+    deliver()
+    expect(held(onEvan)).toEqual([])
+    run({})
+    deliver()
+    expect(held(onEvan)).toEqual([['josh', 2470]])
+  })
+
+  it('a run from somebody the call does not list is never drawn', async () => {
+    const {
+      hooks: [onEvan],
+    } = await friendsCall('Evan', 'Josh')
+    air.queue.push({
+      from: 'mallory',
+      name: 'Mallory',
+      kind: 'ghost',
+      body: {
+        act: 'run',
+        toy: 'trials',
+        v: 1,
+        course: 'quarry',
+        frames: 2470,
+        every: 3,
+        run: runOf(2470),
+      },
+      room: 'call-1',
+    })
+    deliver()
+    expect(held(onEvan)).toEqual([])
+  })
+
+  it('with the toy not running (no WebGPU), it neither asks nor answers', async () => {
+    const evan = await open('evan', 'Evan')
+    const josh = await open('josh', 'Josh')
+    seat([evan, josh])
+    evan.share(true)
+    josh.share(true)
+    const onEvan = evan.hook(false)
+    deliver()
+    expect(sends(evan, 'ask')).toHaveLength(0)
+    expect(finish(onEvan, 2470)).toBe(false)
+    /* and a best made while it ran is not answered once it stops */
+    onEvan.rerender(true)
+    deliver()
+    expect(sends(evan, 'ask')).toHaveLength(1)
+    finish(onEvan, 2470)
+    wait(ANSWER_MS + 1)
+    onEvan.rerender(false)
+    josh.hook()
+    wait(ANSWER_MS * 2)
+    expect(sends(evan, 'run')).toHaveLength(1)
+  })
+
+  it('a slower run from Josh never replaces his faster one, and his colour holds when Ann arrives', async () => {
+    const {
+      pages: [evan, josh],
+      hooks: [onEvan, onJosh],
+    } = await friendsCall('Evan', 'Josh')
+    finish(onJosh, 2400)
+    deliver()
+    /* Josh's toy remounts: his best this call starts again, and his next, slower finish goes out */
+    onJosh.unmount()
+    const again = josh.hook()
+    deliver()
+    finish(again, 2600)
+    deliver()
+    expect(sends(josh, 'run')).toHaveLength(2)
+    expect(held(onEvan)).toEqual([['josh', 2400]])
+    /* Ann sorts before Josh and comes second: Josh keeps the colour he had, she takes the next */
+    const ann = await open('ann', 'Ann')
+    seat([evan, josh, ann])
+    ann.share(true)
+    const onAnn = ann.hook()
+    deliver()
+    finish(onAnn, 2300)
+    deliver()
+    expect(onEvan.result.current.ghosts.map((g) => [g.id, g.frames, g.colour])).toEqual([
+      ['ann', 2300, 1],
+      ['josh', 2400, 0],
+    ])
   })
 })

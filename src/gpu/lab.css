@@ -784,6 +784,21 @@ html:has(.lab-bus-line.is-pinned) {
 .trials-gas {
   font-weight: 700;
 }
+/* friends' ghosts on a call, fastest first: each entry a dot in its ghost's tint, a name and a
+   time. ⚠️ AN ENTRY WRAPS INSIDE ITSELF, NEVER nowrap: a name can be forty characters, and on a
+   375 phone one entry kept whole would run past the card */
+.trials-ghosts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+}
+.trials-ghost {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
 
 /* ── the film studio ─────────────────────────────────────────────── */
 .studio-what {

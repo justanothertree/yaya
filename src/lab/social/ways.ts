@@ -2,13 +2,13 @@
  * How friends on a call can play each Lab toy together: the Lab's one registry of it. Evan,
  * 29 Nov 2026: "Tours and following on a call skip toys with nothing shared. Add one registry
  * marking each toy's shared level (live state, turns, ghosts, or none), and only route to shared
- * ones." Read by tour.ts (ROOM_TOYS, and `routable`, which the bus's dice, 🎲 Surprise us and
- * Follow ask) and by busWords.ts (what a face and a stop say).
+ * ones." Read by tour.ts (ROOM_TOYS, GHOST_TOYS, and `routable`, which the bus's dice, 🎲 Surprise
+ * us and Follow ask) and by busWords.ts (what a face and a stop say).
  *
  * - live: the toy opens a call table (useLabRoom) — friends on the call play one game, live.
  * - turns: a match by turns can be played on it (matches/games.ts) — 🎲 Challenge a friend.
- * - ghosts: the toy shows a friend's run beside yours on the call. None does yet: step 4 adds Bike
- *   trials.
+ * - ghosts: each friend's best run this call rides beside yours (useCallGhosts) — Bike trials,
+ *   since 1 Dec 2026 (docs/2026-12-01-lab-trials-ghosts.md).
  *
  * ⚠️ A TOY HAS A SET OF WAYS, NOT ONE LEVEL. Each way has its own users — live feeds the table,
  * the bus's sends and its stars; turns feeds Challenge — and 22 toys have two. A single level
@@ -73,6 +73,7 @@ const WAYS: Readonly<Record<string, readonly Way[]>> = {
   shadowbox: ['turns'],
   shut: ['turns'],
   spades: ['turns'],
+  trials: ['ghosts'],
   twentyone: ['turns'],
   ultimate: ['live', 'turns'],
   yacht: ['turns'],

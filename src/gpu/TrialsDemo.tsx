@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { touchOnly } from '../ui/pointerKind'
+import { useCallGhosts } from '../lab/social/useCallGhosts'
 import { Holds, keySource } from './holds'
 import { LabStage } from './LabStage'
 import {
   BEST_KEY,
+  GHOST_TINTS,
   QUARRY,
   clock,
   readBest,
@@ -15,6 +17,13 @@ import {
   type Run,
 } from './trials'
 import { createTrials, type TrialsView } from './trialsEngine'
+import {
+  GHOST_MAX_FRAMES,
+  TRIALS_GHOSTS,
+  ghostAt,
+  newRecorder,
+  packTrialsGhost,
+} from './trialsGhost'
 import { writeKept } from './kept'
 
 type Props = {
@@ -48,6 +57,10 @@ const loadBest = () => {
   }
 }
 
+/** a ghost's colour as the legend's dot shows it: the shader's own tint (trials.ts's GHOST_TINTS) */
+const tintCss = (colour: number) =>
+  `rgb(${GHOST_TINTS[colour % GHOST_TINTS.length].map((v) => Math.round(v * 255)).join(' ')})`
+
 /** a little seeded generator for the mud's looks, so nothing about it is ever Math.random */
 function lcg(seed: number) {
   let s = seed >>> 0
@@ -73,9 +86,17 @@ export function TrialsDemo({ running, setRunning, onAdapter }: Props) {
   })
   const [best, setBest] = useState(loadBest)
   const [record, setRecord] = useState(false)
+  /** why a finished run did not go to the call as a ghost, when that is worth saying */
+  const [unsent, setUnsent] = useState<'long' | 'odd' | null>(null)
 
   const engine = useRef<TrialsView | null>(null)
   const run = useRef<Run>(startRun(COURSE))
+  /** the run as a ghost, sampled on its clock (trialsGhost.ts): a new run is a new recorder */
+  const recorder = useRef(newRecorder(run.current))
+  /* friends' best runs this call, on your clock; yours to them when you finish (useCallGhosts) */
+  const call = useCallGhosts('trials', TRIALS_GHOSTS, live)
+  const ghosts = useRef(call.ghosts)
+  ghosts.current = call.ghosts
   /** who is holding each control: two keys bound to one, a pad, each its own holder (holds.ts) —
    *  letting go of ← used to cut the throttle that the Gas pad was still holding open */
   const held = useRef(new Holds<Hold>()).current
@@ -95,20 +116,28 @@ export function TrialsDemo({ running, setRunning, onAdapter }: Props) {
 
   const again = () => {
     run.current = retry(run.current, COURSE)
+    recorder.current.cut(run.current)
     if (!now.current.running) setRunning(true)
     redraw.current()
   }
   const restart = () => {
     run.current = startRun(COURSE)
+    recorder.current = newRecorder(run.current)
     setRecord(false)
+    setUnsent(null)
     if (!now.current.running) setRunning(true)
     redraw.current()
   }
 
-  /* a finished run that beats the best is kept, in frames */
+  /* a finished run that beats the best is kept, in frames — and offered to the call as a ghost,
+     which sends it when it is your best this call */
   useEffect(() => {
     if (!status.finished) return
     const frames = run.current.frames
+    const text =
+      frames > GHOST_MAX_FRAMES ? null : packTrialsGhost(recorder.current.finish(run.current))
+    setUnsent(text !== null ? null : frames > GHOST_MAX_FRAMES ? 'long' : 'odd')
+    if (text !== null) call.offer(frames, text)
     if (best === null || frames < best) {
       setBest(frames)
       setRecord(true)
@@ -121,6 +150,25 @@ export function TrialsDemo({ running, setRunning, onAdapter }: Props) {
     // only when a run finishes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status.finished])
+
+  /* a ghost arriving while you are paused is drawn at once, where your clock stands */
+  useEffect(() => redraw.current(), [call.ghosts])
+
+  /* each friend's run told to a screen reader once: when it arrives, and again only when beaten */
+  const told = useRef(new Set<string>())
+  const [heard, setHeard] = useState('')
+  useEffect(() => {
+    const fresh = call.ghosts.filter((g) => !told.current.has(`${g.id}:${g.frames}`))
+    if (!fresh.length) return
+    for (const g of fresh) told.current.add(`${g.id}:${g.frames}`)
+    setHeard(
+      fresh
+        .map(
+          (g) => `${g.name}'s best run this call, ${clock(g.frames)}, rides with you as a ghost.`,
+        )
+        .join(' '),
+    )
+  }, [call.ghosts])
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>, down: boolean) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return
@@ -195,7 +243,9 @@ export function TrialsDemo({ running, setRunning, onAdapter }: Props) {
               while (acc >= 1 / 60) {
                 acc -= 1 / 60
                 const at = run.current
-                tick(at, COURSE, input())
+                const given = input()
+                tick(at, COURSE, given)
+                recorder.current.after(at, given)
                 const mud = sprayFor(at.bike, COURSE, rand)
                 if (mud.length) v.spray(mud)
                 steps++
@@ -224,6 +274,9 @@ export function TrialsDemo({ running, setRunning, onAdapter }: Props) {
                   lean: input().lean,
                   course: COURSE,
                   passed: run.current.checkpoint,
+                  /* friends' ghosts on YOUR clock: they start when you start and wait while you
+                     are crashed or paused, because your clock does */
+                  ghosts: ghosts.current.map((g) => ghostAt(g.ghost, run.current.frames, g.colour)),
                 },
                 steps,
               )
@@ -295,13 +348,32 @@ export function TrialsDemo({ running, setRunning, onAdapter }: Props) {
         </div>
       )}
 
+      {live && call.ghosts.length > 0 && (
+        <p className="trials-ghosts">
+          <span>Ghosts:</span>
+          {call.ghosts.map((g) => (
+            <span key={g.id} className="trials-ghost">
+              <span aria-hidden style={{ color: tintCss(g.colour) }}>
+                ●
+              </span>{' '}
+              {g.name} {clock(g.frames)}
+            </span>
+          ))}
+        </p>
+      )}
+      {live && (
+        <p className="sr-only" role="status">
+          {heard}
+        </p>
+      )}
+
       {live && (
         <p className="muted lab-hint" aria-live="polite">
           {status.finished
-            ? `Finished in ${clock(r.frames)}${record ? ' — a new best!' : best !== null ? `; your best is ${clock(best)}` : ''}. Start again to beat it.`
+            ? `Finished in ${clock(r.frames)}${record ? ' — a new best!' : best !== null ? `; your best is ${clock(best)}` : ''}. Start again to beat it.${call.live && unsent === 'long' ? ` Runs over ${clock(GHOST_MAX_FRAMES).replace(/\.00$/, '')} aren't sent to the call as ghosts.` : call.live && unsent === 'odd' ? " This run can't be sent to the call as a ghost." : ''}`
             : status.crashed
               ? 'Crashed! ↺ Back to the flag puts you on the bike at the last flag you passed — the clock keeps going.'
-              : `Get to the chequered flag as fast as you can. Gas and brake drive the back wheel; lean back to lift the front over a block or land a jump, lean forward to keep the nose down on a climb. Hit your head and it is a crash. Each orange flag you pass turns green and is where you start again.`}
+              : `Get to the chequered flag as fast as you can. Gas and brake drive the back wheel; lean back to lift the front over a block or land a jump, lean forward to keep the nose down on a climb. Hit your head and it is a crash. Each orange flag you pass turns green and is where you start again.${call.live ? " On this call, each friend's best run rides with you as a ghost, starting when you start." : ''}`}
           {!touchOnly() &&
             ' Keys, once it has focus: ↑/W gas, ↓/S brake, ←/A lean back, →/D lean forward, R back to the flag, N start again, P pause.'}{' '}
           The ground is drawn from a distance field the GPU bakes from the course once, and the mud
