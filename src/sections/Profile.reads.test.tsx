@@ -480,3 +480,65 @@ describe('found in the fourth review', () => {
     await settle()
   })
 })
+
+describe('found in the fifth review', () => {
+  /* the visit check dropped the action's answer on a later visit to the same page — and with it
+     the refresh, so the buttons came back over a standing read before the action landed */
+  it('an action landing on a later visit to its page reads the standing again', async () => {
+    const asked = held()
+    answers.get_member_profile = [
+      ok(BO),
+      ok(CY),
+      ok(BO), // the return visit's read, sent before the request landed
+      ok({ ...BO, friend_status: 'pending_out' }),
+    ]
+    answers.request_friend = [asked.p]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    walkTo('cy')
+    await settle()
+    walkTo('bo')
+    await settle()
+    asked.release(ok(null))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+  })
+
+  /* a Retry and an action's refresh on one visit had no order: an older answer could land last
+     and put back a standing the action had just changed */
+  it('an older refresh landing last does not put back the standing before an action', async () => {
+    const retried = held()
+    answers.get_member_profile = [
+      ok(BO),
+      refused, // the first action's refresh fails
+      retried.p, // Retry, held
+      ok({ ...BO, friend_status: 'pending_out' }), // the second action's refresh
+    ]
+    answers.request_friend = [ok(null), ok(null)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+    retried.release(ok(BO)) // older: from before the second action
+    await settle()
+    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+  })
+
+  /* the demo hard-codes "no friendship", so its Add friend could only ever fail — and now that a
+     refusal is said, it said "no such member" about a real member */
+  it('the demo offers no friend actions', async () => {
+    window.location.hash = '#profile?demo=1'
+    answers.get_demo_profile = [ok({ ...CY, blocks: BLOCKS })]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText('Nothing to show yet.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Add friend/ })).toBeNull()
+  })
+})

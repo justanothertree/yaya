@@ -243,6 +243,9 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    * new visit — see the walk effect.
    */
   const visit = useRef(0)
+  /* each standing refresh takes a number; on one visit only the latest asked may land — a Retry
+     and an action's refresh can both be out (found in review) */
+  const standingAsk = useRef(0)
   /* each public-activity ask takes a number; only the latest may land */
   const publicAsk = useRef(0)
   /**
@@ -989,8 +992,13 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
         kind === 'respond_accept' || kind === 'respond_decline'
           ? await sb.rpc('respond_friend', { p_username: who, p_accept: kind === 'respond_accept' })
           : await sb.rpc(kind, { p_username: who })
-      /* an answer about a visit you have since left is not said on the one you are on */
-      if (visit.current !== here) return
+      /* an answer about a visit you have since left is not said on the one you are on — but if
+         this is a LATER visit to the same page, its standing was read before the action landed,
+         so it is read again rather than left as it was (found in review) */
+      if (visit.current !== here) {
+        if (shownU.current === who) await refreshStanding()
+        return
+      }
       /* ⚠️ a refusal used to be dropped, so the button looked like it did nothing */
       if (error) return setActErr(error.message)
       setActErr(null)
@@ -1011,11 +1019,13 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   async function refreshStanding() {
     const who = u
     const here = visit.current
+    const ask = ++standingAsk.current
     setStandingRetrying(true)
     const r = await loadMemberProfile(getSupabaseClient(), who)
     /* whose answer it is first: a visit you have left must not clear this one's Retrying… — the
-       walk already cleared the flag for the visit that was left (found in review) */
-    if (visit.current !== here) return
+       walk already cleared the flag for the visit that was left — and an older ask on this visit
+       must not overwrite a newer one (both found in review) */
+    if (visit.current !== here || ask !== standingAsk.current) return
     setStandingRetrying(false)
     setStandingFailed(!r.ok)
     if (!r.ok) return
@@ -1357,7 +1367,9 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           accept — so to a signed-out visitor on the demo page they were four controls that could
           only fail. The home page now sends first-time visitors straight here, and a dead
           "Add friend" is the first thing they would have pressed. */}
-        {!p.is_me && authed && (
+        {/* ⚠️ not on the demo: get_demo_profile says "no friendship" whatever is true, and `u` is
+            empty there, so an action could only fail — and say "no such member" about a real one */}
+        {!p.is_me && authed && !demo && (
           <span className="profile-head-actions">
             {p.friend_status === 'friends' && (
               <>
