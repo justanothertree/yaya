@@ -17,8 +17,16 @@ import { openSocket, sleep, startRelay, until } from './relay-harness.mjs'
  * - a park and a bout, which ask the token and then the account's standing. Being let in is the
  *   `park` roster, so a refusal is no roster, `members-only` when the window closes, and nothing
  *   it says reaching anybody who was let in;
- * - /ice, whose TURN relay is for members: a refusal is STUN alone, `relay: false`;
- * - /relay-config, as the admin gate every admin route shares: a refusal is a 403.
+ * - /ice, whose TURN relay is for members: a check that could not be made is a 503, "could not
+ *   check", which hands out nothing — the client keeps the config it had and asks again;
+ * - /relay-config, as the admin gate every admin route shares: the same 503, never the 403 a
+ *   real "not an admin" gets.
+ *
+ * ⚠️ BOTH USED TO ANSWER AN OUTAGE AS A REFUSAL (STUN alone with `relay: false`, and 403 "admin
+ * only"), which was fail-closed and false: it told the admin they were not one, and ImportPanel
+ * parsed that 403 as the relay's health and threw during render (Supabase failure audit). The
+ * door is just as shut at 503; it only stops saying something untrue. A relay with no Supabase
+ * configured can never check, so that one keeps its definite answer.
  *
  * ⚠️ EACH CASE CHECKS IT ASKED THE QUESTION IT IS ABOUT. A standing case passes the token first,
  * and says so by the stand-in having been asked `is_suspended`; a timeout case says so by the
@@ -244,19 +252,19 @@ async function ask(on, path, token) {
   return { status: r.status, body: await r.json() }
 }
 
-describe.concurrent('/ice gives STUN alone when the token cannot be checked', () => {
+describe.concurrent('/ice hands out nothing when the token cannot be checked', () => {
   it('the token check answered 503', async ({ expect }) => {
     const { status, body } = await ask(relay, '/ice', 'down-ice')
     expect(count('/auth/v1/user', 'down-ice')).toBe(1)
-    expect(status).toBe(200)
-    expect(body.relay).toBe(false)
+    expect(status).toBe(503)
+    expect(body).toEqual({ error: 'could not check' })
   })
 
   it('the token check never came back, and the relay gave up', async ({ expect }) => {
     const { status, body } = await ask(relay, '/ice', 'hang-ice')
     expect(await hungUp('/auth/v1/user hang-ice')).toBe(true)
-    expect(status).toBe(200)
-    expect(body.relay).toBe(false)
+    expect(status).toBe(503)
+    expect(body).toEqual({ error: 'could not check' })
   })
 
   it('a relay with no Supabase configured', async ({ expect }) => {
@@ -272,19 +280,25 @@ describe.concurrent('/ice gives STUN alone when the token cannot be checked', ()
   })
 })
 
-describe.concurrent('the admin gate refuses when is_admin cannot answer', () => {
+describe.concurrent('the admin gate stays shut, and says why, when is_admin cannot answer', () => {
   it('is_admin answered 502', async ({ expect }) => {
     const { status, body } = await ask(relay, '/relay-config', 'admin-down')
     expect(count('/rest/v1/rpc/is_admin', 'admin-down')).toBe(1)
-    expect(status).toBe(403)
-    expect(body).toEqual({ error: 'admin only' })
+    expect(status).toBe(503)
+    expect(body).toEqual({ error: 'could not check' })
   })
 
   it('is_admin never came back, and the relay gave up', async ({ expect }) => {
     const { status, body } = await ask(relay, '/relay-config', 'admin-hang')
     expect(await hungUp('/rest/v1/rpc/is_admin admin-hang')).toBe(true)
-    expect(status).toBe(403)
-    expect(body).toEqual({ error: 'admin only' })
+    expect(status).toBe(503)
+    expect(body).toEqual({ error: 'could not check' })
+  })
+
+  it('/usage keeps the same gate', async ({ expect }) => {
+    const { status, body } = await ask(relay, '/usage', 'admin-down')
+    expect(status).toBe(503)
+    expect(body).toEqual({ error: 'could not check' })
   })
 
   it('a relay with no Supabase configured', async ({ expect }) => {

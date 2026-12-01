@@ -229,6 +229,9 @@ export function ImportPanel() {
         const r = await fetch(`${relayBase()}/relay-config`, {
           headers: { Authorization: `Bearer ${token}` },
         })
+        /* ⚠️ a refusal (403) or "could not check" (503) is not the relay's health: parsed as one,
+           it threw during render and took the whole Admin page with it (Supabase failure audit) */
+        if (!r.ok) return
         const text = await r.text()
         if (!alive) return
         if (text.trim() === 'ok') {
