@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCircuit } from '../store'
 import { peopleInGroup } from '../groupFilter'
 import { dayTotal, monthLabel, monthTotal } from '../scoring'
-import { dayOfMonth, localISO, todayMonth } from '../dates'
+import { dayOfMonth, localISO, monthAxis, todayMonth } from '../dates'
 import { catColor } from '../catColors'
 import type { Person } from '../types'
 
@@ -481,8 +481,9 @@ export function Charts({
         </>
       )}
 
-      {/* monthly totals across all months with data */}
-      {months.length > 1 && <MonthlyTotals viewGroup={viewGroup} />}
+      {/* monthly totals, from the first month with data to the last; it decides itself whether
+          there is more than one month to show */}
+      <MonthlyTotals viewGroup={viewGroup} />
     </div>
   )
 }
@@ -490,14 +491,17 @@ export function Charts({
 function MonthlyTotals({ viewGroup = '' }: { viewGroup?: string }) {
   const state = useCircuit()
   const people = useMemo(() => peopleInGroup(state.people, viewGroup), [state.people, viewGroup])
-  const months = useMemo(
-    () => [...new Set(state.logs.map((l) => l.date.slice(0, 7)))].sort(),
-    [state.logs],
-  )
+  /* ⚠️ THE MONTHS OF THE PEOPLE DRAWN, not of every log loaded: those gave a circuit's strip other
+     circuits' months as bare labels. Every month from their first to their last — see monthAxis. */
+  const months = useMemo(() => {
+    const drawn = new Set(people.map((p) => p.id))
+    return monthAxis(state.logs.filter((l) => drawn.has(l.personId)).map((l) => l.date))
+  }, [people, state.logs])
   const data = useMemo(
     () =>
-      months.map((ym) => ({
+      months.map(({ ym, label }) => ({
         ym,
+        label,
         people: people
           .map((p) => ({ p, total: monthTotal(p, state.logs, ym) }))
           .filter((x) => x.total > 0),
@@ -505,6 +509,8 @@ function MonthlyTotals({ viewGroup = '' }: { viewGroup?: string }) {
     [months, people, state.logs],
   )
   const maxT = Math.max(1, ...data.flatMap((d) => d.people.map((x) => x.total)))
+  /* one month is the month the race chart above already shows; there is nothing to compare */
+  if (data.length < 2) return null
 
   return (
     <>
@@ -546,7 +552,7 @@ function MonthlyTotals({ viewGroup = '' }: { viewGroup?: string }) {
               ))}
             </div>
             <div className="muted" style={{ fontSize: '0.7rem', marginTop: 4 }}>
-              {monthLabel(mo.ym).replace(/ \d{4}$/, '')}
+              {mo.label}
             </div>
           </div>
         ))}
