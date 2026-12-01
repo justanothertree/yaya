@@ -34,17 +34,21 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-/** a fresh module (its ICE state is module-level), and a warm-up that waits for its answer */
+/**
+ * a fresh module (its ICE state is module-level). ⚠️ BOTH HALVES ARE READ: `hasTurn` is what the
+ * screen says, and the servers a warm-up resolves to are what the next join's RTCPeerConnection
+ * is built with — clearing the flag and keeping the dead credentials passed when only the flag
+ * was asked (found in review).
+ */
 async function call() {
   const { voiceSession } = await import(`./voiceSession?fresh=${answers.length}`)
   return {
-    hasTurn: () => voiceSession.hasTurn(),
-    warm: async () => {
-      voiceSession.warmIce()
-      for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0))
-    },
+    hasTurn: () => voiceSession.hasTurn() as boolean,
+    warm: async () => ((await voiceSession.warmIce()) as RTCConfiguration).iceServers ?? [],
   }
 }
+const holdsTurn = (servers: RTCIceServer[]) =>
+  servers.some((s) => [s.urls].flat().some((u) => String(u).startsWith('turn')))
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms)
 
 describe('a relay that could not answer /ice', () => {
@@ -52,10 +56,10 @@ describe('a relay that could not answer /ice', () => {
     answers = [{ status: 200, body: { iceServers: TURN, relay: true, expiresIn: 3600 } }]
     answers.push(COULD_NOT_CHECK)
     const c = await call()
-    await c.warm()
+    expect(await c.warm()).toEqual(TURN)
     expect(c.hasTurn()).toBe(true)
     later(31 * MIN)
-    await c.warm()
+    expect(await c.warm()).toEqual(TURN)
     expect(answers).toEqual([])
     expect(c.hasTurn()).toBe(true)
   })
@@ -66,9 +70,11 @@ describe('a relay that could not answer /ice', () => {
     const c = await call()
     await c.warm()
     later(61 * MIN)
-    await c.warm()
+    const now = await c.warm()
     expect(answers).toEqual([])
     expect(c.hasTurn()).toBe(false)
+    expect(holdsTurn(now)).toBe(false)
+    expect(now.length).toBeGreaterThan(0)
   })
 
   /* a relay that does not say re-mints at half its TTL, so what it handed out was only ever
@@ -79,8 +85,9 @@ describe('a relay that could not answer /ice', () => {
     const c = await call()
     await c.warm()
     later(31 * MIN)
-    await c.warm()
+    const now = await c.warm()
     expect(answers).toEqual([])
     expect(c.hasTurn()).toBe(false)
+    expect(holdsTurn(now)).toBe(false)
   })
 })

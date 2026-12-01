@@ -1770,10 +1770,11 @@ export const voiceSession = {
    * Start fetching ICE before anyone presses Call.
    *
    * Called when the call UI appears, so the relay's cold start overlaps with the user reading
-   * the page instead of with the handshake that needs the result.
+   * the page instead of with the handshake that needs the result. Resolves to what it now holds,
+   * which is what the next join is built with; it never rejects.
    */
-  warmIce() {
-    void loadIce()
+  warmIce(): Promise<RTCConfiguration> {
+    return loadIce()
   },
 
   /**

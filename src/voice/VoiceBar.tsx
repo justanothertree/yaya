@@ -57,7 +57,7 @@ export function VoiceBar({
    * the one that has to wait for it, or give up on it.
    */
   useEffect(() => {
-    v.warmIce()
+    void v.warmIce()
     // once per mount; the session caches the result
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
