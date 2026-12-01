@@ -199,7 +199,8 @@ export function Watchlist() {
    */
   const voteCount = allVotes.length
   const namesFor = shareable ? pool.id : null
-  const poolNames = usePoolNames(namesFor, voteCount)
+  /* signed out, nobody is asked — see usePoolNames */
+  const poolNames = usePoolNames(namesFor, voteCount, !!meId)
   const names = poolNames.names
 
   const nameOf = useCallback(

@@ -11,9 +11,10 @@ const ok = (data: unknown): Answer => ({ data, error: null, status: 200 })
 const refused: Answer = { data: null, error: { message: 'upstream timeout' }, status: 504 }
 
 let answers: Answer[] = []
+let asked = 0
 vi.mock('../../finance/client', () => ({
   getSupabaseClientOrNull: () => ({
-    rpc: () => Promise.resolve(answers.length > 1 ? answers.shift()! : answers[0]),
+    rpc: () => (asked++, Promise.resolve(answers.length > 1 ? answers.shift()! : answers[0])),
   }),
 }))
 const { usePoolNames } = await import('./usePoolNames')
@@ -28,14 +29,14 @@ beforeEach(() => {
 
 describe('usePoolNames', () => {
   it('maps the names that answered', async () => {
-    const h = renderHook(() => usePoolNames('p1', 1))
+    const h = renderHook(() => usePoolNames('p1', 1, true))
     await settle()
     expect(h.result.current).toMatchObject({ names: { u1: 'Bo' }, failed: false })
   })
 
   it('a failed read is said, and Retry asks again', async () => {
     answers = [refused, ok([{ user_id: 'u1', name: 'Bo' }])]
-    const h = renderHook(() => usePoolNames('p1', 1))
+    const h = renderHook(() => usePoolNames('p1', 1, true))
     await settle()
     expect(h.result.current.failed).toBe(true)
     act(() => h.result.current.retry())
@@ -45,10 +46,57 @@ describe('usePoolNames', () => {
 
   it('a later failure keeps the names already known — stale, not false', async () => {
     answers = [ok([{ user_id: 'u1', name: 'Bo' }]), refused]
-    const h = renderHook(({ votes }) => usePoolNames('p1', votes), { initialProps: { votes: 1 } })
+    const h = renderHook(({ votes }) => usePoolNames('p1', votes, true), {
+      initialProps: { votes: 1 },
+    })
     await settle()
     h.rerender({ votes: 2 })
     await settle()
     expect(h.result.current).toMatchObject({ names: { u1: 'Bo' }, failed: true })
+  })
+})
+
+describe('found in review', () => {
+  /* a failure belongs to the pool it was for: switching to a pool with no people used to keep the
+     notice, and its Retry then stuck on "Retrying…" because nothing was asked */
+  it('a failure does not outlive its pool, and nothing is stuck retrying', async () => {
+    answers = [refused]
+    const h = renderHook(({ pool }) => usePoolNames(pool, 1, true), {
+      initialProps: { pool: 'p1' as string | null },
+    })
+    await settle()
+    expect(h.result.current.failed).toBe(true)
+    act(() => h.result.current.retry())
+    h.rerender({ pool: null })
+    await settle()
+    expect(h.result.current).toMatchObject({ failed: false, retrying: false })
+  })
+
+  it('switching to another pool does not show the last pool’s failure on it', async () => {
+    let release!: (a: Answer) => void
+    answers = [refused, new Promise<Answer>((r) => (release = r)) as unknown as Answer]
+    const h = renderHook(({ pool }) => usePoolNames(pool, 1, true), {
+      initialProps: { pool: 'p1' },
+    })
+    await settle()
+    expect(h.result.current.failed).toBe(true)
+    h.rerender({ pool: 'p2' }) // its read is held
+    await settle()
+    expect(h.result.current.failed).toBe(false)
+    release(ok([]))
+    await settle()
+  })
+})
+
+describe('signed out', () => {
+  /* ⚠️ found in review: pool_names is members-only, so a signed-out sandbox pool could only ever
+     be refused — and said so, with a Retry that could never work. Signed out, nobody is asked. */
+  it('asks nobody and has no failure to say', async () => {
+    asked = 0
+    answers = [refused]
+    const h = renderHook(() => usePoolNames('p1', 1, false))
+    await settle()
+    expect(asked).toBe(0)
+    expect(h.result.current).toMatchObject({ failed: false, names: {} })
   })
 })

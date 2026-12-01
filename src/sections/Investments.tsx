@@ -67,6 +67,9 @@ export function Investments({ demo = false }: { demo?: boolean }) {
   const [all, setAll] = useState<AccountPortfolio[] | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [isAdmin, setIsAdmin] = useState(false)
+  /** whether you run the fund could not be read — said, never taken for "no" */
+  const [adminFailed, setAdminFailed] = useState(false)
+  const [adminTry, setAdminTry] = useState(0)
   const [mode, setMode] = useState<'mine' | 'all' | 'trades' | 'tax'>('mine')
   const [error, setError] = useState<string | null>(null)
   /** the error is "you are not signed in", so the card offers the way back rather than just words */
@@ -87,9 +90,12 @@ export function Investments({ demo = false }: { demo?: boolean }) {
     let alive = true
     void (async () => {
       try {
-        const [m, admin] = await Promise.all([fetchMyPortfolio(), checkIsAdmin()])
+        const [m, adminRead] = await Promise.all([fetchMyPortfolio(), checkIsAdmin()])
         if (!alive) return
         setMine(m)
+        /* ⚠️ a failed admin check is said, never read as "not an admin" — see checkIsAdmin */
+        const admin = adminRead.ok && adminRead.data
+        setAdminFailed(!adminRead.ok)
         setIsAdmin(admin)
         // the chart is a bonus — never block the page on it
         fetchMyTimeline().then(
@@ -121,7 +127,7 @@ export function Investments({ demo = false }: { demo?: boolean }) {
     return () => {
       alive = false
     }
-  }, [demo])
+  }, [demo, adminTry])
 
   /**
    * ⚠️ THE ONE-ACCOUNT MEMBER VIEW IS ITS OWN LAYOUT, AND THE ROOM HAS TO KNOW.
@@ -215,6 +221,12 @@ export function Investments({ demo = false }: { demo?: boolean }) {
           >
             Sign in
           </a>
+        </article>
+      )}
+
+      {adminFailed && !error && (
+        <article className="card inv-span">
+          <CouldNotLoad what="part of this page" onRetry={() => setAdminTry((n) => n + 1)} />
         </article>
       )}
 

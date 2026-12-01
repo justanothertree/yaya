@@ -2793,6 +2793,7 @@ export default function App() {
           suspended={suspended}
           unreadChats={notifications.unreadChats}
           friendRequests={notifications.friendRequests}
+          profileFailed={meFailed ? { retry: () => setMeTry((n) => n + 1) } : undefined}
           onProfile={
             me.username
               ? () => {
