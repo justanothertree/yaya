@@ -225,19 +225,24 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   const [blocksTry, setBlocksTry] = useState(0)
   const [blocksRetrying, setBlocksRetrying] = useState(false)
   /**
-   * The page a friend action is out for: its buttons wait for it, so a second tap is not refused
-   * as a stranger. ⚠️ A PAGE, NOT A FLAG — a flag held the NEXT page's buttons while an action on
-   * the last one was still out (found in review).
+   * The pages a friend action is out for: their buttons wait for it, so a second tap is not
+   * refused as a stranger. ⚠️ PAGES, NOT A FLAG AND NOT ONE SLOT — a flag held the NEXT page's
+   * buttons while the last one's action was out, and one slot forgot Bo's action the moment one
+   * started on Cy, so walking back to Bo re-opened the double tap (both found in review).
    */
-  const [actingFor, setActingFor] = useState<string | null>(null)
-  const acting = actingFor !== null && actingFor === u
+  const [actingOn, setActingOn] = useState<ReadonlySet<string>>(() => new Set())
+  const acting = actingOn.has(u)
   /** a friend action the server refused, and a refresh after one that did not answer */
   const [actErr, setActErr] = useState<string | null>(null)
   const [standingFailed, setStandingFailed] = useState(false)
   const [standingRetrying, setStandingRetrying] = useState(false)
-  /* the page in the address NOW, for an answer that lands after you have walked elsewhere */
-  const uNow = useRef(u)
-  uNow.current = u
+  /**
+   * Which VISIT this is, for an answer that lands after you have walked elsewhere. ⚠️ A VISIT, NOT
+   * THE PAGE: the page was the check at first, and walking Bo → Cy → Bo let a refresh from the
+   * first visit fail late over the second visit's good read (found in review). Every walk is a
+   * new visit — see the walk effect.
+   */
+  const visit = useRef(0)
   /* each public-activity ask takes a number; only the latest may land */
   const publicAsk = useRef(0)
   /**
@@ -462,6 +467,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    * review). Unconditional, on every walk.
    */
   useEffect(() => {
+    visit.current++
     setBlocksFailed(false)
     setBlocksRetrying(false)
     /* a Retry still out belongs to the page it was pressed on (found in review) */
@@ -976,21 +982,25 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   ) {
     const sb = getSupabaseClient()
     const who = u
-    setActingFor(who)
+    const here = visit.current
+    setActingOn((on) => new Set(on).add(who))
     try {
       const { error } =
         kind === 'respond_accept' || kind === 'respond_decline'
           ? await sb.rpc('respond_friend', { p_username: who, p_accept: kind === 'respond_accept' })
           : await sb.rpc(kind, { p_username: who })
-      /* an answer about a page you have since left is not said on the one you are on */
-      if (uNow.current !== who) return
+      /* an answer about a visit you have since left is not said on the one you are on */
+      if (visit.current !== here) return
       /* ⚠️ a refusal used to be dropped, so the button looked like it did nothing */
       if (error) return setActErr(error.message)
       setActErr(null)
       await refreshStanding()
     } finally {
-      /* only the action this page started: another page's may have taken its place */
-      setActingFor((now) => (now === who ? null : now))
+      setActingOn((on) => {
+        const next = new Set(on)
+        next.delete(who)
+        return next
+      })
     }
   }
   /**
@@ -1000,11 +1010,12 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    */
   async function refreshStanding() {
     const who = u
+    const here = visit.current
     setStandingRetrying(true)
     const r = await loadMemberProfile(getSupabaseClient(), who)
-    /* whose answer it is first: a page you have left must not clear this one's Retrying… — the
-       walk already cleared the flag for the page that was left (found in review) */
-    if (uNow.current !== who) return
+    /* whose answer it is first: a visit you have left must not clear this one's Retrying… — the
+       walk already cleared the flag for the visit that was left (found in review) */
+    if (visit.current !== here) return
     setStandingRetrying(false)
     setStandingFailed(!r.ok)
     if (!r.ok) return

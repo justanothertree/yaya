@@ -432,3 +432,51 @@ describe('found in the third review', () => {
     await settle()
   })
 })
+
+describe('found in the fourth review', () => {
+  /* "the page you are on" was the check, and a page can be visited twice — a refresh from the
+     first visit, failing late, laid a failure over the second visit's good read */
+  it('a refresh from an earlier visit to this page is not said on this one', async () => {
+    const first = held()
+    answers.get_member_profile = [
+      ok(BO),
+      first.p,
+      ok(CY),
+      ok({ ...BO, friend_status: 'pending_out' }),
+    ]
+    answers.request_friend = [ok(null)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ })) // its refresh is held
+    await settle()
+    walkTo('cy')
+    await settle()
+    walkTo('bo')
+    await settle()
+    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+    first.release(refused)
+    await settle()
+    expect(screen.queryByText(/where you stand/)).toBeNull()
+  })
+
+  /* one slot remembered one page: an action started on Cy forgot that Bo's was still out */
+  it('an action still out on a page you return to still holds its buttons', async () => {
+    const onBo = held()
+    answers.get_member_profile = [ok(BO), ok(CY), ok(CY), ok(BO)]
+    answers.request_friend = [onBo.p, ok(null)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ })) // out on Bo
+    await settle()
+    walkTo('cy')
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ })) // starts and lands on Cy
+    await settle()
+    walkTo('bo')
+    await settle()
+    const add = screen.getByRole('button', { name: /Add friend/ }) as HTMLButtonElement
+    expect(add.disabled).toBe(true)
+    onBo.release(ok(null))
+    await settle()
+  })
+})
