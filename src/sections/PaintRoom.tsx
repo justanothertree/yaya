@@ -58,6 +58,7 @@ import {
 } from '../draw/gallery'
 import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
+import { paintNote } from '../draw/paintNote'
 import { together } from '../party/together'
 import { drawParty } from '../party/draw'
 import { applyLayerOp, type LayerOp, type Stack } from '../draw/layerOps'
@@ -250,7 +251,10 @@ const PAPER_SHAPES: Array<[string, string, number]> = [
   ['9/16', 'Phone 9:16', 9 / 16],
 ]
 
-export function PaintRoom() {
+/**
+ * @param authed signed in, so a drawing you keep goes to your account — see paintNote
+ */
+export function PaintRoom({ authed = false }: { authed?: boolean } = {}) {
   const host = useRef<HTMLDivElement>(null)
   /** the whole room, so fullscreen keeps the tools with the picture */
   const wrap = useRef<HTMLElement>(null)
@@ -5175,9 +5179,10 @@ export function PaintRoom() {
       {/* ⚠️ THE ONLY PART OF THIS ANYBODY NEEDED. It used to explain that drawings are kept as
           strokes rather than an image, and that this is why they stay sharp, why undo is free and
           why one fits in a profile — all of which are reasons the format was chosen, not things
-          somebody drawing a cat has to know. The sentence they might actually want is the last
-          one. */}
-      <p className="muted paint-note">Nothing here is uploaded.</p>
+          somebody drawing a cat has to know. The sentence they might actually want is where a
+          kept drawing goes — and that depends on being signed in, which is why it is two
+          sentences: "Nothing here is uploaded." was said to members too, whose drawings sync. */}
+      <p className="muted paint-note">{paintNote(authed)}</p>
       {/**
        * ⚠️ PINNED ABOVE THE NAV ON A PHONE, WHERE A THUMB ALREADY IS. The guide's own Save sits
        * at the bottom of a box that scrolls inside the page, so on a phone it was under the fold of

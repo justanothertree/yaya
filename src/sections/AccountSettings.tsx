@@ -1238,7 +1238,7 @@ function BackupCard() {
  * — what actually happens is that the blocks you already marked "Anyone" stop meaning "any
  * member" and start meaning anyone at all, which is a sentence somebody can act on.
  */
-function PublishCard() {
+export function PublishCard({ username = null }: { username?: string | null } = {}) {
   const [on, setOn] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
   const [missing, setMissing] = useState(false)
@@ -1271,7 +1271,34 @@ function PublishCard() {
     showToast(data === true ? 'Your page is live' : 'Your page is members-only again')
   }
 
-  if (missing || on === null) return null
+  /**
+   * ⚠️ THE DOOR TO THE PAGE THIS CARD IS ABOUT. The card told you to open your own page and
+   * nothing on Account linked there — PublishCard only ever read WHETHER it is published, so it
+   * did not know whose it was. Same handle and same route as the menu's My profile.
+   *
+   * ⚠️ AND IT DOES NOT WAIT FOR THAT READ. Your page exists whether or not this card has heard
+   * back about publishing it, so the link stands on its own while the switch is still loading or
+   * could not be read — the card used to draw nothing at all in both.
+   */
+  const view = username ? (
+    <a
+      className="btn btn-ghost"
+      href={'#profile?u=' + encodeURIComponent(username)}
+      style={{ justifySelf: 'start' }}
+    >
+      View my page
+    </a>
+  ) : null
+
+  if (missing || on === null)
+    return (
+      view && (
+        <article className="card" style={{ display: 'grid', gap: 10 }}>
+          <h3 style={{ margin: 0 }}>Your page</h3>
+          {view}
+        </article>
+      )
+    )
 
   return (
     <article className="card" style={{ display: 'grid', gap: 10 }}>
@@ -1294,12 +1321,20 @@ function PublishCard() {
           Worth a look before you share it: open your own page signed out, or in a private window.
         </p>
       )}
+      {view}
     </article>
   )
 }
 
 // ── Account & security: login email + password ─────────────────────────────
-export function AccountSettings({ canFinance = false }: { canFinance?: boolean } = {}) {
+export function AccountSettings({
+  canFinance = false,
+  username = null,
+}: {
+  canFinance?: boolean
+  /** your handle, for the link to your own page — the one the menu's My profile uses */
+  username?: string | null
+} = {}) {
   const financeEnabled = hasFinanceSupabaseEnv()
 
   const [loading, setLoading] = useState(true)
@@ -1552,7 +1587,7 @@ export function AccountSettings({ canFinance = false }: { canFinance?: boolean }
           <NicknamesCard />
           <CircuitsCard />
           <CirclesCard />
-          <PublishCard />
+          <PublishCard username={username} />
           {/* renders nothing until there is a key and a browser that can take alerts — see the
               card's own note */}
           <PhoneAlertsCard />

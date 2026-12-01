@@ -25,7 +25,7 @@ vi.mock('../dev/previewMember', () => ({
   PREVIEW_GROUPS: [],
 }))
 
-const { MemberProfileCard, CircuitsCard } = await import('./AccountSettings')
+const { MemberProfileCard, CircuitsCard, PublishCard } = await import('./AccountSettings')
 
 const settle = () =>
   act(async () => {
@@ -96,5 +96,68 @@ describe('your circuits', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await settle()
     expect(screen.getByText('Tuesday crew')).toBeTruthy()
+  })
+})
+
+/**
+ * The way to your own page, from the card about publishing it.
+ *
+ * ⚠️ THE CARD TOLD YOU TO OPEN YOUR PAGE AND HAD NO WAY TO. "Open your own page signed out, or
+ * in a private window" sat on the Your page card, and nothing on the whole Account page linked
+ * there — PublishCard reads only whether the page is published, so it never knew whose page it
+ * was. It is handed the handle now, the same one the menu's My profile uses.
+ *
+ * ⚠️ AND THE LINK DOES NOT WAIT FOR THE PUBLISH READ. The card draws nothing while that read is
+ * out or after it failed, and neither has anything to do with whether your page exists — so the
+ * door is asked for in all four states, not only the two that render a switch.
+ */
+describe('your page', () => {
+  const link = () => screen.getByRole('link', { name: /view my page/i }).getAttribute('href')
+
+  it('links to your own page while it is members-only', async () => {
+    answers.get_my_public_page = [ok(false)]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    expect(screen.getByRole('button', { name: /publish my page/i })).toBeTruthy()
+    expect(link()).toBe('#profile?u=ada1')
+  })
+
+  it('and once it is published', async () => {
+    answers.get_my_public_page = [ok(true)]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    expect(screen.getByRole('button', { name: /members-only/i })).toBeTruthy()
+    expect(link()).toBe('#profile?u=ada1')
+  })
+
+  it('and before the publish read has answered', () => {
+    answers.get_my_public_page = [ok(false)]
+    /* no settle: the read is still out, which is the state the card used to draw nothing in */
+    render(<PublishCard username="ada1" />)
+    expect(screen.queryByRole('button', { name: /publish my page/i })).toBeNull()
+    expect(link()).toBe('#profile?u=ada1')
+  })
+
+  it('and when the publish read failed', async () => {
+    answers.get_my_public_page = [refused]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    expect(screen.queryByRole('button', { name: /publish my page/i })).toBeNull()
+    expect(link()).toBe('#profile?u=ada1')
+  })
+
+  it('a handle is written into the link as a fragment value, not as more of the fragment', async () => {
+    answers.get_my_public_page = [ok(false)]
+    render(<PublishCard username="a&b c" />)
+    await settle()
+    expect(link()).toBe('#profile?u=a%26b%20c')
+  })
+
+  it('no handle yet: no link to nowhere', async () => {
+    answers.get_my_public_page = [ok(false)]
+    render(<PublishCard username={null} />)
+    await settle()
+    expect(screen.getByRole('button', { name: /publish my page/i })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /view my page/i })).toBeNull()
   })
 })

@@ -1679,7 +1679,7 @@ export default function App() {
         )
       case 'account-settings':
         return isFinanceAuthed ? (
-          <AccountSettings canFinance={canFinance === true} />
+          <AccountSettings canFinance={canFinance === true} username={me.username} />
         ) : (
           <p className="muted">Sign in to manage your account.</p>
         )
@@ -1697,7 +1697,7 @@ export default function App() {
       case 'instrument':
         return <InstrumentRoom inCanvas username={me.username} />
       case 'paint':
-        return <PaintRoom />
+        return <PaintRoom authed={hasFinanceSupabaseEnv() && isFinanceAuthed} />
       case 'lab':
         return <GpuLab viewer={viewer} />
       case 'contact':
@@ -2512,7 +2512,7 @@ export default function App() {
                     </div>
                   }
                 >
-                  <AccountSettings canFinance={canFinance === true} />
+                  <AccountSettings canFinance={canFinance === true} username={me.username} />
                 </Suspense>
               ) : (
                 <div className="card">
@@ -2675,7 +2675,7 @@ export default function App() {
                * has ever seen it. This deletes it rather than hiding it at a second breakpoint.
                */}
               <Suspense fallback={<div aria-busy>Loading…</div>}>
-                <PaintRoom />
+                <PaintRoom authed={hasFinanceSupabaseEnv() && isFinanceAuthed} />
               </Suspense>
             </section>
           )}
@@ -2744,7 +2744,8 @@ export default function App() {
               What&apos;s here?
             </button>
           </span>
-          <span style={{ display: 'inline-flex', gap: 12, alignItems: 'center' }}>
+          {/* ⚠️ its own clearance from the fixed back-to-top button — see .footer-icons */}
+          <span className="footer-icons">
             <a
               href={site.socials.github}
               className="icon-link"

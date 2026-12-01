@@ -4806,6 +4806,25 @@ section[id] {
 .back-to-top {
   right: 12px;
 }
+/**
+ * ⚠️ THE FOOTER'S ICONS KEEP CLEAR OF THE BUTTON ABOVE, because the button is fixed and they are
+ * not. They end the footer's row, flush with the page's right gutter, and the gutter is narrower
+ * than the button's footprint — 12px in, 44px wide (48 at ≤700px), so it reaches 56-60px from the
+ * edge, and the gutter is as little as ~10px on a phone. Scrolled to the bottom, the stylesheet's
+ * own numbers put back-to-top over LinkedIn from about 470 to 1720px wide, and at z-index 30 it
+ * takes the click there: LinkedIn goes back to the top instead.
+ *
+ * 56px of their own, in PIXELS because the root size is fluid and the button is not, takes the
+ * worst case (a 10px gutter against 60px) clear by about 6px. On the icons and not on the row, so
+ * the copyright line gets no narrower; where the row wraps on a narrow phone the icons start their
+ * own line at the left, where this margin is empty space beside them.
+ */
+.footer-icons {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+  margin-inline-end: 56px;
+}
 @media (max-width: 700px) {
   .back-to-top {
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
@@ -13390,6 +13409,37 @@ a.cz-msg-author:focus-visible {
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   backdrop-filter: blur(3px);
 }
+/**
+ * ⚠️ IN THE FULL EDITOR THE TOOLS ARE A ROW ABOVE THE BLOCK, NOT A LID ON IT.
+ *
+ * Arrange mode was given room for them (its tile pads its right side, above); the full editor never
+ * was, and there the cell holds the REAL block. So the bar lay across the top of the selected card
+ * — over its heading, and over anything right-aligned in its head — at 88% opacity with a blur,
+ * which is to say unreadably, on exactly the block you had just picked to work on. On touch the
+ * buttons are 34px and it covered a line or two.
+ *
+ * ⚠️ RELATIVE, NOT STATIC. In flow is the point, but a static box paints underneath the absolute
+ * `.profile-canvas-pick` (z-index 2) that covers the whole cell, so every press on a tool would
+ * select the block instead. Relative keeps it in flow and still stacks it above the pick.
+ *
+ * ⚠️ THE RIGHT MARGIN CLEARS THE GRIP, and that is a second fix in the same line: the grip hangs
+ * over the cell's top-right corner (right 0.5rem, 34px wide, about 17px down, z-index 4), and with
+ * the bar pinned to that corner the stylesheet's own numbers put it over the top of ✕ — a press on
+ * the upper part of Remove would pick the block up instead.
+ *
+ * The cost is that selecting a block grows its cell by this row, so the blocks after it shift
+ * down while it is selected. Reserving the room in the block instead would shift them just the
+ * same; the only layout that does not move is one where the bar covers something.
+ */
+.profile-canvas:not(.is-arranging) .profile-canvas-tools {
+  position: relative;
+  top: auto;
+  right: auto;
+  width: fit-content;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin: 0 calc(0.5rem + 40px) 0.35rem auto;
+}
 .profile-canvas-tools .btn {
   padding: 0.1rem 0.3rem;
   font-size: 0.7rem;
@@ -13556,6 +13606,29 @@ a.cz-msg-author:focus-visible {
   .profile-canvas-cell.is-alone > .profile-block {
     max-width: 100%;
   }
+}
+
+/**
+ * The Song block's picker: a STACK, one thing per line — see SongPicker.
+ *
+ * ⚠️ It was a flex row that could not wrap, holding a dropdown that will not shrink below its
+ * longest song name, so whatever sat beside the dropdown paid for it: the autoplay sentence came
+ * out one or two words a line. `minmax(0, 1fr)` keeps the column the panel's width whatever is in
+ * it, and the dropdown may be narrower than its longest option — the name clips inside it — rather
+ * than widening the panel. The same rule `.profile-song-picked li .viz-select` gives the track
+ * rows below.
+ */
+.profile-song-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.profile-song-pick > select {
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .profile-song-auto {
