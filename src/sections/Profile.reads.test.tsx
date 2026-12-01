@@ -1,0 +1,603 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+/**
+ * A profile page as a member sees it when one of its reads fails — rendered, not reasoned about.
+ * Every case is a read that used to take `data` and draw the failure as an answer: "Nothing to
+ * show yet", "0 trophies", no People card, an empty page, a friend button that kept its old
+ * standing (docs/2026-11-27-supabase-failure-audit.md, Profile.tsx). The children that are not
+ * about these reads are stand-ins; ProfileBlocksView is the real one, because it is where the
+ * answers are drawn.
+ */
+
+type Answer = { data: unknown; error: unknown; status?: number }
+const ok = (data: unknown): Answer => ({ data, error: null, status: 200 })
+const refused: Answer = { data: null, error: { message: 'upstream timeout' }, status: 504 }
+
+const BLOCKS = [
+  { id: 'a', block_type: 'activity', size: 'half', config: {}, visibility: 'friends' },
+  { id: 's', block_type: 'stats', size: 'half', config: {}, visibility: 'friends' },
+  { id: 't', block_type: 'trophies', size: 'half', config: {}, visibility: 'friends' },
+]
+/* every field ProfileData declares, so the page renders as it would for a real member */
+const BO_FIELDS = () => ({
+  username: 'bo',
+  first_name: 'Bo',
+  member_since: '2026-01-01T00:00:00Z',
+  is_me: false,
+  friend_status: null,
+  shared_circuits: [],
+  movies_rated: 0,
+  snake_best: null,
+  viewer_snake_best: null,
+  activity_visibility: 'friends',
+  look: null,
+})
+const BO = BO_FIELDS()
+
+/** what each rpc answers, one entry per call, the last repeating — a promise is held back */
+let answers: Record<string, (Answer | Promise<Answer>)[]> = {}
+const calls: string[] = []
+/** every rpc with what it was asked about — the queue above answers by order, not by name */
+const asked: { fn: string; args?: Record<string, unknown> }[] = []
+function next(fn: string): Answer | Promise<Answer> {
+  calls.push(fn)
+  const q = answers[fn] ?? [ok([])]
+  return q.length > 1 ? q.shift()! : q[0]
+}
+
+const fake = {
+  auth: { getSession: async () => ({ data: { session: { user: { id: 'me-1' } } }, error: null }) },
+  rpc: (fn: string, args?: Record<string, unknown>) => {
+    asked.push({ fn, args })
+    return Promise.resolve(next(fn))
+  },
+  channel: () => {
+    const ch = { on: () => ch, subscribe: () => ch }
+    return ch
+  },
+  removeChannel: () => Promise.resolve(),
+}
+
+vi.mock('../finance/client', () => ({
+  getSupabaseClient: () => fake,
+  getSupabaseClientOrNull: () => fake,
+}))
+vi.mock('../dev/previewMember', () => ({
+  previewMember: false,
+  PREVIEW_ME: { id: 'x', name: 'x' },
+  PREVIEW_PROFILES: {},
+  previewMyBlocks: () => [],
+}))
+vi.mock('../profile/SiteBackdrop', () => ({ SiteBackdrop: () => null }))
+vi.mock('../voice/ProfileCall', () => ({ ProfileCall: () => null }))
+vi.mock('../lab/matches/ProfileChallenge', () => ({
+  ProfileChallenge: () => null,
+  ProfileChallengeButton: () => null,
+}))
+vi.mock('../components/friendRoster', () => ({ useFriendRoster: () => null }))
+/** what the page writer tells its subscribers — the test says it through this */
+let writerSays: (e: { type: string; name: string; page: unknown }) => void = () => {}
+vi.mock('../profile/pageWriterLive', () => ({
+  writerFor: () => ({
+    known: () => null,
+    peekOrphan: () => null,
+    subscribe: (fn: typeof writerSays) => {
+      writerSays = fn
+      return () => {}
+    },
+    load: async () => ({ page: BLOCKS, rev: 1 }),
+    /* what the editor asks of it — attached, idle, nothing to save */
+    attach: () => 1,
+    statusOf: () => ({ kind: 'idle' }),
+    release: () => {},
+    stage: () => {},
+    unstage: () => {},
+    discard: () => {},
+    flushNow: async () => {},
+  }),
+}))
+
+const { Profile } = await import('./Profile')
+
+/** an answer the test releases when it chooses */
+function held() {
+  let release!: (a: Answer) => void
+  const p = new Promise<Answer>((r) => (release = r))
+  return { p, release }
+}
+/** walk to another page the way a link does: the hash changes under a mounted page */
+const walkTo = (u: string) => {
+  window.location.hash = u === 'demo' ? '#profile?demo=1' : '#profile?u=' + u
+  window.dispatchEvent(new HashChangeEvent('hashchange'))
+}
+const CY = { ...BO_FIELDS(), username: 'cy', first_name: 'Cy' }
+const SNAKE = { kind: 'snake_score', at: '2026-11-01T00:00:00Z', detail: null, score: 4242 }
+
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+  })
+
+beforeEach(() => {
+  calls.length = 0
+  asked.length = 0
+  writerSays = () => {}
+  /* open your own page in the read view unless a test says otherwise */
+  localStorage.setItem('profile_open_in_edit_v1', 'view')
+  window.location.hash = '#profile?u=bo'
+  answers = {
+    get_member_profile: [ok(BO)],
+    get_profile_blocks: [ok(BLOCKS)],
+    get_member_activity: [ok([])],
+    get_member_trophies: [ok([])],
+    list_achievements: [ok([])],
+    list_member_directory: [ok([{ username: 'cy', name: 'Cy', is_friend: true }])],
+    get_public_profile: [ok({ ...BO, blocks: BLOCKS })],
+    get_public_activity: [ok([])],
+    request_friend: [ok(null)],
+  }
+})
+afterEach(cleanup)
+
+/** the card a block heading sits in */
+const card = (heading: RegExp) => screen.getByText(heading, { selector: 'h3' }).closest('.card')!
+
+describe('a page whose reads all answered', () => {
+  it('says plainly that there is nothing yet', async () => {
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText('Nothing to show yet.')).toBeTruthy()
+    expect(screen.getByText('0 trophies')).toBeTruthy()
+    expect(screen.queryByText(/Couldn.t load/)).toBeNull()
+  })
+})
+
+describe('a page whose reads failed', () => {
+  it('activity: said, never "Nothing to show yet", and Retry asks again', async () => {
+    answers.get_member_activity = [refused, ok([])]
+    render(<Profile authed />)
+    await settle()
+    const box = card(/Activity/)
+    expect(within(box as HTMLElement).queryByText('Nothing to show yet.')).toBeNull()
+    fireEvent.click(within(box as HTMLElement).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByText('Nothing to show yet.')).toBeTruthy()
+    expect(screen.queryByText(/Couldn.t load activity/)).toBeNull()
+  })
+
+  it('trophies: said in both places that count them, never "0 trophies"', async () => {
+    answers.get_member_trophies = [refused]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.queryByText('0 trophies')).toBeNull()
+    expect(screen.getAllByText(/Couldn.t load trophies/)).toHaveLength(2)
+  })
+
+  it('the People list: said where the card was left out, and Retry brings it', async () => {
+    answers.list_member_directory = [refused, ok([{ username: 'cy', name: 'Cy', is_friend: true }])]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText(/Couldn.t load the people list/)).toBeTruthy()
+    fireEvent.click(within(card(/People/) as HTMLElement).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.queryByText(/the people list/)).toBeNull()
+    expect(screen.getByText('Cy')).toBeTruthy()
+  })
+
+  it('the page itself: said, never an empty page', async () => {
+    answers.get_profile_blocks = [refused, ok(BLOCKS)]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText(/Couldn.t load Bo.s page/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.queryByText(/Bo.s page/)).toBeNull()
+    expect(screen.getByText('Nothing to show yet.')).toBeTruthy()
+  })
+})
+
+describe('a friend action', () => {
+  it('a refresh that fails after it is said, and Retry shows the new standing', async () => {
+    answers.get_member_profile = [ok(BO), refused, ok({ ...BO, friend_status: 'pending_out' })]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    expect(screen.getByText(/Couldn.t load where you stand with Bo/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+    expect(screen.queryByText(/where you stand/)).toBeNull()
+  })
+
+  it('a refusal is said, not dropped', async () => {
+    answers.request_friend = [{ data: null, error: { message: 'You cannot add yourself.' } }]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    expect(screen.getByText('You cannot add yourself.')).toBeTruthy()
+  })
+})
+
+describe('a published page, seen signed out', () => {
+  it('a failed feed is said, never "Nothing public here"', async () => {
+    answers.get_public_activity = [refused, ok([])]
+    render(<Profile authed={false} />)
+    await settle()
+    expect(screen.queryByText(/Nothing public here/)).toBeNull()
+    expect(screen.getByText(/Couldn.t load activity/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByText(/Nothing public here/)).toBeTruthy()
+  })
+})
+
+describe('an answer for a page you have walked away from', () => {
+  it('a friend action’s refresh does not put Bo back on Cy’s page', async () => {
+    const refresh = held()
+    answers.get_member_profile = [ok(BO), refresh.p, ok(CY)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    walkTo('cy')
+    await settle()
+    refresh.release(ok({ ...BO, friend_status: 'pending_out' }))
+    await settle()
+    expect(screen.queryByRole('button', { name: 'Request sent' })).toBeNull()
+    expect(screen.getAllByText('Cy').length).toBeGreaterThan(0)
+  })
+
+  /* the next page's own feed read would supersede it — but only once that page has loaded, and
+     until then its blocks would be drawn with the last page's feed */
+  it('a published page’s feed does not land on the next published page', async () => {
+    const boFeed = held()
+    const cyPage = held()
+    const cyFeed = held()
+    answers.get_public_profile = [ok({ ...BO, blocks: BLOCKS }), cyPage.p]
+    answers.get_public_activity = [boFeed.p, cyFeed.p]
+    render(<Profile authed={false} />)
+    await settle()
+    walkTo('cy')
+    await settle()
+    boFeed.release(ok([SNAKE])) // lands while Cy's page is still loading
+    await settle()
+    cyPage.release(ok({ ...CY, blocks: BLOCKS })) // Cy's page draws; its own feed is still out
+    await settle()
+    expect(screen.queryByText(/4242/)).toBeNull()
+    cyFeed.release(ok([]))
+    await settle()
+    expect(screen.getByText(/Nothing public here/)).toBeTruthy()
+  })
+})
+
+describe('found in review', () => {
+  const ME = { ...BO_FIELDS(), is_me: true }
+
+  /* ⚠️ the flags were cleared only by effects that return early with no member in the address —
+     and the demo has none, so the last page's failure was drawn over the demo with a dead Retry */
+  it('walking to the demo leaves the last page’s failures behind', async () => {
+    answers.get_profile_blocks = [refused]
+    answers.get_demo_profile = [ok({ ...CY, blocks: BLOCKS })]
+    answers.request_friend = [{ data: null, error: { message: 'Not now.' } }]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    expect(screen.getByText(/Couldn.t load Bo.s page/)).toBeTruthy()
+    expect(screen.getByText('Not now.')).toBeTruthy()
+    walkTo('demo')
+    await settle()
+    expect(screen.queryByText(/Couldn.t load/)).toBeNull()
+    expect(screen.queryByText('Not now.')).toBeNull()
+  })
+
+  /* the writer is a second way the page arrives, and it never cleared the failure */
+  it('a page the writer delivers clears "Couldn’t load your page"', async () => {
+    answers.get_member_profile = [ok(ME)]
+    answers.get_profile_blocks = [refused]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText(/Couldn.t load your page/)).toBeTruthy()
+    await act(async () => writerSays({ type: 'written', name: 'bo', page: BLOCKS }))
+    await settle()
+    expect(screen.queryByText(/Couldn.t load your page/)).toBeNull()
+    expect(screen.getByText('Nothing to show yet.')).toBeTruthy()
+  })
+
+  /* clearing the flag at the start of a Retry drew the page as empty while the read was out */
+  it('the page is not drawn empty while its Retry is out', async () => {
+    const again = held()
+    answers.get_profile_blocks = [refused, again.p]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByText(/Couldn.t load Bo.s page/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Retrying…' })).toBeTruthy()
+    again.release(ok(BLOCKS))
+    await settle()
+    expect(screen.queryByText(/Bo.s page/)).toBeNull()
+  })
+
+  it('a refusal for a page you have left is not said on the next one', async () => {
+    const asked = held()
+    answers.get_member_profile = [ok(BO), ok(CY)]
+    answers.request_friend = [asked.p]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    walkTo('cy')
+    await settle()
+    asked.release({ data: null, error: { message: 'Not now.' } })
+    await settle()
+    expect(screen.queryByText('Not now.')).toBeNull()
+  })
+
+  /* a second tap of Accept, while the first was out, was refused and drew a false alert under
+     "✓ Friends" — the buttons wait for the action they started */
+  it('the friend buttons wait while an action is out', async () => {
+    const asked = held()
+    answers.request_friend = [asked.p]
+    render(<Profile authed />)
+    await settle()
+    const add = screen.getByRole('button', { name: /Add friend/ }) as HTMLButtonElement
+    fireEvent.click(add)
+    await settle()
+    expect(add.disabled).toBe(true)
+    asked.release(ok(null))
+    await settle()
+  })
+
+  /* the editor's canvas takes every click to select a block, so a Retry drawn inside a preview
+     could never be pressed — the previews say it, and the one Retry sits above the editor */
+  it('in the editor, the failure is said in the previews and retried above them', async () => {
+    localStorage.setItem('profile_open_in_edit_v1', 'edit')
+    answers.get_member_profile = [ok(ME)]
+    answers.get_member_activity = [refused, ok([])]
+    render(<Profile authed />)
+    await settle()
+    await settle()
+    const retries = screen.getAllByRole('button', { name: 'Retry' })
+    expect(retries).toHaveLength(1)
+    expect(screen.getAllByText(/Couldn.t load activity/).length).toBeGreaterThan(1)
+    fireEvent.click(retries[0])
+    await settle()
+    expect(screen.queryByText(/Couldn.t load activity/)).toBeNull()
+  })
+})
+
+describe('found in the second review', () => {
+  /* the Retry in flight belonged to the last page, and its "Retrying…" was drawn — disabled — on
+     the next page's failure, which nobody had retried */
+  it('a Retry still out on one page does not leave the next page’s Retry disabled', async () => {
+    const boAgain = held()
+    const cyTrophies = held() // Cy's reads are not all back: its own run has not finished
+    answers.get_member_profile = [ok(BO), ok(CY)]
+    answers.get_member_trophies = [refused, boAgain.p, cyTrophies.p]
+    answers.get_member_activity = [ok([]), ok([]), refused]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Retry' })[0])
+    await settle()
+    walkTo('cy')
+    await settle()
+    const box = card(/Activity/) as HTMLElement
+    const retry = within(box).getByRole('button', { name: 'Retry' }) as HTMLButtonElement
+    expect(retry.disabled).toBe(false)
+    boAgain.release(ok([]))
+    cyTrophies.release(ok([]))
+    await settle()
+  })
+
+  /* the buttons wait for the action THEY started — one still out on Bo's page is not Cy's */
+  it('an action still out on one page does not hold the next page’s buttons', async () => {
+    const asked = held()
+    answers.get_member_profile = [ok(BO), ok(CY)]
+    answers.request_friend = [asked.p, ok(null)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    walkTo('cy')
+    await settle()
+    const add = screen.getByRole('button', { name: /Add friend/ }) as HTMLButtonElement
+    expect(add.disabled).toBe(false)
+    asked.release(ok(null))
+    await settle()
+  })
+})
+
+describe('found in the third review', () => {
+  /* a refresh for a page you have left cleared the "Retrying…" of the page you are on before it
+     checked whose answer it was — so B's Retry came back while B's own read was still out */
+  it('a late refresh for the last page does not clear this page’s Retrying…', async () => {
+    const aRefresh = held()
+    const bAgain = held()
+    answers.get_member_profile = [ok(BO), aRefresh.p, ok(CY), refused, bAgain.p]
+    answers.request_friend = [ok(null)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ })) // Bo's refresh is held
+    await settle()
+    walkTo('cy')
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ })) // Cy's refresh fails
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' })) // and its Retry is held
+    await settle()
+    expect(screen.getByRole('button', { name: 'Retrying…' })).toBeTruthy()
+    aRefresh.release(ok({ ...BO, friend_status: 'pending_out' }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Retrying…' })).toBeTruthy()
+    bAgain.release(ok({ ...CY, friend_status: 'pending_out' }))
+    await settle()
+  })
+})
+
+describe('found in the fourth review', () => {
+  /* "the page you are on" was the check, and a page can be visited twice — a refresh from the
+     first visit, failing late, laid a failure over the second visit's good read */
+  it('a refresh from an earlier visit to this page is not said on this one', async () => {
+    const first = held()
+    answers.get_member_profile = [
+      ok(BO),
+      first.p,
+      ok(CY),
+      ok({ ...BO, friend_status: 'pending_out' }),
+    ]
+    answers.request_friend = [ok(null)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ })) // its refresh is held
+    await settle()
+    walkTo('cy')
+    await settle()
+    walkTo('bo')
+    await settle()
+    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+    first.release(refused)
+    await settle()
+    expect(screen.queryByText(/where you stand/)).toBeNull()
+  })
+
+  /* one slot remembered one page: an action started on Cy forgot that Bo's was still out */
+  it('an action still out on a page you return to still holds its buttons', async () => {
+    const onBo = held()
+    answers.get_member_profile = [ok(BO), ok(CY), ok(CY), ok(BO)]
+    answers.request_friend = [onBo.p, ok(null)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ })) // out on Bo
+    await settle()
+    walkTo('cy')
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ })) // starts and lands on Cy
+    await settle()
+    walkTo('bo')
+    await settle()
+    const add = screen.getByRole('button', { name: /Add friend/ }) as HTMLButtonElement
+    expect(add.disabled).toBe(true)
+    onBo.release(ok(null))
+    await settle()
+  })
+})
+
+describe('found in the fifth review', () => {
+  /* the visit check dropped the action's answer on a later visit to the same page — and with it
+     the refresh, so the buttons came back over a standing read before the action landed */
+  it('an action landing on a later visit to its page reads the standing again', async () => {
+    const asked = held()
+    answers.get_member_profile = [
+      ok(BO),
+      ok(CY),
+      ok(BO), // the return visit's read, sent before the request landed
+      ok({ ...BO, friend_status: 'pending_out' }),
+    ]
+    answers.request_friend = [asked.p]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    walkTo('cy')
+    await settle()
+    walkTo('bo')
+    await settle()
+    asked.release(ok(null))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+  })
+
+  /* a Retry and an action's refresh on one visit had no order: an older answer could land last
+     and put back a standing the action had just changed */
+  it('an older refresh landing last does not put back the standing before an action', async () => {
+    const retried = held()
+    answers.get_member_profile = [
+      ok(BO),
+      refused, // the first action's refresh fails
+      retried.p, // Retry, held
+      ok({ ...BO, friend_status: 'pending_out' }), // the second action's refresh
+    ]
+    answers.request_friend = [ok(null), ok(null)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+    retried.release(ok(BO)) // older: from before the second action
+    await settle()
+    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+  })
+
+  /* the demo hard-codes "no friendship", so its Add friend could only ever fail — and now that a
+     refusal is said, it said "no such member" about a real member */
+  it('the demo offers no friend actions', async () => {
+    window.location.hash = '#profile?demo=1'
+    answers.get_demo_profile = [ok({ ...CY, blocks: BLOCKS })]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText('Nothing to show yet.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Add friend/ })).toBeNull()
+  })
+})
+
+describe('found in the sixth review', () => {
+  /* a late action's re-read ran after a sign-out: asked as nobody it could only fail, and a
+     signed-out visitor was shown a member's notice with a Retry that could never work */
+  it('an action landing after a sign-out says nothing to the signed-out visitor', async () => {
+    const asked = held()
+    answers.get_member_profile = [ok(BO), refused]
+    answers.request_friend = [asked.p]
+    const view = render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    view.rerender(<Profile authed={false} />) // signed out, still on Bo's published page
+    await settle()
+    const asking = calls.length
+    asked.release(ok(null))
+    await settle()
+    /* nothing members-only is asked as nobody, so there is no failure to say */
+    expect(calls.slice(asking)).not.toContain('get_member_profile')
+    expect(screen.queryByText(/where you stand/)).toBeNull()
+  })
+
+  /* the demo guard asked the demo FLAG, which a pinned window reads from the hash when it opens —
+     so a window pinned to a real member, opened from the demo, lost its friend buttons */
+  it('a window pinned to a member offers friend actions, whatever the address says', async () => {
+    window.location.hash = '#profile?demo=1'
+    answers.get_demo_profile = [held().p] // the demo's own read never lands here
+    render(<Profile authed username="bo" />)
+    await settle()
+    expect(screen.getByRole('button', { name: /Add friend/ })).toBeTruthy()
+  })
+})
+
+describe('found in the seventh review', () => {
+  /* the queue answers by order and ignores the name, so a re-read of the WRONG page answered with
+     the right page's profile and nothing could see it — asked here by what was asked for */
+  it('an action landing on another page’s visit does not re-read its own page there', async () => {
+    const out = held()
+    answers.get_member_profile = [ok(BO), ok(CY)]
+    answers.request_friend = [out.p]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
+    await settle()
+    walkTo('cy')
+    await settle()
+    const from = asked.length
+    out.release(ok(null))
+    await settle()
+    const reads = asked.slice(from).filter((a) => a.fn === 'get_member_profile')
+    expect(reads.map((a) => a.args?.p_username)).not.toContain('bo')
+  })
+})
