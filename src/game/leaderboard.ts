@@ -16,7 +16,7 @@ function sbHeaders(anon: string, extra?: Record<string, string>) {
 }
 
 function envs() {
-  const env = (import.meta as unknown as { env?: Record<string, string> }).env || {}
+  const env = (import.meta.env ?? {}) as Record<string, string | undefined>
   return {
     url: env.VITE_SUPABASE_URL,
     anon: env.VITE_SUPABASE_ANON_KEY,
@@ -544,21 +544,22 @@ export async function fetchTrophiesFor(
   const client = getClient()
   if (client && url && anon) {
     try {
-      const { data } = await client
+      const { data, error } = await client
         .from(trophiesTable)
         .select('leaderboard_id, trophy_name')
         .in('leaderboard_id', leaderboardIds)
-      if (Array.isArray(data)) {
-        const rows = data as unknown as Array<{ leaderboard_id: number; trophy_name: string }>
-        for (const row of rows) {
-          const id = Number(row.leaderboard_id)
-          const name = String(row.trophy_name || '').toLowerCase()
-          const cur = out[id] || { gold: 0, silver: 0, bronze: 0 }
-          if (name === 'gold') cur.gold += 1
-          else if (name === 'silver') cur.silver += 1
-          else if (name === 'bronze') cur.bronze += 1
-          out[id] = cur
-        }
+      /* ⚠️ a refusal takes the next rung, exactly as a throw does: it used to return an empty
+         count, so a blip drew every row with no trophies (Supabase failure audit) */
+      if (error || !Array.isArray(data)) throw error ?? new Error('no answer')
+      const rows = data as unknown as Array<{ leaderboard_id: number; trophy_name: string }>
+      for (const row of rows) {
+        const id = Number(row.leaderboard_id)
+        const name = String(row.trophy_name || '').toLowerCase()
+        const cur = out[id] || { gold: 0, silver: 0, bronze: 0 }
+        if (name === 'gold') cur.gold += 1
+        else if (name === 'silver') cur.silver += 1
+        else if (name === 'bronze') cur.bronze += 1
+        out[id] = cur
       }
       return out
     } catch {
@@ -620,7 +621,7 @@ declare global {
 
 function registerFinalizeRoundDevTest() {
   try {
-    const env = (import.meta as unknown as { env?: Record<string, string> }).env || {}
+    const env = (import.meta.env ?? {}) as Record<string, string | undefined>
     const isDev =
       !!env.DEV ||
       !!env.VITE_DEV ||

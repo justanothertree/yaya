@@ -3,6 +3,7 @@
 // get_my_portfolio RPC so a member sees their holdings without owning the host's raw trades.
 // Profit/loss is intentionally absent for now (no live prices) — `cost` is the dollars allocated.
 import { getSupabaseClient } from './client'
+import { read, type Read } from '../lib/read'
 import { fundToday } from './fundDay'
 
 export type Holding = {
@@ -104,9 +105,20 @@ export async function fetchAllPortfolios(): Promise<AccountPortfolio[]> {
   return ((data as Array<Record<string, unknown>> | null) ?? []).map(mapAccount)
 }
 
-export async function checkIsAdmin(): Promise<boolean> {
-  const { data } = await getSupabaseClient().rpc('is_admin')
-  return data === true
+/**
+ * Whether you are the fund's admin. ⚠️ A FAILURE IS NOT "NO": `data === true` read each one as "not
+ * an admin", which quietly took the admin view off the page. A read, not a throw: a throw took the
+ * member's own portfolio down with it and dropped the error's code (found in review). is_admin is
+ * an EXISTS, so a real answer is never null.
+ */
+export async function checkIsAdmin(): Promise<Read<boolean>> {
+  const r = await read(
+    getSupabaseClient().rpc('is_admin') as PromiseLike<{
+      data: boolean | null
+      error: unknown
+    }>,
+  )
+  return r.ok ? { ok: true, data: r.data === true } : r
 }
 
 // ── Admin: manage family accounts ──────────────────────────────────────────
