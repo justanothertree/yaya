@@ -142,9 +142,10 @@ jobs:
       # the live database.
       #
       # scripts/supabase-start.mjs: a clean slate before each attempt, and ONE more attempt after a
-      # wait, only for a registry rate limit or a port already in use. A migration that does not
-      # apply also fails `supabase start`, and that stays a single red run. Its log holds every
-      # attempt's output, so the two checks below read all of it.
+      # wait, only for a registry rate limit or a port already in use. A seed that does not load
+      # also fails `supabase start` (it loads the baseline dump and seed.sql; migrations are off in
+      # config.toml), and that stays a single red run. Its log holds every attempt's output, so the
+      # two checks below read all of it.
       - name: Start a throwaway database, without the mail catcher
         run: |
           node scripts/supabase-start.mjs /tmp/supabase-start.log

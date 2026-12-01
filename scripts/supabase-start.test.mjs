@@ -11,8 +11,15 @@ import { BACKOFF_MS, START, startWithOneRetry, transient } from './supabase-star
  * What these tests hold it to is the SHAPE of a resilient start, not the script's own sums:
  * a clean slate before every attempt, exactly one more attempt and only for a failure that is
  * known to be the world's rather than the code's, a wait before it, and the same exclusion on
- * both attempts. A broken migration fails `supabase start` too (it applies the migrations), and
- * that must stay a single red run, never a second identical one.
+ * both attempts. A broken seed fails `supabase start` too (it loads the baseline dump, its
+ * triggers and seed.sql; migrations are off in config.toml), and that must stay a single red
+ * run, never a second identical one.
+ *
+ * ⚠️ AND THE FIXTURES CARRY THE CLI'S OWN NOISE, because the first review found the classifier
+ * reading it. The registry rate-limits these runners routinely — six of the eight db-guards runs
+ * before this one printed `error from registry: Rate exceeded` — and the CLI retries the pull
+ * itself and goes on. A fixture with no pull noise in front of its seed error passed a classifier
+ * that would have retried, and blamed the registry for, every broken seed in an ordinary run.
  */
 
 const ok = { code: 0, out: 'Started supabase local development setup.\n' }
@@ -28,32 +35,49 @@ const portTaken = {
     'failed to set up container networking: driver failed programming external connectivity on endpoint supabase_db_yaya (b5e4): ' +
     'failed to bind host port 0.0.0.0:54322/tcp: address already in use\n',
 }
-/* a migration the code broke: the code's fault, so it must not be retried */
-const migrationBroke = {
+/* a seed the code broke: the code's fault, so it must not be retried */
+const seedBroke = {
   code: 1,
-  out: 'Applying migration 20261201000000_oops.sql...\nERROR: relation "public.nope" does not exist (SQLSTATE 42P01)\n',
+  out:
+    'Starting database...\nInitialising schema...\nSeeding data from supabase/seed.sql...\n' +
+    'ERROR: relation "public.nope" does not exist (SQLSTATE 42P01)\n' +
+    'Try rerunning the command with --debug to troubleshoot the error.\n',
+}
+/* what an ordinary run prints while pulling: a limit the CLI recovered from on its own */
+const recoveredPull =
+  'error from registry: Rate exceeded\nRetrying after 4s: public.ecr.aws/supabase/logflare:1.50.15\n' +
+  'Status: Downloaded newer image for public.ecr.aws/supabase/logflare:1.50.15\n'
+/* the CLI giving up on a pull: the limit outlasted its own retries */
+const pullExhausted = {
+  code: 1,
+  out:
+    'error from registry: Rate exceeded\nRetrying after 4s: public.ecr.aws/supabase/storage-api:v1.84.19\n' +
+    'error from registry: Rate exceeded\nRetrying after 8s: public.ecr.aws/supabase/storage-api:v1.84.19\n' +
+    'error from registry: Rate exceeded\nfailed to pull docker image from all registries\n',
 }
 
 /**
  * A stand-in for the commands, recording every call in order. `starts` is what each
- * `supabase start` answers in turn; `leftovers` is what `docker ps -a` lists the first time.
+ * `supabase start` answers in turn; `leftovers` is what `docker ps -a` lists before the first
+ * start. ⚠️ A FAILED START LEAVES ITS OWN CONTAINERS, and `docker ps -a` lists them until they are
+ * removed — so a clear that only ran before the first attempt is caught, where a world whose list
+ * simply went empty after one look hid it (found in review).
  */
 function world({ starts, leftovers = '' }) {
   const calls = []
   const slept = []
-  let listed = false
+  let standing = leftovers.split(/\s+/).filter(Boolean)
+  let failures = 0
   const run = async (cmd, args) => {
     calls.push(`${cmd} ${args.join(' ')}`)
     if (cmd === 'supabase' && args[0] === 'start') {
       const next = starts.shift()
       if (!next) throw new Error('started more times than the test allows')
+      if (next.code !== 0) standing.push(`failed${++failures}`)
       return next
     }
-    if (cmd === 'docker' && args[0] === 'ps') {
-      const out = listed ? '' : leftovers
-      listed = true
-      return { code: 0, out }
-    }
+    if (cmd === 'docker' && args[0] === 'ps') return { code: 0, out: standing.join('\n') }
+    if (cmd === 'docker' && args[0] === 'rm') standing = standing.filter((id) => !args.includes(id))
     return { code: 0, out: '' }
   }
   const sleep = async (ms) => {
@@ -75,9 +99,18 @@ describe('what counts as the world failing rather than the code', () => {
   it('a host port somebody else holds', () => {
     expect(transient(portTaken.out)).toBe(true)
   })
-  it('and NOT a migration that does not apply, or anything else', () => {
-    expect(transient(migrationBroke.out)).toBe(false)
+  it('a pull the CLI gave up on', () => {
+    expect(transient(pullExhausted.out)).toBe(true)
+  })
+  it('and NOT a seed that does not apply, or anything else', () => {
+    expect(transient(seedBroke.out)).toBe(false)
     expect(transient('')).toBe(false)
+  })
+  it('nor a broken seed that follows a rate limit the CLI already recovered from', () => {
+    expect(transient(recoveredPull + seedBroke.out)).toBe(false)
+  })
+  it('while a port lost after a recovered pull is still the world’s', () => {
+    expect(transient(recoveredPull + portTaken.out)).toBe(true)
   })
 })
 
@@ -97,6 +130,8 @@ describe('starting the throwaway database', () => {
     const stops = at(w.calls, 'supabase stop').filter((i) => i < start)
     const removed = w.calls.findIndex((c) => c === 'docker rm -f aaa111 bbb222')
     expect(stops.length).toBeGreaterThan(0)
+    /* --no-backup is the part that throws away a half-built database volume */
+    expect(w.calls[stops[0]]).toBe('supabase stop --no-backup')
     expect(removed).toBeGreaterThan(-1)
     expect(removed).toBeLessThan(start)
   })
@@ -125,6 +160,10 @@ describe('starting the throwaway database', () => {
       expect(sleptAt).toBeGreaterThan(starts[0])
       expect(sleptAt).toBeLessThan(starts[1])
       expect(at(w.calls, 'supabase stop').some((i) => i > starts[0] && i < starts[1])).toBe(true)
+      /* and what the failed attempt left standing is removed before the second */
+      const removed = w.calls.indexOf('docker rm -f failed1')
+      expect(removed).toBeGreaterThan(starts[0])
+      expect(removed).toBeLessThan(starts[1])
     })
   }
 
@@ -135,8 +174,9 @@ describe('starting the throwaway database', () => {
     expect(startsIn(w.calls)).toHaveLength(2)
   })
 
-  it('does not retry a failure that is the code’s: a broken migration is one red run', async () => {
-    const w = world({ starts: [migrationBroke, ok] })
+  it('does not retry a failure that is the code’s: a broken seed is one red run', async () => {
+    /* with the pull noise an ordinary run carries in front of it */
+    const w = world({ starts: [{ ...seedBroke, out: recoveredPull + seedBroke.out }, ok] })
     const r = await startWithOneRetry(w)
     expect(r.ok).toBe(false)
     expect(startsIn(w.calls)).toHaveLength(1)

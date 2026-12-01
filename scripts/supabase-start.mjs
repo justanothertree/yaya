@@ -19,10 +19,12 @@
  *      first attempt this is a guard for a self-hosted or reused machine. Before the SECOND it is
  *      load-bearing: a failed start can leave containers and the half-built database volume behind,
  *      and a retry on top of those would not be a fresh start.
- *   2. ONE MORE ATTEMPT, AND ONLY FOR A FAILURE THAT IS THE WORLD'S. `supabase start` also applies
- *      the migrations and the seed, so a migration the code broke fails here too, and that must
- *      stay one red run. Retrying everything would turn every real failure into two identical
- *      ones and make this job twice as slow at the one thing it is for.
+ *   2. ONE MORE ATTEMPT, AND ONLY FOR A FAILURE THAT IS THE WORLD'S. `supabase start` also loads
+ *      the seed — the baseline dump, its triggers and seed.sql; migrations are off in
+ *      config.toml — so a seed the code broke fails here too, and that must stay one red run.
+ *      Retrying everything would turn every real failure into two identical ones and make this
+ *      job twice as slow at the one thing it is for. What counts is read only after the pulls
+ *      the CLI recovered from by itself: see `transient`.
  *   3. A WAIT FIRST, of BACKOFF_MS — long past the CLI's own 4s, so a rate limit has had time to
  *      clear and a port held by a passing connection has had time to be let go.
  *
@@ -44,8 +46,31 @@ export const BACKOFF_MS = 30_000
 /** failures that a second attempt can fix: a registry limit, or a host port somebody else held */
 const THE_WORLDS = [/rate exceeded/i, /toomanyrequests/i, /address already in use/i]
 
+/**
+ * The part of an attempt's output after the last pull the CLI retried by itself.
+ *
+ * ⚠️ NOT THE WHOLE OUTPUT, found in review. The registry rate-limits these runners routinely (six
+ * of the eight runs before this script printed it), and the CLI answers each one with
+ * `Retrying after 4s: <image>` and goes on, so "Rate exceeded" sits near the top of an ordinary
+ * run's output long after the pull it was about has succeeded. Asked of the whole output, every
+ * seed the code broke later in that same run read as the registry's fault: retried, and announced
+ * as "a reason outside the code". Each recovered error is printed just before its own Retrying
+ * line, so anything after the last one is either a limit that outlasted the CLI's retries or
+ * whatever went wrong next.
+ * @param {string} out
+ */
+const afterRecoveredPulls = (out) => {
+  const last = out.lastIndexOf('Retrying after ')
+  if (last < 0) return out
+  const end = out.indexOf('\n', last)
+  return end < 0 ? '' : out.slice(end + 1)
+}
+
 /** @param {string} out */
-export const transient = (out) => THE_WORLDS.some((re) => re.test(out))
+export const transient = (out) => {
+  const tail = afterRecoveredPulls(out)
+  return THE_WORLDS.some((re) => re.test(tail))
+}
 
 /**
  * @typedef {(cmd: string, args: string[]) => Promise<{ code: number, out: string }>} Run
