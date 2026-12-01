@@ -24,6 +24,8 @@ import { clientAddr, makeConnGate } from './lib/connGate.mjs'
 import { keepYes, sureOf } from './lib/supabaseAnswer.mjs'
 /* what an `auth` frame's answers mean, and when a doubt is asked again — see the header there */
 import { nextTry, signInStep, standingOf } from './lib/signIn.mjs'
+import { adminOf, refusalFor } from './lib/adminCheck.mjs'
+import { turnSecondsLeft } from './lib/turnLife.mjs'
 import { OWNER_RETRY_MS, makeParkHosts, ownerOfRoom } from './lib/parkHost.mjs'
 import { stampOfServer } from './lib/buildStamp.mjs'
 /* the largest frame read from a client, and why it is that size — see the header of that file */
@@ -74,12 +76,12 @@ const BUILD = (() => {
 /**
  * ⚠️ HOW LONG THE RELAY WAITS ON ANYTHING OUTSIDE ITSELF. Every `fetch` below had no timeout at
  * all, so a Supabase or Cloudflare endpoint that accepts a connection and then says nothing holds
- * the handler open indefinitely — and in `tokenAnswer`/`standingAnswer`/`isAdmin` that means a
+ * the handler open indefinitely — and in `tokenAnswer`/`standingAnswer`/`adminAnswer` that means a
  * join request that never answers rather than one that is refused.
  *
- * Every one of those three catches, and a catch lets nobody in (`isAdmin` returns false; the two
- * answers say 'unsure', which no door reads as a yes — the `auth` frame asks again, inside
- * PARK_VOUCH_MS, and every other caller refuses). The two Cloudflare ones and
+ * Every one of those three catches, and a catch lets nobody in: all three say 'unsure', which no
+ * door reads as a yes — the `auth` frame asks again, inside PARK_VOUCH_MS, and every HTTP door
+ * answers 503 "could not check" and hands out nothing. The two Cloudflare ones and
  * `finalize_round_rpc` either catch or throw into a caller that does — so a timeout lands on the
  * existing failure path and the auth checks stay FAIL-CLOSED, which is the property that mattered
  * before adding this. scripts/relay-fail-closed.test.mjs holds every door to that.
@@ -969,7 +971,7 @@ function bearer(req) {
 /**
  * Verify a bare access token and return the user it belongs to, or null.
  *
- * Split out of verifyUser so the WebSocket side can use it too: a socket has no Authorization
+ * Split out of the HTTP side's check so the WebSocket side can use it too: a socket has no Authorization
  * header, but a signed-in player still needs to be able to prove who they are — without that,
  * finalize_round_rpc refuses to credit any claimed handle and multiplayer results go nowhere.
  *
@@ -978,11 +980,12 @@ function bearer(req) {
  * accepting a userId the client typed would let anyone post scores to anyone's handle, which is
  * exactly what the RPC's claimed-handle rule exists to prevent.
  *
- * The HTTP routes want exactly that — a user or null — and get it from `verifyToken`.
- * `tokenAnswer` underneath also says how SURE the null is (server/lib/supabaseAnswer.mjs):
+ * Every caller asks `tokenAnswer`, which also says how SURE a null user is
+ * (server/lib/supabaseAnswer.mjs):
  * 'no' when Supabase refused the token, 'unsure' when it could not be asked. A door that turns
  * people away with words needs the difference, and so does one that is only ever asked once:
- * the WebSocket `auth` frame asks again on 'unsure' (server/lib/signIn.mjs).
+ * the WebSocket `auth` frame asks again on 'unsure' (server/lib/signIn.mjs), and the HTTP routes
+ * answer it with a 503 "could not check" rather than as a refusal (server/lib/adminCheck.mjs).
  */
 async function tokenAnswer(token) {
   /* no token, or one no real session could have: definite, and never worth a round trip */
@@ -995,7 +998,7 @@ async function tokenAnswer(token) {
    * outbound round trip — and not caching it means the junk cannot take a slot in a bounded map,
    * which would otherwise let somebody push every real session out with garbage. The `auth`
    * frame has its own 4096 check at the call site; this is the one that covers every OTHER
-   * caller, including the HTTP side through `verifyUser`.
+   * caller, including the HTTP side (/ice and the import's commit, through tokenAnswer).
    */
   if (token.length > 4096) return { user: null, sure: 'no' }
   const hit = tokenCache.get(token)
@@ -1044,10 +1047,6 @@ async function tokenAnswer(token) {
     } else tokenCache.delete(token)
   }
   return answer
-}
-
-async function verifyToken(token) {
-  return (await tokenAnswer(token)).user
 }
 
 /**
@@ -1155,14 +1154,16 @@ async function friendAnswer(token, me, other) {
   }
 }
 
-async function verifyUser(req) {
-  return verifyToken(bearer(req))
-}
-
 /** Admin per the database's own rule (is_admin -> admin_users), never a copy of it here. */
-async function isAdmin(req) {
+/**
+ * ⚠️ 'yes', 'no' OR 'unsure' — NEVER false FOR AN OUTAGE. This answered false for a 5xx, a timeout
+ * and a throw exactly as for a real "not an admin", so a Supabase blip told the admin "admin only"
+ * on every admin route (server/lib/adminCheck.mjs says the rest). No token, or a relay with no
+ * Supabase configured, is a definite no: neither can ever become a yes by asking again.
+ */
+async function adminAnswer(req) {
   const token = bearer(req)
-  if (!token || !SUPABASE_URL || !SUPABASE_ANON_KEY) return false
+  if (!token || !SUPABASE_URL || !SUPABASE_ANON_KEY) return 'no'
   try {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/is_admin`, {
       method: 'POST',
@@ -1174,11 +1175,17 @@ async function isAdmin(req) {
       body: '{}',
       signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
     })
-    if (!r.ok) return false
-    return (await r.json()) === true
-  } catch {
-    return false
+    return adminOf(r.status, r.ok ? await r.json().catch(() => undefined) : null)
+  } catch (err) {
+    return adminOf(err, null)
   }
+}
+
+/** Answer a door's refusal: 403 for a real "not an admin", 503 "could not check" for a doubt. */
+function refuse(res, answer) {
+  const { status, body } = refusalFor(answer)
+  res.writeHead(status, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify(body))
 }
 
 const CF_ACCOUNT_ID = process.env.CF_ACCOUNT_ID || ''
@@ -1409,12 +1416,8 @@ const server = createServer((req, res) => {
       return
     }
     // What the account has spent is the operator's business and nobody else's.
-    void isAdmin(req).then(async (ok) => {
-      if (!ok) {
-        res.writeHead(403, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: 'admin only' }))
-        return
-      }
+    void adminAnswer(req).then(async (answer) => {
+      if (answer !== 'yes') return refuse(res, answer)
       /**
        * ⚠️ R2 ARRIVES AS A SIBLING FIELD, AND AN OLDER BROWSER MUST NOT NOTICE. The Realtime
        * fields stay exactly where they were at the top level; `r2` is added beside them. A
@@ -1447,10 +1450,24 @@ const server = createServer((req, res) => {
      * expired, to protect a resource they may not even need. Falling back to STUN costs a
      * stranger nothing that was ours and still connects the majority of calls.
      */
-    void verifyUser(req).then(async (user) => {
+    /* ⚠️ a check that could not be made hands out nothing: a 503, which the client answers by
+       keeping the config it had — while it still works — and asking again. It used to be STUN
+       alone with `relay: false`, which could replace a working config and blamed the relay. Only
+       a relay with no Supabase configured — which can never check — still gives STUN as its
+       definite answer. TURN goes out with `expiresIn`, its seconds left, which is how the client
+       knows when what it kept has stopped working (server/lib/turnLife.mjs). */
+    void tokenAnswer(bearer(req)).then(async ({ user, sure }) => {
+      if (sure === 'unsure' && SUPABASE_URL && SUPABASE_ANON_KEY) return refuse(res, 'unsure')
       const servers = user ? await iceServers() : FALLBACK_ICE
+      const minted = servers === iceCache.servers
       res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ iceServers: servers, relay: !!user }))
+      res.end(
+        JSON.stringify({
+          iceServers: servers,
+          relay: !!user,
+          ...(minted && { expiresIn: turnSecondsLeft(iceCache.at, TURN_TTL, Date.now()) }),
+        }),
+      )
     })
     return
   }
@@ -1513,12 +1530,8 @@ const server = createServer((req, res) => {
       res.end()
       return
     }
-    void isAdmin(req).then((ok) => {
-      if (!ok) {
-        res.writeHead(403, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: 'admin only' }))
-        return
-      }
+    void adminAnswer(req).then((answer) => {
+      if (answer !== 'yes') return refuse(res, answer)
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(
         JSON.stringify({
@@ -1628,7 +1641,11 @@ async function handleImport(req, res, rawUrl) {
     res.writeHead(code, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(body))
   }
-  if (!(await isAdmin(req))) return say(403, { error: 'admin only' })
+  const admin = await adminAnswer(req)
+  if (admin !== 'yes') {
+    const { status, body } = refusalFor(admin)
+    return say(status, body)
+  }
 
   /**
    * Refuse on the declared size BEFORE reading a byte.
@@ -1691,8 +1708,12 @@ async function handleImport(req, res, rawUrl) {
   // ── the write half ────────────────────────────────────────────────────────
   // Same two RPCs the CLI calls, in the same order. The owner is the signed-in admin rather
   // than an environment variable, which is one fewer thing to get wrong.
-  const me = await verifyUser(req)
-  if (!me?.id) return say(403, { error: 'admin only' })
+  /* the same token, asked again: a blip between the two checks is "could not check", not a 403 */
+  const { user: me, sure } = await tokenAnswer(bearer(req))
+  if (!me?.id) {
+    const { status, body } = refusalFor(sure === 'unsure' ? 'unsure' : 'no')
+    return say(status, body)
+  }
 
   const rpc = async (fn, body) => {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
@@ -1760,7 +1781,7 @@ if (schedulerClient) {
 
 /**
  * The last line of defence. Several call sites are `void somePromise()` — handleImport,
- * isAdmin(req).then(...), tryFinalize(...).finally(...) — and a throw inside any of those
+ * adminAnswer(req).then(...), tryFinalize(...).finally(...) — and a throw inside any of those
  * callbacks reaches here, where the default behaviour is to exit. For a relay whose whole
  * job is to still be running, logging and carrying on is the right trade: the alternative is
  * an outage of multiplayer, voice TURN and the import route together.

@@ -24,6 +24,7 @@ import { YourCopy } from '../chronicle/YourCopy'
 import { PhoneAlertsCard } from '../notify/PhoneAlertsCard'
 import { Toast } from '../circuit/ui/Toast'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
+import { loadMyCircuits, loadMyDetails } from './accountReads'
 import { readNicknames, maySaveNicknames, type NicknamesRead } from './nicknamesRead'
 import {
   backupName,
@@ -234,13 +235,22 @@ type MyProfile = {
   zelle: string | null
 }
 
-function MemberProfileCard({ canFinance }: { canFinance: boolean }) {
+/** exported for its test (AccountSettings.reads.test.tsx) */
+export function MemberProfileCard({ canFinance }: { canFinance: boolean }) {
   const sb = useMemo(() => getSupabaseClient(), [])
   /* opened by hand this visit. Not persisted, because once anything is filled in `hasSerious`
      keeps the block open by itself — and an empty section that stays expanded forever because
      you once tapped a button is just the open fields again, slower. */
   const [opened, setOpened] = useState(false)
   const [form, setForm] = useState<MyProfile | null>(null)
+  /**
+   * ⚠️ A FAILED READ IS NOT "NOT A MEMBER". It used to hide this card exactly as for somebody with
+   * no profile row, so a blip took your details off the page with nothing said. And it saves
+   * nothing while failed: there is no form to save from until a read has answered.
+   */
+  const [failed, setFailed] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const [detailsTry, setDetailsTry] = useState(0)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -265,17 +275,32 @@ function MemberProfileCard({ canFinance }: { canFinance: boolean }) {
       })
       return
     }
-    void (async () => {
-      try {
-        const { data } = await sb.rpc('get_my_profile')
-        const row = Array.isArray(data) ? data[0] : data
-        if (row) setForm(row as MyProfile)
-      } catch {
-        // no profile = not a member yet; hide the card
-      }
-    })()
-  }, [sb])
+    let live = true
+    void loadMyDetails<MyProfile>(sb).then((r) => {
+      if (!live) return
+      setRetrying(false)
+      setFailed(!r.ok)
+      /* no profile row = not a member yet, which hides the card: that one is a real answer */
+      if (r.ok && r.data) setForm(r.data)
+    })
+    return () => {
+      live = false
+    }
+  }, [sb, detailsTry])
 
+  if (!form && failed)
+    return (
+      <div className="card">
+        <CouldNotLoad
+          what="your info"
+          onRetry={() => {
+            setRetrying(true)
+            setDetailsTry((n) => n + 1)
+          }}
+          retrying={retrying}
+        />
+      </div>
+    )
   if (!form) return null
 
   const set = (k: keyof MyProfile, v: string) => setForm((f) => (f ? { ...f, [k]: v } : f))
@@ -869,9 +894,14 @@ function CircuitNickname({
   )
 }
 
-function CircuitsCard() {
+/** exported for its test (AccountSettings.reads.test.tsx) */
+export function CircuitsCard() {
   const sb = useMemo(() => getSupabaseClient(), [])
   const [rows, setRows] = useState<CircuitRow[] | null>(null)
+  /** ⚠️ a failed read is not "You're not in a circuit yet", which is what it used to say */
+  const [failed, setFailed] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const [circuitsTry, setCircuitsTry] = useState(0)
 
   useEffect(() => {
     if (previewMember) {
@@ -888,9 +918,32 @@ function CircuitsCard() {
       )
       return
     }
-    void sb.rpc('my_circuits').then(({ data }) => setRows((data as CircuitRow[]) ?? []))
-  }, [sb])
+    let live = true
+    void loadMyCircuits<CircuitRow>(sb).then((r) => {
+      if (!live) return
+      setRetrying(false)
+      setFailed(!r.ok)
+      if (r.ok) setRows(r.data)
+    })
+    return () => {
+      live = false
+    }
+  }, [sb, circuitsTry])
 
+  if (rows === null && failed)
+    return (
+      <article className="card" style={{ display: 'grid', gap: '0.7rem' }}>
+        <h3 style={{ margin: 0 }}>Your circuits &amp; friends</h3>
+        <CouldNotLoad
+          what="your circuits"
+          onRetry={() => {
+            setRetrying(true)
+            setCircuitsTry((n) => n + 1)
+          }}
+          retrying={retrying}
+        />
+      </article>
+    )
   if (rows === null) return null
 
   return (
