@@ -199,8 +199,9 @@ export function Watchlist() {
    */
   const voteCount = allVotes.length
   const namesFor = shareable ? pool.id : null
-  /* signed out, nobody is asked — see usePoolNames */
-  const poolNames = usePoolNames(namesFor, voteCount, !!meId)
+  /* signed out, nobody is asked — see usePoolNames. ⚠️ Read FRESH each render, not the `meId`
+     taken at mount: signing in with this tab open left the names unasked (found in review) */
+  const poolNames = usePoolNames(namesFor, voteCount, !!peekPersistedUserId())
   const names = poolNames.names
 
   const nameOf = useCallback(

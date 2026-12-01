@@ -69,7 +69,50 @@ export function Investments({ demo = false }: { demo?: boolean }) {
   const [isAdmin, setIsAdmin] = useState(false)
   /** whether you run the fund could not be read — said, never taken for "no" */
   const [adminFailed, setAdminFailed] = useState(false)
-  const [adminTry, setAdminTry] = useState(0)
+  const [adminRetrying, setAdminRetrying] = useState(false)
+  /* whether this page is still on screen, for an admin answer that lands after it left */
+  const mounted = useRef(true)
+  useEffect(
+    () => () => {
+      mounted.current = false
+    },
+    [],
+  )
+
+  /**
+   * Whether you run the fund, and the fund's view when you do. ⚠️ ITS OWN QUESTION, so its Retry
+   * asks only it: Retry once re-ran the whole page load, and a portfolio read failing on that
+   * second try replaced the portfolio already on screen with an error card that has no Retry
+   * (found in review). A failed check is said, never taken for "not an admin" — see checkIsAdmin.
+   */
+  async function askAdmin(isLive: () => boolean) {
+    const adminRead = await checkIsAdmin()
+    if (!isLive()) return
+    setAdminFailed(!adminRead.ok)
+    const admin = adminRead.ok && adminRead.data
+    setIsAdmin(admin)
+    if (!admin) return
+    const [a, mem] = await Promise.all([fetchAllPortfolios(), fetchMembers()])
+    if (!isLive()) return
+    setAll(a)
+    setMembers(mem)
+    fetchFundTimeline().then(
+      (t) => isLive() && setTlAll(t),
+      () => undefined,
+    )
+  }
+
+  async function retryAdmin() {
+    setAdminRetrying(true)
+    try {
+      await askAdmin(() => mounted.current)
+    } catch (e: unknown) {
+      /* the admin's own fund reads failing is the page's failure, as it is on a first load */
+      if (mounted.current) setError(errText(e))
+    } finally {
+      if (mounted.current) setAdminRetrying(false)
+    }
+  }
   const [mode, setMode] = useState<'mine' | 'all' | 'trades' | 'tax'>('mine')
   const [error, setError] = useState<string | null>(null)
   /** the error is "you are not signed in", so the card offers the way back rather than just words */
@@ -90,29 +133,16 @@ export function Investments({ demo = false }: { demo?: boolean }) {
     let alive = true
     void (async () => {
       try {
-        const [m, adminRead] = await Promise.all([fetchMyPortfolio(), checkIsAdmin()])
+        const admin = askAdmin(() => alive)
+        const m = await fetchMyPortfolio()
         if (!alive) return
         setMine(m)
-        /* ⚠️ a failed admin check is said, never read as "not an admin" — see checkIsAdmin */
-        const admin = adminRead.ok && adminRead.data
-        setAdminFailed(!adminRead.ok)
-        setIsAdmin(admin)
         // the chart is a bonus — never block the page on it
         fetchMyTimeline().then(
           (t) => alive && setTl(t),
           () => undefined,
         )
-        if (admin) {
-          const [a, mem] = await Promise.all([fetchAllPortfolios(), fetchMembers()])
-          if (alive) {
-            setAll(a)
-            setMembers(mem)
-          }
-          fetchFundTimeline().then(
-            (t) => alive && setTlAll(t),
-            () => undefined,
-          )
-        }
+        await admin
       } catch (e: unknown) {
         if (!alive) return
         /* The client is already ending a dead session behind us (see finance/client.ts); this is
@@ -127,7 +157,7 @@ export function Investments({ demo = false }: { demo?: boolean }) {
     return () => {
       alive = false
     }
-  }, [demo, adminTry])
+  }, [demo])
 
   /**
    * ⚠️ THE ONE-ACCOUNT MEMBER VIEW IS ITS OWN LAYOUT, AND THE ROOM HAS TO KNOW.
@@ -226,7 +256,11 @@ export function Investments({ demo = false }: { demo?: boolean }) {
 
       {adminFailed && !error && (
         <article className="card inv-span">
-          <CouldNotLoad what="part of this page" onRetry={() => setAdminTry((n) => n + 1)} />
+          <CouldNotLoad
+            what="part of this page"
+            onRetry={() => void retryAdmin()}
+            retrying={adminRetrying}
+          />
         </article>
       )}
 

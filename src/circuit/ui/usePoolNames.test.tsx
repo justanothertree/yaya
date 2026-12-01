@@ -100,3 +100,20 @@ describe('signed out', () => {
     expect(h.result.current).toMatchObject({ failed: false, names: {} })
   })
 })
+
+describe('signing in with the pool open', () => {
+  /* found in review: the Watchlist handed over a sign-in read once, when it mounted, so names
+     never loaded after signing in with the Pool tab still open. The hook asks when it changes. */
+  it('asks once signed in, without being remounted', async () => {
+    asked = 0
+    answers = [ok([{ user_id: 'u1', name: 'Bo' }])]
+    const h = renderHook(({ signedIn }) => usePoolNames('p1', 1, signedIn), {
+      initialProps: { signedIn: false },
+    })
+    await settle()
+    expect(asked).toBe(0)
+    h.rerender({ signedIn: true })
+    await settle()
+    expect(h.result.current.names).toEqual({ u1: 'Bo' })
+  })
+})
