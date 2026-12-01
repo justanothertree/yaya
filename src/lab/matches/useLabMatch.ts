@@ -50,6 +50,12 @@ import { matchHash } from './words'
  * also reloads, since the board moved on. Undo is offered only where the move was chosen, never
  * for a performance (`canUndo`).
  *
+ * ⚠️ AND A LOST SEND MAY HAVE LANDED, so what said it failed goes with the move. Two things find
+ * that out: a look that brings a later board (the connection coming back is one), and Send again
+ * coming back 409. Measured before this, both left "The move could not be sent" or "it is not your
+ * turn" up as an alert, under a board showing the move played and the friend to move. The look's
+ * board is the answer to both, so neither says anything at the thumb.
+ *
  * `commit` is the older way to send on the act, for toys that show no Send bar at all (curling,
  * darts, lamps and the card games): it takes the same guard and the same flight, and a failure of
  * either kind drops the move with its sentence in the bar, as it always has, because a kept move
@@ -57,8 +63,11 @@ import { matchHash } from './words'
  */
 export type LabMatch = ReturnType<typeof useLabMatch>
 
-/** a move as it is sent: what it is, and the board (`seq`) it was made on */
-type Move = { m: unknown; at: number }
+/**
+ * a move as it is sent: what it is, and the board (`seq`) it was made on; `lost` once a send of it
+ * heard nothing back, which says the page never got an answer, not that the server never got it
+ */
+type Move = { m: unknown; at: number; lost?: true }
 
 /** the match id in the address, if the address is about this toy */
 const idFor = (demo: string) =>
@@ -93,7 +102,8 @@ export function useLabMatch(
   const [chosen, setChosen] = useState<Move | null>(null)
   /** the move on its way to `lab-move`, shown on the board until the answer lands */
   const [flying, setFlying] = useState<Move | null>(null)
-  /** why the last send did not land, said at the thumb until the next move */
+  /** why the last send did not land, said at the thumb until the next move, or until a look shows
+   *  the board past a move kept after a lost send (see the returned `sendError`) */
   const [sendError, setSendError] = useState<string | null>(null)
   /* ⚠️ A REF, so a second tap in the same tick sees the first: state would not have rendered yet */
   const inFlight = useRef(false)
@@ -271,14 +281,17 @@ export function useLabMatch(
         if (g !== gen.current) return
         const said = e instanceof Error ? e.message : 'The move could not be sent.'
         const status = e instanceof MatchError ? e.status : 0
-        setError(said)
+        /* a resend of a lost move refused because the board moved on: most likely by this very
+           move, the first time. The reload says what happened, and a refusal sentence would not */
+        const landed = !!move.lost && status === 409
+        if (!landed) setError(said)
         if (status === 0 && keep) {
-          setChosen(move)
+          setChosen({ ...move, lost: true })
           setSendError(said)
         } else {
           // refused: the board goes back to the server's, and a 409 means it has moved on
           setChosen(null)
-          if (keep) setSendError(said)
+          if (keep && !landed) setSendError(said)
           if (status === 409) void load()
         }
       } finally {
@@ -348,7 +361,9 @@ export function useLabMatch(
     hasPending: held !== null,
     sending,
     canUndo,
-    sendError,
+    /* a lost send's sentence belongs to the move it kept, and a look past that move's board
+       (`held` gone, `chosen` not) has answered it: maybe it landed, maybe the board moved on */
+    sendError: chosen?.lost && !held ? null : sendError,
     play,
     undo,
     send,

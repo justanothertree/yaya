@@ -287,6 +287,75 @@ describe('a move belongs to the board it was made on', () => {
   })
 })
 
+/**
+ * ⚠️ A SEND WHOSE ANSWER WAS LOST MAY HAVE LANDED. Status 0 says this page heard nothing back, not
+ * that the server heard nothing, so the move kept for Send again can turn out to be played already.
+ * Two things find that out — a look (the connection coming back, a focus, the friend's nudge) or
+ * Send again coming back 409 — and in both the sentence that said it failed must go with the move.
+ */
+describe('a lost send that did land after all', () => {
+  const LOST = 'The move could not be sent. Check your connection and try again.'
+  /** the board the server has once it played the lost move: the stone at 0, Bo (seat 1) to move */
+  const landed = () => gomoku({ seq: 4, turn: 1, state: { n: 13, moves: [84, 85, 0] } })
+
+  it('H12: the look that comes when the connection does shows the stone, and no "could not be sent"', async () => {
+    const { result } = await open('gomoku')
+    act(() => void result.current.play(0))
+    await settle(() => net.held[0].reject(new MatchError(LOST)))
+    expect(result.current.hasPending).toBe(true)
+    expect(result.current.sendError).toBe(LOST)
+    net.views.m1 = landed()
+    await act(async () => void window.dispatchEvent(new Event('online')))
+    await waitFor(() => expect(result.current.view?.seq).toBe(4))
+    expect(result.current.hasPending).toBe(false)
+    expect(cells(result.current.shown)[0]).toBe(1)
+    expect(result.current.sendError).toBeNull()
+    // and Send, pressed anyway, sends nothing: the move belonged to seq 3
+    act(() => void result.current.send())
+    expect(net.sends).toEqual([['m1', 3, 0]])
+  })
+
+  it('H13: Send again on it comes back 409, and the reload is the answer: nothing says it was refused', async () => {
+    const { result } = await open('gomoku')
+    act(() => void result.current.play(0))
+    await settle(() => net.held[0].reject(new MatchError(LOST)))
+    act(() => void result.current.send())
+    expect(net.sends).toEqual([
+      ['m1', 3, 0],
+      ['m1', 3, 0],
+    ])
+    // the reload the 409 asks for is held, so the page in between is the one being asked about
+    let release: (v: unknown) => void = () => {}
+    net.holdLoad = { promise: new Promise((r) => (release = r)), resolve: () => {} }
+    net.views.m1 = landed()
+    await settle(() => net.held[1].reject(new MatchError('it is not your turn', 409)))
+    expect(net.loads).toEqual(['m1', 'm1'])
+    expect(result.current.sendError).toBeNull()
+    expect(result.current.error).toBeNull()
+    await settle(() => release(undefined))
+    await waitFor(() => expect(result.current.view?.seq).toBe(4))
+    expect(cells(result.current.shown)[0]).toBe(1)
+    expect(result.current.hasPending).toBe(false)
+    expect(result.current.sendError).toBeNull()
+  })
+
+  it('H14: a first send refused 409 still says why, with the reload: only a resend of a lost move is quiet', async () => {
+    const { result } = await open('gomoku')
+    act(() => void result.current.play(0))
+    net.views.m1 = gomoku({ seq: 4, turn: 0, state: { n: 13, moves: [84, 85, 100, 101] } })
+    await settle(() => net.held[0].reject(new MatchError('the match has moved on', 409)))
+    await waitFor(() => expect(result.current.view?.seq).toBe(4))
+    expect(result.current.sendError).toBe('the match has moved on')
+    // and a move kept after a loss, then refused for another reason, still says that reason
+    act(() => void result.current.play(1))
+    await settle(() => net.held[1].reject(new MatchError(LOST)))
+    act(() => void result.current.send())
+    await settle(() => net.held[2].reject(new MatchError('you are not in this match', 403)))
+    expect(result.current.hasPending).toBe(false)
+    expect(result.current.sendError).toBe('you are not in this match')
+  })
+})
+
 describe('a toy whose row says confirm', () => {
   /* a preserve case: green before this change and after it, and red only if Pool stops asking */
   it('H6: Pool proposes the shot and sends nothing until Send', async () => {

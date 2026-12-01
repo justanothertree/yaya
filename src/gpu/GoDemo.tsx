@@ -333,7 +333,8 @@ export function GoDemo() {
               Yes, pass and count
             </button>
             <button
-              className="btn btn-ghost"
+              className="btn btn-ghost go-keep"
+              data-focus-next=".go-pass"
               onClick={() => {
                 setAskedAt(null)
                 setNote(null)
@@ -343,8 +344,15 @@ export function GoDemo() {
             </button>
           </>
         ) : (
+          /* ⚠️ "Pass…" GOES AWAY WHEN IT ASKS, so the Lab's focus rescue (focusRescue.ts) moves a
+             keyboard player on — measured, to the board's first point in a match and to Stand up at
+             a call's table, where the same key again played A9 (sent on the tap) or gave up the
+             seat. So it names Keep playing, the answer a repeated key can do no harm with, and Keep
+             playing names it back. Only while it asks: an ordinary pass is disabled while it flies,
+             and a hint with nothing to find would hold the focus on nothing until it did. */
           <button
-            className="btn btn-ghost"
+            className="btn btn-ghost go-pass"
+            data-focus-next={passEnds ? '.go-keep' : undefined}
             onClick={pass}
             disabled={shared ? !myMove : mode !== 'bot' || !!end || thinking || game.turn !== you}
           >

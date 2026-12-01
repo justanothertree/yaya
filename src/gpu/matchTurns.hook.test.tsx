@@ -23,6 +23,7 @@ import type { LabMatch } from '../lab/matches/useLabMatch'
 import { MATCH_TOYS } from '../lab/matches/games'
 import type { Rules, Seat } from '../lab/social/room'
 import { colOf, rowOf } from './draughts'
+import { rescueFocus } from './focusRescue'
 import { HOLES } from './halma'
 import { PASS } from './goboard'
 import { SWAP } from './hexRoom'
@@ -281,6 +282,60 @@ describe('one-tap boards send on the tap', () => {
     expect(screen.getByText('That point is taken.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Yes, pass and count' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Pass…' })).toBeTruthy()
+  })
+
+  /**
+   * ⚠️ WITH THE LAB'S FOCUS RESCUE MOUNTED, AS GPULAB MOUNTS IT, because the danger is where it
+   * puts the focus. "Pass…" goes away when it asks, so a keyboard player's focus is moved on; it
+   * went to the board's first point in a match (and to Stand up at a call's table), and the same
+   * key again played that point, sent on the tap. Enter or Space clicks the focused button.
+   */
+  describe('Go: the ending pass by the keyboard', () => {
+    let stop = () => {}
+    beforeEach(() => {
+      stop = rescueFocus(document.body)
+    })
+    afterEach(() => stop())
+    /** the key again: a click on whatever has the focus once the rescue has moved it; its name */
+    const again = async () => {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      const at = document.activeElement as HTMLElement
+      const name = at.getAttribute('aria-label') ?? at.textContent
+      await press(at)
+      return name
+    }
+
+    it('the same key twice: the question, then Keep playing, and nothing is sent', async () => {
+      const rules = MATCH_TOYS.go.rulesFor({})!
+      await open(GoDemo, 'go', {}, rules.decode({ moves: [40, 41, 30, PASS] }))
+      const pass = screen.getByRole('button', { name: 'Pass…' })
+      pass.focus()
+      await press(pass)
+      expect(screen.getByRole('button', { name: 'Yes, pass and count' })).toBeTruthy()
+      const second = await again()
+      expect(net.sends).toEqual([])
+      expect(second).toBe('Keep playing')
+      // and the third press asks again: the focus went back to Pass…, not on to the board
+      expect(await again()).toBe('Pass…')
+      expect(net.sends).toEqual([])
+      expect(screen.getByRole('button', { name: 'Yes, pass and count' })).toBeTruthy()
+    })
+
+    it('an ordinary pass hands the focus on to a control, as before: no hint that waits for nothing', async () => {
+      const rules = MATCH_TOYS.go.rulesFor({})!
+      await open(GoDemo, 'go', {}, rules.decode({ moves: [40, 41, 30, 31] }))
+      const pass = screen.getByRole('button', { name: 'Pass' })
+      pass.focus()
+      await press(pass)
+      wentOnTap(rules, PASS)
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      const at = document.activeElement as HTMLButtonElement | null
+      expect(at && at !== document.body && at.isConnected && !at.disabled).toBe(true)
+    })
   })
 
   it('Mancala: a pit', async () => {
@@ -595,6 +650,34 @@ describe('the corner after the board, when a send does not land', () => {
       ['m1', SEQ, 0],
     ])
     expect(screen.getByRole('button', { name: 'Sending…' })).toBeTruthy()
+  })
+
+  it('a lost send that did land: the look when the connection comes back shows the stone and leaves no corner', async () => {
+    net.answer = () =>
+      Promise.reject(
+        new MatchError('The move could not be sent. Check your connection and try again.'),
+      )
+    await open(GomokuDemo, 'gomoku', { size: 13 }, g())
+    await press(square('A13'))
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeTruthy()
+    // the server had played it: seq 6, A13 black's, Bo to move
+    net.view = {
+      ...(net.view as MatchView),
+      seq: SEQ + 1,
+      turn: 1,
+      state: gomoku().encode(gomoku().apply(g(), 0, 0)),
+    }
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(screen.getByText('Bo’s move.')).toBeTruthy()
+    expect(stone()).toBe('A13: black stone, last move')
+    expect(document.querySelector('.match-send')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('Undo after a lost connection takes the stone back and the board is yours again', async () => {

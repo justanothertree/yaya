@@ -84,6 +84,9 @@ position, so with send on tap a tap would have looked like it did nothing for a 
     the server;
   - a send that never reached the server (`MatchError` status 0) keeps the move with Send again,
     retried at the same `seq`, so a send that did land comes back 409 and the board reloads;
+  - and since status 0 means the page heard nothing, not that the server did, the sentence saying
+    it failed goes with the move: a look that brings a later board (the connection coming back),
+    or Send again coming back 409, leaves nothing at the thumb, and the board says what happened;
   - a refusal (409, 403, 400) drops the move at once, says why at the thumb (`sendError`), and a 409
     reloads the board;
   - `canUndo` is false for a `perform` toy;
@@ -94,7 +97,9 @@ position, so with send on tap a tap would have looked like it did nothing for a 
   every width, said once as one alert). On a `tap` toy it is empty until something goes wrong.
 - **Go's game-ending pass asks once**, at the call's table and in a match: straight after the other
   side's pass the button reads "Pass…", then "Yes, pass and count" or "Keep playing". Any point
-  tapped meanwhile takes the question away. Every other pass goes on the press.
+  tapped meanwhile takes the question away. Every other pass goes on the press. By the keyboard,
+  "Pass…" hands the focus to "Keep playing" and that hands it back (`data-focus-next`), so the
+  same key pressed twice asks and then keeps playing.
 - **The copy**: every comment and sentence that said a flipped toy's move "waits for Send" now says
   it goes. What still says Send belongs to a `confirm` toy, where it is still true.
 - **Back to top no longer covers the corner's sentence on a phone** (`lab.css`). The arrow is lifted
@@ -102,6 +107,9 @@ position, so with send on tap a tap would have looked like it did nothing for a 
   sit on the left and never met it, but a sentence runs the full width. Measured at 375 before the
   fix, the arrow covered 291 px² of "…this is the board now." and 250 px² of a 403's sentence. After
   it, 0 at 375, 600, 700, 820 and 1440. A said corner below 820 now stops 56 px short of the right.
+- **Nor does the match's chat, which floats bottom-right from 700px up.** While it floats, a said
+  corner is at most `100vw - 22rem - 6rem` wide: the chat's own width in the same fluid rem, and
+  the page's gutter, the chat's and some air.
 
 ## 4. Checked in a browser (30 Nov 2026, 13:27–13:39 EST)
 
@@ -151,10 +159,42 @@ else was aborted, so nothing left the machine and production was never asked.
   by esbuild with comments dropped and the output compared: byte-identical for all 14, and
   `GoDemo.tsx` reported as changed, which is the one that did change.
 
+## 4a. The verifiers' three findings, fixed (30 Nov 2026, 20:22–20:45 EST)
+
+The same Playwright set-up, on this branch's own dev server. Each finding first had a test that
+failed on the unchanged code, then the fix, then each part of the fix undone once to see it fail.
+
+- **A lost send that did land left its failure up as an alert.** Gomoku at seq 5, A13 tapped, the
+  server played it and the answer was aborted. Before the fix, at 1440: the connection dropped and
+  came back (`setOffline` true then false), the board brought seq 6 with A13 black and "Josh's
+  move.", and the corner still said "The move could not be sent…" as an alert; Send again instead
+  came back 409 and left "it is not your turn" there. After it, at 375 (mobile preset with touch),
+  820 (coarse rules injected) and 1440: in both ways the line reads "Josh's move.", A13 is black,
+  there is no corner and no alert on the page. The control — a send that really did not land — still
+  keeps Send again and Undo after the look. Tests H12–H14 and the toy case "a lost send that did
+  land"; seven mutations of the fix each turned one to three of them red.
+- **Enter or Space twice on Go's "Pass…" played a point.** In a match the focus had gone to A9 and
+  the second key sent it (seq 5, point 0); at a call's table it went to Stand up and the second key
+  gave up the seat. After the fix, Enter twice and Space twice each land on "Keep playing" and then
+  back on "Pass…", nothing sent; at the call's table (two tabs through `#dev-call`) the same, Ann
+  still seated. "Yes, pass and count" by Shift+Tab and Enter still sends one pass. The toy-file
+  test mounts `rescueFocus` round the toy as GpuLab does; without the hint the second press sent
+  `['m1', 5, 0]`, and a hint on every pass (not only the asking one) left an ordinary pass's focus
+  on a disabled button.
+- **The floating chat covered a lost send's sentence from 700 to 820.** Measured as the sentence's
+  own text rectangles under the chat's: 2,857 px² at 700, 2,021 at 768, 1,253 at 820, and a tap
+  there landed in the chat's input. After it, 0 px² of text and 0 of the corner's box under the
+  chat at all ten widths (375, 600, 699, 700, 768, 820, 1024, 1180, 1280, 1440), for the lost and
+  the 409 states; the gap to the chat is 34–37 px. Every corner state was swept again at 375, 820
+  and 1440 with `mobileAudit` made to name a planted 16×16 button and 600 px child first: 0 of
+  everything after, examining 329 to 341 controls.
+
 ## 5. Exercised only by component and hook tests
 
 - Two taps in one tick (H3): a real browser cannot be made to deliver two clicks inside one React
   act on purpose.
+- That a resend's 409 says nothing in the bar either while the reload is on its way (H13), and
+  that a first send's 409, or a resend's 403, still says why (H14).
 - An answer for a match you have left (H9), a look that lands mid-flight (H10), and a chosen move
   dropped when the board moves on under it (H11).
 - Backgammon's `only` (H7): no tap passes it until 3B.
@@ -185,6 +225,8 @@ else was aborted, so nothing left the machine and production was never asked.
   tables have had exactly this risk all along.
 - Enter on the wrong cursor cell is final for a keyboard player.
 - A refused move appears and then goes; the sentence saying why is at the thumb.
+- A resend refused 409 is quiet at the thumb whatever the reason, since it cannot tell "your move
+  landed the first time" from "the board moved on without it". The reloaded board says which.
 
 ## For Evan — defaults, 30 Nov 2026
 

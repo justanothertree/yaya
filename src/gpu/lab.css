@@ -7536,6 +7536,16 @@ div.beat-banner {
     max-width: calc(100% - 56px);
   }
 }
+/* ⚠️ AND CLEAR OF THE MATCH'S CHAT, which floats in the bottom-right corner from 700px up (z-index
+   55, faded when idle) over the very band this corner sticks in. Measured from 700 to 820, a lost
+   send's sentence ran under the chat's input — 2,857 px² of it at 700, 2,021 at 768, 1,253 at 820
+   — and a tap on those words landed in the chat. So while the chat floats, the corner ends before
+   it: the chat's own 22rem, in the same fluid rem it is drawn in, plus 6rem for the page's gutter
+   on the left (49-64px across 700-1440), the chat's on the right, a classic scrollbar and some air.
+   The sentence wraps instead; Send again and Undo sit on the left and never met it. */
+html:has(.lab-chat.is-floating) .match-send.is-said {
+  max-width: min(100%, calc(100vw - 22rem - 6rem));
+}
 .match-send .btn {
   min-height: 44px;
   min-width: 6rem;
