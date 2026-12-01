@@ -148,6 +148,9 @@ export function Investments({ demo = false }: { demo?: boolean }) {
     void (async () => {
       try {
         const admin = askAdmin(() => alive)
+        /* heard here as well as awaited below: when the portfolio read throws first, nothing
+           reaches the `await`, and a fund read failing after that was an unhandled rejection */
+        admin.catch(() => undefined)
         const m = await fetchMyPortfolio()
         if (!alive) return
         setMine(m)
@@ -192,7 +195,9 @@ export function Investments({ demo = false }: { demo?: boolean }) {
           <h2 className="section-title" style={{ margin: 0 }}>
             Investments
           </h2>
-          {isAdmin && (
+          {/* ⚠️ gated on `!error` like the body they switch: the admin question is its own read,
+              so its yes can land after the page has failed, and these led to an empty body */}
+          {isAdmin && !error && (
             <span style={{ display: 'inline-flex', gap: '0.35rem', marginLeft: 'auto' }}>
               {/**
                * ⚠️ "My portfolio" for an admin who owns every account is the SAME LIST as "All
