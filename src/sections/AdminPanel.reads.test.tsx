@@ -12,8 +12,8 @@ type Answer = { data: unknown; error: unknown; status?: number }
 const ok = (data: unknown): Answer => ({ data, error: null, status: 200 })
 const refused: Answer = { data: null, error: { message: 'upstream timeout' }, status: 504 }
 
-let answers: Record<string, Answer[]> = {}
-function next(key: string): Answer {
+let answers: Record<string, (Answer | Promise<Answer>)[]> = {}
+function next(key: string): Answer | Promise<Answer> {
   const q = answers[key] ?? [ok([])]
   return q.length > 1 ? q.shift()! : q[0]
 }
@@ -33,6 +33,13 @@ vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
 vi.mock('../dev/previewMember', () => ({ previewMember: false }))
 
 const { AdminPanel, BugsPanel } = await import('./AdminPanel')
+
+/** an answer the test releases when it chooses */
+function held() {
+  let release!: (a: Answer) => void
+  const p = new Promise<Answer>((r) => (release = r))
+  return { p, release }
+}
 const settle = () =>
   act(async () => {
     for (let i = 0; i < 20; i++) await Promise.resolve()
@@ -92,6 +99,39 @@ describe('a member’s features', () => {
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
     await settle()
     expect(finance()?.checked).toBe(true)
+  })
+})
+
+describe('found in review', () => {
+  const CY = { ...MEMBER, user_id: 'u2', username: 'cy', display_name: 'Cy', first_name: 'Cy' }
+
+  /* openEdit reset nothing about features, and readFeatures took any answer: a Retry still out
+     for one member landed on the next member's editor, beside "saves immediately" */
+  it('a features read for a member you have left does not land on the next one', async () => {
+    const boAgain = held()
+    answers.list_members = [ok([MEMBER, CY])]
+    answers.admin_get_member = [ok([MEMBER]), ok([CY])]
+    answers.admin_member_features = [
+      refused, // Bo's first read
+      boAgain.p, // Bo's Retry, held
+      ok([{ feature: 'finance', enabled: true }]), // Cy's
+    ]
+    render(<AdminPanel />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /^Members/ }))
+    await settle()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]) // Bo
+    await settle()
+    const notice = screen.getByText(/Couldn.t load their features/)
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' })) // Cy — Bo's now reads Close
+    await settle()
+    expect(finance()?.checked).toBe(true)
+    boAgain.release(ok([{ feature: 'finance', enabled: false }]))
+    await settle()
+    expect(finance()?.checked).toBe(true)
+    expect(screen.queryByText(/their features/)).toBeNull()
   })
 })
 

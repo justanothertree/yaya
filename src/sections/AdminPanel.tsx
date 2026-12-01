@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../ui/errText'
 import { getSupabaseClient } from '../finance/client'
 import { loadMemberFeatures, loadReporterNames } from './accountReads'
@@ -124,6 +124,12 @@ export function AdminPanel() {
    */
   const [featuresFailed, setFeaturesFailed] = useState(false)
   const [featuresRetrying, setFeaturesRetrying] = useState(false)
+  /* the member being edited NOW, for a features answer that lands after the editor moved on */
+  const editingNow = useRef<string | null>(null)
+  /* closing the editor (Close, delete, save) leaves nobody being edited */
+  useEffect(() => {
+    if (editing === null) editingNow.current = null
+  }, [editing])
   /** unhandled reports, so the tab says whether it is worth opening */
   const [bugsWaiting, setBugsWaiting] = useState(0)
   /**
@@ -314,8 +320,13 @@ export function AdminPanel() {
       return
     }
     setEditing(userId)
+    editingNow.current = userId
     setDetail(null)
     setError(null)
+    /* ⚠️ a member's features — and their failure — are that member's (found in review) */
+    setFeatures({})
+    setFeaturesFailed(false)
+    setFeaturesRetrying(false)
     const { data, error } = await sb.rpc('admin_get_member', { p_user_id: userId })
     if (error) {
       setError(error.message)
@@ -335,6 +346,8 @@ export function AdminPanel() {
 
   async function readFeatures(userId: string) {
     const r = await loadMemberFeatures(sb, userId)
+    /* an answer about a member you have since left is not drawn on the one you are editing */
+    if (editingNow.current !== userId) return
     setFeaturesRetrying(false)
     setFeaturesFailed(!r.ok)
     setFeatures(r.ok ? r.data : {})

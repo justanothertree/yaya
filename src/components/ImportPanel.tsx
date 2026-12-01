@@ -77,6 +77,9 @@ type Health = {
   canImport: boolean
 }
 
+/** how many undecided trades the review asks for — the backlog can be deeper */
+const REVIEW_CAP = 200
+
 export function ImportPanel() {
   const [csv, setCsv] = useState<{ name: string; text: string } | null>(null)
   const [summary, setSummary] = useState<Summary | null>(null)
@@ -131,11 +134,13 @@ export function ImportPanel() {
    */
   const loadUndecided = useCallback(async () => {
     const { data, error } = await getSupabaseClient().rpc('admin_unallocated_trades', {
-      p_limit: 200,
+      p_limit: REVIEW_CAP,
       p_imported_since: null,
     })
     if (error) {
       setReviewErr(error.message)
+      /* a Retry of the count runs through here too, and must not stay on "Retrying…" */
+      setTotalRetrying(false)
       return
     }
     setUndecided((data ?? []) as Undecided[])
@@ -593,7 +598,8 @@ export function ImportPanel() {
        * answered nothing and this list was always empty. The writes stay here; the screen is
        * `TradeReview`, and the arithmetic is in `src/finance/reviewGroups.ts` with its own tests.
        */}
-      {totalFailed && (
+      {/* only a FULL list leaves the total unknown: under the cap, its length is the backlog */}
+      {totalFailed && (undecided?.length ?? 0) >= REVIEW_CAP && (
         <CouldNotLoad
           what="how many wait in all"
           onRetry={() => {
@@ -606,7 +612,12 @@ export function ImportPanel() {
       {(undecided !== null || recent !== null) && (
         <TradeReview
           trades={undecided ?? []}
-          total={undecidedTotal ?? undecided?.length ?? 0}
+          /* ⚠️ never the capped length as the backlog: under the cap it IS the backlog, at the
+             cap it is a ceiling — said as "at least" until the server's count has answered */
+          total={
+            undecidedTotal ??
+            ((undecided?.length ?? 0) < REVIEW_CAP ? (undecided?.length ?? 0) : null)
+          }
           recent={recent ?? []}
           error={reviewErr}
           onAnswer={answerTrades}

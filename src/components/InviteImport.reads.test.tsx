@@ -86,26 +86,51 @@ describe('the invite button', () => {
 })
 
 describe('the trade review’s backlog', () => {
-  const TRADE = {
-    id: 't1',
+  const trade = (i: number) => ({
+    id: 't' + i,
     date: '2026-11-01',
-    symbol: 'ABC',
+    symbol: 'ABC' + i,
     platform: 'Robinhood',
     dollars: 10,
     units: 1,
     isFamilySymbol: false,
     alreadyHeld: 0,
-  }
+  })
+  /* the list is capped at 200; a full one is the only case where its length is not the backlog */
+  const FULL = Array.from({ length: 200 }, (_, i) => trade(i))
 
-  it('a failed count is said, rather than the capped list taken for the whole backlog', async () => {
-    answers.admin_unallocated_trades = [ok([TRADE])]
+  it('a failed count on a full list is said, and the heading says "at least", never the cap', async () => {
+    answers.admin_unallocated_trades = [ok(FULL)]
     answers.admin_attention = [refused, ok({ undecided: 512 })]
     render(<ImportPanel />)
     await settle()
+    expect(screen.queryByText(/^200 trades/)).toBeNull()
+    expect(screen.getByText(/200\+ trades/)).toBeTruthy()
     const notice = screen.getByText(/Couldn.t load how many wait in all/)
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
     await settle()
     expect(screen.queryByText(/how many wait in all/)).toBeNull()
     expect(screen.getByText(/512 trades/)).toBeTruthy()
+  })
+
+  it('under the cap the list is the whole backlog, so a failed count changes nothing', async () => {
+    answers.admin_unallocated_trades = [ok([trade(1), trade(2)])]
+    answers.admin_attention = [refused]
+    render(<ImportPanel />)
+    await settle()
+    expect(screen.getByText(/^2 trades/)).toBeTruthy()
+    expect(screen.queryByText(/how many wait in all/)).toBeNull()
+  })
+
+  /* found in review: a Retry whose list read failed returned before clearing "Retrying…" */
+  it('a Retry whose list read fails does not stay on "Retrying…"', async () => {
+    answers.admin_unallocated_trades = [ok(FULL), refused]
+    answers.admin_attention = [refused]
+    render(<ImportPanel />)
+    await settle()
+    const notice = screen.getByText(/Couldn.t load how many wait in all/)
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
   })
 })
