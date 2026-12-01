@@ -303,3 +303,62 @@ export function sectionOf(hash: string): Section {
   if (alias) return alias
   return (ALL_SECTIONS as string[]).includes(id) ? (id as Section) : 'home'
 }
+
+/** The games inside the Games room — see GamesRoom. */
+export type GameId = 'snake' | 'playground' | 'fight' | 'park' | 'minions'
+
+/**
+ * The way into the Minions room, for anything that wants to send somebody there.
+ *
+ * ⚠️ NOT `#minions`, though that works when TYPED. It is an alias, so App rewrites the address
+ * bar to a bare `#games` — query and the word that said "minions" both gone — and a games room
+ * that was not already open mounts after that and has only the landing hash to go on: the menu,
+ * in most tabs. A hash whose base IS its section is left alone, so `play=` survives to be read.
+ */
+export const MINIONS_AT = '#games?play=minions'
+
+/** the bases that mean something IN the games room, so a `?room=` on `#chat` is never Snake's */
+const GAME_BASES = /^(snake|minions|pets|games)$/
+
+/** The game one hash names, or null when it names none. */
+function gameIn(hash: string): GameId | null {
+  const [base, query] = hash.replace(/^#/, '').split('?')
+  if (!GAME_BASES.test(base ?? '')) return null
+  const q = new URLSearchParams(query ?? '')
+  // A room to join or a score to beat is a Snake link on any games base — and `#snake` is the
+  // alias every challenge message ever posted was built from.
+  if (base === 'snake' || q.has('room') || q.has('beat')) return 'snake'
+  /* ⚠️ a park to walk into is a park link on any games base — the same rule the line above
+     makes for a snake room, so an invite opened from the menu or from a game lands in the park.
+     Invites are built as `#games?play=park&park=…` (see mapsCloud), so a games base is all
+     they ever carry. */
+  if (q.has('park')) return 'park'
+  /* ⚠️ `#minions` and `#pets` were tabs and are links people hold — see SECTION_ALIASES. They
+     land on the room the tab became, which is Games, open at the creatures. */
+  if (base === 'minions' || base === 'pets') return 'minions'
+  const play = q.get('play')
+  return play === 'snake' ||
+    play === 'playground' ||
+    play === 'fight' ||
+    play === 'park' ||
+    play === 'minions'
+    ? play
+    : null
+}
+
+/**
+ * Which game the games room should open: the one the address bar names NOW, or else the one the
+ * tab arrived for.
+ *
+ * ⚠️ THE CURRENT HASH WINS WHEN IT NAMES A GAME, AND THAT IS A CORRECTION. The landing hash used
+ * to win whenever it was a games hash at all, so a tab opened on `#games` — or refreshed on the
+ * Minions room, whose address bar says `#games` — answered the menu to every later link,
+ * `#games?play=minions` included, and a tab opened from a Snake challenge reopened Snake. The
+ * landing hash is still needed, but only for what it was kept for: an alias like `#minions` has
+ * been rewritten to a bare `#games` by the time the room mounts, and that names nothing.
+ *
+ * ⚠️ AND ONLY A GAMES BASE NAMES A GAME. `?room=` is Chat's word too (`#chat?room=` opens a
+ * thread), so reading the query whatever the base said took a chat link for a Snake room.
+ */
+export const gameFromHash = (landedAt: string, nowAt: string): GameId | null =>
+  gameIn(nowAt) ?? gameIn(landedAt)

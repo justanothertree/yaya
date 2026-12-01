@@ -63,6 +63,10 @@ import { drawParty } from '../party/draw'
 import { applyLayerOp, type LayerOp, type Stack } from '../draw/layerOps'
 import { paintSession } from '../draw/session'
 import { petsSaved, petsTrouble, savePet } from '../pets/pets'
+import { asleepLine, budgetFrom, fightRow } from '../pets/budget'
+import { madeNote, type Note } from '../pets/madeNote'
+import { subscribeWins, winsWith } from '../park/records'
+import { MINIONS_AT } from '../nav/places'
 import { PetView } from '../pets/PetView'
 import {
   PART_DOES,
@@ -93,6 +97,15 @@ import { castShapeOf } from '../park/castShape'
  * and add it — the same reason the word-list test walks the list rather than restating it.
  */
 const ACT_KINDS = Object.keys(PART_DOES) as PartKind[]
+
+/**
+ * What the board says over a hit, tell or after layer the park will not use.
+ *
+ * ⚠️ THE READOUT DOES NOT GO AWAY, IT SAYS SO. An asleep part has no reach and no wind-up, and a
+ * corner that went blank while you drew would read as the stroke not counting — the sentence
+ * under "So far:" says which parts and what wakes one.
+ */
+const ASLEEP_HERE = 'asleep in the park'
 
 const said = (v: number) =>
   v > 1.3
@@ -553,7 +566,7 @@ export function PaintRoom() {
   const saved = useSyncExternalStore(subscribeGallery, gallery, gallery)
   const call = useVoiceSession()
   const party = useSyncExternalStore(drawParty.subscribe, drawParty.getState, drawParty.getState)
-  const [note, setNote] = useState<string | null>(null)
+  const [note, setNote] = useState<Note | null>(null)
 
   /**
    * Somebody else's stroke.
@@ -1620,11 +1633,17 @@ export function PaintRoom() {
     guideRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [wizardOn])
 
-  /** Back where the errand started, once, and never from a page somebody simply walked to. */
+  /**
+   * Back where the errand started, once, and never from a page somebody simply walked to.
+   *
+   * ⚠️ TO MINIONS_AT, NOT `minions`, which is an alias — and an alias is rewritten to a bare
+   * `#games` before the games room mounts, so this landed on the games MENU in any tab that had
+   * not arrived on `#minions` itself. See MINIONS_AT.
+   */
   const goBackIfSent = (from: 'minion' | 'map') => {
     if (errand.current !== from) return false
     errand.current = null
-    window.location.hash = 'minions'
+    window.location.hash = MINIONS_AT
     return true
   }
 
@@ -1810,21 +1829,16 @@ export function PaintRoom() {
     /* the minion holds the drawing, so a kept minion is a kept picture: its draft can go */
     if (made) markSaved()
     setPetStep(null)
-    setNote(
-      !made
-        ? petsTrouble() === 'full'
-          ? `There is no room for another minion — delete one in 🐾 Minions to make space.`
-          : petsTrouble() === 'too-big'
-            ? 'That drawing is too big to keep as a minion. Try it with fewer strokes.'
-            : 'That could not be kept — is there anything on the page?'
-        : !kept
-          ? `${made.name} is yours, but the picture was not kept: ${
-              keepTrouble() === 'too-big' ? 'it is too big' : 'your gallery is full'
-            }.`
-          : gallerySaved() && petsSaved()
-            ? `${made.name} is yours — find them in 🐾 Minions.`
-            : `${made.name} is yours, but this browser is out of room — delete something, or they may not be here next time.`,
-    )
+    const onDisk = gallerySaved() && petsSaved()
+    /* the sentences live in madeNote, where they can be asked about without a page */
+    const said = madeNote({
+      made: made?.name ?? null,
+      petTrouble: petsTrouble(),
+      pictureKept: !!kept,
+      pictureTrouble: keepTrouble(),
+      onDisk,
+    })
+    setNote(said)
     /**
      * ⚠️ ONLY WHEN IT ALL WORKED, because every other outcome is a sentence somebody has to read.
      * A minion that is yours while the picture was refused, or a browser out of room, is a real
@@ -1832,11 +1846,16 @@ export function PaintRoom() {
      * with it. On a clean finish the note says "find them in 🐾 Minions", which is a direction
      * nobody needs when they are already standing there.
      */
-    if (made && kept && gallerySaved() && petsSaved() && goBackIfSent('minion')) return
-    window.setTimeout(
-      () => setNote(null),
-      made && kept && gallerySaved() && petsSaved() ? 6000 : 9000,
-    )
+    if (made && kept && onDisk && goBackIfSent('minion')) return
+    /**
+     * ⚠️ NINE SECONDS FOR ALL OF THEM NOW, because the clean one carries a link — six was long
+     * enough to read "find them in 🐾 Minions" and short for reading it AND reaching for it.
+     *
+     * ⚠️ AND IT CLEARS ONLY ITSELF. Anything else said in those nine seconds — a Keep, the text
+     * tool's instructions — is a different note, and this timer wiping it early would take the
+     * newer sentence down on the older one's schedule.
+     */
+    window.setTimeout(() => setNote((now) => (now === said ? null : now)), 9000)
   }
 
   /**
@@ -1852,6 +1871,35 @@ export function PaintRoom() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [strokes, layerNames, bg, fps, hits, acts, poses, spells],
   )
+
+  /**
+   * How many of its named parts this creature may use in the park, and which are asleep.
+   *
+   * ⚠️ READ THE WAY THE PARK READS IT — wins by name, through the store — so a minion being
+   * edited here gets the slots it has earned, and a new one, whose name has won nothing, gets
+   * four. Paint asked nothing for a long time, which made every fight readout below a promise
+   * about a creature with no budget at all. See budget.ts.
+   *
+   * ⚠️ THE NAME IS docName, which is what Save minion offers back — so it is the creature this
+   * drawing will be kept as unless somebody changes the name at the prompt.
+   */
+  const petWins = useSyncExternalStore(
+    subscribeWins,
+    () => winsWith(docName),
+    () => 0,
+  )
+  /* ⚠️ one walk of the rig for every reading below — rigOf goes through every stroke */
+  const petRig = useMemo(() => rigOf(petPreview), [petPreview])
+  const petBudget = useMemo(() => budgetFrom(petRig, petWins), [petRig, petWins])
+  const petAllowed = petBudget.allowed
+  /**
+   * The selected layer is a part the park will not use.
+   *
+   * ⚠️ SAID ON THE BOARD RATHER THAN LEFT BLANK. The hit's reach and the tell's wind-up are read
+   * out while you draw them, and an asleep one has neither — a readout that simply went away
+   * would look like the stroke had not counted, which is the opposite of what happened.
+   */
+  const layerAsleep = !!petStep && petBudget.asleep.some((p) => p.layer === layer)
 
   /**
    * ⚠️ REBUILT FROM THE PICKERS EVERY TIME, which is what makes the colour and the size live:
@@ -1959,9 +2007,9 @@ export function PaintRoom() {
    */
   useEffect(() => {
     if (tool !== 'text') return
-    setNote(
-      'Drag a line for the size and angle, then type. Shift+Enter for a new line, Enter to place.',
-    )
+    setNote({
+      text: 'Drag a line for the size and angle, then type. Shift+Enter for a new line, Enter to place.',
+    })
     return () => setNote(null)
   }, [tool])
 
@@ -2110,11 +2158,12 @@ export function PaintRoom() {
    * drawing on every stroke, so the attack you are drawing has a reach and a bite right now and
    * nothing was showing them until you left the canvas.
    */
+  /* ⚠️ the park's move table, budget and all — see petBudget. An asleep hit has no move to read. */
   const hitNow = useMemo(() => {
-    if (!hitGuide) return null
-    const drawn = movesOf(petPreview).find((m) => m.from === 'hit')
+    if (!hitGuide || layerAsleep) return null
+    const drawn = movesOf(petPreview, petAllowed).find((m) => m.from === 'hit')
     return drawn ? { reach: drawn.reach, bite: drawn.bite } : null
-  }, [hitGuide, petPreview])
+  }, [hitGuide, layerAsleep, petPreview, petAllowed])
 
   /**
    * And what the wind-up you have drawn so far costs, while you are drawing it.
@@ -2133,8 +2182,11 @@ export function PaintRoom() {
     if (!petStep) return null
     const kind = kindOf(petPreview, layer)
     if (kind !== 'tell' && kind !== 'after') return null
-    const s = stagesOf(petPreview)
-    const a = movesOf(petPreview)[0]
+    if (layerAsleep) return ASLEEP_HERE
+    /* ⚠️ BOTH BUDGETED, OR NEITHER: the stages and the moves have to be read off the same parts,
+       or an asleep follow-through's hang is divided into moves that never had it */
+    const s = stagesOf(petPreview, petAllowed)
+    const a = movesOf(petPreview, petAllowed)[0]
     if (!a) return null
     /* ⚠️ A READOUT THAT CANNOT BE COMPUTED SAYS NOTHING, rather than saying NaN. This printed
        "knocks back NaN×" on every stroke for a while, which is worse than an empty corner: a
@@ -2153,12 +2205,13 @@ export function PaintRoom() {
     const t = times(open, open - s.hang)
     if (t === null || !Number.isFinite(s.push)) return null
     return `open ${t.toFixed(1)}× as long · knocks back ${s.push.toFixed(1)}×`
-  }, [petStep, layer, petPreview])
+  }, [petStep, layer, layerAsleep, petPreview, petAllowed])
 
+  /* ⚠️ the six the PARK will build, so an asleep hit is not one of them — see petBudget */
   const petMoves = useMemo(() => {
-    const table = movesOf(petPreview)
+    const table = movesOf(petPreview, petAllowed)
     return table.length ? table : null
-  }, [petPreview])
+  }, [petPreview, petAllowed])
 
   /**
    * What this drawing would be if somebody stood it up in the park.
@@ -2192,18 +2245,23 @@ export function PaintRoom() {
    *
    * ⚠️ AND `down` IS IN IT THOUGH IT IS NOT A LAYER, because from where somebody is standing it
    * is the same question — "what can this creature do that I have not drawn". That it lives on a
-   * frame rather than a layer is an implementation detail they should not have to hold.
+   * frame rather than a layer is an implementation detail they should not have to hold. A frame
+   * is not a part, so the budget never puts it to sleep.
+   *
+   * ⚠️ AND A DRAWN LAYER THE PARK WILL NOT USE IS ASLEEP, NOT ✓ — see fightRow.
    */
-  const petFight = useMemo(() => {
-    const kinds = new Set(rigOf(petPreview).map((p) => p.kind))
-    return [
-      { word: 'tell', has: kinds.has('tell') },
-      { word: 'hit', has: kinds.has('hit') },
-      { word: 'after', has: kinds.has('after') },
-      { word: 'spell', has: kinds.has('spell') },
-      { word: 'down pose', has: poseFrame(petPreview, 'down') >= 0 },
-    ]
-  }, [petPreview])
+  const petFight = useMemo(
+    () => [
+      ...fightRow(petRig, petAllowed),
+      {
+        word: 'down pose',
+        state: poseFrame(petPreview, 'down') >= 0 ? ('awake' as const) : ('none' as const),
+      },
+    ],
+    [petRig, petAllowed, petPreview],
+  )
+  /* the one line under "So far:" when the park will not use everything drawn — see asleepLine */
+  const petAsleep = useMemo(() => asleepLine(petBudget), [petBudget])
 
   const petBoss = useMemo(() => {
     const t = temperOf(petPreview)
@@ -4246,7 +4304,12 @@ export function PaintRoom() {
           behind it is the page telling you where the paint ends and the page begins. */}
         {note && (
           <p className="muted paint-note" role="status">
-            {note}
+            {note.text}
+            {/* ⚠️ A LINK IN A SENTENCE, so it is the sentence's size rather than a button's — the
+                prose exclusion the audit makes. It is the room the sentence names, and the
+                sentence was already telling people to walk there by hand. */}
+            {note.link && <a href={note.link.to}>{note.link.label}</a>}
+            {note.then}
           </p>
         )}
 
@@ -4428,10 +4491,13 @@ export function PaintRoom() {
                  * exists at all. A list of buttons tells you what you could press; this tells
                  * you where you are in it, and the gaps are the instructions.
                  */}
+                {/* ⚠️ ◌ FOR ASLEEP, which is neither: ✓ promised a move the park would not
+                    give, and ○ would ask for a part that is already drawn */}
                 <span className="muted paint-pet-has">
                   {petFight.map((f) => (
-                    <span key={f.word} className={f.has ? 'is-on' : ''}>
-                      {f.has ? '✓' : '○'} {f.word}
+                    <span key={f.word} className={f.state === 'awake' ? 'is-on' : ''}>
+                      {f.state === 'awake' ? '✓' : f.state === 'asleep' ? '◌' : '○'} {f.word}
+                      {f.state === 'asleep' && ' (asleep)'}
                     </span>
                   ))}
                 </span>
@@ -4468,6 +4534,10 @@ export function PaintRoom() {
                       ? `So far: ${petParts.join(', ')}`
                       : 'Nothing is named yet, so all of it just breathes.'}
                 </span>
+                {/* ⚠️ ONLY WHEN SOMETHING IS ASLEEP — and it states, it does not suggest. Paint
+                    never refuses a part; this is the one place it says the park will not use
+                    one. See asleepLine. */}
+                {petAsleep && <span className="muted">{petAsleep}</span>}
                 {/**
                   ⚠️ THE NAME IS THE LOOK; THIS IS WHAT IT IS. Widening the word list covers the
                   common case — a cape flaps now because `cape` reads as a wing — but a sword that
@@ -4878,14 +4948,19 @@ export function PaintRoom() {
                 : keepTrouble() === 'full'
                   ? 'Your gallery is full — delete a picture to make room for this one.'
                   : 'Nothing to keep yet.'
-            setNote(
-              why
+            const said = {
+              text: why
                 ? why
                 : gallerySaved()
                   ? `Kept “${item!.name}”`
                   : `“${item!.name}” is here for now, but this browser is out of room — delete a picture to keep it for good.`,
+            }
+            setNote(said)
+            /* clears only itself — see the same line in finishPet */
+            window.setTimeout(
+              () => setNote((now) => (now === said ? null : now)),
+              item && gallerySaved() ? 4000 : 9000,
             )
-            window.setTimeout(() => setNote(null), item && gallerySaved() ? 4000 : 9000)
             if (item) setGalleryOpen(true)
           }}
         >
@@ -5062,7 +5137,7 @@ export function PaintRoom() {
           this was 300px across, which puts a creature at seventeen pixels — the one number the
           field exists to show, shown too small to see. A thing you drive takes the room over and
           gives the board back when you are done. */}
-      {trying && <TryField art={petPreview} onDone={() => setTrying(false)} />}
+      {trying && <TryField art={petPreview} allowed={petAllowed} onDone={() => setTrying(false)} />}
       <div
         className={
           'paint-board' +
@@ -5137,11 +5212,13 @@ export function PaintRoom() {
                   on the page edge and the dashed line coincides with the board's own border,
                   where it is invisible — watched exactly that. The line being lost is fine
                   because the answer is then simply "the edge", but only if something says it. */}
-              {hitNow
-                ? `reach ${hitNow.reach.toFixed(1)} · hits for ${hitNow.bite}`
-                : hitGuide.pinched
-                  ? 'full reach — the edge of the page'
-                  : 'full reach'}
+              {layerAsleep
+                ? ASLEEP_HERE
+                : hitNow
+                  ? `reach ${hitNow.reach.toFixed(1)} · hits for ${hitNow.bite}`
+                  : hitGuide.pinched
+                    ? 'full reach — the edge of the page'
+                    : 'full reach'}
             </b>
           </span>
         )}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   ALL_SECTIONS,
+  gameFromHash,
+  MINIONS_AT,
   navFor,
   PLACES,
   SECTION_ALIASES,
@@ -234,5 +236,63 @@ describe('a room can be reached by the name it shows', () => {
       expect(SECTION_ALIASES[to]).toBeUndefined()
       expect(sectionOf('#' + from)).toBe(to)
     }
+  })
+})
+
+/**
+ * Which game the games room opens, given the hash the tab arrived with and the hash it has now.
+ *
+ * ⚠️ THE ONE IT ARRIVED WITH USED TO WIN WHENEVER IT WAS A GAMES HASH, so a tab opened on
+ * `#games` — or refreshed while on the Minions room, whose address bar says `#games` — opened
+ * the menu for every later link, including `#games?play=minions`. Paint's "find them in 🐾
+ * Minions" could not be a link that worked in exactly the tabs most likely to follow it.
+ */
+describe('the game a hash names', () => {
+  it('follows a link that names a game, whatever the tab landed on', () => {
+    for (const landed of ['', '#home', '#games', '#paint', '#minions', '#snake?room=abc'])
+      expect([landed, gameFromHash(landed, '#games?play=minions')]).toEqual([landed, 'minions'])
+  })
+
+  /* ⚠️ the alias case the landing hash exists for: App rewrites `#minions` to `#games` first */
+  it('still opens the room a tab arrived for, once the address bar has been rewritten', () => {
+    expect(gameFromHash('#minions', '#games')).toBe('minions')
+    expect(gameFromHash('#pets', '#games')).toBe('minions')
+    expect(gameFromHash('#snake?room=abc', '#games?room=abc')).toBe('snake')
+  })
+
+  it('opens the menu when neither hash names a game', () => {
+    expect(gameFromHash('#paint', '#games')).toBeNull()
+    expect(gameFromHash('#home', '#games')).toBeNull()
+    expect(gameFromHash('', '#games')).toBeNull()
+  })
+
+  /* ⚠️ `?room=` is Chat's too — see App's room links — so only a games base may name Snake */
+  it('does not take a chat thread for a snake room', () => {
+    expect(gameFromHash('#home', '#chat?room=abc')).toBeNull()
+    expect(gameFromHash('#games', '#chat?room=abc')).toBeNull()
+  })
+
+  it('takes a park invite and a play= from the current hash over an older landing', () => {
+    expect(gameFromHash('#snake?room=abc', '#games?play=park&park=host')).toBe('park')
+    expect(gameFromHash('#minions', '#games?play=snake')).toBe('snake')
+  })
+})
+
+describe('the way into the Minions room', () => {
+  /**
+   * ⚠️ NOT `#minions`. That is an alias, so App rewrites it to a bare `#games` before a room that
+   * was not already open can read it, and the games room then has only the landing hash to go on
+   * — which is the menu in most tabs. A hash whose base IS its section is left alone, query and
+   * all.
+   */
+  it('is a hash App leaves alone, so its query survives', () => {
+    const base = MINIONS_AT.replace(/^#/, '').split('?')[0]
+    expect(sectionOf(MINIONS_AT)).toBe('games')
+    expect(base).toBe(sectionOf(MINIONS_AT))
+  })
+
+  it('opens the Minions room from any tab', () => {
+    for (const landed of ['', '#home', '#games', '#paint?make=minion', '#snake?room=abc'])
+      expect([landed, gameFromHash(landed, MINIONS_AT)]).toEqual([landed, 'minions'])
   })
 })

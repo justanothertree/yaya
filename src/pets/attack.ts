@@ -971,7 +971,12 @@ const AFTER_PUSH = 0.9
 /** nothing drawn: every stage is the hit's own layer and nothing is slower — see posedAt */
 export const NO_STAGES: Stages = { wind: null, after: null, slow: 0, hang: 0, push: 1 }
 
-export const stagesOf = (art: Drawing): Stages => stagesFrom(rigOf(art))
+/**
+ * @param allowed as movesOf's: -1, the default, for a creature that is only being drawn or posed.
+ * The paint room's wind-up readout passes the budget, so it times the moves the park will build.
+ */
+export const stagesOf = (art: Drawing, allowed = -1): Stages =>
+  stagesFrom(inPlay(rigOf(art), allowed))
 
 export function stagesFrom(parts: Part[]): Stages {
   const wind = parts.find((p) => p.kind === 'tell')
