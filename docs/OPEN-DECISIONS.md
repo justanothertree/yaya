@@ -1610,3 +1610,47 @@ them. Three ways it could go:
 
 **If it keeps waiting:** nothing breaks. A non-rider at the stage has the line over the top of their
 toy for about 20 s a stop while a tour is going.
+
+---
+
+## 29. ~~The shared read helper~~ — DONE 1 Dec 2026
+
+Nothing is asked here: this closes out the work proposal #491 started, so it is not taken for
+open. **A read that fails is said as a failure, never drawn as an empty answer or saved back over
+real data.** Every Supabase read in `src/` goes through `read()` (`src/lib/read.ts`), and the lint
+gate refuses a bare one: `no-restricted-syntax` is an **error** in `eslint.config.js` at a count of
+zero, so the ratchet that counted them down is gone.
+
+**Released** (merge times EST; from #497 on, each with exact-head CI, a merge pinned to that SHA,
+post-merge CI and the live build checked for the merge commit):
+
+| PR   | What                                                                    | Merged           |
+| ---- | ----------------------------------------------------------------------- | ---------------- |
+| #486 | Failed reads never shown as empty or saved back over real data          | 28 Nov, 6:40 AM  |
+| #494 | The helper itself, with the privacy and data-loss sites on it first     | 29 Nov, 11:08 PM |
+| #496 | A ratchet on the bare-read count                                        | 30 Nov, 1:00 PM  |
+| #497 | Chat                                                                    | 30 Nov, 7:43 PM  |
+| #500 | Profile                                                                 | 1 Dec, 7:32 AM   |
+| #502 | Profile call                                                            | 1 Dec, 8:05 AM   |
+| #503 | Account and Admin                                                       | 1 Dec, 12:27 PM  |
+| #505 | The last four: your profile, pool names, admin, trophies (Investments)  | 1 Dec, 1:32 PM   |
+| #507 | The rule at error, the ratchet removed                                  | 1 Dec, 1:41 PM   |
+| #506 | The relay's six: a check that could not be made is a 503, not a refusal | 1 Dec, 1:50 PM   |
+
+#506 went out under the Render rule: no WebSocket had been accepted by the running instance before
+the merge, and relay-smoke saw the new build answer afterwards.
+
+**What could not be verified from production**, and what stands in for it:
+
+- **The relay's new answers.** `/ice` and the import now answer 503 "could not check" when Supabase
+  cannot be asked, and `/ice` says how long its TURN credentials have left (`expiresIn`), so a call
+  lets dead credentials go. Making production give either needs a Supabase outage or a member's
+  token. `scripts/relay-fail-closed.test.mjs` and `src/voice/iceExpiry.test.ts` cover them, except
+  the three lines that attach `expiresIn` to `/ice`'s answer: the harness cannot mint TURN. If those
+  broke, the client falls back to trusting credentials for the half hour the relay promises.
+- **Investments' failure paths for an admin**: Retry, a failed portfolio read, and signing out while
+  on "All accounts". They need a signed-in admin; the Browser pane has no session, so they rest on
+  `src/sections/Investments.admin.test.tsx`. On the live site: sign out while on All accounts, and
+  the sample page should show no member's account.
+- **`setMembers([])` in the sign-out reset.** A defensive line no screen can reveal, so no test can
+  tell it is there. It is kept, and the commit that added it says so.
