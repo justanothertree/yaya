@@ -135,6 +135,35 @@ describe('found in review', () => {
   })
 })
 
+describe('found in the third review', () => {
+  const CY = { ...MEMBER, user_id: 'u2', username: 'cy', display_name: 'Cy', first_name: 'Cy' }
+
+  /* the reset when a member opens was hidden by that member's own read landing at once: held here,
+     so the editor is looked at between being drawn and its features answering */
+  it('opening the next member clears the last one’s failure before its own read lands', async () => {
+    const cyFeatures = held()
+    answers.list_members = [ok([MEMBER, CY])]
+    answers.admin_get_member = [ok([MEMBER]), ok([CY])]
+    answers.admin_member_features = [refused, held().p, cyFeatures.p]
+    render(<AdminPanel />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /^Members/ }))
+    await settle()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]) // Bo: fails
+    await settle()
+    const notice = screen.getByText(/Couldn.t load their features/)
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' })) // still out
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' })) // Cy, his read held
+    await settle()
+    expect(screen.queryByText(/their features/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retrying…' })).toBeNull()
+    cyFeatures.release(ok([{ feature: 'finance', enabled: true }]))
+    await settle()
+    expect(finance()?.checked).toBe(true)
+  })
+})
+
 describe('bug reports', () => {
   it('names the sender when the lookup answers', async () => {
     render(<BugsPanel onCount={() => {}} />)
