@@ -15,6 +15,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MatchError, type MatchView } from './cloud'
+import { BACKGAMMON_FORCED } from './forcedFixtures'
 import { MATCH_TOYS } from './games'
 import { useLabMatch } from './useLabMatch'
 import { tidy } from '../../gpu/dartsRoom'
@@ -395,6 +396,36 @@ describe('a toy whose row says confirm', () => {
   })
 })
 
+describe('choose: a move proposed on any toy, for the one move whose confirm is its own', () => {
+  it('H15: on a tap toy, choose waits for Send and Undo takes it back; play beside it still goes', async () => {
+    const { result } = await open('gomoku')
+    act(() => {
+      expect(result.current.choose(0)).toBe(true)
+    })
+    expect(net.sends).toEqual([])
+    expect(result.current.hasPending).toBe(true)
+    expect(result.current.canUndo).toBe(true)
+    // a tap while it waits is not a second move
+    act(() => {
+      expect(result.current.play(1)).toBe(false)
+    })
+    expect(net.sends).toEqual([])
+    act(() => result.current.undo())
+    expect(result.current.hasPending).toBe(false)
+    act(() => void result.current.choose(0))
+    act(() => result.current.send())
+    expect(net.sends).toEqual([['m1', 3, 0]])
+  })
+  it('H16: choose refuses what is not a move, as play does', async () => {
+    const { result } = await open('gomoku')
+    // 84 is taken on the board at seq 3
+    act(() => {
+      expect(result.current.choose(84)).toBe(false)
+    })
+    expect(result.current.hasPending).toBe(false)
+  })
+})
+
 describe('a toy whose row says perform (Darts)', () => {
   it('H8: a throw that could not be sent is offered again, and never undone', async () => {
     const darts = MATCH_TOYS.darts.rulesFor({})!
@@ -417,57 +448,3 @@ describe('a toy whose row says perform (Darts)', () => {
     ])
   })
 })
-
-/**
- * Backgammon, seat 0 to play 6-4 from the bar, where the only two orders end in the same place:
- * found by seeded random play (seed 5) for docs/2026-11-30-lab-send-on-tap.md.
- */
-const BACKGAMMON_FORCED = {
-  open: [2, 5],
-  turns: [
-    [5, 2, 16, 21, 0, 2],
-    [6, 5, 23, 17, 5, 0],
-    [3, 2, -1, 2, 2, 4],
-    [6, 1, 7, 1, 23, 22],
-    [3, 4, 11, 14, 18, 22],
-    [6, 3, -1, 21, 12, 6],
-    [6, 1, -1, 0, 16, 22],
-    [3, 5, -1, 19, 6, 3],
-    [4, 3, 18, 21, 16, 20],
-    [3, 4, -1, 21, 12, 8],
-    [2, 5, -1, 1, 11, 16],
-    [3, 6, -1, 21, 8, 2],
-    [6, 2, -1, 1, 11, 17],
-    [2, 6],
-    [4, 3, 1, 4, 11, 15],
-    [1, 1, -1, 23, 2, 1, 7, 6, 7, 6],
-    [1, 5, -1, 0, 15, 20],
-    [1, 3, 6, 5, 5, 2],
-    [3, 1, 14, 15, 20, 23],
-    [2, 2],
-    [4, 5, 16, 20, 18, 23],
-    [4, 1],
-    [2, 1, 0, 1, 11, 13],
-    [6, 6],
-    [1, 3, 13, 14, 4, 7],
-    [3, 1, -1, 21],
-    [5, 5, 4, 9, 9, 14, 15, 20, 18, 23],
-    [4, 6, -1, 18, 5, 1],
-    [5, 6, -1, 4],
-    [4, 6, 19, 15, 12, 6],
-    [6, 2, -1, 1, 4, 10],
-    [6, 2, -1, 18, 2, 0],
-    [5, 4, -1, 3, 3, 8],
-    [5, 2, -1, 19, 5, 3],
-    [5, 3, 14, 19, 17, 20],
-    [3, 4, -1, 21, 6, 2],
-    [1, 4, 7, 11, 8, 9],
-    [2, 1, 15, 13, 2, 1],
-    [4, 3, -1, 2, 2, 6],
-    [2, 2],
-    [2, 2, 20, 22, 11, 13, 20, 22, 13, 15],
-    [1, 4],
-    [3, 2, 10, 13, 20, 22],
-  ],
-  dice: [6, 4],
-}

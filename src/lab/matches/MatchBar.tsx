@@ -64,7 +64,10 @@ export function MatchBar({ lm, sides }: { lm: LabMatch; sides: [string, string] 
         <span className="muted">· by turns · {seats}</span>
       </p>
       <p className="mc-line" aria-live="polite">
-        {matchLine(v, lm.sending ? 'sending' : lm.hasPending ? 'chosen' : 'none')}
+        {matchLine(
+          v,
+          lm.sending ? 'sending' : lm.hasPending ? (lm.canUndo ? 'chosen' : 'kept') : 'none',
+        )}
       </p>
       {/* a send's own failure is said at the thumb, by MatchSend, and not twice */}
       {lm.error && lm.error !== lm.sendError && (

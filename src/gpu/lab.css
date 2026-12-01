@@ -7103,6 +7103,14 @@ div.beat-banner {
   border: 2px solid #e6a700;
   background: color-mix(in oklab, #ffd34d, transparent 70%);
 }
+/* a box that would score 0, asking once before it is crossed out (YachtDemo): the question is
+   the box itself, in its own row, so the second press lands where the first did */
+.yt-box.is-asking {
+  border: 2px solid #c2410c;
+  background: color-mix(in oklab, #c2410c, transparent 80%);
+  font-size: 0.8rem;
+  line-height: 1.1;
+}
 .yt-done {
   font-weight: 700;
 }

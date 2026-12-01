@@ -56,9 +56,10 @@ export function resultWords(v: MatchView): string {
 
 /**
  * Where the viewer's own move stands: none made yet, one chosen and waiting on Send (a confirm toy,
- * or a send that never arrived), or one on its way to the server.
+ * or a send that never arrived), one kept for Send again that cannot be taken back (a performance
+ * whose send never arrived: a ball let go, a putt struck), or one on its way to the server.
  */
-export type MoveState = 'none' | 'chosen' | 'sending'
+export type MoveState = 'none' | 'chosen' | 'kept' | 'sending'
 
 /** the match's status line, for the match itself */
 export function matchLine(v: MatchView, move: MoveState = 'none'): string {
@@ -82,9 +83,11 @@ export function matchLine(v: MatchView, move: MoveState = 'none'): string {
           ? 'Sending your move…'
           : move === 'chosen'
             ? 'Send your move, or undo it and choose again.'
-            : v.mode === 'together'
-              ? 'Your turn to move for the two of you.'
-              : 'Your move.'
+            : move === 'kept'
+              ? 'Your move is kept as you made it: send it again.'
+              : v.mode === 'together'
+                ? 'Your turn to move for the two of you.'
+                : 'Your move.'
       if (v.canClaim)
         return `${them} hasn’t moved in 7 days. You can claim the win, or keep waiting.`
       return `${them}’s move${v.turnSince ? ` · since ${ago(v.turnSince)}` : ''}.`

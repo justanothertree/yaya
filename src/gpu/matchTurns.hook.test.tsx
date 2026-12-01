@@ -14,20 +14,39 @@
  * legal move each side has, so "the move that went" cannot be read off an opening position, and a
  * send at the wrong `seq` (every view is at 5) or for the wrong square fails.
  */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ComponentType } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MatchError, type MatchView } from '../lab/matches/cloud'
 import { MatchSend } from '../lab/matches/MatchBar'
 import type { LabMatch } from '../lab/matches/useLabMatch'
 import { MATCH_TOYS } from '../lab/matches/games'
+import {
+  BACKGAMMON_FORCED,
+  BACKGAMMON_OPENING,
+  CHESS_FORCED,
+  DRAUGHTS_FORCED,
+} from '../lab/matches/forcedFixtures'
 import type { Rules, Seat } from '../lab/social/room'
-import { colOf, rowOf } from './draughts'
+import { colOf, moves as draughtsMoves, rowOf } from './draughts'
 import { rescueFocus } from './focusRescue'
 import { HOLES } from './halma'
+import { at, emptyBuild } from './shadowbox'
+import { clueOf, standIn } from './shadowboxRoom'
 import { PASS } from './goboard'
 import { SWAP } from './hexRoom'
 import { ArtilleryDemo } from './ArtilleryDemo'
+import { BackgammonDemo } from './BackgammonDemo'
+import { BowlingDemo } from './BowlingDemo'
+import { CodebreakerDemo } from './CodebreakerDemo'
+import { DiceDemo } from './DiceDemo'
+import { EightsDemo } from './EightsDemo'
+import { PuttDemo } from './PuttDemo'
+import { RpsDemo } from './RpsDemo'
+import { SeaBattleDemo } from './SeaBattleDemo'
+import { ShadowboxDemo } from './ShadowboxDemo'
+import { ShutDemo } from './ShutDemo'
+import { YachtDemo } from './YachtDemo'
 import { BreakthroughDemo } from './BreakthroughDemo'
 import { ChessDemo } from './ChessDemo'
 import { CubeDemo } from './CubeDemo'
@@ -51,6 +70,10 @@ const net = vi.hoisted(() => ({
   sends: [] as unknown[][],
   /** how lab-move answers the next send: never, unless a case says otherwise */
   answer: null as null | (() => Promise<unknown>),
+  /** what lab-move shows the viewer of their own hidden side: a fleet, a code, a hand */
+  hidden: null as unknown,
+  /** the computer's next replies at chess, as UCI, for the case that plays alone; else its own */
+  chessReplies: [] as string[],
 }))
 vi.mock('../finance/auth', () => ({ peekPersistedUserId: () => 'me' }))
 vi.mock('../voice/voiceSession', () => ({
@@ -71,6 +94,18 @@ vi.mock('../lab/matches/useMatchChat', () => ({
   }),
 }))
 vi.mock('../lab/matches/useSignedIn', () => ({ useSignedIn: () => true }))
+vi.mock('./chess', async (orig) => {
+  const real = await orig<typeof import('./chess')>()
+  return {
+    ...real,
+    choose: (...a: Parameters<typeof real.choose>) => {
+      const next = net.chessReplies.shift()
+      const m =
+        next && real.moves(a[0]).find((x) => `${real.sqName(x.from)}${real.sqName(x.to)}` === next)
+      return m ?? real.choose(...a)
+    },
+  }
+})
 vi.mock('../lab/matches/cloud', async (orig) => {
   const real = await orig<typeof import('../lab/matches/cloud')>()
   return {
@@ -79,6 +114,18 @@ vi.mock('../lab/matches/cloud', async (orig) => {
     sendMove: (...a: unknown[]) => {
       net.sends.push(a)
       return net.answer ? net.answer() : new Promise(() => {})
+    },
+    myHidden: async () => structuredClone(net.hidden),
+  }
+})
+/* the GPU stage, which has no device here: it says it is live, so a toy that keeps its match's
+   controls behind a working GPU (Shadow box) shows them, and draws nothing */
+vi.mock('./LabStage', async () => {
+  const { useEffect } = await import('react')
+  return {
+    LabStage: ({ onLive }: { onLive?: (live: boolean) => void }) => {
+      useEffect(() => onLive?.(true), [onLive])
+      return null
     },
   }
 })
@@ -160,6 +207,8 @@ const square = (name: string) => {
   if (!b) throw new Error(`no square named ${name}`)
   return b
 }
+/** a draughts square by the name the toy gives it: its column letter and row from the bottom */
+const drName = (i: number) => `${'abcdefgh'[colOf(i)]}${8 - rowOf(i)}`
 const press = (el: Element) => act(() => void fireEvent.click(el))
 const key = (el: Element, k: string) => act(() => void fireEvent.keyDown(el, { key: k }))
 
@@ -174,6 +223,8 @@ beforeEach(() => {
   net.view = null
   net.sends = []
   net.answer = null
+  net.hidden = null
+  net.chessReplies = []
 })
 afterEach(() => {
   cleanup()
@@ -488,24 +539,31 @@ describe('from-then-to boards send on the tap that completes the move', () => {
     wentOnTap(rules, m)
   })
 
-  it('Draughts: a take', async () => {
+  it('Draughts: a take with a choice of men goes on its landing', async () => {
     const rules = MATCH_TOYS.draughts.rulesFor({})!
-    // seat 1's one move is the take 10 to 17 (docs/2026-11-30-lab-send-on-tap.md)
+    // the top side to move with two takes on, 4 to 13 and 5 to 12 (found by seeded random play):
+    // nothing forced, so the man is picked first and the landing sends, as any other move
     const g = rules.decode({
       moves: [
-        [21, 16],
-        [9, 14],
-        [24, 21],
-        [14, 17],
-        [21, 14],
+        [22, 18],
+        [9, 13],
+        [21, 17],
+        [13, 22],
+        [26, 17],
+        [8, 13],
+        [17, 8],
       ],
     })
+    expect(draughtsMoves(g.g).map((x) => x.path)).toEqual([
+      [4, 13],
+      [5, 12],
+    ])
     await open(DraughtsDemo, 'draughts', {}, g, 1)
-    const name = (i: number) => `${'abcdefgh'[colOf(i)]}${8 - rowOf(i)}`
-    await press(square(name(10)))
+    await press(square(drName(4)))
     expect(net.sends).toEqual([])
-    await press(square(name(17)))
-    wentOnTap(rules, [10, 17])
+    expect(sendLeft()).toBe(false)
+    await press(square(drName(13)))
+    wentOnTap(rules, [4, 13])
   })
 })
 
@@ -592,14 +650,6 @@ describe('a confirm stays where it protects something', () => {
     expect(screen.getByRole('button', { name: 'Aim again' })).toBeTruthy()
     await press(take)
     expect(net.sends).toHaveLength(1)
-  })
-
-  it('Artillery: Fire still proposes the shot until 3B', async () => {
-    const rules = MATCH_TOYS.artillery.rulesFor({})!
-    await open(ArtilleryDemo, 'artillery', {}, rules.fresh('versus'))
-    await press(screen.getByRole('button', { name: /Fire/ }))
-    expect(net.sends).toEqual([])
-    expect(screen.getByRole('button', { name: 'Send move' })).toBeTruthy()
   })
 })
 
@@ -725,5 +775,520 @@ describe('the corner, asked directly', () => {
       <MatchSend lm={kept({ hasPending: false, sendError: null, sending: true })} />,
     )
     expect(container.innerHTML).toBe('')
+  })
+})
+
+/* ── step 3B: the presses, the performances, Sea battle's shots and the forced moves ────────── */
+
+describe('a labelled press sends on the press', () => {
+  it('Ten thousand: Keep and roll, once', async () => {
+    const rules = MATCH_TOYS.dice.rulesFor({})!
+    // a 5 kept and four more rolled; now 1 2 3 4 6 on the table, the 1 the one die that scores
+    const g = rules.decode({
+      log: [
+        [5, 2, 2, 3, 4, 6],
+        [0, 0, 0],
+        [1, 2, 3, 4, 6],
+      ],
+    })
+    await open(DiceDemo, 'dice', {}, g)
+    await press(screen.getByRole('button', { name: 'Die showing 1' }))
+    expect(net.sends).toEqual([])
+    await press(screen.getByRole('button', { name: /^Keep and roll 4/ }))
+    wentOnTap(rules, { keep: [0], bank: false })
+  })
+
+  it('Ten thousand: Keep and bank, once', async () => {
+    const rules = MATCH_TOYS.dice.rulesFor({})!
+    const g = rules.decode({
+      log: [
+        [5, 2, 2, 3, 4, 6],
+        [0, 0, 0],
+        [1, 2, 3, 4, 6],
+      ],
+    })
+    await open(DiceDemo, 'dice', {}, g)
+    await press(screen.getByRole('button', { name: 'Die showing 1' }))
+    // the 50 kept before and the 100 now
+    await press(screen.getByRole('button', { name: /^Keep and bank 150/ }))
+    wentOnTap(rules, { keep: [0], bank: true })
+  })
+
+  describe('Yacht', () => {
+    const rules = () => MATCH_TOYS.yacht.rulesFor({})!
+    /** one box each filled, and now 6 6 1 2 3 on the table with two rolls left */
+    const sixes = () =>
+      rules().decode({
+        log: [
+          [1, 1, 2, 3, 4],
+          [9, 0],
+          [2, 2, 3, 4, 5],
+          [9, 1],
+          [6, 6, 1, 2, 3],
+        ],
+      })
+
+    it('12 in sixes goes on the one press', async () => {
+      await open(YachtDemo, 'yacht', {}, sixes())
+      await press(screen.getByRole('button', { name: 'Score 12 in sixes' }))
+      wentOnTap(rules(), { box: 'sixes' })
+    })
+
+    it('Roll again goes on the press, with the dice kept', async () => {
+      await open(YachtDemo, 'yacht', {}, sixes())
+      await press(screen.getByRole('button', { name: 'Die 1 showing 6' }))
+      await press(screen.getByRole('button', { name: 'Die 2 showing 6' }))
+      expect(net.sends).toEqual([])
+      await press(screen.getByRole('button', { name: /Roll again/ }))
+      wentOnTap(rules(), { hold: [true, true, false, false, false] })
+    })
+
+    it('a box that would score 0 asks once in place, and the second press crosses it out', async () => {
+      await open(YachtDemo, 'yacht', {}, sixes())
+      await press(screen.getByRole('button', { name: 'Score 0 in yacht' }))
+      expect(net.sends).toEqual([])
+      expect(sendLeft()).toBe(false)
+      // asked on the box itself, which keeps its place in the card
+      const asking = screen.getByRole('button', { name: /^Cross out Yacht\?/ })
+      expect(asking.closest('tr')?.querySelector('th')?.textContent).toMatch(/^Yacht/)
+      await press(asking)
+      wentOnTap(rules(), { box: 'yacht' })
+    })
+
+    it('any other press while a zero asks only takes the question away: the neighbour is not scored', async () => {
+      await open(YachtDemo, 'yacht', {}, sixes())
+      await press(screen.getByRole('button', { name: 'Score 0 in yacht' }))
+      // Choice is the row above Yacht, 44 by 32 like it: a slip there must not score it
+      await press(screen.getByRole('button', { name: 'Score 18 in choice' }))
+      expect(net.sends).toEqual([])
+      expect(screen.queryByRole('button', { name: /^Cross out/ })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Score 0 in yacht' })).toBeTruthy()
+      // and a press after that is a press again
+      await press(screen.getByRole('button', { name: 'Score 18 in choice' }))
+      wentOnTap(rules(), { box: 'choice' })
+    })
+  })
+
+  describe('Shut the box', () => {
+    const rules = () => MATCH_TOYS.shut.rulesFor({})!
+    const bit = (...t: number[]) => t.reduce((a, x) => a | (1 << (x - 1)), 0)
+    /**
+     * the 9, 8 and 7 shut, two dice chosen, then the 6, 2 and 3 shut: the 1, 4 and 5 left, and one
+     * die or two to choose again (a roll is its faces, a shut 0 and the tiles' bits, a choice 9)
+     */
+    const log = [
+      [6, 3],
+      [0, bit(9)],
+      [4, 4],
+      [0, bit(8)],
+      [5, 2],
+      [0, bit(7)],
+      [9, 2],
+      [6, 5],
+      [0, bit(2, 3, 6)],
+    ]
+
+    it('Roll two and Roll one each go on the press', async () => {
+      const g = rules().decode({ log })
+      expect(g.due).toBe('dice')
+      await open(ShutDemo, 'shut', {}, g)
+      await press(screen.getByRole('button', { name: /Roll two/ }))
+      wentOnTap(rules(), { dice: 2 })
+      cleanup()
+      net.sends = []
+      await open(ShutDemo, 'shut', {}, g)
+      await press(screen.getByRole('button', { name: /Roll one/ }))
+      wentOnTap(rules(), { dice: 1 })
+    })
+
+    it('with a choice of tiles, the tile that completes the total sends', async () => {
+      // all nine up and 7 to shut: the 7, or 6 and 1, or 5 and 2, or 4 and 3 …
+      const g = rules().decode({ log: [[3, 4]] })
+      await open(ShutDemo, 'shut', {}, g)
+      await press(screen.getByRole('button', { name: '4: up' }))
+      expect(net.sends).toEqual([])
+      await press(screen.getByRole('button', { name: '3: up' }))
+      wentOnTap(rules(), { shut: bit(3, 4) })
+    })
+
+    it('with one way to make the total, a tap on any of its tiles sends it whole', async () => {
+      // the 1, 4 and 5 up and 9 to shut: only the 4 and the 5 make it
+      const g = rules().decode({ log: [...log, [9, 2], [5, 4]] })
+      expect(g.up[0]).toBe(bit(1, 4, 5))
+      await open(ShutDemo, 'shut', {}, g)
+      expect(screen.getByRole('button', { name: '1: up' })).toBeTruthy()
+      const five = screen.getByRole('button', { name: /^5: up/ })
+      expect(five.getAttribute('aria-label')).toBe('5: up, one of the only two that make 9')
+      await press(five)
+      wentOnTap(rules(), { shut: bit(4, 5) })
+    })
+  })
+
+  describe('Rock, paper, scissors', () => {
+    const settings = { firstTo: 3 }
+    const rules = () => MATCH_TOYS.rps.rulesFor(settings)!
+    /** two rounds played, the challenger to seal the third */
+    const third = () =>
+      rules().decode({
+        rounds: [
+          [0, 1],
+          [2, 2],
+        ],
+        sealed: false,
+      })
+
+    it('a hand goes on the press', async () => {
+      await open(RpsDemo, 'rps', settings, third())
+      await press(screen.getByRole('button', { name: /scissors/i }))
+      wentOnTap(rules(), { play: 2 })
+    })
+
+    it('a number key goes on the key', async () => {
+      await open(RpsDemo, 'rps', settings, third())
+      // from the page, as a real key comes: the toy listens on the window, where it bubbles to
+      await act(() => void fireEvent.keyDown(document.body, { code: 'Digit2', key: '2' }))
+      wentOnTap(rules(), { play: 1 })
+    })
+  })
+
+  describe('Codebreaker', () => {
+    const settings = {}
+    const rules = () => MATCH_TOYS.codebreaker.rulesFor(settings)!
+    const colour = (name: string) =>
+      press(screen.getByRole('button', { name: new RegExp(`^${name} \\(key`) }))
+
+    it('the turn that also hides your code says so on the press, and sends both at once', async () => {
+      // the friend hid theirs with their yes; the challenger's first guess hides theirs
+      const g = rules().decode({ placed: [false, true], guesses: [] })
+      await open(CodebreakerDemo, 'codebreaker', settings, g)
+      for (const c of ['red', 'blue', 'green', 'yellow']) await colour(c)
+      expect(net.sends).toEqual([])
+      await press(screen.getByRole('button', { name: '🔒 Hide my code and guess' }))
+      expect(sendLeft()).toBe(false)
+      expect(net.sends).toHaveLength(1)
+      const m = rules().readMove(net.sends[0][2])!
+      expect(m.guess).toEqual([0, 1, 2, 3])
+      expect(m.code).toHaveLength(4)
+      expect(rules().legal(g, m, 0)).toBe(true)
+      expect(screen.getByText('Sending your move…')).toBeTruthy()
+    })
+
+    it('a later guess goes on Guess', async () => {
+      net.hidden = [5, 4, 3, 2]
+      const g = rules().decode({
+        placed: [true, true],
+        guesses: [
+          [0, 0, 1, 1, 0, 1],
+          [3, 3, 4, 4, 1, 0],
+        ],
+      })
+      await open(CodebreakerDemo, 'codebreaker', settings, g)
+      for (const c of ['teal', 'violet', 'orange', 'green']) {
+        if (screen.queryByRole('button', { name: new RegExp(`^${c} \\(key`) })) await colour(c)
+      }
+      // six colours here: teal is not one, so the guess is violet, orange, green … and one more
+      await colour('red')
+      await press(screen.getByRole('button', { name: /^Guess \(2 of 10\)/ }))
+      wentOnTap(rules(), { guess: [4, 5, 2, 0] })
+    })
+  })
+
+  describe('Shadow box', () => {
+    const Toy = () => <ShadowboxDemo running setRunning={() => {}} onAdapter={() => {}} />
+    /** a box of two stacks, front and side lamps on */
+    const boxA = () => {
+      const build = emptyBuild()
+      build[at(1, 1)] = 2
+      build[at(3, 2)] = 1
+      return { build, show: { front: true, side: true, top: false } }
+    }
+    const boxB = () => {
+      const build = emptyBuild()
+      build[at(2, 0)] = 3
+      return { build, show: { front: true, side: false, top: true } }
+    }
+    /** build `target` on the grid by tapping each stack up to its height */
+    const buildOnGrid = async (target: number[]) => {
+      for (let i = 0; i < target.length; i++)
+        for (let h = 0; h < target[i]; h++)
+          await press(square(`Column ${(i % 5) + 1}, row ${Math.floor(i / 5) + 1} from the front`))
+    }
+
+    it('a round that also hides a box says so on the press, and sends both at once', async () => {
+      const rules = MATCH_TOYS.shadowbox.rulesFor({ rounds: 1 })!
+      // the friend's box came with their yes: the challenger rebuilds it and owes one back
+      const g = rules.decode(
+        rules.encode({
+          rounds: 1,
+          boxes: [[], [null]],
+          clues: [[], [clueOf(boxA())]],
+          rebuilds: [[], []],
+        }),
+      )
+      await open(Toy, 'shadowbox', { rounds: 1 }, g)
+      await buildOnGrid(standIn(clueOf(boxA())))
+      expect(net.sends).toEqual([])
+      await press(screen.getByRole('button', { name: '✔ Play round 1 and hide this box' }))
+      expect(sendLeft()).toBe(false)
+      expect(net.sends).toHaveLength(1)
+      const m = rules.readMove(net.sends[0][2]) as { rebuild: number[]; box?: unknown }
+      expect(m.rebuild).toEqual(standIn(clueOf(boxA())))
+      expect(m.box).toBeTruthy()
+      expect(rules.legal(g, m, 0)).toBe(true)
+    })
+
+    it('a round that hides nothing is Play round alone, and goes on the press', async () => {
+      const rules = MATCH_TOYS.shadowbox.rulesFor({ rounds: 1 })!
+      // one round each: the challenger has rebuilt and hidden; the friend's rebuild owes nothing
+      const g = rules.decode(
+        rules.encode({
+          rounds: 1,
+          boxes: [[null], [null]],
+          clues: [[clueOf(boxB())], [clueOf(boxA())]],
+          rebuilds: [[standIn(clueOf(boxA()))], []],
+        }),
+      )
+      await open(Toy, 'shadowbox', { rounds: 1 }, g, 1)
+      await buildOnGrid(standIn(clueOf(boxB())))
+      await press(screen.getByRole('button', { name: '✔ Play round 1' }))
+      wentOnTap(rules, { rebuild: standIn(clueOf(boxB())) })
+    })
+  })
+
+  it('Artillery: 💥 Fire sends the shot', async () => {
+    const rules = MATCH_TOYS.artillery.rulesFor({})!
+    await open(ArtilleryDemo, 'artillery', {}, rules.fresh('versus'))
+    await press(screen.getByRole('button', { name: /Fire/ }))
+    expect(sendLeft()).toBe(false)
+    expect(net.sends).toHaveLength(1)
+    expect(rules.legal(rules.fresh('versus'), rules.readMove(net.sends[0][2]), 0)).toBe(true)
+    expect(screen.getByText('Sending your move…')).toBeTruthy()
+  })
+})
+
+describe('a performance goes as it is performed, and is never undone', () => {
+  const lost = () =>
+    Promise.reject(
+      new MatchError('The move could not be sent. Check your connection and try again.'),
+    )
+
+  it('Bowling: letting go bowls it, once, and a lost send offers it again with no Undo', async () => {
+    net.answer = lost
+    const rules = MATCH_TOYS.bowling.rulesFor({})!
+    await open(BowlingDemo, 'bowling', {}, rules.fresh('versus'))
+    const bowl = screen.getByRole('button', { name: /Hold to swing, let go to bowl/ })
+    await act(() => void fireEvent.pointerDown(bowl, { pointerId: 1 }))
+    expect(net.sends).toEqual([])
+    await act(() => void fireEvent.pointerUp(bowl, { pointerId: 1 }))
+    expect(net.sends).toHaveLength(1)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    // the ball the line said would stray is kept as it was let go: sent again, never re-bowled
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(screen.getByText('Your move is kept as you made it: send it again.')).toBeTruthy()
+  })
+
+  it('Putt: the release putts it, once, and a lost send has no Undo', async () => {
+    net.answer = lost
+    const rules = MATCH_TOYS.putt.rulesFor({})!
+    await open(PuttDemo, 'putt', {}, rules.fresh('versus'))
+    const green = screen.getByRole('group', { name: /^The green\./ })
+    await key(green, 'ArrowUp')
+    await key(green, 'ArrowUp')
+    expect(net.sends).toEqual([])
+    await key(green, 'Enter')
+    expect(net.sends).toHaveLength(1)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(screen.queryByText(/undo it/)).toBeNull()
+  })
+})
+
+describe('Sea battle: the first shot fixes your fleet, so it asks; every later shot goes', () => {
+  const settings = {}
+  const rules = () => MATCH_TOYS.seabattle.rulesFor(settings)!
+  const theirSea = () => within(screen.getByRole('grid', { name: /^Their sea/ }))
+
+  it('the first shot asks "Fire and keep this fleet", and sends nothing until then', async () => {
+    const g = rules().decode({ placed: [false, true], shots: [] })
+    await open(SeaBattleDemo, 'seabattle', settings, g)
+    await press(theirSea().getByRole('button', { name: /^C3,/ }))
+    expect(net.sends).toEqual([])
+    expect(screen.getByRole('button', { name: 'Move my ships' })).toBeTruthy()
+    // while it waits the fleet cannot move under it: what is kept is what is shown
+    expect(screen.queryByRole('button', { name: /Shuffle my fleet/ })).toBeNull()
+    await press(screen.getByRole('button', { name: 'Fire and keep this fleet' }))
+    expect(net.sends).toHaveLength(1)
+    const m = rules().readMove(net.sends[0][2])!
+    expect(m.at).toBe(22)
+    expect(m.fleet).toBeTruthy()
+    expect(rules().legal(g, m, 0)).toBe(true)
+  })
+
+  it('Move my ships takes the shot back, and the fleet can be moved again', async () => {
+    const g = rules().decode({ placed: [false, true], shots: [] })
+    await open(SeaBattleDemo, 'seabattle', settings, g)
+    await press(theirSea().getByRole('button', { name: /^C3,/ }))
+    await press(screen.getByRole('button', { name: 'Move my ships' }))
+    expect(net.sends).toEqual([])
+    expect(sendLeft()).toBe(false)
+    expect(screen.getByRole('button', { name: /Shuffle my fleet/ })).toBeTruthy()
+  })
+
+  it('a later shot goes on the tap', async () => {
+    const g = rules().decode({
+      placed: [true, true],
+      shots: [
+        [0, 1],
+        [0, 1],
+      ],
+    })
+    await open(SeaBattleDemo, 'seabattle', settings, g)
+    await press(theirSea().getByRole('button', { name: /^C3,/ }))
+    wentOnTap(rules(), { at: 22 })
+  })
+})
+
+describe('Backgammon: the whole turn waits on Play this turn, unless the roll is forced', () => {
+  const rules = () => MATCH_TOYS.backgammon.rulesFor({})!
+  /** a point, by the number the player sees on it, or the bar */
+  const point = (n: number | 'bar') => square(n === 'bar' ? 'The bar' : `Point ${n}`)
+
+  it('an opening 6-1 played step by step waits on Play this turn', async () => {
+    const g = rules().decode(BACKGAMMON_OPENING)
+    await open(BackgammonDemo, 'backgammon', {}, g)
+    // 13 to 7 and 8 to 7: the classic point
+    await press(point(13))
+    await press(point(7))
+    await press(point(8))
+    await press(point(7))
+    expect(net.sends).toEqual([])
+    await press(screen.getByRole('button', { name: 'Play this turn' }))
+    expect(net.sends).toHaveLength(1)
+    expect(rules().legal(g, rules().readMove(net.sends[0][2]), 0)).toBe(true)
+  })
+
+  it('a forced roll goes whole on one tap of a lit checker', async () => {
+    const g = rules().decode(BACKGAMMON_FORCED)
+    await open(BackgammonDemo, 'backgammon', {}, g)
+    expect(point('bar').getAttribute('aria-label')).toMatch(/bring one in/)
+    await press(point('bar'))
+    expect(sendLeft()).toBe(false)
+    expect(net.sends).toHaveLength(1)
+    const m = rules().readMove(net.sends[0][2])!
+    expect([...m].sort()).toEqual([
+      [-1, 18],
+      [-1, 20],
+    ])
+    expect(screen.getByText('Sending your move…')).toBeTruthy()
+  })
+})
+
+describe('a forced move is ready to go, and goes on the player’s own tap', () => {
+  it('Chess: the only move’s piece is picked already, and one tap on its square sends it', async () => {
+    const rules = MATCH_TOYS.chess.rulesFor({})!
+    const g = rules.decode(CHESS_FORCED)
+    await open(ChessDemo, 'chess', {}, g, 1)
+    // shown, not played: nothing has gone before the tap
+    expect(net.sends).toEqual([])
+    expect(square('g7').getAttribute('aria-label')).toMatch(/picked/)
+    expect(square('g6').getAttribute('aria-label')).toMatch(/can move here/)
+    await press(square('g6'))
+    wentOnTap(rules, 'g7g6')
+  })
+
+  it('Chess: a tap on the picked piece itself sends it too', async () => {
+    const rules = MATCH_TOYS.chess.rulesFor({})!
+    await open(ChessDemo, 'chess', {}, rules.decode(CHESS_FORCED), 1)
+    await press(square('g7'))
+    wentOnTap(rules, 'g7g6')
+  })
+
+  it('Draughts: the forced man is picked with its path lit, and one tap on it sends the take', async () => {
+    const rules = MATCH_TOYS.draughts.rulesFor({})!
+    const g = rules.decode(DRAUGHTS_FORCED)
+    await open(DraughtsDemo, 'draughts', {}, g, 1)
+    expect(net.sends).toEqual([])
+    expect(square(drName(10)).getAttribute('aria-label')).toMatch(/picked/)
+    expect(square(drName(17)).getAttribute('aria-label')).toMatch(/can go here/)
+    await press(square(drName(10)))
+    wentOnTap(rules, [10, 17])
+  })
+
+  it('Draughts: one tap on the last landing sends the take too', async () => {
+    const rules = MATCH_TOYS.draughts.rulesFor({})!
+    await open(DraughtsDemo, 'draughts', {}, rules.decode(DRAUGHTS_FORCED), 1)
+    await press(square(drName(17)))
+    wentOnTap(rules, [10, 17])
+  })
+
+  it('Chess alone: the same preselect against the computer, and the tap plays it', async () => {
+    // a2a3 e7e6 f2f3 Qh4+: White's only move is g3 (found by searching four plies)
+    net.chessReplies = ['e7e6', 'd8h4']
+    location.hash = '#lab?demo=chess'
+    render(<ChessDemo />)
+    const reply = () =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, 200))
+      })
+    await press(square('a2'))
+    await press(square('a3'))
+    await reply()
+    await press(square('f2'))
+    await press(square('f3'))
+    await reply()
+    expect(square('h4').getAttribute('aria-label')).toMatch(/black queen/)
+    expect(square('g2').getAttribute('aria-label')).toMatch(/picked: the only move/)
+    expect(square('g3').getAttribute('aria-label')).toMatch(/can move here/)
+    expect(screen.getByText(/One move only, picked for you/)).toBeTruthy()
+    await press(square('g3'))
+    expect(square('g3').getAttribute('aria-label')).toMatch(/white pawn/)
+    expect(net.sends).toEqual([])
+  })
+
+  it('Draughts alone, two players: the same preselect, and the tap plays it', async () => {
+    location.hash = '#lab?demo=draughts'
+    render(<DraughtsDemo />)
+    await press(screen.getByRole('button', { name: 'Two players' }))
+    for (const [a, b] of DRAUGHTS_FORCED.moves) {
+      await press(square(drName(a)))
+      await press(square(drName(b)))
+    }
+    expect(square(drName(10)).getAttribute('aria-label')).toMatch(/picked/)
+    expect(square(drName(17)).getAttribute('aria-label')).toMatch(/can go here/)
+    await press(square(drName(10)))
+    // the take is played on the board: the man is on 17 and the one it jumped is gone
+    expect(square(drName(17)).getAttribute('aria-label')).not.toMatch(/: empty/)
+    expect(square(drName(10)).getAttribute('aria-label')).toMatch(/: empty/)
+    expect(net.sends).toEqual([])
+  })
+})
+
+describe('the card toys already sent on the act, and still do, once', () => {
+  it('Crazy eights: a card that goes, or the draw when none does, is one call', async () => {
+    const rules = MATCH_TOYS.eights.rulesFor({})!
+    let seed = 11
+    const random = vi
+      .spyOn(Math, 'random')
+      .mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647)
+    const server = rules.hidden!.accept(rules.fresh('versus'), undefined, 'versus')!
+    random.mockRestore()
+    const you = rules.turn(server) as Seat
+    net.hidden = { hand: server.hands[you], drew: null }
+    await open(EightsDemo, 'eights', {}, rules.decode(rules.encode(server)), you)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    const goes = within(screen.getByRole('group', { name: 'Your hand' }))
+      .getAllByRole('button')
+      .find((b) => !(b as HTMLButtonElement).disabled && !/eight/i.test(b.textContent ?? ''))
+    await press(goes ?? screen.getByRole('button', { name: /^Draw one from the stock/ }))
+    expect(net.sends).toHaveLength(1)
+    expect(sendLeft()).toBe(false)
   })
 })

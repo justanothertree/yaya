@@ -28,6 +28,7 @@ import { MatchBar, MatchSend } from '../lab/matches/MatchBar'
 import { MatchChallenge } from '../lab/matches/MatchChallenge'
 import { useSignedIn } from '../lab/matches/useSignedIn'
 import { otherName } from '../lab/matches/words'
+import { onlyEnd } from '../lab/matches/forced'
 
 type Phase = 'opening' | 'roll' | 'move' | 'cpu' | 'over'
 const LEVEL_NAMES: Record<Level, string> = { easy: 'Easy', fair: 'Fair', hard: 'Hard' }
@@ -73,7 +74,8 @@ export function BackgammonDemo() {
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). The server
      rolls every die (backgammonRoom.ts): a turn is played here step by step as alone, from the
-     dice the server rolled, then proposed and sent; the board waits for the next roll. */
+     dice the server rolled, then waits on Play this turn (games.ts says why); the board waits for
+     the next roll. A roll with one way to play it goes whole on one tap of a lit checker. */
   const lm = useLabMatch('backgammon')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()
@@ -222,7 +224,7 @@ export function BackgammonDemo() {
         : ''
     if (lm.hasPending) return 'Your turn is played: send it, and the server rolls for the next.'
     if (g.turn === me && lm.canPlay && g.dice)
-      return `${open}${before ? before + ' ' : ''}You rolled ${g.dice[0]}–${g.dice[1]}${g.dice[0] === g.dice[1] ? ' — a double, four moves' : ''}. ${g.pos.bar[me] ? 'Bring your checker in from the bar first.' : 'Pick a checker, then where it goes.'}`
+      return `${open}${before ? before + ' ' : ''}You rolled ${g.dice[0]}–${g.dice[1]}${g.dice[0] === g.dice[1] ? ' — a double, four moves' : ''}. ${onlyEnd(g.pos, me, g.dice) ? 'Only one way to play it: tap a lit checker and the whole turn goes.' : g.pos.bar[me] ? 'Bring your checker in from the bar first.' : 'Pick a checker, then where it goes.'}`
     return `${open}${before ? before + ' ' : ''}${g.turn === me ? 'Your teammate’s roll.' : `${theirName[0].toUpperCase()}${theirName.slice(1)} to play${g.dice ? ` ${g.dice[0]}–${g.dice[1]}` : ''}.`}`
   }
   useEffect(() => {
@@ -258,6 +260,16 @@ export function BackgammonDemo() {
     : []
   const nexts = fits.map((pl) => pl.steps[turn!.taken.length]).filter(Boolean)
   const froms = new Set(nexts.map((s) => s.from))
+  /**
+   * ⚠️ A ROLL WITH ONE WAY TO PLAY IT GOES WHOLE ON ONE TAP — AND NEVER WITHOUT ONE. Every legal way
+   * of playing it ends in the same place (forced.ts), so the checkers it moves are lit and a tap on
+   * any of them plays and sends the whole turn, the one move `only` lets past Play this turn. Only
+   * in a match, at the turn's start: alone, the steps are played one by one as ever.
+   */
+  const forced =
+    inMatch && phase === 'move' && turn && !turn.taken.length && mg?.dice
+      ? onlyEnd(turn.start, me, mg.dice)
+      : null
   const targets = new Set(
     picked === null ? [] : nexts.filter((s) => s.from === picked).map((s) => s.to),
   )
@@ -279,7 +291,7 @@ export function BackgammonDemo() {
         `${st.hit ? 'Hit! ' : ''}${placeName(st.from)} to ${placeName(st.to)}. ${next.bar[1] ? 'Another from the bar.' : 'Next move.'}`,
       )
     } else if (inMatch) {
-      // the whole turn, proposed: Send plays it, and the server rolls for whoever is next
+      // the whole turn, proposed: Play this turn sends it, and the server rolls for whoever is next
       setTurn(null)
       setPhase('cpu')
       lm.play(taken.map((s) => [s.from, s.to]))
@@ -292,6 +304,20 @@ export function BackgammonDemo() {
   }
   const tap = (i: number) => {
     if (phase !== 'move' || !turn) return
+    if (forced) {
+      // a lit checker plays the only turn there is, in an order that starts with it
+      const pl = turn.all.find((p) => p.steps[0].from === i)
+      if (!pl) return
+      setPos(pl.pos)
+      setPicked(null)
+      setTurn(null)
+      setPhase('cpu')
+      lm.play(
+        pl.steps.map((s) => [s.from, s.to]),
+        { only: true },
+      )
+      return
+    }
     if (picked !== null && targets.has(i)) {
       const st = nexts.find((s) => s.from === picked && s.to === i)!
       take(st)
@@ -358,12 +384,12 @@ export function BackgammonDemo() {
           i % 2 ? 'is-odd' : 'is-even',
           picked === i ? 'is-picked' : '',
           isTarget ? 'is-target' : '',
-          canFrom && saved.hints && picked === null ? 'can-move' : '',
+          canFrom && (saved.hints || forced) && picked === null ? 'can-move' : '',
         ]
           .filter(Boolean)
           .join(' ')}
         tabIndex={cursor === i ? 0 : -1}
-        aria-label={`Point ${num(i)}: ${n ? `${n} ${whose(side)}` : 'empty'}${canFrom ? ', can move' : ''}${isTarget ? ', can go here' : ''}${picked === i ? ', picked' : ''}`}
+        aria-label={`Point ${num(i)}: ${n ? `${n} ${whose(side)}` : 'empty'}${canFrom ? (forced ? ', plays the only turn' : ', can move') : ''}${isTarget ? ', can go here' : ''}${picked === i ? ', picked' : ''}`}
         onFocus={() => setCursor(i)}
         onClick={() => {
           setCursor(i)
@@ -465,9 +491,9 @@ export function BackgammonDemo() {
           ref={(el) => {
             refs.current.set(BAR, el)
           }}
-          className={`bg-bar${picked === BAR ? ' is-picked' : ''}${phase === 'move' && froms.has(BAR) && saved.hints && picked === null ? ' can-move' : ''}`}
+          className={`bg-bar${picked === BAR ? ' is-picked' : ''}${phase === 'move' && froms.has(BAR) && (saved.hints || forced) && picked === null ? ' can-move' : ''}`}
           tabIndex={cursor === BAR ? 0 : -1}
-          aria-label={`The bar: ${pos.bar[me]} of yours, ${pos.bar[them]} of ${theirName}’s${froms.has(BAR) ? ', bring one in' : ''}`}
+          aria-label={`The bar: ${pos.bar[me]} of yours, ${pos.bar[them]} of ${theirName}’s${froms.has(BAR) ? (forced ? ', bring one in: plays the only turn' : ', bring one in') : ''}`}
           onFocus={() => setCursor(BAR)}
           onClick={() => {
             setCursor(BAR)
@@ -502,7 +528,7 @@ export function BackgammonDemo() {
           </strong>
         </button>
       </div>
-      {inMatch && <MatchSend lm={lm} />}
+      {inMatch && <MatchSend lm={lm} send="Play this turn" />}
       {!inMatch && (
         <p className="sun-reading">
           <span className="muted">

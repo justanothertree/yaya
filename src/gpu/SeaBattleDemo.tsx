@@ -217,7 +217,11 @@ export function SeaBattleDemo() {
      is kept back by the server (seabattleRoom.ts): yours is set out here with the toy's own
      board — the friend's comes with their yes, the challenger's with their first shot — and
      afterwards it is fetched back from lab-move, the one place that will show it, and only to you.
-     ⚠️ NO PREVIEW: what a shot hits is only known where the other fleet is. */
+     ⚠️ NO PREVIEW: what a shot hits is only known where the other fleet is.
+     ⚠️ THE FIRST SHOT ASKS, EVERY OTHER ONE GOES ON THE TAP. The challenger's first shot also
+     fixes their fleet for the whole game, so it is proposed (`choose`) with Fire and keep this
+     fleet or Move my ships, and the fleet cannot be moved while it waits: what is kept is what is
+     on the screen. Every later shot is only a shot, and goes as tapped. */
   const draft = useRef(b)
   draft.current = b
   const lm = useLabMatch('seabattle', {
@@ -390,6 +394,8 @@ export function SeaBattleDemo() {
     // the side that still has its fleet to set out, and whether that is me now
     const laying =
       !placed && (invited ? lm.view?.you === 1 && !together : side === 0 && lm.view?.you === 0)
+    /** the fleet may be moved: being laid out, and no first shot waiting on it or on its way */
+    const arranging = laying && !lm.hasPending && !lm.sending
     const sizes = set ? FLEETS[set.fleet] : b.sizes
     const view = mg ?? null
     const last = view?.shots[view.shots.length - 1]
@@ -403,11 +409,16 @@ export function SeaBattleDemo() {
         ? `${last.by === side ? (together && lm.view?.you !== 0 ? 'Your side' : 'You') : them} fired at ${where(n, last.at)} — ${last.shot === 'miss' ? 'a miss.' : last.shot === 'hit' ? 'a hit!' : `the ${SHIP_NAMES[last.sunk!.length].toLowerCase()} is sunk!`}`
         : ''
       if (!placed && side === 0 && lm.view?.you === 0)
-        return `${said ? said + ' ' : ''}Set out your fleet, then fire your first shot at their sea.`
-      return `${said ? said + ' ' : ''}${lm.canPlay ? 'Your shot.' : lm.hasPending ? 'Send it.' : ''}`
+        return lm.hasPending && !lm.sending
+          ? 'Your first shot also keeps your fleet where it lies for the whole game: fire it, or move your ships first.'
+          : lm.sending
+            ? 'Your first shot is on its way, and your fleet with it.'
+            : `${said ? said + ' ' : ''}Set out your fleet, then fire your first shot at their sea.`
+      return `${said ? said + ' ' : ''}${lm.canPlay ? 'Your shot.' : lm.hasPending && !lm.sending ? 'Not sent yet: send it again.' : ''}`
     })()
     const shootAt = (at: number) => {
-      lm.play(placed ? { at } : { at, fleet: b.mine.map((x) => x.cells) })
+      if (placed) lm.play({ at })
+      else lm.choose({ at, fleet: b.mine.map((x) => x.cells) })
     }
     // my own fleet as the server keeps it; while I lay one out, the one on my board; else none yet
     const shotsBy = (who: 0 | 1) => {
@@ -415,11 +426,11 @@ export function SeaBattleDemo() {
       return `${k} shot${k === 1 ? '' : 's'}`
     }
     const myShips = placed ? (myFleet ?? []) : laying ? b.mine : []
-    const shipLitM = laying ? b.mine[picked]?.cells : undefined
+    const shipLitM = arranging ? b.mine[picked]?.cells : undefined
     return (
       <div className={`lab-keys sb-room is-${saved.theme}`}>
         <MatchBar lm={lm} sides={['the first fleet', 'the second fleet']} />
-        {laying && (
+        {arranging && (
           <div className="lab-controls">
             <button
               className="btn btn-ghost"
@@ -478,21 +489,21 @@ export function SeaBattleDemo() {
               view={view ? view.seen[theirs] : blankSeen(n)}
               showShips
               label={
-                laying
+                arranging
                   ? 'Your sea: arrow keys move, Enter puts the picked ship here, R turns it'
                   : 'Your sea'
               }
               onPick={placeAt}
-              canPick={() => laying}
+              canPick={() => arranging}
               lit={shipLitM}
               last={last && last.by === theirs ? last.at : null}
               cursor={cursors.mine}
               setCursor={(i) => setCursors((c) => ({ ...c, mine: i }))}
-              onKey={laying ? setupKey : undefined}
+              onKey={arranging ? setupKey : undefined}
               splash={!reduced()}
             />
           </section>
-          {laying && (
+          {arranging && (
             <section className="sb-dock" aria-label="Your ships">
               <h3 className="fw-h">Your ships</h3>
               <div className="lab-controls" role="group" aria-label="Pick a ship to move">
@@ -529,7 +540,11 @@ export function SeaBattleDemo() {
             </section>
           )}
         </div>
-        <MatchSend lm={lm} />
+        <MatchSend
+          lm={lm}
+          send={placed ? undefined : 'Fire and keep this fleet'}
+          undo={placed ? undefined : 'Move my ships'}
+        />
       </div>
     )
   }

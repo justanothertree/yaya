@@ -122,6 +122,11 @@ describe('the status line', () => {
       'Ann’s move.',
     )
   })
+  it('a performance kept after a lost send asks for it again, and never offers to undo it', () => {
+    const kept = matchLine(versus({ status: 'active', turn: 1 }), 'kept')
+    expect(kept).toBe('Your move is kept as you made it: send it again.')
+    expect(kept).not.toMatch(/undo/i)
+  })
   it('offers the claim only when the server says it may be made', () => {
     expect(matchLine(versus({ status: 'active', turn: 0, canClaim: true }))).toMatch(
       /hasn’t moved in 7 days/,
