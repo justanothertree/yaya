@@ -197,3 +197,35 @@ describe('found in review', () => {
     expect(screen.getByText(/Start a call on your own page/)).toBeTruthy()
   })
 })
+
+describe('found in the second review', () => {
+  /* load() checks its number twice — after the room and after the guest list — and only the first
+     was ever made to fail: an older guest list landing last would drop an invite from the only
+     place it can be undone */
+  it('an older guest list landing last does not replace a newer one', async () => {
+    const older = held()
+    answers.get_profile_room = [ok([PRIVATE])]
+    answers.list_profile_room_invites = [
+      ok([]),
+      older.p, // the first invite's reload
+      ok([
+        { username: 'cy', name: 'Cy' },
+        { username: 'dee', name: 'Dee' },
+      ]), // the second invite's reload, which lands first
+    ]
+    answers.invite_to_profile_room = [ok(null)]
+    render(<ProfileCall username="ada1" displayName="Ada" isMe />)
+    await settle()
+    const box = screen.getByPlaceholderText('username')
+    fireEvent.change(box, { target: { value: 'cy' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await settle()
+    fireEvent.change(box, { target: { value: 'dee' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await settle()
+    expect(screen.getByText('Dee')).toBeTruthy()
+    older.release(ok([{ username: 'cy', name: 'Cy' }]))
+    await settle()
+    expect(screen.getByText('Dee')).toBeTruthy()
+  })
+})
