@@ -443,6 +443,9 @@ export function listen(me: string, now: number): Bus {
 }
 
 export const holds = (bus: Bus) => bus.tour !== ''
+/** whether `id` rides a tour that has not ended: boarded, not hopped off, with stops to come */
+export const onTheBus = (bus: Bus | null | undefined, id: string) =>
+  !!bus && holds(bus) && bus.phase !== 'end' && bus.riders.some((r) => r.id === id && r.on)
 export const TOUR_ID = /^[a-z0-9]{8}$/
 /** a tour id from eight random bytes (crypto.getRandomValues), so the pure code needs no crypto */
 export const tourIdFrom = (bytes: ArrayLike<number>) =>

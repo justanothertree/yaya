@@ -1226,15 +1226,30 @@ describe('Follow, with Bring friends (followStep)', () => {
   const settle = settleMs(4)
 
   it('a seat or a match is offered once the leader has settled, never mid-hop (T2)', () => {
-    /* a leader clicking through four toys made four offers and four sentences; now one */
+    /* a leader clicking through four toys made four offers and four sentences; now one. The
+       settle says what will hold you after it (`stays`), so the row never promises a follow
+       to somebody a seat or a match will keep — the seat first when there are both */
     expect(step({ seated: true, now: base.since + settle - 1 })).toEqual({
       do: 'wait',
       why: 'settling',
       at: base.since + settle,
+      stays: 'seat',
     })
     expect(step({ inMatch: true, now: base.since + 1 })).toMatchObject({
       do: 'wait',
       why: 'settling',
+      stays: 'match',
+    })
+    expect(step({ seated: true, inMatch: true, now: base.since + 1 })).toMatchObject({
+      do: 'wait',
+      why: 'settling',
+      stays: 'seat',
+    })
+    /* nothing holding you: a plain settle, with nothing in it but when to ask again */
+    expect(step({ now: base.since + 1 })).toEqual({
+      do: 'wait',
+      why: 'settling',
+      at: base.since + settle,
     })
     expect(step({ seated: true, now: base.since + settle })).toEqual({
       do: 'offer',
@@ -1382,6 +1397,21 @@ describe('one invite after a follow you ended yourself (lapsedInviteOf)', () => 
     expect(lapse({ leader: undefined })).toEqual({ do: 'wait' })
     expect(lapse({ leader: { route: 'paint' } })).toEqual({ do: 'wait' })
     expect(lapse({ leader: { route: 'lab' } })).toEqual({ do: 'wait' })
+  })
+  it('a toy you could play together but your Lab does not list waits, as one nobody shares does', () => {
+    /* 'secret' above is neither listed nor shared, so it could not tell those two guards apart */
+    expect(lapse({ openable: (t) => t !== 'hearts' })).toEqual({ do: 'wait' })
+  })
+  it('an invite made is asked again: withdrawn while your Lab stops listing its toy', () => {
+    /* the catalog answering after mount takes a toy away; the invite stood on it, asked once */
+    const unlisted = (t: string) => t !== 'hearts'
+    expect(lapse({ invited: 'hearts', openable: unlisted })).toEqual({ do: 'wait' })
+    expect(lapse({ invited: 'hearts', hidden: true })).toEqual({ do: 'wait' })
+    /* still the one invite: listed again it stands, and the leader moving on still forgets it */
+    expect(lapse({ invited: 'hearts' })).toEqual({ do: 'invite', toy: 'hearts' })
+    expect(
+      lapse({ invited: 'hearts', openable: unlisted, leader: { route: 'lab', sub: 'gin' } }),
+    ).toEqual({ do: 'forget' })
   })
   it('forgotten when the leader leaves, the gate shuts or you stop sharing', () => {
     expect(lapse({ onRoster: false })).toEqual({ do: 'forget' })

@@ -425,15 +425,26 @@ export const settleMs = (people: number, sends = 1) => Math.max(1000, 400 * peop
 /** pressing or typing inside a toy this recently is playing it, and a follow will not pull you out */
 export const PLAY_HOLD_MS = 15_000
 
+/**
+ * What a move would throw away now, as one word: your seat, else the match you are viewing, else
+ * nothing. ⚠️ THE SEAT FIRST WHEN THERE ARE BOTH, and that is a promise the press keeps: a Join
+ * labelled for the seat leaves the match with it (useFollow's join asks this same question, so the
+ * one button drawn is always one that can be pressed).
+ */
+export const leavesNow = (seated: boolean, inMatch: boolean): 'seat' | 'match' | undefined =>
+  seated ? 'seat' : inMatch ? 'match' : undefined
+
 export type FollowStep =
   /** the follow ends */
   | { do: 'stop'; why: 'left' | 'gate' | 'sharing' }
   /** the follow holds and nothing moves; `at` is when to ask again */
   | {
       do: 'wait'
-      why: 'quiet' | 'away' | 'unsaid' | 'with' | 'unopenable' | 'hidden' | 'settling' | 'crossed'
+      why: 'quiet' | 'away' | 'unsaid' | 'with' | 'unopenable' | 'hidden' | 'crossed'
       at?: number
     }
+  /** the leader's toy settling until `at`; `stays`: what will hold you once it has (step 4) */
+  | { do: 'wait'; why: 'settling'; at: number; stays?: 'seat' | 'match' }
   /** the leader is on a toy you would each play alone (routable): you stay, and the follow holds */
   | { do: 'wait'; why: 'solo'; toy: string; at?: undefined }
   /** the leader moved and you stay, with a Go that keeps the follow */
@@ -459,7 +470,9 @@ export type FollowStep =
  *    would be a surprise waiting for you. ⚠️ `solo` is asked BEFORE a seat, a match or play,
  *    because there is nothing to offer: the follow row has a Stop and no Go, and the leader's own
  *    chip keeps its Go, which is your own pick and ends the follow.
- * 3. WAIT while the leader's toy settles (settleMs, scaled by what a move there costs).
+ * 3. WAIT while the leader's toy settles (settleMs, scaled by what a move there costs) — saying
+ *    what will hold you after it (`stays`: the seat before the match, as the invite's label does),
+ *    so the row never promises "You'll follow" to somebody step 4 will keep (review, 1 Dec 2026).
  * 4. OFFER, never move, when you are in something a move would throw away: a seat in an unfinished
  *    call-table game, or a match you are viewing (the address would be rebuilt without it).
  *    ⚠️ AFTER THE SETTLE (Bring friends, 30 Nov 2026), so a leader clicking through four toys is one
@@ -524,7 +537,10 @@ export function followStep(a: {
   const settle = settleMs(a.people, sendsFor(toy))
   if (!a.first) {
     const ready = a.since + settle
-    if (a.now < ready) return { do: 'wait', why: 'settling', at: ready }
+    if (a.now < ready) {
+      const stays = leavesNow(a.seated, a.inMatch)
+      return { do: 'wait', why: 'settling', at: ready, ...(stays ? { stays } : {}) }
+    }
   }
   if (a.seated) return { do: 'offer', toy, why: 'seat' }
   if (a.inMatch) return { do: 'offer', toy, why: 'match' }
@@ -573,8 +589,6 @@ function joinLabel(name: string, toy: string, leaves: Invite['leaves']) {
       ? `Leave this match and join ${name}`
       : `Join ${name} in ${toy}`
 }
-const leavesNow = (seated: boolean, inMatch: boolean): Invite['leaves'] =>
-  seated ? 'seat' : inMatch ? 'match' : undefined
 
 /**
  * The invite for a follow's offer, or null. Only the four offers — a seat, a match, playing, a toy
@@ -666,6 +680,11 @@ export type LapseStep =
  * move. Gone quiet or away is not naming another toy, as in a follow (useFollow's lastNamed). The
  * toy they were on when the follow lapsed is never invited to: you left it.
  * Every guard is followStep's, and the same settle.
+ * ⚠️ AND AN INVITE MADE IS ASKED AGAIN, NOT ONLY KEPT (review, 1 Dec 2026): your Lab can stop
+ * listing its toy after it was made — the catalog answering after mount — and a Join to a toy your
+ * Lab does not list opened its first toy under an address naming the other. It waits while that
+ * lasts and stands again, still the one invite, if the toy comes back. (`routable` is not asked
+ * again: it belongs to the toy, and this build's answer for it cannot change.)
  */
 export function lapsedInviteOf(a: {
   onRoster: boolean
@@ -692,7 +711,7 @@ export function lapsedInviteOf(a: {
   if (toy === a.myToy) return { do: 'wait' }
   if (a.invited !== null) {
     if (toy !== a.invited) return { do: 'forget' }
-    return a.hidden ? { do: 'wait' } : { do: 'invite', toy }
+    return a.hidden || !a.openable(toy) ? { do: 'wait' } : { do: 'invite', toy }
   }
   if (toy === a.declined || !a.openable(toy) || !routable(toy) || a.hidden) return { do: 'wait' }
   const ready = a.since + settleMs(a.people, sendsFor(toy))

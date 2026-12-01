@@ -120,4 +120,19 @@ describe('the line above the toy: the bus or a follow’s invite, in one slot', 
     inviteNow.release(owner)
     expect(inviteNow.get().invite).toBeNull()
   })
+
+  it('a waiting Lab going leaves the owner’s line alone, and is never drawn after it', () => {
+    /* a second Lab mounted at once and unmounted while the first still draws: its release is its
+       own leaving, not the line's — and what it last asked for must not outlive it */
+    const other = {}
+    const first = vi.fn()
+    inviteNow.set(owner, { invite: INVITE, following: true, join: first })
+    inviteNow.set(other, { invite: FLOATING, following: false, join: vi.fn() })
+    inviteNow.release(other)
+    expect(inviteNow.get()).toMatchObject({ invite: INVITE, following: true })
+    inviteNow.join(INVITE)
+    expect(first).toHaveBeenCalledTimes(1)
+    inviteNow.release(owner)
+    expect(inviteNow.get().invite).toBeNull()
+  })
 })

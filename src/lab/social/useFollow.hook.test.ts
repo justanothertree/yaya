@@ -21,6 +21,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { PartyHere } from '../../party/party'
 import { followAuto } from './following'
 import { heldSeat } from './held'
+import { inviteNow } from './inviteNow'
 import { INVITE_PIN_MS, PLAY_HOLD_MS, leaderSees, settleMs, type Invite } from './tour'
 import { rowGo, rowWords, useFollow } from './useFollow'
 
@@ -56,6 +57,10 @@ type World = {
   onRoster: boolean
   gateOpen: boolean
   sharing: boolean
+  /** Bo in the call: false is the strip rendering after the call ended */
+  inCall: boolean
+  /** what Bo's Lab lists: the catalog answering after mount can take a toy away */
+  toys: ReadonlyMap<string, string>
 }
 
 /** Bo's strip, on Yacht, with Ann on the call on Hearts */
@@ -65,6 +70,8 @@ function strip(initial: Partial<World> = {}) {
     onRoster: true,
     gateOpen: true,
     sharing: true,
+    inCall: true,
+    toys: TOYS,
     ...initial,
   }
   let current = 'yacht'
@@ -80,7 +87,7 @@ function strip(initial: Partial<World> = {}) {
       const [following, setFollowing] = useState<string | null>(null)
       ctl.setFollowing = setFollowing
       const f = useFollow({
-        inCall: true,
+        inCall: w.inCall,
         onLabPage: true,
         following,
         onFollow: (id) => {
@@ -95,7 +102,7 @@ function strip(initial: Partial<World> = {}) {
         gateOpen: w.gateOpen,
         sharing: w.sharing,
         current: w.current,
-        toys: TOYS,
+        toys: w.toys,
         people: 2,
         leaderName: 'Ann',
         statusRef,
@@ -205,8 +212,9 @@ afterEach(() => {
   call.inCall = false
   call.fns.forEach((f) => f())
   call.inCall = true
-  heldSeat.clear('hearts')
-  heldSeat.clear('yacht')
+  for (const t of TOYS.keys()) heldSeat.clear(t)
+  /* a match opened by a case is closed again: the address is the page's, not the case's */
+  history.replaceState(null, '', '#')
   document.body.innerHTML = ''
   Reflect.deleteProperty(document, 'visibilityState')
   vi.restoreAllMocks()
@@ -821,6 +829,306 @@ describe('Bring friends: one invite after a follow you ended yourself', () => {
     p.set({ ann: { route: 'lab', sub: 'spades' } })
     seconds(p, 2)
     expect(p.invite?.toy).toBe('spades')
+  })
+})
+
+/** a match opened in the address, the way a match link opens one: `&match=`, then the event */
+const openMatch = (toy: string) =>
+  act(() => {
+    history.replaceState(null, '', `#lab?demo=${toy}&match=m1`)
+    window.dispatchEvent(new Event('hashchange'))
+  })
+
+describe('Bring friends, from its review (1 Dec 2026)', () => {
+  const name = (t: string) => TOYS.get(t) ?? t
+  const OPENED = 'Ann opened Spades. Join Ann in Spades is above the toy.'
+
+  /** Bo following Ann onto Hearts, and playing it when she opens Spades: an invite stands */
+  const invited = () => {
+    const { knob } = toyOnPage()
+    const s = strip()
+    s.follow('ann')
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
+    s.wait(500)
+    press(knob, 'pointerdown')
+    s.wait(600)
+    expect(s.invite?.label).toBe('Join Ann in Spades')
+    return s
+  }
+  /** Bo following Ann, then picking Yacht himself, then Ann opening Spades: the lapsed invite */
+  const lapsedInvite = () => {
+    const s = strip()
+    s.follow('ann')
+    s.pick('yacht')
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
+    seconds(s, 2)
+    expect(s.invite).toMatchObject({ toy: 'spades', lapsed: true })
+    return s
+  }
+
+  it('seated at a table AND viewing a match, "Leave my game and join Ann" leaves and goes', () => {
+    /* the label names the seat when there are both (tour.ts's leavesNow), and the press refused
+       anything but "match" in a match — so the one button drawn could never be pressed: three
+       presses 2.5 s apart in a browser, nothing moved and nothing was said (1 Dec 2026) */
+    const s = strip()
+    s.follow('ann')
+    act(() => heldSeat.set('hearts'))
+    openMatch('hearts')
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
+    seconds(s, 2)
+    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'spades', why: 'seat' })
+    expect(s.invite).toMatchObject({
+      label: 'Leave my game and join Ann',
+      leaves: 'seat',
+      pin: false,
+    })
+    s.join(s.invite)
+    expect(s.leads).toEqual(['hearts', 'spades'])
+    expect(s.hook.result.current.following).toBe('ann')
+  })
+
+  it('and after a lapse, seated in a match: the press follows again and goes', () => {
+    /* the browser's case: a match link opened at a held seat is a pick of your own, so the follow
+       lapsed, and the lapsed invite drew the same dead button */
+    const s = strip()
+    s.follow('ann')
+    s.pick('yacht')
+    act(() => heldSeat.set('yacht'))
+    openMatch('yacht')
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
+    seconds(s, 2)
+    expect(s.invite).toMatchObject({
+      label: 'Leave my game and join Ann',
+      leaves: 'seat',
+      lapsed: true,
+    })
+    s.join(s.invite)
+    expect(s.follows).toEqual(['ann', null, 'ann'])
+    expect(s.current).toBe('spades')
+  })
+
+  it('a Join pressed after a match opened, before the line redrew, stays — and redraws', () => {
+    /* the match half of "it leaves only what its label said" (T7 is the seat half): the address
+       changes and the press lands before anything has told the strip */
+    const s = invited()
+    const drawn = s.invite!
+    act(() => {
+      history.replaceState(null, '', '#lab?demo=hearts&match=m1')
+      s.hook.result.current.join(drawn)
+    })
+    expect(s.leads).toEqual(['hearts'])
+    expect(s.invite).toMatchObject({ label: 'Leave this match and join Ann', leaves: 'match' })
+    s.join(s.invite)
+    expect(s.leads).toEqual(['hearts', 'spades'])
+    expect(s.hook.result.current.following).toBe('ann')
+  })
+
+  it('a label promising more than the press would now leave is redrawn too, never pressed', () => {
+    /* the other half of "exactly the label that would be drawn now": the game ends between the
+       draw and the press, so "Leave my game and join Ann" no longer says what pressing does */
+    const s = strip()
+    s.follow('ann')
+    act(() => heldSeat.set('hearts'))
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
+    seconds(s, 2)
+    const drawn = s.invite!
+    expect(drawn).toMatchObject({ label: 'Leave my game and join Ann', leaves: 'seat' })
+    act(() => {
+      heldSeat.clear('hearts')
+      s.hook.result.current.join(drawn)
+    })
+    expect(s.leads).toEqual(['hearts'])
+    expect(s.invite).toMatchObject({ label: 'Join Ann in Spades', pin: true })
+    s.join(s.invite)
+    expect(s.leads).toEqual(['hearts', 'spades'])
+    expect(s.hook.result.current.following).toBe('ann')
+  })
+
+  it('a lapsed invite goes when your Lab stops listing its toy, and comes back with it', () => {
+    /* the catalog answering after mount takes a toy away: the invite was asked once and never
+       again, so it stood on Spades and Join opened a toy the Lab does not list (GpuLab's show
+       then draws its first toy under an address naming Spades) */
+    const s = lapsedInvite()
+    const fewer = new Map(TOYS)
+    fewer.delete('spades')
+    s.set({ toys: fewer })
+    expect(s.invite).toBeNull()
+    seconds(s, 5)
+    expect(s.invite).toBeNull()
+    expect(s.leads).toEqual(['hearts'])
+    s.set({ toys: TOYS })
+    expect(s.invite).toMatchObject({ toy: 'spades', lapsed: true })
+    /* it was said once, when it was made; coming back is not a new invite */
+    expect(s.said.filter((x) => x === OPENED)).toHaveLength(1)
+  })
+
+  it('seated while the leader settles, the row says you will stay, never that you will follow', () => {
+    /* the seat and the match are asked after the settle now, so the settle is what a seated
+       follower sees first — and it said "You'll follow when they settle." to somebody who never
+       would: the offer after it says "You're in a game here, so you stayed." */
+    const s = strip()
+    s.follow('ann')
+    act(() => heldSeat.set('hearts'))
+    s.set({ ann: { route: 'lab', sub: 'fourrow' } })
+    s.wait(1_000)
+    const seat = s.hook.result.current.step!
+    expect(seat).toMatchObject({ do: 'wait', why: 'settling', stays: 'seat' })
+    expect(rowWords(seat, leaderSees(seat), 'Ann', name)).toBe(
+      "Ann is moving. You're in a game here, so you'll stay.",
+    )
+    /* in a match, the same with its own reason */
+    openMatch('hearts')
+    const match = s.hook.result.current.step!
+    expect(match).toMatchObject({ do: 'wait', why: 'settling', stays: 'seat' })
+    act(() => heldSeat.clear('hearts'))
+    const watching = s.hook.result.current.step!
+    expect(watching).toMatchObject({ do: 'wait', why: 'settling', stays: 'match' })
+    expect(rowWords(watching, leaderSees(watching), 'Ann', name)).toBe(
+      "Ann is moving. You're watching a match here, so you'll stay.",
+    )
+    /* and nothing holding you, the settle says you will follow, and you do */
+    act(() => {
+      history.replaceState(null, '', '#lab?demo=hearts')
+      window.dispatchEvent(new Event('hashchange'))
+    })
+    const free = s.hook.result.current.step!
+    expect(free).toEqual({ do: 'wait', why: 'settling', at: expect.any(Number) })
+    expect(rowWords(free, leaderSees(free), 'Ann', name)).toBe(
+      "Ann is moving. You'll follow when they settle.",
+    )
+    seconds(s, 3)
+    expect(s.leads).toEqual(['hearts', 'fourrow'])
+  })
+
+  it('the invite reaches the line above the toy, and the line presses this strip’s Join', () => {
+    /* useAboveLine reads inviteNow and nothing else: an invite the hook drew and never published
+       is a line nobody sees, and the press there is the only Join a phone player can reach */
+    const s = strip()
+    s.follow('ann')
+    act(() => heldSeat.set('hearts'))
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
+    seconds(s, 2)
+    expect(s.invite).not.toBeNull()
+    expect(inviteNow.get()).toMatchObject({ invite: s.invite, following: true })
+    act(() => inviteNow.join(inviteNow.get().invite!))
+    s.wait(0)
+    expect(s.leads).toEqual(['hearts', 'spades'])
+    expect(s.hook.result.current.following).toBe('ann')
+    expect(inviteNow.get().invite).toBeNull()
+  })
+
+  it('a Lab unmounting lets go of the line, and the next Lab draws on it', () => {
+    /* a Lab that never let go kept the line for good: the next one's invites waited behind it */
+    const s = lapsedInvite()
+    expect(inviteNow.get()).toMatchObject({ invite: s.invite, following: false })
+    act(() => s.hook.unmount())
+    expect(inviteNow.get()).toMatchObject({ invite: null, following: false })
+    const back = strip({ ann: { route: 'lab', sub: 'hearts' } })
+    back.follow('ann')
+    act(() => heldSeat.set('hearts'))
+    back.set({ ann: { route: 'lab', sub: 'gin' } })
+    seconds(back, 2)
+    expect(back.invite).toMatchObject({ toy: 'gin', leaves: 'seat' })
+    expect(inviteNow.get()).toMatchObject({ invite: back.invite, following: true })
+  })
+
+  it('a follow running when the call ends leaves no lapse for the next call', () => {
+    /* voiceSession tells the call is over first (the module forgets any lapse), and the strip
+       renders out of the call after it: a lapse made there outlives the call it was about */
+    const s = strip()
+    s.follow('ann')
+    call.inCall = false
+    act(() => call.fns.forEach((f) => f()))
+    s.set({ inCall: false })
+    expect(s.hook.result.current.following).toBeNull()
+    call.inCall = true
+    act(() => call.fns.forEach((f) => f()))
+    s.set({ inCall: true, ann: { route: 'lab', sub: 'spades' } })
+    seconds(s, 3)
+    expect(s.invite).toBeNull()
+    expect(s.leads).toEqual(['hearts'])
+  })
+
+  it('a standing invite goes with every wait: quiet, away, unsaid, unopenable, solo, settling', () => {
+    /* an invite left through a settle kept "Join Ann in Spades" for up to 19 s after she moved on,
+       and the press took Bo to a toy she had left */
+    const waits: [string, World['ann']][] = [
+      ['quiet', undefined],
+      ['away', { route: 'paint' }],
+      ['unsaid', { route: 'lab' }],
+      ['unopenable', { route: 'lab', sub: 'chess' }],
+      ['solo', { route: 'lab', sub: 'swarm' }],
+      ['settling', { route: 'lab', sub: 'gin' }],
+    ]
+    for (const [why, ann] of waits) {
+      const s = invited()
+      s.set({ ann })
+      const st = s.hook.result.current.step
+      expect([why, st?.do, st && 'why' in st ? st.why : null, s.invite]).toEqual([
+        why,
+        'wait',
+        why,
+        null,
+      ])
+      cleanup()
+      document.body.innerHTML = ''
+    }
+  })
+
+  it('following again after a lapse, then Stop: nothing comes of the old lapse', () => {
+    /* Follow and Stop are each a choice of their own, and both forget a lapse standing */
+    const s = strip()
+    s.follow('ann')
+    s.pick('yacht')
+    s.follow('ann')
+    s.follow(null)
+    s.set({ ann: { route: 'lab', sub: 'gin' } })
+    seconds(s, 3)
+    expect(s.invite).toBeNull()
+    expect(s.follows).toEqual(['ann', null, 'ann', null])
+  })
+
+  it('a lapsed invite standing goes while your tab is hidden, and comes back with it', () => {
+    const s = lapsedInvite()
+    tab('hidden')
+    expect(s.invite).toBeNull()
+    tab('visible')
+    s.wait(0)
+    expect(s.invite).toMatchObject({ toy: 'spades', lapsed: true })
+  })
+
+  it('a lapsed Join pressed after the lapse was forgotten moves nobody', () => {
+    /* Ann moved on, so the invite went; the old one pressed late must not move Bo unfollowed */
+    const s = lapsedInvite()
+    const drawn = s.invite!
+    s.set({ ann: { route: 'lab', sub: 'gin' } })
+    expect(s.invite).toBeNull()
+    s.join(drawn)
+    expect(s.leads).toEqual(['hearts'])
+    expect(s.follows).toEqual(['ann', null])
+  })
+
+  it('a second finger cancelled for a scroll does not take back the first one’s play', () => {
+    /* the lift is matched to the touch that landed in the toy: a finger on a piece and another
+       panning the page beside it are two pointers, and only the second was taken for a scroll.
+       (pointerId 2 here is only a second finger's id: nothing in the hook captures a pointer) */
+    const { toy } = toyOnPage()
+    const s = strip()
+    s.follow('ann')
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
+    s.wait(300)
+    press(toy, 'pointerdown', 'touch')
+    act(() => {
+      document.body.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, pointerId: 2, pointerType: 'touch' }),
+      )
+      document.body.dispatchEvent(
+        new PointerEvent('pointercancel', { bubbles: true, pointerId: 2, pointerType: 'touch' }),
+      )
+    })
+    s.wait(800)
+    expect(s.leads).toEqual(['hearts'])
+    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'spades', why: 'playing' })
   })
 })
 

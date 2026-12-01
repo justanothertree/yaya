@@ -35,7 +35,8 @@ import {
 } from './tour'
 import { Token } from './Token'
 import { useBus } from './useBus'
-import { forgetLapse, onHash, rowGo, rowWords, useFollow } from './useFollow'
+import { forgetLapse, lapsedFrom, onHash, rowGo, rowWords, useFollow } from './useFollow'
+import { onTheBus } from './bus'
 import { followAuto } from './following'
 import { BusPanel, FOCUS_NEXT } from './BusPanel'
 import { followOffWords } from './busWords'
@@ -227,10 +228,16 @@ export function TourStrip({
   })
   const riding = !!bus.model?.riding
   const descId = useId()
+  /* ⚠️ AND THE ONE YOUR FOLLOW LAPSED FROM BOARDING IT ENDS THE LAPSE TOO: from then on the bus
+     chooses their toys, and you were asked about each stop by the bus itself. Kept, it waited out
+     "Take me there", "Come too" and "Catch up" and then asked a fourth time — "👣 Bo opened Hex",
+     which he had not (review, 1 Dec 2026, a lapsed follower who let the bus go) */
+  const lapsedId = useSyncExternalStore(lapsedFrom.subscribe, lapsedFrom.get, lapsedFrom.get)
+  const lapsedRides = !!lapsedId && onTheBus(bus.model?.view.bus, lapsedId)
   /* boarding the bus is a choice of its own: no invite comes of a follow you ended before it */
   useEffect(() => {
-    if (riding) forgetLapse()
-  }, [riding])
+    if (riding || lapsedRides) forgetLapse()
+  }, [riding, lapsedRides])
 
   /* the leader hears a follow start, once (tour.ts's leadSaid): keyed on who follows and who is
      quiet, so a heartbeat or a pointer moving asks nothing. Asked with places only while your own

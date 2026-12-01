@@ -19,6 +19,7 @@ import {
   lapsedInvite,
   lapsedInviteOf,
   leaderSees,
+  leavesNow,
   type FollowStep,
   type Invite,
 } from './tour'
@@ -134,7 +135,13 @@ export function rowWords(
            together there, and the leader's chip keeps its own Go for anybody who wants it anyway */
         return `${name} is on ${toyName(step.toy)}, a toy you'd each play alone, so you stayed. You'll go when they open one you can play together.`
       case 'settling':
-        return `${name} is moving. You'll follow when they settle.`
+        /* ⚠️ NOT "You'll follow" TO SOMEBODY A SEAT OR A MATCH WILL KEEP: the offer after the settle
+           says "so you stayed", and the settle was promising the opposite (review, 1 Dec 2026) */
+        return step.stays === 'seat'
+          ? `${name} is moving. You're in a game here, so you'll stay.`
+          : step.stays === 'match'
+            ? `${name} is moving. You're watching a match here, so you'll stay.`
+            : `${name} is moving. You'll follow when they settle.`
       case 'crossed':
         return `You and ${name} swapped places. One of you will join the other in a moment.`
       default:
@@ -540,11 +547,15 @@ export function useFollow(a: {
    * ⚠️ IT LEAVES ONLY WHAT ITS LABEL SAID. Read at the press, not from the label: somebody who sat
    * down at a table since "Join Ann in Chess" was drawn would otherwise lose a game under words that
    * never mentioned one. It does not move, and the line redraws with "Leave my game and join Ann".
+   * ⚠️ ASKED AS THE LABEL IS DRAWN — tour.ts's leavesNow, the one question for both. Asked as two
+   * questions, a seat and a match at once drew "Leave my game and join Ann" while the press demanded
+   * "match", refused, and redrew the same label: a button that never worked (review, 1 Dec 2026:
+   * three presses, nothing moved, nothing said). Now a press goes under exactly the label that
+   * would be drawn at that moment, and any other is redrawn first.
    */
   const join = (inv: Invite) => {
     const l = latest.current
-    const seatedNow = heldSeat.get() === l.current
-    if ((seatedNow && inv.leaves !== 'seat') || (inMatchNow() && inv.leaves !== 'match')) {
+    if (leavesNow(heldSeat.get() === l.current, inMatchNow()) !== inv.leaves) {
       setTick((n) => n + 1)
       return
     }
