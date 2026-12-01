@@ -1,11 +1,9 @@
 {
-  "total": 9,
+  "total": 4,
   "files": {
     "src/App.tsx": 1,
     "src/circuit/ui/Watchlist.tsx": 1,
     "src/finance/portfolio.ts": 1,
-    "src/game/leaderboard.ts": 1,
-    "src/voice/CallRoster.tsx": 1,
-    "src/voice/ProfileCall.tsx": 4
+    "src/game/leaderboard.ts": 1
   }
 }
