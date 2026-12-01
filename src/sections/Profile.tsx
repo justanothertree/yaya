@@ -1002,8 +1002,10 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     const who = u
     setStandingRetrying(true)
     const r = await loadMemberProfile(getSupabaseClient(), who)
-    setStandingRetrying(false)
+    /* whose answer it is first: a page you have left must not clear this one's Retrying… — the
+       walk already cleared the flag for the page that was left (found in review) */
     if (uNow.current !== who) return
+    setStandingRetrying(false)
     setStandingFailed(!r.ok)
     if (!r.ok) return
     setState({ kind: 'ok', p: r.data })

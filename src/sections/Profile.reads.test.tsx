@@ -405,3 +405,30 @@ describe('found in the second review', () => {
     await settle()
   })
 })
+
+describe('found in the third review', () => {
+  /* a refresh for a page you have left cleared the "Retrying…" of the page you are on before it
+     checked whose answer it was — so B's Retry came back while B's own read was still out */
+  it('a late refresh for the last page does not clear this page’s Retrying…', async () => {
+    const aRefresh = held()
+    const bAgain = held()
+    answers.get_member_profile = [ok(BO), aRefresh.p, ok(CY), refused, bAgain.p]
+    answers.request_friend = [ok(null)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ })) // Bo's refresh is held
+    await settle()
+    walkTo('cy')
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Add friend/ })) // Cy's refresh fails
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' })) // and its Retry is held
+    await settle()
+    expect(screen.getByRole('button', { name: 'Retrying…' })).toBeTruthy()
+    aRefresh.release(ok({ ...BO, friend_status: 'pending_out' }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Retrying…' })).toBeTruthy()
+    bAgain.release(ok({ ...CY, friend_status: 'pending_out' }))
+    await settle()
+  })
+})
