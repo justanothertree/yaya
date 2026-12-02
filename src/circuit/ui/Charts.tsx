@@ -487,12 +487,13 @@ export function Charts({
 
       {/* monthly totals, from the first month with data to the last; it decides itself whether
           there is more than one month to show */}
-      <MonthlyTotals viewGroup={viewGroup} />
+      <MonthlyTotals viewGroup={viewGroup} shown={ym} />
     </div>
   )
 }
 
-function MonthlyTotals({ viewGroup = '' }: { viewGroup?: string }) {
+/** `shown` is the month the race chart above is on, so a strip of that one month says nothing new */
+function MonthlyTotals({ viewGroup = '', shown }: { viewGroup?: string; shown: string }) {
   const state = useCircuit()
   const people = useMemo(() => peopleInGroup(state.people, viewGroup), [state.people, viewGroup])
   /* ⚠️ THE MONTHS OF THE PEOPLE DRAWN, not of every log loaded: those gave a circuit's strip other
@@ -513,8 +514,10 @@ function MonthlyTotals({ viewGroup = '' }: { viewGroup?: string }) {
     [months, people, state.logs],
   )
   const maxT = Math.max(1, ...data.flatMap((d) => d.people.map((x) => x.total)))
-  /* one month is the month the race chart above already shows; there is nothing to compare */
-  if (data.length < 2) return null
+  /* ⚠️ ONE MONTH IS HIDDEN ONLY WHEN IT IS THE ONE THE RACE CHART ABOVE IS SHOWING (found in the
+     second review). A month picked with ◀ outlives a change of circuit, so "the race chart already
+     shows it" was not true by itself, and a one-month circuit's only data could be drawn nowhere. */
+  if (data.length === 0 || (data.length === 1 && data[0].ym === shown)) return null
 
   return (
     <>

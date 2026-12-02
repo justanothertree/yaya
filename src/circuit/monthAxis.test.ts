@@ -138,14 +138,17 @@ describe('a gap longer than a year', () => {
     const axis = monthAxis(['0202-11-30', '2025-07-23', '2026-03-15', '2026-12-01'])
     /* the stray month, then July 2025 to December 2026: 1 + 18 */
     expect(axis).toHaveLength(19)
-    expect(axis[0]).toEqual({ ym: '0202-11', label: 'Nov 202' })
+    expect(axis[0]).toEqual({ ym: '0202-11', label: 'Nov 0202' })
     expect(axis[1]).toEqual({ ym: '2025-07', label: 'Jul 2025' })
     expect(readAxis(axis.slice(1).map((m) => m.label))).toEqual(calendar(2025, 6, 18))
   })
 
-  it('writes a two-digit year as itself, not as the 1900s `Date` would make of it', () => {
+  /* ⚠️ AND AS THE DATE FIELD SHOWS IT, four digits (found in the second review): "Mar 25" reads as
+     March '25, a gap before July 2025 that looks like any other, and hides the mistyped log the
+     column is there to give away. "Mar 0025" is what the Log page's own field says. */
+  it('writes a two-digit year as the date field does, not as the 1900s or as an ordinary year', () => {
     /* "25" typed for 2025 is the year 25 to a date field */
-    expect(monthAxis(['0025-03-01', '2026-01-10'])[0]).toEqual({ ym: '0025-03', label: 'Mar 25' })
+    expect(monthAxis(['0025-03-01', '2026-01-10'])[0]).toEqual({ ym: '0025-03', label: 'Mar 0025' })
   })
 })
 

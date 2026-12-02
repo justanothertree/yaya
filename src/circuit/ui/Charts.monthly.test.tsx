@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CircuitState, DayLog, Person } from '../types'
 
@@ -79,6 +79,19 @@ describe('Monthly totals, for the circuit on view', () => {
     render(<Charts viewGroup="g1" />)
     expect(screen.getAllByText('March 2026').length).toBeGreaterThan(0)
     expect(screen.queryByText('December 2026')).toBeNull()
+  })
+
+  /* found in the second review: a month picked with ◀ outlives a change of circuit, since Charts is
+     not remounted, so the race chart could be on a month the new circuit never logged while the
+     strip hid itself for "showing the race chart's month" */
+  it('keeps a one-month circuit’s month on screen after another month was picked', () => {
+    state = board([log('ana', '2026-03-05'), log('bo', '2025-07-23'), log('bo', '2026-12-01')])
+    const view = render(<Charts viewGroup="g2" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }))
+    view.rerender(<Charts viewGroup="g1" />)
+    const onScreen =
+      screen.queryAllByText('March 2026').length + screen.queryAllByText(/^Mar/).length
+    expect(onScreen).toBeGreaterThan(0)
   })
 
   it('runs across everybody’s months when no circuit is picked', () => {

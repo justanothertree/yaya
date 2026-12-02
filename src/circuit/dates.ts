@@ -89,6 +89,7 @@ export function monthAxis(dates: readonly string[]): { ym: string; label: string
   return out.map(({ ym, label }, i) => {
     const [y, m] = ym.split('-').map(Number)
     const withYear = i === 0 || m === 1 || label === 'year'
-    return { ym, label: SHORT_MONTHS[m - 1] + (withYear ? ` ${y}` : '') }
+    /* four digits, as the Log page's own date field writes it: "Mar 25" would read as March '25 */
+    return { ym, label: SHORT_MONTHS[m - 1] + (withYear ? ` ${String(y).padStart(4, '0')}` : '') }
   })
 }
