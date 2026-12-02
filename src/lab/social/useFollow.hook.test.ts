@@ -20,17 +20,23 @@ import { useState } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PartyHere } from '../../party/party'
 import { heldSeat } from './held'
-import { PLAY_HOLD_MS } from './tour'
-import { useFollow } from './useFollow'
+import { PLAY_HOLD_MS, leaderSees, settleMs } from './tour'
+import { rowGo, rowWords, useFollow } from './useFollow'
 
 vi.mock('../../voice/voiceSession', () => ({ myPeerId: () => 'bo' }))
 
-const TOYS = new Map(
-  ['sand', 'paint', 'swarm', 'aurora', 'tides'].map((id) => [
-    id,
-    id[0].toUpperCase() + id.slice(1),
-  ]),
-)
+/* ⚠️ TOYS FRIENDS CAN PLAY TOGETHER, by turns, where a move costs one send and settles in a second
+   for two (tour.ts's settleMs) — never toys nobody shares, where a follow only waits (followStep's
+   `solo`): Swarm is here for that, and Four in a row for a table, which settles at four sends */
+const TOYS = new Map([
+  ['hearts', 'Hearts'],
+  ['yacht', 'Yacht'],
+  ['spades', 'Spades'],
+  ['dominoes', 'Dominoes'],
+  ['gin', 'Gin'],
+  ['swarm', 'Swarm'],
+  ['fourrow', 'Four in a row'],
+])
 
 type World = {
   /** where Ann is, as the party has her: undefined is quiet */
@@ -40,16 +46,16 @@ type World = {
   sharing: boolean
 }
 
-/** Bo's strip, on 'paint', with Ann on the call */
+/** Bo's strip, on Yacht, with Ann on the call on Hearts */
 function strip(initial: Partial<World> = {}) {
   let world: World = {
-    ann: { route: 'lab', sub: 'sand' },
+    ann: { route: 'lab', sub: 'hearts' },
     onRoster: true,
     gateOpen: true,
     sharing: true,
     ...initial,
   }
-  let current = 'paint'
+  let current = 'yacht'
   const leads: string[] = []
   const follows: (string | null)[] = []
   const said: string[] = []
@@ -148,8 +154,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
-  heldSeat.clear('sand')
-  heldSeat.clear('paint')
+  heldSeat.clear('hearts')
+  heldSeat.clear('yacht')
   document.body.innerHTML = ''
   Reflect.deleteProperty(document, 'visibilityState')
   vi.restoreAllMocks()
@@ -161,41 +167,41 @@ describe('useFollow: following moves you, offers or stops as followStep says', (
     /* tour.ts: "one second for two people" — a leader clicking through toys moves you once */
     const s = strip()
     s.follow('ann')
-    expect(s.current).toBe('sand')
-    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    expect(s.current).toBe('hearts')
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
     s.wait(999)
-    expect(s.leads).toEqual(['sand'])
+    expect(s.leads).toEqual(['hearts'])
     expect(s.hook.result.current.step).toMatchObject({ do: 'wait', why: 'settling' })
     s.wait(10)
-    expect(s.leads).toEqual(['sand', 'swarm'])
-    expect(s.current).toBe('swarm')
+    expect(s.leads).toEqual(['hearts', 'spades'])
+    expect(s.current).toBe('spades')
     expect(s.hook.result.current.following).toBe('ann')
-    expect(s.said.at(-1)).toMatch(/^Following Ann to Swarm\./)
+    expect(s.said.at(-1)).toMatch(/^Following Ann to Spades\./)
   })
 
   it('a leader who hops through two toys inside the second moves you once, to the last', () => {
     const s = strip()
     s.follow('ann')
-    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
     s.wait(600)
-    s.set({ ann: { route: 'lab', sub: 'tides' } })
+    s.set({ ann: { route: 'lab', sub: 'gin' } })
     s.wait(999)
-    expect(s.leads).toEqual(['sand'])
+    expect(s.leads).toEqual(['hearts'])
     s.wait(10)
-    expect(s.leads).toEqual(['sand', 'tides'])
+    expect(s.leads).toEqual(['hearts', 'gin'])
   })
 
   it('in a game here, the leader’s move is offered and you stay, however long you wait', () => {
     const s = strip()
     s.follow('ann')
-    act(() => heldSeat.set('sand'))
-    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    act(() => heldSeat.set('hearts'))
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
     s.wait(30_000)
-    expect(s.leads).toEqual(['sand'])
-    expect(s.current).toBe('sand')
-    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'swarm', why: 'seat' })
+    expect(s.leads).toEqual(['hearts'])
+    expect(s.current).toBe('hearts')
+    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'spades', why: 'seat' })
     expect(s.hook.result.current.following).toBe('ann')
-    expect(s.said.at(-1)).toBe('Ann went to Swarm. You stayed.')
+    expect(s.said.at(-1)).toBe('Ann went to Spades. You stayed.')
   })
 
   it('a press inside the toy, even one that stops its events, is playing: offered', () => {
@@ -205,12 +211,12 @@ describe('useFollow: following moves you, offers or stops as followStep says', (
     toy.addEventListener('pointerdown', (e) => e.stopPropagation())
     const s = strip()
     s.follow('ann')
-    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
     s.wait(500)
     knob.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     s.wait(600)
-    expect(s.leads).toEqual(['sand'])
-    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'swarm', why: 'playing' })
+    expect(s.leads).toEqual(['hearts'])
+    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'spades', why: 'playing' })
   })
 
   it('stops when the leader leaves the call, and when your gate shuts', () => {
@@ -233,14 +239,14 @@ describe('useFollow: following moves you, offers or stops as followStep says', (
     const s = strip()
     s.follow('ann')
     tab('hidden')
-    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
     s.wait(5_000)
-    expect(s.leads).toEqual(['sand'])
+    expect(s.leads).toEqual(['hearts'])
     expect(s.hook.result.current.step).toEqual({ do: 'wait', why: 'hidden' })
     expect(s.hook.result.current.following).toBe('ann')
     tab('visible')
     s.wait(0)
-    expect(s.leads).toEqual(['sand', 'swarm'])
+    expect(s.leads).toEqual(['hearts', 'spades'])
   })
 
   it('a crossing: the leader arrives on the toy you just left, and you wait twice the settle', () => {
@@ -248,14 +254,14 @@ describe('useFollow: following moves you, offers or stops as followStep says', (
        sorts after Ann's, so he is the one who waits */
     const s = strip()
     s.follow('ann')
-    expect(s.leads).toEqual(['sand'])
-    s.set({ ann: { route: 'lab', sub: 'paint' } })
+    expect(s.leads).toEqual(['hearts'])
+    s.set({ ann: { route: 'lab', sub: 'yacht' } })
     /* past the one-second settle that any other move would wait */
     s.wait(1_100)
-    expect(s.leads).toEqual(['sand'])
+    expect(s.leads).toEqual(['hearts'])
     expect(s.hook.result.current.step).toMatchObject({ do: 'wait', why: 'crossed' })
     s.wait(1_000)
-    expect(s.leads).toEqual(['sand', 'paint'])
+    expect(s.leads).toEqual(['hearts', 'yacht'])
   })
 
   it('a toy offered stays offered when the leader goes quiet and comes back on it', () => {
@@ -265,40 +271,40 @@ describe('useFollow: following moves you, offers or stops as followStep says', (
     const { knob } = toyOnPage()
     const s = strip()
     s.follow('ann')
-    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
     s.wait(500)
     knob.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     s.wait(600)
-    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'swarm', why: 'playing' })
+    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'spades', why: 'playing' })
     s.set({ ann: undefined })
     s.wait(PLAY_HOLD_MS + 1_000)
     expect(s.hook.result.current.step).toEqual({ do: 'wait', why: 'quiet' })
-    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
     s.wait(5_000)
-    expect(s.leads).toEqual(['sand'])
+    expect(s.leads).toEqual(['hearts'])
     /* and the offer keeps the reason it was first made for */
-    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'swarm', why: 'playing' })
+    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'spades', why: 'playing' })
   })
 })
 
 describe('useFollow: the press itself (followStep’s `first`)', () => {
   it('Follow moves you at once, though the leader just arrived and you were playing', () => {
     const { knob } = toyOnPage()
-    const s = strip({ ann: { route: 'lab', sub: 'swarm' } })
+    const s = strip({ ann: { route: 'lab', sub: 'spades' } })
     knob.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     s.follow('ann')
     /* no clock moved: the press went at once */
-    expect(s.leads).toEqual(['swarm'])
-    expect(s.current).toBe('swarm')
+    expect(s.leads).toEqual(['spades'])
+    expect(s.current).toBe('spades')
   })
 
   it('but never out of a seat', () => {
-    act(() => heldSeat.set('paint'))
-    const s = strip({ ann: { route: 'lab', sub: 'swarm' } })
+    act(() => heldSeat.set('yacht'))
+    const s = strip({ ann: { route: 'lab', sub: 'spades' } })
     s.follow('ann')
     s.wait(5_000)
     expect(s.leads).toEqual([])
-    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'swarm', why: 'seat' })
+    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'spades', why: 'seat' })
   })
 
   it('is spent on its first ask: a leader away at the press is waited for, then settled', () => {
@@ -307,12 +313,92 @@ describe('useFollow: the press itself (followStep’s `first`)', () => {
     expect(s.hook.result.current.step).toMatchObject({ do: 'wait', why: 'away' })
     s.wait(60_000)
     /* a minute later Ann is back on a toy: that is a move like any other, a second to settle */
-    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
     expect(s.leads).toEqual([])
     s.wait(999)
     expect(s.leads).toEqual([])
     s.wait(10)
-    expect(s.leads).toEqual(['swarm'])
+    expect(s.leads).toEqual(['spades'])
+  })
+})
+
+describe('useFollow: a leader on a toy you would each play alone (followStep’s `solo`)', () => {
+  /* Evan, 29 Nov 2026: "Tours and following on a call skip toys with nothing shared." Swarm is
+     one nobody shares; Hearts and Four in a row are played together, by turns and at a table */
+  const name = (t: string) => TOYS.get(t) ?? t
+  const SOLO_WORDS =
+    "Ann is on Swarm, a toy you'd each play alone, so you stayed. You'll go when they open one you can play together."
+
+  it('you stay where you are, however long, and go after the settle once they open a shared toy', () => {
+    const s = strip()
+    s.follow('ann')
+    expect(s.leads).toEqual(['hearts'])
+    const saidBefore = s.said.length
+    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    /* twenty seconds, a second at a time: act flushes effects only at the end of an advance */
+    for (let i = 0; i < 20; i++) s.wait(1_000)
+    expect(s.leads).toEqual(['hearts'])
+    expect(s.current).toBe('hearts')
+    const step = s.hook.result.current.step!
+    expect(step).toEqual({ do: 'wait', why: 'solo', toy: 'swarm' })
+    expect(s.hook.result.current.following).toBe('ann')
+    /* the row says why, and the leader still sees the follow (gate.ts's labWhere says `fol`) */
+    expect(rowWords(step, leaderSees(step), 'Ann', name)).toBe(SOLO_WORDS)
+    /* with Stop and no Go: there is nothing to play together on Swarm for a press to take Bo to,
+       and Ann's chip in the list keeps its own Go, which is his own pick and ends the follow */
+    expect(rowGo(step)).toBeNull()
+    /* and a wait is drawn, never announced: nothing reached the screen reader */
+    expect(s.said.slice(saidBefore)).toEqual([])
+    /* a table settles at four sends: 3.2 s for two people (tour.ts's settleMs) */
+    s.set({ ann: { route: 'lab', sub: 'fourrow' } })
+    expect(settleMs(2, 4)).toBe(3_200)
+    for (let i = 0; i < 3; i++) s.wait(1_000)
+    s.wait(199)
+    expect(s.leads).toEqual(['hearts'])
+    expect(s.hook.result.current.step).toMatchObject({ do: 'wait', why: 'settling' })
+    s.wait(10)
+    expect(s.leads).toEqual(['hearts', 'fourrow'])
+    expect(s.current).toBe('fourrow')
+    expect(s.said.at(-1)).toBe("Following Ann to Four in a row. Ann can see that you're following.")
+    const settled = s.hook.result.current.step!
+    expect(rowWords(settled, leaderSees(settled), 'Ann', name)).toBe(
+      "You'll go with Ann to any toy you can play together, and Ann can see that you're following. Pick a toy yourself to stop.",
+    )
+  })
+
+  it('the press, on a leader on Swarm, is spent there: their next shared toy settles like any move', () => {
+    const s = strip({ ann: { route: 'lab', sub: 'swarm' } })
+    s.follow('ann')
+    expect(s.leads).toEqual([])
+    expect(s.hook.result.current.step).toEqual({ do: 'wait', why: 'solo', toy: 'swarm' })
+    /* the press is told, as every press is — and Ann can see it, though Bo stayed */
+    expect(s.said.at(-1)).toBe("Following Ann. Ann can see that you're following.")
+    for (let i = 0; i < 5; i++) s.wait(1_000)
+    s.set({ ann: { route: 'lab', sub: 'hearts' } })
+    s.wait(999)
+    expect(s.leads).toEqual([])
+    s.wait(10)
+    expect(s.leads).toEqual(['hearts'])
+  })
+
+  it('in a seat, or playing, a leader on Swarm is still a wait — never an offer with a Go', () => {
+    /* FollowRow draws the Go rowGo names, an offer's toy alone, so none for a toy nobody shares */
+    const { knob } = toyOnPage()
+    act(() => heldSeat.set('yacht'))
+    const s = strip({ ann: { route: 'lab', sub: 'swarm' } })
+    knob.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    s.follow('ann')
+    for (let i = 0; i < 3; i++) s.wait(1_000)
+    expect(s.leads).toEqual([])
+    expect(s.hook.result.current.step).toEqual({ do: 'wait', why: 'solo', toy: 'swarm' })
+    expect(rowGo(s.hook.result.current.step!)).toBeNull()
+    /* and the seat is the reason once the leader opens a toy you could play together — where the
+       row does draw a Go, to Spades, the one toy here Bo could go and play with Ann */
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
+    for (let i = 0; i < 3; i++) s.wait(1_000)
+    expect(s.leads).toEqual([])
+    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'spades', why: 'seat' })
+    expect(rowGo(s.hook.result.current.step!)).toBe('spades')
   })
 })
 
@@ -336,7 +422,7 @@ describe('useFollow: unmounting leaves nothing behind', () => {
     }
     const s = strip()
     s.follow('ann')
-    s.set({ ann: { route: 'lab', sub: 'swarm' } })
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
     /* mid-settle: a timer is waiting to ask again, and the play listeners are on */
     expect(vi.getTimerCount()).toBe(1)
     expect(live.get('window:pointerdown')).toBe(1)

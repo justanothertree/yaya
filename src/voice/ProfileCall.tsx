@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getSupabaseClient } from '../finance/client'
 import { voiceSession } from './voiceSession'
 import { useVoiceSession } from './useVoiceSession'
+import { loadProfileRoom, loadRoomInvites, type Invitee, type ProfileRoom } from './callReads'
+import { loadMyId, loadMyName } from '../circuit/chatReads'
+import { heldBecause } from '../circuit/callName'
+import { settled } from '../lib/read'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 
 /**
  * A voice channel that belongs to a person, on their profile page.
@@ -19,8 +24,9 @@ import { useVoiceSession } from './useVoiceSession'
  * no call" — which is the only version of that promise that can actually be kept.
  */
 
-type Room = { room_id: string; audience: string; is_owner: boolean; open_since: string | null }
-type Invitee = { username: string; name: string }
+type Room = ProfileRoom
+/** a read as this card holds it — only `failed` says it could not ask */
+type Asked<T> = { state: 'pending' } | { state: 'failed' } | { state: 'ok'; value: T }
 
 export function ProfileCall({
   username,
@@ -34,10 +40,25 @@ export function ProfileCall({
   // resolved here rather than threaded down through Profile: this is the only thing on the page
   // that needs to know who you are, and a prop chain for one component is a prop chain to keep
   // in step forever
-  const [myId, setMyId] = useState<string | null>(null)
-  const [myName, setMyName] = useState('You')
+  /**
+   * ⚠️ A FAILED READ IS NOT AN ANSWER, here as anywhere. A session read that failed gave
+   * `myId = null` and the card drew nothing at all — the owner could not open or close their call
+   * and a visitor could not join; a profile read that failed left the name 'You', and a call
+   * announced its caller to everybody as "You". Each is said now, with Retry.
+   */
+  const [idRead, setIdRead] = useState<Asked<string | null>>({ state: 'pending' })
+  const [nameRead, setNameRead] = useState<Asked<string>>({ state: 'pending' })
+  const myId = idRead.state === 'ok' ? idRead.value : null
+  const myName = nameRead.state === 'ok' ? nameRead.value : null
   const [room, setRoom] = useState<Room | null>(null)
+  /** ⚠️ and a failed room read is not "no call": it offered the owner Start over an open one */
+  const [roomRead, setRoomRead] = useState<'loading' | 'ok' | 'failed'>('loading')
   const [invites, setInvites] = useState<Invitee[]>([])
+  /** ⚠️ nor is a failed guest list "nobody is invited yet" */
+  const [invitesFailed, setInvitesFailed] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  /* each load takes a number; only the latest may land — a Retry, or the reload after an action */
+  const loadAsk = useRef(0)
   const [invitee, setInvitee] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -46,40 +67,68 @@ export function ProfileCall({
   const load = useCallback(async () => {
     if (!myId) return
     const sb = getSupabaseClient()
-    const { data } = await sb.rpc('get_profile_room', { p_username: username })
-    const r = (data as Room[] | null)?.[0] ?? null
-    setRoom(r)
-    if (r?.is_owner) {
-      const { data: list } = await sb.rpc('list_profile_room_invites')
-      setInvites((list as Invitee[] | null) ?? [])
-    } else {
+    const ask = ++loadAsk.current
+    const r = await settled(loadProfileRoom(sb, username))
+    if (ask !== loadAsk.current) return
+    /* a failure keeps the room on screen as it was — stale, not false — and says so */
+    if (!r.ok) return setRoomRead('failed')
+    setRoom(r.data)
+    setRoomRead('ok')
+    if (!r.data?.is_owner) {
       setInvites([])
+      setInvitesFailed(false)
+      return
     }
+    const g = await settled(loadRoomInvites(sb))
+    if (ask !== loadAsk.current) return
+    if (g.ok) setInvites(g.data)
+    setInvitesFailed(!g.ok)
   }, [username, myId])
 
+  async function askId() {
+    const r = await settled(loadMyId(getSupabaseClient()))
+    setIdRead(r.ok ? { state: 'ok', value: r.data } : { state: 'failed' })
+  }
+  async function askName() {
+    const r = await settled(loadMyName(getSupabaseClient()))
+    setNameRead(r.ok ? { state: 'ok', value: r.data } : { state: 'failed' })
+  }
+
   useEffect(() => {
-    let live = true
-    const sb = getSupabaseClient()
-    void sb.auth.getSession().then(({ data }) => live && setMyId(data.session?.user.id ?? null))
-    void sb.rpc('get_my_profile').then(({ data }) => {
-      const row = (Array.isArray(data) ? data[0] : data) as {
-        nickname?: string | null
-        first_name?: string | null
-        username?: string | null
-      } | null
-      const n = row?.nickname || row?.first_name || row?.username
-      if (live && n) setMyName(n)
-    })
-    return () => {
-      live = false
-    }
+    void askId()
+    void askName()
   }, [])
 
   useEffect(() => {
     void load()
   }, [load])
 
-  if (!myId) return null
+  /** every Retry on this card: asks again for whatever failed */
+  async function retry() {
+    setRetrying(true)
+    await Promise.all([
+      idRead.state === 'failed' ? askId() : null,
+      nameRead.state === 'failed' ? askName() : null,
+      myId && (roomRead === 'failed' || invitesFailed) ? load() : null,
+    ])
+    setRetrying(false)
+  }
+
+  /* nothing until the session has answered, and nothing for somebody signed out */
+  if (idRead.state === 'pending' || (idRead.state === 'ok' && !myId)) return null
+  if (idRead.state === 'failed' || (roomRead === 'failed' && !room))
+    return (
+      <div className="card profile-call">
+        <CouldNotLoad
+          what={isMe ? 'your call' : `${displayName}’s call`}
+          onRetry={() => void retry()}
+          retrying={retrying}
+        />
+      </div>
+    )
+  /* ⚠️ and nothing until the room has answered: an owner whose call was open saw "Start a call"
+     for as long as the read took */
+  if (roomRead === 'loading') return null
 
   const inThisCall = v.inCall && room && v.roomId === room.room_id
   const open = !!room?.open_since
@@ -162,8 +211,10 @@ export function ProfileCall({
           ) : (
             <button
               className="btn"
-              disabled={busy || v.joining}
-              onClick={() =>
+              disabled={busy || v.joining || myName === null}
+              title={heldBecause('profile', myName, myId) ?? undefined}
+              onClick={() => {
+                if (myName === null || myId === null) return
                 void voiceSession.join(
                   room!.room_id,
                   isMe ? 'Your call' : `${displayName}'s call`,
@@ -172,7 +223,7 @@ export function ProfileCall({
                   undefined,
                   'profile',
                 )
-              }
+              }}
             >
               {v.joining ? 'Connecting…' : '🎧 Join call'}
             </button>
@@ -187,6 +238,20 @@ export function ProfileCall({
             </button>
           )}
         </div>
+      )}
+
+      {open && nameRead.state === 'failed' && (
+        <CouldNotLoad what="your name for calls" onRetry={() => void retry()} retrying={retrying} />
+      )}
+
+      {/* a reload that failed after the call had loaded keeps the call — its Leave and Close are
+          how you get out — and says it is stale */}
+      {roomRead === 'failed' && (
+        <CouldNotLoad
+          what={isMe ? 'your call' : `${displayName}’s call`}
+          onRetry={() => void retry()}
+          retrying={retrying}
+        />
       )}
 
       {/* The guest list is the owner's alone. It is also the only place invites can be undone,
@@ -212,7 +277,10 @@ export function ProfileCall({
               }}
             />
           </label>
-          {!!invites.length && (
+          {invitesFailed && (
+            <CouldNotLoad what="who’s invited" onRetry={() => void retry()} retrying={retrying} />
+          )}
+          {!invitesFailed && !!invites.length && (
             <ul className="profile-call-list">
               {invites.map((g) => (
                 <li key={g.username}>
@@ -233,7 +301,7 @@ export function ProfileCall({
               ))}
             </ul>
           )}
-          {room?.audience === 'private' && !invites.length && (
+          {room?.audience === 'private' && !invitesFailed && !invites.length && (
             <p className="muted profile-call-note">
               Invite only, and nobody is invited yet — so right now this call is just you.
             </p>

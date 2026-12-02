@@ -60,7 +60,8 @@ Each toy is counted once, under the most "together" thing it has today.
 | Sound    |    8 |               0 |             0 |                         0 |                  1 |         7 |
 | **All**  |  133 |          **22** |        **18** |                    **15** |             **40** |    **38** |
 
-- **Live call table (22)** is `ROOM_TOYS` (`src/lab/social/tour.ts:204-227`). That is the 16
+- **Live call table (22)** is `ROOM_TOYS`, the toys `src/lab/social/ways.ts` marks live since
+  30 Nov 2026 (this cited `tour.ts:204-227`, which had already moved by then). That is the 16
   two-sided board games with every piece in view, Artillery, Bowling, Curling, Darts, Putt and
   Lamps.
 - **By turns only (18)** is the rest of `lab-move`'s 40 games (`GAMES`,

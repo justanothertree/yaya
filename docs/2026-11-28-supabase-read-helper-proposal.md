@@ -139,5 +139,7 @@ Evan asked for one line of recommendation per question and to proceed on those d
    Since 30 Nov 2026 that count is a ratchet: `npm run reads` fails in the pre-push gate and the
    Lint workflow when any file rises above `scripts/read-sites.baseline.json`, or falls below it
    without the baseline being lowered (`npm run reads -- --write`).
+   ✅ It reached 0 on 1 Dec 2026, and the rule is now an `error` in `npm run lint`; the ratchet
+   went with it.
 3. **Say, for all 15**; the one that loses typed text (a Circuit comment) keeps it in its box until the
    insert lands, which is the draft rule rather than an outbox.

@@ -10,7 +10,7 @@
 // Grouped rather than flat, because the groups are what you act on: requests waiting on you come
 // first (they are the only rows with a decision attached), then your friends, then the rooms that
 // are not one person, then everyone else.
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { cursorMark } from '../../ui/cursorSkin'
 import type { Seen } from '../../hooks/usePresence'
 import {
@@ -132,6 +132,7 @@ export function ChatList({
   onOpenPerson,
   opening,
   lounge,
+  notice,
 }: {
   ppl: PeopleState
   rooms: Overview[]
@@ -146,6 +147,8 @@ export function ChatList({
   opening: string | null
   /** The Lounge's invitation, when it is not yet one of your rooms */
   lounge: { offer: boolean; busy: boolean; join: () => void }
+  /** what the list could not load, said above it — see Chat */
+  notice?: ReactNode
 }) {
   const { groups, online, q, busy } = ppl
   const seenOf = (p: Person) => (p.user_id ? online[p.user_id] : undefined)
@@ -356,6 +359,8 @@ export function ChatList({
         placeholder="Search, or type an exact @handle"
         aria-label="Search friends and conversations"
       />
+
+      {notice}
 
       {ppl.err && (
         <p className="muted cz-list-note" style={{ color: 'var(--accent-2, #ff5566)' }}>

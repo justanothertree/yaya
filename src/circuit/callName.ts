@@ -15,9 +15,26 @@ import { loungeIdOf, loungePresenceName, type LoungeId, type LoungeName } from '
 export function callNameFor(
   kind: 'lounge' | 'dm' | 'circuit' | undefined,
   lounge: LoungeName,
-  realName: string,
+  /** null while it has not answered — the call is held in a room that would announce it */
+  realName: string | null,
 ): string | null {
   return kind === 'lounge' ? loungePresenceName(lounge) : realName
+}
+
+/**
+ * Why a Call button is held, in words that fit the room — or null when it can go. ⚠️ The words
+ * used to be "Your Lounge name has not loaded yet" everywhere, written when only the Lounge could
+ * hold a call; Chat now holds a DM's or a circuit's until your own name has answered, so the
+ * Lounge is named only in the Lounge (found in review).
+ */
+export function heldBecause(
+  /* any room a call can be in — a profile's call included */
+  kind: string | undefined,
+  myName: string | null,
+  meId: string | null,
+): string | null {
+  if (myName !== null && meId !== null) return null
+  return kind === 'lounge' ? 'Your Lounge name has not loaded yet' : 'Your name has not loaded yet'
 }
 
 /** The name presence carries for the call's room: the one the call joined with, when there is one. */

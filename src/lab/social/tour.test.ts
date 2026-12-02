@@ -24,9 +24,9 @@ import {
 } from './tour'
 import { labFacts, labWhere, type Refusal } from './gate'
 import { rollFaces } from './bus'
+import { LAB_IDS, LIVE_IN_CODE, SHARED_IN_CODE } from './__fixtures__/sharedInCode'
 import { CATEGORIES, META, entries, listed as listedFor } from '../catalog'
 import { matchToy } from '../matches/games'
-import registry from '../../sections/labDemos.tsx?raw'
 
 describe('who is on your toy, in words (withWords)', () => {
   it('says nothing about nobody', () => {
@@ -217,12 +217,12 @@ describe('the phone’s one line (summaryOf)', () => {
 describe('following somebody (followStep)', () => {
   /* every field away from its default: a call of four, a leader who moved 5 s ago to a toy you
      can open, you on another, nothing held, played long ago */
-  const listedToys = new Set(['life', 'swarm', 'paint'])
+  const listedToys = new Set(['yacht', 'swarm', 'hearts'])
   const base = {
     onRoster: true,
     gateOpen: true,
     sharing: true,
-    leader: { route: 'lab', sub: 'life' } as { route: string; sub?: string } | undefined,
+    leader: { route: 'lab', sub: 'yacht' } as { route: string; sub?: string } | undefined,
     myToy: 'swarm' as string | null,
     openable: (t: string) => listedToys.has(t),
     hidden: false,
@@ -238,7 +238,7 @@ describe('following somebody (followStep)', () => {
   const step = (over: Partial<typeof base> = {}) => followStep({ ...base, ...over })
 
   it('goes where the leader is once their toy has settled', () => {
-    expect(step()).toEqual({ do: 'go', toy: 'life' })
+    expect(step()).toEqual({ do: 'go', toy: 'yacht' })
   })
   it('stops when the leader leaves the call, your gate shuts, or you stop sharing', () => {
     expect(step({ onRoster: false })).toEqual({ do: 'stop', why: 'left' })
@@ -251,7 +251,7 @@ describe('following somebody (followStep)', () => {
   it('waits while there is nowhere to go', () => {
     expect(step({ leader: { route: 'paint' } })).toEqual({ do: 'wait', why: 'away' })
     expect(step({ leader: { route: 'lab' } })).toEqual({ do: 'wait', why: 'unsaid' })
-    expect(step({ myToy: 'life' })).toEqual({ do: 'wait', why: 'with' })
+    expect(step({ myToy: 'yacht' })).toEqual({ do: 'wait', why: 'with' })
     expect(step({ leader: { route: 'lab', sub: 'hidden-toy' } })).toEqual({
       do: 'wait',
       why: 'unopenable',
@@ -259,11 +259,11 @@ describe('following somebody (followStep)', () => {
     expect(step({ hidden: true })).toEqual({ do: 'wait', why: 'hidden' })
   })
   it('never moves you out of a seat or a match, even on the press itself', () => {
-    expect(step({ seated: true })).toEqual({ do: 'offer', toy: 'life', why: 'seat' })
-    expect(step({ seated: true, first: true })).toEqual({ do: 'offer', toy: 'life', why: 'seat' })
+    expect(step({ seated: true })).toEqual({ do: 'offer', toy: 'yacht', why: 'seat' })
+    expect(step({ seated: true, first: true })).toEqual({ do: 'offer', toy: 'yacht', why: 'seat' })
     expect(step({ inMatch: true, first: true })).toEqual({
       do: 'offer',
-      toy: 'life',
+      toy: 'yacht',
       why: 'match',
     })
   })
@@ -289,26 +289,26 @@ describe('following somebody (followStep)', () => {
       why: 'settling',
       at: base.since + settle,
     })
-    expect(step({ now: base.since + settle })).toEqual({ do: 'go', toy: 'life' })
-    expect(step({ now: base.since + 1, first: true })).toEqual({ do: 'go', toy: 'life' })
+    expect(step({ now: base.since + settle })).toEqual({ do: 'go', toy: 'yacht' })
+    expect(step({ now: base.since + 1, first: true })).toEqual({ do: 'go', toy: 'yacht' })
   })
   it('somebody who was just playing gets an offer, not a jump; the press itself is a choice', () => {
     expect(step({ lastPlay: base.now - (PLAY_HOLD_MS - 100) })).toEqual({
       do: 'offer',
-      toy: 'life',
+      toy: 'yacht',
       why: 'playing',
     })
-    expect(step({ lastPlay: base.now - (PLAY_HOLD_MS + 100) })).toEqual({ do: 'go', toy: 'life' })
-    expect(step({ lastPlay: base.now - 10, first: true })).toEqual({ do: 'go', toy: 'life' })
+    expect(step({ lastPlay: base.now - (PLAY_HOLD_MS + 100) })).toEqual({ do: 'go', toy: 'yacht' })
+    expect(step({ lastPlay: base.now - 10, first: true })).toEqual({ do: 'go', toy: 'yacht' })
   })
   it('an offer is made once per leader move: that toy is never moved to later, and its Go stays', () => {
     /* the seat frees, or the 15 s pass: still an offer, never a move, and still a choice */
-    expect(step({ offered: 'life' })).toEqual({ do: 'offer', toy: 'life', why: 'offered' })
+    expect(step({ offered: 'yacht' })).toEqual({ do: 'offer', toy: 'yacht', why: 'offered' })
     /* the leader's next move is judged afresh */
-    expect(step({ offered: 'paint' })).toEqual({ do: 'go', toy: 'life' })
+    expect(step({ offered: 'hearts' })).toEqual({ do: 'go', toy: 'yacht' })
   })
   it('a leader hopping through five toys moves a follower once, to the last', () => {
-    const hops = ['paint', 'life', 'paint', 'swarm', 'life']
+    const hops = ['hearts', 'yacht', 'hearts', 'swarm', 'yacht']
     let mine = 'swarm'
     const moves: string[] = []
     let since = 0
@@ -322,7 +322,7 @@ describe('following somebody (followStep)', () => {
         mine = s.toy
       }
     }
-    expect(moves).toEqual(['life'])
+    expect(moves).toEqual(['yacht'])
   })
 })
 
@@ -337,9 +337,9 @@ describe('what Follow costs (settleMs)', () => {
   it('no follower costs more than 2.5 messages a second, whatever the call, the toy or the leader', () => {
     let worst = 0
     for (const toys of [
-      ['swarm', 'life'],
+      ['yacht', 'hearts'],
       ['fourrow', 'chess'],
-      ['swarm', 'fourrow'],
+      ['yacht', 'fourrow'],
     ]) {
       for (let people = 2; people <= 12; people++) {
         for (const period of [1, 50, 400, 999, 1000, 1001, 1200, 2000, 2401, 4801, 10_000]) {
@@ -389,40 +389,6 @@ describe('what Follow costs (settleMs)', () => {
   })
 })
 
-describe('the call-table toys (ROOM_TOYS) are the ones whose source opens a room', () => {
-  /* read, not trusted: every toy module's source, and the Lab's registry that names them */
-  const sources = import.meta.glob('../../gpu/*Demo.tsx', {
-    query: '?raw',
-    import: 'default',
-    eager: true,
-  }) as Record<string, string>
-  const registry = import.meta.glob('../../sections/labDemos.tsx', {
-    query: '?raw',
-    import: 'default',
-    eager: true,
-  }) as Record<string, string>
-  it('matches the toys that call useLabRoom, no more and no fewer', () => {
-    const reg = Object.values(registry)[0]
-    /* import { FourRowDemo } from '../gpu/FourRowDemo' … { id: 'fourrow', … Demo: FourRowDemo } */
-    const fileOf = new Map<string, string>()
-    for (const m of reg.matchAll(/import \{ (\w+) \} from '\.\.\/gpu\/(\w+)'/g))
-      fileOf.set(m[1], m[2])
-    const idOf = new Map<string, string>()
-    for (const m of reg.matchAll(/id: '([a-z0-9-]+)',[\s\S]*?Demo: (\w+),/g)) idOf.set(m[2], m[1])
-    const withRoom = new Set<string>()
-    for (const [path, src] of Object.entries(sources)) {
-      if (!src.includes('useLabRoom(')) continue
-      const file = path.split('/').pop()!.replace('.tsx', '')
-      const demo = [...fileOf].find(([, f]) => f === file)?.[0]
-      const id = demo && idOf.get(demo)
-      expect(id, `${file} opens a room but the registry does not name it`).toBeTruthy()
-      withRoom.add(id!)
-    }
-    expect(withRoom.size).toBe(22)
-    expect([...ROOM_TOYS].sort()).toEqual([...withRoom].sort())
-  })
-})
-
 describe('two people following each other (a crossing)', () => {
   /**
    * Ann and Bo press Follow on each other at the same moment. Without the tie-break each moves to
@@ -435,13 +401,13 @@ describe('two people following each other (a crossing)', () => {
     const LAG = 150
     const run = (tieBreak: boolean) => {
       const moves: Record<string, { t: number; toy: string }[]> = {
-        ann: [{ t: -Infinity, toy: 'swarm' }],
-        bo: [{ t: -Infinity, toy: 'life' }],
+        ann: [{ t: -Infinity, toy: 'yacht' }],
+        bo: [{ t: -Infinity, toy: 'hearts' }],
       }
       const at = (who: string, t: number) => moves[who].filter((m) => m.t <= t).pop()!.toy
       const left: Record<string, { toy: string; at: number } | null> = { ann: null, bo: null }
       const since: Record<string, number> = { ann: 0, bo: 0 }
-      const seen: Record<string, string> = { ann: 'life', bo: 'swarm' }
+      const seen: Record<string, string> = { ann: 'hearts', bo: 'yacht' }
       const first: Record<string, boolean> = { ann: true, bo: true }
       let swaps = 0
       for (let t = 0; t <= 30_000; t += 10) {
@@ -493,13 +459,13 @@ describe('two people following each other (a crossing)', () => {
 })
 
 describe('🎲 Surprise us (surprise)', () => {
-  const ids = ['chess', 'reversi', 'swarm', 'life', 'paint']
+  const ids = ['chess', 'reversi', 'pool', 'putt', 'lamps']
   const kind: Record<string, string> = {
     chess: 'board',
     reversi: 'board',
-    swarm: 'patterns',
-    life: 'patterns',
-    paint: 'make',
+    pool: 'arcade',
+    putt: 'arcade',
+    lamps: 'puzzles',
   }
   const kindOf = (id: string) => kind[id]
   /* a seeded generator, so a thousand rolls are the same thousand every run */
@@ -516,39 +482,39 @@ describe('🎲 Surprise us (surprise)', () => {
     const r = seeded(11)
     const seen = new Set<string | null>()
     for (let i = 0; i < 1000; i++) seen.add(surprise(ids, 'chess', kindOf, 'all', r))
-    expect([...seen].sort()).toEqual(['life', 'paint', 'reversi', 'swarm'])
+    expect([...seen].sort()).toEqual(['lamps', 'pool', 'putt', 'reversi'])
   })
   it('keeps to the kind brought forward', () => {
     const r = seeded(3)
     for (let i = 0; i < 200; i++)
-      expect(['swarm', 'life']).toContain(surprise(ids, 'paint', kindOf, 'patterns', r))
+      expect(['pool', 'putt']).toContain(surprise(ids, 'lamps', kindOf, 'arcade', r))
     /* on a toy of that kind, the other one of it */
-    for (let i = 0; i < 50; i++) expect(surprise(ids, 'swarm', kindOf, 'patterns', r)).toBe('life')
+    for (let i = 0; i < 50; i++) expect(surprise(ids, 'pool', kindOf, 'arcade', r)).toBe('putt')
   })
   it('falls back to every toy when the kind has nothing else', () => {
     const r = seeded(5)
     for (let i = 0; i < 100; i++) {
-      const got = surprise(ids, 'paint', kindOf, 'make', r)
-      expect(got).not.toBe('paint')
+      const got = surprise(ids, 'lamps', kindOf, 'puzzles', r)
+      expect(got).not.toBe('lamps')
       expect(ids).toContain(got)
     }
   })
   it('nowhere else to go is nothing, and a roll of exactly 1 stays in the list', () => {
     expect(surprise(['chess'], 'chess', kindOf, 'all', Math.random)).toBeNull()
-    expect(surprise(ids, 'chess', kindOf, 'all', () => 1)).toBe('paint')
+    expect(surprise(ids, 'chess', kindOf, 'all', () => 1)).toBe('lamps')
     expect(surprise(ids, 'chess', kindOf, 'all', () => 0)).toBe('reversi')
   })
 })
 
 describe('what the dice may land on', () => {
   it('never a toy the owner hid, even when an admin rolls', () => {
-    const demos = ['chess', 'reversi', 'secret', 'swarm'].map((id) => ({ id, name: id, line: '' }))
-    const flags = new Map([['secret', { featured: false, experiment: false, hidden: true }]])
+    const demos = ['chess', 'reversi', 'hex', 'fourrow'].map((id) => ({ id, name: id, line: '' }))
+    const flags = new Map([['hex', { featured: false, experiment: false, hidden: true }]])
     const all = entries(demos, flags)
     /* the admin's picker lists it; the dice must not */
     const adminList = all.filter((e) => listedFor(e, true)).map((e) => e.id)
     const rollable = all.filter((e) => listedFor(e, false)).map((e) => e.id)
-    expect(adminList).toContain('secret')
+    expect(adminList).toContain('hex')
     let seed = 1
     const r = () => {
       seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
@@ -556,78 +522,185 @@ describe('what the dice may land on', () => {
     }
     const rolled = new Set<string | null>()
     for (let i = 0; i < 1000; i++) rolled.add(surprise(rollable, 'chess', () => 'board', 'all', r))
-    expect(rolled.has('secret')).toBe(false)
-    expect([...rolled].sort()).toEqual(['reversi', 'swarm'])
+    expect(rolled.has('hex')).toBe(false)
+    expect([...rolled].sort()).toEqual(['fourrow', 'reversi'])
     /* and rolling from the admin's list, which is what the strip did, can land there */
     const fromAdmin = new Set<string | null>()
     for (let i = 0; i < 1000; i++)
       fromAdmin.add(surprise(adminList, 'chess', () => 'board', 'all', r))
-    expect(fromAdmin.has('secret')).toBe(true)
+    expect(fromAdmin.has('hex')).toBe(true)
   })
 })
 
-describe('Gust is never a tour stop (Evan, 27 Nov 2026)', () => {
-  /*
-   * "Gust is not a tour stop; keep it out of online play." Asked of the Lab as it is: every toy the
-   * registry lists (catalog.test.ts holds META to it), each of its own kind, every kind the picker
-   * can bring forward — and every draw the dice can make from them. A rand that answers u for the
-   * draw it is aimed at lands on every index of any list no longer than the Lab, because u steps by
-   * one over the Lab's length; so "never Gust" below is a sweep, not a sample.
-   */
-  const ids = [...registry.matchAll(/^ {4}id: '([a-z0-9-]+)',$/gm)].map((m) => m[1])
-  const kindOf = (id: string) => META[id]?.category
-  const filters = ['all', ...CATEGORIES.map((c) => c.id)]
-  const grid = Array.from({ length: ids.length }, (_, j) => (j + 0.5) / ids.length)
+/*
+ * Every draw 🎲 Surprise us and the bus's dice can make from the Lab as it is: every toy the
+ * registry lists (catalog.test.ts holds META to it), each of its own kind, every kind the picker
+ * can bring forward. A rand that answers u for the draw it is aimed at lands on every index of any
+ * list no longer than the Lab, because u steps by one over the Lab's length; so a "never" asked of
+ * these is a sweep, not a sample. Computed once, and asked by the two describes below.
+ */
+const kindOf = (id: string) => META[id]?.category
+const filters = ['all', ...CATEGORIES.map((c) => c.id)]
+const grid = Array.from({ length: LAB_IDS.length }, (_, j) => (j + 0.5) / LAB_IDS.length)
+let surpriseSeen: Set<string> | null = null
+/** everywhere 🎲 Surprise us lands, from every toy and every kind brought forward */
+function surpriseReach(): ReadonlySet<string> {
+  if (surpriseSeen) return surpriseSeen
+  const reached = new Set<string>()
+  for (const filter of filters)
+    for (const current of LAB_IDS)
+      for (const u of grid) {
+        const got = surprise(LAB_IDS, current, kindOf, filter, () => u)
+        if (got) reached.add(got)
+      }
+  return (surpriseSeen = reached)
+}
+let diceSeen: Set<string>[] | null = null
+/**
+ * Everything each of the dice's three faces shows: each kind brought forward with no stop yet, and
+ * with every table of that kind already a stop (at most eight, a tour's longest), from a page on no
+ * toy, on a toy nobody shares, on one shared by turns and on a table.
+ */
+function diceReach(): readonly ReadonlySet<string>[] {
+  if (diceSeen) return diceSeen
   const stop = (toy: string) => ({ toy, cap: 1 as const, games: [], won: [] })
+  const tables = LAB_IDS.filter((id) => LIVE_IN_CODE.has(id))
+  const reached = [new Set<string>(), new Set<string>(), new Set<string>()]
+  for (const filter of filters)
+    for (const gone of [[], tables.filter((t) => filter === 'all' || kindOf(t) === filter)])
+      for (const current of [null, 'swarm', 'hearts', 'chess'])
+        for (let aim = 0; aim < 3; aim++)
+          for (const u of grid) {
+            let n = 0
+            const rand = () => (n++ === aim ? u : 0.5)
+            const bus = { stops: gone.slice(0, 8).map(stop) }
+            rollFaces(LAB_IDS, bus, current, kindOf, filter, rand)?.forEach((x, i) =>
+              reached[i].add(x),
+            )
+          }
+  return (diceSeen = reached)
+}
 
+describe('Gust is never a tour stop (Evan, 27 Nov 2026)', () => {
+  /* "Gust is not a tour stop; keep it out of online play." */
   it('is in the Lab, listed to everybody, and a kind the picker brings forward', () => {
-    expect(ids).toContain('gust')
+    expect(LAB_IDS).toContain('gust')
     const [gust] = entries([{ id: 'gust', name: 'Gust', line: '' }], new Map())
     expect(listedFor(gust, false)).toBe(true)
     expect(kindOf('gust')).toBe('arcade')
   })
 
-  it('🎲 Surprise us goes anywhere else in the Lab, from any toy and any kind — never Gust', () => {
-    const reached = new Set<string>()
-    for (const filter of filters)
-      for (const current of ids)
-        for (const u of grid) {
-          const got = surprise(ids, current, kindOf, filter, () => u)
-          if (got) reached.add(got)
-        }
+  it('🎲 Surprise us goes anywhere friends can play together, from any toy and kind — never Gust', () => {
+    const reached = surpriseReach()
     expect(reached.has('gust')).toBe(false)
-    /* the sweep reaches every other toy, so its no about Gust is about Gust */
-    expect(ids.filter((id) => !reached.has(id))).toEqual(['gust'])
+    /* the sweep reaches every toy friends can play together, so its no about Gust is about Gust */
+    expect([...SHARED_IN_CODE].filter((id) => !reached.has(id))).toEqual([])
   })
 
   it("the bus's dice never show Gust, so neither the guide nor the dice can choose it", () => {
-    const tables = ids.filter((id) => ROOM_TOYS.has(id))
-    /* each kind brought forward with no stop yet, and with every table of that kind already a stop
-       (at most eight, a tour's longest) — so face 1, a table while one is left, comes from the
-       whole kind, Gust's among them */
-    const reached = [new Set<string>(), new Set<string>(), new Set<string>()]
-    for (const filter of filters)
-      for (const gone of [[], tables.filter((t) => filter === 'all' || kindOf(t) === filter)])
-        for (const current of [null, 'swarm', 'hockey', 'chess'])
-          for (let aim = 0; aim < 3; aim++)
-            for (const u of grid) {
-              let n = 0
-              const rand = () => (n++ === aim ? u : 0.5)
-              const bus = { stops: gone.slice(0, 8).map(stop) }
-              rollFaces(ids, bus, current, kindOf, filter, rand)?.forEach((x, i) =>
-                reached[i].add(x),
-              )
-            }
+    const reached = diceReach()
     for (const r of reached) expect(r.has('gust')).toBe(false)
-    /* face 1 really did come from the whole kind: an arcade toy with no table was face 1 */
-    expect(reached[0].has('hockey')).toBe(true)
-    expect(ids.filter((id) => !reached[1].has(id))).toEqual(['gust'])
+    expect([...SHARED_IN_CODE].filter((id) => !reached[1].has(id))).toEqual([])
   })
 
   it('and it is in no online play: no call table, no match by turns', () => {
-    /* ROOM_TOYS is held to the toys whose source opens a room (above); GustDemo opens none */
+    /* ROOM_TOYS is held to the toys whose source opens a room (ways.test.ts); GustDemo opens none */
     expect(ROOM_TOYS.has('gust')).toBe(false)
     expect(matchToy('gust')).toBeNull()
+  })
+})
+
+/*
+ * Evan, 29 Nov 2026: "Tours and following on a call skip toys with nothing shared." Asked of the
+ * Lab as it is, and with "shared" read from the CODE — a toy whose source opens a call table, or
+ * one a match by turns can be played on (__fixtures__/sharedInCode.ts) — never from ways.ts, the
+ * registry these routes consult: a sweep that took its answer from the registry would agree with
+ * whatever the registry said.
+ */
+describe('on a call, a tour and a follow go only where friends can play together', () => {
+  const none = LAB_IDS.filter((id) => !SHARED_IN_CODE.has(id))
+  it('the Lab has both: toys shared in some way, and toys you would each play alone', () => {
+    expect(SHARED_IN_CODE.size).toBeGreaterThan(LIVE_IN_CODE.size)
+    expect(none).toContain('swarm')
+    expect(none.length).toBeGreaterThan(0)
+  })
+
+  it('🎲 Surprise us never lands on a toy with nothing shared, and lands on every one with', () => {
+    const reached = surpriseReach()
+    expect([...reached].filter((t) => !SHARED_IN_CODE.has(t)).sort()).toEqual([])
+    expect([...SHARED_IN_CODE].filter((t) => !reached.has(t)).sort()).toEqual([])
+  })
+
+  it("the bus's dice: no face is a toy with nothing shared, face 1 is a table every time", () => {
+    const reached = diceReach()
+    for (const r of reached) expect([...r].filter((t) => !SHARED_IN_CODE.has(t)).sort()).toEqual([])
+    /* the sweep is wide: face 2 reaches every shared toy */
+    expect([...SHARED_IN_CODE].filter((t) => !reached[1].has(t)).sort()).toEqual([])
+    /* with every table but the eight a tour can have stopped at still left, face 1 — the one the
+       dice choose when the guide does not — is always a game for two at a table */
+    expect([...reached[0]].filter((t) => !LIVE_IN_CODE.has(t)).sort()).toEqual([])
+  })
+
+  /* every field away from its default: a call of three, a leader who moved 1 s ago, you on another
+     toy, nothing held, played long ago, nothing offered */
+  const base = {
+    onRoster: true,
+    gateOpen: true,
+    sharing: true,
+    leader: { route: 'lab', sub: 'swarm' } as { route: string; sub?: string },
+    myToy: 'chess' as string | null,
+    openable: (t: string) => t !== 'secret',
+    hidden: false,
+    seated: false,
+    inMatch: false,
+    first: false,
+    since: 99_000,
+    now: 100_000,
+    people: 3,
+    lastPlay: -1e9,
+    offered: null as string | null,
+  }
+
+  it('Follow, pressed on a leader on each of the Lab’s toys, goes exactly to the shared ones', () => {
+    const wrong: string[] = []
+    for (const toy of LAB_IDS) {
+      const s = followStep({
+        ...base,
+        leader: { route: 'lab', sub: toy },
+        myToy: toy === 'reversi' ? 'chess' : 'reversi',
+        first: true,
+      })
+      const want = SHARED_IN_CODE.has(toy) ? 'go' : 'wait:solo'
+      const got = s.do === 'go' ? 'go' : `${s.do}:${s.why}`
+      if (got !== want) wrong.push(`${toy}: ${got}`)
+    }
+    expect(wrong).toEqual([])
+  })
+
+  it('a leader on Swarm: the follower waits there in every state, naming it — never an offer', () => {
+    const solo = { do: 'wait', why: 'solo', toy: 'swarm' }
+    for (const [state, over] of [
+      ['the press', { first: true }],
+      ['settling', {}],
+      ['settled', { since: 0 }],
+      ['seated', { seated: true }],
+      ['seated, on the press', { seated: true, first: true }],
+      ['in a match', { inMatch: true, first: true }],
+      ['just played', { since: 0, lastPlay: 99_990 }],
+      ['offered it already', { since: 0, offered: 'swarm' }],
+      ['crossing', { since: 0, left: { toy: 'swarm', at: 99_900 }, goesFirst: false }],
+      ['your tab hidden', { hidden: true }],
+    ] as const)
+      expect([state, followStep({ ...base, ...over })]).toEqual([state, solo])
+  })
+
+  it('a toy shared by turns alone is followed at the plain settle; a table at four sends', () => {
+    const at = (sub: string, now: number) =>
+      followStep({ ...base, leader: { route: 'lab', sub }, since: 0, now })
+    expect(at('hearts', settleMs(3) - 1)).toEqual({ do: 'wait', why: 'settling', at: settleMs(3) })
+    expect(at('hearts', settleMs(3))).toEqual({ do: 'go', toy: 'hearts' })
+    expect(at('fourrow', settleMs(3, 4) - 1)).toMatchObject({ do: 'wait', why: 'settling' })
+    expect(at('fourrow', settleMs(3, 4))).toEqual({ do: 'go', toy: 'fourrow' })
   })
 })
 
@@ -798,6 +871,7 @@ describe('who follows you, and who can tell (followsMe)', () => {
       { route: 'lab' },
       { route: 'lab', sub: 'chess' },
       { route: 'lab', sub: 'swarm' },
+      { route: 'lab', sub: 'life' },
       { route: 'lab', sub: 'secret' },
     ]
     for (const leader of leaders)
@@ -846,6 +920,7 @@ describe('who follows you, and who can tell (followsMe)', () => {
         'wait:hidden',
         'wait:quiet',
         'wait:settling',
+        'wait:solo',
         'wait:unopenable',
         'wait:unsaid',
         'wait:with',

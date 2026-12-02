@@ -12,6 +12,8 @@ const removed: string[] = []
 const rpcs: string[] = []
 /** what chat_songs_in answers — rows, as PostgREST returns them */
 let songRows: Record<string, unknown>[] = []
+/** what each getSession answers, in turn */
+let sessions: ('ok' | 'fail' | 'throw')[] = ['ok']
 
 vi.mock('../dev/previewMember', () => ({
   previewMember: false,
@@ -23,7 +25,16 @@ vi.mock('../dev/previewMember', () => ({
 vi.mock('../hooks/notifySignal', () => ({ notificationsChanged: () => {} }))
 vi.mock('../finance/client', () => ({
   getSupabaseClient: () => ({
-    auth: { getSession: async () => ({ data: { session: { user: { id: 'me' } } } }) },
+    auth: {
+      /* one answer per call, the last repeating — 'fail' is a refresh that failed on the network */
+      getSession: async () => {
+        const a = sessions.length > 1 ? sessions.shift() : sessions[0]
+        if (a === 'throw') throw new Error('storage full')
+        if (a === 'fail')
+          return { data: { session: null }, error: { name: 'AuthRetryableFetchError' } }
+        return { data: { session: { user: { id: 'me' } } }, error: null }
+      },
+    },
     rpc: (name: string) => {
       rpcs.push(name)
       return Promise.resolve({ data: name === 'chat_songs_in' ? songRows : [], error: null })
@@ -61,6 +72,7 @@ beforeEach(() => {
   removed.length = 0
   rpcs.length = 0
   songRows = []
+  sessions = ['ok']
 })
 afterEach(() => {
   vi.runAllTimers()
@@ -184,6 +196,59 @@ describe('the songs in a conversation', () => {
     await settle()
     expect(asked()).toBe(0)
     expect(threadNow('call').songs).toEqual({})
+    off()
+  })
+})
+
+describe('your own message, arriving from another tab or device', () => {
+  const ROOM = 'r-mine'
+  const settle = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+  }
+  const fromMe = (id: string) => ({
+    new: { id, room_id: ROOM, user_id: 'me', author_name: 'Me', body: 'hey', created_at: 'now' },
+  })
+  const mine = (id: string) => threadNow(ROOM).msgs.find((m) => m.id === id)?.mine
+
+  it('is yours when the session answered', async () => {
+    const off = watchThread(ROOM, 'dm', true, () => {})
+    await settle()
+    made[0].fire(fromMe('a1'))
+    await settle()
+    expect(mine('a1')).toBe(true)
+    off()
+  })
+
+  /* ⚠️ a refresh that failed on the network answers `session: null`, which read as nobody — so
+     every echo of your own message from your phone was drawn as somebody else's */
+  for (const how of ['fail', 'throw'] as const) {
+    it(`is still yours when the first session read ${how === 'fail' ? 'failed' : 'threw'}`, async () => {
+      sessions = [how, 'ok']
+      const off = watchThread(ROOM, 'dm', true, () => {})
+      await settle()
+      made[0].fire(fromMe('b1'))
+      made[0].fire({ new: { ...row('b2').new, room_id: ROOM } }) // from somebody else
+      await settle()
+      expect(mine('b1')).toBe(true)
+      expect(mine('b2')).toBe(false)
+      /* and in the order they arrived */
+      expect(threadNow(ROOM).msgs.map((m) => m.id)).toEqual(['b1', 'b2'])
+      off()
+    })
+  }
+
+  /* found in the fifth review: a re-ask that ALSO fails must not be the last one — the next row
+     that could be yours asks again, which only the reset of the in-flight ask allows */
+  it('is asked again on a later row when a re-ask fails too', async () => {
+    sessions = ['fail', 'fail', 'ok']
+    const off = watchThread(ROOM, 'dm', true, () => {})
+    await settle()
+    made[0].fire(fromMe('c1')) // its re-ask fails
+    await settle()
+    expect(mine('c1')).toBe(false)
+    made[0].fire(fromMe('c2')) // the network is back
+    await settle()
+    expect(mine('c2')).toBe(true)
     off()
   })
 })

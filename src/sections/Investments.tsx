@@ -67,6 +67,53 @@ export function Investments({ demo = false }: { demo?: boolean }) {
   const [all, setAll] = useState<AccountPortfolio[] | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [isAdmin, setIsAdmin] = useState(false)
+  /** whether you run the fund could not be read — said, never taken for "no" */
+  const [adminFailed, setAdminFailed] = useState(false)
+  const [adminRetrying, setAdminRetrying] = useState(false)
+  /**
+   * Whether the load now on screen is still current — each load puts its own here, so a Retry
+   * holds the one it started in and its answer is dropped after a sign-out or once the page has
+   * gone. ⚠️ PER LOAD, NOT A "STILL MOUNTED" FLAG: StrictMode runs every cleanup once on mount in
+   * dev, so a flag that was only ever cleared stayed false for the life of the page and the Retry
+   * hung on "Retrying…" with its answer thrown away (found in review).
+   */
+  const loadIsLive = useRef<() => boolean>(() => false)
+
+  /**
+   * Whether you run the fund, and the fund's view when you do. ⚠️ ITS OWN QUESTION, so its Retry
+   * asks only it: Retry once re-ran the whole page load, and a portfolio read failing on that
+   * second try replaced the portfolio already on screen with an error card that has no Retry
+   * (found in review). A failed check is said, never taken for "not an admin" — see checkIsAdmin.
+   */
+  async function askAdmin(isLive: () => boolean) {
+    const adminRead = await checkIsAdmin()
+    if (!isLive()) return
+    setAdminFailed(!adminRead.ok)
+    const admin = adminRead.ok && adminRead.data
+    setIsAdmin(admin)
+    if (!admin) return
+    const [a, mem] = await Promise.all([fetchAllPortfolios(), fetchMembers()])
+    if (!isLive()) return
+    setAll(a)
+    setMembers(mem)
+    fetchFundTimeline().then(
+      (t) => isLive() && setTlAll(t),
+      () => undefined,
+    )
+  }
+
+  async function retryAdmin() {
+    const isLive = loadIsLive.current
+    setAdminRetrying(true)
+    try {
+      await askAdmin(isLive)
+    } catch (e: unknown) {
+      /* the admin's own fund reads failing is the page's failure, as it is on a first load */
+      if (isLive()) setError(errText(e))
+    } finally {
+      if (isLive()) setAdminRetrying(false)
+    }
+  }
   const [mode, setMode] = useState<'mine' | 'all' | 'trades' | 'tax'>('mine')
   const [error, setError] = useState<string | null>(null)
   /** the error is "you are not signed in", so the card offers the way back rather than just words */
@@ -79,34 +126,40 @@ export function Investments({ demo = false }: { demo?: boolean }) {
   }
 
   useEffect(() => {
+    /* ⚠️ A LOAD STARTS WITH THE ADMIN QUESTION UNANSWERED. Signing out keeps this same component
+       and flips `demo`, so what the signed-in load knew — a failure notice, or the fund view with
+       every member's account in it — carried straight onto the signed-out sample page. */
+    setAdminFailed(false)
+    setAdminRetrying(false)
+    setIsAdmin(false)
+    setAll(null)
+    setMembers([])
+    setTlAll(null)
+    setMode('mine')
+    let alive = true
+    loadIsLive.current = () => alive
     if (demo) {
       setMine(DEMO_PORTFOLIO)
       setTl(demoTimeline())
-      return
+      return () => {
+        alive = false
+      }
     }
-    let alive = true
     void (async () => {
       try {
-        const [m, admin] = await Promise.all([fetchMyPortfolio(), checkIsAdmin()])
+        const admin = askAdmin(() => alive)
+        /* heard here as well as awaited below: when the portfolio read throws first, nothing
+           reaches the `await`, and a fund read failing after that was an unhandled rejection */
+        admin.catch(() => undefined)
+        const m = await fetchMyPortfolio()
         if (!alive) return
         setMine(m)
-        setIsAdmin(admin)
         // the chart is a bonus — never block the page on it
         fetchMyTimeline().then(
           (t) => alive && setTl(t),
           () => undefined,
         )
-        if (admin) {
-          const [a, mem] = await Promise.all([fetchAllPortfolios(), fetchMembers()])
-          if (alive) {
-            setAll(a)
-            setMembers(mem)
-          }
-          fetchFundTimeline().then(
-            (t) => alive && setTlAll(t),
-            () => undefined,
-          )
-        }
+        await admin
       } catch (e: unknown) {
         if (!alive) return
         /* The client is already ending a dead session behind us (see finance/client.ts); this is
@@ -142,7 +195,9 @@ export function Investments({ demo = false }: { demo?: boolean }) {
           <h2 className="section-title" style={{ margin: 0 }}>
             Investments
           </h2>
-          {isAdmin && (
+          {/* ⚠️ gated on `!error` like the body they switch: the admin question is its own read,
+              so its yes can land after the page has failed, and these led to an empty body */}
+          {isAdmin && !error && (
             <span style={{ display: 'inline-flex', gap: '0.35rem', marginLeft: 'auto' }}>
               {/**
                * ⚠️ "My portfolio" for an admin who owns every account is the SAME LIST as "All
@@ -215,6 +270,16 @@ export function Investments({ demo = false }: { demo?: boolean }) {
           >
             Sign in
           </a>
+        </article>
+      )}
+
+      {adminFailed && !error && (
+        <article className="card inv-span">
+          <CouldNotLoad
+            what="part of this page"
+            onRetry={() => void retryAdmin()}
+            retrying={adminRetrying}
+          />
         </article>
       )}
 

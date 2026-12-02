@@ -31,6 +31,7 @@ import {
   type Place,
 } from './bus'
 import { ROOM_TOYS, peopleWords, withWords } from './tour'
+import { levelOf } from './ways'
 
 /** what this browser knows that the words read; everything here is about now */
 export type View = {
@@ -395,13 +396,21 @@ export function saidOf(prev: Bus, v: View): string | null {
 
 /* ── the dice ──────────────────────────────────────────────────────────────────────────────── */
 
-/** a face as the guide's card says it: where it goes, what it is, and (step 7) what it is worth */
+/**
+ * A face as the guide's card says it: where it goes, what it is, and (step 7) what it is worth.
+ * The dice show only toys friends can play together (tour.ts's routable), so "a toy to look at" is
+ * only ever a face an older build on the call rolled.
+ */
 export function faceCard(v: View, toy: string) {
   const table = ROOM_TOYS.has(toy)
   return {
     toy,
     label: `Go to ${toyOf(v, toy)}`,
-    kind: table ? 'a game for two at a table' : 'a toy to look at',
+    kind: table
+      ? 'a game for two at a table'
+      : levelOf(toy) === 'turns'
+        ? 'a game to play by turns'
+        : 'a toy to look at',
     star: v.stars ? (table ? '⭐ win a game here for a star' : 'no star here') : '',
   }
 }
@@ -532,7 +541,12 @@ function stopLine(v: View): string {
   const b = v.bus
   const stop = lastStop(b)
   const head = `Stop ${b.stops.length} of ${b.len}: ${toyOf(v, stop.toy)}.`
-  if (!ROOM_TOYS.has(stop.toy)) return `${head} Have a look around.`
+  /* a game by turns has no table here: what there is to do is MatchChallenge's "🎲 Challenge a
+     friend" */
+  if (!ROOM_TOYS.has(stop.toy))
+    return levelOf(stop.toy) === 'turns'
+      ? `${head} Challenge a friend to play it by turns.`
+      : `${head} Have a look around.`
   if (!v.stars) return `${head} Sit down and play. ${rollsNext(v)}`
   const up = upNext(b, v)
   const ids = up.map((i) => b.riders[i].id)

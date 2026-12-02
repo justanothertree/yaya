@@ -3,6 +3,7 @@ import { useVoiceSession } from './useVoiceSession'
 import { callWord, callHelp, peerWord, speakingNames } from './callWords'
 import { MicSettings } from './MicSettings'
 import type { RoomKind } from './voiceSession'
+import { heldBecause } from '../circuit/callName'
 
 /**
  * The call strip inside a conversation.
@@ -56,11 +57,13 @@ export function VoiceBar({
    * the one that has to wait for it, or give up on it.
    */
   useEffect(() => {
-    v.warmIce()
+    void v.warmIce()
     // once per mount; the session caches the result
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const mine = v.inCall && v.roomId === roomId
+  /* why Call is held, if it is — the Lounge is named only in the Lounge */
+  const held = heldBecause(roomKind, myName, meId)
 
   if (!mine) {
     return (
@@ -73,8 +76,8 @@ export function VoiceBar({
               void v.join(roomId, roomName, meId, myName, occupancy, roomKind)
           }}
           title={
-            myName === null || meId === null
-              ? 'Your Lounge name has not loaded yet'
+            held !== null
+              ? held
               : v.inCall
                 ? `Leave ${v.roomName} and join this call instead`
                 : `Start a voice call in ${roomName}`

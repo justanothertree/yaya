@@ -11,6 +11,7 @@ import {
   STATUS_OPTIONS,
   type MyStatus,
 } from '../hooks/presenceStatus'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 
 export type Theme = 'light' | 'dark' | 'alt'
 
@@ -50,6 +51,7 @@ export function SettingsMenu({
   email,
   onAccount,
   onProfile,
+  profileFailed,
   onAppearance,
   onReportBug,
   onSignIn,
@@ -86,6 +88,8 @@ export function SettingsMenu({
   open: boolean
   onOpenChange: (open: boolean) => void
   onProfile?: () => void
+  /** your profile could not be read, so there is no "My profile" to offer: said, with Retry */
+  profileFailed?: { retry: () => void }
   onSignIn: () => void
   onSignOut: () => void
 }) {
@@ -232,6 +236,9 @@ export function SettingsMenu({
         <span>🐞 Report a bug</span>
         <span className="muted">›</span>
       </button>
+      {authed && !onProfile && profileFailed && (
+        <CouldNotLoad what="your profile" onRetry={profileFailed.retry} />
+      )}
       {authed && onProfile && (
         <button
           className="nav-menu-row"
