@@ -105,7 +105,7 @@ export function VoiceBar({
         <span className="voice-dot" aria-hidden />
         <span className="voice-status" title={v.peers.map(peerWord).join('\n')}>
           {speakingNames(v.peers).length > 0 ? (
-            <span className="voice-talking">🗣 {speakingNames(v.peers).join(', ')}</span>
+            <span className="voice-talking">🗣️ {speakingNames(v.peers).join(', ')}</span>
           ) : (
             callWord(v.peers)
           )}
