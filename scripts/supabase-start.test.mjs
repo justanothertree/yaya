@@ -23,9 +23,19 @@ import { BACKOFF_MS, START, startWithOneRetry, transient } from './supabase-star
  */
 
 const ok = { code: 0, out: 'Started supabase local development setup.\n' }
+/**
+ * ⚠️ THE CLI'S OWN TERMINAL ERRORS, shaped as v2.122.0 prints them (found in the second review). Its
+ * pre-pull tries three registries per image — public.ecr.aws, then ghcr.io, then docker.io — three
+ * attempts each, and the LAST attempt on a registry prints docker's error with no "Retrying after"
+ * line before moving on to the next registry, where it may well succeed. So a rate limit can sit
+ * anywhere in a healthy run's output; only the error the CLI gives up with says what failed.
+ */
 const rateLimited = {
   code: 1,
-  out: 'error from registry: Rate exceeded\nRetrying after 4s: public.ecr.aws/supabase/logflare:1.50.15\nfailed to pull image: Rate exceeded\n',
+  out:
+    'error from registry: Rate exceeded\nRetrying after 4s: public.ecr.aws/supabase/logflare:1.50.15\n' +
+    'failed to pull docker image from all registries: public.ecr.aws/supabase/logflare:1.50.15 attempt 3: ' +
+    'error from registry: Rate exceeded; ghcr.io/supabase/logflare:1.50.15 attempt 3: error from registry: Rate exceeded\n',
 }
 /* the 1 Dec failure, verbatim apart from the endpoint id */
 const portTaken = {
@@ -47,14 +57,22 @@ const seedBroke = {
 const recoveredPull =
   'error from registry: Rate exceeded\nRetrying after 4s: public.ecr.aws/supabase/logflare:1.50.15\n' +
   'Status: Downloaded newer image for public.ecr.aws/supabase/logflare:1.50.15\n'
-/* the CLI giving up on a pull: the limit outlasted its own retries */
+/* the CLI giving up on a pull at docker.io, in Docker Hub's own words for a limit */
 const pullExhausted = {
   code: 1,
   out:
     'error from registry: Rate exceeded\nRetrying after 4s: public.ecr.aws/supabase/storage-api:v1.84.19\n' +
     'error from registry: Rate exceeded\nRetrying after 8s: public.ecr.aws/supabase/storage-api:v1.84.19\n' +
-    'error from registry: Rate exceeded\nfailed to pull docker image from all registries\n',
+    'error from registry: Rate exceeded\n' +
+    'failed to pull docker image from all registries: supabase/storage-api:v1.84.19 attempt 3: ' +
+    'toomanyrequests: You have reached your pull rate limit.\n',
 }
+/* ECR refusing one image three times — the third with no Retrying line — and ghcr.io serving it */
+const recoveredByFallback =
+  'error from registry: Rate exceeded\nRetrying after 4s: public.ecr.aws/supabase/storage-api:v1.84.19\n' +
+  'error from registry: Rate exceeded\nRetrying after 8s: public.ecr.aws/supabase/storage-api:v1.84.19\n' +
+  'error from registry: Rate exceeded\n' +
+  'Status: Downloaded newer image for ghcr.io/supabase/storage-api:v1.84.19\n'
 
 /**
  * A stand-in for the commands, recording every call in order. `starts` is what each
@@ -94,7 +112,7 @@ const at = (calls, prefix) => calls.flatMap((c, i) => (c.startsWith(prefix) ? [i
 describe('what counts as the world failing rather than the code', () => {
   it('a registry rate limit, in either of the forms registries give it', () => {
     expect(transient(rateLimited.out)).toBe(true)
-    expect(transient('toomanyrequests: You have reached your pull rate limit.')).toBe(true)
+    expect(transient(pullExhausted.out)).toBe(true)
   })
   it('a host port somebody else holds', () => {
     expect(transient(portTaken.out)).toBe(true)
@@ -108,6 +126,20 @@ describe('what counts as the world failing rather than the code', () => {
   })
   it('nor a broken seed that follows a rate limit the CLI already recovered from', () => {
     expect(transient(recoveredPull + seedBroke.out)).toBe(false)
+  })
+  it('nor one after a limit the CLI got round by pulling from the next registry', () => {
+    expect(transient(recoveredByFallback + seedBroke.out)).toBe(false)
+  })
+  it('nor the words of a limit anywhere but in the error the CLI gave up with', () => {
+    expect(transient('toomanyrequests: You have reached your pull rate limit.\n')).toBe(false)
+  })
+  it('nor a port that a seed failed to bind: only a container losing its host port counts', () => {
+    const seedSocket = seedBroke.out.replace(
+      'ERROR: relation "public.nope" does not exist (SQLSTATE 42P01)',
+      'ERROR: could not bind IPv4 address "127.0.0.1": address already in use',
+    )
+    expect(seedSocket).toContain('address already in use')
+    expect(transient(seedSocket)).toBe(false)
   })
   it('while a port lost after a recovered pull is still the world’s', () => {
     expect(transient(recoveredPull + portTaken.out)).toBe(true)

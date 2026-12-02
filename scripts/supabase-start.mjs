@@ -23,8 +23,8 @@
  *      the seed — the baseline dump, its triggers and seed.sql; migrations are off in
  *      config.toml — so a seed the code broke fails here too, and that must stay one red run.
  *      Retrying everything would turn every real failure into two identical ones and make this
- *      job twice as slow at the one thing it is for. What counts is read only after the pulls
- *      the CLI recovered from by itself: see `transient`.
+ *      job twice as slow at the one thing it is for. What counts is read only from the error
+ *      the CLI gives up with, never from limits it got round by itself: see `transient`.
  *   3. A WAIT FIRST, of BACKOFF_MS — long past the CLI's own 4s, so a rate limit has had time to
  *      clear and a port held by a passing connection has had time to be let go.
  *
@@ -43,33 +43,29 @@ import { pathToFileURL } from 'node:url'
 export const START = ['start', '-x', 'mailpit']
 export const BACKOFF_MS = 30_000
 
-/** failures that a second attempt can fix: a registry limit, or a host port somebody else held */
-const THE_WORLDS = [/rate exceeded/i, /toomanyrequests/i, /address already in use/i]
-
 /**
- * The part of an attempt's output after the last pull the CLI retried by itself.
+ * Whether an attempt failed for a reason a second attempt can fix: the CLI giving up on a pull
+ * because a registry rate-limited it, or a container losing its host port.
  *
- * ⚠️ NOT THE WHOLE OUTPUT, found in review. The registry rate-limits these runners routinely (six
- * of the eight runs before this script printed it), and the CLI answers each one with
- * `Retrying after 4s: <image>` and goes on, so "Rate exceeded" sits near the top of an ordinary
- * run's output long after the pull it was about has succeeded. Asked of the whole output, every
- * seed the code broke later in that same run read as the registry's fault: retried, and announced
- * as "a reason outside the code". Each recovered error is printed just before its own Retrying
- * line, so anything after the last one is either a limit that outlasted the CLI's retries or
- * whatever went wrong next.
+ * ⚠️ ONLY THE CLI'S OWN TERMINAL ERRORS ARE READ, and it took two reviews to get here. The registry
+ * rate-limits these runners routinely (six of the eight runs before this script printed it), and
+ * the pinned CLI (2.122.0) deals with it itself: three registries per image — public.ecr.aws, then
+ * ghcr.io, then docker.io — three attempts each, with `Retrying after Ns` between attempts but NOT
+ * after a registry's last one, where it simply moves on to the next registry and usually succeeds.
+ * So "Rate exceeded" can sit anywhere in a healthy run's output. Asked of the whole output, every
+ * seed the code broke read as the registry's fault; asked of what followed the last Retrying line,
+ * the same happened whenever the CLI got round a limit by switching registry. Either way a broken
+ * seed was retried and announced as "a reason outside the code".
+ *
+ * What says the run failed is the error the CLI gives up with: `failed to pull docker image from all
+ * registries: …` (each attempt's docker error inside it), or `failed to start docker container
+ * "…": … address already in use`, which is how the 1 Dec failure printed.
  * @param {string} out
  */
-const afterRecoveredPulls = (out) => {
-  const last = out.lastIndexOf('Retrying after ')
-  if (last < 0) return out
-  const end = out.indexOf('\n', last)
-  return end < 0 ? '' : out.slice(end + 1)
-}
-
-/** @param {string} out */
 export const transient = (out) => {
-  const tail = afterRecoveredPulls(out)
-  return THE_WORLDS.some((re) => re.test(tail))
+  const gaveUp = out.lastIndexOf('failed to pull docker image from all registries')
+  if (gaveUp >= 0 && /rate exceeded|toomanyrequests/i.test(out.slice(gaveUp))) return true
+  return /failed to start docker container[^\n]*address already in use/i.test(out)
 }
 
 /**
