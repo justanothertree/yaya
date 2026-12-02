@@ -1649,16 +1649,16 @@ export default function App() {
     investments: '📈 Investments',
     'account-settings': '👤 Account',
     games: '🎮 Games',
-    visualizer: '🎚️ Visualiser',
+    visualizer: '🌈 Visualiser',
     instrument: '🎹 Instrument',
     paint: '🎨 Paint',
     lab: '🧪 Lab',
     contact: '✉️ Contact',
-    admin: '🛠 Admin',
+    admin: '🛠️ Admin',
     signin: '🔑 Sign in',
     chat: '💬 Chat',
     ratings: '📝 Ratings',
-    profile: '🪪 Profile',
+    profile: '🧑 Profile',
   }
   /**
    * The inner content for a single-window tab (mirrors the section body).
@@ -1918,7 +1918,7 @@ export default function App() {
     if (!u) return
     openAndFocus({
       id: 'profile:' + u.toLowerCase(),
-      title: '🪪 @' + u,
+      title: '🧑 @' + u,
       node: <Profile authed={isFinanceAuthed} username={u} />,
     })
   }
@@ -2605,7 +2605,7 @@ export default function App() {
                * exactly this. One press does all three from the page you are already looking at.
                */}
               <div className="viz-head">
-                <h2>🎚️ Visualiser</h2>
+                <h2>🌈 Visualiser</h2>
                 {!vizFloating && (
                   <button
                     className="btn btn-ghost no-print"

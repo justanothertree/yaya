@@ -623,7 +623,7 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
           <div className="fx-style-row">
             {drawings.map((a: Art) => (
               <button key={a.id} className="fx-style-btn" onClick={() => adopt(a)}>
-                <span aria-hidden>🖼</span>
+                <span aria-hidden>🖼️</span>
                 <span className="fx-style-label">{a.name}</span>
               </button>
             ))}
