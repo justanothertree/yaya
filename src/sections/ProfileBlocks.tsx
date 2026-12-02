@@ -70,7 +70,7 @@ import { ArtBlock } from '../profile/ProfileArt'
 import { CONFIG_LIMIT, configSize } from '../profile/blockSize'
 import { preflight } from '../profile/pageStore'
 import { withSong } from '../profile/newBlock'
-import { loadPublishing } from '../profile/profileReads'
+import { loadPublishing, onPublishingChanged } from '../profile/profileReads'
 import type { PageWriter, PutOutcome, Status } from '../profile/pageWriter'
 import type { Song } from '../audio/songFile'
 import { ARROW_STEP, gridKey } from '../profile/gridKeys'
@@ -1306,6 +1306,13 @@ function Guestbook({
     else await load()
   }
 
+  /* ⚠️ A GUEST IS DRAWN NO NOTES, WHATEVER IS HELD (found in the third review). Your own "Seen by →
+     Anyone" preview is this same instance with `guest` flipped on, so it still held every note it
+     had read as you — and drew them, ✕ and all, under a line saying the guestbook stays between
+     members. Gated here rather than emptied in `load`, because a read sent as you can land after
+     the flip. */
+  const shown = guest ? [] : notes
+
   return (
     <div className="card profile-block is-large">
       <h3 style={{ marginTop: 0 }}>{heading ?? '💬 Guestbook'}</h3>
@@ -1334,7 +1341,7 @@ function Guestbook({
         </div>
       )}
       {err && <p style={{ color: '#f46b6b', margin: '0 0 0.5rem', fontSize: '0.82rem' }}>{err}</p>}
-      {notes.length === 0 && loaded && (
+      {shown.length === 0 && loaded && (
         <p className="muted" style={{ margin: 0, fontSize: '0.88rem' }}>
           {guest
             ? 'Notes here are between members — sign in to read them or leave one.'
@@ -1344,7 +1351,7 @@ function Guestbook({
         </p>
       )}
       <div style={{ display: 'grid', gap: '0.5rem' }}>
-        {notes.map((n) => (
+        {shown.map((n) => (
           <div key={n.id} className="profile-note">
             <div className="profile-note-head">
               <a
@@ -2631,8 +2638,15 @@ export function ProfileBlocksEditor({
    * `may_publish_a_page` admits the owner (the admin alone, today), and the flag can be on without
    * that — so the count below told members what "a visitor who is not signed in sees" of a page no
    * such visitor can load. Both are asked, and the page is open only when both say so.
+   *
+   * ⚠️ AND ASKED AGAIN WHEN THE SWITCH MOVES (found in the third review). It was asked once, when
+   * the editor opened, so publishing from the Account window beside it left the note under an
+   * Anyone block saying "until you publish", and the count of what a stranger sees missing, about
+   * a page a stranger could now open — see publishingChanged.
    */
   const published = useRead(() => loadPublishing(getSupabaseClient()), [])
+  const { retry: askPublishedAgain } = published
+  useEffect(() => onPublishingChanged(askPublishedAgain), [askPublishedAgain])
   const pagePublic = published.state === 'ok' && published.data.on && published.data.may
 
   /**

@@ -68,6 +68,30 @@ export async function loadPublishing(sb: Rpc): Promise<Read<{ on: boolean; may: 
     : { ok: false, why: 'not a flag', transient: false }
 }
 
+/**
+ * "Your page was just published, or made members-only" — so whatever read `loadPublishing` asks
+ * again.
+ *
+ * ⚠️ EACH READER ASKED ONCE, WHEN IT OPENED (found in the third review), and the canvas holds the
+ * Account window open beside the Profile window. Publishing from the one left the other's "Seen by
+ * → Anyone" note saying a stranger gets no page while get_public_profile was serving it — and the
+ * editor's line under an Anyone block saying "until you publish". A window event rather than a
+ * prop chain because the switch and its readers sit in different windows of the canvas, the same
+ * shape as notifySignal. It reaches this tab only; another tab's page is read when it is opened.
+ */
+const PUBLISHING_EVT = 'yaya:publishing-changed'
+
+/** call once the switch has answered — the flag has moved on the server */
+export function publishingChanged() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(PUBLISHING_EVT))
+}
+
+/** subscribe; returns the unsubscriber, so it drops straight into a useEffect */
+export function onPublishingChanged(fn: () => void): () => void {
+  window.addEventListener(PUBLISHING_EVT, fn)
+  return () => window.removeEventListener(PUBLISHING_EVT, fn)
+}
+
 /** the page again, after a friend action — so the head shows the standing it now has */
 export const loadMemberProfile = (sb: Rpc, u: string): Promise<Read<ProfileData>> =>
   read(

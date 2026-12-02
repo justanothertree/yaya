@@ -51,6 +51,9 @@ function next(fn: string): Answer | Promise<Answer> {
 let sessionUid = 'me-1'
 /** whose session useMyCeiling sees in storage; null (nobody) unless a test says otherwise */
 let peek: string | null = null
+/** the signed-in account's accepted friends, as the Certain chooser reads them; none unless set */
+let roster: { friends: { username: string; name: string; status: string }[]; circles: [] } | null =
+  null
 
 const fake = {
   auth: {
@@ -79,6 +82,8 @@ vi.mock('../dev/previewMember', () => ({
   previewMember: false,
   PREVIEW_ME: { id: 'x', name: 'x' },
   PREVIEW_PROFILES: {},
+  /* the Account window's switch, rendered beside the page in the publishing tests */
+  PREVIEW_GROUPS: [],
   previewMyBlocks: () => [],
 }))
 vi.mock('../profile/SiteBackdrop', () => ({ SiteBackdrop: () => null }))
@@ -87,7 +92,7 @@ vi.mock('../lab/matches/ProfileChallenge', () => ({
   ProfileChallenge: () => null,
   ProfileChallengeButton: () => null,
 }))
-vi.mock('../components/friendRoster', () => ({ useFriendRoster: () => null }))
+vi.mock('../components/friendRoster', () => ({ useFriendRoster: () => roster }))
 /** what the page writer tells its subscribers — the test says it through this */
 let writerSays: (e: { type: string; name: string; page: unknown }) => void = () => {}
 vi.mock('../profile/pageWriterLive', () => ({
@@ -136,6 +141,7 @@ beforeEach(() => {
   asked.length = 0
   sessionUid = 'me-1'
   peek = null
+  roster = null
   writerSays = () => {}
   /* open your own page in the read view unless a test says otherwise */
   localStorage.setItem('profile_open_in_edit_v1', 'view')
@@ -790,6 +796,206 @@ describe('your own page’s audience', () => {
     }
   })
 
+  /* found in the third review: the note read publishing once, when Anyone was pressed — and the
+     canvas holds the Account window open beside this one. Publishing there left this saying a
+     stranger gets no page while get_public_profile was serving it, and unpublishing the reverse. */
+  it('the note as Anyone hears the page published, and unpublished, from the Account window', async () => {
+    const { PublishCard } = await import('./AccountSettings')
+    answers.my_visibility_ceiling = [ok('public')]
+    /* the card's own read, the note's, then one after each flip */
+    answers.get_my_public_page = [ok(false), ok(false), ok(true), ok(false)]
+    answers.may_i_publish_a_page = [ok(true)]
+    answers.set_my_public_page = [ok(true), ok(false)]
+    BLOCKS[1].visibility = 'public'
+    try {
+      render(
+        <>
+          <Fresh authed />
+          <PublishCard />
+        </>,
+      )
+      await settle()
+      pick('Anyone')
+      await settle()
+      expect(note()).toMatch(/isn.t published, so a stranger with your link gets no page/)
+      fireEvent.click(screen.getByRole('button', { name: 'Publish my page' }))
+      await settle()
+      expect(note()).toMatch(/^A stranger with your link\./)
+      fireEvent.click(screen.getByRole('button', { name: 'Make it members-only' }))
+      await settle()
+      expect(note()).toMatch(/isn.t published, so a stranger with your link gets no page/)
+    } finally {
+      BLOCKS[1].visibility = 'friends'
+    }
+  })
+
+  const NOTE = {
+    id: 'n1',
+    body: 'Lovely page!',
+    at: '2026-11-01T00:00:00Z',
+    author: 'Cy',
+    author_username: 'cy',
+    can_delete: true,
+  }
+  const GUESTBOOK = {
+    id: 'g',
+    block_type: 'guestbook',
+    size: 'large',
+    config: {},
+    visibility: 'public',
+  }
+
+  /* found in the third review: the guestbook kept the notes it had read as you, so the preview as
+     Anyone drew every member's note — with its ✕ — under a line saying the guestbook stays between
+     members. A stranger is sent none of them, and is told so. */
+  it('the preview as Anyone draws none of the guestbook’s notes', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    answers.get_profile_blocks = [ok([GUESTBOOK])]
+    answers.list_profile_notes = [ok([NOTE])]
+    published(true)
+    render(<Fresh authed />)
+    await settle()
+    /* as you, the note is there — so its absence below is the preview's doing */
+    expect(screen.getByText('Lovely page!')).toBeTruthy()
+    pick('Anyone')
+    await settle()
+    expect(screen.queryByText('Lovely page!')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Remove this note' })).toBeNull()
+    expect(screen.getByText(/^Notes here are between members/)).toBeTruthy()
+  })
+
+  /* …nor a read sent as you that lands after Anyone was pressed, which emptying the list on the
+     way in would not have stopped */
+  it('nor a notes read that lands after Anyone was pressed', async () => {
+    const out = held()
+    answers.my_visibility_ceiling = [ok('public')]
+    answers.get_profile_blocks = [ok([GUESTBOOK])]
+    answers.list_profile_notes = [out.p]
+    published(true)
+    render(<Fresh authed />)
+    await settle()
+    pick('Anyone')
+    await settle()
+    out.release(ok([NOTE]))
+    await settle()
+    expect(screen.queryByText('Lovely page!')).toBeNull()
+    expect(screen.getByText(/^Notes here are between members/)).toBeTruthy()
+  })
+
+  /* found in the third review: the feed was swapped for [] and the failure flag was not, so the
+     owner's own failed read still drew "Couldn't load activity" with a Retry — about a read a
+     stranger's view does not depend on, since Activity here is not set to Anyone */
+  it('the preview as Anyone does not draw your failed feed read where a stranger gets none', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    answers.get_member_activity = [refused]
+    published(true)
+    BLOCKS[0].visibility = 'public'
+    try {
+      render(<Fresh authed />)
+      await settle()
+      /* as you, the failure is said — so its absence below is the preview's doing */
+      expect(
+        within(card(/Activity/) as HTMLElement).getByText(/Couldn.t load activity/),
+      ).toBeTruthy()
+      pick('Anyone')
+      await settle()
+      const box = card(/Activity/) as HTMLElement
+      expect(within(box).queryByText(/Couldn.t load/)).toBeNull()
+      expect(within(box).getByText('Nothing public here — sign in to see more.')).toBeTruthy()
+    } finally {
+      BLOCKS[0].visibility = 'friends'
+    }
+  })
+
+  const TROPHY = { trophy_name: 'gold', at: '2026-11-01T00:00:00Z', handle: null, game_mode: null }
+  const ACT = { code: 'a1', module: 'snake', label: 'First run', note: '', have: 1, goal: 1 }
+  const BEST = { score: 990, game_mode: null, achieved: '2026-11-01' }
+  /** what the three blocks Activity's setting gates draw, read off the page */
+  const drawn = () => ({
+    feed: within(card(/Activity/) as HTMLElement).queryByText(/Scored 4242/) !== null,
+    shelf: card(/Trophies/).querySelectorAll('.profile-trophy, .profile-act').length,
+    best: within(card(/Stats/) as HTMLElement).queryByText('990') !== null,
+    count: card(/Stats/).querySelector('p.muted')?.textContent,
+  })
+  const ALL = { feed: true, shelf: 2, best: true, count: '2 trophies' }
+  const NONE = { feed: false, shelf: 0, best: false, count: '0 trophies' }
+
+  /* found in the third review: Activity's own setting gates the feed, the medals, the
+     achievements and the Snake best alike (get_member_activity, get_member_trophies,
+     list_achievements and get_member_profile all ask can_see_item on 'profile_activity'), and
+     only the preview as Anyone asked it. With Activity at Friends, a member who is not a friend is
+     sent none of the four — and the preview as Members drew all of them. */
+  it('the preview as Members draws nothing Activity keeps from members; as Friends, all of it', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.get_member_profile = [ok({ ...ME, snake_best: BEST })] // Activity: Friends
+    answers.get_profile_blocks = [ok(BLOCKS.map((b) => ({ ...b, visibility: 'members' })))]
+    answers.get_member_activity = [ok([SNAKE])]
+    answers.get_member_trophies = [ok([TROPHY])]
+    answers.list_achievements = [ok([ACT])]
+    render(<Fresh authed />)
+    await settle()
+    expect(drawn()).toEqual(ALL)
+    pick('Members')
+    await settle()
+    expect(drawn()).toEqual(NONE)
+    pick('Friends')
+    await settle()
+    expect(drawn()).toEqual(ALL)
+  })
+
+  /* the same rule at Certain, where it can be answered: a friend on no list is not on Activity's */
+  it('as a friend on no list, Activity set to Certain friends sends them none of it', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.get_member_profile = [ok({ ...ME, snake_best: BEST, activity_visibility: 'certain' })]
+    answers.get_member_activity = [ok([SNAKE])]
+    answers.get_member_trophies = [ok([TROPHY])]
+    answers.list_achievements = [ok([ACT])]
+    render(<Fresh authed />)
+    await settle()
+    expect(drawn()).toEqual(ALL)
+    pick('Certain friends')
+    await settle()
+    expect(drawn()).toEqual(NONE)
+  })
+
+  /* …and not answered for a NAMED friend, whose place on Activity's own list is a read this page
+     does not make — so it is drawn as you see it, the direction that never understates who sees */
+  it('as a named friend, Activity set to Certain friends is drawn as you see it', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    roster = { friends: [{ username: 'cy', name: 'Cy', status: 'accepted' }], circles: [] }
+    answers.get_member_profile = [ok({ ...ME, snake_best: BEST, activity_visibility: 'certain' })]
+    answers.get_member_activity = [ok([SNAKE])]
+    answers.get_member_trophies = [ok([TROPHY])]
+    answers.list_achievements = [ok([ACT])]
+    render(<Fresh authed />)
+    await settle()
+    pick('Certain friends')
+    fireEvent.change(
+      within(screen.getByRole('group', { name: 'Preview this page as' })).getByRole('combobox'),
+      { target: { value: 'cy' } },
+    )
+    await settle()
+    expect(drawn()).toEqual(ALL)
+  })
+
+  /* the one of the four a stranger is sent whatever Activity says: get_public_profile carries it */
+  it('the preview as Anyone still draws the Snake best, which a stranger is sent regardless', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    answers.get_member_profile = [ok({ ...ME, snake_best: BEST })] // Activity: Friends
+    published(true)
+    BLOCKS[1].visibility = 'public'
+    try {
+      render(<Fresh authed />)
+      await settle()
+      pick('Anyone')
+      await settle()
+      expect(within(card(/Stats/) as HTMLElement).queryByText('990')).toBeTruthy()
+      expect(within(card(/Stats/) as HTMLElement).getByText('Sign in to see trophies')).toBeTruthy()
+    } finally {
+      BLOCKS[1].visibility = 'friends'
+    }
+  })
+
   /* found in the second review: a Seen-by choice survived a change of ACCOUNT. Sign-out from the
      nav does not navigate, so the page stays mounted; somebody else signs in (another tab) and
      opens their own page, which drew as the admin's "Anyone" preview with no button pressed. This
@@ -823,6 +1029,36 @@ describe('your own page’s audience', () => {
     } finally {
       BLOCKS[1].visibility = 'friends'
     }
+  })
+
+  /* …and its other half, found in the third review: the test above presses Anyone, so it went red
+     on the level alone and said nothing about the friend. Kept, the next account's Certain preview
+     went on looking through the admin's friend — a name its own chooser does not hold. */
+  it('a friend chosen for the Certain preview is not kept for the next to sign in', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    roster = { friends: [{ username: 'cy', name: 'Cy', status: 'accepted' }], circles: [] }
+    const row = () => screen.getByRole('group', { name: 'Preview this page as' })
+    const view = render(<Fresh authed />)
+    await settle()
+    pick('Certain friends')
+    fireEvent.change(within(row()).getByRole('combobox'), { target: { value: 'cy' } })
+    expect(note()).toMatch(/^What Cy gets/)
+    view.rerender(<Fresh authed={false} />)
+    await settle()
+    sessionUid = 'fam-1'
+    roster = { friends: [{ username: 'dee', name: 'Dee', status: 'accepted' }], circles: [] }
+    answers.get_member_profile = [ok(BO_FIELDS())]
+    view.rerender(<Fresh authed />)
+    await settle()
+    answers.get_member_profile = [
+      ok({ ...BO_FIELDS(), username: 'fam', first_name: 'Fam', is_me: true }),
+    ]
+    walkTo('fam')
+    await settle()
+    await settle()
+    pick('Certain friends')
+    expect((within(row()).getByRole('combobox') as HTMLSelectElement).value).toBe('')
+    expect(note()).toMatch(/^A friend who is on no list/)
   })
 
   /* the same bug from the ceiling's side: whatever carried it, a level the row no longer offers is
@@ -909,6 +1145,28 @@ describe('your own page’s audience', () => {
       expect(line.textContent).toBe(
         'Published — a visitor who is not signed in sees 0 of 3 blocks.',
       )
+    })
+
+    /* found in the third review, beside the Seen-by note: the editor read publishing once too */
+    it('hears the page published from the Account window', async () => {
+      const { PublishCard } = await import('./AccountSettings')
+      answers.may_i_publish_a_page = [ok(true)]
+      /* the card's own read, the editor's, then one after the flip */
+      answers.get_my_public_page = [ok(false), ok(false), ok(true)]
+      answers.set_my_public_page = [ok(true)]
+      render(
+        <>
+          <Fresh authed />
+          <PublishCard />
+        </>,
+      )
+      await settle()
+      await settle()
+      expect(screen.getAllByRole('button', { name: /Done editing/ }).length).toBeGreaterThan(0)
+      expect(screen.queryByText(STRANGER)).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Publish my page' }))
+      await settle()
+      expect(screen.getByText(STRANGER)).toBeTruthy()
     })
   })
 })

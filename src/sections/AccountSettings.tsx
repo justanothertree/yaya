@@ -25,7 +25,7 @@ import { PhoneAlertsCard } from '../notify/PhoneAlertsCard'
 import { Toast } from '../circuit/ui/Toast'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { loadMyCircuits, loadMyDetails } from './accountReads'
-import { loadPublishing } from '../profile/profileReads'
+import { loadPublishing, publishingChanged } from '../profile/profileReads'
 import { useRead } from '../lib/useRead'
 import { readNicknames, maySaveNicknames, type NicknamesRead } from './nicknamesRead'
 import {
@@ -1266,6 +1266,8 @@ export function PublishCard() {
       return
     }
     setFlipped(data === true)
+    /* the profile's own readers of this switch are open beside this card on the canvas */
+    publishingChanged()
     showToast(data === true ? 'Your page is live' : 'Your page is members-only')
   }
 

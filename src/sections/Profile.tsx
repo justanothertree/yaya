@@ -31,6 +31,7 @@ import {
   loadPublishing,
   loadTrophies,
   loadWriterUid,
+  onPublishingChanged,
   type Person,
 } from '../profile/profileReads'
 import type { ActivityItem } from './activityLine'
@@ -200,9 +201,15 @@ function SeenAsLevels({
  *
  * Its own component so that read is asked only while somebody is looking at the Anyone preview.
  * The workbench has no session, so it is left unasked there, as PublishCard leaves it.
+ *
+ * ⚠️ AND ASKED AGAIN WHEN THE SWITCH MOVES (found in the third review): the Account window can be
+ * open beside this one, and publishing there left this saying a stranger gets no page while one
+ * was being served — see publishingChanged.
  */
 function StrangerNote({ empty, feedAsYouSee }: { empty: boolean; feedAsYouSee: boolean }) {
   const page = useRead(() => (previewMember ? null : loadPublishing(getSupabaseClient())), [])
+  const { retry: askAgain } = page
+  useEffect(() => onPublishingChanged(askAgain), [askAgain])
   const open = page.state === 'ok' ? page.data.on && page.data.may : undefined
   const closed = 'isn’t published, so a stranger with your link gets no page'
   return (
@@ -1127,6 +1134,24 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    */
   const asStranger = p.is_me && seenAs === 'public'
   const strangerGetsFeed = p.activity_visibility === 'public'
+  /**
+   * ⚠️ AND WHETHER ANY PREVIEWED AUDIENCE IS SENT IT AT ALL (found in the third review). Activity's
+   * own setting gates four reads, not one: get_member_activity, get_member_trophies,
+   * list_achievements and the Snake best in get_member_profile each answer [] or null to a viewer
+   * it does not admit (can_see_item on 'profile_activity'). Only Anyone asked, so the preview as
+   * Members drew the feed, the whole shelf and the Snake best under an Activity set to Friends —
+   * and as Anyone, your own failed feed read where a stranger is sent nothing. At Anyone this is
+   * `!strangerGetsFeed`.
+   *
+   * ⚠️ CERTAIN IS ANSWERED ONLY FOR A FRIEND ON NO LIST. Whether a NAMED friend is on Activity's
+   * own list is a read this page does not make (visibility_certain_get on 'profile_activity'), so
+   * for them it is drawn as you see it rather than guessed.
+   */
+  const activityWithheld =
+    p.is_me &&
+    seenAsTier !== null &&
+    !(seenAs === 'certain' && !!seenAsFriend && p.activity_visibility === 'certain') &&
+    !tierSees(seenAsTier, p.activity_visibility)
   async function act(
     kind: 'request_friend' | 'remove_friend' | 'respond_accept' | 'respond_decline',
   ) {
@@ -1714,14 +1739,17 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
         /* ⚠️ `guest` is anyone signed OUT, not just the demo — and your own preview as Anyone. A
            friend's published page has the same locked contents the demo has: the guestbook is
            members' business on every page, however the visitor arrived at it, and so is the
-           activity feed unless its owner set it to Anyone (see asStranger). */
+           activity feed unless its owner set it to Anyone (see asStranger). And a preview at any
+           level draws none of what Activity's setting keeps from it (see activityWithheld). */
         <ProfileBlocksView
           blocks={blocks}
-          activity={asStranger && !strangerGetsFeed ? [] : activity}
-          trophies={trophies}
-          achievements={achievements}
-          unread={unread}
-          snakeBest={p.snake_best}
+          activity={activityWithheld ? [] : activity}
+          trophies={activityWithheld ? [] : trophies}
+          achievements={activityWithheld ? [] : achievements}
+          /* a read of yours that failed is not part of a view that is sent none of it */
+          unread={activityWithheld ? undefined : unread}
+          /* ⚠️ except to a stranger: get_public_profile sends the Snake best with no setting asked */
+          snakeBest={activityWithheld && !asStranger ? null : p.snake_best}
           username={p.username}
           isMe={p.is_me}
           /* ⚠️ A PREVIEW IS OF YOUR OWN PAGE ONLY (found in review). `seenAs` outlived a move to
