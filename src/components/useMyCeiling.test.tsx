@@ -10,12 +10,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
  * check" to the next account too.
  */
 let signedIn: string | null = 'admin-id'
-const ceilings: Record<string, Array<string | null>> = {}
+/** what each account's lookups answer, in order — a promise is an answer held back */
+const ceilings: Record<string, Array<string | null | Promise<string | null>>> = {}
 vi.mock('../finance/auth', () => ({ peekPersistedUserId: () => signedIn }))
 vi.mock('../finance/client', () => ({
   getSupabaseClient: () => ({
     rpc: async () => {
-      const next = ceilings[signedIn ?? '']?.shift() ?? null
+      /* taken before the await: a lookup is asked as whoever is signed in when it is SENT */
+      const next = (await ceilings[signedIn ?? '']?.shift()) ?? null
       return next ? { data: next, error: null } : { data: null, error: { message: 'down' } }
     },
   }),
@@ -75,5 +77,33 @@ describe('the ceiling belongs to the account that asked', () => {
     const b = renderHook(() => useMyCeiling())
     expect(b.result.current).toEqual({ tier: 'members', failed: false })
     b.unmount()
+  })
+
+  /* found in the second review: the cache was keyed to the account, and the WRITE was not — a
+     lookup sent as the admin that was still out when the next account signed in landed in that
+     account's cache, and every later picker offered it the admin's "Anyone" */
+  it('a lookup still out when the account changed does not answer for the next one', async () => {
+    let land!: (t: string) => void
+    signedIn = 'slow-admin-id'
+    ceilings['slow-admin-id'] = [new Promise<string>((r) => (land = r))]
+    const first = renderHook(() => useMyCeiling())
+    await settle()
+    expect(first.result.current).toEqual({ tier: undefined, failed: false })
+    first.unmount()
+
+    signedIn = 'next-id'
+    ceilings['next-id'] = ['friends']
+    const second = renderHook(() => useMyCeiling())
+    await settle()
+    expect(second.result.current.tier).toBe('friends')
+    second.unmount()
+
+    /* the admin's answer arrives last */
+    land('public')
+    await settle()
+    /* the queue is empty: a second ask would come back as a failure, so this is the cache */
+    const third = renderHook(() => useMyCeiling())
+    expect(third.result.current).toEqual({ tier: 'friends', failed: false })
+    third.unmount()
   })
 })

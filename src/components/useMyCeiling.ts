@@ -40,7 +40,8 @@ let inFlight: Promise<VisibilityTier | undefined> | undefined
  * device the admin signs out from the nav, which does not reload, a family member signs in, and the
  * Seen-by row went on offering the admin's "Anyone"; a failed lookup said "couldn't check" to the
  * next account the same way. Whoever is signed in now is asked of the stored session, which is
- * synchronous, and a different answer from last time throws the old one away.
+ * synchronous, and a different answer from last time throws the old one away — along with any
+ * answer still on its way for the old account, which the effect below refuses to keep.
  */
 let cachedFor: string | null | undefined
 
@@ -95,9 +96,15 @@ export function useMyCeiling(): Ceiling {
     forThisAccount()
     if (cached) return
     let alive = true
+    /* ⚠️ WHOSE LOOKUP THIS IS, captured when it is asked (found in the second review). Throwing
+       the old answer away on a new account cannot detach a callback already waiting on the old
+       request — so the admin's lookup, still out across a sign-out and a sign-in, landed in the
+       next account's cache and offered it "Anyone" for the rest of the tab. An answer is kept
+       only under the account it was asked for. */
+    const who = cachedFor
     inFlight ??= fetchCeiling()
     void inFlight.then((t) => {
-      if (t) cached = t
+      if (t && cachedFor === who) cached = t
       if (!alive) return
       setState(t ? { tier: t, failed: false } : { tier: undefined, failed: true })
     })

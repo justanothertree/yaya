@@ -47,8 +47,15 @@ function next(fn: string): Answer | Promise<Answer> {
   return q.length > 1 ? q.shift()! : q[0]
 }
 
+/** whose session the page reads — a test signs somebody else in by changing it */
+let sessionUid = 'me-1'
+/** whose session useMyCeiling sees in storage; null (nobody) unless a test says otherwise */
+let peek: string | null = null
+
 const fake = {
-  auth: { getSession: async () => ({ data: { session: { user: { id: 'me-1' } } }, error: null }) },
+  auth: {
+    getSession: async () => ({ data: { session: { user: { id: sessionUid } } }, error: null }),
+  },
   rpc: (fn: string, args?: Record<string, unknown>) => {
     asked.push({ fn, args })
     return Promise.resolve(next(fn))
@@ -63,6 +70,10 @@ const fake = {
 vi.mock('../finance/client', () => ({
   getSupabaseClient: () => fake,
   getSupabaseClientOrNull: () => fake,
+}))
+vi.mock('../finance/auth', async (actual) => ({
+  ...(await actual<typeof import('../finance/auth')>()),
+  peekPersistedUserId: () => peek,
 }))
 vi.mock('../dev/previewMember', () => ({
   previewMember: false,
@@ -123,6 +134,8 @@ const settle = () =>
 beforeEach(() => {
   calls.length = 0
   asked.length = 0
+  sessionUid = 'me-1'
+  peek = null
   writerSays = () => {}
   /* open your own page in the read view unless a test says otherwise */
   localStorage.setItem('profile_open_in_edit_v1', 'view')
@@ -662,25 +675,180 @@ describe('your own page’s audience', () => {
     ).toBeTruthy()
   })
 
-  /* found in review: the preview as Anyone still said activity stays between members, a claim
-     this branch corrected on the Account card — get_public_activity serves activity set to Anyone
-     to a stranger, and the preview draws it right above the note */
-  it('the preview as Anyone does not say activity stays between members', async () => {
+  /** press a level in the Seen-by row */
+  const pick = (name: string) =>
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Preview this page as' })).getByRole('button', {
+        name,
+      }),
+    )
+  const note = () => document.querySelector('.profile-seenas-note')?.textContent ?? ''
+  /** both switches get_public_profile asks before it opens a page to a stranger */
+  const published = (on: boolean, may = true) => {
+    answers.get_my_public_page = [ok(on)]
+    answers.may_i_publish_a_page = [ok(may)]
+  }
+
+  /* found in the second review: the preview as Anyone drew the OWNER's feed — get_member_activity
+     asked as you, every item — while a stranger is sent get_public_activity, which is [] unless
+     Activity itself is set to Anyone. Round 1 took the note's activity caveat out, so the row said
+     nothing while the block showed a feed no stranger gets. (This fixture's Activity is Friends.) */
+  it('the preview as Anyone draws no activity while Activity is not set to Anyone', async () => {
     answers.my_visibility_ceiling = [ok('public')]
+    answers.get_member_activity = [ok([SNAKE])]
+    published(true)
     BLOCKS[0].visibility = 'public'
     try {
       render(<Fresh authed />)
       await settle()
-      fireEvent.click(
-        within(screen.getByRole('group', { name: 'Preview this page as' })).getByRole('button', {
-          name: 'Anyone',
-        }),
-      )
-      const note = document.querySelector('.profile-seenas-note')
-      expect(note?.textContent).toMatch(/stranger/i)
-      expect(note?.textContent).not.toMatch(/activity/i)
+      /* as you, the feed is there — so its absence below is the preview's doing */
+      expect(within(card(/Activity/) as HTMLElement).getByText(/Scored 4242/)).toBeTruthy()
+      pick('Anyone')
+      await settle()
+      const box = card(/Activity/) as HTMLElement
+      expect(within(box).queryByText(/Scored 4242/)).toBeNull()
+      expect(within(box).getByText('Nothing public here — sign in to see more.')).toBeTruthy()
+      expect(note()).toMatch(/^A stranger with your link\./)
+      expect(note()).not.toMatch(/activity/i)
     } finally {
       BLOCKS[0].visibility = 'friends'
+    }
+  })
+
+  /* …and where a stranger IS sent a feed, it is a part of yours this page cannot pick out (circuit
+     people not set to Anyone, films), so it is drawn as you see it and the note says so */
+  it('activity set to Anyone is drawn, and the note says a stranger may be sent less', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    answers.get_member_profile = [ok({ ...ME, activity_visibility: 'public' })]
+    answers.get_member_activity = [ok([SNAKE])]
+    published(true)
+    BLOCKS[0].visibility = 'public'
+    try {
+      render(<Fresh authed />)
+      await settle()
+      pick('Anyone')
+      await settle()
+      expect(within(card(/Activity/) as HTMLElement).getByText(/Scored 4242/)).toBeTruthy()
+      expect(note()).toMatch(/a stranger may be sent less/i)
+    } finally {
+      BLOCKS[0].visibility = 'friends'
+    }
+  })
+
+  /* found in the second review: the row offered Anyone on the ceiling alone and said "A stranger
+     with your link" — but get_public_profile opens a page only while it is published, and the
+     admin can turn his members-only. A stranger then gets "This page is not published". */
+  it('the preview as Anyone of a page that is not published says so', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    published(false)
+    BLOCKS[1].visibility = 'public'
+    try {
+      render(<Fresh authed />)
+      await settle()
+      pick('Anyone')
+      await settle()
+      expect(note()).toMatch(/isn.t published, so a stranger with your link gets no page/)
+      expect(note()).not.toMatch(/^A stranger with your link\./)
+    } finally {
+      BLOCKS[1].visibility = 'friends'
+    }
+  })
+
+  it('and with nothing set to Anyone, it does not say "this is what they get"', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    /* switched on, but not allowed to open: still no page for a stranger */
+    published(true, false)
+    render(<Fresh authed />)
+    await settle()
+    pick('Anyone')
+    await settle()
+    expect(note()).toMatch(/isn.t published, so a stranger with your link gets no page/)
+    expect(note()).not.toMatch(/this is what they get/)
+  })
+
+  it('a publishing read that failed is said, with Retry, and claims neither', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    answers.get_my_public_page = [refused, ok(true)]
+    answers.may_i_publish_a_page = [ok(true)]
+    BLOCKS[1].visibility = 'public'
+    try {
+      render(<Fresh authed />)
+      await settle()
+      pick('Anyone')
+      await settle()
+      expect(note()).toMatch(/Couldn.t check whether your page is published/)
+      expect(note()).not.toMatch(/with your link/)
+      fireEvent.click(
+        within(document.querySelector('.profile-seenas-note') as HTMLElement).getByRole('button', {
+          name: 'Retry',
+        }),
+      )
+      await settle()
+      expect(note()).toMatch(/^A stranger with your link\./)
+    } finally {
+      BLOCKS[1].visibility = 'friends'
+    }
+  })
+
+  /* found in the second review: a Seen-by choice survived a change of ACCOUNT. Sign-out from the
+     nav does not navigate, so the page stays mounted; somebody else signs in (another tab) and
+     opens their own page, which drew as the admin's "Anyone" preview with no button pressed. This
+     second account has the same levels (the ceiling is not what is under test here). */
+  it('a preview chosen by one account is not kept for the next to sign in', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    BLOCKS[1].visibility = 'public'
+    try {
+      const view = render(<Fresh authed />)
+      await settle()
+      pick('Anyone')
+      expect(screen.getByText('Sign in to see trophies')).toBeTruthy()
+      view.rerender(<Fresh authed={false} />)
+      await settle()
+      sessionUid = 'fam-1'
+      answers.get_member_profile = [ok(BO_FIELDS())]
+      view.rerender(<Fresh authed />)
+      await settle()
+      answers.get_member_profile = [
+        ok({ ...BO_FIELDS(), username: 'fam', first_name: 'Fam', is_me: true }),
+      ]
+      walkTo('fam')
+      await settle()
+      await settle()
+      const row = screen.getByRole('group', { name: 'Preview this page as' })
+      expect(within(row).getByRole('button', { name: 'Me' }).getAttribute('aria-pressed')).toBe(
+        'true',
+      )
+      expect(screen.queryByText('Sign in to see trophies')).toBeNull()
+      expect(screen.getByText('0 trophies')).toBeTruthy()
+    } finally {
+      BLOCKS[1].visibility = 'friends'
+    }
+  })
+
+  /* the same bug from the ceiling's side: whatever carried it, a level the row no longer offers is
+     not a preview anybody can see pressed or undo. Here the page's own session read has not moved
+     — only the stored session has, which is what useMyCeiling asks. */
+  it('a level this account’s ceiling does not offer is not kept as the preview', async () => {
+    peek = 'admin-id'
+    answers.my_visibility_ceiling = [ok('public'), ok('members')]
+    BLOCKS[1].visibility = 'public'
+    try {
+      render(<Fresh authed />)
+      await settle()
+      pick('Anyone')
+      expect(screen.getByText('Sign in to see trophies')).toBeTruthy()
+      peek = 'member-id'
+      answers.get_member_profile = [ok(CY)]
+      walkTo('cy')
+      await settle()
+      answers.get_member_profile = [ok(ME)]
+      walkTo('bo')
+      await settle()
+      await settle()
+      expect(levels()).toEqual(['Me', 'Certain friends', 'Friends', 'Members'])
+      expect(screen.queryByText('Sign in to see trophies')).toBeNull()
+    } finally {
+      BLOCKS[1].visibility = 'friends'
     }
   })
 

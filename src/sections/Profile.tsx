@@ -28,6 +28,7 @@ import {
   loadDirectory,
   loadMemberProfile,
   loadPublicActivity,
+  loadPublishing,
   loadTrophies,
   loadWriterUid,
   type Person,
@@ -146,9 +147,19 @@ function SeenAsLevels({
   onPick: (t: Tier | null) => void
 }) {
   const { tier: ceiling, failed } = useMyCeiling()
-  const levels = ([null, 'certain', 'friends', 'members', 'public'] as const).filter(
-    (t) => t === null || (ceiling !== undefined && openness(t) <= openness(ceiling)),
-  )
+  const levels: ReadonlyArray<Tier | null> = (
+    [null, 'certain', 'friends', 'members', 'public'] as const
+  ).filter((t) => t === null || (ceiling !== undefined && openness(t) <= openness(ceiling)))
+  /**
+   * ⚠️ AND A LEVEL IT DOES NOT OFFER IS NOT KEPT AS THE PREVIEW (found in the second review). The
+   * buttons were filtered and the choice was not, so a level carried in from somewhere else went
+   * on drawing the page as that audience with no button pressed and none to undo it — the same
+   * promise as offering it. Not knowing the ceiling offers nothing past "Me", so it drops that too.
+   */
+  const offered = levels.includes(seenAs)
+  useEffect(() => {
+    if (!offered) onPick(null)
+  }, [offered, onPick])
   return (
     <>
       {levels.map((t) => (
@@ -174,6 +185,64 @@ function SeenAsLevels({
         </span>
       )}
     </>
+  )
+}
+
+/**
+ * What the Seen-by row says about a stranger, which depends on a switch the row does not own.
+ *
+ * ⚠️ IT SAID "A stranger with your link" WHETHER OR NOT A STRANGER COULD OPEN THE PAGE (found in
+ * the second review). get_public_profile serves a page only while it is published and
+ * may_publish_a_page admits its owner, and the ceiling that lets the row offer Anyone covers
+ * neither — so the admin could make his page members-only and go on reading that a stranger with
+ * the link gets this. It asks loadPublishing, the pair the editor and the Account card read, and
+ * an answer that has not arrived claims neither.
+ *
+ * Its own component so that read is asked only while somebody is looking at the Anyone preview.
+ * The workbench has no session, so it is left unasked there, as PublishCard leaves it.
+ */
+function StrangerNote({ empty, feedAsYouSee }: { empty: boolean; feedAsYouSee: boolean }) {
+  const page = useRead(() => (previewMember ? null : loadPublishing(getSupabaseClient())), [])
+  const open = page.state === 'ok' ? page.data.on && page.data.may : undefined
+  const closed = 'isn’t published, so a stranger with your link gets no page'
+  return (
+    <span className="muted profile-seenas-note">
+      {empty ? (
+        open === false ? (
+          <>
+            <strong>Nothing on your page is set to Anyone</strong>, and it {closed}.
+          </>
+        ) : (
+          <>
+            <strong>Nothing on your page is set to Anyone</strong>
+            {open ? ' — so this is what they get' : ''}. Set a block&apos;s audience to Anyone to
+            put something here.
+          </>
+        )
+      ) : open === false ? (
+        `Your page ${closed}. Once it is, they get this; the guestbook stays between members.`
+      ) : open ? (
+        'A stranger with your link. The guestbook stays between members.'
+      ) : (
+        'What a stranger would get. The guestbook stays between members.'
+      )}
+      {/* ⚠️ the one part of a stranger's view this page cannot draw — see `asStranger` */}
+      {feedAsYouSee && ' Activity shows here as you see it; a stranger may be sent less.'}
+      {page.state === 'failed' && (
+        <>
+          {' '}
+          Couldn’t check whether your page is published.{' '}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={page.retry}
+            disabled={page.retrying}
+          >
+            {page.retrying ? 'Retrying…' : 'Retry'}
+          </button>
+        </>
+      )}
+    </span>
   )
 }
 
@@ -365,6 +434,17 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     [authed],
   )
   const myUid = me.state === 'ok' ? me.data : null
+  /**
+   * ⚠️ A PREVIEW BELONGS TO THE ACCOUNT THAT CHOSE IT (found in the second review). Signing out
+   * from the nav does not navigate, so this page stays mounted while somebody else signs in — and
+   * their own page drew as the admin's "Anyone", or as a Certain preview through the admin's
+   * friend, with no button pressed. Keyed on the session's id: it outlives a sign-out (useRead keeps
+   * its last answer) and changes when a different account arrives.
+   */
+  useEffect(() => {
+    setSeenAs(null)
+    setSeenAsFriend(null)
+  }, [myUid])
   /** the same accepted-friend list the Certain chooser uses, so the two cannot disagree */
   const roster = useFriendRoster()
   /**
@@ -1038,6 +1118,15 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     )
 
   const p = state.p
+  /**
+   * ⚠️ WHAT A STRANGER IS SENT OF YOUR ACTIVITY, in the preview as Anyone (found in the second
+   * review). `activity` is get_member_activity asked as you, every item, and the block drew it as
+   * what a stranger gets. A stranger is sent get_public_activity, which is [] unless Activity itself
+   * is set to Anyone — and even then only part of your feed, which this page cannot pick out of it
+   * (circuit people not set to Anyone, films), so StrangerNote says so rather than guessing.
+   */
+  const asStranger = p.is_me && seenAs === 'public'
+  const strangerGetsFeed = p.activity_visibility === 'public'
   async function act(
     kind: 'request_friend' | 'remove_friend' | 'respond_accept' | 'respond_decline',
   ) {
@@ -1368,7 +1457,21 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                 </select>
               </label>
             )}
+            {/* a stranger's note asks whether the page opens at all — see StrangerNote */}
+            {seenAs === 'public' && !blocksFailed && (
+              <StrangerNote
+                empty={!blocks.some((b) => tierSees('public', b.visibility))}
+                feedAsYouSee={
+                  strangerGetsFeed &&
+                  activity.length > 0 &&
+                  blocks.some(
+                    (b) => b.block_type === 'activity' && tierSees('public', b.visibility),
+                  )
+                }
+              />
+            )}
             {seenAsTier &&
+              seenAs !== 'public' &&
               !blocksFailed &&
               !blocks.some((b) => tierSees(seenAsTier, b.visibility, onCertainList(b))) && (
                 <span className="muted profile-seenas-note">
@@ -1392,17 +1495,16 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                 </span>
               )}
             {seenAsTier &&
+              seenAs !== 'public' &&
               blocks.some((b) => tierSees(seenAsTier, b.visibility, onCertainList(b))) && (
                 <span className="muted profile-seenas-note">
                   {/* ⚠️ Said out loud, because a page that looks emptier than you remember is
                     alarming until you know why — and knowing why is the entire point of this row. */}
-                  {seenAs === 'public'
-                    ? 'A stranger with your link. The guestbook stays between members.'
-                    : seenAs === 'certain'
-                      ? seenAsFriend
-                        ? `What ${seenAsName} gets: blocks set to Friends or wider, plus the ones whose list names them.`
-                        : 'A friend who is on no list: blocks set to Friends or wider, and nothing set to Certain friends.'
-                      : `Blocks set to ${TIER_LABEL[seenAsTier]} or wider.`}
+                  {seenAs === 'certain'
+                    ? seenAsFriend
+                      ? `What ${seenAsName} gets: blocks set to Friends or wider, plus the ones whose list names them.`
+                      : 'A friend who is on no list: blocks set to Friends or wider, and nothing set to Certain friends.'
+                    : `Blocks set to ${TIER_LABEL[seenAsTier]} or wider.`}
                 </span>
               )}
           </div>
@@ -1609,12 +1711,13 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           retrying={blocksRetrying}
         />
       ) : (
-        /* ⚠️ `guest` is anyone signed OUT, not just the demo. A friend's published page has
-           the same locked contents the demo has — the guestbook and the activity feed are
-           members' business on every page, however the visitor arrived at it. */
+        /* ⚠️ `guest` is anyone signed OUT, not just the demo — and your own preview as Anyone. A
+           friend's published page has the same locked contents the demo has: the guestbook is
+           members' business on every page, however the visitor arrived at it, and so is the
+           activity feed unless its owner set it to Anyone (see asStranger). */
         <ProfileBlocksView
           blocks={blocks}
-          activity={activity}
+          activity={asStranger && !strangerGetsFeed ? [] : activity}
           trophies={trophies}
           achievements={achievements}
           unread={unread}
@@ -1624,7 +1727,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           /* ⚠️ A PREVIEW IS OF YOUR OWN PAGE ONLY (found in review). `seenAs` outlived a move to
              somebody else's page, which has no Seen-by row to undo it, so previewing yourself as
              Anyone made a friend's page say "Sign in". */
-          guest={!authed || (p.is_me && seenAs === 'public')}
+          guest={!authed || asStranger}
           asTier={p.is_me ? (seenAsTier ?? undefined) : undefined}
           /* only meaningful at `certain`: at every other level the question "is this person on
              the list" has no bearing, and passing a name would invite one */

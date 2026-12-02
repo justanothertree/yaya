@@ -169,6 +169,8 @@ describe('your page', () => {
     expect(says).toMatch(/name/)
     expect(says).toMatch(/Snake best/)
     expect(says).toMatch(/films/)
+    /* found in the second review: and member_since, which the page heads with "member since" */
+    expect(says).toMatch(/when you joined/)
   })
 
   /* ⚠️ never "may publish" from a read that failed, and never a card that silently vanished */
