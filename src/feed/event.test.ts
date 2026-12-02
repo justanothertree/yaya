@@ -396,6 +396,9 @@ describe('a comment and a thing made, in words', () => {
 
   it('leaves a workout or guestbook comment as it was written, marker or not', () => {
     /* those bodies are never scrubbed, so a bracket there is somebody's own words */
+    expect(comment({ on: 'workout', about: 'Marlow', detail: '⟦recorded bowling⟧ hi' })).toBe(
+      "Commented on Marlow's workout: “⟦recorded bowling⟧ hi”",
+    )
     expect(comment({ on: 'guestbook', about: 'Quill', detail: '⟦recorded bowling⟧ hi' })).toBe(
       "Signed Quill's guestbook: “⟦recorded bowling⟧ hi”",
     )

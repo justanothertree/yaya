@@ -96,6 +96,12 @@ describe('the Feed room', () => {
     expect(screen.queryByText('Yesterday')).toBeNull()
     const when = (el: HTMLElement) => el.closest('li')?.querySelector('.feed-when')?.textContent
     expect(when(workout)).toBe('')
-    expect(when(screen.getByText('Mistfall Hunter'))).toMatch(/^9:00/)
+    /* 9am in this test's zone, written however the machine writes 9am ("9:00 AM", "9.00",
+       "오전 9:00"). Built from a local instant, not the row's, so the hour is still the room's. */
+    const nine = new Date(2026, 11, 1, 9).toLocaleTimeString(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+    expect(when(screen.getByText('Mistfall Hunter'))).toBe(nine)
   })
 })
