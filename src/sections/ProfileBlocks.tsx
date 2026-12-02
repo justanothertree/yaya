@@ -532,8 +532,11 @@ function BlockView({
       // Snake trophies already existed and were only ever COUNTED (the stats block says "3
       // trophies", and counts what this card shows — see trophyCount). Naming them is the
       // difference between a number and something worth showing.
-      const won = trophies
-      const acts = achievements ?? []
+      /* ⚠️ A GUEST IS HANDED NEITHER LIST, so a guest draws neither (found in review). A stranger's
+         lists arrive empty; the owner's "Seen by → Anyone" preview draws as a guest with the
+         owner's own lists, and showed a shelf no stranger is ever served. */
+      const won = guest ? [] : trophies
+      const acts = guest ? [] : (achievements ?? [])
       const got = earned(acts)
       /* ⚠️ the nearest few, not every locked one. Fifteen greyed-out rows is a chore list; the
          three you are closest to is a nudge. Sorted by how far along you are. */

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getSupabaseClient } from '../finance/client'
 import { previewMember } from '../dev/previewMember'
+import { peekPersistedUserId } from '../finance/auth'
 import type { VisibilityTier } from '../circuit/types'
 
 /**
@@ -34,6 +35,22 @@ export type Ceiling =
 
 let cached: VisibilityTier | undefined
 let inFlight: Promise<VisibilityTier | undefined> | undefined
+/**
+ * ⚠️ WHOSE ANSWER THE TWO ABOVE ARE (found in review). They were kept for the TAB: on a shared
+ * device the admin signs out from the nav, which does not reload, a family member signs in, and the
+ * Seen-by row went on offering the admin's "Anyone"; a failed lookup said "couldn't check" to the
+ * next account the same way. Whoever is signed in now is asked of the stored session, which is
+ * synchronous, and a different answer from last time throws the old one away.
+ */
+let cachedFor: string | null | undefined
+
+function forThisAccount(): void {
+  const who = peekPersistedUserId()
+  if (who === cachedFor) return
+  cachedFor = who
+  cached = undefined
+  inFlight = undefined
+}
 
 async function fetchCeiling(): Promise<VisibilityTier | undefined> {
   try {
@@ -67,16 +84,16 @@ async function fetchCeiling(): Promise<VisibilityTier | undefined> {
  * Cached for the session: the answer changes only when Evan marks an age band or grants admin.
  */
 export function useMyCeiling(): Ceiling {
-  const [state, setState] = useState<Ceiling>(() =>
-    previewMember
-      ? { tier: 'public', failed: false }
-      : cached
-        ? { tier: cached, failed: false }
-        : { tier: undefined, failed: false },
-  )
+  const [state, setState] = useState<Ceiling>(() => {
+    if (previewMember) return { tier: 'public', failed: false }
+    forThisAccount()
+    return cached ? { tier: cached, failed: false } : { tier: undefined, failed: false }
+  })
 
   useEffect(() => {
-    if (previewMember || cached) return
+    if (previewMember) return
+    forThisAccount()
+    if (cached) return
     let alive = true
     inFlight ??= fetchCeiling()
     void inFlight.then((t) => {

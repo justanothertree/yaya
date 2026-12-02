@@ -1309,9 +1309,12 @@ export function PublishCard() {
       <h3 style={{ margin: 0 }}>Your page</h3>
       <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
         {/* ⚠️ "what you set to Anyone", not "the blocks": your activity reaches a stranger too
-            when it is set to Anyone (get_public_activity), which this used to say it never did */}
+            when it is set to Anyone (get_public_activity), which this used to say it never did.
+            ⚠️ AND NOT "ONLY" (found in review): get_public_profile also hands a stranger your
+            first name, your Snake best and how many films you have rated, with no setting
+            consulted — so the sentence names them rather than understating who sees what. */}
         {on
-          ? 'Anyone with the link can open your page. They see only what you set to “Anyone”; the guestbook stays between members.'
+          ? 'Anyone with the link can open your page. They see your name, Snake best and how many films you’ve rated, plus what you set to “Anyone”; the guestbook stays between members.'
           : 'Members only. Turn this on and “Anyone” starts meaning anyone at all.'}
       </p>
       <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>

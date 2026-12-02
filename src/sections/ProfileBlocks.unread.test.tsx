@@ -152,6 +152,17 @@ describe('the Trophies card', () => {
     expect(screen.getByText('1 trophy')).toBeTruthy()
   })
 
+  /* found in review: "Seen by → Anyone" draws the owner's page as a guest, but with the owner's
+     own lists — and a stranger is handed neither. Gating the empty line on what was earned then
+     took away "Sign in to see these.", the one line that matched what a stranger really gets. */
+  it('a guest gets what a stranger gets: no medals, no achievements, and the sign-in line', () => {
+    page(undefined, { guest: true, trophies: [TROPHY], achievements: [ACT] })
+    const card = trophyCard()
+    expect(card.querySelectorAll('.profile-trophy, .profile-act')).toHaveLength(0)
+    expect(screen.getByText('Sign in to see these.')).toBeTruthy()
+    expect(screen.getByText('Sign in to see trophies')).toBeTruthy()
+  })
+
   it('a count that cannot include the achievements is not given', () => {
     page({ achievements: true, retry: vi.fn() }, { trophies: [TROPHY] })
     expect(screen.queryByText(/\d+ troph/)).toBeNull()

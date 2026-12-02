@@ -1397,7 +1397,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                   {/* ⚠️ Said out loud, because a page that looks emptier than you remember is
                     alarming until you know why — and knowing why is the entire point of this row. */}
                   {seenAs === 'public'
-                    ? 'A stranger with your link. The guestbook and activity stay between members.'
+                    ? 'A stranger with your link. The guestbook stays between members.'
                     : seenAs === 'certain'
                       ? seenAsFriend
                         ? `What ${seenAsName} gets: blocks set to Friends or wider, plus the ones whose list names them.`
@@ -1621,11 +1621,14 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           snakeBest={p.snake_best}
           username={p.username}
           isMe={p.is_me}
-          guest={!authed || seenAs === 'public'}
-          asTier={seenAsTier ?? undefined}
+          /* ⚠️ A PREVIEW IS OF YOUR OWN PAGE ONLY (found in review). `seenAs` outlived a move to
+             somebody else's page, which has no Seen-by row to undo it, so previewing yourself as
+             Anyone made a friend's page say "Sign in". */
+          guest={!authed || (p.is_me && seenAs === 'public')}
+          asTier={p.is_me ? (seenAsTier ?? undefined) : undefined}
           /* only meaningful at `certain`: at every other level the question "is this person on
              the list" has no bearing, and passing a name would invite one */
-          asFriend={seenAs === 'certain' ? (seenAsFriend ?? undefined) : undefined}
+          asFriend={p.is_me && seenAs === 'certain' ? (seenAsFriend ?? undefined) : undefined}
           page={pageStyle}
         />
       )}

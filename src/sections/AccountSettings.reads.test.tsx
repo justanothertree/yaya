@@ -16,7 +16,15 @@ function next(fn: string): Answer {
   const q = answers[fn] ?? [ok([])]
   return q.length > 1 ? q.shift()! : q[0]
 }
-const fake = { rpc: (fn: string) => Promise.resolve(next(fn)) }
+/* ⚠️ WHAT WAS ASKED, not only what was answered (found in review): a fake that dropped the
+   arguments could not tell "make it members-only" from a button that asked to publish */
+let calls: Array<{ fn: string; args?: Record<string, unknown> }> = []
+const fake = {
+  rpc: (fn: string, args?: Record<string, unknown>) => {
+    calls.push({ fn, args })
+    return Promise.resolve(next(fn))
+  },
+}
 
 vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
 vi.mock('../dev/previewMember', () => ({
@@ -48,6 +56,7 @@ const ME = {
 
 beforeEach(() => {
   answers = { get_my_profile: [ok([ME])], my_circuits: [ok([])] }
+  calls = []
 })
 afterEach(cleanup)
 
@@ -130,6 +139,9 @@ describe('your page', () => {
     expect(screen.getByText(NOT_YET)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Make it members-only' }))
     await settle()
+    expect(calls.filter((c) => c.fn === 'set_my_public_page').map((c) => c.args)).toEqual([
+      { p_on: false },
+    ])
     expect(screen.queryByRole('button', { name: 'Make it members-only' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Publish my page' })).toBeNull()
   })
@@ -150,6 +162,13 @@ describe('your page', () => {
     await settle()
     expect(screen.getByText('● Live to anyone with the link')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Make it members-only' })).toBeTruthy()
+    /* found in review: get_public_profile hands a stranger the name, the Snake best and the film
+       count with no setting asked, so "only what you set to Anyone" understated it */
+    const says = screen.getByText(/Anyone with the link can open your page/).textContent ?? ''
+    expect(says).not.toMatch(/only what you set/)
+    expect(says).toMatch(/name/)
+    expect(says).toMatch(/Snake best/)
+    expect(says).toMatch(/films/)
   })
 
   /* ⚠️ never "may publish" from a read that failed, and never a card that silently vanished */

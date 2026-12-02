@@ -662,6 +662,57 @@ describe('your own page’s audience', () => {
     ).toBeTruthy()
   })
 
+  /* found in review: the preview as Anyone still said activity stays between members, a claim
+     this branch corrected on the Account card — get_public_activity serves activity set to Anyone
+     to a stranger, and the preview draws it right above the note */
+  it('the preview as Anyone does not say activity stays between members', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    BLOCKS[0].visibility = 'public'
+    try {
+      render(<Fresh authed />)
+      await settle()
+      fireEvent.click(
+        within(screen.getByRole('group', { name: 'Preview this page as' })).getByRole('button', {
+          name: 'Anyone',
+        }),
+      )
+      const note = document.querySelector('.profile-seenas-note')
+      expect(note?.textContent).toMatch(/stranger/i)
+      expect(note?.textContent).not.toMatch(/activity/i)
+    } finally {
+      BLOCKS[0].visibility = 'friends'
+    }
+  })
+
+  /* found in review: the choice was kept when you went on to somebody else's page, which has no
+     Seen-by row to undo it — previewing yourself as Anyone made a friend's page say "Sign in" */
+  it('a preview of your own page does not follow you onto somebody else’s', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    /* a Stats block a stranger may see, so the preview as Anyone draws it as a stranger would */
+    BLOCKS[1].visibility = 'public'
+    try {
+      const view = render(<Fresh authed username="bo" />)
+      await settle()
+      fireEvent.click(
+        within(screen.getByRole('group', { name: 'Preview this page as' })).getByRole('button', {
+          name: 'Anyone',
+        }),
+      )
+      expect(screen.getByText('Sign in to see trophies')).toBeTruthy()
+      answers.get_member_profile = [ok({ ...BO_FIELDS(), username: 'cy', is_me: false })]
+      answers.get_profile_blocks = [ok(BLOCKS)]
+      answers.get_member_trophies = [ok([])]
+      answers.list_achievements = [ok([])]
+      view.rerender(<Fresh authed username="cy" />)
+      await settle()
+      await settle()
+      expect(screen.queryByText('Sign in to see trophies')).toBeNull()
+      expect(screen.getByText('0 trophies')).toBeTruthy()
+    } finally {
+      BLOCKS[1].visibility = 'friends'
+    }
+  })
+
   describe('the editor’s line about a stranger', () => {
     beforeEach(() => {
       localStorage.setItem('profile_open_in_edit_v1', 'edit')
