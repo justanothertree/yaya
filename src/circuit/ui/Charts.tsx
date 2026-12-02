@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCircuit } from '../store'
 import { peopleInGroup } from '../groupFilter'
 import { dayTotal, monthLabel, monthTotal } from '../scoring'
-import { dayOfMonth, localISO, monthAxis, todayMonth } from '../dates'
+import { addMonths, dayOfMonth, monthAxis, monthNumber, monthsHeld, todayMonth } from '../dates'
 import { catColor } from '../catColors'
 import type { Person } from '../types'
 
@@ -57,21 +57,18 @@ export function Charts({
   const people = useMemo(() => peopleInGroup(state.people, viewGroup), [state.people, viewGroup])
   const curMonth = todayMonth()
   /* ⚠️ THE MONTHS OF THE PEOPLE DRAWN, as Monthly totals takes them (found in review): from every
-     circuit's logs, a circuit whose only month was March opened on another circuit's December. */
+     circuit's logs, a circuit whose only month was March opened on another circuit's December.
+     ⚠️ AND READ AS IT READS THEM, through `monthsHeld` (found in the third review): `slice(0, 7)`
+     cut a five-digit year's date to "20266-1", which this opened on and the strip never drew. */
   const months = useMemo(() => {
     const drawn = new Set(people.map((p) => p.id))
-    return [
-      ...new Set(state.logs.filter((l) => drawn.has(l.personId)).map((l) => l.date.slice(0, 7))),
-    ].sort()
+    return monthsHeld(state.logs.filter((l) => drawn.has(l.personId)).map((l) => l.date))
   }, [people, state.logs])
   const [picked, setPicked] = useState('')
   const ym =
     picked || (months.includes(curMonth) ? curMonth : months[months.length - 1] || curMonth)
-  const shiftMonth = (d: number) => {
-    const [y, m] = ym.split('-').map(Number)
-    const dt = new Date(y, m - 1 + d, 1)
-    setPicked(localISO(dt).slice(0, 7))
-  }
+  /* counted, not stepped through a Date, which turned ◀ from March 0025 into February 1925 */
+  const shiftMonth = (d: number) => setPicked(addMonths(ym, d))
 
   const [y, m] = ym.split('-').map(Number)
   const days = new Date(y, m, 0).getDate()
@@ -169,7 +166,7 @@ export function Charts({
             className="btn"
             aria-label="Next month"
             onClick={() => shiftMonth(1)}
-            disabled={ym >= curMonth}
+            disabled={monthNumber(ym) >= monthNumber(curMonth)}
           >
             ▶
           </button>
@@ -485,8 +482,8 @@ export function Charts({
         </>
       )}
 
-      {/* monthly totals, from the first month with data to the last; it decides itself whether
-          there is more than one month to show */}
+      {/* monthly totals, the circuit's months in order; it hides itself only when its one month is
+          the one the race chart is on (see the ⚠️ in it — never "when there is one month") */}
       <MonthlyTotals viewGroup={viewGroup} shown={ym} />
     </div>
   )

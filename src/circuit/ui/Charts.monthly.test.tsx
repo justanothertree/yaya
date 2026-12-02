@@ -65,9 +65,12 @@ describe('Monthly totals, for the circuit on view', () => {
     ])
   })
 
-  it('is not drawn for a circuit with one month of logs, whatever the others logged', () => {
+  /* a one-month strip is drawn whenever its month is not the race chart's — see the test after next */
+  it('is not drawn when its one month is the month the race chart is on, whatever others logged', () => {
     state = board([log('ana', '2026-03-05'), log('bo', '2025-07-23'), log('bo', '2026-12-01')])
     render(<Charts viewGroup="g1" />)
+    /* the race chart opens on the circuit's only month, so a strip of it would say nothing new */
+    expect(screen.getAllByText('March 2026').length).toBeGreaterThan(0)
     expect(screen.queryByText('Monthly totals')).toBeNull()
   })
 
@@ -102,5 +105,49 @@ describe('Monthly totals, for the circuit on view', () => {
       { label: 'Dec', bars: 0 },
       { label: 'Jan 2026', bars: 1 },
     ])
+  })
+})
+
+/**
+ * A year the date field took wrongly (found in the third review). Neither chart may lose the log, and
+ * both have to mean the same month by it: the race chart opened on a month cut out of the date by
+ * `slice(0, 7)` that the strip below never drew, and named a two-digit year as the 1900s.
+ */
+describe('a mistyped year, in both charts', () => {
+  /** the number in the middle of the first donut: the month's points, added up day by day */
+  const donut = (container: HTMLElement) =>
+    container.querySelector('svg[viewBox="0 0 72 72"] text')?.textContent
+
+  it('is one month to the race chart and the strip when it has five digits', () => {
+    state = board([log('ana', '2026-03-05'), log('ana', '20266-12-01')])
+    const { container } = render(<Charts viewGroup="g1" />)
+    /* the latest month the circuit logged, as it opens on when nothing was logged this month */
+    expect(screen.getAllByText('December 20266').length).toBeGreaterThan(0)
+    /* added up from the days, so it is 0 unless the chart is on the log's own month */
+    expect(donut(container)).toBe('40')
+    expect(strip()).toEqual([
+      { label: 'Mar 2026', bars: 1 },
+      { label: 'Dec 20266', bars: 1 },
+    ])
+  })
+
+  /* as text "12026-03" comes before this month, so ▶ stayed open ten thousand years ahead */
+  it('is later than this month when its year is longer, so ▶ stops there', () => {
+    state = board([log('ana', '12026-03-05')])
+    render(<Charts viewGroup="g1" />)
+    expect(screen.getAllByText('March 12026').length).toBeGreaterThan(0)
+    const next = screen.getByRole('button', { name: 'Next month' }) as HTMLButtonElement
+    expect(next.disabled).toBe(true)
+  })
+
+  it('names a two-digit year as the date field does, and steps through its months', () => {
+    state = board([log('ana', '0025-03-05')])
+    render(<Charts viewGroup="g1" />)
+    expect(screen.getAllByText('March 0025').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }))
+    expect(screen.getAllByText('February 0025').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
+    expect(screen.getAllByText('March 0025').length).toBeGreaterThan(0)
+    expect(screen.queryAllByText(/19\d\d/)).toEqual([])
   })
 })
