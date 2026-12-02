@@ -17,9 +17,12 @@ const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'O
 
 /** `count` months from a UTC year and month (0-based), as YYYY-MM — Date.UTC carries the year */
 function calendar(year: number, month0: number, count: number): string[] {
-  return Array.from({ length: count }, (_, i) =>
-    new Date(Date.UTC(year, month0 + i, 1)).toISOString().slice(0, 7),
-  )
+  /* read back through the UTC getters rather than an ISO slice: scripts/local-month-keys.test.mjs
+     refuses that pattern anywhere in src, and here it would only have been safe by accident */
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(Date.UTC(year, month0 + i, 1))
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+  })
 }
 
 /**
