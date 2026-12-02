@@ -12965,19 +12965,38 @@ a.cz-msg-author:focus-visible {
 .profile-canvas-tile .muted {
   font-size: 0.72rem;
 }
-/* ⚠️ The tools stay absolute here — they are about 1.2rem tall and the tile is 3.4rem, so they
-   fit inside it — but NOT in the corner: the grip hangs over that corner above them (z-index 4 to
-   their 3) and covered the top of ✕, so a press on Remove picked the block up instead. They keep
-   the same clearance from it as in the full editor, `calc(0.5rem + 40px)` — the grip is 0.5rem in
-   and 34px wide — asked of both modes by scripts/profile-tools-grip.test.mjs. What the tile needs
-   is room not to run underneath them, and only while it is the selected one, since that is the
-   only time they exist: the room it had (7.25rem of tools past a 0.25rem corner) plus the
-   clearance, so the label keeps every pixel it had beside them. */
+/* ⚠️ The tools stay absolute here, inside the tile, but NOT in its corner: the grip hangs over
+   that corner above them (z-index 4 to their 3) and covered the top of ✕, so a press on Remove
+   picked the block up instead. So they sit UNDER the grip. It reaches 26px − 0.55rem into the
+   cell, and further at a large root, where its own glyph sets its height; 1.6rem clears it at
+   both ends of the root's range, and a mouse's bar still ends inside a 3.4rem tile (a finger's
+   does not — see the rule after this one).
+
+   ⚠️ DOWN, NOT LEFT. Stepping them left by the grip's width took that 0.25rem + 40px from the
+   selected tile's name, and a third-width tile on a page set to the column width does not have
+   it: the padding came to more than the cell, so the name got nothing and the tile stuck out past
+   its own cell. The tile has height to spare and no width to spare, so the room it keeps on its
+   right is back to what it was. scripts/profile-tools-grip.test.mjs asks all three — clear of the
+   grip, inside the tile, room for the name — of a mouse and a finger, wide and narrow.
+
+   ⚠️ THAT ROOM IS NOT THE WHOLE BAR WITH A MOUSE. 7.5rem was set when the bar had five buttons; a
+   mouse gets seven now (a finger gets three), so in a narrow tile the bar still lies over the end
+   of the name, lower down than it used to. What the room does promise is a tile that never pads
+   itself past its own cell. */
 .profile-canvas.is-arranging .profile-canvas-tools {
-  right: calc(0.5rem + 40px);
+  top: 1.6rem;
 }
 .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
-  padding-right: calc(7.75rem + 40px);
+  padding-right: 7.5rem;
+}
+/* ⚠️ A finger's buttons are 34px, too tall to fit under the grip in a 3.4rem tile — so the tile
+   being worked on grows to hold them (their top, the buttons, the bar's own padding, and the
+   0.25rem they used to keep from the corner) rather than letting them hang into the gap below,
+   where the next row's grip is. From 700px only: below that the tools step left instead. */
+@media (min-width: 700px) and (hover: none) and (pointer: coarse) {
+  .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
+    min-height: calc(1.6rem + 34px + 0.3rem + 0.25rem);
+  }
 }
 .profile-canvas.is-arranging .profile-canvas-cell.is-selected {
   outline-offset: 2px;
@@ -12990,8 +13009,14 @@ a.cz-msg-author:focus-visible {
     min-height: 2.5rem;
     padding: 0.3rem 0.55rem;
   }
+  /* ⚠️ and here the tools step LEFT of the grip, not under it: a 2.5rem tile has no height to
+     put them below it, and every tile is the full width, so the room is there to give */
+  .profile-canvas.is-arranging .profile-canvas-tools {
+    top: 0.25rem;
+    right: calc(0.5rem + 40px);
+  }
   .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
-    /* 4.25rem of tools, past the grip's clearance — see above */
+    /* the 4.5rem it always kept, plus the 0.25rem + 40px the tools stepped left */
     padding-right: calc(4.75rem + 40px);
   }
 }
@@ -13435,7 +13460,9 @@ a.cz-msg-author:focus-visible {
  * over the cell's top-right corner (right 0.5rem, 34px wide, about 17px down, z-index 4), and with
  * the bar pinned to that corner the stylesheet's own numbers put it over the top of ✕ — a press on
  * the upper part of Remove would pick the block up instead. Arrange mode has the same corner and
- * the same clearance, as `right` there (`.profile-canvas.is-arranging .profile-canvas-tools`).
+ * clears it the other way, UNDER the grip rather than beside it, because there the tools sit on a
+ * tile with no width to spare (`.profile-canvas.is-arranging .profile-canvas-tools`). Here they
+ * have a row of their own, so stepping left costs the block nothing.
  *
  * The cost is that selecting a block grows its cell by this row, so the blocks after it shift
  * down while it is selected. Reserving the room in the block instead would shift them just the

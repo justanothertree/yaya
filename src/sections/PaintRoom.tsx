@@ -58,7 +58,7 @@ import {
 } from '../draw/gallery'
 import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
-import { paintNote } from '../draw/paintNote'
+import { paintNote, type PaintViewer } from '../draw/paintNote'
 import { together } from '../party/together'
 import { drawParty } from '../party/draw'
 import { applyLayerOp, type LayerOp, type Stack } from '../draw/layerOps'
@@ -252,11 +252,14 @@ const PAPER_SHAPES: Array<[string, string, number]> = [
 ]
 
 /**
- * @param authed signed in, so a drawing you keep goes to your account — see paintNote. REQUIRED,
- *   not defaulted: a default of false is exactly the old bug, a member told the visitor's line, and
- *   a mount that forgot the prop would bring it back with nothing failing.
+ * @param viewer App's own `viewer`, which says where a drawing you keep goes — see paintNote.
+ *   REQUIRED, not defaulted: a default visitor is exactly the old bug, a member told the visitor's
+ *   line, and a mount that forgot the prop would bring it back with nothing failing. And the whole
+ *   viewer, not a boolean built at the mount: that was `hasFinanceSupabaseEnv() &&
+ *   isFinanceAuthed`, which dropped the suspension and told a paused member — whose keeps the
+ *   account refuses — that their drawings follow it.
  */
-export function PaintRoom({ authed }: { authed: boolean }) {
+export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const host = useRef<HTMLDivElement>(null)
   /** the whole room, so fullscreen keeps the tools with the picture */
   const wrap = useRef<HTMLElement>(null)
@@ -5182,9 +5185,10 @@ export function PaintRoom({ authed }: { authed: boolean }) {
           strokes rather than an image, and that this is why they stay sharp, why undo is free and
           why one fits in a profile — all of which are reasons the format was chosen, not things
           somebody drawing a cat has to know. The sentence they might actually want is where a
-          kept drawing goes — and that depends on being signed in, which is why it is two
-          sentences: "Nothing here is uploaded." was said to members too, whose drawings sync. */}
-      <p className="muted paint-note">{paintNote(authed)}</p>
+          kept drawing goes — and that depends on who is looking, which is why it is three
+          sentences: "Nothing here is uploaded." was said to members too, whose drawings sync, and
+          the members' line would be false for a paused account, whose keeps are refused. */}
+      <p className="muted paint-note">{paintNote(viewer)}</p>
       {/**
        * ⚠️ PINNED ABOVE THE NAV ON A PHONE, WHERE A THUMB ALREADY IS. The guide's own Save sits
        * at the bottom of a box that scrolls inside the page, so on a phone it was under the fold of

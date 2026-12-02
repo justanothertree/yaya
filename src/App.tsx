@@ -1710,7 +1710,7 @@ export default function App() {
       case 'instrument':
         return <InstrumentRoom inCanvas username={me.username} />
       case 'paint':
-        return <PaintRoom authed={hasFinanceSupabaseEnv() && isFinanceAuthed} />
+        return <PaintRoom viewer={viewer} />
       case 'lab':
         return <GpuLab viewer={viewer} />
       case 'contact':
@@ -2692,7 +2692,7 @@ export default function App() {
                * has ever seen it. This deletes it rather than hiding it at a second breakpoint.
                */}
               <Suspense fallback={<div aria-busy>Loading…</div>}>
-                <PaintRoom authed={hasFinanceSupabaseEnv() && isFinanceAuthed} />
+                <PaintRoom viewer={viewer} />
               </Suspense>
             </section>
           )}

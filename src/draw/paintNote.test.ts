@@ -13,27 +13,49 @@ import type { Drawing } from './strokes'
  *
  *   · what each line says — asserted by the words that carry the claim rather than the whole
  *     string, so a copy edit stays green and a flattened ternary goes red; and
- *   · that each claim is what actually happens to a kept drawing, signed in and signed out, asked
- *     of the real gallery and the real watcher with only the network stood in. If drawings ever
- *     stop syncing, this file goes red beside the sentence that would then be lying.
+ *   · that each claim is what actually happens to a kept drawing — signed in, signed out, and
+ *     signed in with the account paused — asked of the real gallery and the real watcher with only
+ *     the network stood in. If drawings ever stop syncing, this file goes red beside the sentence
+ *     that would then be lying.
  *
  * Neither half can see the ROOM, which is where the bug was: src/sections/PaintRoom.note.test.tsx
- * renders it signed in and out, and `authed` is a required prop so App cannot forget to pass it.
+ * renders it for each kind of visitor, and `viewer` is a required prop so App cannot forget it.
+ *
+ * ⚠️ THREE LINES, NOT TWO: a member whose account is PAUSED is signed in and still cannot keep
+ * anything there — library_put refuses them — so the member's line was false for exactly them, and
+ * this file's double never said so, because it took whatever it was sent.
  */
 
 const net = vi.hoisted(() => ({
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  /** what library_put refused, by name — asked, and answered no */
+  refused: [] as unknown[],
+  /** the caller's account is suspended, as `is_suspended(auth.uid())` would answer */
+  paused: false,
 }))
 
 vi.mock('../finance/client', () => ({
   getSupabaseClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown> = {}) => {
+      /* ⚠️ THE SERVER'S GUARD, IN THE SERVER'S WORDS. library_put has refused a suspended caller
+         since 20261103173426_a_suspended_member_stops_writing: `raise exception 'your account is
+         suspended'`, which arrives as P0001. Without it this double accepted the one write the
+         real function refuses, and hid the one state the member's line is false in. */
+      if (fn === 'library_put' && net.paused) {
+        net.refused.push(args.p_name)
+        return { data: null, error: { code: 'P0001', message: 'your account is suspended' } }
+      }
       net.calls.push({ fn, args })
-      /* an account with nothing in it yet, which takes whatever it is sent */
+      /* an account with nothing in it yet, which takes whatever else it is sent */
       return { data: fn === 'library_index' ? [] : null, error: null }
     },
   }),
 }))
+
+/** who is looking, as App's `viewer` says it */
+const MEMBER = { financeOn: true, authed: true, suspended: false }
+const PAUSED = { financeOn: true, authed: true, suspended: true }
+const VISITOR = { financeOn: true, authed: false, suspended: false }
 
 const store = new Map<string, string>()
 const fakeStorage = {
@@ -69,7 +91,7 @@ const drain = async () => {
   for (let i = 0; i < 200; i++) await Promise.resolve()
 }
 
-/** the drawings that reached the account, by name */
+/** the drawings that reached the account, by name — a refused one never did */
 const artSent = () =>
   net.calls
     .filter((c) => c.fn === 'library_put' && c.args.p_kind === 'art')
@@ -79,14 +101,16 @@ beforeEach(() => {
   store.clear()
   vi.stubGlobal('localStorage', fakeStorage)
   net.calls.length = 0
+  net.refused.length = 0
+  net.paused = false
 })
 
 describe('signed in', () => {
   it('says what you keep follows your account, and never that nothing is uploaded', async () => {
     const { paintNote } = await load()
-    expect(paintNote(true)).toMatch(/account/i)
-    expect(paintNote(true)).not.toMatch(/upload/i)
-    expect(paintNote(true)).not.toMatch(/this browser/i)
+    expect(paintNote(MEMBER)).toMatch(/account/i)
+    expect(paintNote(MEMBER)).not.toMatch(/upload/i)
+    expect(paintNote(MEMBER)).not.toMatch(/this browser/i)
   })
 
   it('and a drawing kept then really does reach the account', async () => {
@@ -102,9 +126,9 @@ describe('signed in', () => {
 describe('signed out', () => {
   it('says it stays in this browser, and that signing in carries it to the account', async () => {
     const { paintNote } = await load()
-    expect(paintNote(false)).toMatch(/this browser/i)
-    expect(paintNote(false)).toMatch(/sign in/i)
-    expect(paintNote(false)).toMatch(/account/i)
+    expect(paintNote(VISITOR)).toMatch(/this browser/i)
+    expect(paintNote(VISITOR)).toMatch(/sign in/i)
+    expect(paintNote(VISITOR)).toMatch(/account/i)
   })
 
   /**
@@ -149,9 +173,41 @@ describe('signed out', () => {
   })
 })
 
-describe('the two lines', () => {
-  it('are different sentences — one line for both is the bug', async () => {
+describe('signed in, with the account paused', () => {
+  it('says it stays in this browser while the account is paused, and never to sign in', async () => {
     const { paintNote } = await load()
-    expect(paintNote(true)).not.toBe(paintNote(false))
+    expect(paintNote(PAUSED)).toMatch(/this browser/i)
+    expect(paintNote(PAUSED)).toMatch(/paused/i)
+    /* they ARE signed in; and their keeps do not follow the account, which refuses them */
+    expect(paintNote(PAUSED)).not.toMatch(/sign in/i)
+    expect(paintNote(PAUSED)).not.toMatch(/follows/i)
+  })
+
+  it('and a drawing kept then is refused by the account, stays here, and follows once the pause lifts', async () => {
+    net.paused = true
+    const first = await load()
+    const stop = first.cloud.watchLibrary(() => 'u1')
+    first.gallery.saveArt(drawing('Dusk'))
+    await drain()
+    /* it WAS sent — this is the account saying no, not the watcher never asking */
+    expect(net.refused).toEqual(['Dusk'])
+    expect(artSent()).toEqual([])
+    stop()
+
+    /* the pause is lifted; a refused keep stays owed on disk, so the next load sends it */
+    net.paused = false
+    const next = await load()
+    /* still in this browser, as the line says */
+    expect(next.gallery.gallery().map((a) => a.name)).toEqual(['Dusk'])
+    await next.cloud.syncLibrary('u1')
+    expect(artSent()).toEqual(['Dusk'])
+  })
+})
+
+describe('the three lines', () => {
+  it('are different sentences — one line for two of them is the bug', async () => {
+    const { paintNote } = await load()
+    const lines = [MEMBER, PAUSED, VISITOR].map(paintNote)
+    expect(new Set(lines).size).toBe(3)
   })
 })
