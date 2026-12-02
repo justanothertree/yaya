@@ -1075,6 +1075,66 @@ describe('Bring friends, from its review (1 Dec 2026)', () => {
     }
   })
 
+  it('a standing invite goes with a crossed wait too: the follow switched to a friend behind you', () => {
+    /* the one wait the list above cannot reach, because it needs a second leader: Bo follows Ann
+       off Yacht, an invite to Spades stands, and he switches his follow to Amy, who is on the
+       Yacht his follow move just left. That is a crossing ('amy' sorts before 'bo', so Bo is the
+       one who waits), and a crossing does not always come after a settle: kept through it, the
+       Join would take Bo to Ann, whom he has stopped following (the step 2 recheck, 2 Dec 2026:
+       reached in the browser at 1440, the invite up at 1685 ms and the crossing at 1922 ms) */
+    const where: Record<string, string> = { ann: 'hearts', amy: 'yacht' }
+    const leads: string[] = []
+    let current = 'yacht'
+    const hook = renderHook(
+      (p: { current: string; tick: number }) => {
+        const [following, setFollowing] = useState<string | null>(null)
+        const f = useFollow({
+          inCall: true,
+          onLabPage: true,
+          following,
+          onFollow: setFollowing,
+          onLead: (toy) => {
+            leads.push(toy)
+          },
+          leader: following
+            ? { id: following, name: following, at: 0, route: 'lab', sub: where[following] }
+            : undefined,
+          onRoster: true,
+          gateOpen: true,
+          sharing: true,
+          current: p.current,
+          toys: TOYS,
+          people: 2,
+          leaderName: following === 'amy' ? 'Amy' : 'Ann',
+          statusRef: { current: null },
+          say: () => {},
+        })
+        return { ...f, following }
+      },
+      { initialProps: { current, tick: 0 } },
+    )
+    let tick = 0
+    const render = () => hook.rerender({ current, tick: ++tick })
+    const { knob } = toyOnPage()
+
+    act(() => hook.result.current.follow('ann'))
+    current = leads[leads.length - 1]
+    render()
+    expect(current).toBe('hearts')
+    where.ann = 'spades'
+    render()
+    act(() => vi.advanceTimersByTime(300))
+    press(knob, 'pointerdown')
+    act(() => vi.advanceTimersByTime(800))
+    expect(hook.result.current.invite?.label).toBe('Join Ann in Spades')
+
+    act(() => hook.result.current.follow('amy'))
+    render()
+    expect(hook.result.current.following).toBe('amy')
+    expect(hook.result.current.step).toMatchObject({ do: 'wait', why: 'crossed' })
+    expect(hook.result.current.invite).toBeNull()
+  })
+
   it('following again after a lapse, then Stop: nothing comes of the old lapse', () => {
     /* Follow and Stop are each a choice of their own, and both forget a lapse standing */
     const s = strip()
