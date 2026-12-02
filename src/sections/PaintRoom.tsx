@@ -4757,7 +4757,7 @@ export function PaintRoom() {
             onClick={() => setGalleryOpen((v) => !v)}
             title="Drawings you have kept"
           >
-            🖼 Gallery{saved.length ? ` · ${saved.length}` : ''}
+            🖼️ Gallery{saved.length ? ` · ${saved.length}` : ''}
           </button>
           {galleryOpen && (
             <div className="paint-gallery">

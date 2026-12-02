@@ -1070,7 +1070,7 @@ function ChronicleBlock({
 
   return (
     <div className={'card profile-block is-' + size}>
-      <h3 style={{ marginTop: 0 }}>{heading ?? '🗓 Chronicle'}</h3>
+      <h3 style={{ marginTop: 0 }}>{heading ?? '🗓️ Chronicle'}</h3>
       {!loaded ? null : guest ? (
         <p className="muted" style={{ margin: 0 }}>
           Sign in to see this.
@@ -1722,7 +1722,7 @@ function ArtPicker({
                 onChange({ ...value, art: [...chosen, packed] })
               }}
             >
-              <span aria-hidden>🖼</span>
+              <span aria-hidden>🖼️</span>
               <span className="fx-style-label">{a.name}</span>
             </button>
           )

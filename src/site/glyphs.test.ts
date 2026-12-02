@@ -54,19 +54,32 @@ const within = (cp: number, ranges: ReadonlyArray<readonly [number, number]>) =>
 const later = (cp: number) => within(cp, LATER) && !within(cp, EMOJI_12)
 
 /**
- * A cheap first pass over the raw text, so only a file that might hold one is parsed.
+ * A cheap first pass over the raw text, so only a file that might draw something astral is
+ * parsed. Both questions below are about characters from U+1F000 up, so one pass serves both.
  *
  * ⚠️ AND AN ESCAPE IS THE SAME CHARACTER. `'\u{1FAAA}'` draws the identification card exactly as
  * the card typed in does, but its source is plain ASCII — so a pass that looked only for the
  * characters themselves skipped the file before the parser could read the string's real value.
  * Found by writing one in; anything astral spelled as an escape gets parsed too.
+ *
+ * ⚠️ AND SO IS A CHARACTER REFERENCE IN JSX, WHICH THE PARSER DOES NOT DECODE. `&#x1FAAA;` or
+ * `&#129706;` in JSX text or a quoted JSX attribute is the card on screen, because the build
+ * decodes it. TypeScript's parser keeps it as written and decodes only when it emits, so a
+ * reference got past this pass AND the parser. Both are asked now: a file holding one is parsed,
+ * and `drawnIn` decodes JSX's own text the way the build does. In a JS string it stays nine
+ * characters on screen, so it is left alone there. Named references are all below U+1F000.
  */
-const MIGHT = new RegExp(
-  `[${LATER.map(([a, b]) => `\\u{${a.toString(16)}}-\\u{${b.toString(16)}}`).join('')}]`,
-  'u',
-)
+const ASTRAL = /[\u{10000}-\u{10ffff}]/u
 const ESCAPED = /\\u\{0*1[0-9a-f]{4}\}|\\ud[89ab][0-9a-f]{2}/i
-const might = (text: string) => MIGHT.test(text) || ESCAPED.test(text)
+const REFERENCE = /&#(?:x[\da-fA-F]+|\d+);/
+const might = (text: string) => ASTRAL.test(text) || ESCAPED.test(text) || REFERENCE.test(text)
+
+/** JSX's numeric character references, as the build decodes them */
+const decoded = (text: string) =>
+  text.replace(/&#(?:x([\da-fA-F]+)|(\d+));/g, (as: string, hex?: string, dec?: string) => {
+    const cp = hex ? parseInt(hex, 16) : parseInt(dec!, 10)
+    return cp <= 0x10ffff ? String.fromCodePoint(cp) : as
+  })
 
 /**
  * ⚠️ WAITING ON EVAN'S CALL, AND IT MAY ONLY SHRINK. Every one of these draws as a box on Windows 10
@@ -108,19 +121,22 @@ const sources = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/*.test
   eager: true,
 })
 
-const parse = (path: string) =>
+const parse = (path: string, text = sources[path]) =>
   ts.createSourceFile(
     path,
-    sources[path],
+    text,
     ts.ScriptTarget.Latest,
-    false,
+    true /* parents, so a JSX attribute's value knows it is one */,
     path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   )
 
+type Piece = { path: string; line: number; text: string }
+
 /** every piece of text a file can put on a screen, with the line it starts on */
-function drawn(path: string) {
-  const sf = parse(path)
-  const out: Array<{ line: number; text: string }> = []
+function drawnIn(path: string, source: string): Piece[] {
+  if (!might(source)) return []
+  const sf = parse(path, source)
+  const out: Piece[] = []
   const visit = (node: ts.Node) => {
     if (
       ts.isStringLiteral(node) ||
@@ -131,8 +147,9 @@ function drawn(path: string) {
       ts.isJsxText(node)
     )
       out.push({
+        path,
         line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
-        text: node.text,
+        text: ts.isJsxText(node) || ts.isJsxAttribute(node.parent) ? decoded(node.text) : node.text,
       })
     ts.forEachChild(node, visit)
   }
@@ -140,16 +157,19 @@ function drawn(path: string) {
   return out
 }
 
+/** the later-than-12.0 characters in some drawn text, where each is */
+const laterIn = (pieces: Piece[]) =>
+  pieces.flatMap(({ path, line, text }) =>
+    [...text].filter((ch) => later(ch.codePointAt(0)!)).map((ch) => ({ path, line, ch })),
+  )
+
+/** everything drawn anywhere in src that might be astral, parsed once for every test that asks */
+let parsed: Piece[] | undefined
+const everywhere = () =>
+  (parsed ??= Object.keys(sources).flatMap((path) => drawnIn(path, sources[path])))
+
 /** every later-than-12.0 character drawn anywhere in src, where it is */
-function scan() {
-  const sites: Array<{ path: string; line: number; ch: string }> = []
-  for (const path of Object.keys(sources)) {
-    if (!might(sources[path])) continue
-    for (const { line, text } of drawn(path))
-      for (const ch of text) if (later(ch.codePointAt(0)!)) sites.push({ path, line, ch })
-  }
-  return sites
-}
+const scan = () => laterIn(everywhere())
 
 const named = (ch: string) => `U+${ch.codePointAt(0)!.toString(16).toUpperCase()} ${ch}`
 
@@ -170,6 +190,22 @@ describe('a character newer than Emoji 12.0', () => {
     ['29C9', 'two joined squares: a symbol, two squares on purpose', false],
   ])('U+%s %s: later? %s', (hex, _name, expected) => {
     expect(later(parseInt(hex, 16))).toBe(expected)
+  })
+
+  /* the identification card, in every spelling the build turns into it, and three it does not */
+  it.each([
+    ['typed', 1, '/x.tsx', `const a = <span>🪪 Profile</span>`],
+    ['a code point escape', 1, '/x.ts', String.raw`const a = '\u{1FAAA}'`],
+    ['a surrogate pair escape', 1, '/x.ts', String.raw`const a = '\uD83E\uDEAA'`],
+    ['a hex reference in JSX text', 1, '/x.tsx', `const a = <span>&#x1FAAA; Profile</span>`],
+    ['a decimal reference in a JSX attribute', 1, '/x.tsx', `const a = <b title="&#129706;" />`],
+    ['a comment', 0, '/x.tsx', `// 🪪 &#x1FAAA; \\u{1FAAA}\nconst a = 1`],
+    ['a reference in a plain string, kept as written', 0, '/x.tsx', `const a = '&#x1FAAA;'`],
+    ['an escape in JSX text, kept as written', 0, '/x.tsx', String.raw`const a = <i>\u{1FAAA}</i>`],
+  ])('%s: found %i time(s)', (_how, n, path, source) => {
+    expect(laterIn(drawnIn(path, source)).map(({ ch }) => named(ch))).toEqual(
+      Array(n).fill('U+1FAAA 🪪'),
+    )
   })
 
   it('is drawn nowhere in src but the list waiting on a decision', () => {
@@ -208,18 +244,53 @@ describe('a character newer than Emoji 12.0', () => {
  * picture drawn as an outline is a box. "🖼️ Banner" carried the selector and "🖼 Art" two lines
  * below it did not, so two labels for the same picture looked different.
  *
- * Only from U+1F000 up. Below that the site's own marks (◉ ★ ✎ ⧉) are text on purpose.
+ * Only from U+1F000 up. Below that the site's own marks (◉ ★ ✎ ⧉ ▶) are text on purpose: ▶ is
+ * text on well over a hundred buttons, and asking for one look there would cry wolf on all of them.
  */
+const textDefault = (ch: string) =>
+  ch.codePointAt(0)! >= 0x1f000 && /\p{Emoji}/u.test(ch) && !/\p{Emoji_Presentation}/u.test(ch)
+/** U+FE0F, the emoji variation selector: "draw the one before me in colour" */
+const VS16 = String.fromCodePoint(0xfe0f)
+
 function opensAsText(label: string): boolean {
-  const cp = label.codePointAt(0) ?? 0
-  if (cp < 0x1f000) return false
-  const ch = String.fromCodePoint(cp)
-  return (
-    /\p{Extended_Pictographic}/u.test(ch) &&
-    !/\p{Emoji_Presentation}/u.test(ch) &&
-    label[ch.length] !== '️'
-  )
+  const ch = String.fromCodePoint(label.codePointAt(0) ?? 0)
+  return textDefault(ch) && label[ch.length] !== VS16
 }
+
+/**
+ * ⚠️ ONE PICTOGRAPH, ONE LOOK. The two maps below are checked by name, and that is how the fix
+ * that put them in colour missed the same picture an inch away: BLOCK_LABEL's "🗓️ Chronicle" went
+ * into colour while the Chronicle block's own heading under it stayed "🗓 Chronicle" in outline,
+ * and the nav kept 🗓, 🖼 and 🛠 as outlines beside window titles that asked for colour. A list of
+ * names can only ever be the names somebody thought of.
+ *
+ * So this asks a rule instead, and it asks nothing the site has not already decided. A pictograph
+ * drawn bare everywhere is left alone, because nobody has chosen colour for it. One that asks for
+ * colour ANYWHERE has been chosen, and from then on a bare copy is the same picture drawn twice,
+ * one of them as an outline. Which way to settle it is a question for each glyph rather than for
+ * this test: 🎚 went the other way, because the one that asked for colour was the grey box.
+ */
+function looks(pieces: Piece[]) {
+  const seen = new Map<string, { colour: string[]; text: string[] }>()
+  for (const { path, line, text } of pieces) {
+    const chars = [...text]
+    chars.forEach((ch, i) => {
+      if (!textDefault(ch)) return
+      const at = seen.get(ch) ?? { colour: [], text: [] }
+      ;(chars[i + 1] === VS16 ? at.colour : at.text).push(`${path}:${line}`)
+      seen.set(ch, at)
+    })
+  }
+  return seen
+}
+
+/** each bare copy of a pictograph that asks for colour somewhere else */
+const twoWays = (seen: ReturnType<typeof looks>) =>
+  [...seen].flatMap(([ch, at]) =>
+    at.colour.length
+      ? at.text.map((where) => `${where} ${named(ch)}, colour at ${at.colour[0]}`)
+      : [],
+  )
 
 /** a `const NAME = { key: 'label', … }` anywhere in a file, read from its source */
 function labels(path: string, name: string): Record<string, string> {
@@ -262,5 +333,40 @@ describe('a label that opens on a pictograph', () => {
     /* found, so this is not passing by reading nothing */
     expect(Object.keys(map)).toEqual(expect.arrayContaining(keys))
     expect(Object.entries(map).filter(([, label]) => opensAsText(label))).toEqual([])
+  })
+})
+
+describe('a pictograph asked for in colour anywhere', () => {
+  it.each([
+    [
+      'names a bare copy of it',
+      `const a = '🗓️ Chronicle'\nconst b = <h3>🗓 Chronicle</h3>`,
+      ['/x.tsx:2 U+1F5D3 🗓, colour at /x.tsx:1'],
+    ],
+    [
+      'names it as an escape and a JSX reference too',
+      `const a = '🗓\\uFE0F Chronicle'\nconst b = <h3>&#x1F5D3; Chronicle</h3>`,
+      ['/x.tsx:2 U+1F5D3 🗓, colour at /x.tsx:1'],
+    ],
+    [
+      'names nothing when it is bare everywhere',
+      `const a = '🗓 Chronicle'\nconst b = <i>🗓</i>`,
+      [],
+    ],
+    [
+      'names nothing that is in colour unasked',
+      `const a = '🌈 Visualiser'\nconst b = <i>🌈️</i>`,
+      [],
+    ],
+  ])('%s', (_how, source, expected) => {
+    expect(twoWays(looks(drawnIn('/x.tsx', source)))).toEqual(expected)
+  })
+
+  it('is asked for in colour everywhere in src', () => {
+    const seen = looks(everywhere())
+    /* found, so this is not passing by reading nothing */
+    const coloured = [...seen].filter(([, at]) => at.colour.length).map(([ch]) => ch)
+    expect(coloured).toEqual(expect.arrayContaining(['🗓', '🖼', '🛠']))
+    expect(twoWays(seen)).toEqual([])
   })
 })

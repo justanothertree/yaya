@@ -110,7 +110,7 @@ export const PLACES = [
    * in `!running`, so switching while running works where it is; and Chronicle's Day half is
    * now 38 controls rather than 73, which is the phone problem it was answering.
    */
-  { id: 'chronicle', label: 'Chronicle', icon: '🗓', title: 'Chronicle', nav: member },
+  { id: 'chronicle', label: 'Chronicle', icon: '🗓️', title: 'Chronicle', nav: member },
   /**
    * ⚠️ ROUTABLE AND UNLISTED, WHICH IS WHAT "NOT ITS OWN MODULE" MEANS HERE. The room shipped as
    * a proof that the pipe worked — browser encode, presigned PUT, R2 — and the reading of it
@@ -128,7 +128,7 @@ export const PLACES = [
    * anybody who bookmarked it — a label must be a door, and taking the label away must not take
    * the door with it.
    */
-  { id: 'pictures', label: 'Pictures', icon: '🖼', title: 'Pictures', nav: () => false },
+  { id: 'pictures', label: 'Pictures', icon: '🖼️', title: 'Pictures', nav: () => false },
   {
     id: 'investments',
     label: 'Investments',
@@ -165,7 +165,7 @@ export const PLACES = [
     title: 'Account settings',
     nav: member,
   },
-  { id: 'admin', label: 'Admin', icon: '🛠', title: 'Admin', nav: (v) => v.isAdmin },
+  { id: 'admin', label: 'Admin', icon: '🛠️', title: 'Admin', nav: (v) => v.isAdmin },
   /* ⚠️ Snake is one of the things in here now, not the whole of it — see GamesRoom, and see
      SECTION_ALIASES below for why `#snake` did not stop meaning anything when this was renamed. */
   { id: 'games', label: 'Games', icon: '🎮', title: 'Games', nav: () => true },

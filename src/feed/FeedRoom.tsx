@@ -33,7 +33,7 @@ import { spanText, countText } from '../chronicle/record'
 const DAYS = 14
 
 const GLYPH: Record<FeedKind, string> = {
-  sitting: '🗓',
+  sitting: '🗓️',
   circuit_log: '💪',
   rating: '⭐',
   snake_score: '🐍',
