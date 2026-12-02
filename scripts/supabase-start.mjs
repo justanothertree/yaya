@@ -6,10 +6,11 @@
  * that was never the code's, and each time the fix was a manual re-run that passed:
  *
  *   - a host port already taken: 54324 on 16 and 17 Nov (the mail catcher, since excluded), and
- *     54322 three times — runs 44032429852 and 44173594054 on 17 Nov and 61bcdec on 1 Dec — where
- *     `supabase_db_yaya` could not bind `0.0.0.0:54322/tcp: address already in use`. One of the
- *     three (the 17 Nov evening run) printed no rate limit at all, so the port is not a side
- *     effect of the registry;
+ *     54322 on at least four runs by 2 Dec (43818691474 on 16 Nov, 44032429852 and 44173594054
+ *     on 17 Nov, 61bcdec on 1 Dec), where `supabase_db_yaya` could not bind
+ *     `0.0.0.0:54322/tcp: address already in use`. Two of them printed no rate limit at all, so
+ *     the port is not a side effect of the registry. A list like this goes stale; the Actions
+ *     history is the record;
  *   - the image registry answering "Rate exceeded" (1 Dec). The CLI retries that itself after
  *     4s, and that time it was enough; the pulls went through and the port failed afterwards.
  *

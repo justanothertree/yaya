@@ -5,7 +5,7 @@ import { BACKOFF_MS, START, startWithOneRetry, transient } from './supabase-star
 /**
  * The db-guards job's `supabase start`, which is the step that has failed this job every time it
  * has failed for a reason that was not the code: a host port already taken (54324 on 16 and
- * 17 Nov; 54322 twice on 17 Nov and once on 1 Dec at 61bcdec) and the image registry answering
+ * 17 Nov; 54322 on at least four runs by 2 Dec — see the script's header) and the image registry answering
  * "Rate exceeded". Each was a manual re-run, and each re-run passed.
  *
  * What these tests hold it to is the SHAPE of a resilient start, not the script's own sums:
