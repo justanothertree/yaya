@@ -24,6 +24,11 @@ import type { Drawing } from './strokes'
  * ⚠️ THREE LINES, NOT TWO: a member whose account is PAUSED is signed in and still cannot keep
  * anything there — library_put refuses them — so the member's line was false for exactly them, and
  * this file's double never said so, because it took whatever it was sent.
+ *
+ * ⚠️ AND FOUR, NOT THREE: a build with no Supabase environment has no members' side at all — the
+ * README's "runs fully without a backend" — so there is no Sign in in the nav and no account for a
+ * drawing to follow. The visitor's line told that build to sign in, because `!financeOn` was
+ * folded into the visitor's case, and every fixture here had `financeOn: true`, so nothing asked.
  */
 
 const net = vi.hoisted(() => ({
@@ -56,6 +61,8 @@ vi.mock('../finance/client', () => ({
 const MEMBER = { financeOn: true, authed: true, suspended: false }
 const PAUSED = { financeOn: true, authed: true, suspended: true }
 const VISITOR = { financeOn: true, authed: false, suspended: false }
+/** a build with no Supabase environment, where App forces `authed` false — see its auth effect */
+const NO_BACKEND = { financeOn: false, authed: false, suspended: false }
 
 const store = new Map<string, string>()
 const fakeStorage = {
@@ -204,10 +211,31 @@ describe('signed in, with the account paused', () => {
   })
 })
 
-describe('the three lines', () => {
+describe('a build with no backend', () => {
+  it('says it stays in this browser, and never to sign in or that an account is involved', async () => {
+    const { paintNote } = await load()
+    expect(paintNote(NO_BACKEND)).toMatch(/this browser/i)
+    /* there is no Sign in on this build (places.ts gates it on financeOn) and no account */
+    expect(paintNote(NO_BACKEND)).not.toMatch(/sign in/i)
+    expect(paintNote(NO_BACKEND)).not.toMatch(/account/i)
+  })
+
+  it('and a drawing kept there is never sent, and is still here on the next load', async () => {
+    /* nobody can sign in, so App never starts a sync or a watcher — nothing runs but the keep */
+    const first = await load()
+    first.gallery.saveArt(drawing('Noon'))
+    await drain()
+    expect(net.calls).toEqual([])
+
+    const next = await load()
+    expect(next.gallery.gallery().map((a) => a.name)).toEqual(['Noon'])
+  })
+})
+
+describe('the four lines', () => {
   it('are different sentences — one line for two of them is the bug', async () => {
     const { paintNote } = await load()
-    const lines = [MEMBER, PAUSED, VISITOR].map(paintNote)
-    expect(new Set(lines).size).toBe(3)
+    const lines = [MEMBER, PAUSED, VISITOR, NO_BACKEND].map(paintNote)
+    expect(new Set(lines).size).toBe(4)
   })
 })

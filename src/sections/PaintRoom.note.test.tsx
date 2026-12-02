@@ -32,6 +32,8 @@ const note = (c: HTMLElement) => c.querySelector('.paint-note')?.textContent ?? 
 const MEMBER = { financeOn: true, authed: true, suspended: false }
 const PAUSED = { financeOn: true, authed: true, suspended: true }
 const VISITOR = { financeOn: true, authed: false, suspended: false }
+/** a build with no Supabase environment: no Sign in in the nav, and no account to follow */
+const NO_BACKEND = { financeOn: false, authed: false, suspended: false }
 
 describe('the line under the paper', () => {
   it('signed in: says what you keep follows your account, and never that it stays here', () => {
@@ -45,6 +47,13 @@ describe('the line under the paper', () => {
     const { container } = render(<PaintRoom viewer={VISITOR} />)
     expect(note(container)).toMatch(/this browser/i)
     expect(note(container)).toMatch(/sign in/i)
+  })
+
+  it('a build with no backend: says it stays in this browser, and never to sign in', () => {
+    const { container } = render(<PaintRoom viewer={NO_BACKEND} />)
+    expect(note(container)).toMatch(/this browser/i)
+    expect(note(container)).not.toMatch(/sign in/i)
+    expect(note(container)).not.toMatch(/account/i)
   })
 
   it('signed in but paused: says it stays in this browser while paused, not that it follows', () => {

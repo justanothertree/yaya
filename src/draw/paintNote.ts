@@ -19,12 +19,17 @@ export type PaintViewer = Pick<Viewer, 'financeOn' | 'authed' | 'suspended'>
  * for exactly them. A refused keep stays in this browser and stays owed, so it reaches the account
  * on a load after the pause lifts — which is what "while your account is paused" says.
  *
+ * ⚠️ AND A BUILD WITH NO BACKEND HAS NO SIGN-IN. Without the Supabase environment `financeOn` is
+ * false, the nav hides Sign in (places.ts) and there is no account for anything to follow — a
+ * configuration the README supports on purpose. Folding it into the visitor's case told exactly
+ * that build to sign in, so it is asked first and gets the one line with no account in it.
+ *
  * Pure so a test can ask it, and that test also asks the store whether each sentence is still
  * true — see paintNote.test.ts. PaintRoom.note.test.tsx asks the room that shows it.
  */
 export function paintNote(v: PaintViewer): string {
-  if (!v.financeOn || !v.authed)
-    return 'What you keep stays in this browser — sign in and it follows your account.'
+  if (!v.financeOn) return 'What you keep stays in this browser.'
+  if (!v.authed) return 'What you keep stays in this browser — sign in and it follows your account.'
   if (v.suspended) return 'What you keep stays in this browser while your account is paused.'
   return 'What you keep follows your account.'
 }

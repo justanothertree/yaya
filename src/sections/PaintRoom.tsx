@@ -5185,9 +5185,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           strokes rather than an image, and that this is why they stay sharp, why undo is free and
           why one fits in a profile — all of which are reasons the format was chosen, not things
           somebody drawing a cat has to know. The sentence they might actually want is where a
-          kept drawing goes — and that depends on who is looking, which is why it is three
-          sentences: "Nothing here is uploaded." was said to members too, whose drawings sync, and
-          the members' line would be false for a paused account, whose keeps are refused. */}
+          kept drawing goes — and that depends on who is looking, which is why it is four
+          sentences: "Nothing here is uploaded." was said to members too, whose drawings sync, the
+          members' line would be false for a paused account, whose keeps are refused, and the
+          visitor's "sign in" is a door a build with no backend does not have. */}
       <p className="muted paint-note">{paintNote(viewer)}</p>
       {/**
        * ⚠️ PINNED ABOVE THE NAV ON A PHONE, WHERE A THUMB ALREADY IS. The guide's own Save sits
