@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-12-01: §29 closes out the shared read helper, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-01: §29 records what the shared read helper finished and asks about the 35 reads of another shape it never covered, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -1613,29 +1613,45 @@ toy for about 20 s a stop while a tour is going.
 
 ---
 
-## 29. ~~The shared read helper~~ — DONE 1 Dec 2026
+## 29. The shared read helper — the 91 are done, 35 of a second shape are not (1 Dec 2026)
 
-Nothing is asked here: this closes out the work proposal #491 started, so it is not taken for
-open. **A read that fails is said as a failure, never drawn as an empty answer or saved back over
-real data.** Every Supabase read in `src/` goes through `read()` (`src/lib/read.ts`), and the lint
-gate refuses a bare one: `no-restricted-syntax` is an **error** in `eslint.config.js` at a count of
-zero, so the ratchet that counted them down is gone.
+This closes out what proposal #491 scoped, and says plainly what it did not scope. **The 91 sites
+that took `data` and ignored `error` now go through `read()`** (`src/lib/read.ts`), so a failed
+read is said as a failure there, and the lint gate refuses that shape: `no-restricted-syntax` is an
+**error** in `eslint.config.js` at a count of zero, and the ratchet that counted them down is gone.
+
+⚠️ **NOT EVERY READ IN `src/`.** The audit (docs/2026-11-27-supabase-failure-audit.md) listed a
+second shape separately — "Reads `error`, then answers anyway" (35) — and the proposal never covered
+it. Those sites read `{ data, error }` and then return `[]` or a default on the error, which the
+lint rule cannot see. They are still there at cd06a2a, among them:
+
+- **The Feed** (`fetchFeed`, `src/feed/cloud.ts`): a Supabase blip shows "Nothing from you or your
+  friends" instead of "could not be loaded" — the room §30a recommends as the members' landing page.
+- **About sixteen Chronicle reads** (`src/chronicle/cloud.ts`: goals, entries, totals, activities,
+  plans, moods, friends and more).
+- **Chronicle's sharing panel** (`Sharing.tsx`): a failed read shows sharing unticked while it is on
+  — a privacy misreport.
+- Bare `auth.getSession()` reads (ImportPanel, UsagePanel, `getSessionUser`).
+
+**The ask:** may these be the next batch, in the same way (privacy and data-loss first: the sharing
+panel, then the Feed, then Chronicle), with the lint rule widened to see `{ data, error }` answered
+by a default?
 
 **Released** (merge times EST; from #497 on, each with exact-head CI, a merge pinned to that SHA,
 post-merge CI and the live build checked for the merge commit):
 
-| PR   | What                                                                    | Merged           |
-| ---- | ----------------------------------------------------------------------- | ---------------- |
-| #486 | Failed reads never shown as empty or saved back over real data          | 28 Nov, 6:40 AM  |
-| #494 | The helper itself, with the privacy and data-loss sites on it first     | 29 Nov, 11:08 PM |
-| #496 | A ratchet on the bare-read count                                        | 30 Nov, 1:00 PM  |
-| #497 | Chat                                                                    | 30 Nov, 7:43 PM  |
-| #500 | Profile                                                                 | 1 Dec, 7:32 AM   |
-| #502 | Profile call                                                            | 1 Dec, 8:05 AM   |
-| #503 | Account and Admin                                                       | 1 Dec, 12:27 PM  |
-| #505 | The last four: your profile, pool names, admin, trophies (Investments)  | 1 Dec, 1:32 PM   |
-| #507 | The rule at error, the ratchet removed                                  | 1 Dec, 1:41 PM   |
-| #506 | The relay's six: a check that could not be made is a 503, not a refusal | 1 Dec, 1:50 PM   |
+| PR   | What                                                                                           | Merged           |
+| ---- | ---------------------------------------------------------------------------------------------- | ---------------- |
+| #486 | Failed reads never shown as empty or saved back over real data                                 | 28 Nov, 6:40 AM  |
+| #494 | The helper itself, with the privacy and data-loss sites on it first                            | 29 Nov, 11:08 PM |
+| #496 | A ratchet on the bare-read count                                                               | 30 Nov, 1:00 PM  |
+| #497 | Chat                                                                                           | 30 Nov, 7:43 PM  |
+| #500 | Profile                                                                                        | 1 Dec, 7:32 AM   |
+| #502 | Profile call                                                                                   | 1 Dec, 8:05 AM   |
+| #503 | Account and Admin                                                                              | 1 Dec, 12:27 PM  |
+| #505 | The last four: your profile, pool names, the fund admin check, the game leaderboard's trophies | 1 Dec, 1:32 PM   |
+| #507 | The rule at error, the ratchet removed                                                         | 1 Dec, 1:41 PM   |
+| #506 | The relay's six: a check that could not be made is a 503, not a refusal                        | 1 Dec, 1:50 PM   |
 
 #506 went out under the Render rule: no WebSocket had been accepted by the running instance before
 the merge, and relay-smoke saw the new build answer afterwards.
@@ -1653,7 +1669,7 @@ the merge, and relay-smoke saw the new build answer afterwards.
   `src/sections/Investments.admin.test.tsx`. On the live site: sign out while on All accounts, and
   the sample page should show no member's account.
 - **`setMembers([])` in the sign-out reset.** A defensive line no screen can reveal, so no test can
-  tell it is there. It is kept, and the commit that added it says so.
+  tell it is there. It is kept on purpose; 7391becf says so.
 
 ---
 
@@ -1720,7 +1736,9 @@ from an existing link; the CSS that lays them out is the real one.)
 **Recommendation: group it, as above.** It is your five plus Home, which stays because it is also
 where visitors are. Two things to know: a hidden link also hides the party rings drawn inside it
 (`App.tsx:2074-2088`), so a group header should show a ring if any room in it has somebody; and
-`places.test.ts` pins that every place is reachable somewhere, which the grouping must keep true.
+the grouping needs its own test that every offered place is reachable in the rendered nav —
+`places.test.ts` pins who is offered what and the hash routing, which a grouping cannot break, but
+nothing renders a nav and asks whether a place made it into a group.
 
 **If it keeps waiting:** nothing breaks. The strip goes on scrolling.
 
@@ -1809,9 +1827,12 @@ an alias, which `places.test.ts` already enforces.
 - **Chat**: keep the sentence; or open the latest conversation (not recommended: opening one marks it
   read and changes the bell); **or fill the empty half with how to start** — who invited you, the
   Lounge, how to add a friend (recommended).
-- **Keep**: keep it; **or add a fourth starter step, "4. Keep it — 📁 Songs"** (recommended: it
-  points at Keep without reversing your 14 Nov call); or put Keep back in the transport once a song
-  has a layer. Paint: leave it as enlarged on 11 Oct.
+- **Keep**: keep it; or add a fourth starter step, "4. Keep it — 📁 Songs" — but the starter row
+  goes away the moment the song has a layer (`SongControls.tsx:225`), so that step would vanish
+  exactly when there is first something to keep; **or a one-line hint that appears after the first
+  layer and points at 📁 Songs → ⬇ Keep, until the first Keep** (recommended: it is on screen at the
+  moment it is needed and does not reverse your 14 Nov call); or put Keep back in the transport once
+  a song has a layer. Paint: leave it as enlarged on 11 Oct.
 
 **If it keeps waiting:** nothing breaks; first visits stay harder than they need to be.
 
@@ -1822,8 +1843,14 @@ an alias, which `places.test.ts` already enforces.
 circuit list (`CircuitsPanel.tsx:60-69`), never the store, and the store's realtime does not include
 `circuit_person_groups`. The server has already put your board in the new circuit (`create_circuit`
 and `join_circuit` both call `_circuit_add_self`), so the card goes on offering "➕ Add me" for a
-circuit you are on, until the room is re-entered. Pressing it is harmless. The same staleness can keep
-"You're not in a circuit yet…" on screen.
+circuit you are on, until the room is re-entered. The same staleness can keep "You're not in a
+circuit yet…" on screen.
+
+⚠️ **And pressing it is not always harmless.** A member with no board who joins a circuit holding an
+unclaimed person of the same name gets a CLAIM filed, not a board (`_circuit_add_self`, case b,
+migration 20261122233938). The stale card then offers "➕ Add me" rather than "Waiting for an
+admin…", and adding under any other name creates a second board beside the pending claim — the very
+thing the card hides Add me to prevent.
 
 The second half is a design call. The 👥 picker appears only from two circuits up; the heading is
 always "The Circuit"; with one circuit the view is "all", which for a new member includes Evan's
@@ -1831,9 +1858,10 @@ public board; and no tab prints which circuit you are looking at.
 
 **The ask.**
 
-- **"Add me"**: may I fix it? The smallest fix is to refresh the store after a create or join
-  succeeds; the alternative is adding circuit membership to the store's realtime, which refetches for
-  every member on every membership change (coalesced at 180ms). **Recommendation: refresh after
+- **"Add me"**: may I fix it? Given the second-board case above, I would rather not wait. The
+  smallest fix is to refresh the store after a create or join succeeds; the alternative is adding
+  circuit membership to the store's realtime, which refetches for every member on every membership
+  change (coalesced at 180ms). **Recommendation: refresh after
   create or join**, test-first, in its own PR.
 - **Which circuit**: keep it; **or always name it** — the circuit's name (or "All circuits") under the
   heading, and the picker from one circuit up (recommended); or default the view to your own circuit
