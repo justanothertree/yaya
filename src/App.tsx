@@ -36,6 +36,7 @@ import { installClickFx, setClickFxEnabled, setClickFxStyle, type FxStyle } from
 import { FX_STYLES } from './ui/fxStyles'
 import { applyCursorSkin, isCursorSkin, type CursorSkin } from './ui/cursorSkin'
 import { SECTION_ALIASES, SECTION_TITLES, navFor, sectionOf, type Section } from './nav/places'
+import { askedAgain } from './nav/followHere'
 import { isTypingTarget } from './nav/typing'
 import {
   NAV_FLAGS_KEY,
@@ -1284,7 +1285,13 @@ export default function App() {
 
   // Read hash when it changes (deep links + back/forward)
   useEffect(() => {
-    const onHash = () => setActive(sectionOf(window.location.hash))
+    const onHash = (e: HashChangeEvent) => {
+      setActive(sectionOf(window.location.hash))
+      /* ⚠️ a link to the place the address bar already names — `active` does not change, so
+         this is the only thing that pans the canvas to its window or reopens a closed one.
+         The same signal a second press on a nav tab sends; see followHere. */
+      if (askedAgain(e)) setNavPing((n) => n + 1)
+    }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])

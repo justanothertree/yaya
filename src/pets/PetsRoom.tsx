@@ -11,7 +11,7 @@ import { companion, cornerSize, setCompanion, subscribeCompanion } from './compa
 import { PET_WIDTHS, petGif, petSeconds, petStill } from './petFile'
 import { fileNameFor, save, sizeLabel } from '../draw/export'
 import { packDrawing } from '../draw/strokes'
-import { paintSession } from '../draw/session'
+import { paintSession, sessionOf } from '../draw/session'
 import { packPet } from './pets'
 import { useMotionReduced } from '../ui/useMotion'
 
@@ -492,18 +492,7 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                     title={`Open ${chosen.name}'s drawing in Paint`}
                     onClick={() => {
                       paintSession.keep(
-                        {
-                          strokes: chosen.art.strokes,
-                          bg: chosen.art.bg,
-                          hidden: [],
-                          layerNames: chosen.art.layers ?? [],
-                          /* its own proportions, or Paint re-shapes it to whatever this window is */
-                          ratio: chosen.art.ratio,
-                          /* and its own name, or keeping it again makes a second creature */
-                          name: chosen.name,
-                          /* and its own rate, or an animated one comes back at the default */
-                          fps: chosen.art.fps,
-                        },
+                        sessionOf(chosen.name, chosen.art),
                         /* a kept creature, so Paint does not read it as unsaved work */
                         { saved: true },
                       )

@@ -65,6 +65,7 @@ import { paintSession } from '../draw/session'
 import { petsSaved, petsTrouble, savePet } from '../pets/pets'
 import { asleepLine, budgetFrom, fightRow, sleeping } from '../pets/budget'
 import { madeNote, type Note } from '../pets/madeNote'
+import { PaintNote } from '../pets/PaintNote'
 import { subscribeWins, winsWith } from '../park/records'
 import { MINIONS_AT } from '../nav/places'
 import { PetView } from '../pets/PetView'
@@ -4273,16 +4274,7 @@ export function PaintRoom() {
         {/* ⚠️ The board is transparent, not white. A drawing has no background of its own, which is
           what lets the same picture sit on a light profile and a dark one — so the checkerboard
           behind it is the page telling you where the paint ends and the page begins. */}
-        {note && (
-          <p className="muted paint-note" role="status">
-            {note.text}
-            {/* ⚠️ A LINK IN A SENTENCE, so it is the sentence's size rather than a button's — the
-                prose exclusion the audit makes. It is the room the sentence names, and the
-                sentence was already telling people to walk there by hand. */}
-            {note.link && <a href={note.link.to}>{note.link.label}</a>}
-            {note.then}
-          </p>
-        )}
+        {note && <PaintNote note={note} />}
 
         {/* ⚠️ The paper is a BACKDROP, not paint. See `bg` above — this is the same colour a
           profile block will put behind the strokes, so what you draw against is what other

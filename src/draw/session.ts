@@ -24,7 +24,7 @@
  * ⚠️ Held whole rather than diffed, because a stroke list is already the smallest form of itself:
  * points in 0–1 space, no pixels. Copying the array reference costs nothing.
  */
-import type { Stroke } from './strokes'
+import type { Drawing, Stroke } from './strokes'
 
 export type PaintSession = {
   strokes: Stroke[]
@@ -74,6 +74,35 @@ export type PaintSession = {
   poses?: Record<string, string>
   /* ⚠️ and which cast each spell layer is for, for the same reason — see Drawing.spells */
   spells?: Record<string, string>
+}
+
+/**
+ * A kept creature's drawing, as the session Paint opens it from — ✎ Edit the drawing.
+ *
+ * ⚠️ EVERY FIELD THE DRAWING HAS, AND IT USED TO BE SEVEN OF THEM. The handoff was written out
+ * by hand in the Minions room and never learned the four overrides — hits, acts, poses, spells —
+ * so Paint opened a creature without them: a layer acted as a hit read as body, its budget
+ * readouts counted different parts from the park's, and Save minion, which replaces by name,
+ * erased all four from the minion and from the account. Lifted here so it can be asked.
+ */
+export function sessionOf(name: string, art: Drawing): PaintSession {
+  return {
+    strokes: art.strokes,
+    bg: art.bg,
+    hidden: [],
+    layerNames: art.layers ?? [],
+    /* its own proportions, or Paint re-shapes it to whatever this window is */
+    ratio: art.ratio,
+    /* and its own name, or keeping it again makes a second creature */
+    name,
+    /* and its own rate, or an animated one comes back at the default */
+    fps: art.fps,
+    /* and what it IS, or it opens as a different creature and is kept as one */
+    hits: art.hits,
+    acts: art.acts,
+    poses: art.poses,
+    spells: art.spells,
+  }
 }
 
 let held: PaintSession | null = null
