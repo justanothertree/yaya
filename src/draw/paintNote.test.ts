@@ -16,6 +16,9 @@ import type { Drawing } from './strokes'
  *   · that each claim is what actually happens to a kept drawing, signed in and signed out, asked
  *     of the real gallery and the real watcher with only the network stood in. If drawings ever
  *     stop syncing, this file goes red beside the sentence that would then be lying.
+ *
+ * Neither half can see the ROOM, which is where the bug was: src/sections/PaintRoom.note.test.tsx
+ * renders it signed in and out, and `authed` is a required prop so App cannot forget to pass it.
  */
 
 const net = vi.hoisted(() => ({
@@ -104,17 +107,44 @@ describe('signed out', () => {
     expect(paintNote(false)).toMatch(/account/i)
   })
 
-  it('and a drawing kept then stays here until a sign-in, which sends it', async () => {
+  /**
+   * ⚠️ EACH CASE IS ONE PAGE LOAD AS App.tsx RUNS IT, and stitching two together is how this
+   * used to pass where the sentence is false. It ran a signed-out watcher — which only exists once
+   * somebody has signed in during the load — and then called `syncLibrary` directly, which App
+   * only does on the FIRST sign-in of a load (`startedSync` in its auth effect never resets). So
+   * it was green in the one state where signing in does not send the drawing at once.
+   */
+  it('and a drawing kept before signing in stays here, and signing in sends it', async () => {
     const { cloud, gallery } = await load()
-    /* the watcher outlives a sign-out, and while nobody is signed in nothing is anybody's to send */
-    const stop = cloud.watchLibrary(() => null)
+    /* nobody has signed in this load, so nothing is watching — App starts the watcher on sign-in */
     gallery.saveArt(drawing('Dusk'))
     await drain()
     expect(artSent()).toEqual([])
+
+    /* the sign-in, in startLibrarySync's own order: sync, then watch from what the sync left */
+    await cloud.syncLibrary('u1')
+    const stop = cloud.watchLibrary(() => 'u1')
+    await drain()
+    expect(artSent()).toEqual(['Dusk'])
+    stop()
+  })
+
+  it('kept after signing out mid-visit, it reaches the account by the next load’s sign-in', async () => {
+    const first = await load()
+    let who: string | null = 'u1'
+    /* signed in this load, so the watcher is running, and it outlives the sign-out */
+    const stop = first.cloud.watchLibrary(() => who)
+    who = null
+    first.gallery.saveArt(drawing('Dusk'))
+    await drain()
+    /* while nobody is signed in, nothing is anybody's to send */
+    expect(artSent()).toEqual([])
+    /* ⚠️ signing back in during THIS load does not sync again (App's `startedSync`), and the
+       watcher already counted Dusk as seen — so it waits for the next load, which is this: */
     stop()
 
-    /* signing in syncs, and the account has nothing by that name yet */
-    await cloud.syncLibrary('u1')
+    const next = await load()
+    await next.cloud.syncLibrary('u1')
     expect(artSent()).toEqual(['Dusk'])
   })
 })

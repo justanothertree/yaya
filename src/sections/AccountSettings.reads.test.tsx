@@ -24,8 +24,21 @@ vi.mock('../dev/previewMember', () => ({
   PREVIEW_ME: { id: 'x', username: 'x', email: 'x' },
   PREVIEW_GROUPS: [],
 }))
+/* the whole Account page, for the link to your page: signed in, with the network stood in */
+vi.mock('../finance/env', () => ({ hasFinanceSupabaseEnv: () => true }))
+vi.mock('../finance/auth', () => ({
+  cameFromPasswordReset: () => false,
+  getSessionUser: () => Promise.resolve({ id: 'u1', email: 'ada@example.test' }),
+  onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
+  peekPersistedUserId: () => 'u1',
+  signOut: vi.fn(),
+  updateUserEmail: vi.fn(),
+  updateUserPassword: vi.fn(),
+}))
 
-const { MemberProfileCard, CircuitsCard, PublishCard } = await import('./AccountSettings')
+const { AccountSettings, MemberProfileCard, CircuitsCard, PublishCard } = await import(
+  './AccountSettings'
+)
 
 const settle = () =>
   act(async () => {
@@ -159,5 +172,50 @@ describe('your page', () => {
     await settle()
     expect(screen.getByRole('button', { name: /publish my page/i })).toBeTruthy()
     expect(screen.queryByRole('link', { name: /view my page/i })).toBeNull()
+  })
+})
+
+/**
+ * The same link, asked of the whole Account page rather than of the card handed a handle by hand.
+ *
+ * ⚠️ EVERY CASE ABOVE PASSES THE HANDLE IN DIRECTLY, so they say the card CAN draw the door and
+ * nothing about whether the page gives it a handle to draw it with. Dropping that one prop would
+ * have brought back the missing link with all of them green — and the last of them reading a
+ * dropped prop as "no handle yet".
+ *
+ * ⚠️ AND A RENAME ON THIS PAGE IS THE LIKELIEST WAY TO MAKE THE HANDLE STALE. The handle row sits
+ * three cards above, and the app read your handle at sign-in and never again — so a link built
+ * from that alone went to `#profile?u=<the handle you just gave up>`, which is "No member named …"
+ * about your own page. The page follows a rename itself, and tells the app so it reads the handle
+ * again and the menu's My profile follows too.
+ */
+describe('the Account page', () => {
+  const link = () => screen.getByRole('link', { name: /view my page/i }).getAttribute('href')
+
+  it('gives the card your handle, so the link is to your page', async () => {
+    answers.get_my_public_page = [ok(false)]
+    render(<AccountSettings canFinance={false} username="ada1" onRenamed={vi.fn()} />)
+    await settle()
+    expect(link()).toBe('#profile?u=ada1')
+  })
+
+  it('and after you rename yourself on it, the link is to the new handle — and the app is told', async () => {
+    answers.get_my_public_page = [ok(false)]
+    answers.rename_my_handle = [ok('ada2')]
+    const told = vi.fn()
+    render(<AccountSettings canFinance={false} username="ada1" onRenamed={told} />)
+    await settle()
+    expect(link()).toBe('#profile?u=ada1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your handle' }), {
+      target: { value: 'ada2' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await settle()
+
+    expect(screen.getByText('@ada2')).toBeTruthy()
+    expect(link()).toBe('#profile?u=ada2')
+    expect(told).toHaveBeenCalledWith('ada2')
   })
 })

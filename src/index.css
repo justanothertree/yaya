@@ -12965,11 +12965,19 @@ a.cz-msg-author:focus-visible {
 .profile-canvas-tile .muted {
   font-size: 0.72rem;
 }
-/* ⚠️ The tools keep their absolute top-right corner — they are about 1.2rem tall and the
-   tile is 3.4rem, so they fit inside it. What the tile needs is room not to run underneath them,
-   and only while it is the selected one, since that is the only time they exist. */
+/* ⚠️ The tools stay absolute here — they are about 1.2rem tall and the tile is 3.4rem, so they
+   fit inside it — but NOT in the corner: the grip hangs over that corner above them (z-index 4 to
+   their 3) and covered the top of ✕, so a press on Remove picked the block up instead. They keep
+   the same clearance from it as in the full editor, `calc(0.5rem + 40px)` — the grip is 0.5rem in
+   and 34px wide — asked of both modes by scripts/profile-tools-grip.test.mjs. What the tile needs
+   is room not to run underneath them, and only while it is the selected one, since that is the
+   only time they exist: the room it had (7.25rem of tools past a 0.25rem corner) plus the
+   clearance, so the label keeps every pixel it had beside them. */
+.profile-canvas.is-arranging .profile-canvas-tools {
+  right: calc(0.5rem + 40px);
+}
 .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
-  padding-right: 7.5rem;
+  padding-right: calc(7.75rem + 40px);
 }
 .profile-canvas.is-arranging .profile-canvas-cell.is-selected {
   outline-offset: 2px;
@@ -12983,7 +12991,8 @@ a.cz-msg-author:focus-visible {
     padding: 0.3rem 0.55rem;
   }
   .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
-    padding-right: 4.5rem;
+    /* 4.25rem of tools, past the grip's clearance — see above */
+    padding-right: calc(4.75rem + 40px);
   }
 }
 .profile-canvas-cell.is-target {
@@ -13425,7 +13434,8 @@ a.cz-msg-author:focus-visible {
  * ⚠️ THE RIGHT MARGIN CLEARS THE GRIP, and that is a second fix in the same line: the grip hangs
  * over the cell's top-right corner (right 0.5rem, 34px wide, about 17px down, z-index 4), and with
  * the bar pinned to that corner the stylesheet's own numbers put it over the top of ✕ — a press on
- * the upper part of Remove would pick the block up instead.
+ * the upper part of Remove would pick the block up instead. Arrange mode has the same corner and
+ * the same clearance, as `right` there (`.profile-canvas.is-arranging .profile-canvas-tools`).
  *
  * The cost is that selecting a block grows its cell by this row, so the blocks after it shift
  * down while it is selected. Reserving the room in the block instead would shift them just the

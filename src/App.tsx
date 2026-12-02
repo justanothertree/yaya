@@ -1106,9 +1106,17 @@ export default function App() {
      * returning browser — so the saving here is far smaller than it was. Syncing once is still
      * right: a page load has one library, and two sweeps of it answer the same question twice.
      *
-     * A boolean set synchronously is the whole fix. It is deliberately not reset on failure —
-     * the effect tears down and re-runs on sign-out, which is the moment a fresh attempt is
-     * actually warranted.
+     * A boolean set synchronously is the whole fix. It is deliberately not reset on failure.
+     *
+     * ⚠️ AND IT IS NOT RESET ON SIGN-OUT EITHER, whatever this note used to say. It claimed "the
+     * effect tears down and re-runs on sign-out", and this effect has no dependencies, so it runs
+     * once per page load and `startedSync` stays true until the next one. So a member who signs
+     * out and back in within one visit gets no second sync, and something kept while they were
+     * out — which the watcher saw while it was nobody's to send — reaches the account on the next
+     * load's sync instead (that path is the one src/draw/paintNote.test.ts models). Resetting it
+     * here is not a one-line change: the watcher still running from the first sign-in sees a
+     * second sync's pulls as fresh edits and sends them back — measured 2 Dec 2026, an item pulled
+     * by `syncLibrary` under a live watcher went straight back out as a `library_put`.
      */
     let startedSync = false
     const startLibrarySync = () => {
@@ -1679,7 +1687,12 @@ export default function App() {
         )
       case 'account-settings':
         return isFinanceAuthed ? (
-          <AccountSettings canFinance={canFinance === true} username={me.username} />
+          <AccountSettings
+            canFinance={canFinance === true}
+            username={me.username}
+            /* a rename on that page: read the handle again, the same read as the menu's Retry */
+            onRenamed={() => setMeTry((n) => n + 1)}
+          />
         ) : (
           <p className="muted">Sign in to manage your account.</p>
         )
@@ -2512,7 +2525,11 @@ export default function App() {
                     </div>
                   }
                 >
-                  <AccountSettings canFinance={canFinance === true} username={me.username} />
+                  <AccountSettings
+                    canFinance={canFinance === true}
+                    username={me.username}
+                    onRenamed={() => setMeTry((n) => n + 1)}
+                  />
                 </Suspense>
               ) : (
                 <div className="card">

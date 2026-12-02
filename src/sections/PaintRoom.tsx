@@ -252,9 +252,11 @@ const PAPER_SHAPES: Array<[string, string, number]> = [
 ]
 
 /**
- * @param authed signed in, so a drawing you keep goes to your account — see paintNote
+ * @param authed signed in, so a drawing you keep goes to your account — see paintNote. REQUIRED,
+ *   not defaulted: a default of false is exactly the old bug, a member told the visitor's line, and
+ *   a mount that forgot the prop would bring it back with nothing failing.
  */
-export function PaintRoom({ authed = false }: { authed?: boolean } = {}) {
+export function PaintRoom({ authed }: { authed: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   /** the whole room, so fullscreen keeps the tools with the picture */
   const wrap = useRef<HTMLElement>(null)

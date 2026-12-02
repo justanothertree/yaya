@@ -236,7 +236,14 @@ type MyProfile = {
 }
 
 /** exported for its test (AccountSettings.reads.test.tsx) */
-export function MemberProfileCard({ canFinance }: { canFinance: boolean }) {
+export function MemberProfileCard({
+  canFinance,
+  onRenamed,
+}: {
+  canFinance: boolean
+  /** the handle row saved a new handle — the page's link to your page follows it */
+  onRenamed?: (name: string) => void
+}) {
   const sb = useMemo(() => getSupabaseClient(), [])
   /* opened by hand this visit. Not persisted, because once anything is filled in `hasSerious`
      keeps the block open by itself — and an empty section that stays expanded forever because
@@ -358,7 +365,10 @@ export function MemberProfileCard({ canFinance }: { canFinance: boolean }) {
           <HandleRow
             sb={sb}
             username={form.username}
-            onRenamed={(name) => setForm((f) => (f ? { ...f, username: name } : f))}
+            onRenamed={(name) => {
+              setForm((f) => (f ? { ...f, username: name } : f))
+              onRenamed?.(name)
+            }}
           />
         )}
       </div>
@@ -1238,7 +1248,7 @@ function BackupCard() {
  * — what actually happens is that the blocks you already marked "Anyone" stop meaning "any
  * member" and start meaning anyone at all, which is a sentence somebody can act on.
  */
-export function PublishCard({ username = null }: { username?: string | null } = {}) {
+export function PublishCard({ username }: { username: string | null }) {
   const [on, setOn] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
   const [missing, setMissing] = useState(false)
@@ -1274,7 +1284,8 @@ export function PublishCard({ username = null }: { username?: string | null } = 
   /**
    * ⚠️ THE DOOR TO THE PAGE THIS CARD IS ABOUT. The card told you to open your own page and
    * nothing on Account linked there — PublishCard only ever read WHETHER it is published, so it
-   * did not know whose it was. Same handle and same route as the menu's My profile.
+   * did not know whose it was. Same route as the menu's My profile; the handle is the page's,
+   * which follows a rename made on it (see AccountSettings).
    *
    * ⚠️ AND IT DOES NOT WAIT FOR THAT READ. Your page exists whether or not this card has heard
    * back about publishing it, so the link stands on its own while the switch is still loading or
@@ -1329,13 +1340,30 @@ export function PublishCard({ username = null }: { username?: string | null } = 
 // ── Account & security: login email + password ─────────────────────────────
 export function AccountSettings({
   canFinance = false,
-  username = null,
+  username,
+  onRenamed,
 }: {
   canFinance?: boolean
-  /** your handle, for the link to your own page — the one the menu's My profile uses */
-  username?: string | null
-} = {}) {
+  /**
+   * your handle, for the link to your own page — the one the menu's My profile uses. REQUIRED, so
+   * a call site that forgets it fails the typecheck instead of silently drawing no link.
+   */
+  username: string | null
+  /** the handle row on this page saved a new handle, so the app's copy of it is out of date */
+  onRenamed: (name: string) => void
+}) {
   const financeEnabled = hasFinanceSupabaseEnv()
+
+  /**
+   * ⚠️ A RENAME MADE HERE, WHICH THE `username` PROP DOES NOT KNOW ABOUT YET. The app read your
+   * handle at sign-in and never again, and the handle row is three cards above the link to your
+   * page — so renaming and then pressing View my page went to the handle you had just given up, and
+   * your own page said "No member named …". The link takes the new one at once, without waiting on
+   * a read that can fail; `onRenamed` has the app read it again, so the menu's My profile and the
+   * next visit to this page agree.
+   */
+  const [renamed, setRenamed] = useState<string | null>(null)
+  const handle = renamed ?? username
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -1582,12 +1610,18 @@ export function AccountSettings({
         <>
           {resetting && passwordCard}
 
-          <MemberProfileCard canFinance={canFinance} />
+          <MemberProfileCard
+            canFinance={canFinance}
+            onRenamed={(name) => {
+              setRenamed(name)
+              onRenamed(name)
+            }}
+          />
 
           <NicknamesCard />
           <CircuitsCard />
           <CirclesCard />
-          <PublishCard username={username} />
+          <PublishCard username={handle} />
           {/* renders nothing until there is a key and a browser that can take alerts — see the
               card's own note */}
           <PhoneAlertsCard />
