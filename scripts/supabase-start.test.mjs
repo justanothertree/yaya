@@ -156,6 +156,17 @@ describe('what counts as the world failing rather than the code', () => {
       'failed to pull docker image from all registries: public.ecr.aws/supabase/edge-runtime:v1 ' +
       'attempt 3: unexpected EOF\n'
     expect(transient(twoGaveUp)).toBe(true)
+    /* found in the fifth review: the entries are in the CLI's image order, not the order they
+       failed, so the limit can be any one of them — a reader of the first entry alone would have
+       passed the fixture above, which put the limit first */
+    const limitInTheMiddle =
+      'failed to pull docker image from all registries: public.ecr.aws/supabase/postgres:17 ' +
+      'attempt 3: unexpected EOF\n' +
+      'failed to pull docker image from all registries: public.ecr.aws/supabase/storage-api:v1.84.19 ' +
+      'attempt 3: error from registry: Rate exceeded\n' +
+      'failed to pull docker image from all registries: public.ecr.aws/supabase/edge-runtime:v1 ' +
+      'attempt 3: manifest unknown\n'
+    expect(transient(limitInTheMiddle)).toBe(true)
   })
   it('nor one after a limit the CLI got round by pulling from the next registry', () => {
     expect(transient(recoveredByFallback + seedBroke.out)).toBe(false)
