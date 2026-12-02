@@ -2911,7 +2911,10 @@ export function GameManager({
                     suppressBlurPauseRef.current = false
                   }, 0)
                 }}
-                aria-pressed={!paused}
+                /* ⚠️ NO aria-pressed, as on its twin over the board (`.snake-fab`): the label
+                   names the state — Play / Pause, Ready / Ready ✓ — so it is an action, and
+                   mirroring `paused` said "Pause, pressed" mid-game and "Ready ✓, not pressed"
+                   once you were ready. */
                 title={paused ? 'Play' : 'Pause'}
                 disabled={
                   mode === 'versus' &&
@@ -2924,7 +2927,9 @@ export function GameManager({
               {mode === 'versus' && conn === 'connected' && (
                 <button
                   className="btn btn--stable"
-                  aria-pressed={spectate}
+                  /* no aria-pressed: the label names the state (Spectate / Spectating), which
+                     makes it an action by the rule above `.btn.is-on` in index.css; the toolbar's
+                     own `data-active` still fills it while you watch */
                   onClick={() => {
                     const next = !spectate
                     setSpectate(next)

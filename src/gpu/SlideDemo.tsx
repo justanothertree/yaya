@@ -396,11 +396,7 @@ export function SlideDemo({ running, setRunning, onAdapter }: Props) {
             <button className="btn btn-ghost" onClick={hint} disabled={done} aria-keyshortcuts="H">
               💡 Hint
             </button>
-            <button
-              className="btn btn-ghost"
-              aria-pressed={sound}
-              onClick={() => setSound((s) => !s)}
-            >
+            <button className="btn btn-ghost" onClick={() => setSound((s) => !s)}>
               {sound ? '🔔 Sound' : '🔕 Muted'}
             </button>
           </div>

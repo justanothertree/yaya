@@ -3735,8 +3735,8 @@ export function PaintRoom() {
                 />
               </label>
               <button
-                className={'btn' + (playing ? ' is-on' : '')}
-                aria-pressed={playing}
+                className="btn"
+                /* ⏸ / ▶️ names what pressing does: an action, no pressed state and no `is-on` */
                 onClick={() => setPlaying((v) => !v)}
                 disabled={frames < 2}
                 title={playing ? 'Stop' : 'Play the animation'}
@@ -3898,8 +3898,9 @@ export function PaintRoom() {
            */}
           <button
             type="button"
-            className={'btn paint-dropper' + (dropper ? ' is-on' : '')}
-            aria-pressed={dropper}
+            className="btn paint-dropper"
+            /* the label names the state ("Choose a spot" while armed), so it is an action: no
+               pressed state and no `is-on`, filled either way */
             title="Take a colour that is already in the picture"
             onClick={() => setDropper((v) => !v)}
           >
@@ -4914,7 +4915,9 @@ export function PaintRoom() {
          */}
         <button
           className={'btn' + (saving ? ' is-on' : '')}
-          aria-pressed={!!saving}
+          /* it opens the save panel below, so expanded, not pressed: pressed drew it hollow at
+             rest, and hollow AND faded on a blank canvas, beside a Keep that was only faded */
+          aria-expanded={!!saving}
           disabled={!strokes.length}
           onClick={() => setSaving((v) => (v ? null : { ...drawingRef.current, name: '' }))}
           title="Save this as a picture or an animation you can send"
@@ -4923,8 +4926,8 @@ export function PaintRoom() {
         </button>
         {call.inCall && (
           <button
-            className={'btn' + (party.on ? ' is-on' : '')}
-            aria-pressed={party.on}
+            className="btn"
+            /* "◉ Drawing together" / "◎ Draw together" says which: no pressed state */
             onClick={() => drawParty.setOn(!party.on)}
             title={
               party.on
@@ -4955,8 +4958,10 @@ export function PaintRoom() {
          * hide the control that un-hides it is a trap.
          */}
         <button
-          className={'btn' + (toolsHidden ? ' is-on' : '')}
-          aria-pressed={toolsHidden}
+          className="btn"
+          /* a fold, so it says expanded, as the visualiser's ▴ / ▾ does: pressed made "⌄ Tools,
+             pressed" mean the tools were HIDDEN, and drew the resting state hollow */
+          aria-expanded={!toolsHidden}
           onClick={() => setToolsHidden((v) => !v)}
           title={toolsHidden ? 'Show the tools' : 'Hide the tools and draw'}
         >
@@ -4974,8 +4979,8 @@ export function PaintRoom() {
          */}
         {strokes.length > 1 && (
           <button
-            className={'btn' + (replayAt !== null ? ' is-on' : '')}
-            aria-pressed={replayAt !== null}
+            className="btn"
+            /* ⏹ / ▶ Replay names what pressing does: an action, no pressed state */
             onClick={() => setReplayAt((v) => (v === null ? 0 : null))}
             title={replayAt !== null ? 'Stop and show the whole picture' : 'Watch it draw itself'}
           >

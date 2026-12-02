@@ -373,11 +373,7 @@ export function PinballDemo({ running, setRunning, onAdapter }: Props) {
               ↻ New game
             </button>
           )}
-          <button
-            className="btn btn-ghost"
-            aria-pressed={sound}
-            onClick={() => setSound((v) => !v)}
-          >
+          <button className="btn btn-ghost" onClick={() => setSound((v) => !v)}>
             {sound ? '🔔 Sound' : '🔕 Muted'}
           </button>
         </div>

@@ -338,8 +338,8 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                     underneath read as what they are — a way to look at one pose on purpose */}
                 <div className="pets-stances">
                   <button
-                    className={'btn' + (playing ? ' is-on' : '')}
-                    aria-pressed={playing}
+                    className="btn"
+                    /* ■ Stop / 🎮 Play names what pressing does: an action, filled either way */
                     onClick={() => setPlaying((v) => !v)}
                     title={
                       playing
@@ -472,8 +472,8 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                    * the corner pet itself is the way back out — see companion.ts.
                    */}
                   <button
-                    className={'btn' + (following ? ' is-on' : '')}
-                    aria-pressed={following}
+                    className="btn"
+                    /* "◉ In the corner" / "◎ Keep me company" says which: no pressed state */
                     onClick={() =>
                       setCompanion(following ? { on: false } : { on: true, name: chosen.name })
                     }
@@ -606,7 +606,9 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
       <div className="pets-adopt">
         <button
           className={'btn' + (adopting ? ' is-on' : '')}
-          aria-pressed={adopting}
+          /* it opens the row of drawings below it, so expanded, not pressed: pressed drew it
+             hollow on every first visit, and hollow AND faded while there was nothing to adopt */
+          aria-expanded={adopting}
           disabled={!drawings.length}
           onClick={() => setAdopting((v) => !v)}
           title={

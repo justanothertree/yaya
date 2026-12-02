@@ -3102,6 +3102,14 @@ section[id] {
 .nav-menu-steps .btn:hover {
   transform: none;
 }
+/* ⚠️ ONE EDGE. These already draw the hollow look with a real border, so the shared off rule's
+   inset edge (below `.btn.is-on`) drew a second band inside it: every unchosen Status and Theme
+   button had a 2px edge beside the 1px −, % and + in the same rows. Three classes, so it beats
+   the shared rule at rest and under the mouse. scripts/pressed-state.test.mjs asks it of every
+   room that borders a `.btn`. */
+.nav-menu-steps .btn:is([aria-pressed='false'], [aria-checked='false'], [aria-selected='false']) {
+  box-shadow: none;
+}
 .nav-menu-pct {
   min-width: 3rem;
   text-align: center;
@@ -3247,6 +3255,11 @@ section[id] {
   color: var(--btn-text);
   border-color: transparent;
 }
+/* bordered already, so the shared off rule's inset edge would draw a second one — see
+   `.nav-menu-steps` above */
+.cz-menu .btn:is([aria-pressed='false'], [aria-checked='false'], [aria-selected='false']) {
+  box-shadow: none;
+}
 /* hidden windows sit back until you call them up */
 .cz-menu .btn.is-min {
   background: transparent;
@@ -3337,6 +3350,12 @@ section[id] {
  * Now that hollow means OFF (below), a disabled control must not go hollow as well, or "not
  * available" would read as "not chosen" — it fades and loses its colour instead, and reads as
  * "not now". The filter is already in `.btn`'s transition, so it eases rather than snaps.
+ *
+ * ⚠️ THE HOLLOW RULE HAS NO `:not(:disabled)`, ON PURPOSE. A disabled SWITCH that is off is still
+ * off, and drawing it filled would say it was on; it is hollow and faded, which is both true. What
+ * must never be hollow is a disabled ACTION — and an action carries no pressed state, which is
+ * why Paint's ⤓ Download and the pets' ✚ Adopt, which open a panel, say `aria-expanded`: on
+ * `aria-pressed` they were hollow at rest and hollow AND faded with nothing to save or adopt.
  */
 .btn:disabled {
   opacity: 0.45;
@@ -3361,14 +3380,18 @@ section[id] {
  * ⚠️ KEYED ON THE ATTRIBUTE, NOT A CLASS. `is-on` is a styling hook that means nothing to a screen
  * reader; `aria-pressed`, `aria-checked` and `aria-selected` are what it announces. Making the
  * attribute the thing that paints means a button cannot look chosen without saying so, nor say so
- * without looking it — and every toggle that already said so was fixed without touching its
- * component. scripts/pressed-markup.test.mjs asks the other half: a switched `is-on` carries one.
+ * without looking it — so every real toggle that already said so was fixed without touching its
+ * component, and every button that said so WITHOUT being a toggle was drawn wrong by it until its
+ * component stopped (below). scripts/pressed-markup.test.mjs asks the markup's half, both ways: a
+ * switched `is-on` carries one, and a `.btn` carrying one is not labelled by the state it reports.
  *
  * ⚠️ THE EDGE IS AN INSET SHADOW, NOT A BORDER. `.btn` has `border: none`, so a border would make a
- * button 2px bigger every time it was switched off and the row would jump.
+ * button 2px bigger every time it was switched off and the row would jump. A room that gives a
+ * solid `.btn` a real border of its own (the settings menu's steps, the Circuit's menu, the snake's
+ * settings) clears this shadow for its off state, or the two draw a 2px edge together.
  *
  * ⚠️ `:where()` HOLDS IT AT TWO CLASSES' WEIGHT, so a room's own deliberate look still wins — the
- * profile's edge previews, the snake toolbar's `[data-active]`, the voice bar's red mute. And
+ * profile's edge previews and the snake toolbar's `[data-active]`. And
  * `:not(.btn-ghost)` because a ghost is hollow already, with a real border an inset one would draw
  * twice; it also leaves the lab's ghost toggles, which have their own pressed rules in lab.css,
  * exactly as they were.
@@ -3376,7 +3399,10 @@ section[id] {
  * ⚠️ A FOLD OPENER IS NOT A CHOICE, so `aria-expanded` is deliberately absent: an open Effects or
  * Paper menu keeps its fill and wears the ring. And where the LABEL names the state (▶ Play /
  * ⏹ Stop), the button carries neither the attribute nor `is-on` — it is an action that says what it
- * will do, and it stays filled like every other action.
+ * will do, and it stays filled like every other action. Missed on ninety-odd buttons at first —
+ * every Lab demo's ▶ Run went hollow whenever it was paused, which for a reduced-motion visitor was
+ * every load. A switch with no words (the call dock's 🔇) keeps the attribute under a fixed
+ * `aria-label`, so the glyph pictures the state instead of naming it.
  */
 .btn:where(:not(.btn-ghost)):is(
     [aria-pressed='false'],
@@ -5107,6 +5133,17 @@ select {
   background: transparent;
   color: inherit;
   border: 1px solid currentColor;
+  /* one edge: a pressed state's inset ring or edge would draw inside this border */
+  box-shadow: none;
+}
+/* ⚠️ AND THE ARMED REMOVE NEEDS A LOOK OF ITS OWN HERE. Remove only ever renders in your own
+   bubble, where the rule above beats `.btn.is-danger`'s red on colour, border and hover — so once
+   the armed press moved off `is-on` (whose ring this rule never touched) it looked exactly like
+   the unarmed "Remove…". Red on the accent bubble is not a colour to count on, so it says it in
+   the bubble's own colour: a wash and a second edge, both currentColor. */
+.cz-msg.is-mine .cz-song .btn.is-danger {
+  background: color-mix(in oklab, currentColor 20%, transparent);
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 /* ⚠️ AND SO IS THE FOCUS RING: the site's is a 2px accent outline, which on your own bubble is
    accent on accent — a keyboard reaching ▶, Remove or the player saw nothing move. The bubble's
@@ -14851,6 +14888,55 @@ a.cz-msg-author:focus-visible {
 .profile-slot[data-finish='solid'] > .profile-block a,
 .profile-canvas-cell[data-finish='solid'] > .profile-block a {
   color: #fff;
+}
+/* ⚠️ AND A HOLLOW BUTTON TAKES THE PANEL'S WHITE, NOT THE THEME'S TEXT. The off look (below
+   `.btn.is-on`) and a ghost both draw in `--text`, which is #0f172a in the light theme — dark on
+   this dark panel, about 1.9:1 on a blue tint and 1.2:1 at the gradient's foot. The song block's
+   ▶ was drawn that way for every light-theme visitor on arrival, and a failed block's Retry is a
+   ghost. A filled `.btn` is accent with its own text, and reads in any theme as it is. An armed
+   delete keeps its red. */
+.profile-slot[data-finish='solid']
+  > .profile-block
+  .btn:is(.btn-ghost, [aria-pressed='false'], [aria-checked='false'], [aria-selected='false']):not(
+    .is-danger
+  ),
+.profile-canvas-cell[data-finish='solid']
+  > .profile-block
+  .btn:is(.btn-ghost, [aria-pressed='false'], [aria-checked='false'], [aria-selected='false']):not(
+    .is-danger
+  ) {
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+/* the off look's edge is an inset shadow (a ghost's is its border, recoloured above) */
+.profile-slot[data-finish='solid']
+  > .profile-block
+  .btn:where(:not(.btn-ghost)):is(
+    [aria-pressed='false'],
+    [aria-checked='false'],
+    [aria-selected='false']
+  ),
+.profile-canvas-cell[data-finish='solid']
+  > .profile-block
+  .btn:where(:not(.btn-ghost)):is(
+    [aria-pressed='false'],
+    [aria-checked='false'],
+    [aria-selected='false']
+  ) {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+.profile-slot[data-finish='solid']
+  > .profile-block
+  .btn:is(.btn-ghost, [aria-pressed='false'], [aria-checked='false'], [aria-selected='false']):not(
+    .is-danger
+  ):hover:where(:not(:disabled)),
+.profile-canvas-cell[data-finish='solid']
+  > .profile-block
+  .btn:is(.btn-ghost, [aria-pressed='false'], [aria-checked='false'], [aria-selected='false']):not(
+    .is-danger
+  ):hover:where(:not(:disabled)) {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 /* the picker */

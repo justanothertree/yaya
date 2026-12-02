@@ -221,7 +221,6 @@ export function LyricsPanel({
           <button
             className="btn btn-ghost"
             onClick={() => toggleMute(part.id)}
-            aria-pressed={!part.muted}
             title={
               part.muted
                 ? 'Only the voice sings these notes — press to hear the part play them too'

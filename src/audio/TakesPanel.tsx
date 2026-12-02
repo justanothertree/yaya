@@ -203,7 +203,8 @@ export function TakesPanel({ takes }: { takes: ReturnType<typeof useTakes> }) {
                     : 'Play this every time the loop comes round'
                 }
               >
-                {onLoop.some((t) => t.id === r.id) ? '● In the loop' : '○ In the loop'}
+                {/* the dot is a marker: the name stays "In the loop", and pressed says which */}
+                <span aria-hidden>{onLoop.some((t) => t.id === r.id) ? '●' : '○'}</span> In the loop
               </button>
               {onLoop.some((t) => t.id === r.id) && (
                 <button

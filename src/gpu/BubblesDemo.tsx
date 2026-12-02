@@ -176,7 +176,7 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <button className="btn" onClick={() => setRunning((r) => !r)} aria-pressed={running}>
+          <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
           <button className="btn btn-ghost" onClick={blowSome}>
@@ -185,11 +185,7 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn btn-ghost" onClick={popAll}>
             💥 Pop them all
           </button>
-          <button
-            className="btn btn-ghost"
-            aria-pressed={sound}
-            onClick={() => setSound((s) => !s)}
-          >
+          <button className="btn btn-ghost" onClick={() => setSound((s) => !s)}>
             {sound ? '🔔 Sound on' : '🔕 Sound off'}
           </button>
         </div>

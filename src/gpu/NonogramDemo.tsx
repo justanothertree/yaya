@@ -735,11 +735,7 @@ export function NonogramDemo({ running, setRunning, onAdapter }: Props) {
             >
               ✏️ Make your own
             </button>
-            <button
-              className="btn btn-ghost"
-              aria-pressed={sound}
-              onClick={() => setSound((s) => !s)}
-            >
+            <button className="btn btn-ghost" onClick={() => setSound((s) => !s)}>
               {sound ? '🔔 Sound' : '🔕 Muted'}
             </button>
             {puzzle.level === null &&

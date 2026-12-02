@@ -793,7 +793,8 @@ export function Watchlist() {
                     className={'cz-up' + (mine ? ' is-on' : '')}
                     onClick={() => toggleVote(item)}
                     aria-pressed={mine}
-                    aria-label={mine ? `Not up for ${item.title}` : `Up for ${item.title}`}
+                    /* one name, and pressed says whether: "Not up for X, pressed" said both */
+                    aria-label={`Up for ${item.title}`}
                     title={mine ? 'You are up for it — tap to take it back' : "I'm up for it"}
                   >
                     👍{voters.length > 0 && <b>{voters.length}</b>}

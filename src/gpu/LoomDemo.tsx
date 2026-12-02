@@ -217,7 +217,7 @@ export function LoomDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <button className="btn" onClick={() => setRunning((r) => !r)} aria-pressed={running}>
+          <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Weave'}
           </button>
           <div className="lab-group" role="group" aria-label="Draft">
@@ -284,11 +284,7 @@ export function LoomDemo({ running, setRunning, onAdapter }: Props) {
               {zoom < 9 ? 'fine' : zoom < 15 ? 'mid' : 'bold'}
             </span>
           </label>
-          <button
-            className="btn btn-ghost"
-            aria-pressed={sound}
-            onClick={() => setSound((v) => !v)}
-          >
+          <button className="btn btn-ghost" onClick={() => setSound((v) => !v)}>
             {sound ? '🔔 Sound on' : '🔕 Sound off'}
           </button>
         </div>

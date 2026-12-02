@@ -589,7 +589,8 @@ export function PetFight({
           <button
             className="btn"
             onClick={() => setCpu((c) => !c)}
-            aria-pressed={!cpu}
+            /* no pressed state: the label names the match you have now, so "👤 vs 💻, not
+               pressed" was the hollow resting look of the mode you were in */
             title={cpu ? 'Two people on one keyboard' : 'Play against the machine'}
           >
             {cpu ? '👤 vs 💻' : '👤 vs 👤'}

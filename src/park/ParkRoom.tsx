@@ -4587,8 +4587,9 @@ export function ParkRoom({
 
             {mapPick && mineShared.includes(mapPick) && (
               <button
-                className={'btn' + (hosting === mapPick ? ' is-on' : '')}
-                aria-pressed={hosting === mapPick}
+                className="btn"
+                /* "🌍 Open" / "⇪ Open this park" names the state, so it is an action: no pressed
+                   state and no `is-on` (the rule above `.btn.is-on` in index.css) */
                 disabled={parksBusy}
                 onClick={() => {
                   setParksBusy(true)
@@ -4929,8 +4930,9 @@ ${parkLink(hostName)}`
             that circles, "did that land" and "was it still there" are one question. */}
         {walking && (
           <button
-            className={'btn' + (dummyShown ? ' is-on' : '')}
-            aria-pressed={!!dummyShown}
+            className="btn"
+            /* this row's switches all name their state ("✕ Dummy away", "✕ Stop sparring",
+               "✕ Boxes off", "⤡ Out"), so they are actions: no pressed state, no `is-on` */
             onClick={() => {
               if (dummy.current) {
                 dummy.current = null
@@ -4967,8 +4969,7 @@ ${parkLink(hostName)}`
         */}
         {walking && dummyShown && (
           <button
-            className={'btn' + (sparring ? ' is-on' : '')}
-            aria-pressed={sparring}
+            className="btn"
             onClick={() => {
               const on = !spar.current.on
               spar.current = { on, t: 0, turn: 0, aim: { x: 1, y: 0 }, low: false }
@@ -4982,8 +4983,7 @@ ${parkLink(hostName)}`
         )}
         {walking && (
           <button
-            className={'btn' + (debug ? ' is-on' : '')}
-            aria-pressed={debug}
+            className="btn"
             onClick={() => setDebug((v) => !v)}
             title="Draw the boxes the hit test actually uses"
           >
@@ -5034,7 +5034,6 @@ ${parkLink(hostName)}`
         {walking && (
           <button
             className="btn btn-ghost"
-            aria-pressed={full}
             title={full ? 'Leave fullscreen' : 'Fill the screen'}
             onClick={() => {
               const el = stage.current

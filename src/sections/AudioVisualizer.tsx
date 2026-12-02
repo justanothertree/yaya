@@ -2650,7 +2650,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                   )}
                   <button
                     className="btn"
-                    aria-pressed={sharing}
+                    /* "⏹ Stop tab audio" / "🖥️ Tab audio" names it: an action, no pressed state */
                     onClick={async () => {
                       if (sharing) {
                         stopShared()
@@ -2998,9 +2998,11 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                   {/* ⚠️ Placed in the MIDDLE, not wherever the pointer happens to be. A pin that
                     appeared under the cursor would land on the button you just pressed, and the
                     first thing you would have to do is drag it off the controls. */}
+                  {/* Pin / Unpin and Show / Hide the ring each name what pressing does, so they
+                      are actions: no pressed state and no `is-on` (the rule above `.btn.is-on`
+                      in index.css). "👁 Show the ring, pressed" said the ring was showing. */}
                   <button
-                    className={'btn' + (anchor ? ' is-on' : '')}
-                    aria-pressed={!!anchor}
+                    className="btn"
                     onClick={() => setAnchor((a) => (a ? null : { x: 0.5, y: 0.5 }))}
                     title={
                       anchor
@@ -3016,8 +3018,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                     is hiding. */}
                   {anchor && (
                     <button
-                      className={'btn' + (showAnchor ? '' : ' is-on')}
-                      aria-pressed={!showAnchor}
+                      className="btn"
                       onClick={() => setShowAnchor((v) => !v)}
                       title={
                         showAnchor
@@ -3040,8 +3041,8 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               {party.available && (
                 <div className="viz-row viz-row-wide viz-party">
                   <button
-                    className={'btn' + (party.sharing ? ' is-on' : '')}
-                    aria-pressed={party.sharing}
+                    className="btn"
+                    /* "◉ Sharing" / "◎ Share this" says which: an action, no pressed state */
                     onClick={() => (party.sharing ? party.stopSharing() : party.share())}
                     title={
                       party.sharing
@@ -3062,8 +3063,9 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                     </button>
                   ) : (
                     party.offers.map((o) => (
-                      /* ghost beside the Share toggle, where a filled `.btn` means "on"; once
-                         you join, ✓ Following is the filled one — the label says the state */
+                      /* ghost: somebody else's offer, quieter than your own ◎ Share beside it;
+                         once you join, ✓ Following takes its place, filled — the label says the
+                         state */
                       <button
                         key={o.by}
                         className="btn btn-ghost"
@@ -3257,7 +3259,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                   {micOn && (
                     <button
                       className="btn"
-                      aria-pressed={hearing}
+                      /* "🔇 Stop listening" / "🎧 Hear myself": an action, no pressed state */
                       onClick={() => {
                         const next = !hearing
                         setMonitor(next)

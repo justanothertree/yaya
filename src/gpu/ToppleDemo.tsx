@@ -443,11 +443,7 @@ export function ToppleDemo({ running, setRunning, onAdapter }: Props) {
           >
             ⏩ {speed}×
           </button>
-          <button
-            className="btn btn-ghost"
-            aria-pressed={sound}
-            onClick={() => setSound((v) => !v)}
-          >
+          <button className="btn btn-ghost" onClick={() => setSound((v) => !v)}>
             {sound ? '🔔 Sound' : '🔕 Muted'}
           </button>
           <button className="btn btn-ghost" onClick={undo} disabled={!history.length}>

@@ -74,6 +74,10 @@
   background: var(--control-bg);
   color: var(--text);
   border: 1px solid var(--border);
+  /* one edge: the shared off look (index.css, below `.btn.is-on`) draws an inset one for a
+     `.btn` that has no border, and this one has — together every unchosen Apples, Edges and
+     Mode read as a 2px edge beside the 1px Restart */
+  box-shadow: none;
 }
 .snake-toolbar .btn--stable {
   min-width: 96px;

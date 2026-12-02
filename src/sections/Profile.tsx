@@ -1151,7 +1151,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                   <button
                     className="btn"
                     style={{ padding: '0 0.4rem', fontSize: '0.72rem' }}
-                    aria-pressed={wearTheirLook}
+                    /* no pressed state: the words already say on or off, and the rule above
+                       `.btn.is-on` in index.css keeps a label that names its state filled */
                     onClick={() => setWear(!wearTheirLook)}
                     title={
                       wearTheirLook

@@ -1729,11 +1729,9 @@ export function MapMaker() {
             >
               ✧ Scatter
             </button>
-            <button
-              className={'btn' + (erasing ? ' is-on' : '')}
-              aria-pressed={erasing}
-              onClick={() => setErasing((v) => !v)}
-            >
+            {/* the label names the mode you are in, so no pressed state and no `is-on`: "Taking
+                things off, not pressed" was the default reading of a hollow button */}
+            <button className="btn" onClick={() => setErasing((v) => !v)}>
               {erasing ? '✕ Taking things off' : '✕ Take things off'}
             </button>
           </div>

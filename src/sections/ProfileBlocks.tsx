@@ -3161,8 +3161,9 @@ export function ProfileBlocksEditor({
         )}
         {blocks.length > 1 && (
           <button
-            className={'btn' + (arranging ? ' is-on' : '')}
-            aria-pressed={arranging}
+            className="btn"
+            /* "✓ Done arranging" / "⇅ Arrange" names what pressing does: an action, no pressed
+               state and no `is-on` */
             onClick={() => {
               setArranging((v) => !v)
               setLiftIdx(null)

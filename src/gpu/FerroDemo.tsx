@@ -200,7 +200,7 @@ export function FerroDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <button className="btn" onClick={() => setRunning((r) => !r)} aria-pressed={running}>
+          <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
           <button
@@ -210,7 +210,7 @@ export function FerroDemo({ running, setRunning, onAdapter }: Props) {
           >
             🎵 Dance to the music
           </button>
-          <button className="btn btn-ghost" aria-pressed={micOn} onClick={() => void toggleMic()}>
+          <button className="btn btn-ghost" onClick={() => void toggleMic()}>
             🎤 {micOn ? 'Mic on' : 'Mic'}
           </button>
           <label className="appearance-slider lab-flow">

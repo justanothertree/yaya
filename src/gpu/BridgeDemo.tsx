@@ -455,11 +455,7 @@ export function BridgeDemo({ running, setRunning, onAdapter }: Props) {
           >
             💡 One that works
           </button>
-          <button
-            className="btn btn-ghost"
-            aria-pressed={sound}
-            onClick={() => setSound((v) => !v)}
-          >
+          <button className="btn btn-ghost" onClick={() => setSound((v) => !v)}>
             {sound ? '🔔 Sound' : '🔕 Muted'}
           </button>
         </div>

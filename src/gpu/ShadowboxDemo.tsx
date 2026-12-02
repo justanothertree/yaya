@@ -588,11 +588,7 @@ export function ShadowboxDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (inMatch ? !!step : mode === 'puzzle' || phase === 'build' || phase === 'guess') && (
         <div className="lab-controls">
-          <button
-            className="btn btn-ghost"
-            aria-pressed={taking}
-            onClick={() => setTaking((v) => !v)}
-          >
+          <button className="btn btn-ghost" onClick={() => setTaking((v) => !v)}>
             {taking ? '➖ Tap takes a block' : '➕ Tap adds a block'}
           </button>
         </div>

@@ -417,7 +417,7 @@ export function MinesDemo() {
         >
           ↻ {mode === 'today' || challenge ? 'Start again' : 'New board'}
         </button>
-        <button className="btn" aria-pressed={flagging} onClick={() => setFlagging((f) => !f)}>
+        <button className="btn" onClick={() => setFlagging((f) => !f)}>
           {flagging ? `${MARK_GLYPH[saved.mark]} Marking` : '⛏ Opening'}
         </button>
       </div>

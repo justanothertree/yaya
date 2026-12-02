@@ -345,11 +345,7 @@ export function MobiusDemo({ running, setRunning, onAdapter }: Props) {
               ⛳ Shoot ({Math.round(shot.power * 100)}%)
             </button>
           )}
-          <button
-            className="btn btn-ghost"
-            aria-pressed={sound}
-            onClick={() => setSound((v) => !v)}
-          >
+          <button className="btn btn-ghost" onClick={() => setSound((v) => !v)}>
             {sound ? '🔔 Sound' : '🔕 Muted'}
           </button>
         </div>

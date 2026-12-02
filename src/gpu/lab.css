@@ -801,8 +801,11 @@ html:has(.lab-bus-line.is-pinned) {
 .studio-pick select {
   min-height: 36px;
 }
-/* a colour is a button that is its colour; its name is its label for anyone who cannot see it */
-.lab-controls .btn.studio-swatch {
+/* a colour is a button that is its colour; its name is its label for anyone who cannot see it.
+   Named by its ghost class, the same weight as `.btn` was: every swatch is
+   `btn btn-ghost studio-swatch`, and a ghost never gets the shared off look's inset edge, so this
+   border is its only one (scripts/pressed-state.test.mjs asks that of every bordered `.btn`). */
+.lab-controls .btn-ghost.studio-swatch {
   width: 36px;
   min-width: 36px;
   padding: 0;
@@ -5703,7 +5706,9 @@ div.beat-banner {
   user-select: none;
   -webkit-user-select: none;
 }
-.cu-room .btn.cu-go.is-on {
+/* while a finger is on it — not a choice, so not `is-on` and no aria-pressed: the label says
+   "Sweeping!" and a pressed state on a hold button read as "Hold to sweep, not pressed" */
+.cu-room .btn.cu-go.is-held {
   background: color-mix(in oklab, var(--accent), transparent 70%);
 }
 

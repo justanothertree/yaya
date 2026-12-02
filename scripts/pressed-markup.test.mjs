@@ -3,11 +3,14 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * Whether a button that LOOKS selected also SAYS so, asked of every component.
+ * Whether a button that LOOKS selected also SAYS so, asked of every component — and whether a
+ * button that says so is a choice at all.
  *
  * pressed-state.test.mjs keys the site's selected look on the ARIA state — `aria-pressed="false"`
- * is hollow, `true` is filled — so that the two can never drift apart again. This is the other
- * half: the markup has to carry the attribute, or the rule has nothing to read.
+ * is hollow, `true` is filled — so that the two can never drift apart again. This is the markup's
+ * half, in both directions: a button switching a "chosen" class has to carry the attribute, or
+ * the rule has nothing to read; and a button carrying the attribute has to be a CHOICE, or the
+ * rule paints the wrong thing.
  *
  * ⚠️ TWO WAYS THE SELECTION LIVED NOWHERE BUT THE PAINT.
  *
@@ -21,6 +24,18 @@ import { describe, expect, it } from 'vitest'
  * already is, so the selected one looked exactly like the rest. Written for a neutral `.btn` that
  * this site has never had; two of the six had no aria state either, so the choice existed nowhere.
  *
+ * ⚠️ AND ONE WAY THE ATTRIBUTE SAID THE WRONG THING, WHICH THE PAINT THEN REPEATED. Thirty-three
+ * Lab demos carried `aria-pressed={running}` on a button labelled `running ? '⏸ Pause' : '▶ Run'`.
+ * "Pause, pressed" while nothing is paused was always a contradiction to a screen reader; once
+ * `false` drew a `.btn` hollow it was one on screen too — a paused demo's ▶ Run went grey like the
+ * ghosts beside it, and a reduced-motion visitor, whose demos start paused, got it on every load.
+ * The same shape was the profile song's ▶, the snake's Play, Mines' "⛏ Opening", Pin / Unpin and
+ * sixty-odd more — ninety-six buttons lost the attribute on 2 Dec 2026, three of them to
+ * `aria-expanded` because they open a panel. A label that names the state is an ACTION: it says
+ * what pressing will do or what is true now, so it carries no pressed state and stays filled like
+ * every other action. An icon-only switch (the call dock's 🔇, 🖥️, 🤝) keeps its pressed state
+ * under a fixed `aria-label` instead, so the glyph is a picture of the state rather than its name.
+ *
  * It lives in scripts/ and is .mjs for the reason motion-sweep.test.mjs does: it walks the tree.
  */
 
@@ -32,10 +47,58 @@ const walk = (dir) =>
   })
 
 /**
+ * The text with every comment — and, asked for, every string's contents — replaced by spaces.
+ * Same length, so an index into one is an index into the other. A template literal's `${…}` is
+ * code and is kept.
+ */
+function blank(text, { strings = false } = {}) {
+  let out = ''
+  const stack = []
+  let quote = null
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quote) {
+      if (c === '\\') {
+        out += strings ? '  ' : c + (text[i + 1] ?? '')
+        i++
+      } else if (quote === '`' && c === '$' && text[i + 1] === '{') {
+        stack.push('`')
+        quote = null
+        out += strings ? ' {' : '${'
+        i++
+      } else if (c === quote) {
+        quote = null
+        out += c
+      } else out += strings && c !== '\n' ? ' ' : c
+      continue
+    }
+    if (c === '/' && (text[i + 1] === '*' || text[i + 1] === '/')) {
+      const close = text[i + 1] === '*' ? text.indexOf('*/', i + 2) : text.indexOf('\n', i)
+      const end = close < 0 ? text.length : text[i + 1] === '*' ? close + 2 : close
+      out += text.slice(i, end).replace(/[^\n]/g, ' ')
+      i = end - 1
+      continue
+    }
+    if (c === '"' || c === "'" || c === '`') quote = c
+    else if (c === '{') stack.push('{')
+    else if (c === '}' && stack.pop() === '`') quote = '`'
+    out += c
+  }
+  return out
+}
+
+/**
  * The text of a `<button …>` opening tag, from `<button` to the `>` that closes it — which is not
  * the first `>`: an arrow function inside `{…}` has one, so does a comparison, and so does a
  * string. Braces, quotes, template literals and comments are followed so the `>` found is the
  * tag's own.
+ *
+ * ⚠️ COMMENTS OF BOTH KINDS, AT EVERY DEPTH. JSX allows a `// …` comment between attributes, and
+ * this scan first followed `//` only inside braces. LogSheet.tsx has
+ * `onMouseDown={…} // don't blur the input before the click` at the top level of a tag: the
+ * apostrophe opened a quote, and the "tag" ran 2,281 characters into the next button, carrying
+ * that button's attributes as its own — which fails towards a PASS, since an `is-on` here would
+ * have found its neighbour's aria state.
  */
 function openingTag(src, at) {
   const stack = []
@@ -51,8 +114,10 @@ function openingTag(src, at) {
       } else if (c === quote) quote = null
       continue
     }
-    if (c === '/' && src[i + 1] === '*') {
-      i = src.indexOf('*/', i + 2) + 1
+    if (c === '/' && (src[i + 1] === '*' || src[i + 1] === '/')) {
+      const end = src[i + 1] === '*' ? src.indexOf('*/', i + 2) + 1 : src.indexOf('\n', i)
+      if (end <= 0) return null
+      i = end
       continue
     }
     if (stack.length === 0) {
@@ -61,47 +126,312 @@ function openingTag(src, at) {
       else if (c === '>') return src.slice(at, i + 1)
       continue
     }
-    if (c === '/' && src[i + 1] === '/') i = src.indexOf('\n', i)
-    else if (c === '"' || c === "'" || c === '`') quote = c
+    if (c === '"' || c === "'" || c === '`') quote = c
     else if (c === '{') stack.push('{')
     else if (c === '}' && stack.pop() === '`') quote = '`'
   }
   return null
 }
 
-/** an attribute's value as written: `"…"`, or `{…}` with its braces balanced */
+/**
+ * An attribute's value as written — `"…"`, `'…'` (JSX allows both), `{…}` with its braces
+ * balanced, or `{true}` for the bare `name` JSX reads as true. Comments in the tag are blanked
+ * first, so a note that MENTIONS an attribute (the snake's "NO aria-pressed") is not one.
+ */
 function attr(tag, name) {
-  const m = new RegExp(`\\s${name}=`).exec(tag)
+  /* strings blanked as well, so `title="… aria-pressed …"` is not the attribute either */
+  const code = blank(tag, { strings: true })
+  const m = new RegExp(`\\s${name}(?=[\\s=/>])`).exec(code)
   if (!m) return null
-  const start = m.index + m[0].length
-  if (tag[start] === '"') return tag.slice(start, tag.indexOf('"', start + 1) + 1)
+  let i = m.index + m[0].length
+  while (/\s/.test(code[i])) i++
+  if (code[i] !== '=') return '{true}'
+  i++
+  while (/\s/.test(code[i])) i++
+  const q = code[i]
+  if (q === '"' || q === "'") return tag.slice(i, code.indexOf(q, i + 1) + 1)
+  if (q !== '{') return null
   let depth = 0
-  for (let i = start; i < tag.length; i++) {
-    if (tag[i] === '{') depth++
-    else if (tag[i] === '}' && --depth === 0) return tag.slice(start, i + 1)
+  for (let j = i; j < code.length; j++) {
+    if (code[j] === '{') depth++
+    else if (code[j] === '}' && --depth === 0) return tag.slice(i, j + 1)
   }
   return null
 }
 
-const BUTTONS = walk('src').flatMap((file) => {
-  const src = readFileSync(file, 'utf8')
+const STATES = ['aria-pressed', 'aria-checked', 'aria-selected']
+const KEYWORDS = new Set(['true', 'false', 'null', 'undefined', 'typeof', 'void', 'new', 'in'])
+
+/** the names an expression reads — a member chain whole (`party.on`), strings ignored */
+const idents = (expr) =>
+  new Set(
+    [
+      ...blank(expr, { strings: true }).matchAll(
+        /(?<![\w$.])[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*/g,
+      ),
+    ]
+      .map((m) => m[0].replace(/\?\./g, '.'))
+      .filter((w) => !KEYWORDS.has(w)),
+  )
+const same = (a, b) => a.size > 0 && a.size === b.size && [...a].every((x) => b.has(x))
+
+/**
+ * What every `? :` and `&&` in an expression switches on: walked back from the operator to the
+ * start of its operand — an unmatched `(` `{` `[`, an arrow's `=>`, or a `?` `:` `,` `;` at the
+ * same depth. `a && b ? …` gives `a && b` for the `?` and `a` for the `&&`, so a label that
+ * switches on `running && !done` is still one that switches on `running`.
+ */
+function conditions(expr) {
+  const code = blank(expr, { strings: true })
+  const out = []
+  for (let i = 0; i < code.length; i++) {
+    const and = code[i] === '&' && code[i + 1] === '&'
+    const ternary =
+      code[i] === '?' && code[i + 1] !== '.' && code[i + 1] !== '?' && code[i - 1] !== '?'
+    if (!and && !ternary) continue
+    let depth = 0
+    let j = i - 1
+    for (; j >= 0; j--) {
+      const ch = code[j]
+      if (ch === ')' || ch === ']' || ch === '}') depth++
+      else if (ch === '(' || ch === '[' || ch === '{') {
+        if (depth-- === 0) break
+      } else if (depth === 0 && (ch === '?' || ch === ':' || ch === ',' || ch === ';')) break
+      else if (depth === 0 && ch === '>' && code[j - 1] === '=') break
+    }
+    out.push(expr.slice(j + 1, i))
+    if (and) i++
+  }
+  return out
+}
+
+/**
+ * What a screen reader calls the button: its `aria-label` if it has one, otherwise the
+ * expressions in its content. Two things in the content are not the name, by what they are for:
+ * - anything `aria-hidden` — a ● or 🔇 beside a word that does not change is a marker, not a
+ *   different label, and hiding it is how a toggle keeps one name;
+ * - `<Why>`, the instrument's line under a toggle that says what pressing it does or why it is
+ *   off (see rowParts.tsx). It changes with the state ON PURPOSE, and it is a description, not
+ *   the name the state belongs to.
+ */
+function nameOf(tag, content) {
+  const label = attr(tag, 'aria-label')
+  if (label !== null) return label
+  const said = content
+    .replace(/<Why\b[\s\S]*?<\/Why>/g, ' ')
+    .replace(/<(\w+)\b[^>]*\saria-hidden(?:=(?:\{true\}|"true"))?(?=[\s/>])[^>]*\/>/g, ' ')
+    .replace(
+      /<(\w+)\b[^>]*\saria-hidden(?:=(?:\{true\}|"true"))?(?=[\s/>])[^>]*>[\s\S]*?<\/\1>/g,
+      ' ',
+    )
+  const exprs = []
+  for (let i = said.indexOf('{'); i >= 0; i = said.indexOf('{', i + 1)) {
+    const inner = blank(said.slice(i), { strings: true })
+    let depth = 0
+    for (let j = 0; j < inner.length; j++) {
+      if (inner[j] === '{') depth++
+      else if (inner[j] === '}' && --depth === 0) {
+        exprs.push(said.slice(i, i + j + 1))
+        i += j
+        break
+      }
+    }
+  }
+  return exprs.join(' , ')
+}
+
+function scan(src, file) {
   const found = []
   for (let at = src.indexOf('<button'); at >= 0; at = src.indexOf('<button', at + 1)) {
     if (!/[\s>]/.test(src[at + '<button'.length])) continue
     const tag = openingTag(src, at)
     if (tag === null) throw new Error(`${file}: a <button> tag that never closes`)
+    const close = src.indexOf('</button>', at + tag.length)
+    const content = tag.endsWith('/>') || close < 0 ? '' : src.slice(at + tag.length, close)
     found.push({
       where: `${file}:${src.slice(0, at).split('\n').length}`,
       tag,
+      content,
       className: attr(tag, 'className') ?? '',
       style: attr(tag, 'style') ?? '',
     })
   }
   return found
-})
+}
+
+const BUTTONS = walk('src').flatMap((file) => scan(readFileSync(file, 'utf8'), file))
 
 /** the `btn` class itself, as a word in a string — never `btn-ghost`, never `--btn-text` */
 const hasBtn = (className) => /(^|[\s'"`])btn(?=[\s'"`]|$)/.test(className)
+
+/**
+ * A choice painted with an inline accent whose OTHER branch paints nothing — so the unchosen
+ * ones keep `.btn`'s own accent and the two are the same colour. Written as
+ * `on ? { background: 'var(--accent)' } : undefined`, or as
+ * `background: on ? 'var(--accent)' : undefined` (or `on && 'var(--accent)'`). An inline
+ * `on ? 'var(--accent)' : 'transparent'` is a hollow-off of its own and is left alone.
+ */
+const ACCENT_LIT = `['"]var\\(--accent\\s*[,)][^'"]*['"]`
+const paintsAccent = (style) =>
+  /\?\s*\{[^{}]*\bbackground(?:Color)?\s*:\s*['"]var\(--accent\s*[,)]/.test(style) ||
+  new RegExp(
+    `\\bbackground(?:Color)?\\s*:[^,{}]*(?:\\?\\s*${ACCENT_LIT}\\s*:\\s*(?:undefined|null)\\b|\\?\\s*(?:undefined|null)\\s*:\\s*${ACCENT_LIT}|&&\\s*${ACCENT_LIT})`,
+  ).test(style)
+
+/** a class switched behind a condition, in any spelling: `' is-on'`, `'btn is-on cz-tap'` */
+const switchesOn = (className) =>
+  /(^|[\s'"`])(is-on|cz-on)(?=[\s'"`]|$)/.test(className) && /\?|&&/.test(className)
+
+const saysState = (tag) =>
+  [...STATES, 'aria-expanded', 'aria-current'].some((name) => attr(tag, name) !== null)
+
+/**
+ * The state attributes a `.btn` carries as an expression, each with the conditions its name
+ * switches on — a literal `"true"` is not a state anybody toggles.
+ */
+function stated(b) {
+  const name = nameOf(b.tag, b.content)
+  return STATES.map((state) => ({ state, value: attr(b.tag, state) }))
+    .filter(({ value }) => value !== null && value.startsWith('{') && value !== '{true}')
+    .map(({ state, value }) => ({
+      state,
+      reads: idents(value.slice(1, -1)),
+      switches: conditions(name),
+    }))
+}
+const namesItsState = (b) =>
+  hasBtn(b.className) &&
+  stated(b).some(({ reads, switches }) => switches.some((c) => same(idents(c), reads)))
+
+describe('the scanner itself', () => {
+  /* a checker that has not been made to fail is a checker reporting that it ran (CLAUDE.md §2):
+     each of these is the shape of a defect, fed in, and named */
+  const one = (src) => scan(src, 'fixture')[0]
+
+  it('ends a tag at its own > past a line comment at the top level', () => {
+    const b = one(
+      `<button className="btn" onMouseDown={(e) => e.preventDefault()} // don't blur it\n` +
+        `  onClick={go}>x</button><button aria-pressed={on}>y</button>`,
+    )
+    expect(b.tag.endsWith('onClick={go}>')).toBe(true)
+    expect(saysState(b.tag)).toBe(false)
+  })
+
+  it('reads an attribute in every spelling JSX allows, and not in a comment', () => {
+    for (const spelling of [
+      `aria-pressed={on}`,
+      `aria-pressed="true"`,
+      `aria-pressed='true'`,
+      `aria-pressed`,
+    ])
+      expect(saysState(one(`<button className='btn' ${spelling}>x</button>`).tag), spelling).toBe(
+        true,
+      )
+    expect(hasBtn(one(`<button className='btn'>x</button>`).className)).toBe(true)
+    expect(
+      saysState(one(`<button className="btn" /* NO aria-pressed here */>x</button>`).tag),
+    ).toBe(false)
+  })
+
+  it('finds a switched is-on however the class string is spelled', () => {
+    expect(
+      switchesOn(
+        one(`<button className={on ? 'btn is-on cz-tap' : 'btn cz-tap'}>x</button>`).className,
+      ),
+    ).toBe(true)
+    expect(
+      switchesOn(one(`<button className={'btn' + (on ? ' is-on' : '')}>x</button>`).className),
+    ).toBe(true)
+    expect(switchesOn(one(`<button className="btn is-on">x</button>`).className)).toBe(false)
+  })
+
+  it('finds an inline accent fill written as an object or as a ternary of strings', () => {
+    expect(
+      paintsAccent(
+        one(
+          `<button className="btn" style={on ? { background: 'var(--accent)' } : undefined}>x</button>`,
+        ).style,
+      ),
+    ).toBe(true)
+    expect(
+      paintsAccent(
+        one(
+          `<button className="btn" style={{ background: on ? 'var(--accent)' : undefined }}>x</button>`,
+        ).style,
+      ),
+    ).toBe(true)
+    expect(
+      paintsAccent(
+        one(
+          `<button className="btn" style={{ background: on && 'var(--accent, #7c6af7)' }}>x</button>`,
+        ).style,
+      ),
+    ).toBe(true)
+    /* an inline hollow-off of its own, which does tell the two apart */
+    expect(
+      paintsAccent(
+        one(
+          `<button className="btn" style={{ background: on ? 'var(--accent)' : 'transparent' }}>x</button>`,
+        ).style,
+      ),
+    ).toBe(false)
+    expect(
+      paintsAccent(
+        one(`<button className="btn" style={{ background: 'var(--surface)' }}>x</button>`).style,
+      ),
+    ).toBe(false)
+  })
+
+  it('tells a label that names the state from a choice that keeps its name', () => {
+    const named = (src) => namesItsState(one(src))
+    /* named by the state: an action, so pressed is wrong */
+    expect(
+      named(
+        `<button className="btn" aria-pressed={running}>{running ? '⏸ Pause' : '▶ Run'}</button>`,
+      ),
+    ).toBe(true)
+    expect(
+      named(`<button className="btn" aria-pressed={!cpu}>{cpu ? 'vs 💻' : 'vs 👤'}</button>`),
+    ).toBe(true)
+    expect(
+      named(
+        `<button className="btn" aria-pressed={x !== null}>{x !== null ? '⏹' : '▶'}</button>`,
+      ),
+    ).toBe(true)
+    expect(
+      named(
+        `<button className="btn" aria-pressed={on} aria-label={on ? 'Unpin' : 'Pin'}>📌</button>`,
+      ),
+    ).toBe(true)
+    expect(
+      named(`<button className="btn" aria-checked={on}>📍 {on ? 'Unpin' : 'Pin'}</button>`),
+    ).toBe(true)
+    /* a choice: the label is the option's own, or the switching part is not the name */
+    expect(
+      named(
+        `<button className="btn" aria-pressed={mode === m}>{m === 'versus' ? 'Multiplayer' : 'Solo'}</button>`,
+      ),
+    ).toBe(false)
+    expect(
+      named(
+        `<button className="btn" aria-pressed={on} aria-label="Mute">{on ? '🔇' : '🎙'}</button>`,
+      ),
+    ).toBe(false)
+    expect(
+      named(
+        `<button className="btn" aria-pressed={on}><span aria-hidden="true">{on ? '●' : '○'}</span> In the loop</button>`,
+      ),
+    ).toBe(false)
+    expect(
+      named(
+        `<button className="btn" aria-pressed={hold}>Hold <Why>{hold ? 'tap to let go' : 'lets notes ring'}</Why></button>`,
+      ),
+    ).toBe(false)
+    expect(
+      named(`<button className="vis-opt" aria-pressed={on}>{on ? '✓ ' : ''}{name}</button>`),
+    ).toBe(false)
+  })
+})
 
 describe('a selected button says so in the DOM', () => {
   it('finds the buttons it is about', () => {
@@ -110,12 +440,17 @@ describe('a selected button says so in the DOM', () => {
     expect(BUTTONS.filter((b) => hasBtn(b.className)).length).toBeGreaterThan(800)
   })
 
+  it('reads every tag to its own > — none swallows the button after it', () => {
+    const swallowed = BUTTONS.filter((b) => b.tag.indexOf('<button', 1) >= 0).map((b) => b.where)
+    expect(swallowed, 'a tag that ran into its neighbour reads the neighbour as its own').toEqual(
+      [],
+    )
+  })
+
   it('never paints a .btn accent to mark it chosen — a .btn is accent already', () => {
-    const offenders = BUTTONS.filter(
-      (b) =>
-        hasBtn(b.className) &&
-        /\?\s*\{[^{}]*\bbackground\s*:\s*['"]var\(--accent\s*[,)]/.test(b.style),
-    ).map((b) => b.where)
+    const offenders = BUTTONS.filter((b) => hasBtn(b.className) && paintsAccent(b.style)).map(
+      (b) => b.where,
+    )
     expect(
       offenders,
       'the selected one looks exactly like the others: give it aria-pressed instead',
@@ -127,14 +462,53 @@ describe('a selected button says so in the DOM', () => {
      * A switched class is one written behind a condition. A static `is-on` is a button that is
      * always the "on" one — the ring as emphasis — and says nothing about a choice. Where the
      * LABEL already names the state (▶ Play / ⏹ Stop, Record / Stop — 0:05), the button is not a
-     * choice either: it drops `is-on` rather than earning an exemption here.
+     * choice either: it drops `is-on` rather than earning an exemption here (see below).
      */
-    const offenders = BUTTONS.filter(
-      (b) =>
-        /['"` ](is-on|cz-on)['"`]/.test(b.className) &&
-        /\?|&&/.test(b.className) &&
-        !/\saria-(pressed|checked|selected|expanded|current)=/.test(b.tag),
-    ).map((b) => b.where)
+    const switched = BUTTONS.filter((b) => switchesOn(b.className))
+    /* a floor on the set this asks about, not only on the tree: a class regex that stopped
+       matching would find no offenders among no buttons */
+    expect(switched.length).toBeGreaterThan(120)
+    const offenders = switched.filter((b) => !saysState(b.tag)).map((b) => b.where)
     expect(offenders, 'selected to the eye, silent to a screen reader and to the CSS').toEqual([])
+  })
+})
+
+describe('a .btn that says it is pressed is a choice', () => {
+  const pressedBtns = BUTTONS.filter((b) => hasBtn(b.className) && stated(b).length)
+
+  it('finds the toggles it is about, and can read their labels', () => {
+    expect(pressedBtns.length).toBeGreaterThan(400)
+    /* the condition reader works on the tree, not only on fixtures: a choice mapped over its
+       options switches its label on the option (`m === 'versus' ? …`) — 25 of them on
+       2 Dec 2026, once every action labelled by its state had lost its pressed state */
+    expect(
+      pressedBtns.filter((b) => stated(b).some((s) => s.switches.length)).length,
+    ).toBeGreaterThanOrEqual(20)
+  })
+
+  it('carries no pressed state where its label switches on that same state', () => {
+    /**
+     * The rule in index.css above `.btn.is-on`: where the LABEL names the state — ▶ Run / ⏸ Pause,
+     * ■ Stop / ▶ Play, Show / Hide, Pin / Unpin, a mode button that names the mode you are in —
+     * the button is an action. `aria-pressed` on it contradicts its own words ("Pause, pressed"
+     * while nothing is paused), and under the shared rule `false` also draws it hollow, so the
+     * one control you came to press goes grey whenever its state is the resting one.
+     *
+     * Asked as a RULE rather than a list: the label's `? :` or `&&` and the attribute read the
+     * same names. A choice mapped over its options reads the option (`m === 'versus'`) where its
+     * state reads the selection (`mode === m`), and is left alone. The fix is to drop the
+     * attribute (and a switched `is-on` with it), or — for a real toggle whose words stay the
+     * same — to take the switching marker out of the name with `aria-hidden`, or name an
+     * icon-only one with a fixed `aria-label`. A panel opener says `aria-expanded`.
+     */
+    const offenders = pressedBtns.filter(namesItsState).map(
+      (b) =>
+        `${b.where} ${stated(b)
+          .map((s) => s.state)
+          .join(',')}`,
+    )
+    expect(offenders, 'an action labelled by its state, announced and drawn as a choice').toEqual(
+      [],
+    )
   })
 })
