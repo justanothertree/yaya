@@ -5,8 +5,8 @@ import { BACKOFF_MS, START, startWithOneRetry, transient } from './supabase-star
 /**
  * The db-guards job's `supabase start`, which is the step that has failed this job every time it
  * has failed for a reason that was not the code: a host port already taken (54324 on 16 and
- * 17 Nov, 54322 on 1 Dec at 61bcdec) and the image registry answering "Rate exceeded". Each was
- * a manual re-run, and each re-run passed.
+ * 17 Nov; 54322 twice on 17 Nov and once on 1 Dec at 61bcdec) and the image registry answering
+ * "Rate exceeded". Each was a manual re-run, and each re-run passed.
  *
  * What these tests hold it to is the SHAPE of a resilient start, not the script's own sums:
  * a clean slate before every attempt, exactly one more attempt and only for a failure that is
@@ -126,6 +126,24 @@ describe('what counts as the world failing rather than the code', () => {
   })
   it('nor a broken seed that follows a rate limit the CLI already recovered from', () => {
     expect(transient(recoveredPull + seedBroke.out)).toBe(false)
+  })
+  /* found in the third review: every give-up fixture had a limit in it, so reading the whole
+     output again, or counting any give-up as the world's, stayed green */
+  it('nor a pull the CLI gave up on for a reason of its own, after a limit it got round', () => {
+    const noSuchTag =
+      'failed to pull docker image from all registries: public.ecr.aws/supabase/x:v1 attempt 1: ' +
+      'manifest unknown; ghcr.io/supabase/x:v1 attempt 3: manifest unknown; supabase/x:v1 attempt 3: ' +
+      'manifest unknown\n'
+    expect(transient(recoveredPull + noSuchTag)).toBe(false)
+  })
+  /* the CLI waits for every image and gives up once, one line per image that failed */
+  it('reads every image the CLI gave up on, not only the last', () => {
+    const twoGaveUp =
+      'failed to pull docker image from all registries: public.ecr.aws/supabase/storage-api:v1.84.19 ' +
+      'attempt 3: error from registry: Rate exceeded\n' +
+      'failed to pull docker image from all registries: public.ecr.aws/supabase/edge-runtime:v1 ' +
+      'attempt 3: unexpected EOF\n'
+    expect(transient(twoGaveUp)).toBe(true)
   })
   it('nor one after a limit the CLI got round by pulling from the next registry', () => {
     expect(transient(recoveredByFallback + seedBroke.out)).toBe(false)

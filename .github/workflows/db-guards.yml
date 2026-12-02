@@ -90,7 +90,8 @@ jobs:
         with:
           version: 2.122.0
 
-      # ⚠️ AND THE PORT IT LOST ON 1 Dec WAS NOT ANOTHER CONTAINER'S. At 61bcdec
+      # ⚠️ AND 54322 HAS GONE THE SAME WAY THREE TIMES, never to another container: runs 44032429852
+      # and 44173594054 on 17 Nov and 61bcdec on 1 Dec. At 61bcdec
       # `supabase_db_yaya` failed to bind 0.0.0.0:54322 on a fresh VM where this job had started
       # nothing yet — so there was no leftover to hold it. The likely holder is the kernel itself:
       # 54320–54329 sit inside Linux's ephemeral range (32768–60999), from which every OUTGOING
@@ -104,7 +105,8 @@ jobs:
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
           sysctl net.ipv4.ip_local_port_range
 
-      # ⚠️ WITHOUT THE MAIL CATCHER, BECAUSE IT IS THE ONE CONTAINER THAT HAS EVER FAILED HERE.
+      # ⚠️ WITHOUT THE MAIL CATCHER, BECAUSE IT WAS THE FIRST CONTAINER TO FAIL HERE THIS WAY — and
+      # not the last: the database lost 54322 the same way three times (see the step above).
       # Twice in two days this job died on
       #   failed to bind host port 0.0.0.0:54324/tcp: address already in use
       # starting `supabase_inbucket_yaya`, after the schema had seeded and before a line of SQL

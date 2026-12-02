@@ -5,10 +5,12 @@
  * It exists because `supabase start` is where this job has failed whenever it failed for a reason
  * that was never the code's, and each time the fix was a manual re-run that passed:
  *
- *   - a host port already taken: 54324 on 16 and 17 Nov (the mail catcher, since excluded) and
- *     54322 on 1 Dec at 61bcdec, where `supabase_db_yaya` could not bind
- *     `0.0.0.0:54322/tcp: address already in use`;
- *   - the image registry answering "Rate exceeded" (same run). The CLI retries that itself after
+ *   - a host port already taken: 54324 on 16 and 17 Nov (the mail catcher, since excluded), and
+ *     54322 three times — runs 44032429852 and 44173594054 on 17 Nov and 61bcdec on 1 Dec — where
+ *     `supabase_db_yaya` could not bind `0.0.0.0:54322/tcp: address already in use`. One of the
+ *     three (the 17 Nov evening run) printed no rate limit at all, so the port is not a side
+ *     effect of the registry;
+ *   - the image registry answering "Rate exceeded" (1 Dec). The CLI retries that itself after
  *     4s, and that time it was enough; the pulls went through and the port failed afterwards.
  *
  * So it does three things, and the order is the point:
@@ -63,7 +65,10 @@ export const BACKOFF_MS = 30_000
  * @param {string} out
  */
 export const transient = (out) => {
-  const gaveUp = out.lastIndexOf('failed to pull docker image from all registries')
+  /* the FIRST give-up, and everything after it: the CLI waits for every image and fails once,
+     one line per image, so the last line alone is one image's reason (found in the third review).
+     Nothing in a start prints this phrase except as that fatal error. */
+  const gaveUp = out.indexOf('failed to pull docker image from all registries')
   if (gaveUp >= 0 && /rate exceeded|toomanyrequests/i.test(out.slice(gaveUp))) return true
   return /failed to start docker container[^\n]*address already in use/i.test(out)
 }
