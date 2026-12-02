@@ -136,7 +136,19 @@ describe('what counts as the world failing rather than the code', () => {
       'manifest unknown\n'
     expect(transient(recoveredPull + noSuchTag)).toBe(false)
   })
-  /* the CLI waits for every image and gives up once, one line per image that failed */
+  /* found in the fourth review: an attempt carries docker pull's own output, so the limit sits
+     lines below the phrase, as it did for logflare and storage-api on 1 Dec. Every fixture above
+     put them on one line, and reading only the phrase's line passed them all. */
+  it('reads a give-up whose limit is lines below the phrase, as docker prints it', () => {
+    const asPrinted =
+      'failed to pull docker image from all registries: public.ecr.aws/supabase/logflare:1.50.15 ' +
+      'attempt 1: 1.50.15: Pulling from supabase/logflare\n' +
+      'c0cb7126d877: Pulling fs layer\n71eb50013731: Pulling fs layer\n' +
+      'error from registry: Rate exceeded; ghcr.io/supabase/logflare:1.50.15 attempt 3: ' +
+      'error from registry: Rate exceeded\n'
+    expect(transient(asPrinted)).toBe(true)
+  })
+  /* the CLI waits for every image and gives up once, one entry per image that failed */
   it('reads every image the CLI gave up on, not only the last', () => {
     const twoGaveUp =
       'failed to pull docker image from all registries: public.ecr.aws/supabase/storage-api:v1.84.19 ' +
@@ -209,7 +221,9 @@ describe('starting the throwaway database', () => {
       const sleptAt = w.calls.indexOf(`sleep ${BACKOFF_MS}`)
       expect(sleptAt).toBeGreaterThan(starts[0])
       expect(sleptAt).toBeLessThan(starts[1])
-      expect(at(w.calls, 'supabase stop').some((i) => i > starts[0] && i < starts[1])).toBe(true)
+      /* --no-backup here above all: this is the stop that throws away a half-built volume */
+      const between = at(w.calls, 'supabase stop').filter((i) => i > starts[0] && i < starts[1])
+      expect(between.map((i) => w.calls[i])).toEqual(['supabase stop --no-backup'])
       /* and what the failed attempt left standing is removed before the second */
       const removed = w.calls.indexOf('docker rm -f failed1')
       expect(removed).toBeGreaterThan(starts[0])

@@ -66,8 +66,11 @@ export const BACKOFF_MS = 30_000
  */
 export const transient = (out) => {
   /* the FIRST give-up, and everything after it: the CLI waits for every image and fails once,
-     one line per image, so the last line alone is one image's reason (found in the third review).
-     Nothing in a start prints this phrase except as that fatal error. */
+     one ENTRY per image, so the last entry alone is one image's reason (found in the third review).
+     ⚠️ AN ENTRY IS NOT A LINE (found in the fourth): each attempt carries docker's own output, so
+     "Pulling from …" and layer lines usually sit between the phrase and the limit. Reading only
+     the line that holds the phrase would miss every real one. Nothing in a start prints this
+     phrase except as that fatal error. */
   const gaveUp = out.indexOf('failed to pull docker image from all registries')
   if (gaveUp >= 0 && /rate exceeded|toomanyrequests/i.test(out.slice(gaveUp))) return true
   return /failed to start docker container[^\n]*address already in use/i.test(out)
