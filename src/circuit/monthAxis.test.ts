@@ -55,8 +55,9 @@ describe('the months along the Monthly totals strip', () => {
   })
 
   it('reads July 2025 to December 2026 the way the calendar does, with the year where it changes', () => {
-    /* the span of the board's logs on 1 Dec 2026: the first is 23 Jul 2025 */
-    const axis = monthAxis(['2025-07-23', '2026-12-01'])
+    /* the span of the board's logs on 1 Dec 2026: the first is 23 Jul 2025, and a log in March
+       2026 keeps every silence under a year (see 'a gap longer than a year' below) */
+    const axis = monthAxis(['2025-07-23', '2026-03-15', '2026-12-01'])
     expect(axis.map((m) => m.label)).toEqual([
       'Jul 2025',
       'Aug',
@@ -85,7 +86,7 @@ describe('the months along the Monthly totals strip', () => {
    * is that no two columns can be READ as the same month.
    */
   it('reads as a different month in every column, over more than two years', () => {
-    const axis = monthAxis(['2024-11-15', '2025-06-30', '2027-02-03'])
+    const axis = monthAxis(['2024-11-15', '2025-06-30', '2026-05-01', '2027-02-03'])
     const want = calendar(2024, 10, 28)
     expect(want[0]).toBe('2024-11')
     expect(want.at(-1)).toBe('2027-02')
@@ -95,7 +96,7 @@ describe('the months along the Monthly totals strip', () => {
   })
 
   it('names the year under every January', () => {
-    const axis = monthAxis(['2024-11-15', '2027-02-03'])
+    const axis = monthAxis(['2024-11-15', '2025-06-30', '2026-05-01', '2027-02-03'])
     const januaries = axis.filter((m) => m.ym.endsWith('-01'))
     expect(januaries.map((m) => m.label)).toEqual(['Jan 2025', 'Jan 2026', 'Jan 2027'])
   })
@@ -110,6 +111,41 @@ describe('the months along the Monthly totals strip', () => {
       'Jan 2026',
       'Feb',
     ])
+  })
+})
+
+/**
+ * ⚠️ FOUND IN REVIEW: filling first to last had no bound. Nothing limits a log's date — the Log
+ * page's date field has no min or max, and Chrome commits a half-typed year (0202) — so one log in
+ * the wrong year drew some twenty thousand empty columns and recomputed every one on each edit.
+ * A year of empty months is filled; a longer silence is a gap, and the month after it says its year.
+ */
+describe('a gap longer than a year', () => {
+  it('is filled up to a year of empty months', () => {
+    /* 2024-01 and 2025-02 have twelve months between them: all drawn */
+    expect(monthAxis(['2024-01-05', '2025-02-05'])).toHaveLength(14)
+  })
+
+  it('is not filled past that, and the month after it names its year', () => {
+    /* thirteen months between 2024-01 and 2025-03: not filled */
+    expect(monthAxis(['2024-01-05', '2025-03-05'])).toEqual([
+      { ym: '2024-01', label: 'Jan 2024' },
+      { ym: '2025-03', label: 'Mar 2025' },
+    ])
+  })
+
+  it('keeps a mistyped year to one column, labelled as the year it says', () => {
+    const axis = monthAxis(['0202-11-30', '2025-07-23', '2026-03-15', '2026-12-01'])
+    /* the stray month, then July 2025 to December 2026: 1 + 18 */
+    expect(axis).toHaveLength(19)
+    expect(axis[0]).toEqual({ ym: '0202-11', label: 'Nov 202' })
+    expect(axis[1]).toEqual({ ym: '2025-07', label: 'Jul 2025' })
+    expect(readAxis(axis.slice(1).map((m) => m.label))).toEqual(calendar(2025, 6, 18))
+  })
+
+  it('writes a two-digit year as itself, not as the 1900s `Date` would make of it', () => {
+    /* "25" typed for 2025 is the year 25 to a date field */
+    expect(monthAxis(['0025-03-01', '2026-01-10'])[0]).toEqual({ ym: '0025-03', label: 'Mar 25' })
   })
 })
 

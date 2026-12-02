@@ -56,10 +56,14 @@ export function Charts({
   // people scoped to the viewed circuit (shared filter)
   const people = useMemo(() => peopleInGroup(state.people, viewGroup), [state.people, viewGroup])
   const curMonth = todayMonth()
-  const months = useMemo(
-    () => [...new Set(state.logs.map((l) => l.date.slice(0, 7)))].sort(),
-    [state.logs],
-  )
+  /* ⚠️ THE MONTHS OF THE PEOPLE DRAWN, as Monthly totals takes them (found in review): from every
+     circuit's logs, a circuit whose only month was March opened on another circuit's December. */
+  const months = useMemo(() => {
+    const drawn = new Set(people.map((p) => p.id))
+    return [
+      ...new Set(state.logs.filter((l) => drawn.has(l.personId)).map((l) => l.date.slice(0, 7))),
+    ].sort()
+  }, [people, state.logs])
   const [picked, setPicked] = useState('')
   const ym =
     picked || (months.includes(curMonth) ? curMonth : months[months.length - 1] || curMonth)

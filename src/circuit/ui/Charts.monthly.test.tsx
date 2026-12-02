@@ -71,6 +71,16 @@ describe('Monthly totals, for the circuit on view', () => {
     expect(screen.queryByText('Monthly totals')).toBeNull()
   })
 
+  /* found in review: the race chart above took its month from every circuit's logs, so a circuit
+     whose only month was March opened on another circuit's December — and the strip below, hidden
+     because "the race chart already shows that month", hid the circuit's only data with it */
+  it('leaves a one-month circuit its month in the race chart above', () => {
+    state = board([log('ana', '2026-03-05'), log('bo', '2025-07-23'), log('bo', '2026-12-01')])
+    render(<Charts viewGroup="g1" />)
+    expect(screen.getAllByText('March 2026').length).toBeGreaterThan(0)
+    expect(screen.queryByText('December 2026')).toBeNull()
+  })
+
   it('runs across everybody’s months when no circuit is picked', () => {
     state = board([log('ana', '2026-01-10'), log('bo', '2025-11-23')])
     render(<Charts />)
