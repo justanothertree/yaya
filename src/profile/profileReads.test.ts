@@ -114,8 +114,14 @@ describe('the activity reads put a workout on the day it was logged', () => {
   ] as const)('%s, west of UTC', async (_name, load) => {
     vi.stubEnv('TZ', 'America/New_York')
     try {
-      const r = await load(client(ok([workout, rating])), 'ada')
+      /* ⚠️ IN THE SERVER'S OWN ORDER, found in review. `get_member_activity` ends `order by at desc`
+         on the stamps it made, so the rating (00:30Z) comes before the workout (00:00Z). A fixture
+         in the other order hid that moving the workout's `at` broke the newest-first list. */
+      const r = await load(client(ok([rating, workout])), 'ada')
       if (!r.ok) throw new Error('expected an answer')
+      /* newest first, by the reader's calendar: the workout was logged for 1 Dec, the rating
+         was made at 7:30pm on 30 Nov here */
+      expect(r.data.map((a) => a.kind)).toEqual(['circuit_log', 'rating'])
       expect(new Date(r.data[0].at).toLocaleDateString('en-CA')).toBe('2026-12-01')
       // and the sentence the block draws says that day, as this reader's calendar writes it
       expect(activityLine(r.data[0])).toContain(new Date(2026, 11, 1, 12).toLocaleDateString())
@@ -124,6 +130,13 @@ describe('the activity reads put a workout on the day it was logged', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+
+  it('keeps a list with no workout in it exactly as the server sent it', async () => {
+    const older = { kind: 'rating', at: '2026-11-30T10:00:00Z', detail: 'Older', score: 70 }
+    const r = await loadActivity(client(ok([rating, older])), 'ada')
+    if (!r.ok) throw new Error('expected an answer')
+    expect(r.data).toEqual([rating, older])
   })
 })
 

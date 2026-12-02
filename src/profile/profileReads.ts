@@ -35,14 +35,21 @@ async function list<T>(q: PromiseLike<Answer>): Promise<Read<T[]>> {
  * and `get_member_activity` casts it to that date's UTC midnight — west of UTC, the evening before,
  * so the Activity block dated a workout a day early. It is re-anchored to the logged day's local
  * midnight (`calendarAt`), as the Feed's reader does; every other kind carries a real clock.
+ *
+ * ⚠️ AND THE LIST IS PUT BACK IN ORDER AFTERWARDS, found in review. The server's `order by at desc`
+ * was made on the stamps this moves, so a rating made at 7:30pm on 30 Nov here (00:30Z) arrived
+ * above a workout logged for 1 Dec (00:00Z) and stayed there once the workout moved to 1 Dec —
+ * an earlier date above a later one. The Feed re-sorts in `mergeEvents`; this list has nothing
+ * downstream that would, so it is sorted here. A stable sort, so a list with no workout in it is
+ * exactly what the server sent.
  */
+export function workoutsOnTheirDay<T extends { kind: string; at: string }>(items: T[]): T[] {
+  const moved = items.map((a) => (a.kind === 'circuit_log' ? { ...a, at: calendarAt(a.at) } : a))
+  return moved.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+}
+
 const onItsDay = (r: Read<ActivityItem[]>): Read<ActivityItem[]> =>
-  r.ok
-    ? {
-        ok: true,
-        data: r.data.map((a) => (a.kind === 'circuit_log' ? { ...a, at: calendarAt(a.at) } : a)),
-      }
-    : r
+  r.ok ? { ok: true, data: workoutsOnTheirDay(r.data) } : r
 
 export const loadActivity = (sb: Rpc, u: string) =>
   list<ActivityItem>(sb.rpc('get_member_activity', { p_username: u, p_limit: 20 })).then(onItsDay)

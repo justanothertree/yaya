@@ -41,8 +41,18 @@ const KINDS: ReadonlySet<string> = new Set<FeedKind>([
  * LOCAL midnight (`calendarAt`), and `at` itself is moved rather than a day field added beside it:
  * `mergeEvents` sorts by `at` and `groupByDay` buckets by it, and a day that disagreed with the
  * order would split one day into two headings. Every other kind carries a real clock.
+ *
+ * ⚠️ AND NEVER LATER THAN NOW, found in review. The day is the LOGGER's, and it can be ahead of
+ * the reader's: a friend in London logs a 7am workout for Tue 1 Dec while it is 11pm on Mon 30 Nov
+ * in California, and the row has already arrived. At 1 Dec's local midnight it sat in the reader's
+ * future, and a newest-first feed opened with a "Tue, Dec 1" heading above Today. Held at now, it
+ * is the newest thing under Today, which is where it was before any of this.
  */
-const whenOf = (kind: string, at: string): string => (kind === 'circuit_log' ? calendarAt(at) : at)
+const whenOf = (kind: string, at: string, now: number): string => {
+  if (kind !== 'circuit_log') return at
+  const day = calendarAt(at)
+  return Date.parse(day) > now ? new Date(now).toISOString() : day
+}
 
 /**
  * One row from the RPC into one event.
@@ -52,7 +62,7 @@ const whenOf = (kind: string, at: string): string => (kind === 'circuit_log' ? c
  * both would render as a blank line in the middle of the feed — which reads as missing data
  * when it is really a client that is older than its server. Dropping it is the honest failure.
  */
-export function toEvent(r: Record<string, unknown>): FeedEvent | null {
+export function toEvent(r: Record<string, unknown>, now = Date.now()): FeedEvent | null {
   const kind = String(r.kind ?? '')
   if (!KINDS.has(kind)) return null
   const at = String(r.at ?? '')
@@ -75,7 +85,7 @@ export function toEvent(r: Record<string, unknown>): FeedEvent | null {
     id,
     who: String(r.who ?? ''),
     name: String(r.name ?? r.who ?? ''),
-    at: whenOf(kind, at),
+    at: whenOf(kind, at, now),
     until: typeof r.until === 'string' ? r.until : null,
     detail: typeof r.detail === 'string' ? r.detail : null,
     score: num(r.score),
@@ -108,7 +118,10 @@ export async function fetchFeed(
   scope: FeedScope = 'you_and_friends',
 ): Promise<FeedEvent[]> {
   /* the workbench's rows are stamped as the server stamps them, so they take the same translation */
-  if (previewMember) return previewFeed(scope).map((e) => ({ ...e, at: whenOf(e.kind, e.at) }))
+  if (previewMember) {
+    const now = Date.now()
+    return previewFeed(scope).map((e) => ({ ...e, at: whenOf(e.kind, e.at, now) }))
+  }
   const { data, error } = await getSupabaseClient().rpc('feed_recent', {
     p_from: fromISO,
     p_to: toISO,
@@ -116,8 +129,10 @@ export async function fetchFeed(
     p_scope: scope,
   })
   if (error || !Array.isArray(data)) return []
+  /* one clock for the whole answer, and never map's index as it: see whenOf */
+  const now = Date.now()
   return (data as Array<Record<string, unknown>>)
-    .map(toEvent)
+    .map((r) => toEvent(r, now))
     .filter((e): e is FeedEvent => e !== null)
 }
 

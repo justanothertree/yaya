@@ -194,7 +194,11 @@ describe('a workout lands on the day it was logged', () => {
     }
   })
 
-  it('is the logged day in every zone, east of UTC as much as west', () => {
+  /* ⚠️ A ROW THAT ARRIVES, that is. East of UTC the server holds a workout back until its UTC
+     midnight has passed (feed_recent keeps `at < now`), so in Sydney this morning's workout is
+     missing until 11am — a server gap no client can reach, named in the PR rather than covered
+     here. What this asks is that a row which does arrive is filed on its logged day. */
+  it('is the logged day in every zone, for a row that arrives', () => {
     for (const tz of [
       'Pacific/Honolulu',
       'America/Los_Angeles',
@@ -214,6 +218,25 @@ describe('a workout lands on the day it was logged', () => {
       } finally {
         vi.unstubAllEnvs()
       }
+    }
+  })
+
+  /* found in review: the logger's day can be ahead of the reader's. A friend in London logs a
+     7am workout against Tue 1 Dec while it is still 11pm on Mon 30 Nov in California, and the
+     row has already arrived. Filed at 1 Dec's local midnight it was in the reader's future, and
+     the newest-first feed opened with a "Tue, Dec 1" heading above Today. */
+  it('never files a workout in the reader’s future', () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles')
+    try {
+      const now = Date.parse('2026-12-01T07:00:00Z') /* 11pm on 30 Nov in California */
+      const log = toEvent(ROW, now)!
+      expect(Date.parse(log.at)).toBeLessThanOrEqual(now)
+      expect(new Date(log.at).toLocaleDateString('en-CA')).toBe('2026-11-30')
+      /* and a workout for a day already begun here is still that day */
+      const later = Date.parse('2026-12-01T20:00:00Z')
+      expect(new Date(toEvent(ROW, later)!.at).toLocaleDateString('en-CA')).toBe('2026-12-01')
+    } finally {
+      vi.unstubAllEnvs()
     }
   })
 
