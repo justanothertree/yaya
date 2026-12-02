@@ -104,7 +104,7 @@ function What({ e }: { e: FeedEvent }) {
       </span>
     )
   if (e.kind === 'comment') {
-    const { verb, noun } = commentParts(e)
+    const { verb, noun, quote, result } = commentParts(e)
     return (
       <span className="feed-what">
         <span className="muted feed-verb">{verb}</span>
@@ -116,8 +116,11 @@ function What({ e }: { e: FeedEvent }) {
         ) : (
           <span className="feed-noun">{noun}</span>
         )}
-        {/* the server sent at most 80 characters on one line; this is all of what travels */}
-        {e.detail ? <q className="muted feed-quote">{e.detail}</q> : null}
+        {/* the server sent at most 80 characters on one line; this is all of what travels. A Lab
+            note's recorded result rides in those characters as a marker, so it is taken off and
+            drawn as what it is -- never the marker, and never an empty quote beside it */}
+        {quote ? <q className="muted feed-quote">{quote}</q> : null}
+        {result ? <span className="muted feed-sub feed-result">{result}</span> : null}
       </span>
     )
   }
@@ -312,7 +315,12 @@ export function FeedRoom({ authed }: { authed: boolean }) {
                         {e.mine ? 'You' : <a href={pageOf(e.who)}>{e.name}</a>}
                       </span>
                       <What e={e} />
-                      <span className="muted feed-when">{clock(e.at)}</span>
+                      {/* a workout is a day with no clock (cloud.ts stamps it at that day's local
+                          midnight), so any time here would be invented; the cell stays, so the
+                          row keeps its columns */}
+                      <span className="muted feed-when">
+                        {e.kind === 'circuit_log' ? null : clock(e.at)}
+                      </span>
                     </li>
                   ))}
                 </ul>

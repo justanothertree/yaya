@@ -21316,6 +21316,11 @@ button.chron-runnote-n {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* a Lab note's recorded result, out of the same 80 characters, so it wraps the same way */
+.feed-result {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .feed-score {
   font-weight: 600;
 }
