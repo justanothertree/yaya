@@ -353,12 +353,49 @@ function gameIn(hash: string): GameId | null {
  * ⚠️ THE CURRENT HASH WINS WHEN IT NAMES A GAME, AND THAT IS A CORRECTION. The landing hash used
  * to win whenever it was a games hash at all, so a tab opened on `#games` — or refreshed on the
  * Minions room, whose address bar says `#games` — answered the menu to every later link,
- * `#games?play=minions` included, and a tab opened from a Snake challenge reopened Snake. The
- * landing hash is still needed, but only for what it was kept for: an alias like `#minions` has
- * been rewritten to a bare `#games` by the time the room mounts, and that names nothing.
+ * `#games?play=minions` included, and a tab opened from a Snake challenge reopened Snake for a
+ * link that named another game. The landing hash is still needed, but only for what it was kept
+ * for: an alias like `#minions` has been rewritten to a bare `#games` by the time the room mounts,
+ * and that names nothing — and only for the room's FIRST opening, which gamesEntrance decides.
  *
  * ⚠️ AND ONLY A GAMES BASE NAMES A GAME. `?room=` is Chat's word too (`#chat?room=` opens a
  * thread), so reading the query whatever the base said took a chat link for a Snake room.
  */
 export const gameFromHash = (landedAt: string, nowAt: string): GameId | null =>
   gameIn(nowAt) ?? gameIn(landedAt)
+
+/** The games room's way in, for one visit — see gamesEntrance. */
+export type GamesEntrance = {
+  /** the game a mount opens with, given the hash now */
+  onMount: (nowAt: string) => GameId | null
+  /** a mount has been committed, so the landing hash has done its job */
+  opened: () => void
+  /** the game a hashchange asks for, or null to leave the room as it is */
+  onHash: (nowAt: string) => GameId | null
+}
+
+/**
+ * The games room's way in: the landing hash for the first opening of the visit, and after that
+ * only the hash as it is.
+ *
+ * ⚠️ ONCE, BECAUSE IT IS A FACT ABOUT HOW THE TAB ARRIVED, NOT ABOUT WHERE IT IS. It was asked on
+ * every mount and every hashchange for the life of the tab, so a tab that landed on a Snake
+ * challenge reopened Snake every time Games was pressed in the nav — the nav's link is a bare
+ * `#games`, which names nothing, so the landing hash answered — and a tab that landed on
+ * `#minions` always opened Minions. A pinned games window did the same on any walk to a page that
+ * names no game, `#paint` or `#chat`, jumping back to the landing game from the corner of the
+ * screen.
+ *
+ * ⚠️ SPENT BY A COMMITTED MOUNT, never by a render: React renders a mount twice in development
+ * and may discard one, so `onMount` only reads and `opened` is what the room calls from an effect.
+ */
+export function gamesEntrance(landedAt: string): GamesEntrance {
+  let landing = landedAt
+  return {
+    onMount: (nowAt) => gameFromHash(landing, nowAt),
+    opened: () => {
+      landing = ''
+    },
+    onHash: (nowAt) => gameIn(nowAt),
+  }
+}

@@ -10,6 +10,7 @@ import {
   pairOf,
   petWide,
   posedAt,
+  reachRuler,
   stagesOf,
   NO_STAGES,
   wound,
@@ -536,5 +537,59 @@ describe('a drawn follow-through', () => {
     const b = movesOf(withAfter).find((m) => m.from === 'hit')!
     expect(b.reach, 'reach').toBeCloseTo(a.reach, 10)
     expect(b.bite, 'bite').toBe(a.bite)
+  })
+})
+
+/**
+ * The reach ruler Paint draws over a hit layer.
+ *
+ * ⚠️ IT MUST STAND WHERE THE PARK'S SCORING SAYS FULL REACH IS, WITH THE BUDGET. The number
+ * beside it is movesOf(art, allowed), which measures a hit against a body that includes any part
+ * past the allowance — inPlay turns an asleep tell into body, and body is what reach is measured
+ * in. The ruler measured the body with every tell left out, so with a tell asleep it stood short
+ * of where full reach is, and a hit drawn exactly to it read less than full beside it.
+ *
+ * ⚠️ ASKED THROUGH THE PARK'S OWN DOOR, not through a body box: a hit is drawn out to the ruler's
+ * far mark and another to the edge of the page, and movesOf scores both. Full reach is the edge
+ * here, because the asleep tell makes the body too tall for 1.6 of it to fit the page.
+ *
+ * ⚠️ ONE-SIDED, AND SAYS SO: the ruler's box is padded (see reachRuler), so its mark sits past
+ * where full reach begins. What is asserted is that it is never SHORT of it.
+ */
+describe('the reach ruler', () => {
+  /** body, wing, head and leg around (0.49, 0.65); a tall wind-up raised above the head; a hit */
+  const raised = (hitTo: number): Drawing => ({
+    v: 1,
+    name: 'raised',
+    ratio: 1,
+    bg: null,
+    layers: ['body', 'hit', 'wing', 'head', 'leg', 'tell'],
+    strokes: [
+      stroke({ l: 0, p: [0.45, 0.6, 0.55, 0.7] }),
+      stroke({ l: 1, p: [0.5, 0.65, hitTo, 0.65] }),
+      stroke({ l: 2, p: [0.42, 0.6, 0.47, 0.64] }),
+      stroke({ l: 3, p: [0.48, 0.56, 0.52, 0.6] }),
+      stroke({ l: 4, p: [0.47, 0.7, 0.49, 0.74] }),
+      stroke({ l: 5, p: [0.5, 0.3, 0.5, 0.56] }),
+    ],
+  })
+  const reachAt = (hitTo: number, allowed: number) =>
+    movesOf(raised(hitTo), allowed).find((m) => m.from === 'hit')!.reach
+
+  it('names the layers as the parts they say', () => {
+    expect(rigOf(raised(0.6)).map((p) => p.kind)).toEqual(raised(0.6).layers)
+  })
+
+  it('is never short of the full reach the park scores, with the tell asleep or awake', () => {
+    /* four allowed: hit, wing, head, leg — the tell is the fifth and sleeps. five: it wakes. */
+    for (const allowed of [4, 5]) {
+      const ruler = reachRuler(raised(0.6), allowed)!
+      expect([allowed, reachAt(ruler.right, allowed)]).toEqual([allowed, reachAt(1, allowed)])
+    }
+  })
+
+  /* ⚠️ and the asleep case is the one that moves it: the body it measures is taller */
+  it('stands further out while the tell sleeps than once it wakes', () => {
+    expect(reachRuler(raised(0.6), 4)!.right).toBeGreaterThan(reachRuler(raised(0.6), 5)!.right)
   })
 })

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ALL_SECTIONS,
   gameFromHash,
+  gamesEntrance,
   MINIONS_AT,
   navFor,
   PLACES,
@@ -275,6 +276,76 @@ describe('the game a hash names', () => {
   it('takes a park invite and a play= from the current hash over an older landing', () => {
     expect(gameFromHash('#snake?room=abc', '#games?play=park&park=host')).toBe('park')
     expect(gameFromHash('#minions', '#games?play=snake')).toBe('snake')
+  })
+})
+
+/**
+ * The games room's way in, over a whole visit.
+ *
+ * ⚠️ THE LANDING HASH IS GOOD FOR ONE OPENING. It is kept because App rewrites an alias like
+ * `#minions` to a bare `#games` before the room mounts — but it was asked on EVERY mount and every
+ * hashchange for the life of the tab, so a tab opened from a Snake challenge reopened Snake each
+ * time Games was pressed in the nav, and a pinned games window jumped back to the landing game
+ * whenever somebody walked to `#paint`.
+ */
+describe('the games room, over a visit', () => {
+  it('opens a Snake challenge on the first mount, and the menu when Games is pressed later', () => {
+    const e = gamesEntrance('#snake?room=abc')
+    /* App keeps the query when it rewrites the alias, so either hash the mount sees is Snake */
+    expect(e.onMount('#snake?room=abc')).toBe('snake')
+    expect(e.onMount('#games?room=abc')).toBe('snake')
+    e.opened()
+    /* walked to #paint, the room unmounted; the nav's Games link is a bare #games */
+    expect(e.onMount('#games')).toBeNull()
+    /* or pressed from the room's own menu, which never writes the hash back */
+    expect(e.onHash('#games')).toBeNull()
+  })
+
+  it('opens the Minions room a tab landed on, once', () => {
+    for (const landed of ['#minions', '#pets']) {
+      const e = gamesEntrance(landed)
+      /* before App's rewrite and after it */
+      expect([landed, e.onMount(landed), e.onMount('#games')]).toEqual([
+        landed,
+        'minions',
+        'minions',
+      ])
+      e.opened()
+      expect([landed, e.onMount('#games')]).toEqual([landed, null])
+    }
+  })
+
+  /* ⚠️ "Navigating to #paint names no game, so this leaves the room on whatever it was showing" */
+  it('leaves a pinned games window alone when somebody walks to a page that names no game', () => {
+    for (const landed of ['#snake?room=abc', '#minions', '#pets', '#games?play=park&park=host']) {
+      const e = gamesEntrance(landed)
+      e.onMount(landed)
+      e.opened()
+      for (const to of ['#paint', '#chat', '#chat?room=abc', '#home', '#games'])
+        expect([landed, to, e.onHash(to)]).toEqual([landed, to, null])
+    }
+  })
+
+  it('still follows a later link that names a game, on a hashchange or a mount', () => {
+    const e = gamesEntrance('#minions')
+    e.opened()
+    expect(e.onHash('#games?room=xyz')).toBe('snake')
+    expect(e.onHash(MINIONS_AT)).toBe('minions')
+    expect(e.onMount('#games?play=park&park=host')).toBe('park')
+  })
+
+  /* ⚠️ React renders a mount twice in development and may throw a render away; only a COMMITTED
+     mount spends the landing hash, or StrictMode alone would open the menu for #minions */
+  it('keeps the landing hash for every render until a mount is committed', () => {
+    const e = gamesEntrance('#minions')
+    for (let i = 0; i < 3; i++) expect(e.onMount('#games')).toBe('minions')
+  })
+
+  it('opens the menu for a tab that landed on no game, from the first mount', () => {
+    for (const landed of ['', '#home', '#paint', '#games', '#chat?room=abc']) {
+      const e = gamesEntrance(landed)
+      expect([landed, e.onMount('#games')]).toEqual([landed, null])
+    }
   })
 })
 

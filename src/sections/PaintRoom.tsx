@@ -63,7 +63,7 @@ import { drawParty } from '../party/draw'
 import { applyLayerOp, type LayerOp, type Stack } from '../draw/layerOps'
 import { paintSession } from '../draw/session'
 import { petsSaved, petsTrouble, savePet } from '../pets/pets'
-import { asleepLine, budgetFrom, fightRow } from '../pets/budget'
+import { asleepLine, budgetFrom, fightRow, sleeping } from '../pets/budget'
 import { madeNote, type Note } from '../pets/madeNote'
 import { subscribeWins, winsWith } from '../park/records'
 import { MINIONS_AT } from '../nav/places'
@@ -80,7 +80,6 @@ import {
   notBodyLayers,
   partOf,
   type PartKind,
-  isMovePart,
 } from '../pets/rig'
 import { MoveShow } from '../pets/MoveShow'
 import { saysOf, temperOf } from '../park/temper'
@@ -158,7 +157,7 @@ const spellSays = (
 
 import { CAST } from '../park/cast'
 import { ALL_CASTS } from '../park/loadout'
-import { movesOf, stagesOf, type Attack } from '../pets/attack'
+import { movesOf, reachRuler, stagesOf, type Attack } from '../pets/attack'
 import { AlsoTogether } from '../ui/AlsoTogether'
 import { useVoiceSession } from '../voice/useVoiceSession'
 import { MapMaker } from '../park/MapMaker'
@@ -1899,7 +1898,7 @@ export function PaintRoom() {
    * out while you draw them, and an asleep one has neither — a readout that simply went away
    * would look like the stroke had not counted, which is the opposite of what happened.
    */
-  const layerAsleep = !!petStep && petBudget.asleep.some((p) => p.layer === layer)
+  const layerAsleep = !!petStep && sleeping(petBudget).some((p) => p.layer === layer)
 
   /**
    * ⚠️ REBUILT FROM THE PICKERS EVERY TIME, which is what makes the colour and the size live:
@@ -2113,42 +2112,14 @@ export function PaintRoom() {
    * gets a line, and the space between them is the whole of what "further reaches further"
    * means. A rule you can see is a rule you can aim at.
    *
-   * ⚠️ AND THE NUMBERS COME FROM THE SAME SUM drawnAttacks USES, including the rescue for a
-   * body too big for its page: where there is room the far mark sits at 1.6 body-heights, and
-   * where there is not it sits at the edge of the paper, because that is exactly where maximum
-   * reach now lands. A ruler that disagreed with the scoring would be worse than no ruler.
+   * ⚠️ AND THE NUMBERS COME FROM THE SAME SUM drawnAttacks USES, budget and all, so the far mark
+   * and the "reach · hits for" beside it are measured against the same parts — see reachRuler.
    */
   const hitGuide = useMemo(() => {
     if (!petStep) return null
     if (kindOf(petPreview, layer) !== 'hit') return null
-    /* the body, never a move it can throw — the same exclusion drawnAttacks makes, and it is
-       ALL THREE kinds: a spell layer is no more part of the creature than a slash is, so leaving
-       it in moved this ruler the moment somebody drew one, and a tell is a stage of a move for
-       exactly the same reason. This note said "BOTH" until there were three of them, which is
-       the argument for asking one list rather than repeating a condition. */
-    const body = inkBox({
-      ...petPreview,
-      strokes: petPreview.strokes.filter((k) => {
-        const kind = kindOf(petPreview, k.l ?? 0)
-        return !isMovePart(kind)
-      }),
-    })
-    if (!body) return null
-    const h = body.y1 - body.y0
-    if (h <= 0.01) return null
-    const cx = (body.x0 + body.x1) / 2
-    const cy = (body.y0 + body.y1) / 2
-    /* ⚠️ the roomier side decides, because that is the side drawnAttacks measures */
-    const room = Math.max(cx, 1 - cx)
-    const at = Math.min(1.6 * h, room)
-    return {
-      cx,
-      cy,
-      left: Math.max(0, cx - at),
-      right: Math.min(1, cx + at),
-      pinched: 1.6 * h > room,
-    }
-  }, [petStep, layer, petPreview])
+    return reachRuler(petPreview, petAllowed)
+  }, [petStep, layer, petPreview, petAllowed])
 
   /**
    * And what the hit you have drawn so far is actually worth.

@@ -4,7 +4,7 @@ import { PetView } from '../pets/PetView'
 import { pets as myPets, subscribePets } from '../pets/pets'
 import { gallery, subscribeGallery } from '../draw/gallery'
 import { readHandle } from '../game/handle'
-import { gameFromHash, LANDED_AT, type GameId } from '../nav/places'
+import { gamesEntrance, LANDED_AT, type GameId } from '../nav/places'
 
 /**
  * The room the games live in.
@@ -47,17 +47,18 @@ const PetsRoom = lazyRetry(
 )
 
 /**
- * Which game the address bar asked for, or null for the menu.
+ * How the address bar asks for a game — the one it names, or null for the menu.
  *
  * ⚠️ READ, AND NEVER WRITTEN BACK. A games window can be pinned to the canvas while you are
  * reading a completely different page, so a room that kept the hash in step with its own menu
  * would be a window that changes the address bar from the corner of the screen. The hash is an
  * ENTRANCE here, not a mirror — which is all a challenge link ever needed it to be.
  *
- * ⚠️ THE DECISION IS gameFromHash, in nav/places.ts, where it can be asked without a page: the
- * hash as it is now when that names a game, and the one the tab arrived with otherwise.
+ * ⚠️ THE DECISION IS gamesEntrance, in nav/places.ts, where it can be asked without a page: the
+ * hash as it is now when that names a game, and the one the tab arrived with only until the room
+ * has opened once. Module scope, because that is a fact about the visit, not about one mount.
  */
-const wantedFromHash = (): GameId | null => gameFromHash(LANDED_AT, window.location.hash)
+const entrance = gamesEntrance(LANDED_AT)
 
 export function GamesRoom({
   onControlChange,
@@ -72,7 +73,10 @@ export function GamesRoom({
   /** signed in to the members' side. Only the park cares, and only so it can explain itself. */
   authed?: boolean
 }) {
-  const [game, setGame] = useState<GameId | null>(() => wantedFromHash())
+  const [game, setGame] = useState<GameId | null>(() => entrance.onMount(window.location.hash))
+  /* ⚠️ SPENT ON COMMIT, NOT IN THE INITIALISER: React renders a mount twice in development and
+     may throw a render away, and a hash read once by a render nobody saw is a landing lost */
+  useEffect(() => entrance.opened(), [])
   const [live, setLive] = useState(false)
   const mine = useSyncExternalStore(subscribePets, myPets, myPets)
   /**
@@ -128,7 +132,7 @@ export function GamesRoom({
    */
   useEffect(() => {
     const onHash = () => {
-      const want = wantedFromHash()
+      const want = entrance.onHash(window.location.hash)
       if (want) setGame(want)
     }
     window.addEventListener('hashchange', onHash)

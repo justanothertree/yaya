@@ -11,7 +11,8 @@ import {
   wordOf,
 } from './budget'
 import { movesOf } from './attack'
-import { rigOf } from './rig'
+import { castLayers, rigOf } from './rig'
+import { castShapeOf } from '../park/castShape'
 import type { Drawing, Stroke } from '../draw/strokes'
 
 /**
@@ -121,6 +122,115 @@ describe('a new minion with six named parts', () => {
       expect(parkHasIt).toBe(wins >= 8)
       expect(row.state).toBe(wins >= 8 ? 'awake' : 'asleep')
     }
+  })
+})
+
+/**
+ * ⚠️ A SPELL IS NEVER ASLEEP IN THE PARK, AND THE ROW CALLED IT ASLEEP. inPlay charges a spell a
+ * slot like any named part, and the park's moves and traits are built from inPlay — so a spell
+ * early in the layers can put a later hit to sleep. But the park casts through shapeOf →
+ * castShapeOf and paints the patch through bakeSpell → castLayers, and neither asks the budget.
+ * So the spell's answer is asked of THOSE, never of inPlay: a test that asked inPlay would be a
+ * second copy of the row, and agreed with it while it was wrong.
+ */
+describe('a spell layer', () => {
+  /** the spell is the fifth named part, past a new minion's four */
+  const SPELL_LAST = creature(['body', 'wing', 'head', 'leg', 'tail', 'spell'])
+  /** the spell first, where it takes a slot */
+  const SPELL_FIRST = creature(['body', 'spell', 'wing', 'head', 'leg', 'hit'])
+  /** a spell and then a hit, both past the four — the next slot goes to the spell */
+  const SPELL_THEN_HIT = creature(['body', 'wing', 'head', 'leg', 'tail', 'spell', 'hit'])
+  /** ten named parts with the spell ninth, so the hit behind it is tenth and no slot reaches it */
+  const SPELL_NINTH = creature([
+    'body',
+    'wing',
+    'head',
+    'leg',
+    'tail',
+    'ear',
+    'eye',
+    'arm',
+    'antenna',
+    'spell',
+    'hit',
+  ])
+  const ALL = [SPELL_LAST, SPELL_FIRST, SPELL_THEN_HIT, SPELL_NINTH]
+  const swings = (art: Drawing, wins: number) =>
+    movesOf(art, partsAllowed(wins)).some((m) => m.from === 'hit')
+
+  it('names the spell layer as a spell, in every fixture', () => {
+    for (const art of ALL) expect(rigOf(art).map((p) => p.kind)).toEqual(art.layers)
+  })
+
+  it('is awake in the row at every win, because the park casts with it at every win', () => {
+    for (const art of ALL) {
+      const layer = art.layers!.indexOf('spell')
+      for (let wins = 0; wins <= 40; wins++) {
+        /* the park's own two calls: the cast's shape, and the layers its patch is painted from */
+        const parkCasts = castShapeOf(art) !== null && castLayers(art).includes(layer)
+        const row = fightRow(rigOf(art), partsAllowed(wins)).find((f) => f.word === 'spell')!
+        expect([art.name, wins, parkCasts, row.state]).toEqual([art.name, wins, true, 'awake'])
+      }
+    }
+  })
+
+  it('is never named asleep in the paint room sentence', () => {
+    expect(asleepLine(budgetOf(SPELL_LAST, 0))).toBeNull()
+    /* the words between the dash and "sleep(s)" are the parts it says are off */
+    for (const art of ALL)
+      for (const wins of [0, 2, 3, 8, 34, 35]) {
+        const off = /— (.*) sleeps?\./.exec(asleepLine(budgetOf(art, wins)) ?? '')?.[1] ?? ''
+        expect([art.name, wins, off.includes('spell')]).toEqual([art.name, wins, false])
+      }
+  })
+
+  /* ⚠️ BUT IT STILL TAKES A SLOT, which is inPlay's rule and the park's moves follow it */
+  it('still takes a slot, so a hit after it sleeps until the win the park swings it', () => {
+    for (let wins = 0; wins <= 40; wins++) {
+      const row = fightRow(rigOf(SPELL_FIRST), partsAllowed(wins)).find((f) => f.word === 'hit')!
+      /* the hit is the fifth named part, so it wakes with the first slot — at three wins */
+      expect([wins, swings(SPELL_FIRST, wins), row.state]).toEqual([
+        wins,
+        wins >= 3,
+        wins >= 3 ? 'awake' : 'asleep',
+      ])
+    }
+    expect(asleepLine(budgetOf(SPELL_FIRST, 0))).toBe(
+      'The park uses the first 4 parts — hit sleeps. 3 more wins wakes one.',
+    )
+  })
+
+  /**
+   * ⚠️ "N MORE WINS WAKES ONE" IS A NUMBER ABOUT THE LISTED PARTS. With a spell ahead of the hit,
+   * the next slot wakes the spell — which was casting already — and the hit waits for the one
+   * after. So the number is checked against the park's moves: at N-1 more wins there is no hit
+   * and at N there is.
+   */
+  it('counts the wins that wake the hit behind it, not the slot the spell takes', () => {
+    expect(asleepLine(budgetOf(SPELL_THEN_HIT, 0))).toBe(
+      'The park uses the first 4 parts and every spell — hit sleeps. 8 more wins wakes one.',
+    )
+    for (let wins = 0; wins < 8; wins++) {
+      const line = asleepLine(budgetOf(SPELL_THEN_HIT, wins))!
+      const n = Number(/(\d+) more wins? wakes one/.exec(line)?.[1])
+      expect([
+        wins,
+        n,
+        swings(SPELL_THEN_HIT, wins + n - 1),
+        swings(SPELL_THEN_HIT, wins + n),
+      ]).toEqual([wins, 8 - wins, false, true])
+    }
+  })
+
+  it('says so when no number of wins reaches the part behind it', () => {
+    for (const wins of [0, 34, 35, 1000])
+      expect([wins, swings(SPELL_NINTH, wins)]).toEqual([wins, false])
+    expect(asleepLine(budgetOf(SPELL_NINTH, 34))).toBe(
+      'The park uses the first 8 parts and every spell — hit sleeps. No number of wins wakes one.',
+    )
+    expect(asleepLine(budgetOf(SPELL_NINTH, 35))).toBe(
+      'The park uses the first 9 parts — hit sleeps. Nothing left to earn.',
+    )
   })
 })
 

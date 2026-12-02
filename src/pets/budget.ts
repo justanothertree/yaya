@@ -92,6 +92,19 @@ export function inPlay(parts: Part[], allowed = -1): Part[] {
   })
 }
 
+/**
+ * Whether the park turns this kind of part off when it is past the allowance.
+ *
+ * ⚠️ EVERY KIND BUT A SPELL. inPlay charges a spell a slot like any named part, and the park's
+ * moves and traits are built from inPlay — so a spell early in the layers can put a later hit to
+ * sleep, and a spell past the allowance has its ink measured as body for the swings' reach. But
+ * the park never budgets the CAST: shapeOf reads every spell layer through castShapeOf, and
+ * bakeSpell paints the patch from every layer castLayers names, so a spell past the allowance
+ * still sets the reach, spread, bend and beats of every cast and is still drawn on it. A room
+ * that predicts the park says that, not what inPlay's list says.
+ */
+export const sleepsInPark = (k: PartKind): boolean => k !== 'spell'
+
 /** What a part is called on screen: the word somebody typed, or its kind when they typed none. */
 export const wordOf = (p: Part): string =>
   p.name === 'unnamed' ? p.kind : p.name.toLowerCase().slice(0, 18)
@@ -108,9 +121,14 @@ export type Budget = {
   named: number
   /** what it may use — see partsAllowed */
   allowed: number
+  /** the wins it was read at */
+  wins: number
   /** slots won by fighting */
   earned: number
-  /** the named parts past the allowance, in the order inPlay puts them to sleep */
+  /**
+   * the named parts past the allowance, in the order inPlay puts them to sleep — a spell among
+   * them included, which the park still casts with: see sleeping
+   */
   asleep: Part[]
   /** wins until the next slot, or null once every one is earned */
   toNext: number | null
@@ -123,6 +141,7 @@ export function budgetFrom(parts: Part[], wins: number): Budget {
   return {
     named: parts.filter((p) => p.kind !== 'body').length,
     allowed,
+    wins,
     earned: slotsFor(wins),
     asleep: parts.filter((p, i) => live[i].kind !== p.kind),
     toNext: next === null ? null : next - wins,
@@ -130,6 +149,9 @@ export function budgetFrom(parts: Part[], wins: number): Budget {
 }
 
 export const budgetOf = (art: Drawing, wins: number): Budget => budgetFrom(rigOf(art), wins)
+
+/** the parts past the allowance that the park actually turns off — see sleepsInPark */
+export const sleeping = (b: Budget): Part[] => b.asleep.filter((p) => sleepsInPark(p.kind))
 
 const moreWins = (n: number) => `${n} more win${n === 1 ? '' : 's'}`
 
@@ -181,17 +203,28 @@ const listed = (words: string[]) =>
  *
  * ⚠️ A REPEATED WORD IS COUNTED, NOT REPEATED. Two asleep legs read "leg ×2", the shape the
  * minions room's own list uses.
+ *
+ * ⚠️ AND A SPELL IS NEVER LISTED, because the park casts with it wherever it sits — see
+ * sleepsInPark. It still takes its slot, so a spell past the allowance is why "and every spell"
+ * is said, and a spell ahead of a sleeping part is why the wins are counted to THAT part rather
+ * than to the next slot: the next slot would wake the spell, which was casting already.
  */
 export function asleepLine(b: Budget): string | null {
-  const n = b.asleep.length
+  const off = sleeping(b)
+  const n = off.length
   if (!n) return null
   const counts = new Map<string, number>()
-  for (const p of b.asleep) counts.set(wordOf(p), (counts.get(wordOf(p)) ?? 0) + 1)
+  for (const p of off) counts.set(wordOf(p), (counts.get(wordOf(p)) ?? 0) + 1)
   const words = [...counts].map(([w, k]) => (k > 1 ? `${w} ×${k}` : w))
-  const head = `The park uses the first ${b.allowed} parts — ${listed(words)} ${n === 1 ? 'sleeps' : 'sleep'}.`
-  return b.toNext === null
-    ? `${head} Nothing left to earn.`
-    : `${head} ${moreWins(b.toNext)} wakes one.`
+  const spells = b.asleep.some((p) => !sleepsInPark(p.kind))
+  const head = `The park uses the first ${b.allowed} parts${spells ? ' and every spell' : ''} — ${listed(words)} ${n === 1 ? 'sleeps' : 'sleep'}.`
+  /* the k-th part past the allowance needs k more slots, so the first one listed wakes with this */
+  const at = SLOT_AT[b.earned + b.asleep.indexOf(off[0])]
+  return at !== undefined
+    ? `${head} ${moreWins(at - b.wins)} wakes one.`
+    : b.toNext === null
+      ? `${head} Nothing left to earn.`
+      : `${head} No number of wins wakes one.`
 }
 
 /** a kind of part a creature may have: not drawn, drawn and awake, or drawn and asleep */
@@ -205,12 +238,16 @@ export type Woke = 'awake' | 'asleep' | 'none'
  * wrong: "○ hit" tells somebody to draw one, and they already have. Asleep is its own answer.
  *
  * ⚠️ AWAKE IF ANY OF IT IS. Two hit layers with one past the allowance still swing.
+ *
+ * ⚠️ AND A SPELL IS AWAKE WHENEVER IT IS DRAWN, because the park casts with every spell layer
+ * whatever the allowance — see sleepsInPark. Calling it asleep was this row's first version, and
+ * it was wrong in the other direction: a part that works, reported as off.
  */
 export function fightRow(parts: Part[], allowed: number): Array<{ word: PartKind; state: Woke }> {
   const drawn = new Set(parts.map((p) => p.kind))
   const live = new Set(inPlay(parts, allowed).map((p) => p.kind))
   return (['tell', 'hit', 'after', 'spell'] as const).map((k) => ({
     word: k,
-    state: live.has(k) ? 'awake' : drawn.has(k) ? 'asleep' : 'none',
+    state: !drawn.has(k) ? 'none' : live.has(k) || !sleepsInPark(k) ? 'awake' : 'asleep',
   }))
 }
