@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-12-01: §29 records what the shared read helper finished and asks about the 35 reads of another shape it never covered, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-02: §29 records what the shared read helper finished and what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -1613,29 +1613,42 @@ toy for about 20 s a stop while a tour is going.
 
 ---
 
-## 29. The shared read helper — the 91 are done, 35 of a second shape are not (1 Dec 2026)
+## 29. The shared read helper — what reached zero, and what of the audit is still open (1 Dec 2026)
 
-This closes out what proposal #491 scoped, and says plainly what it did not scope. **The 91 sites
-that took `data` and ignored `error` now go through `read()`** (`src/lib/read.ts`), so a failed
-read is said as a failure there, and the lint gate refuses that shape: `no-restricted-syntax` is an
-**error** in `eslint.config.js` at a count of zero, and the ratchet that counted them down is gone.
+**What reached zero on 1 Dec is the lint rule's count**, not the audit. Every read of the shape the
+rule knows — `const { data } = await x.rpc | from | invoke(…)`, or `.then(({ data }) => …)` — goes
+through `read()` (`src/lib/read.ts`), so a failure there is said as one, and `no-restricted-syntax`
+refuses that shape as an **error** at a count of zero; the ratchet that counted it down is gone.
 
-⚠️ **NOT EVERY READ IN `src/`.** The audit (docs/2026-11-27-supabase-failure-audit.md) listed a
-second shape separately — "Reads `error`, then answers anyway" (35) — and the proposal never covered
-it. Those sites read `{ data, error }` and then return `[]` or a default on the error, which the
-lint rule cannot see. They are still there at cd06a2a, among them:
+⚠️ **THE AUDIT'S 91 ARE NOT ALL DONE.** docs/2026-11-27-supabase-failure-audit.md counted 91 sites
+that take an answer and drop the failure, and the proposal (#491) scoped all of them. The lint rule
+only sees one of their shapes, so its zero says nothing about the rest. Still open at cd06a2a:
 
-- **The Feed** (`fetchFeed`, `src/feed/cloud.ts`): a Supabase blip shows "Nothing from you or your
-  friends" instead of "could not be loaded" — the room §30a recommends as the members' landing page.
-- **About sixteen Chronicle reads** (`src/chronicle/cloud.ts`: goals, entries, totals, activities,
-  plans, moods, friends and more).
+- **The notification bell** (`useNotifications.ts`): the chat and friends results are read with
+  `?? []` and no error check, so a Supabase blip empties the bell.
+- **Writes whose failure is dropped**, which the proposal decided to say (decision 3, "all 15"):
+  `mark_room_read` in Chat and the room thread, and the Snake challenge message, which shows "told
+  them ✓" whether or not it was sent.
+- **About eleven of the 21 session checks** still read `auth.getSession()` bare — `getSessionUser`
+  and its callers, ImportPanel, UsagePanel, the park's maps, the voice session, ProfileSong, the
+  game's net and leaderboard, chat songs.
+- The relay's six are done, with the server's own helpers in #506 rather than `read()`.
+
+**And a second list the program never scoped**: "Reads `error`, then answers anyway" — 35 in the
+audit, about 29 still open (two Chronicle reads were fixed in #486, one relay row on 27 Nov, and the
+audit calls three relay rows fine by design). They read `{ data, error }` and answer the error with a
+default, which no rule here can see. Among them:
+
+- **The Feed** (`fetchFeed`): a blip shows "Nothing from you or your friends" instead of "could not
+  be loaded" — the room §30a recommends as the members' landing page.
+- **Fourteen Chronicle reads** (`src/chronicle/cloud.ts`: goals, entries, totals, activities, plans,
+  moods, friends and more).
 - **Chronicle's sharing panel** (`Sharing.tsx`): a failed read shows sharing unticked while it is on
   — a privacy misreport.
-- Bare `auth.getSession()` reads (ImportPanel, UsagePanel, `getSessionUser`).
 
-**The ask:** may these be the next batch, in the same way (privacy and data-loss first: the sharing
-panel, then the Feed, then Chronicle), with the lint rule widened to see `{ data, error }` answered
-by a default?
+**The ask:** may these be the next batches, privacy and data loss first — the sharing panel, the
+bell and the dropped writes — then the Feed and Chronicle, then the session checks, with the lint
+rule taught each shape as its sites move?
 
 **Released** (merge times EST; from #497 on, each with exact-head CI, a merge pinned to that SHA,
 post-merge CI and the live build checked for the merge commit):
@@ -1676,8 +1689,9 @@ the merge, and relay-smoke saw the new build answer afterwards.
 ## 30. What a new member's first walk-through raised (1 Dec 2026)
 
 A friend-tester account (@gemini) went through the signed-in site as a new member, made a circuit, a
-song, an animation and a minion, and built a profile from them. The bugs in that report are fixed in
-their own PRs. These six are design calls, so they are asked rather than built. Each was traced in the
+song, an animation and a minion, and built a profile from them. The bugs in that report are being
+fixed in their own PRs, #508–#516 (#509 is live; the rest were still open when this was written).
+These six are design calls, so they are asked rather than built. Each was traced in the
 code; the file references are to main at cd06a2a.
 
 ### 30a. Where does a signed-in member land?
@@ -1686,8 +1700,10 @@ code; the file references are to main at cd06a2a.
 `src/nav/places.ts:297-305`), signing in sends you to Home (`src/App.tsx:1343-1345`), and the PWA's
 `start_url` is `/`. Home is the public portfolio (`EvanCook`); being signed in adds exactly one tile
 (Chat). There is no member home and no stored landing preference. It is that way on purpose so far:
-AcceptInvite sends a new member to Home because "Home is what this place actually is"
-(`AcceptInvite.tsx:207-211`), and the phone bar already puts Home then Feed first for members.
+AcceptInvite's last screen offers two doors, "Take a look around" (Home, because "Home is what this
+place actually is") and "See who's here" (Chat, which its comment calls "the one screen that is
+immediately full" for a newcomer, since using the invite makes the friendship)
+(`AcceptInvite.tsx:203-238`). The phone bar already puts Home then Feed first for members.
 
 **The ask.** Three ways it could go:
 
@@ -1699,11 +1715,11 @@ AcceptInvite sends a new member to Home because "Home is what this place actuall
 - **A member home**: a new page, or a members' band at the top of Home (what is due in Chronicle,
   unread chat, friends' recent activity) above the portfolio. The most work.
 
-**Recommendation: members land on Feed.** It is a small, pure change to the landing rule (a
-function of hash and viewer, testable beside `sectionOf`), it matches the phone bar, and it keeps
-the portfolio exactly where a visitor and a typed link expect it. A thin first Feed is better
-answered by its own empty state (who invited you, what to try) than by landing on a résumé. The
-AcceptInvite copy ("Take a look around") would be re-read with it.
+**Recommendation: members land on Feed**, and AcceptInvite keeps its two doors for the very first
+visit, where Chat is the full screen. It is a small, pure change to the landing rule (a function of
+hash and viewer, testable beside `sectionOf`), it matches the phone bar, and it keeps the portfolio
+where a visitor and a typed link expect it. A thin early Feed is better answered by its own empty
+state (who invited you, what to try) than by landing on a résumé.
 
 **If it keeps waiting:** nothing breaks. Every member's visit starts on the résumé.
 
@@ -1840,11 +1856,13 @@ an alias, which `places.test.ts` already enforces.
 
 **Already built — and the first half is a bug, found while tracing this.** A circuit's card decides
 "✓ you're on this board" from the Circuit store, but creating or joining a circuit refreshes only the
-circuit list (`CircuitsPanel.tsx:60-69`), never the store, and the store's realtime does not include
-`circuit_person_groups`. The server has already put your board in the new circuit (`create_circuit`
-and `join_circuit` both call `_circuit_add_self`), so the card goes on offering "➕ Add me" for a
-circuit you are on, until the room is re-entered. The same staleness can keep "You're not in a
-circuit yet…" on screen.
+circuit list and your claims (`CircuitsPanel.tsx:60-69`), never the store. For a brand-new member
+that heals itself: their first circuit writes a new board to `circuit_people`, which the store does
+watch, so it reloads within a moment. It does not heal for a member who **already owns a board**
+(only `circuit_person_groups` is written, which the store does not watch) or one who got a **claim**
+filed instead (only `circuit_person_claims`). Their card goes on offering "➕ Add me" for a circuit
+they are on, or waiting on, until the room is re-entered, and the store's "You're not in a circuit
+yet…" notice can stay with it.
 
 ⚠️ **And pressing it is not always harmless.** A member with no board who joins a circuit holding an
 unclaimed person of the same name gets a CLAIM filed, not a board (`_circuit_add_self`, case b,
