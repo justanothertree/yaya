@@ -18,8 +18,8 @@ import { describe, expect, it } from 'vitest'
  * window title — because a rule written in one comment is a rule nobody else is asked about.
  *
  * So this asks the whole of `src`, and asks it about what is DRAWN: string literals, template
- * text and JSX text, read with TypeScript's own parser. A comment draws nothing — tryThese.ts
- * names the character it refused, which is the right place for it.
+ * text and JSX text, read with TypeScript's own parser, and a stylesheet's strings. A comment
+ * draws nothing — tryThese.ts names the character it refused, which is the right place for it.
  */
 
 /**
@@ -115,7 +115,7 @@ const WAITING: Readonly<Record<string, string>> = {
   '/src/voice/CallDock.tsx': '🫱',
 }
 
-const sources = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
+const sources = import.meta.glob<string>(['/src/**/*.{ts,tsx,css}', '!/src/**/*.test.{ts,tsx}'], {
   query: '?raw',
   import: 'default',
   eager: true,
@@ -132,8 +132,46 @@ const parse = (path: string, text = sources[path]) =>
 
 type Piece = { path: string; line: number; text: string }
 
+/**
+ * ⚠️ AND A STYLESHEET DRAWS TOO. `content: '🗣 '` on `.voice-row-label.is-talking::before` is the
+ * speaking head in "How loud each person is", one line under the call's "🗣️ Bob", and while only
+ * modules were read it was the one bare copy of a coloured pictograph nothing could see. A
+ * stylesheet's strings are what it can put on a screen (`content`, a `list-style-type`, `quotes`),
+ * so every quoted string outside a comment is read, as every string literal in a module is, with
+ * CSS's own escapes decoded: `\1F5E3` is the speaking head, and one whitespace after a hex escape
+ * ends it and is not drawn. It is one pass with no parser, so it needs no first pass either.
+ */
+const SHEET = /\/\*[\s\S]*?(?:\*\/|$)|'((?:[^'\\\n]|\\[\s\S])*)'|"((?:[^"\\\n]|\\[\s\S])*)"/g
+
+/** CSS's escapes, as the browser decodes them */
+const unescaped = (text: string) =>
+  text.replace(
+    /\\(?:([\da-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\r\n\f])|([\s\S]))/g,
+    (_, hex?: string, newline?: string, ch?: string) => {
+      if (newline !== undefined) return '' /* a string carried onto the next line */
+      if (hex === undefined) return ch!
+      const cp = parseInt(hex, 16)
+      /* one CSS cannot draw becomes U+FFFD, the replacement character */
+      const drawable = cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)
+      return String.fromCodePoint(drawable ? cp : 0xfffd)
+    },
+  )
+
+function drawnInSheet(path: string, source: string): Piece[] {
+  const out: Piece[] = []
+  let line = 1
+  let at = 0
+  for (const m of source.matchAll(SHEET)) {
+    for (; at < m.index; at++) if (source[at] === '\n') line++
+    const text = m[1] ?? m[2]
+    if (text !== undefined) out.push({ path, line, text: unescaped(text) })
+  }
+  return out
+}
+
 /** every piece of text a file can put on a screen, with the line it starts on */
 function drawnIn(path: string, source: string): Piece[] {
+  if (path.endsWith('.css')) return drawnInSheet(path, source)
   if (!might(source)) return []
   const sf = parse(path, source)
   const out: Piece[] = []
@@ -163,7 +201,7 @@ const laterIn = (pieces: Piece[]) =>
     [...text].filter((ch) => later(ch.codePointAt(0)!)).map((ch) => ({ path, line, ch })),
   )
 
-/** everything drawn anywhere in src that might be astral, parsed once for every test that asks */
+/** everything drawn anywhere in src, read once for every test that asks */
 let parsed: Piece[] | undefined
 const everywhere = () =>
   (parsed ??= Object.keys(sources).flatMap((path) => drawnIn(path, sources[path])))
@@ -202,6 +240,9 @@ describe('a character newer than Emoji 12.0', () => {
     ['a comment', 0, '/x.tsx', `// 🪪 &#x1FAAA; \\u{1FAAA}\nconst a = 1`],
     ['a reference in a plain string, kept as written', 0, '/x.tsx', `const a = '&#x1FAAA;'`],
     ['an escape in JSX text, kept as written', 0, '/x.tsx', String.raw`const a = <i>\u{1FAAA}</i>`],
+    ['typed in a stylesheet', 1, '/x.css', `.a::before { content: '🪪 '; }`],
+    ['a CSS escape', 1, '/x.css', String.raw`.a::before { content: "\1FAAA  Profile"; }`],
+    ['a stylesheet comment', 0, '/x.css', String.raw`/* '🪪' "\1FAAA" */ .a { color: red; }`],
   ])('%s: found %i time(s)', (_how, n, path, source) => {
     expect(laterIn(drawnIn(path, source)).map(({ ch }) => named(ch))).toEqual(
       Array(n).fill('U+1FAAA 🪪'),
@@ -362,7 +403,38 @@ describe('a pictograph asked for in colour anywhere', () => {
     expect(twoWays(looks(drawnIn('/x.tsx', source)))).toEqual(expected)
   })
 
-  it('is asked for in colour everywhere in src', () => {
+  /* the call's talking line in a module, and a row's ::before in a stylesheet beside it */
+  it.each([
+    [
+      'names a bare copy in a stylesheet',
+      `.t::before {\n  content: '🗣 ';\n}`,
+      ['/x.css:2 U+1F5E3 🗣, colour at /x.tsx:1'],
+    ],
+    ['takes the selector as a CSS escape', String.raw`.t::before { content: '🗣\FE0F  '; }`, []],
+    [
+      'takes the one space after a hex escape as part of it',
+      String.raw`.t::before { content: '\1F5E3 \FE0F  '; }`,
+      [],
+    ],
+    [
+      'names it when a second space comes between',
+      String.raw`.t::before { content: '\1F5E3  \FE0F'; }`,
+      ['/x.css:1 U+1F5E3 🗣, colour at /x.tsx:1'],
+    ],
+    ['names nothing in a comment', `/* "🗣 Alice, Bob" */\n.t { color: red; }`, []],
+  ])('%s', (_how, sheet, expected) => {
+    const call = drawnIn('/x.tsx', `const a = <span>🗣️ Bob</span>`)
+    expect(twoWays(looks([...call, ...drawnIn('/x.css', sheet)]))).toEqual(expected)
+  })
+
+  it('reads the stylesheets, not an empty stand-in for them', () => {
+    const sheets = Object.keys(sources).filter((path) => path.endsWith('.css'))
+    expect(sheets).toEqual(expect.arrayContaining(['/src/index.css']))
+    /* vitest hands a test an empty module for a stylesheet unless it is told otherwise */
+    expect(sheets.filter((path) => !sources[path])).toEqual([])
+  })
+
+  it('is asked for in colour everywhere in src, stylesheets included', () => {
     const seen = looks(everywhere())
     /* found, so this is not passing by reading nothing */
     const coloured = [...seen].filter(([, at]) => at.colour.length).map(([ch]) => ch)
