@@ -124,13 +124,14 @@ describe("a Bike trials run as a ghost: where a friend's bike was, at every fram
      R — so how deep a finished run went is a matter of patience, never of a mistake to refuse */
   const bottom = Math.min(...QUARRY.chains.flat().map((p) => p[1]))
   for (const wait of [2, 4])
-    it(`a ride that drops into the gap and waits ${wait} s to press R is sent, and its ghost falls where the bike fell`, () => {
+    it(`a ride that drops into the gap and waits ${wait} s to press R is sent, and its ghost follows the bike down to the decoder's floor`, () => {
       const log = intoTheGap(wait)
       const { run, samples } = record(log)
       const truth = replay(log)
       expect(truth.finished).toBe(true)
       /* the fixture did what it says: the bike went under the bottom of the course */
-      expect(Math.min(...truth.poses.map((p) => p.body[1]))).toBeLessThan(bottom)
+      const fell = Math.min(...truth.poses.map((p) => p.body[1]))
+      expect(fell).toBeLessThan(bottom)
       const text = packTrialsGhost(samples)
       expect(text).not.toBeNull()
       const ghost = unpackTrialsGhost(text, GHOST_EVERY, run.frames)!
@@ -139,9 +140,11 @@ describe("a Bike trials run as a ghost: where a friend's bike was, at every fram
       let body = 0
       let wheel = 0
       let deep = 0
+      let low = Infinity
       for (let f = 0; f <= truth.frames; f++) {
         const p = ghostAt(ghost, f, 0)
         const t = truth.poses[f]
+        low = Math.min(low, p.body[1])
         along = Math.max(along, Math.abs(p.body[0] - t.body[0]))
         if (t.body[1] >= bottom) {
           /* anywhere the course reaches, the ghost is where the bike was */
@@ -155,6 +158,10 @@ describe("a Bike trials run as a ghost: where a friend's bike was, at every fram
         }
       }
       expect(deep).toBeGreaterThan(0)
+      /* as deep as the bike went, down to the decoder's own floor (ten metres under the course's
+         deepest edge) and held there: not a metre short of it, and never past it */
+      const floor = Math.floor((bottom - 10) * 100) / 100
+      expect(Math.abs(low - Math.max(floor, fell))).toBeLessThan(0.15)
       expect(along).toBeLessThan(0.15)
       expect(body).toBeLessThan(0.15)
       expect(wheel).toBeLessThan(0.2)

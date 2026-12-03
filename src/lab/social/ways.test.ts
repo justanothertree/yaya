@@ -30,7 +30,7 @@ describe("each toy's shared level (ways.ts) is what the code does", () => {
   })
 
   it("ghosts: exactly the toys whose source mounts a call's ghosts — Bike trials", () => {
-    /* two real lists since 1 Dec 2026: the toys whose source calls useCallGhosts(, and the
+    /* two real lists since 3 Dec 2026: the toys whose source calls useCallGhosts(, and the
        registry's — and the first is asked to be non-empty, or this would say [] equals [] again */
     const { ids, unnamed } = callersOf(GHOST_CALLS)
     expect(unnamed).toEqual([])

@@ -53,7 +53,7 @@ import { ROOM_TOYS } from './tour'
 import { GHOSTS_IN_CODE, LIVE_IN_CODE, TURNS_IN_CODE } from './__fixtures__/sharedInCode'
 
 /* toys to roll: every call-table toy, toys shared by turns alone, and Bike trials, shared by its
-   ghosts (1 Dec 2026) — ⚠️ NEVER TOYS NOBODY SHARES, which the dice no longer roll (tour.ts's
+   ghosts (3 Dec 2026) — ⚠️ NEVER TOYS NOBODY SHARES, which the dice no longer roll (tour.ts's
    routable), so a list of them here would leave every random ride stopping only at tables. Nobody
    starts on any of them. */
 const PLAIN = [

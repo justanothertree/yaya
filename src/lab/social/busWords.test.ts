@@ -225,7 +225,7 @@ describe('the roll (§1.2, 3)', () => {
     expect(faceCard(ann, 'backgammon').kind).toBe('a game to play by turns')
     expect(faceCard(view(ANN, {}, { stars: true }), 'hearts').star).toBe('no star here')
   })
-  it("a face for Bike trials is a race against each other's ghosts, worth no star (1 Dec 2026)", () => {
+  it("a face for Bike trials is a race against each other's ghosts, worth no star (3 Dec 2026)", () => {
     /* friends' best runs this call ride on everybody else's screen there (useCallGhosts): not a
        table, not a game by turns, and not "a toy to look at" */
     const ann = view(ANN, { phase: 'choose', faces: ['fourrow', 'trials', 'hearts'] })
@@ -567,7 +567,7 @@ describe('at the stop (§1.2, 8–9)', () => {
     expect(text(view(CY, at({ stops: [stop('hearts')] }), { myToy: 'hearts' }))).toBe(
       'Stop 1 of 5: Hearts. Challenge a friend to play it by turns.',
     )
-    /* a race against ghosts (1 Dec 2026): each friend's best run there rides on everybody else's
+    /* a race against ghosts (3 Dec 2026): each friend's best run there rides on everybody else's
        screen, so a finish is the thing to do */
     expect(
       text(view(CY, at({ stops: [stop('lamps'), stop('trials')] }), { myToy: 'trials' })),

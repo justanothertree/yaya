@@ -375,8 +375,9 @@ ones. Each defect below had a test (or, for the CSS, a pixel reading) that was r
   against the legend's background was 1.01–2.63 to 1 on the light theme at 1440 and at 375 (the
   white tint, every fifth friend, 1.01: a name with no dot), and 7.25 or more on the dark and alt
   themes. Each dot is now a small disc of the tint with a 1.5 px border in `currentColor`, the
-  legend's own text colour: the most visible pixel of every dot is 17.5–17.9 to 1 on light, 16.8
-  and up on dark and 15.9 and up on alt. The border is inside the dot's box (a box-shadow was
+  legend's own text colour: the most visible pixel of every dot is 17.4–17.9 to 1 on light at 375
+  and 1440, 16.6–17.0 at 820, 16.8 and up on dark and 15.9 and up on alt (the recheck's reading;
+  Chromium 153 draws the 1.5 px border as 1 px at device scale 1 and 2). The border is inside the dot's box (a box-shadow was
   drawn past the toy's edge for a dot starting a line). Layout with eleven friends and two
   40-character names: 375 with touch, six lines in the 327 px toy; 820 with the 41
   `(pointer: coarse)` blocks (5,313 bytes) applied by hand, four lines; 1440, two lines; nothing
@@ -396,7 +397,7 @@ ones. Each defect below had a test (or, for the CSS, a pixel reading) that was r
   then empty). And in one run through all four with Josh coming back with the same run: one
   announcement and one emptying, and nothing more.
 - **Mutants no test could see**, each now red against a new test (the count is tests red of
-  the 126 related to `trialsGhost.ts`, the 117 related to `ghosts.ts` or the 107 related to
+  the 127 related to `trialsGhost.ts`, the 118 related to `ghosts.ts` or the 107 related to
   `useCallGhosts.ts`): the decoder reading round a character outside the alphabet 1; a negative gap
   accepted 1; no hour limit 1; flags past 11 accepted 1, below 0 accepted 1; every pose drawn in
   colour 0 1; a friend's colour taken from the list's length 1, and given fresh when their run is
