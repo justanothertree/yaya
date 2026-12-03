@@ -64,7 +64,8 @@ export function DraughtsDemo() {
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
      the board over whatever else was showing; leaving it puts the toy back as it was. A move is
-     picked square by square as ever, shows once its last landing is picked, and waits for Send. */
+     picked square by square as ever and goes on the landing that makes its path whole, as it
+     does on the call's table. */
   const lm = useLabMatch('draughts')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()
@@ -173,7 +174,7 @@ export function DraughtsDemo() {
     const next = [...prefix, i]
     const done = all.find((m) => same(m.path, next))
     if (done && inMatch) {
-      // in a match the move waits for Send; the server plays it and the board comes back
+      // in a match the move goes now; the server plays it and the board comes back
       setPrefix([])
       lm.play(done.path)
     } else if (done && room) {

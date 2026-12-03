@@ -1,13 +1,7 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useSyncExternalStore,
-  type RefObject,
-} from 'react'
-import { PENDING, SLOT, type BusButton } from './busWords'
-import { busNow, type BusModel } from './busNow'
+import { useEffect, useId, useLayoutEffect, useRef, type RefObject } from 'react'
+import { SLOT, type BusButton } from './busWords'
+import { labelOf, type BusModel } from './busNow'
+import { useAboveLine } from './useAboveLine'
 import { Token } from './Token'
 
 /**
@@ -31,13 +25,6 @@ import { Token } from './Token'
  * bus. The phase line says what changed; after Close there is none, and Start is what is left.
  */
 export const FOCUS_NEXT = '.lab-bus-say || .lab-bus-start'
-
-/** a button's words, or "Rolling…" / "Going…" while its request is in flight (at most 3 s) */
-function labelOf(b: BusButton, pending: BusModel['pending']) {
-  if (pending === 'roll' && SLOT[b.act] === 'roll') return PENDING.roll
-  if (pending === 'go' && b.act === 'go') return PENDING.ready
-  return b.label
-}
 
 export function BusPanel({
   model,
@@ -171,27 +158,29 @@ export function BusPanel({
  * The line above the toy: a direct child of the Lab, just before its `.lab-line`, at every width —
  * what the bus wants of you now, always led by 🚌 and with at most one button (busWords's
  * busLine), so somebody scrolled down to the stage, on a phone two screens below the strip, can
- * still say Take me there, Stay here or Come too, and the guide can roll.
+ * still say Take me there, Stay here or Come too, and the guide can roll. And, in the same slot, a
+ * follow's invite, led by 👣 (Bring friends, 30 Nov 2026: "Join Evan in Chess") — useAboveLine
+ * says which.
  *
- * ⚠️ IT READS busNow AND NOTHING ELSE, SO THE LAB ROUND IT NEVER RE-RENDERS. It sits between a
- * 133-button picker and a toy that may be drawing every frame, and the bus changes on every second
- * of a countdown: handed down as a prop, or read from a store GpuLab subscribed to, each of those
- * seconds would render the whole picker. Subscribed here, a tick renders this line and no more.
- * ⚠️ NOT A LIVE REGION: what it says is said to the strip's status region, once (useBus).
+ * ⚠️ IT READS busNow AND inviteNow AND NOTHING ELSE, SO THE LAB ROUND IT NEVER RE-RENDERS. It sits
+ * between a 133-button picker and a toy that may be drawing every frame, and the bus changes on
+ * every second of a countdown: handed down as a prop, or read from a store GpuLab subscribed to,
+ * each of those seconds would render the whole picker. Subscribed here, a tick renders this line
+ * and no more.
+ * ⚠️ NOT A LIVE REGION: what it says is said to the strip's status region, once (useBus, useFollow).
  *
- * It stays in view while it asks something with a clock (busWords's pins): sticky, so it keeps its
- * place in the page and floats under the nav only once that place has scrolled above the screen —
- * the phone player at the stage, for whom the line exists. Measured on 26 Nov at 375, the line in
- * its place was 108 px above the screen with the stage filling it.
+ * It stays in view while it asks something with a clock (busWords's pins, an invite's first 20 s):
+ * sticky, so it keeps its place in the page and floats under the nav only once that place has
+ * scrolled above the screen — the phone player at the stage, for whom the line exists. Measured on
+ * 26 Nov at 375, the line in its place was 108 px above the screen with the stage filling it.
  */
 export function BusLine() {
-  const now = useSyncExternalStore(busNow.subscribe, busNow.get, busNow.get)
-  const line = now.model?.above ?? null
-  const pending = now.model?.pending ?? null
+  const line = useAboveLine()
   const textId = useId()
   const wrapRef = useRef<HTMLDivElement>(null)
   /* ⚠️ A BUTTON THAT GOES HANDS THE FOCUS ON, as the strip's do. Take me there turns into Stay here
-     and back on the same element (SLOT), so those keep it; but the hop takes the button away, and
+     and back on the same element (SLOT), so those keep it, and so does a Join whose label changes
+     (keyed 'join'); but the hop takes the button away, and so does a Join that took you there, and
      the end of the landing turns Come too into Catch up — and a focus left on a removed button
      falls to the top of the page. Whether this line held it is read as the render begins, while
      the old button is still there; afterwards it goes to the line's new button, or else to the
@@ -226,7 +215,7 @@ export function BusLine() {
     }
   }, [pin])
   if (!line) return null
-  const b = line.buttons[0]
+  const b = line.button
   return (
     <div className={`lab-bus-line${pin ? ' is-pinned' : ''}`} ref={wrapRef}>
       <span className="lab-bus-line-say" id={textId}>
@@ -235,12 +224,12 @@ export function BusLine() {
       {b && (
         /* named by its words and described by the line, so "Take me there" says where */
         <button
-          key={SLOT[b.act]}
+          key={b.key}
           className="btn btn-ghost lab-bus-line-btn"
           aria-describedby={textId}
-          onClick={() => busNow.act(b)}
+          onClick={b.press}
         >
-          {labelOf(b, pending)}
+          {b.label}
         </button>
       )}
     </div>

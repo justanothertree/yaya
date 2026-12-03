@@ -134,8 +134,9 @@ that render nothing at zero first**.
   presence, cursors, call-table games and the tour — as a call between tabs of one browser
   (`src/dev/labCall.ts`). Open one tab per person; `kind=` (dm, circuit, profile, lounge),
   `stranger=1`, `unfriend=Cy` (one side is enough: the list travels with the tab, so the
-  friendship is broken both ways), `meter=1`, `id=` and `pace=` (the party tour's timers, 0 < pace
-  ≤ 1, the same on every tab) are in its header. No audio and no
+  friendship is broken both ways), `meter=1`, `admin=1` (that tab's Lab lists the toys the owner
+  hid, as an admin's does — the listing and nothing else), `id=` and `pace=` (the party tour's
+  timers, 0 < pace ≤ 1, the same on every tab) are in its header. No audio and no
   Supabase: it carries exactly the `party` envelopes a real call does, so `speaking` is always
   false and real Realtime latency is not in it. ⚠️ ITS ROSTER MUST CHANGE THE WAY A REAL CALL'S
   DOES — on a `bye` and never on silence, because a crashed peer stays on a real roster for the
@@ -1054,14 +1055,13 @@ Three places, each with a job, and keeping them separate is what stops any of th
 - **Commit messages** — long, and deliberately so. They explain the failure a change fixes, not
   just the change. Conventional Commits, and commitlint rejects a capitalised subject.
 
-`.husky/pre-push` runs `npm run lint`, `npm run reads`, `npm run test` and `npm run build`, so the
-remote cannot receive a broken tree, and CI runs each of them again.
+`.husky/pre-push` runs `npm run lint`, `npm run test` and `npm run build`, so the remote cannot
+receive a broken tree, and CI runs each of them again.
 
 The one thing that does **not** belong in any of them is a list that has to be maintained by hand
 to stay true. `docs/rpc-inventory.md` used to be a table of 116 functions; it drifted in four weeks
 and was wrong in both directions. It is now the queries that answer the questions, which cannot go
-stale. `scripts/read-sites.baseline.json` is a list too, and is allowed because the gate compares it
-with the tree on every push: it cannot drift without failing.
+stale.
 
 ## 12 · A note on the owner's notes
 

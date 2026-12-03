@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  cantComeSaid,
   followersOf,
   followersWords,
   followStep,
+  INVITE_PIN_MS,
+  inviteOf,
+  lapsedInviteOf,
   LEAD_SETTLE_MS,
   leadSaid,
   leadWords,
@@ -1154,5 +1158,370 @@ describe('who follows you, and who can tell (followsMe)', () => {
         /* the first thing said to a leader arriving is exactly what the line then shows */
         expect(leadSaid(new Map(), p, 0).text ?? '').toBe(leadWords(p))
       }
+  })
+})
+
+/*
+ * Bring friends, 30 Nov 2026 (docs/2026-11-22-lab-tour.md): Evan, 29 Nov — "Josh was following me
+ * and I couldn't take him to a particular toy." Every expectation here is written from what the
+ * person on the screen is told and can press, never from the functions' own sums.
+ */
+describe('the invite above the toy (inviteOf)', () => {
+  const NAMES: Record<string, string> = { chess: 'Chess', hearts: 'Hearts', swarm: 'Swarm' }
+  /* every field away from its default: a name, a clock that is not zero, an invite made a while
+     ago, nothing held */
+  const a = {
+    name: 'Evan',
+    toyName: (t: string) => NAMES[t] ?? t,
+    seated: false,
+    inMatch: false,
+    madeAt: 41_000,
+    now: 47_500,
+  }
+  const playing = { do: 'offer', toy: 'chess', why: 'playing' } as const
+
+  it('an offer is a one-tap Join naming the leader and the toy, floating, said once in words', () => {
+    expect(inviteOf(playing, a)).toEqual({
+      toy: 'chess',
+      text: '👣 Evan went to Chess',
+      label: 'Join Evan in Chess',
+      pin: true,
+      said: 'Evan went to Chess. You stayed: Join Evan in Chess is above the toy.',
+    })
+    /* the latched offer and the seat offer once the seat is free read the same */
+    expect(inviteOf({ do: 'offer', toy: 'chess', why: 'offered' }, a)).toEqual(inviteOf(playing, a))
+  })
+  it('in a game or a match its words say what it leaves, and it never floats over either', () => {
+    expect(inviteOf({ do: 'offer', toy: 'chess', why: 'seat' }, { ...a, seated: true })).toEqual({
+      toy: 'chess',
+      text: '👣 Evan went to Chess',
+      label: 'Leave my game and join Evan',
+      leaves: 'seat',
+      pin: false,
+      said: "Evan went to Chess. You're in a game here, so you stayed: Leave my game and join Evan is above the toy.",
+    })
+    expect(inviteOf({ do: 'offer', toy: 'chess', why: 'match' }, { ...a, inMatch: true })).toEqual({
+      toy: 'chess',
+      text: '👣 Evan went to Chess',
+      label: 'Leave this match and join Evan',
+      leaves: 'match',
+      pin: false,
+      said: "Evan went to Chess. You're watching a match here, so you stayed: Leave this match and join Evan is above the toy.",
+    })
+    /* ⚠️ THE LABEL IS ABOUT NOW, NOT ABOUT THE OFFER: one made while playing, asked again once
+       you have sat down, says it leaves your game */
+    expect(inviteOf(playing, { ...a, seated: true })).toMatchObject({
+      label: 'Leave my game and join Evan',
+      leaves: 'seat',
+      pin: false,
+    })
+  })
+  it('floats for INVITE_PIN_MS from when it was made: a millisecond before floats, the edge does not', () => {
+    expect(INVITE_PIN_MS).toBe(20_000)
+    expect(inviteOf(playing, { ...a, now: a.madeAt })?.pin).toBe(true)
+    expect(inviteOf(playing, { ...a, now: a.madeAt + INVITE_PIN_MS - 1 })?.pin).toBe(true)
+    expect(inviteOf(playing, { ...a, now: a.madeAt + INVITE_PIN_MS })?.pin).toBe(false)
+    /* and still drawn, in its own place, for as long as the offer stands */
+    expect(inviteOf(playing, { ...a, now: a.madeAt + 600_000 })?.label).toBe('Join Evan in Chess')
+  })
+  it('never for a move, a wait, a stop, nothing — or a toy you would each play alone', () => {
+    for (const s of [
+      null,
+      { do: 'go', toy: 'chess' },
+      { do: 'wait', why: 'settling', at: 5 },
+      { do: 'wait', why: 'unopenable' },
+      { do: 'wait', why: 'quiet' },
+      { do: 'wait', why: 'solo', toy: 'swarm' },
+      { do: 'stop', why: 'left' },
+    ] as const)
+      expect([s, inviteOf(s, a)]).toEqual([s, null])
+    /* an offer for one can only come from an older followStep, but the invite asks itself (c) */
+    expect(inviteOf({ do: 'offer', toy: 'swarm', why: 'playing' }, a)).toBeNull()
+    expect(inviteOf({ do: 'offer', toy: 'gust', why: 'playing' }, a)).toBeNull()
+  })
+})
+
+describe('Follow, with Bring friends (followStep)', () => {
+  /* every field away from its default, as above: a call of four, a leader who moved 5 s ago */
+  const base = {
+    onRoster: true,
+    gateOpen: true,
+    sharing: true,
+    leader: { route: 'lab', sub: 'hearts' } as { route: string; sub?: string } | undefined,
+    myToy: 'yacht' as string | null,
+    openable: (t: string) => t !== 'secret',
+    hidden: false,
+    seated: false,
+    inMatch: false,
+    first: false,
+    since: 10_000,
+    now: 15_000,
+    people: 4,
+    lastPlay: -1_000_000,
+    offered: null as string | null,
+  }
+  const step = (o: Partial<typeof base> & { auto?: boolean } = {}) => followStep({ ...base, ...o })
+  const settle = settleMs(4)
+
+  it('a seat or a match is offered once the leader has settled, never mid-hop (T2)', () => {
+    /* a leader clicking through four toys made four offers and four sentences; now one. The
+       settle says what will hold you after it (`stays`), so the row never promises a follow
+       to somebody a seat or a match will keep — the seat first when there are both */
+    expect(step({ seated: true, now: base.since + settle - 1 })).toEqual({
+      do: 'wait',
+      why: 'settling',
+      at: base.since + settle,
+      stays: 'seat',
+    })
+    expect(step({ inMatch: true, now: base.since + 1 })).toMatchObject({
+      do: 'wait',
+      why: 'settling',
+      stays: 'match',
+    })
+    expect(step({ seated: true, inMatch: true, now: base.since + 1 })).toMatchObject({
+      do: 'wait',
+      why: 'settling',
+      stays: 'seat',
+    })
+    /* nothing holding you: a plain settle, with nothing in it but when to ask again */
+    expect(step({ now: base.since + 1 })).toEqual({
+      do: 'wait',
+      why: 'settling',
+      at: base.since + settle,
+    })
+    expect(step({ seated: true, now: base.since + settle })).toEqual({
+      do: 'offer',
+      toy: 'hearts',
+      why: 'seat',
+    })
+    expect(step({ inMatch: true, now: base.since + settle })).toEqual({
+      do: 'offer',
+      toy: 'hearts',
+      why: 'match',
+    })
+    /* the press itself still offers at once, and never moves you out of a seat */
+    expect(step({ seated: true, first: true, now: base.since + 1 })).toEqual({
+      do: 'offer',
+      toy: 'hearts',
+      why: 'seat',
+    })
+  })
+  it('auto goes where the play rule and an earlier offer held you, never out of a seat or match (T3)', () => {
+    const playing = { lastPlay: base.now - 100 }
+    expect(step(playing)).toEqual({ do: 'offer', toy: 'hearts', why: 'playing' })
+    expect(step({ ...playing, auto: true })).toEqual({ do: 'go', toy: 'hearts' })
+    /* the latch: an offer made once is kept without auto, and gone with it */
+    expect(step({ offered: 'hearts' })).toEqual({ do: 'offer', toy: 'hearts', why: 'offered' })
+    expect(step({ offered: 'hearts', auto: true })).toEqual({ do: 'go', toy: 'hearts' })
+    expect(step({ ...playing, auto: true, seated: true })).toEqual({
+      do: 'offer',
+      toy: 'hearts',
+      why: 'seat',
+    })
+    expect(step({ ...playing, auto: true, inMatch: true, offered: 'hearts' })).toEqual({
+      do: 'offer',
+      toy: 'hearts',
+      why: 'match',
+    })
+    /* and it does not skip the settle: a leader hopping through still moves you once */
+    expect(step({ auto: true, now: base.since + 1 })).toMatchObject({ do: 'wait', why: 'settling' })
+  })
+  it('with auto on, no follower costs more than 2.5 messages a second either (the bound holds)', () => {
+    /* an hour of a follower who is always playing, with auto on: every offer is now a move, so the
+       move count is the whole bill. Each move costs sendsFor(toy) sends, metered once per person
+       on the call (tour.ts's settleMs). Three leaders, because a random one never comes near the
+       bound (measured 0.31 to 0.64 a second) and a test that cannot reach the bound cannot see it
+       broken: one hopping at random every 50 ms to 20 s; one hopping onto a fresh toy every 50 ms,
+       who moves nobody, since the settle never runs out; and the worst there is, who hops again
+       50 ms after each settle runs out, which is the bound itself (measured 2.24 to 2.48) */
+    const toys = ['hearts', 'yacht', 'gin', 'fourrow', 'chess', 'spades']
+    const perSecond = (people: number, leader: 'random' | 'every 50 ms' | 'past each settle') => {
+      let seed = 7
+      const rand = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31
+      let t = 0
+      let since = 0
+      let lead = 'hearts'
+      let mine: string | null = 'yacht'
+      let metered = 0
+      let next = 0
+      let i = 0
+      while (t < 3_600_000) {
+        if (t >= next) {
+          if (leader === 'random') {
+            const to = toys[Math.floor(rand() * toys.length)]
+            if (to !== lead) {
+              lead = to
+              since = t
+            }
+            next = t + 50 + Math.floor(rand() * 20_000)
+          } else {
+            /* round the list to a toy neither theirs nor yours: tables and plain toys in turn */
+            let to = toys[i++ % toys.length]
+            while (to === lead || to === mine) to = toys[i++ % toys.length]
+            lead = to
+            since = t
+            next = t + 50 + (leader === 'every 50 ms' ? 0 : settleMs(people, sendsFor(to)))
+          }
+        }
+        const s = followStep({
+          ...base,
+          leader: { route: 'lab', sub: lead },
+          myToy: mine,
+          since,
+          now: t,
+          people,
+          lastPlay: t,
+          auto: true,
+        })
+        if (s.do === 'go') {
+          metered += sendsFor(s.toy) * people
+          mine = s.toy
+        }
+        t += 50
+      }
+      return metered / 3600
+    }
+    for (const people of [2, 4, 12]) {
+      expect([people, perSecond(people, 'random') <= 2.5]).toEqual([people, true])
+      expect([people, perSecond(people, 'every 50 ms')]).toEqual([people, 0])
+      const worst = perSecond(people, 'past each settle')
+      expect([people, worst > 2 && worst <= 2.5]).toEqual([people, true])
+    }
+  })
+})
+
+describe('one invite after a follow you ended yourself (lapsedInviteOf)', () => {
+  /* Josh picked a toy himself while following Evan on Chess: the follow lapsed, Chess declined.
+     Every field away from its default: Evan on Hearts since 5 s ago, a call of three */
+  const base = {
+    onRoster: true,
+    gateOpen: true,
+    sharing: true,
+    leader: { route: 'lab', sub: 'hearts' } as { route: string; sub?: string } | undefined,
+    myToy: 'yacht' as string | null,
+    openable: (t: string) => t !== 'secret',
+    hidden: false,
+    declined: 'chess' as string | undefined,
+    invited: null as string | null,
+    since: 10_000,
+    now: 15_000,
+    people: 3,
+  }
+  const lapse = (o: Partial<typeof base> = {}) => lapsedInviteOf({ ...base, ...o })
+
+  it('invites to the next shared toy the leader settles on', () => {
+    expect(lapse()).toEqual({ do: 'invite', toy: 'hearts' })
+    /* a table settles at four sends (tour.ts's settleMs): the same settle a follow waits */
+    expect(
+      lapse({ leader: { route: 'lab', sub: 'fourrow' }, now: 10_000 + settleMs(3, 4) - 1 }),
+    ).toEqual({
+      do: 'wait',
+      at: 10_000 + settleMs(3, 4),
+    })
+    expect(
+      lapse({ leader: { route: 'lab', sub: 'fourrow' }, now: 10_000 + settleMs(3, 4) }),
+    ).toEqual({
+      do: 'invite',
+      toy: 'fourrow',
+    })
+  })
+  it('each guard on its own: nothing for the toy you left, your own, one you cannot open or share', () => {
+    expect(lapse({ leader: { route: 'lab', sub: 'chess' } })).toEqual({ do: 'wait' })
+    expect(lapse({ myToy: 'hearts' })).toEqual({ do: 'wait' })
+    expect(lapse({ leader: { route: 'lab', sub: 'secret' } })).toEqual({ do: 'wait' })
+    expect(lapse({ leader: { route: 'lab', sub: 'swarm' } })).toEqual({ do: 'wait' })
+    expect(lapse({ leader: { route: 'lab', sub: 'gust' } })).toEqual({ do: 'wait' })
+    expect(lapse({ hidden: true })).toEqual({ do: 'wait' })
+    expect(lapse({ leader: undefined })).toEqual({ do: 'wait' })
+    expect(lapse({ leader: { route: 'paint' } })).toEqual({ do: 'wait' })
+    expect(lapse({ leader: { route: 'lab' } })).toEqual({ do: 'wait' })
+  })
+  it('a toy you could play together but your Lab does not list waits, as one nobody shares does', () => {
+    /* 'secret' above is neither listed nor shared, so it could not tell those two guards apart */
+    expect(lapse({ openable: (t) => t !== 'hearts' })).toEqual({ do: 'wait' })
+  })
+  it('an invite made is asked again: withdrawn while your Lab stops listing its toy', () => {
+    /* the catalog answering after mount takes a toy away; the invite stood on it, asked once */
+    const unlisted = (t: string) => t !== 'hearts'
+    expect(lapse({ invited: 'hearts', openable: unlisted })).toEqual({ do: 'wait' })
+    expect(lapse({ invited: 'hearts', hidden: true })).toEqual({ do: 'wait' })
+    /* still the one invite: listed again it stands, and the leader moving on still forgets it */
+    expect(lapse({ invited: 'hearts' })).toEqual({ do: 'invite', toy: 'hearts' })
+    expect(
+      lapse({ invited: 'hearts', openable: unlisted, leader: { route: 'lab', sub: 'gin' } }),
+    ).toEqual({ do: 'forget' })
+  })
+  it('forgotten when the leader leaves, the gate shuts or you stop sharing', () => {
+    expect(lapse({ onRoster: false })).toEqual({ do: 'forget' })
+    expect(lapse({ gateOpen: false })).toEqual({ do: 'forget' })
+    expect(lapse({ sharing: false })).toEqual({ do: 'forget' })
+  })
+  it('one invite: it stands while the leader stays, and is forgotten once they move on', () => {
+    expect(lapse({ invited: 'hearts', since: 14_999 })).toEqual({ do: 'invite', toy: 'hearts' })
+    expect(lapse({ invited: 'hearts', leader: { route: 'lab', sub: 'gin' } })).toEqual({
+      do: 'forget',
+    })
+    expect(lapse({ invited: 'hearts', leader: { route: 'lab', sub: 'chess' } })).toEqual({
+      do: 'forget',
+    })
+    /* quiet or away is not a move: it waits, as a declined toy does in a follow */
+    expect(lapse({ invited: 'hearts', leader: undefined })).toEqual({ do: 'wait' })
+    /* gone to it yourself: nothing to invite you to */
+    expect(lapse({ invited: 'hearts', myToy: 'hearts' })).toEqual({ do: 'wait' })
+  })
+})
+
+describe('a leader on a toy the owner hid (leadWords, cantComeSaid)', () => {
+  const shadow = (id: string, name: string, at: Shadow['place'], followsMe = true): Shadow => ({
+    id,
+    name,
+    speaking: false,
+    place: at,
+    followsMe,
+  })
+  const josh = shadow('josh', 'Josh', { at: 'toy', toy: 'hearts' })
+  const bo = shadow('bo', 'Bo', { at: 'toy', toy: 'yacht' })
+  const cy = shadow('cy', 'Cy', { at: 'with' })
+  const dee = shadow('dee', 'Dee', { at: 'toy', toy: 'gin' }, false)
+  const HIDDEN = "this toy is hidden, so it isn't in your friends' Labs."
+
+  it('says who cannot come, and nothing at nought', () => {
+    expect(leadWords([josh, dee], true)).toBe(`Josh is following you, but can't come: ${HIDDEN}`)
+    expect(leadWords([josh, bo], true)).toBe(
+      `Josh and Bo are following you, but can't come: ${HIDDEN}`,
+    )
+    /* somebody with you came (an admin can open it): they are only following */
+    expect(leadWords([cy, josh], true)).toBe(
+      `Cy is following you. Josh is following you, but can't come: ${HIDDEN}`,
+    )
+    expect(leadWords([cy], true)).toBe('Cy is following you.')
+    expect(leadWords([], true)).toBe('')
+    expect(leadWords([dee], true)).toBe('')
+    /* on a toy everybody can open, the line is as it was */
+    expect(leadWords([josh, bo], false)).toBe('Josh and Bo are following you.')
+  })
+  it('the screen reader hears it once per arrival, and once more for a follower who starts there', () => {
+    const said: (string | null)[] = []
+    let heard = null as Parameters<typeof cantComeSaid>[0]
+    const ask = (toy: string, hidden: boolean, people: Shadow[] | null) => {
+      for (let i = 0; i < 2; i++) {
+        const r = cantComeSaid(heard, toy, hidden, people)
+        heard = r.heard
+        said.push(r.text)
+      }
+    }
+    ask('secret', true, [josh, dee])
+    ask('secret', true, [josh, dee]) // a heartbeat
+    ask('secret', true, [josh, bo]) // Bo starts following, there
+    ask('chess', false, [josh, bo]) // the leader moves to a toy everybody can open
+    ask('secret', true, [josh, bo]) // and back: a new arrival
+    ask('secret', true, null) // the strip stops showing places a moment
+    ask('secret', true, [josh, bo]) // and shows them again: not an arrival
+    ask('other-secret', true, [cy]) // a follower with you can come
+    expect(said.filter(Boolean)).toEqual([
+      `Josh can't follow you here: ${HIDDEN}`,
+      `Bo can't follow you here: ${HIDDEN}`,
+      `Josh and Bo can't follow you here: ${HIDDEN}`,
+    ])
   })
 })

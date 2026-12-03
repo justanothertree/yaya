@@ -2163,7 +2163,7 @@ export function Timer({
                   className={'chron-moment' + (workout ? ' is-workout' : '')}
                 >
                   <span className="chron-moment-what">
-                    <span aria-hidden>{workout ? '🏋' : '★'}</span> {workout ? null : <>Rated </>}
+                    <span aria-hidden>{workout ? '🏋️' : '★'}</span> {workout ? null : <>Rated </>}
                     <strong>{m.title}</strong>
                     {held > 4 ? <span className="muted"> +{held - 4} more</span> : null}
                     {m.about && !workout ? <span className="muted"> · {m.about}</span> : null}

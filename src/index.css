@@ -1494,7 +1494,7 @@
   /**
    * Takes the slack and gives it back, so the buttons never move.
    *
-   * The second line swaps between "3 in call" and "🗣 Alice, Bob" as people talk, and without
+   * The second line swaps between "3 in call" and "🗣️ Alice, Bob" as people talk, and without
    * `flex: 1` + hidden overflow that width change pushed every control sideways — so the
    * mute button moved under your cursor exactly when someone started speaking, which is
    * precisely when you are most likely to be reaching for it.
@@ -1656,7 +1656,7 @@
   color: var(--grn, #22cc78);
 }
 .voice-row-label.is-talking::before {
-  content: '🗣 ';
+  content: '🗣️ ';
 }
 /* the level bar, with the threshold marked on it */
 .mic-meter {
@@ -21313,6 +21313,11 @@ button.chron-runnote-n {
    needs cutting again -- and a long word must not push the row past its card */
 .feed-quote {
   font-size: 0.86em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* a Lab note's recorded result, out of the same 80 characters, so it wraps the same way */
+.feed-result {
   min-width: 0;
   overflow-wrap: anywhere;
 }

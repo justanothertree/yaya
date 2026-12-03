@@ -4757,7 +4757,7 @@ export function PaintRoom() {
             onClick={() => setGalleryOpen((v) => !v)}
             title="Drawings you have kept"
           >
-            🖼 Gallery{saved.length ? ` · ${saved.length}` : ''}
+            🖼️ Gallery{saved.length ? ` · ${saved.length}` : ''}
           </button>
           {galleryOpen && (
             <div className="paint-gallery">
@@ -4937,8 +4937,9 @@ export function PaintRoom() {
         {party.on && Object.keys(party.peers).length > 0 && (
           <span className="muted paint-peers">with {Object.values(party.peers).join(', ')}</span>
         )}
+        {/* one string, as the piano roll's count is: a node-by-node reader got "20 stroke s" */}
         <span className="muted paint-count">
-          {strokes.length} stroke{strokes.length === 1 ? '' : 's'}
+          {`${strokes.length} stroke${strokes.length === 1 ? '' : 's'}`}
         </span>
         <span className="muted paint-dims" role="status">
           {dims.w > 0 ? `${dims.w}×${dims.h}` : '—'}

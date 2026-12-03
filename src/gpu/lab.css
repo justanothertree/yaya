@@ -411,10 +411,43 @@ html:has(.lab) {
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
-/* Go and Stop stay side by side, so on a phone the words take a line and the two choices the next */
+/* Go and Stop stay side by side, so on a phone the words take a line and the two choices the next.
+   A Go that leaves a game says so in full ("Leave my game and join Ann"), so it may wrap its words
+   rather than run off the row with a 40-character name */
 .lab-tour-follow-acts {
   display: flex;
   gap: 0.4rem;
+  max-width: 100%;
+}
+.lab-tour-follow-acts .lab-tour-go {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* Go without asking: a line of its own under the words and the buttons, its hint beside it */
+.lab-tour-auto {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+  font-size: 0.85rem;
+}
+.lab-tour-auto-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 32px;
+  cursor: pointer;
+}
+.lab-tour-auto-box input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.lab-tour-auto-hint {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 /* the leader's line: who follows them now. It wraps and never ellipses — on a phone it sits
    outside the fold under the follow row, and a summary line that ellipses would cut the names */
@@ -700,9 +733,13 @@ div.lab-bus-face {
   min-width: min(160px, calc(100vw - 64px));
   overflow-wrap: anywhere;
 }
+/* a follow's Join names the leader and the toy ("Join <a 40-character name> in Four in a row"),
+   so it wraps its own words rather than taking the line past the screen */
 .lab-bus-line-btn {
   min-height: 36px;
+  max-width: 100%;
   padding: 0.2rem 0.75rem;
+  overflow-wrap: anywhere;
 }
 /* while it asks something with a clock (busWords's pins), it stays in view: sticky, so it keeps its
    slot in the page and floats under the nav only once that slot has scrolled above the screen —
@@ -744,6 +781,9 @@ html:has(.lab-bus-line.is-pinned) {
   }
   .lab-tour-one {
     min-height: 48px;
+  }
+  .lab-tour-auto-box {
+    min-height: 44px;
   }
 }
 
@@ -7524,9 +7564,51 @@ div.beat-banner {
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
   }
 }
+/* ⚠️ AND SO DOES WHAT BECAME OF A SEND, AT EVERY WIDTH. Only a phone's corner was sticky, and a
+   wide screen's sits under the board: measured at 820 and at 1440 by 900 high, a Gomoku refusal
+   said there began at y 970-977, below the window, and the bar that had said it before was off
+   the top whenever the tap was low on the board (y -137 at 820, -136 at 1440). With nothing else
+   to send, a sentence nobody can see is a move that vanished for no reason. */
+.match-send.is-said {
+  /* as wide as what it says, so on a wide screen it is a note at the thumb, not a banner */
+  width: fit-content;
+  max-width: 100%;
+  position: sticky;
+  bottom: calc(var(--bottom-guard, 0px) + 0.5rem);
+  z-index: 2;
+  padding: 0.4rem;
+  border-radius: 10px;
+  background: var(--panel, #fff);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+}
+/* ⚠️ AND CLEAR OF BACK TO TOP, which a phone lifts above its bottom bar (index.css) to exactly
+   the height this corner sticks at. Send and Undo sit on the left and never reached it, but a
+   sentence runs the full width: measured at 375, the arrow (x 315-363, z-index 30, over this
+   corner's 2) covered the end of "…this is the board now." by 291 px² and of a 403's sentence by
+   250. Short of the arrow's column, the corner stops before it rather than under it. */
+@media (max-width: 819.98px) {
+  .match-send.is-said {
+    max-width: calc(100% - 56px);
+  }
+}
+/* ⚠️ AND CLEAR OF THE MATCH'S CHAT, which floats in the bottom-right corner from 700px up (z-index
+   55, faded when idle) over the very band this corner sticks in. Measured from 700 to 820, a lost
+   send's sentence ran under the chat's input — 2,857 px² of it at 700, 2,021 at 768, 1,253 at 820
+   — and a tap on those words landed in the chat. So while the chat floats, the corner ends before
+   it: the chat's own 22rem, in the same fluid rem it is drawn in, plus 6rem for the page's gutter
+   on the left (49-64px across 700-1440), the chat's on the right, a classic scrollbar and some air.
+   The sentence wraps instead; Send again and Undo sit on the left and never met it. */
+html:has(.lab-chat.is-floating) .match-send.is-said {
+  max-width: min(100%, calc(100vw - 22rem - 6rem));
+}
 .match-send .btn {
   min-height: 44px;
   min-width: 6rem;
+}
+/* the sentence: its own line, above Send again */
+.match-send .lab-warn {
+  flex-basis: 100%;
+  margin: 0;
 }
 .match-link {
   overflow-wrap: anywhere;

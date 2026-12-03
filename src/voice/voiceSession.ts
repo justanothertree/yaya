@@ -356,6 +356,13 @@ function relayHttpBase(): string | null {
 
 /** true once the servers we hold actually include a relay, not just STUN */
 let haveTurn = false
+/**
+ * When the TURN credentials we hold stop working. The relay says how long they have left
+ * (`expiresIn`, seconds); one that does not say re-mints at half its TTL, so it only ever
+ * promised half an hour.
+ */
+let iceExpiresAt = 0
+const ICE_PROMISED_S = 30 * 60
 let icePending: Promise<RTCConfiguration> | null = null
 
 /**
@@ -394,16 +401,28 @@ async function loadIce(): Promise<RTCConfiguration> {
       })
       clearTimeout(t)
       if (!r.ok) throw new Error(String(r.status))
-      const data = (await r.json()) as { iceServers?: RTCIceServer[] }
+      const data = (await r.json()) as { iceServers?: RTCIceServer[]; expiresIn?: unknown }
       if (Array.isArray(data.iceServers) && data.iceServers.length) {
         iceConfig = { iceServers: data.iceServers }
         iceFetchedAt = Date.now()
         haveTurn = data.iceServers.some((s) =>
           [s.urls].flat().some((u) => String(u).startsWith('turn')),
         )
+        const left =
+          typeof data.expiresIn === 'number' && data.expiresIn >= 0
+            ? data.expiresIn
+            : ICE_PROMISED_S
+        iceExpiresAt = iceFetchedAt + left * 1000
       }
     } catch {
-      /* keep whatever we had — STUN-only still connects for most people */
+      /* keep what we had — STUN-only still connects for most people. ⚠️ BUT NOT PAST ITS EXPIRY:
+         this only refetches once its copy is half an hour old, so what it falls back to may be
+         dead, and keeping it said "relay ready" — and hid the "relay wasn't reachable" error —
+         about a relay nobody could use (found in review). */
+      if (haveTurn && Date.now() >= iceExpiresAt) {
+        iceConfig = ICE
+        haveTurn = false
+      }
     } finally {
       icePending = null
     }
@@ -1751,10 +1770,11 @@ export const voiceSession = {
    * Start fetching ICE before anyone presses Call.
    *
    * Called when the call UI appears, so the relay's cold start overlaps with the user reading
-   * the page instead of with the handshake that needs the result.
+   * the page instead of with the handshake that needs the result. Resolves to what it now holds,
+   * which is what the next join is built with; it never rejects.
    */
-  warmIce() {
-    void loadIce()
+  warmIce(): Promise<RTCConfiguration> {
+    return loadIce()
   },
 
   /**

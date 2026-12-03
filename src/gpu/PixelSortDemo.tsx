@@ -207,7 +207,7 @@ export function PixelSortDemo({ running, setRunning, onAdapter }: Props) {
             ))}
           </div>
           <label className="btn btn-ghost">
-            🖼 Your photo
+            🖼️ Your photo
             <input
               type="file"
               accept="image/*"

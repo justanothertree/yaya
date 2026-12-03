@@ -63,10 +63,13 @@ export function MatchBar({ lm, sides }: { lm: LabMatch; sides: [string, string] 
         </strong>{' '}
         <span className="muted">· by turns · {seats}</span>
       </p>
-      <p className="mc-line" aria-live="polite">
-        {matchLine(v, lm.hasPending)}
+      {/* focusable, never in the Tab order: a control that goes with the game it was about can
+          hand the focus here, to the sentence saying what happened (Go's ending-pass answers) */}
+      <p className="mc-line" aria-live="polite" tabIndex={-1}>
+        {matchLine(v, lm.sending ? 'sending' : lm.hasPending ? 'chosen' : 'none')}
       </p>
-      {lm.error && (
+      {/* a send's own failure is said at the thumb, by MatchSend, and not twice */}
+      {lm.error && lm.error !== lm.sendError && (
         <p className="lab-warn" role="alert">
           {lm.error}
         </p>
@@ -153,13 +156,24 @@ export function MatchBar({ lm, sides }: { lm: LabMatch; sides: [string, string] 
 }
 
 /**
- * Send and Undo for a chosen move, placed AFTER the board.
+ * The move's own corner, placed AFTER the board: Send and Undo for a move waiting on Send, and
+ * what became of a send that did not land. Empty otherwise — on a toy that sends on the tap, it
+ * shows nothing at all until something goes wrong, and the bar's line says "Sending your move…".
  *
  * ⚠️ AFTER, BECAUSE STICKY ONLY HOLDS WHAT WOULD FALL BELOW THE SCREEN. Above the board, a phone
  * scrolled down to play a square near the bottom had already carried Send off the top, and
  * `position: sticky; bottom` does nothing for something above you. Below the board it rides at the
  * bottom of the screen while the board is in view, which is where the thumb that just chose the
- * move already is.
+ * move already is — and so where a phone says why a send did not land, since the bar and its line
+ * may be scrolled out of sight above.
+ *
+ * ⚠️ AND A SENTENCE HERE IS STICKY AT EVERY WIDTH (`is-said`, lab.css). Send and Undo ride the
+ * thumb on a phone only, but on a wide screen the corner sits under the board, below the window
+ * whenever the tap was high on it, while the bar is off the top whenever the tap was low: either
+ * place alone hid the sentence at 820 and 1440. Said once, so a screen reader hears one alert.
+ *
+ * ⚠️ A SEND THAT NEVER ARRIVED KEEPS ITS MOVE, so the corner offers it again (Send again) rather
+ * than asking for it to be made twice; Undo stays off for a performance, which is never undone.
  */
 export function MatchSend({
   lm,
@@ -171,15 +185,36 @@ export function MatchSend({
   send?: string
   undo?: string
 }) {
+  const refused = !lm.hasPending && lm.sendError && lm.view?.status === 'active'
+  if (refused)
+    return (
+      <div className="lab-controls match-send is-said" role="group" aria-label="Your move">
+        <p className="lab-warn" role="alert">
+          {lm.sendError}
+        </p>
+      </div>
+    )
   if (!lm.hasPending) return null
+  const failed = !!lm.sendError && !lm.sending
   return (
-    <div className="lab-controls match-send" role="group" aria-label="Your chosen move">
-      <button className="btn" disabled={lm.busy} onClick={() => void lm.send()}>
-        {lm.busy ? 'Sending…' : send}
+    <div
+      className={`lab-controls match-send${lm.sendError ? ' is-said' : ''}`}
+      role="group"
+      aria-label="Your chosen move"
+    >
+      {failed && (
+        <p className="lab-warn" role="alert">
+          {lm.sendError}
+        </p>
+      )}
+      <button className="btn" disabled={lm.busy} onClick={lm.send}>
+        {lm.sending ? 'Sending…' : failed ? 'Send again' : send}
       </button>
-      <button className="btn btn-ghost" disabled={lm.busy} onClick={lm.undo}>
-        {undo}
-      </button>
+      {lm.canUndo && (
+        <button className="btn btn-ghost" disabled={lm.busy} onClick={lm.undo}>
+          {undo}
+        </button>
+      )}
     </div>
   )
 }

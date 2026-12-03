@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { profileServerDouble } from './profileServerDouble'
 import { createPageWriter } from '../profile/pageWriter'
+import { workoutsOnTheirDay } from '../profile/profileReads'
 import { payloadOf } from '../profile/newBlock'
 import {
   ProfileBlocksEditor,
@@ -109,6 +110,11 @@ const SAMPLE_ACTIVITY = [
 
 export function ProfileLookPreview() {
   const [blocks, setBlocks] = useState<ProfileBlock[]>(SAMPLE_BLOCKS)
+  /* ⚠️ THROUGH THE SAME TRANSLATION THE REAL READ MAKES (found in review). The samples are stamped
+     as the RPC stamps them, so passed straight in, a workout read a day early west of UTC — the
+     bug the reader fixes — and a pane check of the Activity block said the fix did not work.
+     Made here rather than at module scope, so nothing runs when this file is loaded. */
+  const [sampleActivity] = useState(() => workoutsOnTheirDay(SAMPLE_ACTIVITY))
   const [who, setWho] = useState('ada')
   const [editing, setEditing] = useState(true)
   /**
@@ -300,7 +306,7 @@ export function ProfileLookPreview() {
           onPage={setPage}
           initial={seed.page}
           username={who}
-          activity={SAMPLE_ACTIVITY}
+          activity={sampleActivity}
           trophies={SAMPLE_TROPHIES}
           snakeBest={{ score: 812, game_mode: 'classic' }}
           /* ⚠️ the workbench takes the same door the real page does, so the footer it shows is
@@ -311,7 +317,7 @@ export function ProfileLookPreview() {
       ) : (
         <ProfileBlocksView
           blocks={blocks}
-          activity={SAMPLE_ACTIVITY}
+          activity={sampleActivity}
           trophies={SAMPLE_TROPHIES}
           snakeBest={{ score: 812, game_mode: 'classic' }}
           username={who}

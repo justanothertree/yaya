@@ -57,7 +57,7 @@ export function VoiceBar({
    * the one that has to wait for it, or give up on it.
    */
   useEffect(() => {
-    v.warmIce()
+    void v.warmIce()
     // once per mount; the session caches the result
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -105,7 +105,7 @@ export function VoiceBar({
         <span className="voice-dot" aria-hidden />
         <span className="voice-status" title={v.peers.map(peerWord).join('\n')}>
           {speakingNames(v.peers).length > 0 ? (
-            <span className="voice-talking">🗣 {speakingNames(v.peers).join(', ')}</span>
+            <span className="voice-talking">🗣️ {speakingNames(v.peers).join(', ')}</span>
           ) : (
             callWord(v.peers)
           )}

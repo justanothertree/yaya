@@ -153,7 +153,8 @@ export function ChessDemo() {
   /** a move made here: to the room in a call, else against the computer */
   const make = (m: Move) => {
     if (inMatch) {
-      // a match's move waits for Send; the server plays it and the board comes back
+      // a match's move goes on the square that completes it, or the promotion picked; the server
+      // plays it and the board comes back
       setPicked(null)
       setPromo(null)
       return void lm.play(uci(m))
