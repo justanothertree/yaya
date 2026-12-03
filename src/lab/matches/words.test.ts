@@ -105,10 +105,21 @@ describe('the status line', () => {
   const versus = (over: Partial<MatchView>) => view({ mode: 'versus', canClaim: false, ...over })
   it('says whose move it is, and that a chosen move still has to be sent', () => {
     expect(matchLine(versus({ status: 'active', turn: 1 }))).toBe('Your move.')
-    expect(matchLine(versus({ status: 'active', turn: 1 }), true)).toMatch(/^Send your move/)
+    expect(matchLine(versus({ status: 'active', turn: 1 }), 'none')).toBe('Your move.')
+    expect(matchLine(versus({ status: 'active', turn: 1 }), 'chosen')).toMatch(/^Send your move/)
     expect(matchLine(versus({ status: 'active', turn: 0, turnSince: null }))).toBe('Ann’s move.')
     expect(matchLine(view({ status: 'active', turn: 1, canClaim: false }))).toBe(
       'Your turn to move for the two of you.',
+    )
+  })
+  it('says a move sent on the tap is on its way, in versus and together alike', () => {
+    expect(matchLine(versus({ status: 'active', turn: 1 }), 'sending')).toBe('Sending your move…')
+    expect(matchLine(view({ status: 'active', turn: 1, canClaim: false }), 'sending')).toBe(
+      'Sending your move…',
+    )
+    // once it has landed the turn is theirs, and the line is about them whatever was passed
+    expect(matchLine(versus({ status: 'active', turn: 0, turnSince: null }), 'sending')).toBe(
+      'Ann’s move.',
     )
   })
   it('offers the claim only when the server says it may be made', () => {

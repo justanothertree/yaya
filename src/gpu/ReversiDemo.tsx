@@ -272,7 +272,7 @@ export function ReversiDemo() {
   const computerTurn = mode === 'bot' && !inMatch && g.turn !== null && g.turn !== g.you
 
   const playAt = (i: number) => {
-    // in a match the move waits for Send; the server plays it and the board comes back
+    // in a match the move goes now; the server plays it and the board comes back
     if (inMatchRef.current) return void lm.play(i)
     // in the call the host decides: this asks it, and the board comes back with everybody's
     if (modeRef.current === 'call') return lab.act({ t: 'move', move: i })
