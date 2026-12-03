@@ -143,9 +143,11 @@ export function BowlingDemo() {
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
      the lane over whatever else was showing; leaving it puts the toy back as it was.
-     ⚠️ NO PREVIEW: a ball shown knocking pins down before Send could be bowled, watched and
-     taken back until it struck. Letting go only proposes it; the server bowls it and the ball
-     rolls when the card comes back, as a call's balls do. */
+     ⚠️ NO PREVIEW: a ball shown knocking pins down before the server bowled it could be watched
+     and taken back until it struck. ⚠️ AND NO TAKE-BACK: letting go sends the ball at once, where
+     the needle stood (games.ts, `perform`), because an Undo here let a ball the line said would
+     stray be bowled again on a fresh needle. The server bowls it and the ball rolls when the card
+     comes back, as a call's balls do. */
   const lm = useLabMatch('bowling', { preview: false })
   const inMatch = !!lm.id
   const signedIn = useSignedIn()

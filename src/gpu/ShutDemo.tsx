@@ -28,6 +28,7 @@ import { useKept } from './kept'
 import { type ShutGame } from './shutRoom'
 import { useLabMatch } from '../lab/matches/useLabMatch'
 import { MatchBar, MatchSend } from '../lab/matches/MatchBar'
+import { onlyCombo } from '../lab/matches/forced'
 import { MatchChallenge } from '../lab/matches/MatchChallenge'
 import { useSignedIn } from '../lab/matches/useSignedIn'
 import { otherName } from '../lab/matches/words'
@@ -49,6 +50,9 @@ const expectBy = (up: number, n: 1 | 2) =>
     const w = ways(up, r)
     return s + p * (w.length ? Math.min(...w.map((x) => EXPECT[up & ~x])) : sum(up))
   }, 0)
+
+/** how many tiles make a total: at most four, since 1 + 2 + 3 + 4 + 5 is past twelve */
+const COUNT = ['', 'one', 'two', 'three', 'four']
 
 export function ShutDemo() {
   const [saved, setSaved] = useKept(SHUT_KEY, readSaved)
@@ -179,8 +183,9 @@ export function ShutDemo() {
   }, [whose])
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). The server
-     rolls every die (shutRoom.ts): tiles are picked towards the roll it made and, once they add
-     up, proposed and sent; one die or two is chosen the same way. */
+     rolls every die (shutRoom.ts): tiles are picked towards the roll it made and go on the tile
+     that makes them add up; Roll two and Roll one go on the press. With only one way to make the
+     total, a tap on any of its tiles sends them all (forced.ts) — never without that tap. */
   const lm = useLabMatch('shut')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()
@@ -272,14 +277,26 @@ export function ShutDemo() {
     const up = mg ? mg.up[shown] : 0b111111111
     const total = mg ? mg.dice.reduce((a, d) => a + d, 0) : 0
     const canShut = lm.canPlay && mg?.due === 'shut'
+    /** the one set of tiles that makes the total, while nothing is picked; null for a choice */
+    const only = canShut && mPicked === 0 ? onlyCombo(tilesOf(up), total) : null
     const tap = (tile: number) => {
       const bit = 1 << (tile - 1)
       if (!canShut || !(up & bit)) return
+      if (only?.includes(tile)) {
+        lm.play({ shut: only.reduce((a, t) => a | (1 << (t - 1)), 0) }, { only: true })
+        return
+      }
       const next = mPicked ^ bit
       if (sum(next) > total) return
       setMPicked(next)
       if (sum(next) === total) lm.play({ shut: next })
     }
+    /** two tiles or more: "the 4 and the 5", "the 1, the 3 and the 5" */
+    const listed = (ts: number[]) =>
+      `${ts
+        .slice(0, -1)
+        .map((t) => `the ${t}`)
+        .join(', ')} and the ${ts[ts.length - 1]}`
     const said = !mg
       ? ''
       : mg.turn === null
@@ -292,13 +309,19 @@ export function ShutDemo() {
                 : `Both left ${a}: a draw.`
           })()
         : mg.turn === me
-          ? mg.due === 'dice'
-            ? 'The 7, 8 and 9 are down: roll one die or two.'
-            : canShut
-              ? `${total} to shut: pick tiles that add up to it.`
-              : lm.hasPending
-                ? 'Send it, and the server rolls.'
-                : 'Your teammate’s pick.'
+          ? lm.sending
+            ? mg.due === 'dice'
+              ? 'The 7, 8 and 9 are down: one die or two next.'
+              : 'The server rolls next.'
+            : lm.hasPending
+              ? 'Not sent yet: send it again.'
+              : mg.due === 'dice'
+                ? 'The 7, 8 and 9 are down: roll one die or two.'
+                : only && only.length > 1
+                  ? `${total} to shut, and only ${listed(only)} make it: a tap on ${only.length === 2 ? 'either shuts both' : 'any of them shuts them all'}.`
+                  : canShut
+                    ? `${total} to shut: pick tiles that add up to it.`
+                    : 'Your teammate’s pick.'
           : me === 1
             ? `${theirName} plays first; your box is next.`
             : mg.up[me] === 0
@@ -331,15 +354,22 @@ export function ShutDemo() {
                 const bit = 1 << (tile - 1)
                 const isUp = (up & bit) !== 0
                 const picked = (mPicked & bit) !== 0
+                /** how many tiles the only way to make the total has, if this is one of them */
+                const lit = only && only.length > 1 && only.includes(tile) ? only.length : 0
                 return (
                   <button
                     key={tile}
-                    className={['xb-tile', isUp ? '' : 'is-down', picked ? 'is-picked' : '']
+                    className={[
+                      'xb-tile',
+                      isUp ? '' : 'is-down',
+                      picked ? 'is-picked' : '',
+                      lit ? 'is-advised' : '',
+                    ]
                       .filter(Boolean)
                       .join(' ')}
                     disabled={!canShut || !isUp}
                     aria-pressed={picked}
-                    aria-label={`${tile}: ${isUp ? (picked ? 'picked' : 'up') : 'shut'}`}
+                    aria-label={`${tile}: ${isUp ? (picked ? 'picked' : 'up') : 'shut'}${lit ? `, one of the only ${COUNT[lit]} that make ${total}` : ''}`}
                     onClick={() => tap(tile)}
                   >
                     {tile}

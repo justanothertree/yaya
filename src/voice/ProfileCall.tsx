@@ -32,10 +32,21 @@ export function ProfileCall({
   username,
   displayName,
   isMe,
+  hidden,
+  onOpen,
 }: {
   username: string
   displayName: string
   isMe: boolean
+  /**
+   * Your own page previewed as somebody else: nothing is drawn. ⚠️ THE CARD IS YOURS, not theirs
+   * — "Your call", Start, the guest list and Close — and nobody else is ever sent it. A stranger is
+   * sent no call at all, and a member only one that is open to them, which a page previewed as a
+   * level cannot know. Still mounted, so the room is still read for `onOpen`.
+   */
+  hidden?: boolean
+  /** whether a call is open on this page, for your own page's Seen-by row to say it is left out */
+  onOpen?: (open: boolean) => void
 }) {
   // resolved here rather than threaded down through Profile: this is the only thing on the page
   // that needs to know who you are, and a prop chain for one component is a prop chain to keep
@@ -103,6 +114,12 @@ export function ProfileCall({
     void load()
   }, [load])
 
+  const open = !!room?.open_since
+  /* said on every mount as well as every change: the page keeps what it was last told, and this
+     card is unmounted while a page loads, so a walk from a page with a call open would otherwise
+     leave that call standing for the next one */
+  useEffect(() => onOpen?.(open), [open, onOpen])
+
   /** every Retry on this card: asks again for whatever failed */
   async function retry() {
     setRetrying(true)
@@ -114,6 +131,8 @@ export function ProfileCall({
     setRetrying(false)
   }
 
+  /* a failure of your own read included: it is no part of what they are sent */
+  if (hidden) return null
   /* nothing until the session has answered, and nothing for somebody signed out */
   if (idRead.state === 'pending' || (idRead.state === 'ok' && !myId)) return null
   if (idRead.state === 'failed' || (roomRead === 'failed' && !room))
@@ -131,7 +150,6 @@ export function ProfileCall({
   if (roomRead === 'loading') return null
 
   const inThisCall = v.inCall && room && v.roomId === room.room_id
-  const open = !!room?.open_since
 
   /**
    * Run one RPC and show what it said.
