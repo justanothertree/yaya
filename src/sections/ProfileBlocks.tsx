@@ -342,6 +342,16 @@ export type Unread = {
 }
 
 /**
+ * What a block Activity's setting empties says, in your own preview as an audience it keeps out.
+ *
+ * ⚠️ A LIST HELD BACK IS NOT AN EMPTY ONE (found in the fourth review). The preview hands these
+ * blocks the [] that audience is sent, and they drew it as empty in your own words: "No trophies
+ * yet — go win a round." over a shelf you have, "Nothing to show yet." over your feed, "No Snake
+ * score yet" over your best. That is false about you, and it is not what they read either.
+ */
+const KEPT_BY_ACTIVITY = 'Kept from them by your Activity setting.'
+
+/**
  * A failed read, where a block would have drawn its answer. ⚠️ AN EDITOR PREVIEW HAS NO RETRY: the
  * canvas takes every click to select the block under it (`.profile-canvas-cell > .profile-block`
  * is `pointer-events: none`), so a button there could never be pressed — the page above the editor
@@ -367,6 +377,7 @@ function BlockView({
   guest,
   unread,
   inert,
+  withheld,
 }: {
   block: ProfileBlock
   activity: ActivityItem[]
@@ -376,6 +387,8 @@ function BlockView({
   unread?: Unread
   /** an editor's preview, which takes no clicks — see Unloaded */
   inert?: boolean
+  /** your preview as a member Activity's setting keeps out — see KEPT_BY_ACTIVITY */
+  withheld?: boolean
   snakeBest: { score: number; game_mode: string | null } | null
   /** whose page this is — a banner with no colour picked falls back to their own */
   username: string
@@ -482,20 +495,27 @@ function BlockView({
               "leave me something rude" is a different invitation from one that says "Guestbook",
               and the heading is the cheapest place on a page to sound like a person. */}
           <h3 style={{ marginTop: 0 }}>{blockHeading(cfg) ?? '📊 Stats'}</h3>
-          <p style={{ margin: 0 }}>
-            {snakeBest ? (
-              <>
-                <strong style={{ fontSize: '1.4rem' }}>{snakeBest.score}</strong>{' '}
-                <span className="muted">Snake best</span>
-              </>
-            ) : (
-              <span className="muted">No Snake score yet</span>
-            )}
-          </p>
+          {/* both lines are Activity's to give, so one sentence says neither was */}
+          {withheld ? (
+            <p className="muted" style={{ margin: 0 }}>
+              {KEPT_BY_ACTIVITY}
+            </p>
+          ) : (
+            <p style={{ margin: 0 }}>
+              {snakeBest ? (
+                <>
+                  <strong style={{ fontSize: '1.4rem' }}>{snakeBest.score}</strong>{' '}
+                  <span className="muted">Snake best</span>
+                </>
+              ) : (
+                <span className="muted">No Snake score yet</span>
+              )}
+            </p>
+          )}
           {/* ⚠️ EITHER READ FAILING LEAVES THE COUNT SHORT, now that it counts achievements as
               well as medals — and a figure that is quietly too low is the lie Unread exists to
               stop. So it says which list it could not read rather than giving half a sum. */}
-          {!guest && (unread?.trophies || unread?.achievements) ? (
+          {withheld ? null : !guest && (unread?.trophies || unread?.achievements) ? (
             <Unloaded
               what={unread.trophies ? 'trophies' : 'achievements'}
               unread={unread}
@@ -606,11 +626,13 @@ function BlockView({
                nobody had read. Locked ones in progress do not count: nothing earned is none. */
           got.length > 0 || (!guest && unread?.achievements) ? null : (
             <p className="muted" style={{ margin: 0 }}>
-              {guest
-                ? 'Sign in to see these.'
-                : isMe
-                  ? 'No trophies yet — go win a round.'
-                  : 'None yet.'}
+              {withheld
+                ? KEPT_BY_ACTIVITY
+                : guest
+                  ? 'Sign in to see these.'
+                  : isMe
+                    ? 'No trophies yet — go win a round.'
+                    : 'None yet.'}
             </p>
           )}
         </div>
@@ -660,7 +682,11 @@ function BlockView({
                   and became genuinely ambiguous: get_public_activity returns [] both for a feed
                   that is members-only and for one that is public and empty, and the client cannot
                   tell those apart. So the wording is true either way rather than picking one. */}
-              {guest ? 'Nothing public here — sign in to see more.' : 'Nothing to show yet.'}
+              {withheld
+                ? KEPT_BY_ACTIVITY
+                : guest
+                  ? 'Nothing public here — sign in to see more.'
+                  : 'Nothing to show yet.'}
             </p>
           )}
         </div>
@@ -720,6 +746,7 @@ export function ProfileBlocksView({
   guest = false,
   asTier,
   asFriend,
+  withheld,
   page,
 }: {
   blocks: ProfileBlock[]
@@ -728,6 +755,11 @@ export function ProfileBlocksView({
   achievements?: Achievement[]
   /** what the page could not read — see Unread */
   unread?: Unread
+  /**
+   * `asTier` is a member Activity's setting keeps out, so the activity, trophies and stats blocks
+   * say so rather than drawing the empty lists they are handed — see KEPT_BY_ACTIVITY
+   */
+  withheld?: boolean
   snakeBest: { score: number; game_mode: string | null } | null
   username: string
   isMe?: boolean
@@ -864,6 +896,7 @@ export function ProfileBlocksView({
               snakeBest={snakeBest}
               username={username}
               isMe={isMe}
+              withheld={withheld}
             />
           </div>
         ))}

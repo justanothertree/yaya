@@ -910,15 +910,21 @@ describe('your own page’s audience', () => {
   const TROPHY = { trophy_name: 'gold', at: '2026-11-01T00:00:00Z', handle: null, game_mode: null }
   const ACT = { code: 'a1', module: 'snake', label: 'First run', note: '', have: 1, goal: 1 }
   const BEST = { score: 990, game_mode: null, achieved: '2026-11-01' }
-  /** what the three blocks Activity's setting gates draw, read off the page */
+  /** the Snake card under the blocks — not the Stats block's line, which `best` reads */
+  const snakeCard = () => screen.queryByText(/Snake$/, { selector: 'h3' })?.closest('.card')
+  /** what the three blocks Activity's setting gates draw, and the Snake card, read off the page */
   const drawn = () => ({
     feed: within(card(/Activity/) as HTMLElement).queryByText(/Scored 4242/) !== null,
     shelf: card(/Trophies/).querySelectorAll('.profile-trophy, .profile-act').length,
     best: within(card(/Stats/) as HTMLElement).queryByText('990') !== null,
     count: card(/Stats/).querySelector('p.muted')?.textContent,
+    /* found in the fourth review: `best` alone stayed green while this said 990 under it */
+    card: /990 personal best/.test(snakeCard()?.textContent ?? ''),
   })
-  const ALL = { feed: true, shelf: 2, best: true, count: '2 trophies' }
-  const NONE = { feed: false, shelf: 0, best: false, count: '0 trophies' }
+  /** what a block Activity's setting empties says in the preview — see the fourth review below */
+  const KEPT = 'Kept from them by your Activity setting.'
+  const ALL = { feed: true, shelf: 2, best: true, count: '2 trophies', card: true }
+  const NONE = { feed: false, shelf: 0, best: false, count: KEPT, card: false }
 
   /* found in the third review: Activity's own setting gates the feed, the medals, the
      achievements and the Snake best alike (get_member_activity, get_member_trophies,
@@ -976,6 +982,11 @@ describe('your own page’s audience', () => {
     )
     await settle()
     expect(drawn()).toEqual(ALL)
+    /* found in the fourth review: whether Cy is on Activity's own list is not read here, and the
+       row said nothing about drawing it as you see it */
+    expect(note()).toMatch(
+      /^What Cy gets: .* Activity shows here as you see it; they may be sent less\.$/,
+    )
   })
 
   /* the one of the four a stranger is sent whatever Activity says: get_public_profile carries it */
@@ -994,6 +1005,214 @@ describe('your own page’s audience', () => {
     } finally {
       BLOCKS[1].visibility = 'friends'
     }
+  })
+
+  /* found in the fourth review: emptied for an audience Activity's setting keeps them from, the
+     shelf took your own empty line — "No trophies yet — go win a round." — about trophies you have,
+     and the feed and the Stats block said "Nothing to show yet" and "No Snake score yet" the same
+     way. A list held back says it is held back. */
+  it('what Activity keeps from an audience says it is kept, never that it is empty', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.get_member_profile = [ok({ ...ME, snake_best: BEST })] // Activity: Friends
+    answers.get_profile_blocks = [ok(BLOCKS.map((b) => ({ ...b, visibility: 'members' })))]
+    answers.get_member_activity = [ok([SNAKE])]
+    answers.get_member_trophies = [ok([TROPHY])]
+    answers.list_achievements = [ok([ACT])]
+    render(<Fresh authed />)
+    await settle()
+    pick('Members')
+    await settle()
+    for (const heading of [/Activity/, /Trophies/, /Stats/]) {
+      const box = card(heading) as HTMLElement
+      expect(within(box).getByText(KEPT)).toBeTruthy()
+      expect(box.textContent).not.toMatch(/yet|0 trophies/)
+    }
+    /* and the row does not call a feed nobody here is sent "as you see it" */
+    expect(note()).not.toMatch(/as you see it/)
+  })
+
+  /* found in the fourth review: with Activity set to Members, the preview as Members drew your
+     whole feed with no word about it, where get_member_activity filters a member's copy item by
+     item (circuit people, films) — the caveat the preview as Anyone already carried */
+  it('the preview as Members says the feed is drawn as you see it, where Activity admits them', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.get_member_profile = [ok({ ...ME, activity_visibility: 'members' })]
+    answers.get_profile_blocks = [ok(BLOCKS.map((b) => ({ ...b, visibility: 'members' })))]
+    answers.get_member_activity = [ok([SNAKE])]
+    render(<Fresh authed />)
+    await settle()
+    pick('Members')
+    await settle()
+    expect(within(card(/Activity/) as HTMLElement).getByText(/Scored 4242/)).toBeTruthy()
+    expect(note()).toBe(
+      'Blocks set to Members or wider. Activity shows here as you see it; they may be sent less.',
+    )
+  })
+
+  /* found in the fourth review: the Stats block was drawn as each audience is sent it and the Snake
+     card under the blocks was not, so the preview as Members said "No Snake score yet" above
+     "990 personal best" on one screen */
+  it('the Snake card under the blocks is drawn as each audience is sent it', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    answers.get_member_profile = [ok({ ...ME, snake_best: BEST })] // Activity: Friends
+    published(true)
+    render(<Fresh authed />)
+    await settle()
+    expect(snakeCard()?.textContent).toMatch(/990 personal best/)
+    pick('Members')
+    await settle()
+    expect(snakeCard()).toBeFalsy()
+    pick('Friends')
+    await settle()
+    expect(snakeCard()?.textContent).toMatch(/990 personal best/)
+    /* get_public_profile sends a stranger the Snake best whatever Activity says */
+    pick('Anyone')
+    await settle()
+    expect(snakeCard()?.textContent).toMatch(/990 personal best/)
+  })
+
+  /** whether the two per-viewer cards under the blocks are drawn */
+  const below = () => ({
+    circuits: screen.queryByText(/Circuits together/, { selector: 'h3' }) !== null,
+    movies: screen.queryByText(/Movies/, { selector: 'h3' }) !== null,
+  })
+
+  /* found in the fourth review: "Circuits together" listed every circuit you are in, and the names
+     you log as, under every preview — and Movies your own count. A member is sent only the circuits
+     the two of you share and the films rated in them (nothing at all where Activity keeps it from
+     them), and a stranger no circuits and a count of every rating, which this page does not read. */
+  it('Circuits together and Movies are left out of a preview, and the row names them where they would show', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    answers.get_member_profile = [
+      ok({ ...ME, shared_circuits: [{ name: 'Film club', people: ['Ev'] }], movies_rated: 3 }),
+    ] // Activity: Friends
+    published(true)
+    render(<Fresh authed />)
+    await settle()
+    expect(below()).toEqual({ circuits: true, movies: true })
+    expect(screen.getByText(/^Nothing on your page yet/)).toBeTruthy()
+    /* Activity at Friends: a member who is not one is sent neither, so there is nothing to name */
+    pick('Members')
+    await settle()
+    expect(below()).toEqual({ circuits: false, movies: false })
+    expect(note()).not.toMatch(/Circuits|Movies/)
+    /* the owner's own words for what the page lacks are not part of anybody else's view */
+    expect(screen.queryByText(/^Nothing on your page yet/)).toBeNull()
+    pick('Friends')
+    await settle()
+    expect(below()).toEqual({ circuits: false, movies: false })
+    expect(note()).toMatch(
+      / Circuits together and Movies aren.t shown here; each person sees only what is in circuits you share\.$/,
+    )
+    /* a stranger is sent no circuits, and a count this page does not read */
+    pick('Anyone')
+    await settle()
+    expect(below()).toEqual({ circuits: false, movies: false })
+    expect(note()).toMatch(
+      / Movies isn.t shown here; for a stranger it counts every film you.ve rated\.$/,
+    )
+    expect(note()).not.toMatch(/Circuits/)
+    /* and as you, both are back */
+    pick('Me')
+    await settle()
+    expect(below()).toEqual({ circuits: true, movies: true })
+  })
+
+  /* the row names only what you have: one card is one name */
+  it('with circuits and no ratings, the row names Circuits together alone', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.get_member_profile = [
+      ok({
+        ...ME,
+        activity_visibility: 'members',
+        shared_circuits: [{ name: 'Film club', people: [] }],
+      }),
+    ]
+    render(<Fresh authed />)
+    await settle()
+    pick('Members')
+    await settle()
+    expect(note()).toMatch(
+      / Circuits together isn.t shown here; each person sees only what is in circuits you share\.$/,
+    )
+  })
+
+  /* found beside the fourth review, in this fix: the address opens the editor without pressing
+     Edit page (`edit=look`), so a level chosen before stays chosen — and the cards under the
+     editor, which has no Seen-by row to say why, would be drawn as that audience */
+  it.each(['Members', 'Anyone'])(
+    'the editor opened from the address draws the cards under it as you see them (%s)',
+    async (level) => {
+      answers.my_visibility_ceiling = [ok('public')]
+      answers.get_member_profile = [
+        ok({
+          ...ME,
+          snake_best: BEST,
+          shared_circuits: [{ name: 'Film club', people: [] }],
+          movies_rated: 3,
+        }),
+      ] // Activity: Friends
+      render(<Fresh authed />)
+      await settle()
+      pick(level)
+      await settle()
+      expect(below()).toEqual({ circuits: false, movies: false })
+      window.location.hash = '#profile?u=bo&edit=look'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+      await settle()
+      expect(screen.getAllByRole('button', { name: /Done editing/ }).length).toBeGreaterThan(0)
+      expect(below()).toEqual({ circuits: true, movies: true })
+      expect(snakeCard()?.textContent).toMatch(/990 personal best/)
+      expect(screen.getByText(/People/, { selector: 'h3' })).toBeTruthy()
+    },
+  )
+
+  /* found in the fourth review: the People list is how a member finds other pages, and it needs
+     a sign-in to read — a stranger is sent no such card, whole or failed */
+  it('the preview as Anyone draws no People list, which a stranger is never sent', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    published(true)
+    render(<Fresh authed />)
+    await settle()
+    expect(screen.getByText(/People/, { selector: 'h3' })).toBeTruthy()
+    pick('Anyone')
+    await settle()
+    expect(screen.queryByText(/People/, { selector: 'h3' })).toBeNull()
+  })
+
+  it('nor the People list’s failure', async () => {
+    answers.my_visibility_ceiling = [ok('public')]
+    answers.list_member_directory = [refused]
+    published(true)
+    render(<Fresh authed />)
+    await settle()
+    expect(screen.getByText(/Couldn.t load the people list/)).toBeTruthy()
+    pick('Anyone')
+    await settle()
+    expect(screen.queryByText(/Couldn.t load the people list/)).toBeNull()
+  })
+
+  /* found beside the fourth review: the friend chosen at Certain was kept when another level was
+     pressed, and the row went on asking whether blocks named them — so a page whose only block was
+     on Cy's list said "Blocks set to Members or wider." over nothing, where ProfileBlocksView,
+     which asks only at Certain, drew nothing */
+  it('a friend chosen at Certain is not looked through at another level', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    roster = { friends: [{ username: 'cy', name: 'Cy', status: 'accepted' }], circles: [] }
+    answers.get_profile_blocks = [ok([{ ...BLOCKS[1], visibility: 'certain', certain: ['cy'] }])]
+    render(<Fresh authed />)
+    await settle()
+    pick('Certain friends')
+    fireEvent.change(
+      within(screen.getByRole('group', { name: 'Preview this page as' })).getByRole('combobox'),
+      { target: { value: 'cy' } },
+    )
+    await settle()
+    expect(note()).toMatch(/^What Cy gets/)
+    pick('Members')
+    await settle()
+    expect(screen.queryByText(/Stats/, { selector: 'h3' })).toBeNull()
+    expect(note()).toMatch(/^Nothing on your page is set to Members/)
   })
 
   /* found in the second review: a Seen-by choice survived a change of ACCOUNT. Sign-out from the
@@ -1103,7 +1322,17 @@ describe('your own page’s audience', () => {
         }),
       )
       expect(screen.getByText('Sign in to see trophies')).toBeTruthy()
-      answers.get_member_profile = [ok({ ...BO_FIELDS(), username: 'cy', is_me: false })]
+      /* Cy shares a circuit with you and has a Snake best and ratings you can see */
+      answers.get_member_profile = [
+        ok({
+          ...BO_FIELDS(),
+          username: 'cy',
+          is_me: false,
+          shared_circuits: [{ name: 'Film club', people: [] }],
+          movies_rated: 2,
+          snake_best: BEST,
+        }),
+      ]
       answers.get_profile_blocks = [ok(BLOCKS)]
       answers.get_member_trophies = [ok([])]
       answers.list_achievements = [ok([])]
@@ -1112,6 +1341,9 @@ describe('your own page’s audience', () => {
       await settle()
       expect(screen.queryByText('Sign in to see trophies')).toBeNull()
       expect(screen.getByText('0 trophies')).toBeTruthy()
+      /* and the cards a preview leaves out are drawn here, where nobody is previewing */
+      for (const heading of [/Circuits together/, /Movies/, /Snake$/, /People/])
+        expect(screen.getByText(heading, { selector: 'h3' })).toBeTruthy()
     } finally {
       BLOCKS[1].visibility = 'friends'
     }

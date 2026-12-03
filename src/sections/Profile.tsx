@@ -233,8 +233,11 @@ function StrangerNote({ empty, feedAsYouSee }: { empty: boolean; feedAsYouSee: b
       ) : (
         'What a stranger would get. The guestbook stays between members.'
       )}
-      {/* ⚠️ the one part of a stranger's view this page cannot draw — see `asStranger` */}
+      {/* ⚠️ the parts of a stranger's view this page cannot draw — see `feedAsYouSee` */}
       {feedAsYouSee && ' Activity shows here as you see it; a stranger may be sent less.'}
+      {/* get_public_profile counts every rating a stranger's Movies card shows, and this page
+          has only get_member_profile's count, so the card is left out and said — see `leftOut` */}
+      {' Movies isn’t shown here; for a stranger it counts every film you’ve rated.'}
       {page.state === 'failed' && (
         <>
           {' '}
@@ -469,9 +472,16 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    * `b.certain` is sent only to a block's owner, which is exactly when this row renders — a
    * visitor gets `null` there, because who else is on a list is the owner's decision about other
    * people. Case-insensitive, because the server matches usernames on `lower()`.
+   *
+   * ⚠️ ONLY AT CERTAIN (found beside the fourth review). The chosen friend is kept when another
+   * level is pressed, so going back finds them still chosen — and this went on asking about them
+   * there, where ProfileBlocksView does not: a page whose only block was on Cy's list said "Blocks
+   * set to Members or wider." over a preview that drew nothing.
    */
   const onCertainList = (b: ProfileBlock) =>
-    !!seenAsFriend && (b.certain ?? []).some((n) => n.toLowerCase() === seenAsFriend.toLowerCase())
+    seenAs === 'certain' &&
+    !!seenAsFriend &&
+    (b.certain ?? []).some((n) => n.toLowerCase() === seenAsFriend.toLowerCase())
   /** the previewed friend's own name — the list stores usernames, the sentence wants a person */
   const seenAsName =
     roster?.friends.find((f) => f.username.toLowerCase() === (seenAsFriend ?? '').toLowerCase())
@@ -1133,15 +1143,14 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    * (circuit people not set to Anyone, films), so StrangerNote says so rather than guessing.
    */
   const asStranger = p.is_me && seenAs === 'public'
-  const strangerGetsFeed = p.activity_visibility === 'public'
   /**
    * ⚠️ AND WHETHER ANY PREVIEWED AUDIENCE IS SENT IT AT ALL (found in the third review). Activity's
    * own setting gates four reads, not one: get_member_activity, get_member_trophies,
    * list_achievements and the Snake best in get_member_profile each answer [] or null to a viewer
    * it does not admit (can_see_item on 'profile_activity'). Only Anyone asked, so the preview as
    * Members drew the feed, the whole shelf and the Snake best under an Activity set to Friends —
-   * and as Anyone, your own failed feed read where a stranger is sent nothing. At Anyone this is
-   * `!strangerGetsFeed`.
+   * and as Anyone, your own failed feed read where a stranger is sent nothing. At Anyone it is
+   * whether Activity is set to anything short of Anyone.
    *
    * ⚠️ CERTAIN IS ANSWERED ONLY FOR A FRIEND ON NO LIST. Whether a NAMED friend is on Activity's
    * own list is a read this page does not make (visibility_certain_get on 'profile_activity'), so
@@ -1152,6 +1161,54 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     seenAsTier !== null &&
     !(seenAs === 'certain' && !!seenAsFriend && p.activity_visibility === 'certain') &&
     !tierSees(seenAsTier, p.activity_visibility)
+  /**
+   * The same, for a MEMBER: a stranger is sent the Snake best by get_public_profile whatever
+   * Activity says, and is told "sign in" where a member is told nothing.
+   *
+   * ⚠️ ONE ANSWER FOR BOTH PLACES THE SNAKE BEST IS DRAWN (found in the fourth review). The Stats
+   * block was handed what each audience is sent and the Snake card under the blocks was not, so
+   * the preview as Members read "No Snake score yet" above "990 personal best" on one screen.
+   */
+  const memberWithheld = activityWithheld && !asStranger
+  /**
+   * Your own page, looked at as somebody else — the cards under the blocks ask this as well.
+   *
+   * ⚠️ AND ONLY IN THE READ VIEW. The address opens the editor (`edit=look`) without pressing Edit
+   * page, which is what clears a level, so one chosen before outlives it — and under the editor,
+   * with no Seen-by row to say why, the cards would be drawn as that audience.
+   */
+  const previewing = p.is_me && !editing && seenAs !== null
+  /**
+   * ⚠️ THE FEED AS YOU SEE IT IS SAID AT EVERY LEVEL (found in the fourth review). Where Activity
+   * admits the audience, the block draws get_member_activity asked as you, while their copy is
+   * filtered item by item (circuit people, films, players) and an ActivityItem carries nothing to
+   * repeat that with here. Only the preview as Anyone said so; Members, Friends and Certain drew
+   * the whole feed under "Blocks set to Members or wider." and no more.
+   */
+  const feedAsYouSee =
+    previewing &&
+    seenAsTier !== null &&
+    !activityWithheld &&
+    activity.length > 0 &&
+    blocks.some(
+      (b) => b.block_type === 'activity' && tierSees(seenAsTier, b.visibility, onCertainList(b)),
+    )
+  /**
+   * ⚠️ CIRCUITS TOGETHER AND MOVIES ARE LEFT OUT OF EVERY PREVIEW (found in the fourth review), and
+   * the row names them where that audience would see them. Both are per viewer and this page reads
+   * them only as you: your copy lists every circuit you are in and the names you log as, where a
+   * member is sent only the circuits the two of you share (and none where Activity keeps them out,
+   * the same v_can as the Snake best). A stranger is sent no circuits and a count of every film
+   * you have rated, which get_member_profile does not count — see StrangerNote.
+   */
+  const leftOut = activityWithheld
+    ? []
+    : [p.shared_circuits.length > 0 && 'Circuits together', p.movies_rated > 0 && 'Movies'].filter(
+        (x): x is string => typeof x === 'string',
+      )
+  const leftOutNote = leftOut.length
+    ? ` ${leftOut.join(' and ')} ${leftOut.length > 1 ? 'aren’t' : 'isn’t'} shown here; each person sees only what is in circuits you share.`
+    : ''
   async function act(
     kind: 'request_friend' | 'remove_friend' | 'respond_accept' | 'respond_decline',
   ) {
@@ -1486,13 +1543,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
             {seenAs === 'public' && !blocksFailed && (
               <StrangerNote
                 empty={!blocks.some((b) => tierSees('public', b.visibility))}
-                feedAsYouSee={
-                  strangerGetsFeed &&
-                  activity.length > 0 &&
-                  blocks.some(
-                    (b) => b.block_type === 'activity' && tierSees('public', b.visibility),
-                  )
-                }
+                feedAsYouSee={feedAsYouSee}
               />
             )}
             {seenAsTier &&
@@ -1517,6 +1568,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                       to put something here.
                     </>
                   )}
+                  {/* the cards under the blocks are drawn with no block above them */}
+                  {leftOutNote}
                 </span>
               )}
             {seenAsTier &&
@@ -1530,6 +1583,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                       ? `What ${seenAsName} gets: blocks set to Friends or wider, plus the ones whose list names them.`
                       : 'A friend who is on no list: blocks set to Friends or wider, and nothing set to Certain friends.'
                     : `Blocks set to ${TIER_LABEL[seenAsTier]} or wider.`}
+                  {feedAsYouSee && ' Activity shows here as you see it; they may be sent less.'}
+                  {leftOutNote}
                 </span>
               )}
           </div>
@@ -1749,7 +1804,9 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           /* a read of yours that failed is not part of a view that is sent none of it */
           unread={activityWithheld ? undefined : unread}
           /* ⚠️ except to a stranger: get_public_profile sends the Snake best with no setting asked */
-          snakeBest={activityWithheld && !asStranger ? null : p.snake_best}
+          snakeBest={memberWithheld ? null : p.snake_best}
+          /* and a list held back says so rather than reading as empty */
+          withheld={memberWithheld}
           username={p.username}
           isMe={p.is_me}
           /* ⚠️ A PREVIEW IS OF YOUR OWN PAGE ONLY (found in review). `seenAs` outlived a move to
@@ -1775,8 +1832,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           gridTemplateColumns: 'repeat(auto-fit, minmax(min(15rem, 100%), 1fr))',
         }}
       >
-        {/* circuits you share */}
-        {p.shared_circuits.length > 0 && (
+        {/* circuits you share — never in a preview, which has only your copy (see `leftOut`) */}
+        {!previewing && p.shared_circuits.length > 0 && (
           <div className="card">
             <h3 style={{ marginTop: 0 }}>🏆 Circuits together</h3>
             <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>
@@ -1792,8 +1849,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           </div>
         )}
 
-        {/* movies */}
-        {p.movies_rated > 0 && (
+        {/* movies — likewise */}
+        {!previewing && p.movies_rated > 0 && (
           <div className="card">
             <h3 style={{ marginTop: 0 }}>🎬 Movies</h3>
             <p style={{ margin: 0 }}>
@@ -1807,14 +1864,15 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           </div>
         )}
 
-        {/* everyone else — the door to their pages */}
-        {authed && peopleRead === 'failed' && (
+        {/* everyone else — the door to their pages. It is the reader's own list, read with their
+            sign-in, so a stranger is sent no such card: not in your preview as Anyone either */}
+        {authed && !(previewing && asStranger) && peopleRead === 'failed' && (
           <div className="card">
             <h3 style={{ marginTop: 0 }}>🧑‍🤝‍🧑 People</h3>
             <CouldNotLoad what="the people list" onRetry={() => setPeopleTry((n) => n + 1)} />
           </div>
         )}
-        {people.length > 0 && (
+        {!(previewing && asStranger) && people.length > 0 && (
           <div className="card">
             <h3 style={{ marginTop: 0 }}>🧑‍🤝‍🧑 People</h3>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
@@ -1845,8 +1903,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           </div>
         )}
 
-        {/* snake */}
-        {p.snake_best && (
+        {/* snake — as each audience is sent it, the same answer as the Stats block (memberWithheld) */}
+        {p.snake_best && !(previewing && memberWithheld) && (
           <div className="card">
             <h3 style={{ marginTop: 0 }}>🐍 Snake</h3>
             <>
@@ -1911,8 +1969,12 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
        * a profile with nothing shared was 309px of a 524px page spent saying "no", "no" and
        * "no" in three separate boxes. A card is for something worth looking at; an absence is a
        * sentence. Cards that DO have something are untouched above.
+       *
+       * ⚠️ Not in a preview: it is said to you about your own page ("go set one"), and it counts
+       * your circuits, ratings and Snake best — the cards a preview draws per audience or leaves
+       * out above.
        */}
-      {nothingYet.length > 0 && (
+      {!previewing && nothingYet.length > 0 && (
         <p className="muted" style={{ margin: 0, fontSize: '0.88rem' }}>
           {p.is_me
             ? 'Nothing on your page yet — '
