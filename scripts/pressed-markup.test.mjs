@@ -421,15 +421,22 @@ function flipsLabelledByState(b) {
 
 /**
  * One `{…}` of a button's content, as it reads: a literal is its text, `cond ? 'a' : 'b'` and
- * `cond && 'a'` are a choice on `cond`, and a value with no choice in it (`{name}`) is `…`.
- * Anything else — a branch that is not a literal, two choices in one — gives null.
+ * `cond && 'a'` are a choice on `cond`, and a value with no choice in it (`{name}`, or the
+ * `${n}` in a template) is `…`. Anything else — a branch that is not a literal, two choices in
+ * one, a choice inside a template's `${…}` — gives null.
  */
 function readPart(expr) {
   const code = blank(expr, { strings: true })
   const lit = (a, b) => {
     const m = /^(['"`])([\s\S]*)\1$/.exec(expr.slice(a, b).trim())
     /* one literal, not two side by side: blanked, its quote is only at its two ends */
-    if (!m || code.slice(a, b).trim().slice(1, -1).includes(m[1])) return null
+    const inner = code.slice(a, b).trim().slice(1, -1)
+    if (!m || inner.includes(m[1])) return null
+    /* ⚠️ and a template's `${…}` is CODE — blanked, it is the only thing left inside the quotes —
+       so a choice in there is a choice, and gives null exactly as a bare one does below. Read as
+       one value, `${dropper ? 'Choose a spot' : 'Copy a colour'}` was a single "…" state, and the
+       dropper's two sets of words passed under one fixed label. */
+    if (/\?|&&|\|\|/.test(inner)) return null
     return m[2].replace(/\$\{[^}]*\}/g, '…')
   }
   const whole = lit(0, expr.length)
@@ -703,6 +710,18 @@ describe('the scanner itself', () => {
     expect(texts(`<button>Don't stop {party.followingName}</button>`)).toEqual(["Don't stop …"])
     /* what it cannot read is not a pass */
     expect(texts(`<button>{on ? words : 'Run'}</button>`)).toBe(null)
+    /* ⚠️ AND A CHOICE INSIDE A TEMPLATE'S `${…}` IS STILL A CHOICE. Read as one value, the
+       dropper's old words came back as one state, "💧 …" — and under its fixed `aria-label` that
+       passed the words-in-every-state check, the label-in-name break put back with every test
+       green. A plain value in a template is still a value. */
+    expect(
+      texts(
+        '<button className="btn" aria-label="Copy a colour" aria-pressed={dropper}><span aria-hidden>💧</span> {`${dropper ? \'Choose a spot\' : \'Copy a colour\'}`}</button>',
+      ),
+    ).toBe(null)
+    expect(texts("<button>{`${on ? 'Sharing' : 'Share'} this`}</button>")).toBe(null)
+    expect(texts("<button>{on && `${who || 'someone'} is here`}</button>")).toBe(null)
+    expect(texts('<button>{`${n} picked`}</button>')).toEqual(['… picked'])
     expect(texts(`<button>{a ? 'x' : b ? 'y' : 'z'}</button>`)).toBe(null)
   })
 })
@@ -912,7 +931,7 @@ describe('a label that names a state, decided one button at a time', () => {
       file: 'src/sections/PaintRoom.tsx',
       name: 'Copy a colour',
       pressed: 'dropper',
-      why: '"Choose a spot" while armed is an instruction about the picture, not the press, which disarms; the room says it on its note line, so the words on the button are its name in both states',
+      why: '"Choose a spot" while armed is an instruction about the picture, not the press, which disarms; the room says it on a line at the end of the colour row, so the words on the button are its name in both states',
     },
     {
       file: 'src/sections/PaintRoom.tsx',

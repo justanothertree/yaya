@@ -12570,6 +12570,14 @@ a.cz-msg-author:focus-visible {
   font-size: 0.8rem;
   margin: 0;
 }
+/* ⚠️ A NOTE IN A ROW IS A LINE OF ITS OWN, under the controls rather than squeezed in after the
+   last of them. The armed dropper's words live at the end of the colour row so that arming it can
+   never put a line above the button — see PaintRoom — and a full-width basis is what wraps them
+   onto the row's last line. No `order` here, or anywhere that reaches inside the row: the line
+   follows the button because the markup says so (scripts/paint-dropper-line.test.mjs). */
+.paint-row > .paint-note {
+  flex: 1 1 100%;
+}
 @media (max-width: 780px) {
   .paint-board {
     /* ⚠️ 42vh rather than 46: with the canvas hoisted, this is the last few pixels between

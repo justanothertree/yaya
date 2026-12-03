@@ -3893,9 +3893,9 @@ export function PaintRoom() {
            *
            * ⚠️ IT SAYS WHAT IT IS IN WORDS. A control explained only by a `title` is a
            * control unexplained on every phone on this site — the rule the games bar follows for
-           * the same reason — and while it is armed the room says what it is waiting for on its
-           * note line, because on a touch screen there is no hover to tell you the next press on
-           * the picture takes a colour rather than painting one.
+           * the same reason — and while it is armed the room says what it is waiting for on a line
+           * at the end of this row, because on a touch screen there is no hover to tell you the
+           * next press on the picture takes a colour rather than painting one.
            */}
           <button
             type="button"
@@ -3905,7 +3905,7 @@ export function PaintRoom() {
                pressing it disarms — and with a fixed `aria-label` over it, what you read and what
                it was called were different words, so a voice-control user saying the ones on
                screen found nothing (WCAG 2.5.3). It reads "Copy a colour" either way, pressed
-               while armed; the instruction moved to the room's note line, below. */
+               while armed; the instruction moved to a line at the end of this row. */
             aria-pressed={dropper}
             title="Take a colour that is already in the picture"
             onClick={() => setDropper((v) => !v)}
@@ -4051,6 +4051,26 @@ export function PaintRoom() {
                 ✕
               </button>
             </>
+          )}
+          {/**
+           * ⚠️ THE ARMED DROPPER'S WORDS, ON A LINE OF THEIR OWN rather than in `note`, the way
+           * the text tool says how it works for as long as it is the tool. Set into `note`, the
+           * disarm would clear whatever else it held — the text tool's instructions while T is
+           * still the tool, or a "Kept" that has not timed out yet.
+           *
+           * ⚠️ AND LAST IN THIS ROW, NOT BESIDE `note` IN THE PANEL. A line that appears when you
+           * press something must not appear above what you pressed — the reflow the text tool's
+           * note was tied to the tool to avoid. Beside `note` it was a panel child with no order,
+           * which in the rail (64rem and up) is 0 against this row's 1: arming the dropper put
+           * the line above the 💧 button, dropped the button a line, and the second press, to
+           * cancel, landed on a swatch. Inside the row, after the button, no breakpoint's
+           * ordering of the rows can separate the two. scripts/paint-dropper-line.test.mjs holds
+           * it there.
+           */}
+          {dropper && (
+            <p className="muted paint-note" role="status">
+              Choose a spot on the picture to copy its colour.
+            </p>
           )}
         </div>
 
@@ -4255,15 +4275,6 @@ export function PaintRoom() {
         {note && (
           <p className="muted paint-note" role="status">
             {note}
-          </p>
-        )}
-        {/* ⚠️ THE ARMED DROPPER'S WORDS, ON A LINE OF THEIR OWN rather than in `note`, the way
-          the text tool says how it works for as long as it is the tool. Set into `note`, the
-          disarm would clear whatever else it held — the text tool's instructions while T is
-          still the tool, or a "Kept" that has not timed out yet. */}
-        {dropper && (
-          <p className="muted paint-note" role="status">
-            Choose a spot on the picture to copy its colour.
           </p>
         )}
 
