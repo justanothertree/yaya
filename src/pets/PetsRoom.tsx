@@ -4,14 +4,14 @@ import { useOneShot } from './oneShot'
 import { PetPlay } from './PetPlay'
 import { PetView } from './PetView'
 import { PART_DOES, PART_WORDS, STANCES, rigOf, type PartKind, type Mood } from './rig'
-import { PART_BASE, inPlay, nextSlotAt, partsAllowed, partsUsed, slotsFor } from './budget'
+import { budgetFrom, budgetLine, inPlay, wordOf } from './budget'
 import { recordsVersion, subscribeWins, winsWith } from '../park/records'
 import { pets, removePet, renamePet, savePet, subscribePets, type Pet } from './pets'
 import { companion, cornerSize, setCompanion, subscribeCompanion } from './companion'
 import { PET_WIDTHS, petGif, petSeconds, petStill } from './petFile'
 import { fileNameFor, save, sizeLabel } from '../draw/export'
 import { packDrawing } from '../draw/strokes'
-import { paintSession } from '../draw/session'
+import { paintSession, sessionOf } from '../draw/session'
 import { packPet } from './pets'
 import { useMotionReduced } from '../ui/useMotion'
 
@@ -93,10 +93,11 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
   useEffect(() => () => window.clearTimeout(calmTimer.current), [])
 
   const parts = useMemo(() => (chosen ? rigOf(chosen.art) : []), [chosen])
-  /* what it has named, what it may use, and the gap — the three numbers every line below reads */
-  const named = chosen ? partsUsed(chosen.art) : 0
-  const allowed = chosen ? partsAllowed(winsWith(chosen.name)) : PART_BASE
-  const asleepCount = Math.max(0, named - allowed)
+  /* what it has named, what it may use, and the gap — the answer every line below reads, and the
+     same one the paint room reads while it is being drawn. See budget.ts. */
+  const budget = budgetFrom(parts, chosen ? winsWith(chosen.name) : 0)
+  const allowed = budget.allowed
+  const asleepCount = budget.asleep.length
   /**
    * ⚠️ IT SAYS THE WORD YOU TYPED, not the kind it matched. A layer called `wheel` matches the
    * spin kind, and reading "spin — spins" back at somebody who wrote "wheel" is the engine talking
@@ -116,7 +117,7 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
       const had = seen.get(p.kind)
       seen.set(p.kind, {
         n: (had?.n ?? 0) + 1,
-        word: had?.word ?? (p.name === 'unnamed' ? p.kind : p.name.toLowerCase().slice(0, 18)),
+        word: had?.word ?? wordOf(p),
         asleep: (had?.asleep ?? 0) + (live[i].kind === p.kind ? 0 : 1),
       })
     }
@@ -409,36 +410,7 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                   want to offer them". It says how much room there is and what the room is
                   for; it never names a part you should draw.
                 */}
-                <span className="muted pets-hint">
-                  {(() => {
-                    const won = winsWith(chosen.name)
-                    /* ⚠️ AWAKE, NOT NAMED. A budget is a cap rather than a bill, so a creature
-                       drawn with more parts than it has slots is over the line rather than in
-                       debt — and the old sum said "9 of 4 parts", which is not a sentence. */
-                    const awake = Math.min(named, allowed)
-                    const room = allowed - named
-                    const next = nextSlotAt(won)
-                    const earned = slotsFor(won)
-                    const wins = next ? next - won : 0
-                    return (
-                      <>
-                        {awake} of {allowed} parts
-                        {earned > 0 &&
-                          ` — ${earned} slot${earned === 1 ? '' : 's'} earned fighting`}
-                        {'. '}
-                        {asleepCount > 0
-                          ? next
-                            ? `${asleepCount} asleep. ${wins} more win${wins === 1 ? '' : 's'} wakes one.`
-                            : `${asleepCount} asleep, and nothing left to earn.`
-                          : room > 0
-                            ? `Room for ${room} more.`
-                            : next
-                              ? `Full. ${wins} more win${wins === 1 ? '' : 's'} makes room.`
-                              : 'Full, and nothing left to earn.'}
-                      </>
-                    )
-                  })()}
-                </span>
+                <span className="muted pets-hint">{budgetLine(budget)}</span>
                 {/* ⚠️ BECAUSE YOU CAN SEE IT ON THE CREATURE. A part with no slot is still
                     drawn and still breathes, so "asleep" would otherwise look like a bug in the
                     list rather than a rule about the park. One line, once, only when it applies. */}
@@ -520,18 +492,7 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                     title={`Open ${chosen.name}'s drawing in Paint`}
                     onClick={() => {
                       paintSession.keep(
-                        {
-                          strokes: chosen.art.strokes,
-                          bg: chosen.art.bg,
-                          hidden: [],
-                          layerNames: chosen.art.layers ?? [],
-                          /* its own proportions, or Paint re-shapes it to whatever this window is */
-                          ratio: chosen.art.ratio,
-                          /* and its own name, or keeping it again makes a second creature */
-                          name: chosen.name,
-                          /* and its own rate, or an animated one comes back at the default */
-                          fps: chosen.art.fps,
-                        },
+                        sessionOf(chosen.name, chosen.art),
                         /* a kept creature, so Paint does not read it as unsaved work */
                         { saved: true },
                       )

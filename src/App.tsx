@@ -36,6 +36,7 @@ import { installClickFx, setClickFxEnabled, setClickFxStyle, type FxStyle } from
 import { FX_STYLES } from './ui/fxStyles'
 import { applyCursorSkin, isCursorSkin, type CursorSkin } from './ui/cursorSkin'
 import { SECTION_ALIASES, SECTION_TITLES, navFor, sectionOf, type Section } from './nav/places'
+import { whenFollowed } from './nav/followHere'
 import { isTypingTarget } from './nav/typing'
 import {
   NAV_FLAGS_KEY,
@@ -425,7 +426,9 @@ export default function App() {
   // (see the effect below) — same shape/mechanism Circuit already uses for "Log today"
   const [focusPane, setFocusPane] = useState<{ id: string; nonce: number } | null>(null)
   /**
-   * Bumped on every nav click, INCLUDING a click on the tab you're already on.
+   * Bumped on every nav click, INCLUDING a click on the tab you're already on — and on every
+   * in-site link pressed through followHere, which is the same request from inside a page, and
+   * on every goHere, which is that request made without the press (Paint's errand return).
    *
    * On the canvas, "go to Chat" means "pan the camera to the Chat window". Once you're on
    * Chat and have panned away, clicking Chat again is the obvious way back — but `active`
@@ -1288,6 +1291,12 @@ export default function App() {
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
+  /* ⚠️ and a link that was PRESSED goes where a nav tab goes — on the canvas the address bar
+     only names the last section pressed, so a link into it changes nothing `active` can see,
+     and navPing is the only thing that pans to its window or reopens a closed one. See
+     followHere, and goHere for the same move made without a press. goTo only calls setters, so
+     the one it closed over first is as good as any. */
+  useEffect(() => whenFollowed(goTo), [])
 
   // Announce section and sync hash when active changes
   useEffect(() => {
