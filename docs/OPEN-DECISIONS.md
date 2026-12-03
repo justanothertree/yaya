@@ -1624,8 +1624,10 @@ refuses that shape as an **error** at a count of zero; the ratchet that counted 
 that take an answer and drop the failure, and the proposal (#491) scoped all of them. The lint rule
 only sees one of their shapes, so its zero says nothing about the rest. Still open at cd06a2a:
 
-- **The notification bell** (`useNotifications.ts`): the chat and friends results are read with
-  `?? []` and no error check, so a Supabase blip empties the bell.
+- **The notification bell** (`useNotifications.ts`): its four reads (chat, friends, activity
+  notices, Lab matches) take `.data ?? []` with no error check. A Supabase blip empties the bell, and
+  because the call watcher listens on the bell's rooms, a friend's call rings nobody until the next
+  good load.
 - **Writes whose failure is dropped**, which the proposal decided to say (decision 3, "all 15"):
   `mark_room_read` in Chat and the room thread, and the Snake challenge message, which shows "told
   them ✓" whether or not it was sent.
@@ -1635,9 +1637,10 @@ only sees one of their shapes, so its zero says nothing about the rest. Still op
 - The relay's six are done, with the server's own helpers in #506 rather than `read()`.
 
 **And a second list the program never scoped**: "Reads `error`, then answers anyway" — 35 in the
-audit, about 29 still open (two Chronicle reads were fixed in #486, one relay row on 27 Nov, and the
-audit calls three relay rows fine by design). They read `{ data, error }` and answer the error with a
-default, which no rule here can see. Among them:
+audit, about 28 still open (two Chronicle reads were fixed in #486, the library's write in #487,
+one relay row in #484, and the audit calls three relay rows fine by design; two more of the 28,
+InviteFriends and the visibility ceiling, already say they failed and only lack a Retry). The rest
+read `{ data, error }` and answer the error with a default, which no rule here can see. Among them:
 
 - **The Feed** (`fetchFeed`): a blip shows "Nothing from you or your friends" instead of "could not
   be loaded" — the room §30a recommends as the members' landing page.
@@ -1690,7 +1693,8 @@ the merge, and relay-smoke saw the new build answer afterwards.
 
 A friend-tester account (@gemini) went through the signed-in site as a new member, made a circuit, a
 song, an animation and a minion, and built a profile from them. The bugs in that report are being
-fixed in their own PRs, #508–#516 (#509 is live; the rest were still open when this was written).
+fixed in their own PRs: #509, #510 and #512–#516 (#509, #510 and #515 were live, the rest still
+open, when this was written).
 These six are design calls, so they are asked rather than built. Each was traced in the
 code; the file references are to main at cd06a2a.
 
