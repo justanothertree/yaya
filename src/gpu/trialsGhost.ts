@@ -79,16 +79,27 @@ function travel(b: Bike, k: 0 | 1) {
   return -dx * Math.sin(b.a) + dy * Math.cos(b.a)
 }
 
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+
+/**
+ * ⚠️ HELD TO FIELD AND THE FORK, BECAUSE A FINISHED RUN MUST NEVER BE ONE THE CALL REFUSES. The gap
+ * has no floor and the clock runs while you fall: measured 3 Dec 2026, a rider who drops in and
+ * waits 4 s to press R is 126 m down — past FIELD's bottom, so the whole run, finished in 0:41.97,
+ * was thrown away with "This run can't be sent". A pose past an edge is drawn AT that edge, which
+ * is off the drawn course just as the truth was (the baked field ends 35 m above FIELD's bottom),
+ * and the decoder stays strict: the clamp is here, on our own run, never on a friend's.
+ */
 function sampleOf(run: Run, lean: number, cut: boolean): GhostSample {
   const b = run.bike
+  const cm = (v: number, lo: number, hi: number) => clamp(Math.round(v * 100), lo, hi)
   return {
     frame: run.frames,
-    x: Math.round(b.x * 100),
-    y: Math.round(b.y * 100),
+    x: cm(b.x, FIELD.x0, FIELD.x1),
+    y: cm(b.y, FIELD.y0, FIELD.y1),
     a: Math.round(b.a * 100),
     lean: lean > 0.5 ? 1 : lean < -0.5 ? -1 : 0,
-    rear: Math.round(travel(b, 0) * 100),
-    front: Math.round(travel(b, 1) * 100),
+    rear: cm(travel(b, 0), -MAX_TRAVEL, MAX_TRAVEL),
+    front: cm(travel(b, 1), -MAX_TRAVEL, MAX_TRAVEL),
     cut,
   }
 }
@@ -151,7 +162,9 @@ function put(out: string[], v: number) {
  * Where a ghost's bike may be, cm: across the Quarry's baked field and up to its top, and down to
  * ten metres under the deepest edge of the course — ⚠️ NOT THE FIELD'S OWN BOTTOM, because the gap
  * has no floor: a rough ride measured on 1 Dec 2026 fell 26.55 m into it with the clock running,
- * retried, and finished in 74.6 s, and the field's bottom (4.8 m down) would have refused it.
+ * retried, and finished in 74.6 s, and the field's bottom (4.8 m down) would have refused it. Nor
+ * is any depth enough on its own — a rider who waits longer falls further — so this bounds what a
+ * friend's wire is believed to hold, and sampleOf holds our own poses to it.
  */
 const FIELD = (() => {
   const { origin, grid } = fieldFor(QUARRY)

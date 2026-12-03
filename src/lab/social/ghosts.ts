@@ -188,22 +188,38 @@ export function prune<T>(book: Book<T>, roster: ReadonlySet<string>): Book<T> {
 export const fastestFirst = <T>(theirs: readonly CallGhost<T>[]) =>
   [...theirs].sort((a, b) => a.frames - b.frames || a.colour - b.colour)
 
+/** what the status region has said: each friend and time told already, and whom it names now */
+export type News = { told: ReadonlySet<string>; naming: readonly string[] }
+export const noNews: News = { told: new Set(), naming: [] }
+
 /**
  * What a screen reader is told about friends' runs: each friend's run once, when it arrives, and
  * again only when they beat it — never again because somebody else's arrived, and never for a list
- * that merely re-rendered. `told` is what has been said already (a friend and a time); `said` is
- * null when there is nothing new, so the status region keeps its last sentence rather than being
- * emptied and refilled, which some readers would announce twice.
+ * that merely re-rendered. `said` is null when there is nothing new, so the status region keeps its
+ * last sentence rather than being emptied and refilled, which some readers would announce twice.
+ *
+ * ⚠️ AND `''` WHEN A FRIEND IT NAMES IS NO LONGER DRAWN. A status region is read long after it is
+ * announced — a screen reader's cursor finds it in the page — so its sentence is a standing claim,
+ * and on 77256a28 it kept saying Josh's run rode with you after the legend had gone: a stranger
+ * joining, sharing off, Josh leaving, the call ending. Emptying it is not announced, and `told`
+ * keeps everything said, so the same run drawn again when the gate opens is not said twice.
  */
 export function ghostNews(
-  told: ReadonlySet<string>,
+  news: News,
   ghosts: readonly Pick<CallGhost<unknown>, 'id' | 'name' | 'frames'>[],
   time: (frames: number) => string,
-): { told: ReadonlySet<string>; said: string | null } {
-  const fresh = ghosts.filter((g) => !told.has(`${g.id}:${g.frames}`))
-  if (!fresh.length) return { told, said: null }
+): { news: News; said: string | null } {
+  const fresh = ghosts.filter((g) => !news.told.has(`${g.id}:${g.frames}`))
+  if (!fresh.length) {
+    const drawn = new Set(ghosts.map((g) => g.id))
+    if (news.naming.every((id) => drawn.has(id))) return { news, said: null }
+    return { news: { ...news, naming: [] }, said: '' }
+  }
   return {
-    told: new Set([...told, ...fresh.map((g) => `${g.id}:${g.frames}`)]),
+    news: {
+      told: new Set([...news.told, ...fresh.map((g) => `${g.id}:${g.frames}`)]),
+      naming: fresh.map((g) => g.id),
+    },
     said: fresh
       .map((g) => `${g.name}'s best run this call, ${time(g.frames)}, rides with you as a ghost.`)
       .join(' '),

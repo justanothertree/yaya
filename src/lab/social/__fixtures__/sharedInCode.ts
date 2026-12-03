@@ -42,7 +42,7 @@ export const LAB_IDS: readonly string[] = [...registry.matchAll(/^ {4}id: '([a-z
 export const LIVE_CALLS: readonly string[] = ['useLabRoom(']
 /**
  * A toy shares ghosts when its source mounts a call's ghosts (lab/social/useCallGhosts.ts): Bike
- * trials, since 1 Dec 2026. Time trial's ghost is your own best lap, kept on your machine, and is
+ * trials, since 3 Dec 2026. Time trial's ghost is your own best lap, kept on your machine, and is
  * not this.
  */
 export const GHOST_CALLS: readonly string[] = ['useCallGhosts(']

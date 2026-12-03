@@ -839,6 +839,24 @@ html:has(.lab-bus-line.is-pinned) {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+/* ⚠️ RINGED IN THE LEGEND'S OWN TEXT COLOUR, because the tints are picked to show on the dark
+   course and not on the page: as bare dots on the light theme they measured 1.01–2.63 to 1
+   against the legend's background (3 Dec 2026), and the white one, every fifth friend, was a name
+   with no dot at all. The ring is currentColor, which every theme already holds to its text
+   contrast against its own background, so it shows on all of them; the fill stays the shader's.
+   Measured after, the ring against the background: 17.5–17.9 to 1 on light, 16.8 and up on dark,
+   15.9 and up on alt. */
+.trials-ghost-dot {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.8em;
+  height: 0.8em;
+  /* a border, not a box-shadow, so the ring stays inside the dot's own box: the first dot on a
+     line sits on the toy's edge, and a shadow there is drawn past it */
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  vertical-align: -0.06em;
+}
 
 /* ── the film studio ─────────────────────────────────────────────── */
 .studio-what {

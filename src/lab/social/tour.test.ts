@@ -659,7 +659,7 @@ describe('on a call, a tour and a follow go only where friends can play together
     expect(SHARED_IN_CODE.size).toBeGreaterThan(LIVE_IN_CODE.size)
     expect(none).toContain('swarm')
     expect(none.length).toBeGreaterThan(0)
-    /* every way is in the sweeps below: a table, a game by turns, and since 1 Dec 2026 a race
+    /* every way is in the sweeps below: a table, a game by turns, and since 3 Dec 2026 a race
        against friends' ghosts — Bike trials, shared by nothing else */
     expect([...GHOSTS_IN_CODE]).toEqual(['trials'])
     expect(LIVE_IN_CODE.has('trials')).toBe(false)

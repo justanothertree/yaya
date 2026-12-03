@@ -66,12 +66,15 @@ never showed because nothing ever sent it.
   the next friend. A friend who only leaves the toy stays: theirs is still their best this call.
 - **Bounds.** A run over 2:30 on the clock is not sent and the finish line says so; nothing over
   24,000 characters is sent or read; the decoder believes only what it could have written (a length
-  from a second to an hour, every pose inside the Quarry's own field, every wheel within 2 m of its
-  fork, a cut only where a cut may be). At most 11 ghosts, tinted from six colours, drawn under your
-  own bike at about half strength.
-- **Words.** The legend after the controls reads "Ghosts: ● Josh 0:18.77 …", fastest first; a screen
-  reader is told each friend's run once, and again only when that friend beats it (`ghostNews`);
-  the hint says "On this call, each friend's best run rides with you as a ghost, starting when you
+  from a second to an hour, every pose across the Quarry's field and from its top down to ten metres
+  under the course's deepest edge — not the baked field's own bottom, because the gap has no floor —
+  every wheel within 2 m of its fork, a cut only where a cut may be). Your own run is held to those
+  same bounds as it is recorded, so a finished run is never one the call refuses (§9). At most 11
+  ghosts, tinted from six colours, drawn under your own bike at about half strength.
+- **Words.** The legend after the controls reads "Ghosts: ● Josh 0:18.77 …", fastest first, each dot
+  the shader's tint ringed in the legend's own text colour (§9); a screen reader is told each
+  friend's run once, and again only when that friend beats it, and the sentence is taken back when
+  a friend it names is no longer drawn (`ghostNews`); the hint says "On this call, each friend's best run rides with you as a ghost, starting when you
   start."
 - **A shared toy now.** `ways.ts` marks trials `['ghosts']`, so tours, 🎲 Surprise us, the bus's
   dice and Follow may go there: 41 toys shared and 92 not (arcade 7 of 30, with Bike trials), read
@@ -178,13 +181,25 @@ characters of envelope with a real member id.
 - a cut after a gap is jumped to and never slid along (only another build's wire can carry one);
 - a wire over the cap is refused when nothing else is wrong with it (3,999 samples read, 4,001 not);
 - a first sample off frame 0 is refused when nothing else is wrong;
-- the recorder never hands the wire a pose the far end would refuse.
+- the recorder never hands the wire a pose the far end would refuse;
+- (§9) a ride that drops into the gap and waits 2 s, or 4 s, to press R is sent, its ghost where
+  the bike was wherever the course reaches and under the course wherever the bike was;
+- (§9) a pose a kilometre past any edge, or a wheel five metres off its fork, is held at the edge
+  and the run still sent;
+- (§9) a character from outside the alphabet anywhere, a clock running backwards that comes back
+  to the right length, a run one frame over an hour, and flags of 12 or −1 are each refused by
+  something wrong in exactly that one way, beside a sound wire that is read;
+- (§9) a pose is drawn in its friend's colour at every frame, and its wheels turn once for each
+  circumference they roll.
 
 `src/lab/social/ghosts.test.ts` (the book, pure): the two message shapes this build sends and
 nothing else; eleven friends at most while one already held may still get faster; only this toy's
 runs on this course, whatever the caller checked; nothing the codec refuses, and a name cut to 40;
 no answer without a run; `ghostNews` telling each friend's run once and again only when beaten, and
-two arriving at once as one announcement naming both.
+two arriving at once as one announcement naming both. After review (§9): a friend keeps their colour
+while others come and go and a newcomer takes the lowest free; a finish that goes out answers
+whoever was waiting; and `ghostNews` takes back a sentence naming a friend no longer drawn, says
+nothing when they come back, and keeps a sentence that names only who stayed.
 
 `src/lab/social/useCallGhosts.hook.test.ts` (the hook, `renderHook` under happy-dom, two pages on
 one call): the reproduction; nothing sent or shown for a stranger, a Lounge call or sharing off;
@@ -195,7 +210,8 @@ hidden while your gate is shut (sharing off, then a stranger joining) and back w
 call ending ending every best; another toy's or course's run ignored; a sender the call does not
 list never drawn; no ask and no answer with the toy not running; unmounting leaving no party
 listener, no call subscription and no answer owed; a slower run never replacing a faster one, and a
-colour holding when another friend arrives.
+colour holding when another friend arrives; and (§9) an ask for another toy never answered with a
+Bike trials run, at once or later.
 
 Elsewhere: `trials.test.ts` (the CPU and the shader agree about a ghost's layout, never more than
 eleven, and the legend's dot is the shader's tint), `wgslLayout.test.ts` (`wgslLayout` throws on a
@@ -248,14 +264,16 @@ of their own, with the dev call's one BroadcastChannel relayed between the two b
 nothing else changed; the dev server ran with a dummy Supabase URL on a refused local port, so
 nothing reached production. Scripts and images are scratch files, not in the repository.
 
-⚠️ **WebGPU drew nothing at first, and said nothing about it.** With Playwright's default headless
-shell, or the full Chromium without `--use-vulkan=swiftshader`, `requestAdapter` and
-`requestDevice` both succeed, LabStage reports running, and every frame is blank: a page
-screenshot shows an empty canvas, a paused one never completes, and `mapAsync` refuses on every
-device with "A valid external Instance reference no longer exists". Measured on a bare page that
-clears a canvas to red: only the full Chromium with
+⚠️ **WebGPU drew nothing at first, and said nothing about it.** Without
+`--use-vulkan=swiftshader`, `requestAdapter` and `requestDevice` both succeed, LabStage reports
+running, and every frame is blank: a page screenshot shows an empty canvas, a paused one never
+completes, and `mapAsync` refuses on every device with "A valid external Instance reference no
+longer exists". Measured on a bare page that clears a canvas to red: with
 `--enable-unsafe-webgpu --enable-features=Vulkan --use-vulkan=swiftshader --use-angle=swiftshader --use-webgpu-adapter=swiftshader`
-reads back `255,0,0,255`. Everything below ran on that, at 2–21 frames a second; it is SwiftShader,
+it reads back `255,0,0,255`, in the full Chromium and in Playwright's default headless shell alike
+(Chromium 153.0.8010.12; this said "only the full Chromium" until the review re-measured the shell
+with all five flags, and §9's runs are on the shell); without the Vulkan flag the shell reads
+`0,0,0,0`. Everything below ran on the full Chromium, at 2–21 frames a second; it is SwiftShader,
 the CPU drawing for a GPU.
 
 - **Josh's run arrives.** Josh's tab packed the scripted rider's Quarry run with the app's own
@@ -332,6 +350,71 @@ the CPU drawing for a GPU.
   page showing them.
 - **Up to 24 k characters in one party message** is half of an `art` chunk, but it is the first
   message of that size a friend's Lab sends unasked on finishing.
+
+## 9. After review (3 Dec 2026, 10:00–11:00 AM EST)
+
+Two reviews of `77256a28` found three defects, seven mutants no test could see and three minor
+ones. Each defect below had a test (or, for the CSS, a pixel reading) that was red or wrong on
+`77256a28` first, and each fix was undone once to watch it go red again.
+
+- **A run that fell into the gap finished and could not be sent.** The gap has no floor and the
+  clock runs while you fall, so the decoder's floor — ten metres under the course's deepest edge,
+  −40 m — is reached by waiting. `roughRide(53)` drops into the gap; ridden on as it falls (left
+  alone, the bike turns over and lands on its head against a wall, which stops the clock), it is
+  12 m down after 1 s, 36 m after 2, 74 m after 3 and 126 m after 4. With R pressed after 4 s and
+  the scripted rider taking it home, the run finished in 0:41.97 (2,518 frames, 6 retries) and
+  `packTrialsGhost` gave null, which TrialsDemo's finish turns into "This run can't be sent to the
+  call as a ghost."
+  `sampleOf` now holds the recorder's x, y and each wheel's travel to the decoder's own bounds, and
+  the decoder is exactly as strict as it was. Red on `77256a28`: `expected null not to be null` for
+  the 4 s ride, and `[ 'a kilometre right', false ]` for a pose put past an edge for one recorded
+  frame. After: the 4 s run is 6,326 characters, its lowest sample −40.00 m. Undoing each clamp
+  alone turned red: y 2 tests, x 1, either wheel 1, the clamp's upper side 1, its lower side 2.
+- **The legend's dots could not be seen on the light theme.** The tints are chosen for the dark
+  course, not the page. Read back from screenshots of the legend with eleven ghosts, the bare dot
+  against the legend's background was 1.01–2.63 to 1 on the light theme at 1440 and at 375 (the
+  white tint, every fifth friend, 1.01: a name with no dot), and 7.25 or more on the dark and alt
+  themes. Each dot is now a small disc of the tint with a 1.5 px border in `currentColor`, the
+  legend's own text colour: the most visible pixel of every dot is 17.5–17.9 to 1 on light, 16.8
+  and up on dark and 15.9 and up on alt. The border is inside the dot's box (a box-shadow was
+  drawn past the toy's edge for a dot starting a line). Layout with eleven friends and two
+  40-character names: 375 with touch, six lines in the 327 px toy; 820 with the 41
+  `(pointer: coarse)` blocks (5,313 bytes) applied by hand, four lines; 1440, two lines; nothing
+  past the toy, nothing overflowing, no sideways scroll. `mobileAudit` named a planted 16×16 button
+  and a 600 px child in a 120 px box at each width first, then read 0 for sideways, tooSmall,
+  offEdge, clipped, insideOut, unbounded and wordless at all three, spills 0 at 375 and one at 820
+  and 1440: the call dock, by 97 px and 91 px with twelve on the call, a spill the review measured
+  identically on main.
+- **The status region kept saying a ghost rode with you after it no longer did.** On `77256a28`,
+  with Josh's run told, each of a stranger joining, Evan turning sharing off, Josh leaving and Evan
+  pressing Leave hid the legend and left "Josh's best run this call, 0:18.77, rides with you as a
+  ghost." in the `role="status"` region, where a screen reader's cursor finds it. `ghostNews` now
+  carries whom its sentence names and returns `''` when one of them is no longer drawn; it keeps
+  everything it has told, so the same run drawn again (the gate opening) is not said twice. Red on
+  the old behaviour: `expected null to be ''`, twice. In the browser, each of the four ways on its
+  own fresh page: before, the sentence; after, an empty region, two changes in all (the sentence,
+  then empty). And in one run through all four with Josh coming back with the same run: one
+  announcement and one emptying, and nothing more.
+- **Mutants no test could see**, each now red against a new test (the count is tests red of
+  the 126 related to `trialsGhost.ts`, the 117 related to `ghosts.ts` or the 107 related to
+  `useCallGhosts.ts`): the decoder reading round a character outside the alphabet 1; a negative gap
+  accepted 1; no hour limit 1; flags past 11 accepted 1, below 0 accepted 1; every pose drawn in
+  colour 0 1; a friend's colour taken from the list's length 1, and given fresh when their run is
+  replaced 1; a finish that leaves an owed answer owed 1; an ask for another toy answered 1; and,
+  cosmetic, ghost wheels that never turn 1. One more was looked at and is equivalent: the hook
+  keeping `due` when it stops being live changes nothing, because the next ask computes the same
+  `due` from the same `sentAt`, and the timer is disarmed either way.
+- **Sentences put right:** the bounds in §2 (the field's bottom is not the floor), §6's "only the
+  full Chromium", the "since 1 Dec" in `ways.ts`, `__fixtures__/sharedInCode.ts`, `busWords.ts`
+  and `tour.test.ts` (3 Dec, when it was built), and the play-together audit's row #119, which
+  still said it needed #43's input log and a pose in the `Trial` struct.
+- **Not changed, and older than this step:** the crash hint says "the clock keeps going" while the
+  clock stops when you go down (`d65870ea`), which a waiting ghost now makes visible; the call dock
+  spills its box with twelve on the call; `mobile-audit.js`'s `id()` gives two planted elements one
+  id at 375; "Preview You" in `dist`.
+
+The gap-fall fix was checked through the recorder TrialsDemo records with, in vitest, and not by
+riding into the gap in a browser.
 
 ## For Evan — defaults, 1 Dec 2026
 

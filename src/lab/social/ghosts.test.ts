@@ -6,7 +6,9 @@ import {
   answerDue,
   ghostNews,
   newBook,
+  noNews,
   offerMine,
+  prune,
   readGhostWire,
   receiveRun,
   type GhostCodec,
@@ -105,6 +107,41 @@ describe('the book', () => {
     ).toMatchObject({ name: 'J'.repeat(40), ghost: 'ghost of 2470' })
   })
 
+  it('keeps a friend in their colour while others come and go, and gives a newcomer the lowest free', () => {
+    /* the colour is the only thing tying a name in the legend to a bike on the canvas */
+    const colours = (b: ReturnType<typeof newBook<string>>) => b.theirs.map((g) => [g.id, g.colour])
+    let book = newBook<string>()
+    book = receiveRun(book, 'ann', 'Ann', run({ run: 'ok', frames: 3000 }), 'trials', codec)
+    book = receiveRun(book, 'bo', 'Bo', run({ run: 'ok', frames: 3100 }), 'trials', codec)
+    expect(colours(book)).toEqual([
+      ['ann', 0],
+      ['bo', 1],
+    ])
+    /* Ann leaves the call; Bo, now the only one held, gets faster: Bo is still Bo's colour */
+    book = prune(book, new Set(['bo']))
+    book = receiveRun(book, 'bo', 'Bo', run({ run: 'ok', frames: 2900 }), 'trials', codec)
+    expect(colours(book)).toEqual([['bo', 1]])
+    /* and Cy, arriving, takes the colour Ann left */
+    book = receiveRun(book, 'cy', 'Cy', run({ run: 'ok', frames: 3200 }), 'trials', codec)
+    expect(colours(book)).toEqual([
+      ['bo', 1],
+      ['cy', 0],
+    ])
+  })
+
+  it('a finish that goes out answers whoever was waiting: no second run inside ANSWER_MS', () => {
+    const { book } = offerMine(newBook<string>(), 2470, 'ok', 0)
+    /* an ask answered at once, and one more owing a trailing answer at ANSWER_MS */
+    const owed = answerAsk(answerAsk(book, 2500).book, 3000)
+    expect([owed.send, owed.wake]).toEqual([false, 2500 + ANSWER_MS])
+    /* a faster finish goes out first: that run is the answer, and nothing is owed any more */
+    const faster = offerMine(owed.book, 2400, 'ok', 3500)
+    expect(faster.send).toBe(true)
+    expect(answerDue(faster.book, 2500 + ANSWER_MS).send).toBe(false)
+    /* the next ask inside ANSWER_MS of that finish waits for its own trailing answer */
+    expect(answerAsk(faster.book, 3600).wake).toBe(3500 + ANSWER_MS)
+  })
+
   it('answers no ask without a run of its own, and nothing is due without one', () => {
     const none = newBook<string>()
     expect(answerAsk(none, 0)).toEqual({ book: none, send: false, wake: null })
@@ -126,23 +163,54 @@ describe('what a screen reader is told (ghostNews)', () => {
   const josh = { id: 'josh', name: 'Josh', frames: 2472 }
   const ann = { id: 'ann', name: 'Ann', frames: 2400 }
   it("tells each friend's run once, and again only when that friend beats it", () => {
-    const first = ghostNews(new Set(), [josh], time)
+    /* nobody there and nothing said yet is nothing to say, never an empty sentence */
+    expect(ghostNews(noNews, [], time)).toEqual({ news: noNews, said: null })
+    const first = ghostNews(noNews, [josh], time)
     expect(first.said).toBe("Josh's best run this call, 0:41.20, rides with you as a ghost.")
     /* the same list again — a re-render, a ghost redrawn — says nothing */
-    expect(ghostNews(first.told, [josh], time)).toEqual({ told: first.told, said: null })
+    expect(ghostNews(first.news, [josh], time)).toEqual({ news: first.news, said: null })
     /* Ann arrives: only Ann is told, whatever order the legend puts them in */
-    const second = ghostNews(first.told, [ann, josh], time)
+    const second = ghostNews(first.news, [ann, josh], time)
     expect(second.said).toBe("Ann's best run this call, 0:40.00, rides with you as a ghost.")
     /* Josh gets faster: his new time is told, Ann's is not repeated */
-    const third = ghostNews(second.told, [{ ...josh, frames: 2310 }, ann], time)
+    const third = ghostNews(second.news, [{ ...josh, frames: 2310 }, ann], time)
     expect(third.said).toBe("Josh's best run this call, 0:38.50, rides with you as a ghost.")
-    expect(ghostNews(third.told, [{ ...josh, frames: 2310 }, ann], time).said).toBe(null)
-    /* nobody there is nothing to say, never an empty sentence */
-    expect(ghostNews(third.told, [], time).said).toBe(null)
+    expect(ghostNews(third.news, [{ ...josh, frames: 2310 }, ann], time).said).toBe(null)
   })
   it('two runs arriving at once are one announcement, both named', () => {
-    expect(ghostNews(new Set(), [ann, josh], time).said).toBe(
+    expect(ghostNews(noNews, [ann, josh], time).said).toBe(
       "Ann's best run this call, 0:40.00, rides with you as a ghost. Josh's best run this call, 0:41.20, rides with you as a ghost.",
     )
+  })
+  /*
+   * ⚠️ A STATUS REGION IS READ LONG AFTER IT IS ANNOUNCED — a screen reader's cursor finds it in the
+   * page — so a sentence left standing is a claim. On 77256a28 the region went on saying "Josh's
+   * best run this call … rides with you as a ghost" after the legend had gone, in all four ways a
+   * ghost stops being drawn: a stranger joining (the gate shut), sharing off, Josh leaving, the
+   * call ending. Each of those reaches ghostNews as a list without him.
+   */
+  it('takes back a sentence about a friend no longer drawn, and says nothing when they come back', () => {
+    const told = ghostNews(noNews, [josh], time)
+    const gone = ghostNews(told.news, [], time)
+    expect(gone.said).toBe('')
+    /* the same run drawn again — the gate open again — is not news: the region stays empty */
+    const back = ghostNews(gone.news, [josh], time)
+    expect(back.said).toBe(null)
+    /* and with nothing left to take back, going again says nothing at all */
+    expect(ghostNews(back.news, [], time).said).toBe(null)
+    /* back faster is news */
+    expect(ghostNews(gone.news, [{ ...josh, frames: 2310 }], time).said).toBe(
+      "Josh's best run this call, 0:38.50, rides with you as a ghost.",
+    )
+  })
+  it('takes back a sentence naming two when either goes, and keeps one naming only who stayed', () => {
+    const both = ghostNews(noNews, [ann, josh], time)
+    expect(ghostNews(both.news, [ann], time).said).toBe('')
+    expect(ghostNews(both.news, [josh], time).said).toBe('')
+    /* Josh told first, then Ann: the region says Ann alone, so Josh going leaves it true */
+    const annLast = ghostNews(ghostNews(noNews, [josh], time).news, [ann, josh], time)
+    expect(annLast.said).toBe("Ann's best run this call, 0:40.00, rides with you as a ghost.")
+    expect(ghostNews(annLast.news, [ann], time).said).toBe(null)
+    expect(ghostNews(annLast.news, [josh], time).said).toBe('')
   })
 })

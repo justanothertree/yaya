@@ -399,7 +399,7 @@ export function saidOf(prev: Bus, v: View): string | null {
 /**
  * A face as the guide's card says it: where it goes, what it is, and (step 7) what it is worth.
  * The dice show only toys friends can play together (tour.ts's routable), so "a toy to look at" is
- * only ever a face an older build on the call rolled. A toy with ghosts (Bike trials, 1 Dec 2026)
+ * only ever a face an older build on the call rolled. A toy with ghosts (Bike trials, 3 Dec 2026)
  * is a race: each friend's best run there rides on everybody else's screen. No star — a star is a
  * game won at a table.
  */

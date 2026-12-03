@@ -8,7 +8,7 @@
  * - live: the toy opens a call table (useLabRoom) — friends on the call play one game, live.
  * - turns: a match by turns can be played on it (matches/games.ts) — 🎲 Challenge a friend.
  * - ghosts: each friend's best run this call rides beside yours (useCallGhosts) — Bike trials,
- *   since 1 Dec 2026 (docs/2026-12-01-lab-trials-ghosts.md).
+ *   since 3 Dec 2026 (docs/2026-12-01-lab-trials-ghosts.md).
  *
  * ⚠️ A TOY HAS A SET OF WAYS, NOT ONE LEVEL. Each way has its own users — live feeds the table,
  * the bus's sends and its stars; turns feeds Challenge — and 22 toys have two. A single level

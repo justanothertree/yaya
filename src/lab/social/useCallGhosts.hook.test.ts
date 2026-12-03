@@ -520,6 +520,35 @@ describe("a friend's Bike trials ghost on the call", () => {
     expect(held(onEvan)).toEqual([['josh', 2470]])
   })
 
+  it("an ask for another toy is not answered with Evan's Bike trials run", async () => {
+    /* a friend on Time trial asking for ghosts wants Time trial's: a Bike trials run would be
+       sent to the whole call for nobody (ghosts.ts's book is per toy; the ask names its toy) */
+    const {
+      pages: [evan],
+      hooks: [onEvan],
+    } = await friendsCall('Evan', 'Josh')
+    finish(onEvan, 2470)
+    deliver()
+    wait(ANSWER_MS + 1)
+    const ask = (toy: string) =>
+      air.queue.push({
+        from: 'josh',
+        name: 'Josh',
+        kind: 'ghost',
+        body: { act: 'ask', toy, v: 1 },
+        room: 'call-1',
+      })
+    ask('timetrial')
+    deliver()
+    expect(sends(evan, 'run')).toHaveLength(1)
+    /* and no trailing answer owed for it either */
+    wait(ANSWER_MS)
+    expect(sends(evan, 'run')).toHaveLength(1)
+    ask('trials')
+    deliver()
+    expect(sends(evan, 'run')).toHaveLength(2)
+  })
+
   it('a run from somebody the call does not list is never drawn', async () => {
     const {
       hooks: [onEvan],

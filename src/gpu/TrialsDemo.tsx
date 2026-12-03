@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { touchOnly } from '../ui/pointerKind'
-import { ghostNews } from '../lab/social/ghosts'
+import { ghostNews, noNews, type News } from '../lab/social/ghosts'
 import { useCallGhosts } from '../lab/social/useCallGhosts'
 import { Holds, keySource } from './holds'
 import { LabStage } from './LabStage'
@@ -155,14 +155,14 @@ export function TrialsDemo({ running, setRunning, onAdapter }: Props) {
   /* a ghost arriving while you are paused is drawn at once, where your clock stands */
   useEffect(() => redraw.current(), [call.ghosts])
 
-  /* each friend's run told to a screen reader once: when it arrives, and again only when beaten
-     (ghosts.ts's ghostNews) */
-  const told = useRef<ReadonlySet<string>>(new Set())
+  /* each friend's run told to a screen reader once: when it arrives, and again only when beaten;
+     taken back when a friend it names is no longer drawn (ghosts.ts's ghostNews) */
+  const news = useRef<News>(noNews)
   const [heard, setHeard] = useState('')
   useEffect(() => {
-    const news = ghostNews(told.current, call.ghosts, clock)
-    told.current = news.told
-    if (news.said !== null) setHeard(news.said)
+    const next = ghostNews(news.current, call.ghosts, clock)
+    news.current = next.news
+    if (next.said !== null) setHeard(next.said)
   }, [call.ghosts])
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>, down: boolean) => {
@@ -348,9 +348,11 @@ export function TrialsDemo({ running, setRunning, onAdapter }: Props) {
           <span>Ghosts:</span>
           {call.ghosts.map((g) => (
             <span key={g.id} className="trials-ghost">
-              <span aria-hidden style={{ color: tintCss(g.colour) }}>
-                ●
-              </span>{' '}
+              <span
+                aria-hidden
+                className="trials-ghost-dot"
+                style={{ background: tintCss(g.colour) }}
+              />{' '}
               {g.name} {clock(g.frames)}
             </span>
           ))}

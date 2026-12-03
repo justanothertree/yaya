@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { roughRide, scriptedRider, type RideLog } from './__fixtures__/riders'
-import { QUARRY, retry, startRun, tick, type Run } from './trials'
+import { QUARRY, WHEEL_R, groundAt, retry, startRun, tick, type Bike, type Run } from './trials'
 import {
   GHOST_EVERY,
   GHOST_MAX_FRAMES,
@@ -118,7 +118,137 @@ describe("a Bike trials run as a ghost: where a friend's bike was, at every fram
     for (const [, log] of RIDES.slice(1))
       expect(log.inputs.length).toBeGreaterThan(replay(log).frames)
   })
+
+  /* ⚠️ THE GAP HAS NO FLOOR, AND THE CLOCK RUNS WHILE YOU FALL. Its walls stop at the bottom of
+     the course's own chains, and below them the bike falls for as long as the rider waits to press
+     R — so how deep a finished run went is a matter of patience, never of a mistake to refuse */
+  const bottom = Math.min(...QUARRY.chains.flat().map((p) => p[1]))
+  for (const wait of [2, 4])
+    it(`a ride that drops into the gap and waits ${wait} s to press R is sent, and its ghost falls where the bike fell`, () => {
+      const log = intoTheGap(wait)
+      const { run, samples } = record(log)
+      const truth = replay(log)
+      expect(truth.finished).toBe(true)
+      /* the fixture did what it says: the bike went under the bottom of the course */
+      expect(Math.min(...truth.poses.map((p) => p.body[1]))).toBeLessThan(bottom)
+      const text = packTrialsGhost(samples)
+      expect(text).not.toBeNull()
+      const ghost = unpackTrialsGhost(text, GHOST_EVERY, run.frames)!
+      expect(ghost.frames).toBe(truth.frames)
+      let along = 0
+      let body = 0
+      let wheel = 0
+      let deep = 0
+      for (let f = 0; f <= truth.frames; f++) {
+        const p = ghostAt(ghost, f, 0)
+        const t = truth.poses[f]
+        along = Math.max(along, Math.abs(p.body[0] - t.body[0]))
+        if (t.body[1] >= bottom) {
+          /* anywhere the course reaches, the ghost is where the bike was */
+          body = Math.max(body, Math.hypot(p.body[0] - t.body[0], p.body[1] - t.body[1]))
+          for (const [k, w] of [p.rear, p.front].entries())
+            wheel = Math.max(wheel, Math.hypot(w[0] - t.wheels[k][0], w[1] - t.wheels[k][1]))
+        } else {
+          /* under it, the ghost is under it too: never drawn back up in the gap */
+          deep++
+          expect([f, p.body[1] < bottom]).toEqual([f, true])
+        }
+      }
+      expect(deep).toBeGreaterThan(0)
+      expect(along).toBeLessThan(0.15)
+      expect(body).toBeLessThan(0.15)
+      expect(wheel).toBeLessThan(0.2)
+      /* R in the gap is a jump to the flag, at the frame it was pressed on */
+      for (const flag of replay(log).flags)
+        expect([
+          flag.frame,
+          Math.abs(ghostAt(ghost, flag.frame, 0).body[0] - flag.x) < 0.01,
+        ]).toEqual([flag.frame, true])
+    })
+
+  it('holds a pose past the edges of the course to them, so no finished run is one the call refuses', () => {
+    /* what trials.ts cannot be made to do today — off either end, above the sky, a wheel torn off
+       its fork — put on the bike for one recorded frame and taken off again */
+    const edge = {
+      left: Math.min(...QUARRY.chains.flat().map((p) => p[0])),
+      right: Math.max(...QUARRY.chains.flat().map((p) => p[0])),
+      top: Math.max(...QUARRY.chains.flat().map((p) => p[1])),
+    }
+    const warps: [string, (b: Bike) => void, (p: ReturnType<typeof ghostAt>) => boolean][] = [
+      ['a kilometre right', (b) => void (b.x += 1000), (p) => p.body[0] > edge.right],
+      ['a kilometre left', (b) => void (b.x -= 1000), (p) => p.body[0] < edge.left],
+      ['a kilometre up', (b) => void (b.y += 1000), (p) => p.body[1] > edge.top],
+      ['a kilometre down', (b) => void (b.y -= 1000), (p) => p.body[1] < bottom],
+      [
+        'the back wheel five metres off its fork',
+        (b) => void (b.wheels[0].y -= 5),
+        (p) => p.rear[1] < p.body[1] - 1,
+      ],
+      [
+        'the front wheel five metres off its fork',
+        (b) => void (b.wheels[1].y += 5),
+        (p) => p.front[1] > p.body[1] + 1,
+      ],
+    ]
+    for (const [what, warp, past] of warps) {
+      const run = startRun(QUARRY)
+      const rec = newRecorder(run)
+      while (run.frames < 90) {
+        const input = scriptedRider(run.bike)
+        tick(run, QUARRY, input)
+        if (run.frames !== 45) rec.after(run, input)
+        else {
+          const kept = structuredClone(run.bike)
+          warp(run.bike)
+          rec.after(run, input)
+          run.bike = kept
+        }
+      }
+      const ghost = unpackTrialsGhost(packTrialsGhost(rec.finish(run)), GHOST_EVERY, 90)
+      expect([what, ghost !== null]).toEqual([what, true])
+      /* and still the way it went: held at the edge, never brought back onto the course */
+      expect([what, past(ghostAt(ghost!, 45, 0))]).toEqual([what, true])
+    }
+  })
 })
+
+/**
+ * Seed 53's rough rider rolls into the gap and, never crashing, never presses R: from the tick its
+ * bike is under the lips it rides on, falling, for `wait` seconds with the clock running; then R
+ * puts it on the flag and the scripted rider rides it home (R again after any crash). Measured
+ * 3 Dec 2026: 2 s in the gap is 36 m down, 4 s is 126 m.
+ */
+function intoTheGap(wait: number): RideLog {
+  const rough = roughRide(53)
+  const retries = new Set(rough.retries)
+  let run = startRun(QUARRY)
+  const log: RideLog = { inputs: [], retries: [] }
+  const ride = (input: (typeof log.inputs)[number]) => {
+    log.inputs.push(input)
+    tick(run, QUARRY, input)
+  }
+  const again = () => {
+    log.retries.push(log.inputs.length - 1)
+    run = retry(run, QUARRY)
+  }
+  let k = 0
+  for (; k < rough.inputs.length; k++) {
+    ride(rough.inputs[k])
+    if (retries.has(k)) again()
+    else if (groundAt(QUARRY, run.bike.x) === null && run.bike.y < 0) break
+  }
+  if (groundAt(QUARRY, run.bike.x) !== null) throw new Error('seed 53 no longer falls in the gap')
+  /* still riding as it falls: a bike left alone turns over and lands on its head against a wall,
+     which stops the clock — measured, within 1.7 s — and that is a different ride */
+  for (const end = k + wait * 60; k < end; ) ride(rough.inputs[++k])
+  expect(run.bike.crashed).toBe(false)
+  again()
+  while (!run.finished && log.inputs.length < 60 * 120) {
+    ride(scriptedRider(run.bike))
+    if (run.bike.crashed) again()
+  }
+  return log
+}
 
 /** a hand-made run where no field sits on its default: an odd gap, a gap of 0 at a cut, deltas both
  *  ways, both leans, a cut, and both wheels off centre — so dropping any one field shows */
@@ -296,6 +426,92 @@ describe('the wire', () => {
     const late = EVERY_FIELD.map((s) => ({ ...s, frame: s.frame + 3 }))
     expect(unpackTrialsGhost(wire(EVERY_FIELD), GHOST_EVERY, 61)).not.toBeNull()
     expect(unpackTrialsGhost(wire(late), GHOST_EVERY, 64)).toBe(null)
+  })
+
+  /**
+   * A wire written value by value, for what no packer writes: each row is one sample's numbers in
+   * the header's order — flags, the gap when flags says it is odd, then x, y and the angle as
+   * changes, then each wheel's travel. A valid one first, so each refusal below is about one thing.
+   */
+  const raw = (...rows: number[][]) => rows.map((r) => r.map(varint).join('')).join('')
+  const start = [7, 0, 300, 78, 0, -12, 9]
+  const sound = raw(start, [1, 45, -8, -4, -15, 11], [8, 60, 7, 21, 7, 3, -6])
+
+  it('refuses a character from outside the alphabet anywhere, never reading round it', () => {
+    expect(unpackTrialsGhost(sound, GHOST_EVERY, 63)).not.toBeNull()
+    for (const k of [1, 9, sound.length - 1])
+      for (const c of ['!', '=', ' ', '+', '/'])
+        expect([
+          k,
+          c,
+          unpackTrialsGhost(`${sound.slice(0, k)}${c}${sound.slice(k)}`, GHOST_EVERY, 63),
+        ]).toEqual([k, c, null])
+  })
+
+  it('refuses a clock that runs backwards, even when it comes back to the right length', () => {
+    /* 0, 6, 9, then a minute: sound — and 0, 6, 3, then a minute, which ends on the length too */
+    expect(
+      unpackTrialsGhost(
+        raw(start, [7, 6, 1, 0, 0, 0, 0], [7, 3, 1, 0, 0, 0, 0], [7, 60, 1, 0, 0, 0, 0]),
+        GHOST_EVERY,
+        69,
+      ),
+    ).not.toBeNull()
+    expect(
+      unpackTrialsGhost(
+        raw(start, [7, 6, 1, 0, 0, 0, 0], [7, -3, 1, 0, 0, 0, 0], [7, 60, 1, 0, 0, 0, 0]),
+        GHOST_EVERY,
+        63,
+      ),
+    ).toBe(null)
+  })
+
+  it('reads a run of an hour and not a frame more', () => {
+    const hour = 60 * 60 * 60
+    expect(
+      unpackTrialsGhost(raw(start, [7, hour, 1, 0, 0, 0, 0]), GHOST_EVERY, hour),
+    ).not.toBeNull()
+    expect(unpackTrialsGhost(raw(start, [7, hour + 1, 1, 0, 0, 0, 0]), GHOST_EVERY, hour + 1)).toBe(
+      null,
+    )
+  })
+
+  it('refuses flags past what the header can mean, either way', () => {
+    /* 6 is a lean back and an odd gap of 3; 12 is nothing. 0 is a lean back; -1 is nothing */
+    const second = (flags: number, ...rest: number[]) =>
+      unpackTrialsGhost(
+        raw(start, [flags, ...rest, 45, -8, -4, -15, 11], [8, 60, 7, 21, 7, 3, -6]),
+        GHOST_EVERY,
+        63,
+      )
+    expect(second(6, 3)).not.toBeNull()
+    expect(second(12, 3)).toBe(null)
+    expect(second(0)).not.toBeNull()
+    expect(second(-1)).toBe(null)
+  })
+
+  it("draws each friend's pose in that friend's colour, and turns its wheels as they roll", () => {
+    const ghost = unpackTrialsGhost(packTrialsGhost(EVERY_FIELD), GHOST_EVERY, 61)!
+    /* before the start, between samples, at a cut, between distant samples, after the finish */
+    for (const f of [-5, 0, 1, 4, 5, 6, 30, 61, 600])
+      expect([f, ghostAt(ghost, f, 3).colour, ghostAt(ghost, f, 14).colour]).toEqual([f, 3, 14])
+    /* a wheel that rolls its own circumference along the ground (to the centimetre) has turned
+       once, clockwise: the way trials.ts's own wheels turn going forward (measured on the
+       scripted ride, 3 Dec 2026: every two seconds of it turned the back wheel the same way) */
+    const once = Math.round(2 * Math.PI * WHEEL_R * 100)
+    const roll = unpackTrialsGhost(
+      packTrialsGhost([
+        { frame: 0, x: 300, y: 78, a: 0, lean: 0, rear: 0, front: 0, cut: false },
+        { frame: 60, x: 300 + once, y: 78, a: 0, lean: 0, rear: 0, front: 0, cut: false },
+      ]),
+      GHOST_EVERY,
+      60,
+    )!
+    for (const k of ['rear', 'front'] as const)
+      expect([k, ghostAt(roll, 60, 0)[k][2] - ghostAt(roll, 0, 0)[k][2]]).toEqual([
+        k,
+        expect.closeTo(-2 * Math.PI, 1),
+      ])
   })
 
   it('never hands the wire a pose the far end would refuse', () => {
