@@ -1791,8 +1791,10 @@ is neither contact nor payment. Three ways:
 - **Circuit** means three things: the room, a group (the 👥 Circuits tab, "A circuit is your crew"),
   and your own board ("Your Circuit", "Claim your Circuit"). **Circles** are the named friend lists
   behind "Certain friends" (Account → Your circles), but the word is also used loosely for circuits
-  and co-members: Ratings' "shared with your circles", Chat's "People in your circles". Account
-  shows "Your circuits & friends" directly above "Your circles".
+  and co-members: Ratings' subtitle "shared with your circles" (true of Reviews, which a circuit
+  scopes, and not of Pool, which goes to friends or picked people since 5 Sep), Chat's subtitle
+  "your friends, your circles, and everyone you can add" (`ChatPage.tsx`) and its section "People
+  in your circles". Account shows "Your circuits & friends" directly above "Your circles".
 
 **The ask.** Options per name:
 
@@ -1802,17 +1804,19 @@ is neither contact nor payment. Three ways:
 - **Pool**: keep "🎲 Pool" and fix only the stale subtitle; or rename the Ratings tab ("🎲 Pick one")
   so only the Lab toy is called Pool.
 - **Circles vs Circuits**: keep "circle" for the friend lists only and replace the loose uses with
-  "circuits"; or rename the friend lists ("Friend lists") and leave "circles" loose. Never
-  "friends" for Chat's section: it lists exactly the people who are NOT your friends — circuit
-  co-members, and people you have asked who have not answered (`usePeople.ts`, `rel` none or out)
-  — directly under a Friends section of its own.
+  what each one means; or rename the friend lists ("Friend lists") and leave "circles" loose.
+  Never "friends" for Chat's section: it holds everyone in your directory who is neither a friend
+  nor asking to be one — circuit co-members, and people you have asked who have not answered
+  (`usePeople.ts`, `rel` none or out) — listed below Friends, after the group rooms.
   Separately, whether one person's board needs its own word ("your board").
 
 **Recommendation:** Chronicle keeps its name and gains the one-line subtitle; Pool keeps its name and
-the stale subtitle is fixed; "circle" is reserved for the friend lists and the loose uses say
-"circuits" where they mean circuits — Ratings' "shared with your circuits" — while Chat's section,
-which also holds people you have asked, becomes plain "Others". All copy, no routes change. A
-one-word nav rename would need an alias, which `places.test.ts` already enforces.
+the stale subtitle is fixed; "circle" is reserved for the friend lists, and each loose use says
+what it means: Ratings' subtitle drops its audience ("reviews & pool"), because Reviews go to a
+circuit and pools to friends or picked people, and one phrase cannot name both; Chat's subtitle
+becomes "your friends, your circuits, and everyone you can add"; Chat's section becomes plain
+"Others". All copy, no routes change. A one-word nav rename would need an alias, which
+`places.test.ts` already enforces.
 
 **If it keeps waiting:** nothing breaks; newcomers keep guessing.
 
