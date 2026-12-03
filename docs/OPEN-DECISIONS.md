@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-12-02: §29 records what the shared read helper finished and what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -1613,45 +1613,35 @@ toy for about 20 s a stop while a tour is going.
 
 ---
 
-## 29. The shared read helper — what reached zero, and what of the audit is still open (1 Dec 2026)
+## 29. The shared read helper — what reached zero, and what of the audit is still open (2 Dec 2026)
 
 **What reached zero on 1 Dec is the lint rule's count**, not the audit. Every read of the shape the
 rule knows — `const { data } = await x.rpc | from | invoke(…)`, or `.then(({ data }) => …)` — goes
 through `read()` (`src/lib/read.ts`), so a failure there is said as one, and `no-restricted-syntax`
 refuses that shape as an **error** at a count of zero; the ratchet that counted it down is gone.
 
-⚠️ **THE AUDIT'S 91 ARE NOT ALL DONE.** docs/2026-11-27-supabase-failure-audit.md counted 91 sites
-that take an answer and drop the failure, and the proposal (#491) scoped all of them. The lint rule
-only sees one of their shapes, so its zero says nothing about the rest. Still open at cd06a2a:
+⚠️ **THE AUDIT IS NOT DONE, and an earlier draft of this section said it was.** Every row of
+docs/2026-11-27-supabase-failure-audit.md was re-checked against main at 765b91a, by reading the
+code at each site, into **docs/2026-12-02-supabase-failure-status.md**. Of its 157 rows: **76 are
+fixed, 15 are fine by design, 3 say they failed but offer no Retry, and 63 are still open** — they
+take a failure as an answer in a shape the lint rule cannot see (`?? []` after a `Promise.all`,
+`if (error) return []`, a dropped write, a bare `getSession`). Of the 63:
 
-- **The notification bell** (`useNotifications.ts`): its four reads (chat, friends, activity
-  notices, Lab matches) take `.data ?? []` with no error check. A Supabase blip empties the bell, and
-  because the call watcher listens on the bell's rooms, a friend's call rings nobody until the next
-  good load.
-- **Writes whose failure is dropped**, which the proposal decided to say (decision 3, "all 15"):
-  `mark_room_read` in Chat and the room thread, and the Snake challenge message, which shows "told
-  them ✓" whether or not it was sent.
-- **About eleven of the 21 session checks** still read `auth.getSession()` bare — `getSessionUser`
-  and its callers, ImportPanel, UsagePanel, the park's maps, the voice session, ProfileSong, the
-  game's net and leaderboard, chat songs.
-- The relay's six are done, with the server's own helpers in #506 rather than `read()`.
+- **1 can lose data**: the park's "is this map on my account?" read (`mapsCloud.ts`). On a failure
+  it says the map is not shared and offers "⇪ Share this map", which overwrites the account's copy
+  with this browser's.
+- **4 misreport privacy**: Chronicle's sharing panel (shows sharing off while it is on), the Circles
+  card ("You haven't made a circle yet" for a member who has), the friend roster's cached empty
+  list, and the "Your page" card vanishing on a blip (#514 fixes that one when it lands).
+- **47 show a failure as an empty or "none" answer** — the notification bell (which also stops a
+  friend's call ringing), the Feed, Chat's People list, Chronicle, Pictures, the guestbook and more.
+- **11 are cosmetic.**
 
-**And a second list the program never scoped**: "Reads `error`, then answers anyway" — 35 in the
-audit, about 28 still open (two Chronicle reads were fixed in #486, the library's write in #487,
-one relay row in #484, and the audit calls three relay rows fine by design; two more of the 28,
-InviteFriends and the visibility ceiling, already say they failed and only lack a Retry). The rest
-read `{ data, error }` and answer the error with a default, which no rule here can see. Among them:
+The ledger file lists every one, worst first, with where it is and what a member sees.
 
-- **The Feed** (`fetchFeed`): a blip shows "Nothing from you or your friends" instead of "could not
-  be loaded" — the room §30a recommends as the members' landing page.
-- **Fourteen Chronicle reads** (`src/chronicle/cloud.ts`: goals, entries, totals, activities, plans,
-  moods, friends and more).
-- **Chronicle's sharing panel** (`Sharing.tsx`): a failed read shows sharing unticked while it is on
-  — a privacy misreport.
-
-**The ask:** may these be the next batches, privacy and data loss first — the sharing panel, the
-bell and the dropped writes — then the Feed and Chronicle, then the session checks, with the lint
-rule taught each shape as its sites move?
+**The ask:** may these be the next batches, data loss and privacy first (the park's map read, then
+the four privacy rows), then the 47 by room, with the lint rule taught each new shape as its sites
+move so the count it guards is the audit's and not one shape's?
 
 **Released** (merge times EST; from #497 on, each with exact-head CI, a merge pinned to that SHA,
 post-merge CI and the live build checked for the merge commit):
