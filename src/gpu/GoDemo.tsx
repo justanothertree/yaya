@@ -40,6 +40,10 @@ const COLS = 'ABCDEFGHJ'
 const pointName = (i: number) => `${COLS[i % N]}${N - Math.floor(i / N)}`
 const STARS = new Set([2 * N + 2, 2 * N + 6, 6 * N + 2, 6 * N + 6, 4 * N + 4])
 const colourName = (w: Who) => (w === 1 ? 'black' : 'white')
+/** the status line of MatchBar or CallTable, which can take the focus; Go's keys are its board's */
+const LINE = '.mc-line[tabindex]'
+/** where an answer to the ending pass hands the focus when it goes (see the answers below) */
+const ANSWERED = `.go-pass-ends || ${LINE}`
 
 export function GoDemo() {
   const [saved, setSaved] = useKept(GO_KEY, readSaved)
@@ -88,10 +92,19 @@ export function GoDemo() {
    * nothing to take back, a whole game decided by a thumb aimed at the board. So that one press
    * reads "Pass…" and asks "Yes, pass and count" or "Keep playing"; every other pass goes at once.
    * The question belongs to the board it was asked on (`moves`), so any move cancels it.
+   *
+   * ⚠️ AND ITS SENTENCE IS DRAWN FROM `asking`, NEVER KEPT. Kept in `note`, it outlived the
+   * question whenever the match or the table took the question away rather than a press here:
+   * measured on 2 Dec, still under "🏆 Josh resigned. You win." six seconds on, and under a new
+   * game's "Your turn." beside a plain Pass, where "passing too ends the game" is false.
    */
   const [askedAt, setAskedAt] = useState<number | null>(null)
   const passEnds = shared && myMove && view.passes === 1 && !view.over
   const asking = passEnds && askedAt === view.moves
+  /** the note on screen: the question's own sentence while it asks, else the rules' last word */
+  const shownNote = asking
+    ? 'They passed: passing too ends the game, and the board is counted.'
+    : note
   const nameOf = (w: Who) =>
     inMatch && lm.view
       ? lm.view.mode === 'together'
@@ -204,13 +217,10 @@ export function GoDemo() {
   const pass = () => {
     if (shared) {
       if (!myMove) return
-      if (passEnds && !asking) {
-        setAskedAt(view.moves)
-        setNote('They passed: passing too ends the game, and the board is counted.')
-        return
-      }
-      setAskedAt(null)
+      // the rules' last word goes either way: the question replaces it, or the pass does
       setNote(null)
+      if (passEnds && !asking) return setAskedAt(view.moves)
+      setAskedAt(null)
       if (inMatch) lm.play(PASS)
       else lab.act({ t: 'move', move: PASS })
       return
@@ -328,22 +338,25 @@ export function GoDemo() {
           </div>
         )}
         {asking ? (
+          /* ⚠️ WHEN THE QUESTION IS TAKEN AWAY UNDER AN ANSWER, THE FOCUS GOES TO THE LINE SAYING
+             WHAT HAPPENED, never to a button. The friend resigns or claims the time, starts a new
+             game at a call's table, or leaves the call, and the answer holding the focus goes.
+             Naming Pass… alone, the rescue waited with the focus on the page (BODY, a key doing
+             nothing); naming any button, it found one that acted on the next key — measured on
+             2 Dec, ↻ Rematch sent a rematch invitation, "Against the computer" took you off the
+             live table, and a new game's plain Pass passed in it. So: Pass… while it still reads
+             Pass… (Keep playing pressed, or a guest's yes still on its way to the host), where a
+             key only asks again; else the status line, MatchBar's or CallTable's, which takes the
+             focus for this, and where Enter and Space do nothing (Go's keys are its board's). The
+             friend standing up does not take the question away: the move is still yours. */
           <>
-            <button className="btn" onClick={pass} disabled={!myMove}>
+            <button className="btn" data-focus-next={ANSWERED} onClick={pass} disabled={!myMove}>
               Yes, pass and count
             </button>
-            {/* ⚠️ THEN ANY BUTTON, because the match can take the question away under it: the
-                friend resigns or claims the time, or stands up at a call's table, and Pass comes
-                back disabled. Naming Pass… alone, the rescue waited for it with the focus on the
-                page (measured: BODY, and a key did nothing); `button` is the toy's first usable
-                one, ↻ Rematch once a match is over. */}
             <button
               className="btn btn-ghost go-keep"
-              data-focus-next=".go-pass || button"
-              onClick={() => {
-                setAskedAt(null)
-                setNote(null)
-              }}
+              data-focus-next={ANSWERED}
+              onClick={() => setAskedAt(null)}
             >
               Keep playing
             </button>
@@ -353,11 +366,20 @@ export function GoDemo() {
              keyboard player on — measured, to the board's first point in a match and to Stand up at
              a call's table, where the same key again played A9 (sent on the tap) or gave up the
              seat. So it names Keep playing, the answer a repeated key can do no harm with, and Keep
-             playing names it back. Only while it asks: an ordinary pass is disabled while it flies,
-             and a hint with nothing to find would hold the focus on nothing until it did. */
+             playing names it back.
+
+             ⚠️ AND IT CAN BE DISABLED UNDER THE FOCUS AS WELL AS GO AWAY, so the line comes after
+             Keep playing. Named alone, Keep playing was waited for with the focus on the page
+             (BODY) whenever Pass… held it as the question went: after Keep playing by the keys and
+             then a resign, a time claim, Bo leaving or a new game that is Bo's; and after a
+             guest's yes, which the rescue hands to Pass… because it still asks until the host's
+             answer ends the game (third recheck, 3 Dec). Only while it reads "Pass…": an ordinary
+             pass, disabled while it flies, hands the focus on to the next control as every other
+             press in the Lab does. (The rescue reads a hint when the focus arrives, so a "Pass…"
+             that a new game turns plain under the focus still sends its pass on to the line.) */
           <button
-            className="btn btn-ghost go-pass"
-            data-focus-next={passEnds ? '.go-keep' : undefined}
+            className={`btn btn-ghost go-pass${passEnds ? ' go-pass-ends' : ''}`}
+            data-focus-next={passEnds ? `.go-keep || ${LINE}` : undefined}
             onClick={pass}
             disabled={shared ? !myMove : mode !== 'bot' || !!end || thinking || game.turn !== you}
           >
@@ -406,9 +428,9 @@ export function GoDemo() {
         ))}
       </div>
       {shared || mode === 'call' ? (
-        note && (
+        shownNote && (
           <p className="muted mc-note" aria-live="polite">
-            {note}
+            {shownNote}
           </p>
         )
       ) : (

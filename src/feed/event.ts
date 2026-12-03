@@ -15,6 +15,7 @@
 import { activityLine, type ActivityItem } from '../sections/activityLine'
 import { countText, spanText } from '../chronicle/record'
 import { TOY_NAMES } from '../lab/names'
+import { previewParts } from '../lab/recorded'
 
 /**
  * ⚠️ THE FOUR OLD KINDS KEEP THEIR OWN NAMES, exactly as `activityLine` spells them. A second
@@ -88,7 +89,10 @@ export type FeedEvent = {
   who: string
   /** what to call them on screen; their first name where they have one, else the username */
   name: string
-  /** when it happened — for a span, when it STARTED, because that is when you did the thing */
+  /**
+   * when it happened — for a span, when it STARTED, because that is when you did the thing; for a
+   * workout, which has a day and no clock, the start of that day on this reader's calendar
+   */
   at: string
   /**
    * Spans only (a chronicle sitting): when it ended.
@@ -184,9 +188,10 @@ export function mergeEvents(...lists: ReadonlyArray<readonly FeedEvent[]>): Feed
     }
   /**
    * ⚠️ TIES BROKEN BY KEY, not left to the sort's own stability. Two events can share an instant
-   * — a circuit log and a rating are both stamped at a date with no clock — and an order that
-   * depends on which room answered first makes the feed reshuffle under the reader on every
-   * refresh. The key is arbitrary and it is the same every time, which is the whole requirement.
+   * — every workout logged on one day is stamped at that day's midnight, because a log has a date
+   * and no clock — and an order that depends on which room answered first makes the feed
+   * reshuffle under the reader on every refresh. The key is arbitrary and it is the same every
+   * time, which is the whole requirement.
    */
   return all.sort((a, b) => {
     const d = Date.parse(b.at) - Date.parse(a.at)
@@ -201,6 +206,11 @@ export function mergeEvents(...lists: ReadonlyArray<readonly FeedEvent[]>): Feed
  * right for most of the day and wrong for the hours either side of midnight — and "wrong" means
  * a sitting you did last night filed under tomorrow, which reads as the feed being broken rather
  * than as a timezone. Same reasoning, same implementation, as the chronicle's own day keys.
+ *
+ * ⚠️ AND IT IS ONLY RIGHT ABOUT A REAL INSTANT. A workout is a date the server cast to its own
+ * midnight, and read here that is the evening before anywhere west of UTC. The one place a slice
+ * IS right is undoing that cast — `calendarAt`, applied as the row arrives (cloud.ts) — so by the
+ * time an event reaches this function its `at` is an instant on this reader's own calendar.
  */
 export function dayKeyOf(iso: string): string {
   const d = new Date(iso)
@@ -283,19 +293,40 @@ function sittingSentence(e: FeedEvent): string {
 }
 
 /**
- * The two halves of a comment's line: what was done, and to what.
+ * The parts of a comment's line: what was done, to what, the words quoted, and a recorded result.
  *
  * ⚠️ SHARED BY THE SENTENCE AND THE ROOM, so the words in the feed and the words a test reads are
  * the same words. A Lab toy is named from the Lab's own list; one it does not know (a toy newer
  * than this bundle) is named by its id rather than dropped.
+ *
+ * ⚠️ A LAB NOTE'S PREVIEW CAN CARRY A RECORDED RESULT, as a marker in its text (lab/recorded.ts),
+ * and it was quoted whole — "⟦recorded bowling⟧" on the Feed. `previewParts` takes it off. The
+ * result keeps the Lab card's caveat in one word, because a recorded result is what the game kept
+ * on that person's device and nothing checked it. `quote` is '' when the note was only a card.
+ * Workout and guestbook bodies were never scrubbed, so a bracket there is somebody's own words.
  */
-export function commentParts(e: FeedEvent): { verb: string; noun: string } {
+export function commentParts(e: FeedEvent): {
+  verb: string
+  noun: string
+  quote: string
+  result: string | null
+} {
   const whose = e.aboutMine ? 'your' : `${e.about ?? 'somebody'}'s`
-  if (e.on === 'workout') return { verb: 'Commented on', noun: `${whose} workout` }
-  if (e.on === 'guestbook') return { verb: 'Signed', noun: `${whose} guestbook` }
-  if (e.on === 'lab')
-    return { verb: 'Left a note on', noun: TOY_NAMES[e.about ?? ''] ?? e.about ?? 'a Lab toy' }
-  return { verb: 'Wrote', noun: 'something' }
+  const quote = e.detail ?? ''
+  if (e.on === 'workout')
+    return { verb: 'Commented on', noun: `${whose} workout`, quote, result: null }
+  if (e.on === 'guestbook')
+    return { verb: 'Signed', noun: `${whose} guestbook`, quote, result: null }
+  if (e.on === 'lab') {
+    const { text, result } = previewParts(quote, e.about ?? '')
+    return {
+      verb: 'Left a note on',
+      noun: TOY_NAMES[e.about ?? ''] ?? e.about ?? 'a Lab toy',
+      quote: text,
+      result: result ? `🏆 ${result} · recorded` : null,
+    }
+  }
+  return { verb: 'Wrote', noun: 'something', quote, result: null }
 }
 
 /**
@@ -337,8 +368,8 @@ export function madeNoun(detail: string | null, count = 1): string {
 export function feedSentence(e: FeedEvent): string {
   if (e.kind === 'sitting') return sittingSentence(e)
   if (e.kind === 'comment') {
-    const { verb, noun } = commentParts(e)
-    return e.detail ? `${verb} ${noun}: “${e.detail}”` : `${verb} ${noun}`
+    const { verb, noun, quote, result } = commentParts(e)
+    return `${verb} ${noun}${quote ? `: “${quote}”` : ''}${result ? ` · ${result}` : ''}`
   }
   if (e.kind === 'made')
     return `Put ${madeNoun(e.detail, e.count)} on ${e.mine ? 'your' : 'their'} page`

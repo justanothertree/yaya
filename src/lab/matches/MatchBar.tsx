@@ -63,7 +63,9 @@ export function MatchBar({ lm, sides }: { lm: LabMatch; sides: [string, string] 
         </strong>{' '}
         <span className="muted">· by turns · {seats}</span>
       </p>
-      <p className="mc-line" aria-live="polite">
+      {/* focusable, never in the Tab order: a control that goes with the game it was about can
+          hand the focus here, to the sentence saying what happened (Go's ending-pass answers) */}
+      <p className="mc-line" aria-live="polite" tabIndex={-1}>
         {matchLine(
           v,
           lm.sending ? 'sending' : lm.hasPending ? (lm.canUndo ? 'chosen' : 'kept') : 'none',

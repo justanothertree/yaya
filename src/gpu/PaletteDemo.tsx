@@ -33,7 +33,7 @@ type Props = {
 
 type Source = PictureId | 'own'
 type Swatch = { lab: Lab; locked: boolean; share: number }
-const MODES = ['🖼 Picture', '🎨 Flat', '▦ Dithered'] as const
+const MODES = ['🖼️ Picture', '🎨 Flat', '▦ Dithered'] as const
 
 /** the size a picture is worked at: big enough to pick from, small enough to read back at once */
 const WORK = 1024

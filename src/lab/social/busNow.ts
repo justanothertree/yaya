@@ -1,4 +1,4 @@
-import type { BusButton, Line, View } from './busWords'
+import { PENDING, SLOT, type BusButton, type Line, type View } from './busWords'
 import type { Place } from './tour'
 
 /**
@@ -98,4 +98,11 @@ export const busNow = {
       listeners.delete(fn)
     }
   },
+}
+
+/** a button's words, or "Rolling…" / "Going…" while its request is in flight (at most 3 s) */
+export function labelOf(b: BusButton, pending: BusModel['pending']) {
+  if (pending === 'roll' && SLOT[b.act] === 'roll') return PENDING.roll
+  if (pending === 'go' && b.act === 'go') return PENDING.ready
+  return b.label
 }

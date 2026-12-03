@@ -168,6 +168,7 @@ function rpc(name: string, args: Record<string, unknown>): Answer {
   switch (name) {
     case 'circuit_session_sums':
       return ok(pvSessionSums(from, to))
+    /* asked only once CONVERSION_DEPLOYED is on (boardLoad.ts); production has no such function */
     case 'circuit_manual_sums':
       return ok({ converted: [], manual: [] })
     case 'circuit_cell_set': {

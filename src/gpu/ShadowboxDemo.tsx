@@ -261,8 +261,15 @@ export function ShadowboxDemo({ running, setRunning, onAdapter }: Props) {
     setNote('A new round: the builder builds.')
   }
 
+  /* ⚠️ A CONTROL'S KEYS ARE ITS OWN, AND EVERY OTHER KEY IN HERE IS THE BOX'S. This asked
+     `e.target !== e.currentTarget` (only the wrapper's keys), which was the same thing while the
+     wrapper was the only other place the focus could be. A match's status line can hold the focus
+     now (tabindex -1, for Go's ending-pass answers), and a click on it puts the focus there rather
+     than on the wrapper: its keys went unanswered, and the arrows on to App's section arrows,
+     which left the Lab (third recheck, 3 Dec). */
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
+    const control = (e.target as HTMLElement).closest('button, input, select, textarea, [href]')
+    if (e.altKey || e.ctrlKey || e.metaKey || control) return
     const k = e.key.toLowerCase()
     const x = cursor % N
     const z = Math.floor(cursor / N)

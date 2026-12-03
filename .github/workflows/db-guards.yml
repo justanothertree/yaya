@@ -90,7 +90,24 @@ jobs:
         with:
           version: 2.122.0
 
-      # ⚠️ WITHOUT THE MAIL CATCHER, BECAUSE IT IS THE ONE CONTAINER THAT HAS EVER FAILED HERE.
+      # ⚠️ AND 54322 HAS GONE THE SAME WAY ON AT LEAST FOUR RUNS BY 2 Dec, never to another container:
+      # 43818691474 on 16 Nov, 44032429852 and 44173594054 on 17 Nov, 61bcdec on 1 Dec — two of them
+      # with no rate limit in sight. At 61bcdec
+      # `supabase_db_yaya` failed to bind 0.0.0.0:54322 on a fresh VM where this job had started
+      # nothing yet — so there was no leftover to hold it. The likely holder is the kernel itself:
+      # 54320–54329 sit inside Linux's ephemeral range (32768–60999), from which every OUTGOING
+      # connection takes its local port, and the step had just made dozens of them pulling images.
+      # Any one of them landing on 54322 is enough. That is a likely cause, not a proven one — the
+      # connection is gone by the time anybody looks — but reserving the range costs one line and
+      # takes those ports out of the draw entirely; a reserved port can still be bound by name,
+      # which is all Docker does. The retry in scripts/supabase-start.mjs covers it either way.
+      - name: Keep the stack's ports out of the kernel's ephemeral range
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+          sysctl net.ipv4.ip_local_port_range
+
+      # ⚠️ WITHOUT THE MAIL CATCHER, BECAUSE IT WAS THE FIRST CONTAINER TO FAIL HERE THIS WAY — and
+      # not the last: the database has lost 54322 the same way since (see the step above).
       # Twice in two days this job died on
       #   failed to bind host port 0.0.0.0:54324/tcp: address already in use
       # starting `supabase_inbucket_yaya`, after the schema had seeded and before a line of SQL
@@ -113,7 +130,7 @@ jobs:
       # documents `--exclude` as taking `rest, auth, realtime, storage, functions, studio, mail,
       # analytics, pooler`, which is a LATER CLI. Against 2.122.0, `mail` is not a valid value and
       # neither are `auth`, `rest`, `functions`, `analytics` or `pooler`; even `storage` is wrong,
-      # the key being `storage-api`. The list that governs this line is
+      # the key being `storage-api`. The list that governs `START` in scripts/supabase-start.mjs is
       # `apps/cli/src/command-internal/service-catalog.ts` at the tag this workflow pins, and it
       # must be re-read when that pin moves.
       #
@@ -126,10 +143,15 @@ jobs:
       # unused by `db reset` and psql and could go the same way; they are left alone because none
       # of them has ever broken this job, and this job is what stands between a bad migration and
       # the live database.
+      #
+      # scripts/supabase-start.mjs: a clean slate before each attempt, and ONE more attempt after a
+      # wait, only for a registry rate limit or a port already in use. A seed that does not load
+      # also fails `supabase start` (it loads the baseline dump and seed.sql; migrations are off in
+      # config.toml), and that stays a single red run. Its log holds every attempt's output, so the
+      # two checks below read all of it.
       - name: Start a throwaway database, without the mail catcher
         run: |
-          set -o pipefail
-          supabase start -x mailpit 2>&1 | tee /tmp/supabase-start.log
+          node scripts/supabase-start.mjs /tmp/supabase-start.log
 
           # the typo case: a bad -x value is a stderr warning, not a failure
           if grep -q 'not valid to exclude' /tmp/supabase-start.log; then
