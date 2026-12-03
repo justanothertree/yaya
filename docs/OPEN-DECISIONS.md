@@ -1802,13 +1802,17 @@ is neither contact nor payment. Three ways:
 - **Pool**: keep "🎲 Pool" and fix only the stale subtitle; or rename the Ratings tab ("🎲 Pick one")
   so only the Lab toy is called Pool.
 - **Circles vs Circuits**: keep "circle" for the friend lists only and replace the loose uses with
-  "circuits" or "friends"; or rename the friend lists ("Friend lists") and leave "circles" loose.
+  "circuits"; or rename the friend lists ("Friend lists") and leave "circles" loose. Never
+  "friends" for Chat's section: it lists exactly the people who are NOT your friends — circuit
+  co-members, and people you have asked who have not answered (`usePeople.ts`, `rel` none or out)
+  — directly under a Friends section of its own.
   Separately, whether one person's board needs its own word ("your board").
 
 **Recommendation:** Chronicle keeps its name and gains the one-line subtitle; Pool keeps its name and
 the stale subtitle is fixed; "circle" is reserved for the friend lists and the loose uses say
-"circuits" (Ratings) or "friends" (Chat). All copy, no routes change. A one-word nav rename would need
-an alias, which `places.test.ts` already enforces.
+"circuits" where they mean circuits — Ratings' "shared with your circuits" — while Chat's section,
+which also holds people you have asked, becomes plain "Others". All copy, no routes change. A
+one-word nav rename would need an alias, which `places.test.ts` already enforces.
 
 **If it keeps waiting:** nothing breaks; newcomers keep guessing.
 
@@ -1827,7 +1831,7 @@ an alias, which `places.test.ts` already enforces.
   or a room to start reading." Phones hide that empty half.
 - **Keep**: Instrument's ⬇ Keep this song is inside 📁 Songs, closed by default, by your 14 Nov call
   (f48c9fab). Paint's ⬇ Keep is visible and was already enlarged on 11 Oct (cb825e30), in a row of
-  six above the canvas.
+  six under the paper — on every screen size, since the paper is ordered first on a phone too.
 
 **The ask, and a recommendation for each:**
 
