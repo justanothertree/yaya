@@ -41,6 +41,7 @@ import { HOLES } from './halma'
 import { PASS } from './goboard'
 import { goRules, type GoGame } from './goRoom'
 import { SWAP } from './hexRoom'
+import { clueOf, randomBox, type BoxGame } from './shadowboxRoom'
 import { ArtilleryDemo } from './ArtilleryDemo'
 import { BreakthroughDemo } from './BreakthroughDemo'
 import { ChessDemo } from './ChessDemo'
@@ -58,6 +59,7 @@ import { MancalaDemo } from './MancalaDemo'
 import { MorrisDemo } from './MorrisDemo'
 import { PoolDemo } from './PoolDemo'
 import { ReversiDemo } from './ReversiDemo'
+import { ShadowboxDemo } from './ShadowboxDemo'
 import { UltimateDemo } from './UltimateDemo'
 
 const net = vi.hoisted(() => {
@@ -229,6 +231,11 @@ const focusedName = () => {
   const at = document.activeElement as HTMLElement | null
   return !at || at === document.body ? 'BODY' : (at.getAttribute('aria-label') ?? at.textContent)
 }
+/** a turn of the event loop: React's effects, and the rescue's watcher after them */
+const settle = () =>
+  act(async () => {
+    await new Promise((r) => setTimeout(r, 0))
+  })
 /** a look, as the match brings a friend's move: here the match over, or `how` nothing at all */
 const matchEnds = async (how: 'resigned' | 'timeout' | 'nothing') => {
   if (how !== 'nothing')
@@ -265,22 +272,28 @@ const askedInMatch = async (byKeys: boolean) => {
 
 /**
  * Go at a call's table: Ann's tab and Bo's, each holding a room made and moved by room.ts's own
- * protocol, the wire between them delivered at once; Ann hosts, hers being the lower id. The
- * toy is handed Ann's room (`net.call`); what it asks of the table is kept in `net.acted` and done
- * as useLabRoom's act() does it, and refused, as that is, while the table is not live.
+ * protocol. Ann hosts, hers being the lower id, unless `annHosts` is false: then Bo's tab has the
+ * lower id, and what Ann does is asked of him and comes back as his `state`. The wire between them
+ * delivers at once, unless `hold` has been called: then it waits for `deliver`, the round trip a
+ * guest's ask takes. The toy is handed Ann's room (`net.call`); what it asks of the table is kept in
+ * `net.acted` and done as useLabRoom's act() does it, and refused, as that is, while the table is
+ * not live.
  */
-function goTable() {
-  const ids = ['ann', 'bo'] as const
-  type Id = (typeof ids)[number]
-  const rooms = {} as Record<Id, Room<GoGame>>
-  const wire: { from: Id; body: Wire }[] = []
-  const send = (from: Id, out: Wire[]) => wire.push(...out.map((body) => ({ from, body })))
+function goTable(annHosts = true) {
+  const tabs = ['ann', 'bo'] as const
+  type Tab = (typeof tabs)[number]
+  /** each tab's id in the call: the lowest present hosts */
+  const idOf: Record<Tab, string> = { ann: 'ann', bo: annHosts ? 'bo' : 'al' }
+  const rooms = {} as Record<Tab, Room<GoGame>>
+  const wire: { from: Tab; body: Wire }[] = []
+  const send = (from: Tab, out: Wire[]) => wire.push(...out.map((body) => ({ from, body })))
   let live = true
+  let held = false
   const show = () => {
     net.call = {
       live,
       room: rooms.ann,
-      names: { bo: 'Bo' },
+      names: { [idOf.bo]: 'Bo' },
       act: (a) => {
         if (!live) return
         net.acted.push(a)
@@ -289,36 +302,39 @@ function goTable() {
     }
     net.tell()
   }
-  const by = (id: Id, a: Action<number>) => {
-    const s = roomAct(goRules, rooms[id], a)
-    rooms[id] = s.room
-    send(id, s.out)
+  const flush = () => {
     for (let k = 0; wire.length && k < 200; k++) {
       const { from, body } = wire.shift()!
-      for (const to of ids) {
+      for (const to of tabs) {
         if (to === from) continue
-        const r = receive(goRules, rooms[to], from, body, 0)
+        const r = receive(goRules, rooms[to], idOf[from], body, 0)
         rooms[to] = r.room
         send(to, r.out)
       }
     }
+  }
+  const by = (tab: Tab, a: Action<number>) => {
+    const s = roomAct(goRules, rooms[tab], a)
+    rooms[tab] = s.room
+    send(tab, s.out)
+    if (!held) flush()
     show()
   }
   // each tab opens its room and says hello, then sees the other on the toy; the first act delivers
-  for (const id of ids) {
-    const s = openRoom(goRules, 'go', id, 0)
-    rooms[id] = s.room
-    send(id, s.out)
+  for (const tab of tabs) {
+    const s = openRoom(goRules, 'go', idOf[tab], 0)
+    rooms[tab] = s.room
+    send(tab, s.out)
   }
-  for (const id of ids) {
+  for (const tab of tabs) {
     const s = present(
       goRules,
-      rooms[id],
-      ids.filter((x) => x !== id),
+      rooms[tab],
+      tabs.filter((x) => x !== tab).map((x) => idOf[x]),
       0,
     )
-    rooms[id] = s.room
-    send(id, s.out)
+    rooms[tab] = s.room
+    send(tab, s.out)
   }
   return {
     by,
@@ -327,11 +343,24 @@ function goTable() {
       live = false
       show()
     },
+    /** from now on the wire waits for `deliver` */
+    hold: () => {
+      held = true
+    },
+    /** what waited on the wire arrives, and it goes at once again */
+    deliver: () => {
+      held = false
+      flush()
+      show()
+    },
   }
 }
-/** Ann at the table in `seat`, Bo has just passed, and Pass… is pressed: from the keys or not */
-const askedAtTable = async (seat: 'black' | 'white', byKeys: boolean) => {
-  const t = goTable()
+/**
+ * Ann at the table in `seat`, Bo has just passed, and Pass… is pressed: from the keys or not.
+ * Ann hosts unless `annHosts` is false.
+ */
+const askedAtTable = async (seat: 'black' | 'white', byKeys: boolean, annHosts = true) => {
+  const t = goTable(annHosts)
   if (seat === 'black') {
     t.by('ann', { t: 'sit', seat: 0 })
     t.by('bo', { t: 'sit', seat: 1 })
@@ -355,6 +384,7 @@ const askedAtTable = async (seat: 'black' | 'white', byKeys: boolean) => {
   expect(screen.getByRole('button', { name: 'Yes, pass and count' })).toBeTruthy()
   expect(net.acted).toEqual([])
   return {
+    table: t,
     /** Bo starts a new game, or leaves the call */
     bo: async (how: 'new' | 'leaves') => {
       await act(async () => {
@@ -669,6 +699,93 @@ describe('one-tap boards send on the tap', () => {
         await t.bo('new')
         await keyThere(/Your turn/)
       })
+
+      /**
+       * ⚠️ AND PASS… ITSELF CAN HOLD THE FOCUS WHEN THE QUESTION GOES, which its own hint did not
+       * allow for: it named only Keep playing, so once Pass… was disabled the rescue waited for a
+       * Keep playing that never came, with the focus on the page (third recheck, 3 Dec: BODY in
+       * Chromium after Keep playing by the keys and then a resign or a time claim).
+       */
+      it.each([
+        ['resigns', 'resigned', /Bo resigned/],
+        ['claims the win on time', 'timeout', /Bo claimed the win/],
+      ] as const)('in a match, Keep playing by the keys, then Bo %s', async (_, how, says) => {
+        await askedInMatch(true)
+        expect(await again()).toBe('Keep playing')
+        await settle()
+        expect(focusedName()).toBe('Pass…')
+        await matchEnds(how)
+        await keyThere(says)
+      })
+
+      it.each([
+        ['Ann white, Bo starts a new game: his turn', 'white', 'new', /Bo’s turn/],
+        ['Bo leaves the call', 'black', 'leaves', /carry on from here/],
+      ] as const)(
+        'at a call’s table, Keep playing by the keys, then %s',
+        async (_, seat, how, says) => {
+          const t = await askedAtTable(seat, true)
+          expect(await again()).toBe('Keep playing')
+          await settle()
+          expect(focusedName()).toBe('Pass…')
+          await t.bo(how)
+          await keyThere(says)
+        },
+      )
+
+      /**
+       * ⚠️ A GUEST'S YES COMES BACK THROUGH THE HOST, and until it does the board is the one asked
+       * on: Pass… is back, still Ann's to press, and the rescue hands Yes's focus to it. Then the
+       * host's state ends the game and disables it (third recheck, 3 Dec: the focus fell to BODY,
+       * at 375 and 1440, with Bo hosting).
+       */
+      it('at a call’s table as a guest, Yes by the keys: the line once the host has counted', async () => {
+        const t = await askedAtTable('black', true, false)
+        screen.getByRole('button', { name: 'Yes, pass and count' }).focus()
+        t.table.hold()
+        await again()
+        // asked of the host, who has not answered: the board is still the one the question was on
+        expect(net.acted).toEqual([{ t: 'move', move: PASS }])
+        expect(screen.getByRole('button', { name: 'Pass…' }).hasAttribute('disabled')).toBe(false)
+        await act(async () => {
+          t.table.deliver()
+          await new Promise((r) => setTimeout(r, 0))
+        })
+        expect(screen.getByRole('button', { name: 'Pass' }).hasAttribute('disabled')).toBe(true)
+        await settle()
+        const at = document.activeElement as HTMLElement
+        const landed = {
+          line: at.matches('.mc-line'),
+          says: at === document.body ? 'BODY' : at.textContent,
+        }
+        await again()
+        expect({ ...landed, acted: net.acted }).toEqual({
+          line: true,
+          says: expect.stringMatching(/You win/),
+          acted: [{ t: 'move', move: PASS }],
+        })
+      })
+    })
+
+    /**
+     * Not a rescue at all: the friend starts a new game while Keep playing has handed the focus
+     * back to Pass…, and with Ann to play it is a plain Pass, still usable, so the focus stays on
+     * it. Pinned because it is the one place a key after the question goes still acts: it passes
+     * once in the new game, which cannot end that game (nobody has passed before it).
+     */
+    it('at a call’s table, Keep playing by the keys, then Bo starts a new game with Ann to play: a key passes once, and the game goes on', async () => {
+      const t = await askedAtTable('black', true)
+      expect(await again()).toBe('Keep playing')
+      await t.bo('new')
+      await settle()
+      expect(focusedName()).toBe('Pass')
+      expect(await again()).toBe('Pass')
+      expect(net.acted).toEqual([{ t: 'move', move: PASS }])
+      const room = net.call!.room as Room<GoGame>
+      expect({ passes: room.game.g.passes, over: room.game.g.over }).toEqual({
+        passes: 1,
+        over: false,
+      })
     })
 
     it('an ordinary pass hands the focus on to a control, as before: no hint that waits for nothing', async () => {
@@ -948,6 +1065,65 @@ describe('a confirm stays where it protects something', () => {
     await press(screen.getByRole('button', { name: /Fire/ }))
     expect(net.sends).toEqual([])
     expect(screen.getByRole('button', { name: 'Send move' })).toBeTruthy()
+  })
+})
+
+/**
+ * ⚠️ THE STATUS LINE CAN HOLD THE FOCUS (`tabindex="-1"`), so that Go's answers can hand it there.
+ * Two things must not come with that: a stop on Tab for everybody, in every toy with a match bar or
+ * a call's table; and a toy losing its keys to a click, which now focuses the line rather than the
+ * toy round it. Shadow box answered only keys aimed at its own wrapper, so after a click on its
+ * status line its arrows went on to App's section arrows and left the Lab (third recheck, 3 Dec).
+ */
+describe('the status line, which can hold the focus', () => {
+  it.each(['in a match', 'at a call’s table'] as const)(
+    '%s: it takes the focus, and is never a stop on Tab',
+    async (where) => {
+      if (where === 'in a match') {
+        const rules = MATCH_TOYS.go.rulesFor({})!
+        await open(GoDemo, 'go', {}, rules.decode({ moves: [40, 41, 30, 31] }))
+      } else await askedAtTable('black', false)
+      const lines = [...document.querySelectorAll<HTMLElement>('.mc-line')]
+      expect(lines.length).toBe(1)
+      lines[0].focus()
+      // a negative tabIndex is what keeps an element focusable and out of the Tab order
+      expect({ focused: document.activeElement === lines[0], tabIndex: lines[0].tabIndex }).toEqual(
+        {
+          focused: true,
+          tabIndex: -1,
+        },
+      )
+    },
+  )
+
+  it('Shadow box: with the focus on the line, its keys are still the toy’s, and a control’s its own', async () => {
+    const Shadowbox = () => (
+      <ShadowboxDemo running={false} setRunning={() => {}} onAdapter={() => {}} />
+    )
+    let seed = 7
+    const box = randomBox(() => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646)
+    const g: BoxGame = {
+      rounds: 1,
+      boxes: [[], [box]],
+      clues: [[], [clueOf(box)]],
+      rebuilds: [[], []],
+    }
+    await open(Shadowbox, 'shadowbox', { rounds: 1 }, g)
+    const line = document.querySelector<HTMLElement>('.match-bar .mc-line')!
+    line.focus()
+    expect(document.activeElement).toBe(line)
+    // fireEvent answers false when the key's default was prevented: the toy took it, and App's
+    // section arrows (which skip a key already answered) leave the page where it is
+    const taken = (el: Element, k: string) => !fireEvent.keyDown(el, { key: k })
+    expect({ arrow: taken(line, 'ArrowRight'), digit: taken(line, '3') }).toEqual({
+      arrow: true,
+      digit: true,
+    })
+    const resign = screen.getByRole('button', { name: 'Resign…' })
+    expect({ arrow: taken(resign, 'ArrowRight'), digit: taken(resign, '3') }).toEqual({
+      arrow: false,
+      digit: false,
+    })
   })
 })
 

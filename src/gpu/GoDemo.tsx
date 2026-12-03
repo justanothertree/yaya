@@ -40,8 +40,10 @@ const COLS = 'ABCDEFGHJ'
 const pointName = (i: number) => `${COLS[i % N]}${N - Math.floor(i / N)}`
 const STARS = new Set([2 * N + 2, 2 * N + 6, 6 * N + 2, 6 * N + 6, 4 * N + 4])
 const colourName = (w: Who) => (w === 1 ? 'black' : 'white')
+/** the status line of MatchBar or CallTable, which can take the focus; Go's keys are its board's */
+const LINE = '.mc-line[tabindex]'
 /** where an answer to the ending pass hands the focus when it goes (see the answers below) */
-const ANSWERED = '.go-pass-ends || .mc-line[tabindex]'
+const ANSWERED = `.go-pass-ends || ${LINE}`
 
 export function GoDemo() {
   const [saved, setSaved] = useKept(GO_KEY, readSaved)
@@ -343,10 +345,10 @@ export function GoDemo() {
              nothing); naming any button, it found one that acted on the next key — measured on
              2 Dec, ↻ Rematch sent a rematch invitation, "Against the computer" took you off the
              live table, and a new game's plain Pass passed in it. So: Pass… while it still reads
-             Pass… (Keep playing pressed), where a key only asks again; else the status line,
-             MatchBar's or CallTable's, which takes the focus for this and does nothing with a
-             key. The friend standing up does not take the question away: the move is still
-             yours. */
+             Pass… (Keep playing pressed, or a guest's yes still on its way to the host), where a
+             key only asks again; else the status line, MatchBar's or CallTable's, which takes the
+             focus for this, and where Enter and Space do nothing (Go's keys are its board's). The
+             friend standing up does not take the question away: the move is still yours. */
           <>
             <button className="btn" data-focus-next={ANSWERED} onClick={pass} disabled={!myMove}>
               Yes, pass and count
@@ -364,11 +366,20 @@ export function GoDemo() {
              keyboard player on — measured, to the board's first point in a match and to Stand up at
              a call's table, where the same key again played A9 (sent on the tap) or gave up the
              seat. So it names Keep playing, the answer a repeated key can do no harm with, and Keep
-             playing names it back. Only while it asks: an ordinary pass is disabled while it flies,
-             and a hint with nothing to find would hold the focus on nothing until it did. */
+             playing names it back.
+
+             ⚠️ AND IT CAN BE DISABLED UNDER THE FOCUS AS WELL AS GO AWAY, so the line comes after
+             Keep playing. Named alone, Keep playing was waited for with the focus on the page
+             (BODY) whenever Pass… held it as the question went: after Keep playing by the keys and
+             then a resign, a time claim, Bo leaving or a new game that is Bo's; and after a
+             guest's yes, which the rescue hands to Pass… because it still asks until the host's
+             answer ends the game (third recheck, 3 Dec). Only while it reads "Pass…": an ordinary
+             pass, disabled while it flies, hands the focus on to the next control as every other
+             press in the Lab does. (The rescue reads a hint when the focus arrives, so a "Pass…"
+             that a new game turns plain under the focus still sends its pass on to the line.) */
           <button
             className={`btn btn-ghost go-pass${passEnds ? ' go-pass-ends' : ''}`}
-            data-focus-next={passEnds ? '.go-keep' : undefined}
+            data-focus-next={passEnds ? `.go-keep || ${LINE}` : undefined}
             onClick={pass}
             disabled={shared ? !myMove : mode !== 'bot' || !!end || thinking || game.turn !== you}
           >

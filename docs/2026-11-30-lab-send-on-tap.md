@@ -101,8 +101,8 @@ position, so with send on tap a tap would have looked like it did nothing for a 
   "Pass…" hands the focus to "Keep playing" and that hands it back (`data-focus-next`), so the
   same key pressed twice asks and then keeps playing. The question's sentence ("They passed:
   passing too ends the game…") lasts exactly as long as the question, and when the match or the
-  table takes the question away under an answer, the focus goes to the status line saying what
-  happened (§4b).
+  table takes the question away under an answer or under "Pass…" itself, the focus goes to the
+  status line saying what happened (§4b, §4c).
 - **The copy**: every comment and sentence that said a flipped toy's move "waits for Send" now says
   it goes. What still says Send belongs to a `confirm` toy, where it is still true.
 - **Back to top no longer covers the corner's sentence on a phone** (`lab.css`). The arrow is lifted
@@ -189,7 +189,7 @@ failed on the unchanged code, then the fix, then each part of the fix undone onc
   `.go-pass || button`, which landed with a ring and nothing sent on ↻ Rematch, on "Against the
   computer" at a call's table, and on Pass after a new game only when Ann is Black (that commit's
   body says "the hint finds Pass" after a new game, which is untrue when she is White). Nothing
-  was sent by the landing, but the next key acted every time: **superseded by §4b**.
+  was sent by the landing, but the next key acted every time: **superseded by §4b and §4c**.
 - **The floating chat covered a lost send's sentence from 700 to 820.** Measured as the sentence's
   own text rectangles under the chat's: 2,857 px² at 700, 2,021 at 768, 1,253 at 820, and a tap
   there landed in the chat's input. After it, 0 px² of text and 0 of the corner's box under the
@@ -204,7 +204,9 @@ The recheck of `332764d7` (2 Dec, 6:00 PM EST) found Go's question outliving its
 where the focus should go when the question is taken away. Playwright's Chromium against this
 branch's own dev server as in §4, both tabs of a call through `#dev-call`, at 375 (the mobile
 preset with touch), 820 (the coarse rules injected by hand, 5,273 characters) and 1440. Before:
-the `332764d7` files on the same server, restarted between the two.
+the `332764d7` files on the same server, restarted between the two. These runs predate the merge
+of main into this branch (`beea0044`), after which the same injection is 5,313 characters; §4c's
+runs are on the merged branch.
 
 - **The question's sentence outlived the question.** It was set into `note` by the press that
   asked, and only Keep playing, a tap or a real pass cleared it. Before, at all three widths: under
@@ -238,7 +240,8 @@ the `332764d7` files on the same server, restarted between the two.
   (Shift+Tab) when Bo started a new game, the rescue put the focus on Stand up and the next key
   gave up the seat (the toy-file test, before the fix). After a real yes by the keys, the focus
   now goes to the line ("Sending your move…") rather than to the board's first point; one pass
-  was sent and the next Enter sent nothing more, at 375 and 1440.
+  was sent and the next Enter sent nothing more, at 375 and 1440. That was a match, and it holds
+  for the host at a call's table; a guest's yes still left the focus on BODY until §4c.
 - **The target, and why it is safe.** Both answers name `.go-pass-ends || .mc-line[tabindex]`.
   `go-pass-ends` is Pass only while it reads "Pass…", where a key asks again and sends nothing, so
   Keep playing still hands the focus back to it (Enter and Space three times each: Keep playing,
@@ -246,6 +249,10 @@ the `332764d7` files on the same server, restarted between the two.
   it sends a pass. The status line takes the focus with `tabindex="-1"`, so it is never in the Tab
   order, and `focusRescue.ts`'s own list of controls leaves `tabindex="-1"` out, so no other toy's
   rescue lands there by itself; `mobileAudit`'s CONTROLS does not count it as a target either.
+  In Go, Enter and Space on the line do nothing, because Go's keys are its board's; the arrows
+  still change section, as they do from ↻ Rematch or any other button (App's own arrows, on main
+  too). In a toy whose key handler sits on a wrapper round the match bar, a click on the line
+  now hands that toy the keys, as a click on any of its buttons does (§4c).
 - **Tests**: `matchTurns.hook.test.tsx` now sits Go at a call's table too, through a double of
   `useLabRoom` whose two rooms (Ann's tab and Bo's) are made and moved by `room.ts`'s own protocol.
   Fourteen cases failed on the unchanged code (the sentence after a resign, a time claim, a new
@@ -263,6 +270,88 @@ the `332764d7` files on the same server, restarted between the two.
   after a new game: 0 of all of those in the toy; the call's own dock, which this branch does not
   touch, reports its four icon buttons as wordless at every width and spills 10 px at 820, as
   `2026-11-22-lab-tour.md` already records.
+
+## 4c. The third recheck's findings, fixed (3 Dec 2026, 5:12–6:08 AM EST)
+
+The recheck of `a4bb4dc7` found the focus waiting on the page in two more ways §4b's runs never
+reached, and Shadow box's keys going astray once its status line could hold the focus. The same
+Playwright set-up as §4b, now on the merged branch (the coarse rules injected at 820 are 5,313
+characters, measured in both tabs). Before: `a4bb4dc7`'s `GoDemo.tsx` and `ShadowboxDemo.tsx` on
+the same server, restarted between the two.
+
+- **Keep playing by the keys, and then the question taken away, left the focus on the page.**
+  Keep playing hands the focus back to "Pass…", and "Pass…" named Keep playing alone. When the
+  match or the table then took the question away, "Pass…" was disabled under the focus, Keep
+  playing was gone, and the rescue waited for it with the focus on BODY. Before: after a resign and
+  after a time claim in a match at 375, 820 and 1440 (six runs), and at a call's table after a new
+  game with Ann as White and after Bo closed his tab (375 and 1440), the focus on BODY with no ring.
+  One Enter sent nothing, and one Space scrolled the page (612 px at 375): nothing acted, but
+  nothing held the focus either, so nothing was there for a screen reader to announce. After, in
+  all of those and at 820 at the table too (12 runs): the focus on the status line, reading what
+  happened ("🏆 Josh resigned. You win.", "Josh claimed the win.", "Bo's turn.", "The call's game
+  has stopped — carry on from here."), ringed (`:focus-visible`, 2 px solid), inside the window and
+  on top at its centre, exposed as a paragraph named by that sentence; one Enter and one Space sent
+  nothing, Ann still seated, the carry-on offer still there after Bo left.
+- **A guest's "Yes, pass and count" left the focus on the page.** At a call's table Ann's yes, when
+  Bo hosts (the dev call given fixed ids so that his is the lowest), goes to him as a message, and
+  her board waits for his answer. Measured from focusin and focusout: Yes went, the rescue handed
+  the focus to the first name in its hint, `.go-pass-ends`, because Pass still read "Pass…" (3 ms
+  later); the host's state ended the game, Pass was disabled under the focus 86 ms after Yes, and
+  its hint (Keep playing) found nothing. Before, at 375, 820 and 1440: one `move -1` sent, the
+  line "🏆 You win, black 81 to white 6.5 with 6.5 komi!", the focus on BODY. With Ann hosting the
+  focus went straight to the line, as §4b said; §4b had measured only that. After, with Bo hosting:
+  the same trace, then on to the line with its ring, inside the window, on top, a paragraph named
+  "🏆 You win…"; exactly one `move -1` sent, and one Enter and one Space sent nothing more.
+- **The fix for both** is one name: "Pass…" now names `.go-keep || .mc-line[tabindex]`, so when
+  Keep playing is not there the focus goes on to the line. Keep playing is still tried first, so
+  the Enter-twice and Space-twice alternation is unchanged: Keep playing, "Pass…", Keep playing,
+  nothing sent, at 375 and 1440, and "Yes, pass and count" by Shift+Tab and Enter sends exactly one
+  pass (`[5, -1]`) and puts the focus on the line ("Sending your move…"), where Enter again sends
+  nothing. The rescue takes a control's hint when the control takes the focus, so a "Pass…" that a
+  new game turns into a plain Pass under the focus (Ann to play) keeps it, with its ring, and one
+  Enter sends one pass in the new game (the host's `state`). Before (1440), the focus then sat on
+  BODY; after (375 and 1440), it goes to the line ("Bo's turn."), and one Space there sends
+  nothing. One pass in a fresh game cannot end it (default 6).
+- **Shadow box's keys, with the focus on its line.** `a4bb4dc7` made the status line able to hold
+  the focus, so a mouse click on it focused the line rather than Shadow box's wrapper, whose key
+  handler only answered the wrapper's own keys (`e.target !== e.currentTarget`). Before, at 375 and
+  1440 (SwiftShader's WebGPU adapter in headless Chromium, the grid drawn at 375): a click on "Your
+  move.", then 3, ArrowRight and 2. None was taken by the toy, no block was placed, and ArrowRight
+  went on to App's section arrows and left the Lab (`#contact`). With the line not focusable (as on
+  main), the same click focused the wrapper and all three keys were the toy's: 5 blocks, the cursor
+  to column 4. After: the click focuses the line and all three keys are the toy's, at 375, 820 and
+  1440 (the grid drawn at 1440: 5 blocks, the cursor to column 4), the hash unchanged. The handler
+  now ignores a key only when its target is inside a control (a button, a field or a link), so a
+  control's keys are its own and every other key in the box is the box's.
+- **What §4b said too broadly.** "Enter and Space on the line do nothing" holds in Go, whose keys
+  are its board's. The arrows change section from the line, leaving the Lab, as they do from ↻
+  Rematch or 🔗 Copy link (App's own arrows, on main too: measured from Copy link after a resign).
+  And in a toy whose key handler sits on a wrapper round the match bar (Codebreaker, Twenty-one and
+  Shadow box), a click on the line gives that toy its keys, as a click on one of its buttons does.
+  Codebreaker at 1440, on `a4bb4dc7` (this fix does not touch it): the focus on the line, `1` and
+  Enter taken by the toy, nothing sent (Enter with the guess unfinished); with the line not
+  focusable, the click focused `main.container`, outside the toy, and neither key was taken. Twenty-one's h, s, d and p
+  act in a match the same way, by reading only (its `onKey`). Recorded as default 7.
+- **Tests**: six new cases in `matchTurns.hook.test.tsx` failed on `a4bb4dc7` (5:12 AM EST, 6 of
+  59): Keep playing by the keys then a resign, then a time claim, then a new game with Ann as White,
+  then Bo leaving (each `{ line: false, says: 'Pass' }`); a guest's yes by the keys (the same); and
+  Shadow box with the focus on the line (`{ arrow: false, digit: false }`). Two more pass on both
+  and pin what has to stay: a new game with Ann to play passes once and goes on, and each status
+  line can take the focus and is never a stop on Tab. Each part of the fix undone once (5:14–5:15
+  AM EST, files restored and md5-checked): "Pass…" naming Keep playing alone (5 red), its fallback
+  any button (5), the line tried before Keep playing (11, the alternation among them), Shadow box
+  answering only the wrapper's keys (1) or every key, a control's too (1), MatchBar's line in the
+  Tab order (1), CallTable's (1).
+- **`mobileAudit`, made to speak first**: the planted 16×16 button and 600 px child were named in
+  the match bar and at the call's table every time. After a resign and after a time claim at 375,
+  820 and 1440: 0 sideways, off the edge, clipped, too small, spills, wordless and inside out,
+  examining 244 to 253 controls. At the call's table, with the focus on the line after a new game
+  as White: 0 of all of those in the toy; the call's dock reports its four icon buttons as wordless
+  at every width and spills 10 px at 820, as §4b and `2026-11-22-lab-tour.md` record.
+- **`21cc0ac7` and `a4bb4dc7` are pushed and are not amended.** `a4bb4dc7`'s body says the answers
+  hand the focus to the line and "a key there acts on nothing": the first was untrue after Keep
+  playing by the keys and for a guest's yes, and the second for the arrows and for Shadow box;
+  this section is the correction, as §4a is for `21cc0ac7`.
 
 ## 5. Exercised only by component and hook tests
 
@@ -312,5 +401,14 @@ None of these blocks, and each can be overturned in a line:
 3. **Go's ending pass asks once**: "Pass…", then "Yes, pass and count" or "Keep playing".
 4. **Putt sends on release** (3B), as it already does on the call's table.
 5. **When the match or the table takes Go's question away, the focus goes to the status line**
-   (3 Dec): it says what happened, and a key there acts on nothing, where every button it might
-   have gone to (Rematch, Against the computer, a plain Pass, Stand up) acted on the next key.
+   (3 Dec): it says what happened, and Enter or Space there does nothing, where every button it
+   might have gone to (Rematch, Against the computer, a plain Pass, Stand up) acted on the next
+   key. "Pass…" names the line too, after Keep playing, so the focus never waits on the page.
+6. **A "Pass…" that a new game turns into a plain Pass keeps the focus** (3 Dec): Keep playing
+   pressed, then the friend starts a new game with you to play; the next key passes once in the
+   new game, which cannot end it. Moving the focus off a control nobody took away would be the
+   bigger surprise.
+7. **A click on a match's status line gives the toy its keys** (3 Dec), as a click on any of its
+   buttons does, because the line can hold the focus now. New for Codebreaker and Twenty-one, where
+   on main that click put the focus outside the toy; Shadow box's wrapper took it, so it is
+   unchanged there (§4c).
