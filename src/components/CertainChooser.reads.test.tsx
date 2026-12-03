@@ -293,4 +293,179 @@ describe('a circle that changed', () => {
     await settle()
     expect(screen.getByRole('button', { name: /Nearest/ }).textContent).toBe('Nearest (1)')
   })
+
+  /**
+   * ⚠️ `rosterChanged` REACHES ONLY THE PAGE THAT SAVED. Taking somebody out of a circle in another
+   * tab, or on the phone while the desktop sat open, said nothing to this page, and its chooser
+   * went on copying the circle as it was — a grant the member had just taken back. Coming back to
+   * the page, or opening a chooser, is when an edit made elsewhere can have happened, so that is
+   * when the roster is read again.
+   *
+   * The clock is stubbed, and the ages below are claims about the world rather than the constant:
+   * ten seconds stands for a quick trip to Account and back, which must be read again; one second
+   * is a single return's burst of events, which must be one question. A threshold of thirty seconds
+   * fails the first, and that is the point of it.
+   */
+  describe('edited somewhere else', () => {
+    let clock = 0
+    beforeEach(() => {
+      clock = 1_800_000_000_000
+      vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    })
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'visibilityState')
+      vi.restoreAllMocks()
+    })
+    const friendCalls = () => calls.filter((c) => c === 'list_friends').length
+    const nearest = () => screen.getByRole('button', { name: /Nearest/ }).textContent
+    /** the window regaining focus, and nothing else */
+    const focus = () =>
+      act(async () => {
+        window.dispatchEvent(new Event('focus'))
+        for (let i = 0; i < 20; i++) await Promise.resolve()
+      })
+    /** the page coming back as a browser says it: the window regains focus and the tab shows */
+    const comeBack = () =>
+      act(async () => {
+        window.dispatchEvent(new Event('focus'))
+        document.dispatchEvent(new Event('visibilitychange'))
+        for (let i = 0; i < 20; i++) await Promise.resolve()
+      })
+    const tab = (state: 'hidden' | 'visible') =>
+      act(async () => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+        document.dispatchEvent(new Event('visibilitychange'))
+        for (let i = 0; i < 20; i++) await Promise.resolve()
+      })
+
+    it('the window regaining focus reads it again, and a press fills from it as it is now', async () => {
+      answers.list_friends = [ok([QUILL, MARLOW])]
+      answers.my_visibility_circles = [ok([NEAR_BEFORE]), ok([NEAR])]
+      const sent: string[][] = []
+      render(<CertainChooser value={[]} onChange={(next) => sent.push(next)} />)
+      await settle()
+      expect(nearest()).toBe('Nearest (2)')
+      clock += 10_000
+      await focus()
+      expect(friendCalls()).toBe(2)
+      expect(circleCalls()).toBe(2)
+      fireEvent.click(screen.getByRole('button', { name: /Nearest/ }))
+      expect(sent).toEqual([['quill']])
+      expect(nearest()).toBe('Nearest (1)')
+    })
+
+    /* a return fires both, in the same moment: one question, not two */
+    it('focus and the tab showing together ask once', async () => {
+      render(chooser([]))
+      await settle()
+      clock += 10_000
+      await comeBack()
+      expect(friendCalls()).toBe(2)
+      expect(circleCalls()).toBe(2)
+    })
+
+    it('a tab shown again reads it again; a tab hidden does not', async () => {
+      answers.list_friends = [ok([QUILL, MARLOW])]
+      answers.my_visibility_circles = [ok([NEAR_BEFORE]), ok([NEAR])]
+      render(chooser([]))
+      await settle()
+      clock += 10_000
+      await tab('hidden')
+      expect(circleCalls()).toBe(1)
+      await tab('visible')
+      expect(circleCalls()).toBe(2)
+      expect(nearest()).toBe('Nearest (1)')
+    })
+
+    it('a return within a second of the last answer asks nothing', async () => {
+      answers.list_friends = [ok([QUILL, MARLOW])]
+      answers.my_visibility_circles = [ok([NEAR_BEFORE]), ok([NEAR])]
+      render(chooser([]))
+      await settle()
+      clock += 1_000
+      await comeBack()
+      expect(circleCalls()).toBe(1)
+    })
+
+    it('with no chooser open, a return asks nothing', async () => {
+      render(chooser([]))
+      await settle()
+      cleanup()
+      clock += 10_000
+      await comeBack()
+      expect(circleCalls()).toBe(1)
+    })
+
+    /* the half that makes the line above safe: nobody was drawing the old answer, and the next
+       chooser to open must not start drawing it */
+    it('the next chooser to open after an old answer asks rather than drawing it', async () => {
+      answers.list_friends = [ok([QUILL, MARLOW])]
+      answers.my_visibility_circles = [ok([NEAR_BEFORE]), ok([NEAR])]
+      render(chooser([]))
+      await settle()
+      cleanup()
+      clock += 10_000
+      render(chooser([]))
+      await settle()
+      expect(circleCalls()).toBe(2)
+      expect(nearest()).toBe('Nearest (1)')
+    })
+
+    /* quietly: every chooser on the page flashing "Loading your friends…" at each tab switch would
+       be the store's own noise, and the answer is still the best there is until the new one lands */
+    it('keeps the old answer drawn while the new one is on its way', async () => {
+      let answerNew: (a: Answer) => void = () => {}
+      answers.list_friends = [ok([QUILL, MARLOW])]
+      answers.my_visibility_circles = [
+        ok([NEAR_BEFORE]),
+        new Promise<Answer>((r) => (answerNew = r)),
+      ]
+      render(chooser([]))
+      await settle()
+      clock += 10_000
+      await comeBack()
+      expect(circleCalls()).toBe(2)
+      expect(screen.queryByText(/Loading your friends/)).toBeNull()
+      expect(nearest()).toBe('Nearest (2)')
+      answerNew(ok([NEAR]))
+      await settle()
+      expect(nearest()).toBe('Nearest (1)')
+    })
+
+    /* the answer was asked again because it was too old to copy a circle from; keeping it after
+       the question failed would draw exactly the circle the question was for */
+    it('a read again that fails is said, with Retry, not drawn over with the old circle', async () => {
+      answers.list_friends = [ok([QUILL, MARLOW])]
+      answers.my_visibility_circles = [ok([NEAR_BEFORE]), refused, ok([NEAR])]
+      render(chooser([]))
+      await settle()
+      clock += 10_000
+      await comeBack()
+      expect(screen.queryByRole('button', { name: /Nearest/ })).toBeNull()
+      const notice = screen.getByText(/Couldn.t load your friends/)
+      fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
+      await settle()
+      expect(nearest()).toBe('Nearest (1)')
+    })
+
+    it('one still on its way when a circle is saved here never draws over the newer answer', async () => {
+      let answerQuiet: (a: Answer) => void = () => {}
+      answers.list_friends = [ok([QUILL, MARLOW])]
+      answers.my_visibility_circles = [
+        ok([NEAR_BEFORE]),
+        new Promise<Answer>((r) => (answerQuiet = r)),
+        ok([NEAR]),
+      ]
+      render(chooser([]))
+      await settle()
+      clock += 10_000
+      await comeBack()
+      await act(async () => rosterChanged())
+      await settle()
+      expect(nearest()).toBe('Nearest (1)')
+      answerQuiet(ok([NEAR_BEFORE]))
+      await settle()
+      expect(nearest()).toBe('Nearest (1)')
+    })
+  })
 })
