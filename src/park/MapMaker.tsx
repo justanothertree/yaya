@@ -277,6 +277,18 @@ const MAX_POINTS = 400
  */
 const MAX_GROUND = 800
 
+/**
+ * Whether a list already has a map that keeping under this name would replace.
+ *
+ * The name as keeping files it — trimmed, and "Map" when blank, see `doc` — and in either case,
+ * which is this browser's rule (saveMap). The account's is exact, so asking it this way says
+ * Replace once or twice when it would not have, which is the side to be wrong on.
+ */
+const holds = (list: readonly { name: string }[], name: string) => {
+  const key = (name.trim() || 'Map').toLowerCase()
+  return list.some((m) => m.name.toLowerCase() === key)
+}
+
 export function MapMaker() {
   const kept = useSyncExternalStore(subscribeGallery, gallery, gallery)
   /** the maps already kept, live — so one saved here is in this list without a reload */
@@ -293,25 +305,19 @@ export function MapMaker() {
   const [scatter, setScatter] = useState(true)
   const [said, setSaid] = useState<string | null>(null)
   /**
-   * Which of my maps are on the account, so other people can walk into them.
-   *
-   * ⚠️ PUBLISHING IS A SEPARATE PRESS FROM KEEPING, and deliberately so. A map you made is yours
-   * and local; a published one is a copy other people can fetch and stand in. Rolling the two
-   * into one button would mean every doodle you saved became something somebody could walk into,
-   * which is the one thing worse than a map that is not shared.
-   *
-   * ⚠️ AND IT IS ASKED FOR ONCE, NOT WATCHED. Nothing else changes this list — only the two
-   * buttons below — so a subscription would be a socket for news that always comes from here.
-   */
-  /**
    * What is on the account, which is not the same list as what is in this browser.
    *
    * ⚠️ THE DIFFERENCE IS THE WHOLE POINT OF THE ACCOUNT. A map made on a phone, or made here
    * before this browser ran out of room, exists and is not in localStorage — and before this it
    * was invisible, which made the account look like it had lost it.
+   *
+   * ⚠️ AND IT IS ASKED, NOT WATCHED. It is read on mount and again by whatever here changes it —
+   * Keep, ✕ and Retry — because nothing else does, so a subscription would be a socket for news
+   * that always comes from here.
    */
   /* ⚠️ and a failed read stays one, said with Retry — it was `[]`, which drew an account that
-     had eaten every map on it (the Supabase failure audit, mapsCloud.ts:132) */
+     had eaten every map on it (the Supabase failure audit, mapsCloud.ts:132). `null` is "not
+     answered yet", and Keep asks again rather than read either as "nothing there". */
   const [shared, setShared] = useState<Read<PublishedMap[]> | null>(null)
   const [sharedRetrying, setSharedRetrying] = useState(false)
   /** undefined until asked — "signed out" and "haven't looked" are different answers */
@@ -1266,14 +1272,33 @@ export function MapMaker() {
    *
    * ⚠️ SIGNED OUT IT IS THE OLD RULE EXACTLY, because then the browser IS the only copy and a
    * refusal is the honest answer. Nothing silently loses a map either way.
+   *
+   * ⚠️ AND SIGNED IN IT NEVER WRITES BY NAME BLIND. park_map_put replaces by name, so a Keep
+   * under a name the account holds puts this board over that map — and the button said Replace
+   * only for names in THIS browser, so a map kept on a phone was overwritten from a laptop by a
+   * press that said Keep and a sentence that said `Kept "Map".` The button asks the account's
+   * list too now (see taken), and when that list has not answered or failed, Keep asks it again
+   * before writing anything:
+   *   - it lists the name: nothing is written anywhere, and the button turns to Replace. A copy
+   *     in this browser would hide the account's from the list that fetches it, and the next
+   *     press would replace it on the strength of that copy.
+   *   - it fails: this browser keeps it and the account is not touched, and it says so.
+   * A press on a button that already said Replace writes as before — that was the warning.
    */
+  /**
+   * Whether keeping under this name replaces a map: one in this browser, or one the account has
+   * answered that it holds. It is the button's word, and what a press was warned of.
+   */
+  const taken = (n: string) => holds(mine, n) || (shared?.ok === true && holds(shared.data, n))
   const keep = () => {
     if (!doc) return setSaid('Put something on it first.')
     /* ⚠️ THE MAP AS IT WAS WHEN KEEP WAS PRESSED, which is what both copies store. The account
        answers after a round trip, and anything placed meanwhile is NOT in either copy — so that,
        not the board when the answer comes, is what markSaved is told (found in review). */
     const saving = doc
-    const local = saveMap(doc)
+    /* what the button said when it was pressed, and what the account had answered by then */
+    const warned = taken(name)
+    const known = shared?.ok === true
     void (async () => {
       /**
        * ⚠️ ASKED AGAIN IF THE ANSWER HAS NOT ARRIVED. `signedInNow` starts undefined and is
@@ -1283,35 +1308,60 @@ export function MapMaker() {
        * the honest response to not knowing is to find out.
        */
       const yes = signedInNow ?? (await signedIn())
-      const cloud = yes ? await saveMapToAccount(doc) : null
+      /* the same answer to not knowing what the account holds — see the note above */
+      let unchecked = false
+      if (yes && !warned && !known) {
+        const now = await myPublished()
+        setShared(now)
+        if (now.ok && holds(now.data, saving.name))
+          return setSaid(`Your account already has a map called "${saving.name}".`)
+        unchecked = !now.ok
+      }
+      const local = saveMap(saving)
+      const cloud = yes && !unchecked ? await saveMapToAccount(saving) : null
       if (cloud?.ok || local) wip.markSaved(saving)
       if (cloud?.ok) {
         /* ⚠️ it is safe at this point whatever the browser did, so the sentence says the thing
            that is true rather than the thing that happened most recently */
         setSaid(
           local
-            ? `Kept "${doc.name}".`
-            : `Kept "${doc.name}" on your account. This browser is full, so it is not stored here.`,
+            ? `Kept "${saving.name}".`
+            : `Kept "${saving.name}" on your account. This browser is full, so it is not stored here.`,
         )
+        /* ⚠️ AND THE LIST IS TOLD, because it was read before this write and would otherwise
+           say Keep for a name the account now holds — the browser-full case, where `mine` does
+           not have it either. A failed re-read is said, and the next Keep asks again. */
+        setShared(await myPublished())
         return
       }
+      const away = unchecked ? ' Couldn’t check the maps on your account.' : ''
       if (local) {
-        setSaid(cloud ? `Kept "${doc.name}" here — ${cloud.why}` : `Kept "${doc.name}".`)
+        setSaid(
+          cloud
+            ? `Kept "${saving.name}" here — ${cloud.why}`
+            : unchecked
+              ? `Kept "${saving.name}" in this browser only.${away}`
+              : `Kept "${saving.name}".`,
+        )
         return
       }
       /* nowhere took it: say which wall was hit, and which part is heavy — see biggestPart */
       if (bytes > MAP_LIMIT.bytes) {
-        const worst = biggestPart(doc)
+        const worst = biggestPart(saving)
         const over = `Too big for this browser — ${Math.round(bytes / 1024)}KB of ${Math.round(MAP_LIMIT.bytes / 1024)}KB.`
-        const why = cloud ? ` ${cloud.why}` : ' Sign in and it will be kept on your account.'
+        const why = cloud
+          ? ` ${cloud.why}`
+          : unchecked
+            ? away
+            : ' Sign in and it will be kept on your account.'
         return setSaid(
           worst
             ? `${over} Most of it is ${worst.what} (${Math.round(worst.bytes / 1024)}KB).${why}`
             : `${over}${why}`,
         )
       }
-      if (mapsFull()) return setSaid('No room for another map in this browser — delete one.')
-      setSaid(cloud ? cloud.why : 'That could not be kept.')
+      if (mapsFull()) return setSaid(`No room for another map in this browser — delete one.${away}`)
+      setSaid(cloud ? cloud.why : `That could not be kept.${away}`)
     })()
   }
 
@@ -1351,11 +1401,13 @@ export function MapMaker() {
         />
         {/* ⚠️ IT SAYS WHICH IT IS. Keeping under a name already taken REPLACES it — the rule
             the gallery and the minions share — and a button that said "keep" either way would
-            be the only warning somebody got that their other map had gone. */}
+            be the only warning somebody got that their other map had gone.
+            ⚠️ TAKEN ON THE ACCOUNT COUNTS, because park_map_put replaces by name too. This
+            asked only this browser, so a map kept on another device — listed further down, under
+            "On your account" — was replaced by a press that said Keep. A list that has not
+            answered cannot say Replace, so keep asks it again before writing; see keep. */}
         <button className="btn" onClick={keep} disabled={!doc}>
-          {mine.some((m) => m.name.toLowerCase() === (name.trim() || 'Map').toLowerCase())
-            ? '⬇ Replace that map'
-            : '⬇ Keep the map'}
+          {taken(name) ? '⬇ Replace that map' : '⬇ Keep the map'}
         </button>
         {/* ⚠️ ALWAYS THERE, IN EVERY MODE, and next to the field rather than inside a
             tool row. Zoom is not a property of the brush you are holding; it is where you are

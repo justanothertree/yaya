@@ -11,6 +11,7 @@ import {
   fetchParkMap,
   findPark,
   inviteToPark,
+  isParkAudience,
   myPark,
   myPublished,
   onAccount,
@@ -1136,6 +1137,15 @@ export function ParkRoom({
   /** who the host has let in — `null` until asked, and a failed read is said, never `[]` */
   const [guests, setGuests] = useState<Read<Invitee[]> | null>(null)
   const [guestsRetrying, setGuestsRetrying] = useState(false)
+  /**
+   * How wide my room's door is — 'friends' only until my_park_room says what it really is.
+   *
+   * ⚠️ RESTORED ON MOUNT, BECAUSE EVERY open_park_room WRITES IT. That call upserts
+   * `audience = excluded.audience`, so Open, the select and the host's door all send this as the
+   * room's audience. It used to start as 'friends' on every page load and stay there: a park
+   * opened as "only who I invite" showed 'friends' after a reload, and the next door the host
+   * walked through opened it to every friend.
+   */
   const [doorWidth, setDoorWidth] = useState<ParkAudience>('friends')
   const loadGuests = useCallback(async () => {
     setGuests(await parkInvites())
@@ -1156,6 +1166,8 @@ export function ParkRoom({
       setHostMap(r.map_name)
       setHostName((r as { host?: string }).host ?? null)
       if (r.open_since) setHosting(r.map_name)
+      /* the room's own audience, open or shut, so the next open_park_room keeps it — see doorWidth */
+      if (isParkAudience(r.audience)) setDoorWidth(r.audience)
     })
     return () => {
       gone = true
@@ -1823,7 +1835,9 @@ export function ParkRoom({
            door and a broken one.
            ⚠️ ONLY WHEN THE ACCOUNT HAS ANSWERED "NO". A list still loading, or one that failed,
            used to say this about a map that may well be there; not knowing asks open_park_room,
-           which keeps the rule this sentence describes and refuses in its own words. */
+           which keeps the rule this sentence describes and refuses in its own words. That call
+           writes no map, but it does write the room's audience — which is why doorWidth is the
+           room's own, restored on mount, rather than a default. */
         if (onAccount(mineShared, to) === false) {
           setDoorSaid('That map is not on your account yet, so the park cannot go there.')
           return

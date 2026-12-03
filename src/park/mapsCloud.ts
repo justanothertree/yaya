@@ -36,6 +36,10 @@ import { readMapDoc, type MapDoc } from './mapDoc'
     already refuses it, so the narrowness here agrees with the server rather than trailing it. */
 export type ParkAudience = 'friends' | 'members' | 'private'
 
+/** whether a word the server sent back is one of the three a park may be */
+export const isParkAudience = (s: unknown): s is ParkAudience =>
+  s === 'friends' || s === 'members' || s === 'private'
+
 /**
  * A link straight into somebody's park.
  *

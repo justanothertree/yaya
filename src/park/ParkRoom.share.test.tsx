@@ -17,7 +17,10 @@ import type { MapDoc } from './mapDoc'
 type Answer = { data: unknown; error: unknown; status?: number }
 const FAILED: Answer = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 
-let mine: Answer[] = []
+/** a read that has been asked and not answered — the window between mount and the first answer */
+const PENDING = (): Promise<Answer> => new Promise<Answer>(() => {})
+
+let mine: Array<Answer | Promise<Answer>> = []
 const calls: Array<{ fn: string; args: unknown }> = []
 vi.mock('../finance/client', () => ({
   getSupabaseClient: () => ({
@@ -102,6 +105,19 @@ describe('⇪ Share this map', () => {
     await openOn(['Meadow'], 'Meadow')
     expect(share()).toBeNull()
     expect(screen.getByRole('button', { name: /Open this park/ })).toBeTruthy()
+  })
+
+  it('is not offered while the account’s list is still being read', async () => {
+    /* ⚠️ "not asked yet" is not "nothing on your account". The list started as `[]`, so until
+       park_map_mine answered, Share sat beside every map in this browser — and a press in that
+       window put this browser's copy over the account's. Every other test here settles first,
+       by which time the answer has landed and the starting value is gone. */
+    mine = [PENDING()]
+    await openOn(['Meadow'], 'Meadow')
+    expect(share()).toBeNull()
+    expect(screen.queryByRole('button', { name: /Open this park/ })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(puts()).toHaveLength(0)
   })
 
   it('is never offered when the account’s list could not be read, and the failure is said', async () => {
