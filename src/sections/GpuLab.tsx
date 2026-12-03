@@ -98,6 +98,23 @@ function reportOf(adapter: GPUAdapter, format: string): Report {
 }
 
 const GUEST: Viewer = { authed: false, suspended: false, isAdmin: false }
+
+/**
+ * ⚠️ DEV ONLY: the dev call's `admin=1` (src/dev/labCall.ts) — this tab's Lab lists the toys the
+ * owner hid, as an admin's does, so what a hidden toy does to a call (the leader's "can't come"
+ * line, a follower's wait) can be checked between tabs with no admin session. It only lists toys:
+ * the owner's tools and the catalog's calls still ask the real `viewer`, so it grants nothing.
+ * Behind import.meta.env.DEV, so the build drops it, as useBus's devPace is.
+ */
+function devAdmin(): boolean {
+  if (!import.meta.env.DEV) return false
+  try {
+    const cfg = JSON.parse(sessionStorage.getItem('dev_call') ?? 'null') as { admin?: unknown }
+    return cfg?.admin === true
+  } catch {
+    return false
+  }
+}
 const KNOWN = new Set(DEMOS.map((d) => d.id))
 
 function storedFilter(): Category | 'all' {
@@ -157,6 +174,8 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
      every experiment is listed exactly as it always was; the server can only take away what the
      owner hid, and add what a signed-in member may be shown. */
   const api = useMemo(() => labApi(), [])
+  const [dev] = useState(devAdmin)
+  const listsHidden = viewer.isAdmin || dev
   const [flags, setFlags] = useState<Map<string, Flags>>(() => new Map())
   /** the ids the database's catalog lists — null until it has answered, and if it never does */
   const [inCatalog, setInCatalog] = useState<Set<string> | null>(null)
@@ -217,7 +236,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
     }
   }, [api, viewer.authed, viewer.isAdmin])
   const all = useMemo(() => entries(DEMOS, flags), [flags])
-  const visible = useMemo(() => all.filter((e) => listed(e, viewer.isAdmin)), [all, viewer.isAdmin])
+  const visible = useMemo(() => all.filter((e) => listed(e, listsHidden)), [all, listsHidden])
   const shownDemos = useMemo(() => {
     const ids = new Set(visible.map((e) => e.id))
     return DEMOS.filter((d) => ids.has(d.id))
@@ -396,7 +415,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
       <p className="lab-line" tabIndex={-1}>
         {currentFlags?.featured && <span className="lab-badge">⭐ Featured</span>}
         {currentFlags?.experiment && <span className="lab-badge">🧪 Rough edges</span>}
-        {viewer.isAdmin && currentFlags?.hidden && (
+        {listsHidden && currentFlags?.hidden && (
           <span className="lab-badge lab-badge-off">🙈 Hidden</span>
         )}
         {withYou && <span className="lab-badge lab-with">👥 {withYou}</span>}

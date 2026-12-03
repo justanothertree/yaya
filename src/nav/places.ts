@@ -110,7 +110,7 @@ export const PLACES = [
    * in `!running`, so switching while running works where it is; and Chronicle's Day half is
    * now 38 controls rather than 73, which is the phone problem it was answering.
    */
-  { id: 'chronicle', label: 'Chronicle', icon: '🗓', title: 'Chronicle', nav: member },
+  { id: 'chronicle', label: 'Chronicle', icon: '🗓️', title: 'Chronicle', nav: member },
   /**
    * ⚠️ ROUTABLE AND UNLISTED, WHICH IS WHAT "NOT ITS OWN MODULE" MEANS HERE. The room shipped as
    * a proof that the pipe worked — browser encode, presigned PUT, R2 — and the reading of it
@@ -128,7 +128,7 @@ export const PLACES = [
    * anybody who bookmarked it — a label must be a door, and taking the label away must not take
    * the door with it.
    */
-  { id: 'pictures', label: 'Pictures', icon: '🖼', title: 'Pictures', nav: () => false },
+  { id: 'pictures', label: 'Pictures', icon: '🖼️', title: 'Pictures', nav: () => false },
   {
     id: 'investments',
     label: 'Investments',
@@ -165,11 +165,12 @@ export const PLACES = [
     title: 'Account settings',
     nav: member,
   },
-  { id: 'admin', label: 'Admin', icon: '🛠', title: 'Admin', nav: (v) => v.isAdmin },
+  { id: 'admin', label: 'Admin', icon: '🛠️', title: 'Admin', nav: (v) => v.isAdmin },
   /* ⚠️ Snake is one of the things in here now, not the whole of it — see GamesRoom, and see
      SECTION_ALIASES below for why `#snake` did not stop meaning anything when this was renamed. */
   { id: 'games', label: 'Games', icon: '🎮', title: 'Games', nav: () => true },
-  { id: 'visualizer', label: 'Visualiser', icon: '🎚️', title: 'Visualiser', nav: () => true },
+  /* not the level slider: Windows 10 draws that as a grey box at this size */
+  { id: 'visualizer', label: 'Visualiser', icon: '🌈', title: 'Visualiser', nav: () => true },
   { id: 'instrument', label: 'Instrument', icon: '🎹', title: 'Instrument', nav: () => true },
   { id: 'paint', label: 'Paint', icon: '🎨', title: 'Paint', nav: () => true },
   /**
@@ -194,7 +195,8 @@ export const PLACES = [
    * a second list of sections is exactly what this file exists to prevent.
    */
   { id: 'invite', label: 'Accept invite', icon: '📨', title: 'Accept invite', nav: () => false },
-  { id: 'profile', label: 'Profile', icon: '🪪', title: 'Profile', nav: () => false },
+  /* not the identification card: Windows 10 draws it as a box (tryThese.ts, src/site/glyphs.test.ts) */
+  { id: 'profile', label: 'Profile', icon: '🧑', title: 'Profile', nav: () => false },
 ] as const satisfies readonly PlaceShape[]
 
 /**

@@ -32,6 +32,7 @@ import {
   listen,
   meant,
   mergeKnown,
+  onTheBus,
   outbox,
   readBus,
   receive,
@@ -812,8 +813,7 @@ export function useBus(a: BusInputs): BusApi {
       window.clearTimeout(timer.current)
       const b = L.bus
       const i = inputs.current
-      const rider =
-        !!b && holds(b) && b.phase !== 'end' && b.riders.some((r) => r.id === me && r.on)
+      const rider = onTheBus(b, me)
       /* the call over, nothing to come back to; otherwise the tour is kept aside (engine.restore) */
       L.kept = keepAside(L.kept, b, i.inCall ? i.room : null, performance.now())
       L.bus = null

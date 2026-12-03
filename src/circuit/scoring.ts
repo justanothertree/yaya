@@ -1,6 +1,6 @@
 // Shared scoring helpers for The Circuit (used by Board, Log, Charts…).
 import type { DayLog, Person } from './types'
-import { dayOfMonth, localISO } from './dates'
+import { MONTH_NAMES, dayOfMonth, localISO, monthOf } from './dates'
 
 /** Points for a single entry. Imported "__total__" days store points directly. */
 function entryPoints(p: Person, eid: string, val: number): number {
@@ -27,9 +27,19 @@ export function monthTotal(p: Person, logs: DayLog[], ym: string): number {
     .reduce((s, l) => s + logPoints(p, l), 0)
 }
 
+/**
+ * "March 2026" for `2026-03`; anything that is not a month is shown as it is.
+ *
+ * ⚠️ WRITTEN FROM THE NUMBERS, NEVER THROUGH `Date` (found in the third review). The Date
+ * constructor reads a year 0–99 as 1900–1999, so a log mistyped into the year 25 headed the race
+ * chart as "March 1925", a real-looking month nobody logged. The year is the one the date says, in
+ * at least four digits as the date field writes it, so it cannot pass for March '25 either.
+ */
 export function monthLabel(ym: string): string {
-  const [y, m] = ym.split('-').map(Number)
-  return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+  const month = monthOf(ym)
+  if (!month) return ym
+  const [y, m] = month.split('-')
+  return `${MONTH_NAMES[Number(m) - 1]} ${y}`
 }
 
 /** Does this person's log for the date exist and only carry an imported total? */
