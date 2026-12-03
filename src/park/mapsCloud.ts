@@ -121,6 +121,11 @@ export async function unpublishMap(name: string): Promise<Said> {
  * It is my own row, but localStorage is editable by anything on this origin and so is a round
  * trip through a database — "a trusted path wrote it" is not a thing that can be said about
  * anything coming back over a wire.
+ *
+ * ⚠️ NULL IS "COULD NOT FETCH", and its one caller says exactly that — a failure, an unreadable
+ * map and a row gone since the list was read are all a press that did not open anything, and
+ * nothing is written on the strength of it. That is why it stayed a null when myPublished below
+ * stopped being one.
  */
 export async function fetchMyMap(name: string): Promise<MapDoc | null> {
   const { data, error } = await getSupabaseClient().rpc('park_map_get', { p_name: name.trim() })
@@ -128,12 +133,34 @@ export async function fetchMyMap(name: string): Promise<MapDoc | null> {
   return readMapDoc(data)
 }
 
-/** The ones on my account — never anybody else's, which is the RPC's own rule. */
-export async function myPublished(): Promise<PublishedMap[]> {
-  const { data, error } = await getSupabaseClient().rpc('park_map_mine')
-  if (error || !Array.isArray(data)) return []
-  return data as PublishedMap[]
+/**
+ * The ones on my account — never anybody else's, which is the RPC's own rule.
+ *
+ * ⚠️ A FAILURE IS NOT AN EMPTY LIST, AND HERE AN EMPTY LIST IS AN OFFER TO OVERWRITE (the Supabase
+ * failure audit, mapsCloud.ts:132). It was `[]`, so a blip told the park "nothing of yours is on
+ * the account": the door said a map was not there, and '⇪ Share this map' was offered beside every
+ * map this browser held. park_map_put replaces by name, so one press put this browser's copy over
+ * a newer one the account was holding. `park_map_mine` returns a table, so nobody's maps is `[]`
+ * and a null is a read that did not happen.
+ */
+export async function myPublished(): Promise<Read<PublishedMap[]>> {
+  const r = await read<unknown>(getSupabaseClient().rpc('park_map_mine'))
+  if (!r.ok) return r
+  return Array.isArray(r.data)
+    ? { ok: true, data: r.data as PublishedMap[] }
+    : { ok: false, why: 'not a list', transient: false }
 }
+
+/**
+ * Whether the account holds a map of this name: yes, no, or `null` for "nobody knows".
+ *
+ * ⚠️ THREE ANSWERS, BECAUSE TWO OF THEM ACT. "No" offers Share, which writes over the account's
+ * copy, and turns a host's door away; "yes" offers Open. A list that is still loading or failed to
+ * load is neither, and must not be read as either — so a caller compares with `=== false` or
+ * `=== true` and the third answer falls through both.
+ */
+export const onAccount = (list: Read<readonly string[]> | null, name: string): boolean | null =>
+  list?.ok ? list.data.includes(name) : null
 
 /** Open my park on a published map, so people can come to it. */
 /** what opening answers with: the usual sentence, plus the room it opened as */

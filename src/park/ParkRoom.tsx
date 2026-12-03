@@ -13,6 +13,7 @@ import {
   inviteToPark,
   myPark,
   myPublished,
+  onAccount,
   parkFromHash,
   parkLink,
   saveMapToAccount,
@@ -23,6 +24,7 @@ import {
   type Opened,
   type OpenPark,
   type ParkAudience,
+  type PublishedMap,
 } from './mapsCloud'
 import {
   rouse,
@@ -895,6 +897,10 @@ function lungePush(
 /** The one park, until there is a reason for a second. */
 export const PARK_ROOM = 'park'
 
+/** a read of the maps on my account, as the names the park asks about — a failure stays one */
+const namesOf = (r: Read<PublishedMap[]>): Read<string[]> =>
+  r.ok ? { ok: true, data: r.data.map((m) => m.name) } : r
+
 /** Everybody on one little map, so a park bigger than a screen is not a park you get lost in. */
 function MiniMap({
   cam,
@@ -1105,7 +1111,16 @@ export function ParkRoom({
   const [hostMap, setHostMap] = useState<string | null>(null)
   /** my own handle, taken from the room itself — so a link to my park never guesses at it */
   const [hostName, setHostName] = useState<string | null>(null)
-  const [mineShared, setMineShared] = useState<string[]>([])
+  /**
+   * The names of the maps on my account — `null` until asked.
+   *
+   * ⚠️ A FAILED READ IS SAID, NEVER `[]`, because `[]` here was an offer to overwrite. It made every
+   * map in this browser "not on your account", so '⇪ Share this map' appeared beside a map the
+   * account held a newer copy of, and park_map_put replaces by name. Ask it with `onAccount`, which
+   * has a third answer for "nobody knows" that neither Share nor Open acts on.
+   */
+  const [mineShared, setMineShared] = useState<Read<string[]> | null>(null)
+  const [mineRetrying, setMineRetrying] = useState(false)
   /**
    * Who may come to mine, and how wide the door is.
    *
@@ -1130,8 +1145,8 @@ export function ParkRoom({
      finding out by being pressed — see park_map_mine, which only ever returns your own */
   useEffect(() => {
     let gone = false
-    void myPublished().then((rows) => {
-      if (!gone) setMineShared(rows.map((r) => r.name))
+    void myPublished().then((r) => {
+      if (!gone) setMineShared(namesOf(r))
     })
     /* ⚠️ what is ALREADY open, so the button and the guest list describe the world rather than
        only what this page has done to it — see hostRoom */
@@ -1805,8 +1820,11 @@ export function ParkRoom({
         /* ⚠️ ON THE ACCOUNT, NOT JUST ON THIS MACHINE. open_park_room resolves a name against
            park_maps and refuses otherwise — so a door to a map you have drawn and not kept is
            a door the room cannot go through, and saying which is the difference between a dead
-           door and a broken one. */
-        if (!mineShared.includes(to)) {
+           door and a broken one.
+           ⚠️ ONLY WHEN THE ACCOUNT HAS ANSWERED "NO". A list still loading, or one that failed,
+           used to say this about a map that may well be there; not knowing asks open_park_room,
+           which keeps the rule this sentence describes and refuses in its own words. */
+        if (onAccount(mineShared, to) === false) {
           setDoorSaid('That map is not on your account yet, so the park cannot go there.')
           return
         }
@@ -4561,9 +4579,15 @@ export function ParkRoom({
              * room to press one button is the journey this codebase keeps removing. The map
              * maker keeps its own Share button; this is a second door to the same thing, which
              * is the argument the snap picker and the metronome already make.
+             *
+             * ⚠️ AND IT IS OFFERED ONLY ON THE ACCOUNT'S OWN "NO", because pressing it writes:
+             * park_map_put replaces by name, so this puts this browser's copy over whatever the
+             * account holds under that name. A list that failed to load is said as a failure with
+             * Retry, and offers nothing — a blip used to read as "not on your account" and put
+             * this button beside a map the account held a newer copy of.
              */}
             {mapPick &&
-              !mineShared.includes(mapPick) &&
+              onAccount(mineShared, mapPick) === false &&
               stamped.some((m) => m.name === mapPick) && (
                 <button
                   className="btn"
@@ -4576,7 +4600,18 @@ export function ParkRoom({
                     void saveMapToAccount(mine.doc).then(async (r) => {
                       setParksBusy(false)
                       if (!r.ok) return setParkSaid(r.why)
-                      setMineShared((await myPublished()).map((x) => x.name))
+                      /* ⚠️ THE WRITE IS AN ANSWER EVEN WHEN THE RE-READ FAILS. Reading that failure
+                         as `[]` would offer Share again beside every other map on the account;
+                         what was known before, plus the map just put there, is still true. */
+                      const after = namesOf(await myPublished())
+                      setMineShared((was) =>
+                        after.ok || !was?.ok
+                          ? after
+                          : {
+                              ok: true,
+                              data: [...was.data.filter((n) => n !== mine.name), mine.name],
+                            },
+                      )
                       setParkSaid('Shared — now open it to let people in.')
                     })
                   }}
@@ -4584,8 +4619,21 @@ export function ParkRoom({
                   ⇪ Share this map
                 </button>
               )}
+            {mapPick && mineShared?.ok === false && stamped.some((m) => m.name === mapPick) && (
+              <CouldNotLoad
+                what="which maps are on your account"
+                retrying={mineRetrying}
+                onRetry={() => {
+                  setMineRetrying(true)
+                  void myPublished().then((r) => {
+                    setMineShared(namesOf(r))
+                    setMineRetrying(false)
+                  })
+                }}
+              />
+            )}
 
-            {mapPick && mineShared.includes(mapPick) && (
+            {mapPick && onAccount(mineShared, mapPick) === true && (
               <button
                 className={'btn' + (hosting === mapPick ? ' is-on' : '')}
                 aria-pressed={hosting === mapPick}
@@ -4641,7 +4689,7 @@ export function ParkRoom({
              * reaching them. Saying the setting cannot move was the easy answer to a question
              * that already had a real one.
              */}
-            {mapPick && mineShared.includes(mapPick) && (
+            {mapPick && onAccount(mineShared, mapPick) === true && (
               <label className="park-visit-door">
                 <span className="sr-only">Who may come</span>
                 <select
@@ -4670,7 +4718,7 @@ export function ParkRoom({
                 was half of what made inviting unreachable. A room exists from the first time
                 you ever opened this park; before that there is nothing to invite anybody to,
                 and it says so rather than offering a box that would be refused. */}
-            {mapPick && mineShared.includes(mapPick) && hostMap !== mapPick && (
+            {mapPick && onAccount(mineShared, mapPick) === true && hostMap !== mapPick && (
               <span className="muted">Open it once, then you can invite people to it.</span>
             )}
             {mapPick && hostMap === mapPick && (

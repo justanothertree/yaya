@@ -11,6 +11,8 @@ import {
   type Stroke,
   type Tool,
 } from '../draw/strokes'
+import type { Read } from '../lib/read'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { MapGuide } from './MapGuide'
 import {
   fetchMyMap,
@@ -308,7 +310,10 @@ export function MapMaker() {
    * before this browser ran out of room, exists and is not in localStorage — and before this it
    * was invisible, which made the account look like it had lost it.
    */
-  const [shared, setShared] = useState<PublishedMap[] | null>(null)
+  /* ⚠️ and a failed read stays one, said with Retry — it was `[]`, which drew an account that
+     had eaten every map on it (the Supabase failure audit, mapsCloud.ts:132) */
+  const [shared, setShared] = useState<Read<PublishedMap[]> | null>(null)
+  const [sharedRetrying, setSharedRetrying] = useState(false)
   /** undefined until asked — "signed out" and "haven't looked" are different answers */
   const [signedInNow, setSignedInNow] = useState<boolean | undefined>(undefined)
   const [pulling, setPulling] = useState<string | null>(null)
@@ -317,7 +322,7 @@ export function MapMaker() {
     void signedIn().then((yes) => {
       if (gone) return
       setSignedInNow(yes)
-      if (yes) void myPublished().then((rows) => !gone && setShared(rows))
+      if (yes) void myPublished().then((r) => !gone && setShared(r))
     })
     return () => {
       gone = true
@@ -1877,10 +1882,23 @@ export function MapMaker() {
       {/* ⚠️ ON YOUR ACCOUNT BUT NOT IN THIS BROWSER. Listing only what localStorage holds made
           the other copies invisible, so an account that was holding a map perfectly well looked
           like it had eaten it. Pressing one fetches it and opens it for editing. */}
-      {!!shared?.some((r) => !mine.some((m) => m.name === r.name)) && (
+      {shared?.ok === false && (
+        <CouldNotLoad
+          what="the maps on your account"
+          retrying={sharedRetrying}
+          onRetry={() => {
+            setSharedRetrying(true)
+            void myPublished().then((r) => {
+              setShared(r)
+              setSharedRetrying(false)
+            })
+          }}
+        />
+      )}
+      {shared?.ok && shared.data.some((r) => !mine.some((m) => m.name === r.name)) && (
         <div className="map-kept">
           <span className="muted map-count">On your account, not in this browser</span>
-          {shared
+          {shared.data
             .filter((r) => !mine.some((m) => m.name === r.name))
             .map((r) => (
               <button
