@@ -312,6 +312,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   const myUid = me.state === 'ok' ? me.data : null
   /** the same accepted-friend list the Certain chooser uses, so the two cannot disagree */
   const roster = useFriendRoster()
+  /** nobody to offer until the list has answered — and a failure says so beside the picker */
+  const friends = roster.state === 'ok' ? roster.data.friends : []
   /**
    * The reach the previewed viewer actually has.
    *
@@ -332,8 +334,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     !!seenAsFriend && (b.certain ?? []).some((n) => n.toLowerCase() === seenAsFriend.toLowerCase())
   /** the previewed friend's own name — the list stores usernames, the sentence wants a person */
   const seenAsName =
-    roster?.friends.find((f) => f.username.toLowerCase() === (seenAsFriend ?? '').toLowerCase())
-      ?.name ?? seenAsFriend
+    friends.find((f) => f.username.toLowerCase() === (seenAsFriend ?? '').toLowerCase())?.name ??
+    seenAsFriend
   /**
    * ⚠️ HELD SEPARATELY FROM `p`, because it is the one part of the payload the owner edits in
    * place. Writing it back into the profile object would mean either refetching the whole profile
@@ -1321,13 +1323,24 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                   onChange={(e) => setSeenAsFriend(e.target.value || null)}
                 >
                   <option value="">a friend on no list</option>
-                  {(roster?.friends ?? []).map((f) => (
+                  {friends.map((f) => (
                     <option key={f.username} value={f.username}>
                       {f.name}
                     </option>
                   ))}
                 </select>
               </label>
+            )}
+            {/* ⚠️ SAID, because the select alone would offer only "a friend on no list" and read
+                as an account with no friends. That one option needs no list, so it stays. */}
+            {seenAs === 'certain' && roster.state === 'failed' && (
+              <div className="profile-seenas-note">
+                <CouldNotLoad
+                  what="your friends"
+                  onRetry={roster.retry}
+                  retrying={roster.retrying}
+                />
+              </div>
             )}
             {seenAsTier &&
               !blocksFailed &&

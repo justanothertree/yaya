@@ -1,0 +1,152 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+/**
+ * The Certain friends chooser when the friends list cannot be read — rendered.
+ *
+ * `friendRoster` turned a failed `list_friends` into `friends: []` and kept it at module level
+ * until a reload, so every chooser on the site then said "You haven’t added any friends yet, so
+ * this is the same as Only me for now" — about items whose stored list DOES let friends see them
+ * (Supabase failure audit, friendRoster.ts:66). A failure is said, with Retry, and is never kept
+ * as an answer: the next chooser to open asks again.
+ */
+type Answer = { data: unknown; error: unknown; status?: number }
+const ok = (data: unknown): Answer => ({ data, error: null, status: 200 })
+const refused: Answer = { data: null, error: { message: 'upstream timeout' }, status: 504 }
+
+const QUILL = { username: 'quill', name: 'Quill', status: 'accepted', direction: 'out' }
+/** a request, not a friend — `list_friends` sends both and the chooser offers only friends */
+const PENDING = { username: 'marlow', name: 'Marlow', status: 'pending', direction: 'in' }
+const NEAR = { id: 'c1', name: 'Nearest', members: [{ username: 'quill', name: 'Quill' }] }
+
+/** what each rpc answers, one entry per call, the last repeating; `'throw'` rejects instead */
+let answers: Record<string, (Answer | 'throw')[]> = {}
+const calls: string[] = []
+const fake = {
+  rpc: (fn: string) => {
+    calls.push(fn)
+    const q = answers[fn] ?? [refused]
+    const a = q.length > 1 ? q.shift()! : q[0]
+    return a === 'throw' ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(a)
+  },
+}
+vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
+vi.mock('../dev/previewMember', () => ({ previewMember: false }))
+
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+  })
+
+/**
+ * ⚠️ A FRESH COPY OF THE MODULES FOR EVERY TEST, because the roster is cached at module level on
+ * purpose (one answer for twenty choosers) — and a test that inherits the last test's cache is
+ * asking a question the server is never sent.
+ */
+let CertainChooser: typeof import('./CertainChooser').CertainChooser
+beforeEach(async () => {
+  vi.resetModules()
+  ;({ CertainChooser } = await import('./CertainChooser'))
+  calls.length = 0
+  answers = { list_friends: [ok([QUILL, PENDING])], my_visibility_circles: [ok([NEAR])] }
+})
+afterEach(cleanup)
+
+const chooser = (value: string[] = ['quill']) => (
+  <CertainChooser value={value} onChange={() => {}} />
+)
+const NO_FRIENDS = /haven.t added any friends/
+
+describe('a friends list that answered', () => {
+  it('offers the friends, not the requests, and the circles', async () => {
+    render(chooser())
+    await settle()
+    expect(screen.getByRole('button', { name: /Quill/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Marlow/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /Nearest/ })).toBeTruthy()
+    expect(screen.queryByText(/Couldn.t load/)).toBeNull()
+  })
+
+  /* the honest empty state is still drawn — from an answer */
+  it('with nobody on it says so: the same as Only me', async () => {
+    answers.list_friends = [ok([PENDING])]
+    render(chooser([]))
+    await settle()
+    expect(screen.getByText(NO_FRIENDS)).toBeTruthy()
+    expect(screen.queryByText(/Couldn.t load/)).toBeNull()
+  })
+})
+
+describe('a friends list that failed', () => {
+  it('is said, with Retry — never "you haven’t added any friends"', async () => {
+    answers.list_friends = [refused, ok([QUILL])]
+    render(chooser())
+    await settle()
+    expect(screen.queryByText(NO_FRIENDS)).toBeNull()
+    const notice = screen.getByText(/Couldn.t load your friends/)
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.queryByText(/Couldn.t load/)).toBeNull()
+    expect(screen.getByRole('button', { name: /Quill/ })).toBeTruthy()
+  })
+
+  it('that threw is a failure too, not an empty list', async () => {
+    answers.list_friends = ['throw']
+    render(chooser())
+    await settle()
+    expect(screen.queryByText(NO_FRIENDS)).toBeNull()
+    expect(screen.getByText(/Couldn.t load your friends/)).toBeTruthy()
+  })
+
+  /* the friends arrived and the circles did not: a roster with its circles quietly missing would
+     drop "Fill from a circle" with no word, so the two are one answer */
+  it('because its circles failed is said, not drawn without them', async () => {
+    answers.my_visibility_circles = [refused]
+    render(chooser())
+    await settle()
+    expect(screen.getByText(/Couldn.t load your friends/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Quill/ })).toBeNull()
+  })
+
+  it('is not kept: the next chooser to open asks again', async () => {
+    answers.list_friends = [refused, ok([QUILL])]
+    render(chooser())
+    await settle()
+    expect(screen.getByText(/Couldn.t load your friends/)).toBeTruthy()
+    cleanup()
+    render(chooser())
+    await settle()
+    expect(calls.filter((c) => c === 'list_friends')).toHaveLength(2)
+    expect(screen.queryByText(NO_FRIENDS)).toBeNull()
+    expect(screen.getByRole('button', { name: /Quill/ })).toBeTruthy()
+  })
+
+  /* the block editor mounts one chooser per block, and one Retry is one question for all of them */
+  it('Retry on one chooser answers every chooser on the page', async () => {
+    answers.list_friends = [refused, ok([QUILL])]
+    render(
+      <>
+        {chooser()}
+        {chooser([])}
+      </>,
+    )
+    await settle()
+    const notices = screen.getAllByText(/Couldn.t load your friends/)
+    expect(notices).toHaveLength(2)
+    expect(calls.filter((c) => c === 'list_friends')).toHaveLength(1)
+    fireEvent.click(within(notices[0]).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.queryByText(/Couldn.t load/)).toBeNull()
+    expect(screen.getAllByRole('button', { name: /Quill/ })).toHaveLength(2)
+  })
+
+  it('an answer that arrived is kept: a second chooser does not ask again', async () => {
+    render(chooser())
+    await settle()
+    cleanup()
+    render(chooser())
+    expect(screen.getByRole('button', { name: /Quill/ })).toBeTruthy()
+    expect(calls.filter((c) => c === 'list_friends')).toHaveLength(1)
+  })
+})

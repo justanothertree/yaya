@@ -76,7 +76,13 @@ vi.mock('../lab/matches/ProfileChallenge', () => ({
   ProfileChallenge: () => null,
   ProfileChallengeButton: () => null,
 }))
-vi.mock('../components/friendRoster', () => ({ useFriendRoster: () => null }))
+/** what the friends list says — a stand-in, because CertainChooser.reads.test.tsx asks the real one */
+type RosterSays = { state: 'loading' | 'ok' | 'failed'; data?: unknown }
+let rosterSays: RosterSays = { state: 'loading' }
+const rosterRetry = vi.fn()
+vi.mock('../components/friendRoster', () => ({
+  useFriendRoster: () => ({ ...rosterSays, retry: rosterRetry, retrying: false }),
+}))
 /** what the page writer tells its subscribers — the test says it through this */
 let writerSays: (e: { type: string; name: string; page: unknown }) => void = () => {}
 vi.mock('../profile/pageWriterLive', () => ({
@@ -123,6 +129,8 @@ const settle = () =>
 beforeEach(() => {
   calls.length = 0
   asked.length = 0
+  rosterSays = { state: 'loading' }
+  rosterRetry.mockClear()
   writerSays = () => {}
   /* open your own page in the read view unless a test says otherwise */
   localStorage.setItem('profile_open_in_edit_v1', 'view')
@@ -599,5 +607,42 @@ describe('found in the seventh review', () => {
     await settle()
     const reads = asked.slice(from).filter((a) => a.fn === 'get_member_profile')
     expect(reads.map((a) => a.args?.p_username)).not.toContain('bo')
+  })
+})
+
+/**
+ * "Seen by → Certain friends" asks which friend to look through the eyes of, from the same list
+ * the chooser uses. A failed list left one option, "a friend on no list", and said nothing — the
+ * row read as an account with no friends (Supabase failure audit, friendRoster.ts:66).
+ */
+describe('the "Seen by" friend picker', () => {
+  const ME = { ...BO_FIELDS(), is_me: true }
+  const seenAsCertain = async () => {
+    answers.get_member_profile = [ok(ME)]
+    render(<Profile authed />)
+    await settle()
+    const row = screen.getByRole('group', { name: 'Preview this page as' })
+    fireEvent.click(within(row).getByRole('button', { name: 'Certain friends' }))
+    return row
+  }
+
+  it('says a friends list that failed, with Retry, beside the one friend it can still offer', async () => {
+    rosterSays = { state: 'failed' }
+    const row = await seenAsCertain()
+    const notice = within(row).getByText(/Couldn.t load your friends/)
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
+    expect(rosterRetry).toHaveBeenCalledTimes(1)
+    /* a friend on no list needs no list to preview, so it stays */
+    expect(within(row).getByRole('option', { name: 'a friend on no list' })).toBeTruthy()
+  })
+
+  it('offers each friend once the list has answered, and says nothing about failing', async () => {
+    rosterSays = {
+      state: 'ok',
+      data: { friends: [{ username: 'quill', name: 'Quill', status: 'accepted' }], circles: [] },
+    }
+    const row = await seenAsCertain()
+    expect(within(row).getByRole('option', { name: 'Quill' })).toBeTruthy()
+    expect(within(row).queryByText(/Couldn.t load/)).toBeNull()
   })
 })

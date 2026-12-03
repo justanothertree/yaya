@@ -64,9 +64,15 @@ export function CertainChooser({
     onChange(next)
   }
 
-  if (!roster) return <p className="vis-hint muted">Loading your friends…</p>
+  if (roster.state === 'loading') return <p className="vis-hint muted">Loading your friends…</p>
 
-  if (roster.friends.length === 0)
+  /* ⚠️ NEVER THE EMPTY STATE BELOW, which says "the same as Only me" — read off a failure, that is
+     a privacy sentence about an item whose list may let several friends see it. No names are
+     drawn either, so nothing here can change the list until there is a list of friends to pick. */
+  if (roster.state === 'failed')
+    return <CouldNotLoad what="your friends" onRetry={roster.retry} retrying={roster.retrying} />
+
+  if (roster.data.friends.length === 0)
     return (
       <p className="vis-hint muted">
         {/* ⚠️ The honest empty state. "Certain friends" with no friends to choose is not a broken
@@ -80,7 +86,7 @@ export function CertainChooser({
     <div className="certain-chooser">
       <div className="vis-label">{label}</div>
       <div className="certain-names" role="group" aria-label={label}>
-        {roster.friends.map((f) => {
+        {roster.data.friends.map((f) => {
           const on = has(value, f.username)
           return (
             <button
@@ -101,10 +107,10 @@ export function CertainChooser({
         })}
       </div>
 
-      {roster.circles.length > 0 && (
+      {roster.data.circles.length > 0 && (
         <div className="certain-circles">
           <span className="muted">Fill from a circle</span>
-          {roster.circles.map((c) => (
+          {roster.data.circles.map((c) => (
             <button
               key={c.id}
               type="button"
