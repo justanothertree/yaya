@@ -4588,8 +4588,10 @@ export function ParkRoom({
             {mapPick && mineShared.includes(mapPick) && (
               <button
                 className="btn"
-                /* "🌍 Open" / "⇪ Open this park" names the state, so it is an action: no pressed
-                   state and no `is-on` (the rule above `.btn.is-on` in index.css) */
+                /* an action, so no pressed state and no `is-on` (the rule above `.btn.is-on` in
+                   index.css) — and so its words say what pressing DOES. ⚠️ It said "🌍 Open" while
+                   the park was open: a state that reads as a command, and the opposite one, since
+                   pressing it closes the park for every guest. */
                 disabled={parksBusy}
                 onClick={() => {
                   setParksBusy(true)
@@ -4625,7 +4627,7 @@ export function ParkRoom({
                   })
                 }}
               >
-                {hosting === mapPick ? '🌍 Open' : '⇪ Open this park'}
+                {hosting === mapPick ? '🌍 Close this park' : '⇪ Open this park'}
               </button>
             )}
 

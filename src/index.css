@@ -3356,6 +3356,11 @@ section[id] {
  * must never be hollow is a disabled ACTION — and an action carries no pressed state, which is
  * why Paint's ⤓ Download and the pets' ✚ Adopt, which open a panel, say `aria-expanded`: on
  * `aria-pressed` they were hollow at rest and hollow AND faded with nothing to save or adopt.
+ *
+ * ⚠️ AND A ROOM THAT SAYS HOW FADED SAYS HOW GREY. Where disabled means "answered" and the colour
+ * is the answer — Intervals' verdict outlines, Mix's paint pots — the room's own `:disabled` rule
+ * set `opacity` and could not see the filter arrive, so it undoes `filter` beside it.
+ * scripts/pressed-state.test.mjs asks that of every scoped `:disabled` opacity on a `.btn`.
  */
 .btn:disabled {
   opacity: 0.45;
@@ -3401,8 +3406,15 @@ section[id] {
  * ⏹ Stop), the button carries neither the attribute nor `is-on` — it is an action that says what it
  * will do, and it stays filled like every other action. Missed on ninety-odd buttons at first —
  * every Lab demo's ▶ Run went hollow whenever it was paused, which for a reduced-motion visitor was
- * every load. A switch with no words (the call dock's 🔇) keeps the attribute under a fixed
+ * every load. A switch with no words (the call dock's 🎙) keeps the attribute under a fixed
  * `aria-label`, so the glyph pictures the state instead of naming it.
+ *
+ * ⚠️ "NAMES THE STATE" ONLY MAKES AN ACTION WHERE THE WORDS SAY WHAT PRESSING DOES. The park host's
+ * button said "🌍 Open" while the park was open — a state that reads as a command, the opposite
+ * one — and lost its pressed state for it, so it was announced "Open, button" and closed the park
+ * for every guest. It says "🌍 Close this park" now. Where the words name neither (the Lab's
+ * "🎤 Mic"), it is a switch: one name, and pressed says whether. No rule can tell a state word from
+ * a verb, so scripts/pressed-markup.test.mjs holds the ones decided by hand to a short list.
  */
 .btn:where(:not(.btn-ghost)):is(
     [aria-pressed='false'],

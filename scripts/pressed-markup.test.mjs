@@ -31,9 +31,10 @@ import { describe, expect, it } from 'vitest'
  * ghosts beside it, and a reduced-motion visitor, whose demos start paused, got it on every load.
  * The same shape was the profile song's ▶, the snake's Play, Mines' "⛏ Opening", Pin / Unpin and
  * sixty-odd more — ninety-six buttons lost the attribute on 2 Dec 2026, three of them to
- * `aria-expanded` because they open a panel. A label that names the state is an ACTION: it says
- * what pressing will do or what is true now, so it carries no pressed state and stays filled like
- * every other action. An icon-only switch (the call dock's 🔇, 🖥️, 🤝) keeps its pressed state
+ * `aria-expanded` because they open a panel. A label that says what pressing WILL DO is an
+ * ACTION, so it carries no pressed state and stays filled like every other action. One that only
+ * says what is true now is not: three of the ninety-six were that and got the attribute back, and
+ * the park host's got words that say what it does (the end of this file). An icon-only switch (the call dock's 🎙, 🖥️, 🤝) keeps its pressed state
  * under a fixed `aria-label` instead, so the glyph is a picture of the state rather than its name.
  *
  * It lives in scripts/ and is .mjs for the reason motion-sweep.test.mjs does: it walks the tree.
@@ -214,16 +215,18 @@ function conditions(expr) {
  *   off (see rowParts.tsx). It changes with the state ON PURPOSE, and it is a description, not
  *   the name the state belongs to.
  */
-function nameOf(tag, content) {
-  const label = attr(tag, 'aria-label')
-  if (label !== null) return label
-  const said = content
+const spoken = (content) =>
+  content
     .replace(/<Why\b[\s\S]*?<\/Why>/g, ' ')
     .replace(/<(\w+)\b[^>]*\saria-hidden(?:=(?:\{true\}|"true"))?(?=[\s/>])[^>]*\/>/g, ' ')
     .replace(
       /<(\w+)\b[^>]*\saria-hidden(?:=(?:\{true\}|"true"))?(?=[\s/>])[^>]*>[\s\S]*?<\/\1>/g,
       ' ',
     )
+function nameOf(tag, content) {
+  const label = attr(tag, 'aria-label')
+  if (label !== null) return label
+  const said = spoken(content)
   const exprs = []
   for (let i = said.indexOf('{'); i >= 0; i = said.indexOf('{', i + 1)) {
     const inner = blank(said.slice(i), { strings: true })
@@ -238,6 +241,21 @@ function nameOf(tag, content) {
     }
   }
   return exprs.join(' , ')
+}
+
+/**
+ * The name as one fixed string, or null where it switches or reads a value: an `aria-label`
+ * written as a plain string, else the content with its hidden markers out and its tags dropped.
+ */
+function fixedName(b) {
+  const label = attr(b.tag, 'aria-label')
+  if (label !== null) return /^(["'])[^"'{}]*\1$/.test(label) ? label.slice(1, -1) : null
+  const said = spoken(b.content)
+  if (said.includes('{')) return null
+  return said
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 function scan(src, file) {
@@ -384,7 +402,7 @@ describe('the scanner itself', () => {
 
   it('tells a label that names the state from a choice that keeps its name', () => {
     const named = (src) => namesItsState(one(src))
-    /* named by the state: an action, so pressed is wrong */
+    /* the name switches on the state it reports: flagged, whichever fix its words then call for */
     expect(
       named(
         `<button className="btn" aria-pressed={running}>{running ? '⏸ Pause' : '▶ Run'}</button>`,
@@ -488,18 +506,21 @@ describe('a .btn that says it is pressed is a choice', () => {
 
   it('carries no pressed state where its label switches on that same state', () => {
     /**
-     * The rule in index.css above `.btn.is-on`: where the LABEL names the state — ▶ Run / ⏸ Pause,
-     * ■ Stop / ▶ Play, Show / Hide, Pin / Unpin, a mode button that names the mode you are in —
-     * the button is an action. `aria-pressed` on it contradicts its own words ("Pause, pressed"
-     * while nothing is paused), and under the shared rule `false` also draws it hollow, so the
-     * one control you came to press goes grey whenever its state is the resting one.
+     * The rule in index.css above `.btn.is-on`: where the LABEL switches with the state — ▶ Run /
+     * ⏸ Pause, ■ Stop / ▶ Play, Show / Hide, Pin / Unpin — `aria-pressed` beside it says the
+     * state twice and contradicts its own words ("Pause, pressed" while nothing is paused), and
+     * under the shared rule `false` also draws it hollow, so the one control you came to press
+     * goes grey whenever its state is the resting one.
      *
      * Asked as a RULE rather than a list: the label's `? :` or `&&` and the attribute read the
      * same names. A choice mapped over its options reads the option (`m === 'versus'`) where its
-     * state reads the selection (`mode === m`), and is left alone. The fix is to drop the
-     * attribute (and a switched `is-on` with it), or — for a real toggle whose words stay the
-     * same — to take the switching marker out of the name with `aria-hidden`, or name an
-     * icon-only one with a fixed `aria-label`. A panel opener says `aria-expanded`.
+     * state reads the selection (`mode === m`), and is left alone. The fix is one of two, and
+     * the WORDS decide which: where both say what pressing will do, it is an action — drop the
+     * attribute (and a switched `is-on` with it). Where they say what is true now, it is a switch
+     * — keep the attribute under ONE name: take the switching marker out of it with
+     * `aria-hidden`, or name an icon-only one with a fixed `aria-label`. No rule can read that
+     * difference, so the switches decided by hand are held below. A panel opener says
+     * `aria-expanded`.
      */
     const offenders = pressedBtns.filter(namesItsState).map(
       (b) =>
@@ -510,5 +531,101 @@ describe('a .btn that says it is pressed is a choice', () => {
     expect(offenders, 'an action labelled by its state, announced and drawn as a choice').toEqual(
       [],
     )
+  })
+})
+
+describe('a label that names a state, decided one button at a time', () => {
+  /**
+   * ⚠️ "THE LABEL NAMES THE STATE, SO IT IS AN ACTION" WAS HALF A RULE, AND THE RULE ABOVE CAN
+   * ONLY ASK THE HALF IT ENFORCES. It holds where the words say what pressing will do — ▶ Run /
+   * ⏸ Pause. It fails where they say what is true now in a word that also reads as a command:
+   * the park host's button said "🌍 Open" while the park was open, so once it lost its pressed
+   * state it was announced "Open, button" — and pressing it CLOSED the park for every guest.
+   * Two more lost their state the same way and named nothing you could press: the Lab's mic was
+   * "🎤 Mic" when off, neither a state nor an action, and the pets' "👤 vs 💻" was the match you
+   * already had, which pressing switched away from.
+   *
+   * No rule here can tell a state word from a verb, and the nearest try shows why. Asked as "one
+   * branch's words are inside the other's", it does catch the mic, the park and the pets — and
+   * beside them honest action pairs that say exactly what pressing does: ▶ Play / ↻ Play again,
+   * Roll / Roll again, Fullscreen / Leave fullscreen, Remove / Remove…. A skip list of those would
+   * be a list of names, not a rule. So the buttons that were decided are written down here, each
+   * with why, and the test holds them to it: a switch keeps `aria-pressed` under ONE name, and the
+   * action that closes the park says so in the branch that closes it.
+   */
+  const SWITCHES = [
+    {
+      file: 'src/pets/PetFight.tsx',
+      name: 'Two players',
+      pressed: '!cpu',
+      why: '"👤 vs 💻" / "👤 vs 👤" named the match you had, and pressing left it; two people on one keyboard is the thing you turn on',
+    },
+    {
+      file: 'src/gpu/FerroDemo.tsx',
+      name: '🎤 Mic',
+      pressed: 'micOn',
+      why: '"Mic" named nothing when off; "on" is a hidden marker, and pressed lights the ghost wash',
+    },
+    {
+      file: 'src/gpu/MusicDemo.tsx',
+      name: '🎤 Mic',
+      pressed: 'micOn',
+      why: '"Mic" named nothing when off; "on" is a hidden marker, and pressed lights the ghost wash',
+    },
+    {
+      file: 'src/voice/CallDock.tsx',
+      name: 'Microphone',
+      pressed: '!muted',
+      why: 'pressed while you can be heard, as 🤝 and 🖥️ are while sharing — "Mute, pressed" lit the muted mic and drew the live one hollow',
+    },
+    {
+      file: 'src/voice/CallDock.tsx',
+      name: 'Share everything with the call',
+      pressed: 'shareAll',
+      why: 'icon-only: 🤝 / 🫱 pictures the state, the name stays',
+    },
+    {
+      file: 'src/voice/CallDock.tsx',
+      name: 'Share your screen',
+      pressed: 'sharing',
+      why: 'icon-only: 🖥️ / 🖵 pictures the state, the name stays',
+    },
+  ]
+  const inFile = (file) => BUTTONS.filter((b) => b.where.replace(/\\/g, '/').startsWith(file + ':'))
+
+  for (const { file, name, pressed, why } of SWITCHES)
+    it(`${file}: "${name}" is a switch under one name`, () => {
+      const found = inFile(file).filter((b) => fixedName(b) === name)
+      expect(found.length, `one button named "${name}" — ${why}`).toBe(1)
+      expect(attr(found[0].tag, 'aria-pressed'), why).toBe(`{${pressed}}`)
+    })
+
+  it('src/park/ParkRoom.tsx: the button that closes the park says so', () => {
+    const found = inFile('src/park/ParkRoom.tsx').filter((b) =>
+      /\bclosePark\(/.test(attr(b.tag, 'onClick') ?? ''),
+    )
+    expect(found.length).toBe(1)
+    const [b] = found
+    /* an action: no pressed state */
+    expect(STATES.map((s) => attr(b.tag, s)).filter((v) => v !== null)).toEqual([])
+    /* and the label's branch that shows while pressing closes is the one that says close —
+       read against the press itself, so swapping the two words cannot pass either */
+    const label = /^\{\s*([^?{}]+?)\s*\?\s*(['"])(.*?)\2\s*:\s*(['"])(.*?)\4\s*\}$/.exec(
+      nameOf(b.tag, b.content),
+    )
+    expect(label, 'the label is one `? :` of two strings').not.toBeNull()
+    const [, cond, , whenTrue, , whenFalse] = label
+    const press = attr(b.tag, 'onClick').replace(/\s+/g, ' ')
+    const closesWhenTrue = press.includes(`${cond} ? closePark(`)
+    expect(
+      closesWhenTrue || press.includes(`${cond} ? openPark(`),
+      'the label and the press switch on the same condition',
+    ).toBe(true)
+    const [closing, opening] = closesWhenTrue ? [whenTrue, whenFalse] : [whenFalse, whenTrue]
+    expect(closing, 'the label on the button while pressing it closes the park').toMatch(
+      /\bclose\b/i,
+    )
+    expect(closing).not.toMatch(/\bopen\b/i)
+    expect(opening, 'the label while pressing it opens the park').toMatch(/\bopen\b/i)
   })
 })

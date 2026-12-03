@@ -25,13 +25,39 @@ import { describe, expect, it } from 'vitest'
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 const INDEX = strip(readFileSync(join('src', 'index.css'), 'utf8'))
 
-const walk = (dir) =>
+const walk = (dir, ext = /\.css$/) =>
   readdirSync(dir).flatMap((entry) => {
     const full = join(dir, entry)
-    if (statSync(full).isDirectory()) return walk(full)
-    return /\.css$/.test(full) ? [full] : []
+    if (statSync(full).isDirectory()) return walk(full, ext)
+    return ext.test(full) ? [full] : []
   })
 const SHEETS = walk('src').map((file) => ({ file, css: strip(readFileSync(file, 'utf8')) }))
+
+/**
+ * Every class the markup writes beside `btn` in one `className`, read from the strings in it —
+ * `"btn iv-answer"`, `{'btn' + (on ? ' is-on' : '')}`, a template's literal parts. A rule for
+ * `.iv-answer:disabled` names no `.btn`, and is one all the same: this is how a stylesheet test
+ * knows which of its rules land on a `.btn`.
+ */
+const BESIDE_BTN = new Set()
+for (const file of walk('src', /\.tsx$/)) {
+  const src = readFileSync(file, 'utf8')
+  for (const m of src.matchAll(/className=/g)) {
+    let i = m.index + m[0].length
+    let value = ''
+    if (src[i] === '"' || src[i] === "'") value = src.slice(i, src.indexOf(src[i], i + 1) + 1)
+    else if (src[i] === '{')
+      for (let depth = 0; i < src.length; i++) {
+        value += src[i]
+        if (src[i] === '{') depth++
+        else if (src[i] === '}' && --depth === 0) break
+      }
+    const words = [...value.matchAll(/(['"`])((?:(?!\1)[^\\])*)\1/g)].flatMap((q) =>
+      q[2].replace(/\$\{[^}]*\}/g, ' ').split(/\s+/),
+    )
+    if (words.includes('btn')) for (const w of words) if (w) BESIDE_BTN.add(w)
+  }
+}
 
 /** split at a character, but never inside (…) or […] — `:is(a, b)` is one selector, not two */
 function splitTop(text, at) {
@@ -245,6 +271,45 @@ describe('a pressed .btn and an unpressed one', () => {
     })
   }
 
+  /**
+   * Where a rule gives a non-ghost `.btn` a border, and nothing in the same scope that beats the
+   * shared hollow rule clears the shadow for the off state, by `file: selector`. Asked of a list
+   * of rules so it can be asked of a fixture as well as of the tree.
+   */
+  const doubledEdges = (rules) => {
+    const shared = HOLLOW.map((s) => weight(s.text))
+      .sort(heavier)
+      .pop()
+    const bordered = rules.filter((s) => {
+      const subject = subjectOf(s)
+      if (!BTN.test(subject) || isGhost(subject) || /:(hover|focus|active)/.test(subject))
+        return false
+      /* the element's own state, not a negation of it — `:not(.is-on)` is the OFF look */
+      const own = subject.replace(/:not\([^()]*\)/g, '')
+      if (ON.test(own) || /\[data-active\]/.test(own)) return false
+      const border = decl(s.body, 'border')
+      return !!border && !/^(none|0)\b/.test(border)
+    })
+    const cleared = (b) =>
+      rules.some(
+        (r) =>
+          scopeOf(r) === scopeOf(b) &&
+          BTN.test(subjectOf(r)) &&
+          (subjectOf(r) === subjectOf(b) ||
+            ATTRS.every((a) => isState(a, 'false').test(subjectOf(r)))) &&
+          /^(none|0)$/.test(decl(r.body, 'box-shadow') ?? '') &&
+          heavier(weight(r.text), shared) > 0,
+      )
+    return {
+      bordered,
+      offenders: bordered.filter((b) => !cleared(b)).map((b) => `${b.file}: ${b.text}`),
+    }
+  }
+  const fixture = (css) =>
+    rulesOf(strip(css)).flatMap(({ selectors, body }) =>
+      selectors.map((s) => ({ file: 'fixture', ...s, body })),
+    )
+
   it('draws ONE edge where a room has already given a .btn a border', () => {
     /**
      * The off look's edge is an inset shadow because `.btn` has `border: none`. Two rooms give a
@@ -259,33 +324,40 @@ describe('a pressed .btn and an unpressed one', () => {
      * `='false'`. A chosen look (`.is-on`, `='true'`, the snake's `[data-active]`) is left alone:
      * the ring inside its border is the point of it.
      */
-    const shared = HOLLOW.map((s) => weight(s.text))
-      .sort(heavier)
-      .pop()
-    expect(shared, 'the shared hollow rule').toBeTruthy()
-    const bordered = ALL.filter((s) => {
-      const subject = subjectOf(s)
-      if (!BTN.test(subject) || isGhost(subject) || /:(hover|focus|active)/.test(subject))
-        return false
-      if (ON.test(subject) || /\[data-active\]/.test(subject.replace(/:not\([^()]*\)/g, '')))
-        return false
-      const border = decl(s.body, 'border')
-      return !!border && !/^(none|0)\b/.test(border)
-    })
+    expect(HOLLOW.length, 'the shared hollow rule').toBeGreaterThan(0)
+    const { bordered, offenders } = doubledEdges(ALL)
     /* the two rooms this is about, at least — a parser that found none would pass */
     expect(bordered.length).toBeGreaterThanOrEqual(3)
-    const cleared = (b) =>
-      ALL.some(
-        (r) =>
-          scopeOf(r) === scopeOf(b) &&
-          BTN.test(subjectOf(r)) &&
-          (subjectOf(r) === subjectOf(b) ||
-            ATTRS.every((a) => isState(a, 'false').test(subjectOf(r)))) &&
-          /^(none|0)$/.test(decl(r.body, 'box-shadow') ?? '') &&
-          heavier(weight(r.text), shared) > 0,
-      )
-    const offenders = bordered.filter((b) => !cleared(b)).map((b) => `${b.file}: ${b.text}`)
     expect(offenders, 'a border plus the inset edge draws the unchosen ones twice').toEqual([])
+  })
+
+  it('reads an off look in every spelling a room writes it in', () => {
+    /**
+     * ⚠️ `:not(.is-on)` IS THE HOUSE SPELLING OF "OFF", and the chosen-look exclusion read it as
+     * "on". `ON` matches inside a negation, so `.foo .btn:not(.is-on) { border: … }` was dropped
+     * as a chosen look before anything asked whether it was cleared — the most natural way to
+     * write an off look, passed for being one. `[data-active]` and `isGhost` already stripped
+     * `:not(…)` first; `ON` was the one test that did not.
+     */
+    for (const off of [
+      '.btn:not(.is-on)',
+      ".btn:not([aria-pressed='true'])",
+      '.btn:not([data-active])',
+      '.btn',
+    ])
+      expect(
+        doubledEdges(fixture(`.foo-row ${off} { border: 1px solid var(--border); }`)).offenders,
+        off,
+      ).toEqual([`fixture: .foo-row ${off}`])
+    /* cleared, it is quiet; and the chosen look, with its ring inside the border, is left alone */
+    expect(
+      doubledEdges(
+        fixture(`.foo-row .btn:not(.is-on) { border: 1px solid var(--border); box-shadow: none; }`),
+      ).offenders,
+    ).toEqual([])
+    expect(
+      doubledEdges(fixture(`.foo-row .btn.is-on { border: 1px solid var(--accent); }`)).offenders,
+    ).toEqual([])
   })
 
   it('keeps its words readable on a solid profile panel, whatever the theme', () => {
@@ -295,6 +367,16 @@ describe('a pressed .btn and an unpressed one', () => {
      * `--text` — #0f172a in light — so a hollow `.btn` there was dark on dark: the song block's ▶,
      * on arrival, for every light-theme visitor (about 1.9:1 on a blue tint, 1.2:1 at the bottom).
      * A ghost is hollow the same way, and the Retry a failed block offers is one.
+     *
+     * ⚠️ AND THE TOKENS COME FROM OUTSIDE THE PANEL, SO ASKING ONLY INSIDE IT CANNOT SEE THEM
+     * COME BACK. This used to check that nothing in the panel's own scope wrote `var(--…)` — which
+     * a DELETED override satisfies perfectly: take out the panel's inset edge, or its fill and
+     * border colour, and the shared rules underneath lay `--control-bg` and `--border` back on
+     * (rgba(15,23,42,.06) and .12 in light — no button shape at all on the dark gradient), and
+     * the test stayed green. Tidying away what looks like a duplicate rule is the likelier
+     * regression than writing a token in. So it asks the other way round: every property a
+     * shared hollow or ghost look sets from a theme token, the panel sets from its own colours,
+     * in a rule that outweighs it — for a ghost and for all three ARIA states.
      */
     const panels = ALL.filter(
       (s) =>
@@ -303,28 +385,69 @@ describe('a pressed .btn and an unpressed one', () => {
         /^(#fff|#ffffff|white)$/i.test(decl(s.body, 'color') ?? ''),
     )
     expect(panels.length).toBeGreaterThan(0)
-    for (const panel of panels)
-      for (const hollow of ['.btn-ghost', `[aria-pressed='false']`]) {
+    const own = (subject) => subject.replace(/:not\([^()]*\)/g, '')
+    const LOOKS = [
+      { look: '.btn-ghost', covers: (subject) => isGhost(subject) },
+      ...ATTRS.map((a) => ({
+        look: `[${a}='false']`,
+        covers: (subject) => isState(a, 'false').test(own(subject)),
+      })),
+    ]
+    /* which properties are the same paint, so an override of one is an override of the other */
+    const SAME = {
+      background: ['background', 'background-color'],
+      'background-color': ['background', 'background-color'],
+      'box-shadow': ['box-shadow'],
+      border: ['border', 'border-color'],
+      'border-color': ['border', 'border-color'],
+      color: ['color'],
+    }
+    for (const { look, covers } of LOOKS) {
+      /* the shared looks: unscoped, nothing but `.btn` / `.btn-ghost` and the state itself */
+      const shared = ALL.filter(
+        (s) =>
+          s.file.endsWith('index.css') &&
+          s.compounds.length === 1 &&
+          covers(subjectOf(s)) &&
+          !ON.test(own(subjectOf(s))) &&
+          !/\.(?!btn(?:-ghost)?(?![\w-]))[\w-]+/.test(
+            own(subjectOf(s)).replace(/:where\((?:[^()]|\([^()]*\))*\)/g, ''),
+          ),
+      )
+      const tokens = shared.flatMap((s) =>
+        Object.keys(SAME)
+          .filter((prop) => /var\(--/.test(decl(s.body, prop) ?? ''))
+          .map((prop) => ({ s, prop })),
+      )
+      /* a ghost's fill, text and border, and the hollow look's fill, text and inset edge */
+      expect(tokens.length, `${look}: the shared look's theme tokens`).toBeGreaterThanOrEqual(3)
+      for (const panel of panels) {
         const inside = ALL.filter(
           (s) =>
-            s.text.startsWith(panel.text + ' ') &&
-            BTN.test(subjectOf(s)) &&
-            subjectOf(s).includes(hollow) &&
-            !subjectOf(s).includes(':hover'),
+            s.text.startsWith(panel.text + ' ') && BTN.test(subjectOf(s)) && covers(subjectOf(s)),
         )
-        /* the rule that gives it a colour — an edge-only rule beside it says nothing either way */
-        const coloured = inside.filter(({ body }) => decl(body, 'color') !== null)
-        expect(
-          coloured.length,
-          `${panel.text}: nothing says how a ${hollow} reads on it`,
-        ).toBeGreaterThan(0)
-        for (const { text, body } of coloured)
+        for (const { s, prop } of tokens) {
+          const hovered = s.text.includes(':hover')
+          const beaten = inside.some(
+            (r) =>
+              (hovered || !r.text.includes(':hover')) &&
+              heavier(weight(r.text), weight(s.text)) > 0 &&
+              SAME[prop].some((p) => {
+                const v = decl(r.body, p)
+                return v !== null && !/var\(--/.test(v)
+              }),
+          )
+          expect(beaten, `${panel.text}: a ${look} takes ${prop} from \`${s.text}\``).toBe(true)
+        }
+        /* and the colour it takes is the panel's white */
+        for (const { text, body } of inside.filter((s) => decl(s.body, 'color') !== null))
           expect(decl(body, 'color'), text).toMatch(/^(inherit|#fff|#ffffff|white)$/i)
-        /* and nothing inside lays a theme token back underneath it, in fill or edge */
+        /* nothing inside lays a theme token back underneath it, in fill or edge */
         for (const { text, body } of inside)
           for (const prop of ['background', 'background-color', 'box-shadow', 'border-color'])
             expect(decl(body, prop) ?? '', `${text} ${prop}`).not.toMatch(/var\(--/)
       }
+    }
   })
 
   it('still looks armed where a scope repaints its buttons in its own colours', () => {
@@ -422,5 +545,38 @@ describe('a disabled .btn', () => {
        rather than "not chosen" */
     for (const prop of ['background', 'background-color', 'box-shadow', 'border'])
       expect(decl(body, prop), `${prop} would change what it says, not just how loudly`).toBeNull()
+  })
+
+  it('keeps its colour where a room has said how its own disabled buttons look', () => {
+    /**
+     * ⚠️ A ROOM'S DISABLED LOOK WAS WRITTEN AGAINST AN OPACITY, AND CANNOT SEE A FILTER ARRIVE.
+     * Intervals disables every answer once you pick, and the verdict is the colour: a 3px accent
+     * outline on the right one and accent-2 on your wrong pick. `.iv-answer:disabled
+     * { opacity: 1 }` was written to keep that grid at full strength — and when `.btn:disabled`
+     * gained `saturate(0.35)` it drained the outlines to a grey-green beside a dusty pink anyway,
+     * because the room only ever answered the question it was asked. The Mix room's paint pots
+     * are coloured inline and disabled once the colour is matched; theirs tuned the fade the same
+     * way. Where a room takes its own position on how faded, it takes one on how grey: a
+     * `:disabled` rule that sets `opacity` on a `.btn` sets `filter` too, beside it, so it wins
+     * wherever the opacity does.
+     */
+    expect(BESIDE_BTN.size, 'the markup reader found the classes beside btn').toBeGreaterThan(100)
+    const own = (subject) => subject.replace(/:not\([^()]*\)/g, '')
+    const onBtn = (subject) =>
+      BTN.test(own(subject)) ||
+      [...own(subject).matchAll(/\.([\w-]+)/g)].some(([, c]) => BESIDE_BTN.has(c))
+    const scoped = ALL.filter(
+      (s) =>
+        s.text !== '.btn:disabled' &&
+        /:disabled/.test(own(subjectOf(s))) &&
+        onBtn(subjectOf(s)) &&
+        decl(s.body, 'opacity') !== null,
+    )
+    /* Intervals and Mix, at least — a reader that found neither would pass on nothing */
+    expect(scoped.length).toBeGreaterThanOrEqual(2)
+    const offenders = scoped
+      .filter((s) => !ALL.some((r) => r.text === s.text && decl(r.body, 'filter') !== null))
+      .map((s) => `${s.file}: ${s.text}`)
+    expect(offenders, "a room's own disabled look, greyed by a filter it never set").toEqual([])
   })
 })

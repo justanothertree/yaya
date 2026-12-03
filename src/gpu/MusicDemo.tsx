@@ -166,8 +166,10 @@ export function MusicDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
-          <button className="btn btn-ghost" onClick={() => void toggleMic()}>
-            🎤 {micOn ? 'Mic on' : 'Mic'}
+          {/* a switch: "Mic" when off names neither a state nor an action, so the word stays
+              and pressed says whether — the trailing "on" is a marker for the eye, hidden */}
+          <button className="btn btn-ghost" aria-pressed={micOn} onClick={() => void toggleMic()}>
+            🎤 Mic<span aria-hidden>{micOn ? ' on' : ''}</span>
           </button>
           <button className="btn btn-ghost" onClick={() => fileRef.current?.click()}>
             🎵 Play a file…

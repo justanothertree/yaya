@@ -396,8 +396,11 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
       <button
         className={'btn' + (muted ? ' is-muted' : '')}
         onClick={toggleMute}
-        aria-pressed={muted}
-        aria-label="Mute"
+        /* ⚠️ PRESSED WHILE YOU CAN BE HEARD, as 🤝 and 🖥️ are while sharing. It was "Mute",
+           pressed when muted — which the shared look drew as the one lit mic in the dock, with the
+           live one hollow beside it: the opposite of what a glance at a mic should tell you. */
+        aria-pressed={!muted}
+        aria-label="Microphone"
         title={muted ? 'Unmute your microphone' : 'Mute your microphone'}
       >
         {muted ? '🔇' : '🎙'}

@@ -1267,8 +1267,11 @@ html:has(.lab-bus-line.is-pinned) {
   font-weight: 700;
   border: 2px solid var(--border);
 }
+/* matched, the pots rest — faded, but each keeps its own paint, because the colours ARE the
+   puzzle you just solved: the shared disabled look's desaturation is undone */
 .mix-paint:disabled {
   opacity: 0.55;
+  filter: none;
 }
 .mix-count {
   font-weight: 400;
@@ -1305,8 +1308,12 @@ html:has(.lab-bus-line.is-pinned) {
   outline: 3px solid var(--accent-2);
   outline-offset: 1px;
 }
+/* ⚠️ answered, not unavailable: the verdict is the outline's colour, so the shared disabled look's
+   fade AND its desaturation are both undone — `saturate(0.35)` drained right and wrong to a
+   grey-green beside a dusty pink while this rule only said `opacity` */
 .iv-answer:disabled {
   opacity: 1;
+  filter: none;
 }
 .iv-verdict strong {
   flex: 1 1 220px;
