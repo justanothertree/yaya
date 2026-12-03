@@ -8,7 +8,10 @@
  * ⚠️ ONLY THE EDGES ARE FAKED. The toy, its rules, useLabMatch, MatchBar and MatchSend are the real
  * ones; `getMatch` answers the view a case gives it and `sendMove` records the move and never
  * answers, so the move stays on its way and the board is the one a player sees mid-flight. The
- * call's party channel is a wire to nowhere, since no case here is on a call.
+ * call's party channel is a wire to nowhere, and the few Go cases that sit at a call's table get
+ * the table from a double of useLabRoom (`net.call`, below) whose rooms are made and moved by
+ * room.ts's own openRoom, present, act and receive, Ann's tab and Bo's: what the toy is handed is
+ * what useLabRoom's take() would hand it, and nothing is sent anywhere.
  *
  * ⚠️ NO BOARD IS FRESH. Each view is a few moves in, made by the toy's own rules from the first
  * legal move each side has, so "the move that went" cannot be read off an opening position, and a
@@ -21,11 +24,22 @@ import { MatchError, type MatchView } from '../lab/matches/cloud'
 import { MatchSend } from '../lab/matches/MatchBar'
 import type { LabMatch } from '../lab/matches/useLabMatch'
 import { MATCH_TOYS } from '../lab/matches/games'
-import type { Rules, Seat } from '../lab/social/room'
+import {
+  act as roomAct,
+  openRoom,
+  present,
+  receive,
+  type Action,
+  type Room,
+  type Rules,
+  type Seat,
+  type Wire,
+} from '../lab/social/room'
 import { colOf, rowOf } from './draughts'
 import { rescueFocus } from './focusRescue'
 import { HOLES } from './halma'
 import { PASS } from './goboard'
+import { goRules, type GoGame } from './goRoom'
 import { SWAP } from './hexRoom'
 import { ArtilleryDemo } from './ArtilleryDemo'
 import { BreakthroughDemo } from './BreakthroughDemo'
@@ -46,12 +60,26 @@ import { PoolDemo } from './PoolDemo'
 import { ReversiDemo } from './ReversiDemo'
 import { UltimateDemo } from './UltimateDemo'
 
-const net = vi.hoisted(() => ({
-  view: null as unknown,
-  sends: [] as unknown[][],
-  /** how lab-move answers the next send: never, unless a case says otherwise */
-  answer: null as null | (() => Promise<unknown>),
-}))
+const net = vi.hoisted(() => {
+  const told = new Set<() => void>()
+  return {
+    view: null as unknown,
+    sends: [] as unknown[][],
+    /** how lab-move answers the next send: never, unless a case says otherwise */
+    answer: null as null | (() => Promise<unknown>),
+    /** every other call to the server a press makes: a rematch's challenge, a resign, a claim */
+    other: [] as unknown[][],
+    /** the call's table, as useLabRoom hands it to the toy, when a case sits at one */
+    call: null as null | { live: boolean; room: unknown; act: (a: unknown) => void; names: object },
+    /** what the toy asked the call's table to do, as useLabRoom's act() takes it */
+    acted: [] as unknown[],
+    listen: (fn: () => void) => {
+      told.add(fn)
+      return () => void told.delete(fn)
+    },
+    tell: () => told.forEach((fn) => fn()),
+  }
+})
 vi.mock('../finance/auth', () => ({ peekPersistedUserId: () => 'me' }))
 vi.mock('../voice/voiceSession', () => ({
   myPeerId: () => null,
@@ -79,6 +107,32 @@ vi.mock('../lab/matches/cloud', async (orig) => {
     sendMove: (...a: unknown[]) => {
       net.sends.push(a)
       return net.answer ? net.answer() : new Promise(() => {})
+    },
+    challenge: (...a: unknown[]) => {
+      net.other.push(['lab_match_challenge', ...a])
+      return new Promise(() => {})
+    },
+    resignMatch: (...a: unknown[]) => {
+      net.other.push(['lab_match_resign', ...a])
+      return new Promise(() => {})
+    },
+    claimMatch: (...a: unknown[]) => {
+      net.other.push(['lab_match_claim', ...a])
+      return new Promise(() => {})
+    },
+  }
+})
+/* the real hook always runs (with no peer it is never live, as before); a case at a call's table
+   sets `net.call`, and the toy is handed that instead */
+vi.mock('../lab/social/useLabRoom', async (orig) => {
+  const real = await orig<typeof import('../lab/social/useLabRoom')>()
+  const { useSyncExternalStore } = await import('react')
+  return {
+    ...real,
+    useLabRoom: (...a: Parameters<typeof real.useLabRoom>) => {
+      const call = useSyncExternalStore(net.listen, () => net.call)
+      const mine = real.useLabRoom(...a)
+      return call ?? mine
     },
   }
 })
@@ -170,10 +224,155 @@ const wentOnTap = (rules: AnyRules, m: unknown) => {
   expect(screen.getByText('Sending your move…')).toBeTruthy()
 }
 
+/** where the focus is, by name: BODY when it is on nothing */
+const focusedName = () => {
+  const at = document.activeElement as HTMLElement | null
+  return !at || at === document.body ? 'BODY' : (at.getAttribute('aria-label') ?? at.textContent)
+}
+/** a look, as the match brings a friend's move: here the match over, or `how` nothing at all */
+const matchEnds = async (how: 'resigned' | 'timeout' | 'nothing') => {
+  if (how !== 'nothing')
+    net.view = {
+      ...(net.view as MatchView),
+      seq: SEQ + 1,
+      status: 'finished',
+      turn: null,
+      // resigned: Bo gave up; timeout: Bo claimed the win on Ann's time
+      result: { winner: how === 'resigned' ? 0 : 1, how },
+    }
+  await act(async () => {
+    window.dispatchEvent(new Event('online'))
+    await new Promise((r) => setTimeout(r, 0))
+  })
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0))
+  })
+  if (how !== 'nothing')
+    expect(screen.getByText(how === 'resigned' ? /Bo resigned/ : /Bo claimed the win/)).toBeTruthy()
+}
+/** Go in a match, Bo has just passed, Pass… pressed: by the keys (it held the focus) or not */
+const askedInMatch = async (byKeys: boolean) => {
+  const rules = MATCH_TOYS.go.rulesFor({})!
+  await open(GoDemo, 'go', {}, rules.decode({ moves: [40, 41, 30, PASS] }))
+  const pass = screen.getByRole('button', { name: 'Pass…' })
+  if (byKeys) pass.focus()
+  await press(pass)
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0))
+  })
+  expect(screen.getByRole('button', { name: 'Yes, pass and count' })).toBeTruthy()
+}
+
+/**
+ * Go at a call's table: Ann's tab and Bo's, each holding a room made and moved by room.ts's own
+ * protocol, the wire between them delivered at once; Ann hosts, hers being the lower id. The
+ * toy is handed Ann's room (`net.call`); what it asks of the table is kept in `net.acted` and done
+ * as useLabRoom's act() does it, and refused, as that is, while the table is not live.
+ */
+function goTable() {
+  const ids = ['ann', 'bo'] as const
+  type Id = (typeof ids)[number]
+  const rooms = {} as Record<Id, Room<GoGame>>
+  const wire: { from: Id; body: Wire }[] = []
+  const send = (from: Id, out: Wire[]) => wire.push(...out.map((body) => ({ from, body })))
+  let live = true
+  const show = () => {
+    net.call = {
+      live,
+      room: rooms.ann,
+      names: { bo: 'Bo' },
+      act: (a) => {
+        if (!live) return
+        net.acted.push(a)
+        by('ann', a as Action<number>)
+      },
+    }
+    net.tell()
+  }
+  const by = (id: Id, a: Action<number>) => {
+    const s = roomAct(goRules, rooms[id], a)
+    rooms[id] = s.room
+    send(id, s.out)
+    for (let k = 0; wire.length && k < 200; k++) {
+      const { from, body } = wire.shift()!
+      for (const to of ids) {
+        if (to === from) continue
+        const r = receive(goRules, rooms[to], from, body, 0)
+        rooms[to] = r.room
+        send(to, r.out)
+      }
+    }
+    show()
+  }
+  // each tab opens its room and says hello, then sees the other on the toy; the first act delivers
+  for (const id of ids) {
+    const s = openRoom(goRules, 'go', id, 0)
+    rooms[id] = s.room
+    send(id, s.out)
+  }
+  for (const id of ids) {
+    const s = present(
+      goRules,
+      rooms[id],
+      ids.filter((x) => x !== id),
+      0,
+    )
+    rooms[id] = s.room
+    send(id, s.out)
+  }
+  return {
+    by,
+    /** the call goes from under Ann (Bo closed his tab): useLabRoom keeps the last room */
+    leave: () => {
+      live = false
+      show()
+    },
+  }
+}
+/** Ann at the table in `seat`, Bo has just passed, and Pass… is pressed: from the keys or not */
+const askedAtTable = async (seat: 'black' | 'white', byKeys: boolean) => {
+  const t = goTable()
+  if (seat === 'black') {
+    t.by('ann', { t: 'sit', seat: 0 })
+    t.by('bo', { t: 'sit', seat: 1 })
+    t.by('ann', { t: 'move', move: 40 })
+  } else {
+    t.by('bo', { t: 'sit', seat: 0 })
+    t.by('ann', { t: 'sit', seat: 1 })
+    t.by('bo', { t: 'move', move: 40 })
+    t.by('ann', { t: 'move', move: 30 })
+  }
+  t.by('bo', { t: 'move', move: PASS })
+  location.hash = '#lab?demo=go'
+  render(<GoDemo />)
+  await press(screen.getByRole('button', { name: '👥 With the call' }))
+  const pass = screen.getByRole('button', { name: 'Pass…' })
+  if (byKeys) pass.focus()
+  await press(pass)
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0))
+  })
+  expect(screen.getByRole('button', { name: 'Yes, pass and count' })).toBeTruthy()
+  expect(net.acted).toEqual([])
+  return {
+    /** Bo starts a new game, or leaves the call */
+    bo: async (how: 'new' | 'leaves') => {
+      await act(async () => {
+        if (how === 'new') t.by('bo', { t: 'new' })
+        else t.leave()
+        await new Promise((r) => setTimeout(r, 0))
+      })
+    },
+  }
+}
+
 beforeEach(() => {
   net.view = null
   net.sends = []
   net.answer = null
+  net.other = []
+  net.call = null
+  net.acted = []
 })
 afterEach(() => {
   cleanup()
@@ -285,6 +484,61 @@ describe('one-tap boards send on the tap', () => {
   })
 
   /**
+   * ⚠️ THE QUESTION'S SENTENCE LASTS EXACTLY AS LONG AS THE QUESTION. Kept in state, it outlived
+   * it, and only Keep playing, a tap or a real pass cleared it: measured in Chromium on 2 Dec,
+   * "They passed: passing too ends the game…" still under "🏆 Josh resigned. You win." six
+   * seconds on, and under a new game's "Your turn." beside a plain Pass, where it is false.
+   */
+  describe('Go: the ending pass’s sentence goes when the question does', () => {
+    const SAID = /passing too ends the game/
+    it.each([
+      ['resigns', 'resigned'],
+      ['claims the win on time', 'timeout'],
+    ] as const)('in a match, Bo %s', async (_, how) => {
+      await askedInMatch(false)
+      expect(screen.getByText(SAID)).toBeTruthy()
+      await matchEnds(how)
+      expect(screen.queryByRole('button', { name: 'Yes, pass and count' })).toBeNull()
+      expect(screen.queryByText(SAID)?.textContent ?? null).toBeNull()
+    })
+
+    it('in a match, a rule’s note from before the question does not come back', async () => {
+      const rules = MATCH_TOYS.go.rulesFor({})!
+      await open(GoDemo, 'go', {}, rules.decode({ moves: [40, 41, 30, PASS] }))
+      // E5 is black's own stone
+      await press(square('E5'))
+      expect(screen.getByText('That point is taken.')).toBeTruthy()
+      await press(screen.getByRole('button', { name: 'Pass…' }))
+      expect(screen.queryByText('That point is taken.')).toBeNull()
+      await matchEnds('resigned')
+      expect(screen.queryByText('That point is taken.')).toBeNull()
+      expect(screen.queryByText(SAID)).toBeNull()
+    })
+
+    it('in a match, a look that changes nothing leaves the question and its sentence', async () => {
+      await askedInMatch(false)
+      await matchEnds('nothing')
+      expect(screen.getByRole('button', { name: 'Yes, pass and count' })).toBeTruthy()
+      expect(screen.getByText(SAID)).toBeTruthy()
+    })
+
+    it.each([
+      ['Ann black, Bo starts a new game', 'black', 'new'],
+      ['Ann white, Bo starts a new game', 'white', 'new'],
+      ['Bo leaves the call', 'black', 'leaves'],
+    ] as const)('at a call’s table, %s', async (_, seat, how) => {
+      const t = await askedAtTable(seat, false)
+      expect(screen.getByText(SAID)).toBeTruthy()
+      await t.bo(how)
+      expect(screen.queryByRole('button', { name: 'Yes, pass and count' })).toBeNull()
+      expect(screen.queryByText(SAID)?.textContent ?? null).toBeNull()
+      // the game moved on: black to play a fresh board, and Pass is plain and Ann's to press
+      if (how === 'new' && seat === 'black')
+        expect(screen.getByRole('button', { name: 'Pass' }).hasAttribute('disabled')).toBe(false)
+    })
+  })
+
+  /**
    * ⚠️ WITH THE LAB'S FOCUS RESCUE MOUNTED, AS GPULAB MOUNTS IT, because the danger is where it
    * puts the focus. "Pass…" goes away when it asks, so a keyboard player's focus is moved on; it
    * went to the board's first point in a match (and to Stand up at a call's table), and the same
@@ -323,92 +577,97 @@ describe('one-tap boards send on the tap', () => {
       expect(screen.getByRole('button', { name: 'Yes, pass and count' })).toBeTruthy()
     })
 
+    it('Yes by the keys sends one pass, and the focus goes to the line saying so', async () => {
+      const rules = MATCH_TOYS.go.rulesFor({})!
+      await askedInMatch(true)
+      // Shift+Tab from Keep playing, where the rescue put it
+      screen.getByRole('button', { name: 'Yes, pass and count' }).focus()
+      await again()
+      wentOnTap(rules, PASS)
+      // and the same key again lands on the sentence, which sends nothing more
+      expect(await again()).toBe('Sending your move…')
+      expect(document.activeElement?.matches('.mc-line')).toBe(true)
+      wentOnTap(rules, PASS)
+    })
+
     /**
-     * ⚠️ THE MATCH CAN TAKE THE QUESTION AWAY WHILE KEEP PLAYING HOLDS THE FOCUS. The friend
-     * resigns or claims the time, Keep playing goes, and "Pass" comes back disabled, so a hint
-     * naming only Pass… found nothing usable and the rescue waited for it: measured on the first
-     * version of this hint, the focus sat on the page (BODY) in happy-dom and in Chromium, with no
-     * ring and Enter or Space doing nothing, while ↻ Rematch and Copy link were there to be had.
+     * ⚠️ THE MATCH OR THE TABLE CAN TAKE THE QUESTION AWAY WHILE AN ANSWER HOLDS THE FOCUS. The
+     * friend resigns or claims the time, starts a new game at a call's table, or leaves the call,
+     * and Keep playing goes. Naming only Pass…, the rescue waited with the focus on the page (BODY,
+     * a key doing nothing); naming `.go-pass || button` it found a button that acted on the next
+     * key, measured in Chromium on 2 Dec: ↻ Rematch sent a rematch invitation, "Against the
+     * computer" took Ann off the live table, and a new game's plain Pass passed in it. So the
+     * focus goes to the line that says what happened, and a key there does nothing.
      */
-    describe('the match ends while Keep playing has the focus', () => {
-      /** the look that brings the end, as it brings a friend's move */
-      const ends = async (how: 'resigned' | 'timeout') => {
-        net.view = {
-          ...(net.view as MatchView),
-          seq: SEQ + 1,
-          status: 'finished',
-          turn: null,
-          // resigned: Bo gave up; timeout: Bo claimed the win on Ann's time
-          result: { winner: how === 'resigned' ? 0 : 1, how },
+    describe('the question taken away: the focus to the line, a key there sends nothing', () => {
+      /** the key again, from wherever the rescue put the focus: its text, and nothing sent */
+      const keyThere = async (says: RegExp) => {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 0))
+        })
+        const at = document.activeElement as HTMLElement
+        const landed = {
+          // the sentence saying what happened, not a control and not the page
+          line: at.matches('.mc-line'),
+          says: at === document.body ? 'BODY' : at.textContent,
         }
-        await act(async () => {
-          window.dispatchEvent(new Event('online'))
-          await new Promise((r) => setTimeout(r, 0))
+        await again()
+        expect({ ...landed, sends: net.sends, other: net.other, acted: net.acted }).toEqual({
+          line: true,
+          says: expect.stringMatching(says),
+          sends: [],
+          other: [],
+          acted: [],
         })
-        await act(async () => {
-          await new Promise((r) => setTimeout(r, 0))
-        })
-        expect(
-          screen.getByText(how === 'resigned' ? /Bo resigned/ : /Bo claimed the win/),
-        ).toBeTruthy()
-      }
-      /** where the focus is, by name: BODY when it is on nothing */
-      const focused = () => {
-        const at = document.activeElement as HTMLElement | null
-        return !at || at === document.body
-          ? 'BODY'
-          : (at.getAttribute('aria-label') ?? at.textContent)
-      }
-      /** a key can use it: an enabled button on the page, and not a point on a board that is over */
-      const usable = () => {
-        const at = document.activeElement as HTMLButtonElement | null
-        return (
-          !!at &&
-          at !== document.body &&
-          at.isConnected &&
-          at.tagName === 'BUTTON' &&
-          !at.disabled &&
-          at.getAttribute('role') !== 'gridcell'
-        )
-      }
-      /** Pass… pressed, from the keyboard (it held the focus) or not, and the question open */
-      const asked = async (byKeys: boolean) => {
-        const rules = MATCH_TOYS.go.rulesFor({})!
-        await open(GoDemo, 'go', {}, rules.decode({ moves: [40, 41, 30, PASS] }))
-        const pass = screen.getByRole('button', { name: 'Pass…' })
-        if (byKeys) pass.focus()
-        await press(pass)
-        await act(async () => {
-          await new Promise((r) => setTimeout(r, 0))
-        })
-        expect(screen.getByRole('button', { name: 'Yes, pass and count' })).toBeTruthy()
       }
 
       it.each([
-        ['resigns', 'resigned'],
-        ['claims the win on time', 'timeout'],
-      ] as const)(
-        'after Enter on Pass… parked it there, Bo %s: the focus goes to a control',
-        async (_, how) => {
-          await asked(true)
-          // the rescue moved the focus from Pass… to Keep playing, as the fix for two presses does
-          expect(focused()).toBe('Keep playing')
-          await ends(how)
-          expect(screen.queryByRole('button', { name: 'Keep playing' })).toBeNull()
-          expect(focused()).not.toBe('BODY')
-          expect(usable()).toBe(true)
-          expect(net.sends).toEqual([])
-        },
-      )
+        ['resigns', 'resigned', /Bo resigned/],
+        ['claims the win on time', 'timeout', /Bo claimed the win/],
+      ] as const)('in a match, Bo %s', async (_, how, says) => {
+        await askedInMatch(true)
+        // the rescue moved the focus from Pass… to Keep playing, as the fix for two presses does
+        expect(focusedName()).toBe('Keep playing')
+        await matchEnds(how)
+        expect(screen.queryByRole('button', { name: 'Keep playing' })).toBeNull()
+        await keyThere(says)
+      })
 
-      it('Keep playing focused by hand, then Bo resigns: the focus goes to a control', async () => {
-        await asked(false)
+      it('in a match, Keep playing focused by hand, then Bo resigns', async () => {
+        await askedInMatch(false)
         screen.getByRole('button', { name: 'Keep playing' }).focus()
-        expect(focused()).toBe('Keep playing')
-        await ends('resigned')
-        expect(focused()).not.toBe('BODY')
-        expect(usable()).toBe(true)
-        expect(net.sends).toEqual([])
+        await matchEnds('resigned')
+        await keyThere(/Bo resigned/)
+      })
+
+      it.each([
+        [
+          'Ann black, Bo starts a new game: her turn, and Pass is usable',
+          'black',
+          'new',
+          /Your turn/,
+        ],
+        ['Ann white, Bo starts a new game: his turn', 'white', 'new', /Bo’s turn/],
+        ['Bo leaves the call', 'black', 'leaves', /carry on from here/],
+      ] as const)('at a call’s table, %s', async (_, seat, how, says) => {
+        const t = await askedAtTable(seat, true)
+        expect(focusedName()).toBe('Keep playing')
+        await t.bo(how)
+        expect(screen.queryByRole('button', { name: 'Keep playing' })).toBeNull()
+        await keyThere(says)
+        // still at the call's table: not carried on alone, not started afresh, still seated
+        const withCall = screen.getByRole('button', { name: '👥 With the call' })
+        expect(withCall.getAttribute('aria-pressed')).toBe('true')
+        if (how === 'leaves')
+          expect(screen.getByRole('button', { name: 'Carry on against the computer' })).toBeTruthy()
+        else expect(screen.getByRole('button', { name: 'Stand up' })).toBeTruthy()
+      })
+
+      it('at a call’s table, Yes focused by hand when Bo starts a new game', async () => {
+        const t = await askedAtTable('black', false)
+        screen.getByRole('button', { name: 'Yes, pass and count' }).focus()
+        await t.bo('new')
+        await keyThere(/Your turn/)
       })
     })
 

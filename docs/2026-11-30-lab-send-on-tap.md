@@ -99,7 +99,10 @@ position, so with send on tap a tap would have looked like it did nothing for a 
   side's pass the button reads "Pass…", then "Yes, pass and count" or "Keep playing". Any point
   tapped meanwhile takes the question away. Every other pass goes on the press. By the keyboard,
   "Pass…" hands the focus to "Keep playing" and that hands it back (`data-focus-next`), so the
-  same key pressed twice asks and then keeps playing.
+  same key pressed twice asks and then keeps playing. The question's sentence ("They passed:
+  passing too ends the game…") lasts exactly as long as the question, and when the match or the
+  table takes the question away under an answer, the focus goes to the status line saying what
+  happened (§4b).
 - **The copy**: every comment and sentence that said a flipped toy's move "waits for Send" now says
   it goes. What still says Send belongs to a `confirm` toy, where it is still true.
 - **Back to top no longer covers the corner's sentence on a phone** (`lab.css`). The arrow is lifted
@@ -182,9 +185,11 @@ failed on the unchanged code, then the fix, then each part of the fix undone onc
   `['m1', 5, 0]`, and a hint on every pass (not only the asking one) left an ordinary pass's focus
   on a disabled button. The recheck (1 Dec) found Keep playing's own hint had the same flaw: when
   the match took the question away (the friend resigned or claimed the time, or left the call),
-  Pass came back disabled and the focus sat on BODY in happy-dom and Chromium, so it now names
-  `.go-pass || button` and lands on ↻ Rematch (at a call's table, "Against the computer") with a
-  ring, nothing sent.
+  Pass came back disabled and the focus sat on BODY in happy-dom and Chromium. `21cc0ac7` gave it
+  `.go-pass || button`, which landed with a ring and nothing sent on ↻ Rematch, on "Against the
+  computer" at a call's table, and on Pass after a new game only when Ann is Black (that commit's
+  body says "the hint finds Pass" after a new game, which is untrue when she is White). Nothing
+  was sent by the landing, but the next key acted every time: **superseded by §4b**.
 - **The floating chat covered a lost send's sentence from 700 to 820.** Measured as the sentence's
   own text rectangles under the chat's: 2,857 px² at 700, 2,021 at 768, 1,253 at 820, and a tap
   there landed in the chat's input. After it, 0 px² of text and 0 of the corner's box under the
@@ -192,6 +197,72 @@ failed on the unchanged code, then the fix, then each part of the fix undone onc
   the 409 states; the gap to the chat is 34–37 px. Every corner state was swept again at 375, 820
   and 1440 with `mobileAudit` made to name a planted 16×16 button and 600 px child first: 0 of
   everything after, examining 329 to 341 controls.
+
+## 4b. The second recheck's finding, fixed (3 Dec 2026, 3:13–3:58 AM EST)
+
+The recheck of `332764d7` (2 Dec, 6:00 PM EST) found Go's question outliving itself, and asked
+where the focus should go when the question is taken away. Playwright's Chromium against this
+branch's own dev server as in §4, both tabs of a call through `#dev-call`, at 375 (the mobile
+preset with touch), 820 (the coarse rules injected by hand, 5,273 characters) and 1440. Before:
+the `332764d7` files on the same server, restarted between the two.
+
+- **The question's sentence outlived the question.** It was set into `note` by the press that
+  asked, and only Keep playing, a tap or a real pass cleared it. Before, at all three widths: under
+  "🏆 Josh resigned. You win." and under "Josh claimed the win." 0.9 s and 6 s after, Pass
+  disabled; at a call's table under a new game's "Your turn." beside a plain, usable Pass (where
+  "passing too ends the game" is false), under "Bo's turn." with Ann as White, and under "The
+  call's game has stopped — carry on from here." after Bo closed his tab. After: the sentence is
+  drawn from `asking`, so it is on screen exactly while the question is; gone in all of those, and
+  still there when a look changes nothing (the control) and when Bo stands up (the move is still
+  Ann's, so the question rightly stays: measured for both seats). A rule's note from before the
+  question ("That point is taken.") is cleared by the press that asks, so it cannot come back when
+  the question goes.
+- **Where the focus went when the question was taken away, and what the next key did.** Before,
+  with Pass… pressed by Enter or by Space (the focus on Keep playing), at 375, 820 and 1440 alike:
+  a resign or a time claim put it on ↻ Rematch, and the same key again sent
+  `lab_match_challenge`, a rematch invitation; a new game with Ann as Black put it on Pass, and
+  the key passed in the new game (a `move -1` or the host's `state` on the call); with Ann as
+  White, on "Against the computer", and the key took her off the live table, seat and all, with a
+  fresh game against the computer on her board; Bo leaving put it on "Against the computer" too,
+  and the key threw away the call's board and its "Carry on against the computer" offer. After, in
+  every one of those 30 runs: the focus is on the status line, MatchBar's or CallTable's, which
+  reads what happened ("🏆 Josh resigned. You win.", "Josh claimed the win.", "Your turn.", "Bo's
+  turn.", "The call's game has stopped — carry on from here."), ringed (`:focus-visible`, 2 px
+  solid) after the keys, inside the window and on top at its centre. Chromium's accessibility tree
+  exposes it as a paragraph named by that sentence; no screen reader was run. One Enter then
+  sends nothing: no lab-move, no rematch, resign or claim RPC, no lab message on the call, Ann
+  still seated and still at the call's table, the carry-on offer still there. One Space sends
+  nothing either, and scrolls the page as Space does anywhere that is not a control (0–683 px
+  measured); the focus stays on the line.
+- **"Yes, pass and count" had the same hole and carries the same hint.** Focused by hand
+  (Shift+Tab) when Bo started a new game, the rescue put the focus on Stand up and the next key
+  gave up the seat (the toy-file test, before the fix). After a real yes by the keys, the focus
+  now goes to the line ("Sending your move…") rather than to the board's first point; one pass
+  was sent and the next Enter sent nothing more, at 375 and 1440.
+- **The target, and why it is safe.** Both answers name `.go-pass-ends || .mc-line[tabindex]`.
+  `go-pass-ends` is Pass only while it reads "Pass…", where a key asks again and sends nothing, so
+  Keep playing still hands the focus back to it (Enter and Space three times each: Keep playing,
+  Pass…, Keep playing, nothing sent, at 375 and 1440). A plain Pass is never named: in a new game
+  it sends a pass. The status line takes the focus with `tabindex="-1"`, so it is never in the Tab
+  order, and `focusRescue.ts`'s own list of controls leaves `tabindex="-1"` out, so no other toy's
+  rescue lands there by itself; `mobileAudit`'s CONTROLS does not count it as a target either.
+- **Tests**: `matchTurns.hook.test.tsx` now sits Go at a call's table too, through a double of
+  `useLabRoom` whose two rooms (Ann's tab and Bo's) are made and moved by `room.ts`'s own protocol.
+  Fourteen cases failed on the unchanged code (the sentence after a resign, a time claim, a new
+  game as Black and as White, Bo leaving; the focus and the next key in each, and with Keep playing
+  or Yes focused by hand; Yes by the keys; a rule's note coming back) and pass after it. Undone one
+  part at a time, each turned one to eight of them red: the sentence kept in `note` again (6), the
+  rule's note not cleared by the press that asks (1), Keep playing naming `.go-pass || button`
+  again (6), Yes naming nothing (2), the hint asking for any `.go-pass` (2), Pass… losing
+  `go-pass-ends` (1, the two-press alternation), the hint naming Pass… alone (8), MatchBar's line
+  not focusable (4), CallTable's (4).
+- **`mobileAudit`, made to speak first**: a 16×16 button and a 600 px child in a 120 px box
+  planted in the match bar (or the call's table) were named every time. Then, with them removed,
+  after a resign and after a time claim at 375, 820 and 1440: 0 sideways, off the edge, clipped,
+  too small, spills, wordless and inside out, examining 244 to 253 controls. At the call's table
+  after a new game: 0 of all of those in the toy; the call's own dock, which this branch does not
+  touch, reports its four icon buttons as wordless at every width and spills 10 px at 820, as
+  `2026-11-22-lab-tour.md` already records.
 
 ## 5. Exercised only by component and hook tests
 
@@ -240,3 +311,6 @@ None of these blocks, and each can be overturned in a line:
 2. **Backgammon keeps "Play this turn"** unless the roll is forced, which 3B sends on one tap.
 3. **Go's ending pass asks once**: "Pass…", then "Yes, pass and count" or "Keep playing".
 4. **Putt sends on release** (3B), as it already does on the call's table.
+5. **When the match or the table takes Go's question away, the focus goes to the status line**
+   (3 Dec): it says what happened, and a key there acts on nothing, where every button it might
+   have gone to (Rematch, Against the computer, a plain Pass, Stand up) acted on the next key.
