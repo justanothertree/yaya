@@ -578,9 +578,11 @@ nothing posted; the press then made exactly one POST at seq 5 with that rebuild 
 read "Sending your move…" and there was no corner. Bowling's lost send at the same widths: one
 POST, "Your move is kept as you made it: send it again." on the merged line, which still takes the
 focus, and Send again alone. `mobileAudit` named a planted 16×16 button and 600 px child in all six
-states, then reported 0 of everything, examining 158 to 183 controls. SwiftShader sometimes lost
-the GPU as the page loaded ("The GPU was taken away mid-run"), at 375 and 1440 and on 3B's head and
-main alike; a fresh page drew it.
+states, then reported 0 of everything, examining 158 to 183 controls. Five of fifteen loads of
+Shadow box on this branch drew no grid within the wait, at 375 and 1440, before anything was
+pressed (two of them said "The GPU was taken away mid-run", SwiftShader's device lost); a fresh
+page drew it each time. Main did the same on three loads running at 375, and 3B's head drew it on
+both of its loads.
 
 The 3A recheck's two notes are closed here too. "An ordinary pass hands the focus on to a control"
 also passed with the focus on the status line, which has no `disabled` to fail on: with plain Pass
