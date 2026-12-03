@@ -17,9 +17,11 @@ import { draughtsRules } from '../../gpu/draughtsRoom'
 import { onlyCombo, onlyEnd, onlyOne } from './forced'
 import {
   BACKGAMMON_FORCED,
+  BACKGAMMON_FORCED_POINTS,
   BACKGAMMON_OPENING,
   CHESS_FORCED,
   DRAUGHTS_FORCED,
+  DRAUGHTS_FORCED_JUMPS,
 } from './forcedFixtures'
 
 describe('onlyOne', () => {
@@ -122,5 +124,34 @@ describe('the fixtures the toys send a forced move from', () => {
     expect(g.g.turn).toBe(2)
     expect(draughtsMoves(g.g).map((m) => m.path)).toEqual([[10, 17]])
     expect(onlyOne(draughtsMoves(g.g))!.taken).toHaveLength(1)
+  })
+  it('Draughts: the bottom side’s only move is the double take 21 to 14 to 7', () => {
+    const g = draughtsRules.decode(DRAUGHTS_FORCED_JUMPS)!
+    expect(g.g.turn).toBe(1)
+    expect(draughtsMoves(g.g).map((m) => m.path)).toEqual([[21, 14, 7]])
+    // two men taken, one for each jump
+    expect(onlyOne(draughtsMoves(g.g))!.taken).toHaveLength(2)
+  })
+  it('Backgammon, seed 50: a 5-6 with one end, played from two points and not the bar', () => {
+    const g = backgammonRules.decode(BACKGAMMON_FORCED_POINTS)!
+    expect(g.turn).toBe(1)
+    expect(g.dice).toEqual([5, 6])
+    expect(g.pos.bar[1]).toBe(0)
+    const play = onlyEnd(g.pos, 1, g.dice!)!
+    // Point 23 to Point 18, and Point 9 to Point 3, as the player counts them
+    expect(play.steps.map((s) => [s.from, s.to]).sort((a, b) => a[0] - b[0])).toEqual([
+      [8, 2],
+      [22, 17],
+    ])
+    expect(
+      backgammonRules.legal(
+        g,
+        [
+          [22, 17],
+          [8, 2],
+        ],
+        0,
+      ),
+    ).toBe(true)
   })
 })

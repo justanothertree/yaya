@@ -51,6 +51,8 @@ const SHIP_NAMES: Record<number, string> = {
   2: 'Destroyer',
   1: 'Patrol boat',
 }
+/** the ship picked in the dock, else the dock's first control: `data-focus-next` (focusRescue.ts) */
+const SHIP_BEING_MOVED = '.sb-dock [role="group"] [aria-pressed="true"] || .sb-dock button'
 const ROWS = 'ABCDEFGHIJ'
 const where = (n: number, i: number) => `${ROWS[Math.floor(i / n)]}${(i % n) + 1}`
 
@@ -540,10 +542,14 @@ export function SeaBattleDemo() {
             </section>
           )}
         </div>
+        {/* ⚠️ Move my ships brings back the fleet's controls, which were hidden while the shot
+            waited, so the rescue alone would send the focus back up the page to the match bar,
+            where the next Enter left the match: it names the ship being moved instead */}
         <MatchSend
           lm={lm}
           send={placed ? undefined : 'Fire and keep this fleet'}
           undo={placed ? undefined : 'Move my ships'}
+          undoFocus={placed ? undefined : SHIP_BEING_MOVED}
         />
       </div>
     )

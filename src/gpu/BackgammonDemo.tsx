@@ -222,7 +222,15 @@ export function BackgammonDemo() {
       g.turns.length === 0 && g.opening
         ? `Opening roll: ${named(1)} ${g.opening[0]}, ${named(2)} ${g.opening[1]}. `
         : ''
-    if (lm.hasPending) return 'Your turn is played: send it, and the server rolls for the next.'
+    /* what waits is said by the button that is there: Play this turn, Sending…, or Send again.
+       Sending comes first because a forced roll goes on one tap with nothing held: the board then
+       shows it played, and its own line ("Bo to play") would hand them the turn before the server
+       has it */
+    if (lm.sending) return 'Your turn is on its way, and the server rolls for the next.'
+    if (lm.hasPending)
+      return lm.sendError
+        ? 'Not sent yet: send it again, and the server rolls for the next.'
+        : 'Your turn is played: Play this turn sends it, and the server rolls for the next.'
     if (g.turn === me && lm.canPlay && g.dice)
       return `${open}${before ? before + ' ' : ''}You rolled ${g.dice[0]}–${g.dice[1]}${g.dice[0] === g.dice[1] ? ' — a double, four moves' : ''}. ${onlyEnd(g.pos, me, g.dice) ? 'Only one way to play it: tap a lit checker and the whole turn goes.' : g.pos.bar[me] ? 'Bring your checker in from the bar first.' : 'Pick a checker, then where it goes.'}`
     return `${open}${before ? before + ' ' : ''}${g.turn === me ? 'Your teammate’s roll.' : `${theirName[0].toUpperCase()}${theirName.slice(1)} to play${g.dice ? ` ${g.dice[0]}–${g.dice[1]}` : ''}.`}`
@@ -244,7 +252,7 @@ export function BackgammonDemo() {
     setLine(matchLine(mg))
     // a new board from the server, or my turn coming round, is the only cue
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inMatch, mg, lm.canPlay, lm.hasPending])
+  }, [inMatch, mg, lm.canPlay, lm.hasPending, lm.sending, lm.sendError])
   /* leaving a match, the toy starts afresh rather than playing on from somebody else's board */
   const wasInMatch = useRef(inMatch)
   useEffect(() => {
