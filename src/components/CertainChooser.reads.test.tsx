@@ -20,9 +20,16 @@ const QUILL = { username: 'quill', name: 'Quill', status: 'accepted', direction:
 const PENDING = { username: 'marlow', name: 'Marlow', status: 'pending', direction: 'in' }
 const NEAR = { id: 'c1', name: 'Nearest', members: [{ username: 'quill', name: 'Quill' }] }
 
-/** what each rpc answers, one entry per call, the last repeating; `'throw'` rejects instead */
-let answers: Record<string, (Answer | 'throw')[]> = {}
+/**
+ * what each rpc answers, one entry per call, the last repeating; `'throw'` rejects instead, and a
+ * promise is an answer still on its way
+ */
+let answers: Record<string, (Answer | 'throw' | Promise<Answer>)[]> = {}
 const calls: string[] = []
+type Heard = (event: string, session: { user: { id: string } } | null) => void
+/** whoever listens to the session, and who is signed in when they start listening */
+const sessionListeners: Heard[] = []
+let signedIn = 'ann'
 const fake = {
   rpc: (fn: string) => {
     calls.push(fn)
@@ -30,8 +37,19 @@ const fake = {
     const a = q.length > 1 ? q.shift()! : q[0]
     return a === 'throw' ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(a)
   },
+  auth: {
+    onAuthStateChange: (hear: Heard) => {
+      sessionListeners.push(hear)
+      hear('INITIAL_SESSION', { user: { id: signedIn } })
+      return { data: { subscription: { unsubscribe: () => {} } } }
+    },
+  },
 }
-vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
+vi.mock('../finance/client', () => ({
+  getSupabaseClient: () => fake,
+  getSupabaseClientOrNull: () => fake,
+  isSessionDefinitelyDead: () => false,
+}))
 vi.mock('../dev/previewMember', () => ({ previewMember: false }))
 
 const settle = () =>
@@ -49,6 +67,8 @@ beforeEach(async () => {
   vi.resetModules()
   ;({ CertainChooser } = await import('./CertainChooser'))
   calls.length = 0
+  sessionListeners.length = 0
+  signedIn = 'ann'
   answers = { list_friends: [ok([QUILL, PENDING])], my_visibility_circles: [ok([NEAR])] }
 })
 afterEach(cleanup)
@@ -148,5 +168,62 @@ describe('a friends list that failed', () => {
     render(chooser())
     expect(screen.getByRole('button', { name: /Quill/ })).toBeTruthy()
     expect(calls.filter((c) => c === 'list_friends')).toHaveLength(1)
+  })
+})
+
+/**
+ * ⚠️ THE ROSTER BELONGS TO THE ACCOUNT THAT READ IT. The page outlives a session — nothing reloads
+ * on a sign-out or on signing in as somebody else — and the roster is kept at module level, so it
+ * was kept across accounts: the next member's chooser offered the last member's friends.
+ */
+describe('a different account', () => {
+  const BRAMBLE = { username: 'bramble', name: 'Bramble', status: 'accepted', direction: 'out' }
+  const say = (event: string, id: string | null) =>
+    act(async () => {
+      for (const hear of sessionListeners) hear(event, id ? { user: { id } } : null)
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+    })
+  const friendCalls = () => calls.filter((c) => c === 'list_friends').length
+
+  it('signing in as somebody else drops the last member’s friends and asks for theirs', async () => {
+    answers.list_friends = [ok([QUILL]), ok([BRAMBLE])]
+    render(chooser([]))
+    await settle()
+    expect(screen.getByRole('button', { name: /Quill/ })).toBeTruthy()
+    await say('SIGNED_IN', 'bo')
+    expect(screen.queryByRole('button', { name: /Quill/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /Bramble/ })).toBeTruthy()
+    expect(friendCalls()).toBe(2)
+  })
+
+  it('signing out drops them, and asks nothing for nobody', async () => {
+    render(chooser([]))
+    await settle()
+    await say('SIGNED_OUT', null)
+    expect(screen.queryByRole('button', { name: /Quill/ })).toBeNull()
+    expect(friendCalls()).toBe(1)
+  })
+
+  it('an answer still on its way for the last member is never drawn for the next', async () => {
+    let answerAnn: (a: Answer) => void = () => {}
+    answers.list_friends = [new Promise<Answer>((r) => (answerAnn = r)), ok([BRAMBLE])]
+    render(chooser([]))
+    await settle()
+    await say('SIGNED_IN', 'bo')
+    expect(screen.getByRole('button', { name: /Bramble/ })).toBeTruthy()
+    answerAnn(ok([QUILL]))
+    await settle()
+    expect(screen.queryByRole('button', { name: /Quill/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /Bramble/ })).toBeTruthy()
+  })
+
+  /* the auth library also says "no session" for a moment mid-refresh; that is nobody leaving */
+  it('the same member refreshing, or a null session that is not a sign-out, keeps the answer', async () => {
+    render(chooser([]))
+    await settle()
+    await say('TOKEN_REFRESHED', 'ann')
+    await say('TOKEN_REFRESHED', null)
+    expect(screen.getByRole('button', { name: /Quill/ })).toBeTruthy()
+    expect(friendCalls()).toBe(1)
   })
 })

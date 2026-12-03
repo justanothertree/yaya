@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { getSupabaseClient } from '../finance/client'
+import { onAuthStateChange } from '../finance/auth'
 import { previewMember } from '../dev/previewMember'
 import { read, settled, type Read } from '../lib/read'
 import type { Reading } from '../lib/useRead'
@@ -93,6 +94,41 @@ let snapshot: Snapshot = { state: 'loading', retrying: false }
 let asking = false
 const listeners = new Set<() => void>()
 
+/**
+ * ⚠️ THE ROSTER BELONGS TO THE ACCOUNT THAT READ IT. The page outlives a session — signing out
+ * does not reload, and neither does signing in as somebody else — so a module-level answer kept
+ * for "the page's life" is kept across accounts: the next member's Certain chooser offered the
+ * last member's friends, and a list saved from it would name people who are not theirs. So the
+ * store listens to the session, and when the account changes it forgets the answer and any
+ * question still in flight (`generation`), and asks again for whoever is signed in now.
+ *
+ * Only an explicit SIGNED_OUT or a different user counts: the auth library also emits a null
+ * session mid-refresh, and reacting to that would throw away a good answer (see connect.ts).
+ * Subscribed on first use rather than at module scope, so this file still has no side effect for
+ * rollup to keep.
+ */
+let generation = 0
+let owner: string | null | undefined
+let watching = false
+
+function watchSession() {
+  if (watching) return
+  watching = true
+  onAuthStateChange((event, session) => {
+    if (!session?.user && event !== 'SIGNED_OUT') return
+    const uid = session?.user?.id ?? null
+    if (owner === undefined || uid === owner) {
+      owner = uid
+      return
+    }
+    owner = uid
+    generation++
+    asking = false
+    publish({ state: 'loading', retrying: false })
+    if (uid && listeners.size) ask()
+  })
+}
+
 function publish(next: Snapshot) {
   snapshot = next
   for (const hear of listeners) hear()
@@ -101,8 +137,11 @@ function publish(next: Snapshot) {
 function ask() {
   if (asking) return
   asking = true
+  const mine = generation
   /* settled: getting the client throws with no Supabase configured, which is a failed read too */
   void settled(fetchRoster()).then((r) => {
+    /* asked for an account that is no longer signed in: its answer is somebody else's */
+    if (mine !== generation) return
     asking = false
     publish(
       r.ok ? { state: 'ok', data: r.data, retrying: false } : { state: 'failed', retrying: false },
@@ -113,7 +152,10 @@ function ask() {
 function subscribe(hear: () => void) {
   listeners.add(hear)
   /* nothing to ask in the workbench, and nothing to ask again once there is an answer */
-  if (!previewMember && snapshot.state !== 'ok') ask()
+  if (!previewMember) {
+    watchSession()
+    if (snapshot.state !== 'ok') ask()
+  }
   return () => {
     listeners.delete(hear)
   }
