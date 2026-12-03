@@ -1630,17 +1630,20 @@ take a failure as an answer in a shape the lint rule cannot see (`?? []` after a
 - **1 can lose data**: the park's "is this map on my account?" read (`mapsCloud.ts`). On a failure
   it says the map is not shared and offers "⇪ Share this map", which overwrites the account's copy
   with this browser's.
-- **4 misreport privacy**: Chronicle's sharing panel (shows sharing off while it is on), the Circles
-  card ("You haven't made a circle yet" for a member who has), the friend roster's cached empty
-  list, and the "Your page" card vanishing on a blip (#514 fixes that one when it lands).
-- **47 show a failure as an empty or "none" answer** — the notification bell (which also stops a
-  friend's call ringing), the Feed, Chat's People list, Chronicle, Pictures, the guestbook and more.
+- **3 misreport privacy**: Chronicle's sharing panel (shows sharing off while it is on), the friend
+  roster's cached empty list (every Certain chooser then says you have no friends), and the "Your
+  page" card vanishing on a blip — which on main can only hide the admin's live page, since only the
+  admin may publish (#514 changes this card).
+- **48 misreport the result**: a failure shown as an empty or "none" answer — the notification bell
+  (which also stops a friend's call ringing), the Feed, Chat's People list, Chronicle, Pictures, the
+  guestbook, the Circles card — or a write that failed shown as done, like the Snake challenge's
+  "told them ✓".
 - **11 are cosmetic.**
 
 The ledger file lists every one, worst first, with where it is and what a member sees.
 
 **The ask:** may these be the next batches, data loss and privacy first (the park's map read, then
-the four privacy rows), then the 47 by room, with the lint rule taught each new shape as its sites
+the three privacy rows), then the 48 by room, with the lint rule taught each new shape as its sites
 move so the count it guards is the audit's and not one shape's?
 
 **Released** (merge times EST; from #497 on, each with exact-head CI, a merge pinned to that SHA,
