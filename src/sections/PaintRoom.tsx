@@ -5188,8 +5188,15 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           kept drawing goes — and that depends on who is looking, which is why it is four
           sentences: "Nothing here is uploaded." was said to members too, whose drawings sync, the
           members' line would be false for a paused account, whose keeps are refused, and the
-          visitor's "sign in" is a door a build with no backend does not have. */}
-      <p className="muted paint-note">{paintNote(viewer)}</p>
+          visitor's "sign in" is a door a build with no backend does not have.
+
+          ⚠️ AND IT GOES WITH THE PAPER WHILE THE MAP MAKER IS OPEN. Every one of those sentences
+          is about a DRAWING, and the map maker has a Keep of its own into a store with other
+          rules: maps are not one of the kinds library/cloud.ts syncs, so a visitor's kept map is
+          never carried to the account by signing in, and a paused member's refused one is not
+          owed. Left up, the line sat under "⬇ Keep the map" promising both. MapMaker says where
+          each map went itself. */}
+      {!making && <p className="muted paint-note">{paintNote(viewer)}</p>}
       {/**
        * ⚠️ PINNED ABOVE THE NAV ON A PHONE, WHERE A THUMB ALREADY IS. The guide's own Save sits
        * at the bottom of a box that scrolls inside the page, so on a phone it was under the fold of

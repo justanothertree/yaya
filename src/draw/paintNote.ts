@@ -24,6 +24,11 @@ export type PaintViewer = Pick<Viewer, 'financeOn' | 'authed' | 'suspended'>
  * configuration the README supports on purpose. Folding it into the visitor's case told exactly
  * that build to sign in, so it is asked first and gets the one line with no account in it.
  *
+ * ⚠️ DRAWINGS ONLY. The same room's map maker has a Keep of its own, into a store library/cloud.ts
+ * does not sync: a visitor's kept map is never carried over by signing in, and a paused member's is
+ * refused with nothing left owed. So the visitor's and the paused lines are false about a map, and
+ * PaintRoom does not show the line while the map maker is open — MapMaker says where a map went.
+ *
  * Pure so a test can ask it, and that test also asks the store whether each sentence is still
  * true — see paintNote.test.ts. PaintRoom.note.test.tsx asks the room that shows it.
  */
