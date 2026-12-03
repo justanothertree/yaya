@@ -3,22 +3,24 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PaintNote } from './PaintNote'
 import { madeNote, type Note } from './madeNote'
-import { gamesEntrance, type GameId } from '../nav/places'
-import { askedAgain } from '../nav/followHere'
+import { gamesEntrance, MINIONS_AT, type GameId } from '../nav/places'
+import { whenFollowed } from '../nav/followHere'
 
 /**
- * The paint note's 🐾 Minions link, pressed a second time.
+ * The paint note's 🐾 Minions link, from wherever the address bar stands.
  *
- * ⚠️ ON THE CANVAS THE ADDRESS BAR GOES STALE. Paint and Games are windows side by side: the
- * first press sets `#games?play=minions`, and nothing writes it back while somebody goes back to
- * the games menu and into Paint again. A link to the hash a page is already on is no navigation
- * at all — the browser fires no hashchange — so from the second minion on, the door did nothing.
+ * ⚠️ ON THE CANVAS THE ADDRESS BAR GOES STALE. Paint and Games are windows side by side, and
+ * nothing writes the hash back as somebody moves between them — so the bar very often names
+ * Games already: `#games` from the nav, `#games?room=…` from a Snake challenge, and
+ * `#games?play=minions` from this same link the minion before. A link to the hash a page is
+ * already on is no navigation at all, and a link to another hash in the same section changes
+ * nothing App's `active` can see — so either way the Games window was never brought forward.
  *
  * ⚠️ ASKED THROUGH happy-dom's OWN NAVIGATION, which keeps that rule the way the spec does —
  * measured before this was written: a click on a link to another hash fires one hashchange, and
- * a click on a link to the current one fires none. And HEARD by the games room's own way in,
- * `gamesEntrance(…).onHash`, rather than by counting events, so "the door works" means a games
- * window would open Minions.
+ * a click on a link to the current one fires none. HEARD by the games room's own way in,
+ * `gamesEntrance(…).onHash`, so "the door works" means a games window would open Minions — and
+ * by `whenFollowed`, the door App's goTo listens at, so "App was asked" means the canvas pans.
  */
 
 afterEach(cleanup)
@@ -37,7 +39,7 @@ const full = madeNote({ ...clean, made: null, petTrouble: 'full' })
 /** let a navigation's own hashchange pass — happy-dom, like a browser, sends it on a later task */
 const settle = () => new Promise((r) => setTimeout(r, 20))
 
-/** what an open games window hears while `act` runs */
+/** what an open games window, and App, hear while `act` runs */
 async function hear(act: () => void) {
   /* an entrance already spent, so it answers from the hash as it is — a window that is open */
   const room = gamesEntrance('')
@@ -49,16 +51,21 @@ async function hear(act: () => void) {
     const want = room.onHash(window.location.hash)
     if (want) games.push(want)
   }
+  /* ⚠️ with what the bar said at the moment App was asked: App rewrites a bar that names another
+     section than the one it was sent to, so this has to be the link's hash already */
+  const asked: { to: string; bar: string }[] = []
+  const off = whenFollowed((to) => asked.push({ to, bar: window.location.hash }))
   window.addEventListener('hashchange', on)
   act()
   await settle()
   window.removeEventListener('hashchange', on)
-  return { games, events }
+  off()
+  return { games, events, asked }
 }
 
-/** stand on Paint, show the note, and press its link twice — the 'make another minion' walk */
-async function pressTwice(note: Note) {
-  window.location.hash = '#paint'
+/** stand somewhere, show the note, and press its link twice — the 'make another minion' walk */
+async function pressTwice(note: Note, from = '#paint') {
+  window.location.hash = from
   await settle()
   render(<PaintNote note={note} />)
   const link = screen.getByRole('link', { name: '🐾 Minions' })
@@ -66,6 +73,8 @@ async function pressTwice(note: Note) {
   const second = await hear(() => fireEvent.click(link))
   return { first, second }
 }
+
+const games = { to: 'games', bar: MINIONS_AT }
 
 describe('the 🐾 Minions link in the paint note', () => {
   it('opens Minions from a page somewhere else, once', async () => {
@@ -86,11 +95,38 @@ describe('the 🐾 Minions link in the paint note', () => {
     expect([first.games, second.games]).toEqual([['minions'], ['minions']])
   })
 
-  /* ⚠️ App cannot tell from `active`, which is already `games` — this is how it knows to pan the
-     canvas to the window. The first event is the browser's own, so it is the control. */
-  it('tells App the second press was asked for, and the first was a move', async () => {
-    const { first, second } = await pressTwice(kept)
-    expect(first.events.map(askedAgain)).toEqual([false])
-    expect(second.events.map(askedAgain)).toEqual([true])
+  /* ⚠️ App cannot tell from `active` in any but the first of these — on the canvas it is already
+     `games` — so being asked is the only way the canvas pans to the window or reopens it */
+  it('asks App to bring Games forward on every press, wherever the address bar stands', async () => {
+    for (const from of ['#paint', '#games', '#games?room=abc']) {
+      cleanup()
+      const { first, second } = await pressTwice(kept, from)
+      expect([from, first.games, second.games]).toEqual([from, ['minions'], ['minions']])
+      expect([from, first.asked, second.asked]).toEqual([from, [games], [games]])
+    }
+  })
+
+  it('leaves a ctrl-, cmd-, shift-, alt- or middle-click to the browser', async () => {
+    render(<PaintNote note={kept} />)
+    const link = screen.getByRole('link', { name: '🐾 Minions' })
+    for (const from of [MINIONS_AT, '#games'])
+      for (const how of [
+        { ctrlKey: true },
+        { metaKey: true },
+        { shiftKey: true },
+        { altKey: true },
+        { button: 1 },
+      ]) {
+        window.location.hash = from
+        await settle()
+        let left = false
+        const heard = await hear(() => {
+          left = fireEvent.click(link, how)
+        })
+        expect([from, how, left, heard.asked]).toEqual([from, how, true, []])
+        /* happy-dom has no other tab, so from elsewhere it follows the press in this one — only
+           a bar that already names the place shows that nothing of ours was sent */
+        if (from === MINIONS_AT) expect([how, heard.events.length]).toEqual([how, 0])
+      }
   })
 })

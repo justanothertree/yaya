@@ -1,35 +1,72 @@
+import { sectionOf, type Section } from './places'
+
+/** A press on a link, as much of it as followHere reads — React's MouseEvent and the DOM's fit. */
+export type Press = Pick<
+  MouseEvent,
+  'button' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'defaultPrevented' | 'preventDefault'
+>
+
+/** the event a followed link sends App — see whenFollowed */
+const FOLLOWED = 'yaya:followed'
+
 /**
- * Following an in-site link to the place the address bar ALREADY names.
+ * Following an in-site link the way the nav's own tabs go: the address bar, and App told.
  *
- * ⚠️ THE BROWSER DOES NOTHING, AND THAT IS THE SPEC: hashchange fires only when the fragment
- * changes, so a link to `#games?play=minions` from a page already there is a click that goes
- * nowhere. Outside the canvas that cannot happen — the page you are on IS the hash. On the canvas
- * it is the normal case: Paint and Games are windows side by side, nothing writes the hash back as
- * somebody moves between them, and the paint note's "🐾 Minions" was dead from the second minion
- * on, in exactly the "make another one" walk it was put there for.
+ * ⚠️ ON THE CANVAS THE ADDRESS BAR ONLY NAMES THE LAST SECTION SOMEBODY PRESSED. Paint and Games
+ * are windows side by side, and nothing writes the hash back as somebody moves between them, so
+ * a link into Games very often starts from a bar that already says Games — `#games` from the
+ * nav, `#games?room=…` from a Snake challenge, `#games?play=minions` from this same link the
+ * minion before. `active` does not change for any of those, and a closed Games window stayed
+ * closed and an open one off the screen stayed off it. The paint note's "🐾 Minions" did nothing
+ * visible from the second minion on, which is the "make another one" walk it was put there for.
  *
- * ⚠️ SO THE LINK ASKS AGAIN, with the hashchange the browser would have sent, from here to here.
- * Every listener on the site hears it as it would hear a real move — the games room opens
- * Minions, the rest re-read a hash that has not changed, presence says where you are again and
- * the bell re-reads — and App reads "from here to here" as a navigation REQUESTED rather than a
- * destination changed (see askedAgain), which is what its navPing is for: the same press that
- * pans a canvas back to the window of a nav tab you are already on.
+ * ⚠️ SO APP IS TOLD, NOT LEFT TO WORK IT OUT FROM A HASHCHANGE. It used to infer "asked for" from
+ * a hashchange whose two URLs were the same, which is only ONE of those three cases — and a
+ * hashchange is a fact about the address bar, while what App needs is the fact that somebody
+ * pressed. whenFollowed hands it to goTo, which is what a press on a nav tab does: the same
+ * navPing that pans the canvas to a window, or reopens a closed one.
  *
- * ⚠️ ONLY WHEN THE HASH IS ALREADY THERE. Anywhere else the browser's own navigation sends the
- * event, and sending a second one would be every listener on the site running twice.
+ * ⚠️ THE ADDRESS BAR FIRST, THEN APP. goTo changes `active`, and App answers a changed `active`
+ * by rewriting the hash to it whenever the bar names another section — so App told first would
+ * write a bare `#games` over the link's `?play=minions` and leave an extra step in Back. Set
+ * first, the bar already names the section by the time App looks.
+ *
+ * ⚠️ AND A HASH THE BAR ALREADY HOLDS IS SENT AGAIN BY HAND. Setting the hash to itself is no
+ * navigation, so the browser fires no hashchange — and the games room only hears which game to
+ * open through one. So the link sends the hashchange the browser would have sent, from here to
+ * here: the games room opens Minions, and the rest of the site re-reads a hash that has not
+ * changed, which they all survive.
+ *
+ * ⚠️ A MODIFIED PRESS IS THE BROWSER'S, NEVER OURS. Ctrl/Cmd-click opens a new tab, Shift-click
+ * a new window and Alt-click saves the link in some browsers, all as the click's default action —
+ * so cancelling it to move this tab instead swallowed the gesture, and only when the bar already
+ * named the place, which nobody can see. Another document is the browser's too.
  */
-export function followHere(to: string, e: { preventDefault(): void }): void {
+export function followHere(to: string, e: Press): void {
+  if (e.defaultPrevented || e.button !== 0) return
+  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
   const here = window.location
   /* through URL, so `to` is compared in the address bar's own spelling — percent-encoded */
-  if (new URL(to, here.href).hash !== here.hash) return
+  const there = new URL(to, here.href)
+  if (there.origin + there.pathname + there.search !== here.origin + here.pathname + here.search)
+    return
   e.preventDefault()
-  window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: here.href, newURL: here.href }))
+  if (there.hash !== here.hash) here.hash = there.hash
+  else
+    window.dispatchEvent(
+      new HashChangeEvent('hashchange', { oldURL: here.href, newURL: here.href }),
+    )
+  window.dispatchEvent(new CustomEvent<string>(FOLLOWED, { detail: there.hash }))
 }
 
 /**
- * A hashchange that followHere sent — from a page to itself, which the browser never sends.
+ * Hear every link followHere follows, as the section it names. App passes goTo.
  *
- * ⚠️ THE TELL IS THE EVENT'S OWN TWO URLS, rather than a flag somewhere, so nothing has to be
- * reset and nothing can go stale between the press and the listener.
+ * ⚠️ THE SECTION IS READ HERE, THROUGH sectionOf, so an alias lands where a typed one would and
+ * nothing but a section ever reaches goTo. Returns the way to stop listening.
  */
-export const askedAgain = (e: HashChangeEvent) => !!e.oldURL && e.oldURL === e.newURL
+export function whenFollowed(go: (s: Section) => void): () => void {
+  const on = (e: Event) => go(sectionOf((e as CustomEvent<string>).detail))
+  window.addEventListener(FOLLOWED, on)
+  return () => window.removeEventListener(FOLLOWED, on)
+}

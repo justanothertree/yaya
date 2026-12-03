@@ -16,8 +16,9 @@ export function PaintNote({ note }: { note: Note }) {
           prose exclusion the audit makes. It is the room the sentence names, and the
           sentence was already telling people to walk there by hand.
 
-          ⚠️ AND IT STILL WORKS WHEN THE ADDRESS BAR ALREADY SAYS IT — on the canvas, from the
-          second minion on. See followHere. */}
+          ⚠️ AND IT BRINGS THE GAMES WINDOW FORWARD WHEREVER THE ADDRESS BAR STANDS — on the
+          canvas the bar often names Games already, and a link there changed nothing the canvas
+          could see. A modified press is the browser's: a new tab, a new window. See followHere. */}
       {link && (
         <a href={link.to} onClick={(e) => followHere(link.to, e)}>
           {link.label}

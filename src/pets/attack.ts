@@ -570,9 +570,17 @@ export type Ruler = { cx: number; cy: number; left: number; right: number; pinch
  * reach begins, never short of it. Left as it is: closing it moves every ruler inward, which wants
  * looking at on the board rather than deciding from here.
  *
+ * ⚠️ AND NEVER THE LAYER IT IS DRAWN OVER, ASLEEP OR NOT. An asleep part is body to every OTHER
+ * layer, which is the budget note above — but a hit past the allowance is still the stroke
+ * somebody is aiming, and counted as body each slash pushed the box out after it, so the middle
+ * and the far mark walked away from the pen as it drew. On a new minion's four slots that is any
+ * hit drawn after four other parts, and the wizard adds each part at the end. Left out, the ruler
+ * stands where it stood before the first slash.
+ *
  * @param allowed as movesOf's: the parts this creature has earned, or -1 for all of them
+ * @param over the layer the ruler is drawn over, whose own ink is what it measures
  */
-export function reachRuler(art: Drawing, allowed = -1): Ruler | null {
+export function reachRuler(art: Drawing, allowed = -1, over = -1): Ruler | null {
   /* the body, never a move it can throw — the same exclusion drawnAttacks makes, and it is
      ALL THREE kinds: a spell layer is no more part of the creature than a slash is, so leaving
      it in moved this ruler the moment somebody drew one, and a tell is a stage of a move for
@@ -586,7 +594,7 @@ export function reachRuler(art: Drawing, allowed = -1): Ruler | null {
     ...art,
     strokes: art.strokes.filter((k) => {
       const l = k.l ?? 0
-      return !isMovePart(kindOf(art, l)) || asleep.has(l)
+      return l !== over && (!isMovePart(kindOf(art, l)) || asleep.has(l))
     }),
   })
   if (!body) return null

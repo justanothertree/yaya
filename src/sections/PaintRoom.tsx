@@ -2115,11 +2115,13 @@ export function PaintRoom() {
    *
    * ⚠️ AND THE NUMBERS COME FROM THE SAME SUM drawnAttacks USES, budget and all, so the far mark
    * and the "reach · hits for" beside it are measured against the same parts — see reachRuler.
+   * It is told which layer it stands over, because that one is never body, even asleep: counted
+   * in, an asleep hit's own slash moved the marks away from the pen as it drew.
    */
   const hitGuide = useMemo(() => {
     if (!petStep) return null
     if (kindOf(petPreview, layer) !== 'hit') return null
-    return reachRuler(petPreview, petAllowed)
+    return reachRuler(petPreview, petAllowed, layer)
   }, [petStep, layer, petPreview, petAllowed])
 
   /**
