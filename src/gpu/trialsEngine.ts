@@ -1,8 +1,11 @@
 import code from './trials.wgsl?raw'
 import {
+  GHOST,
   MAX_DUST,
+  MAX_GHOSTS,
   TRIAL,
   fieldFor,
+  packGhosts,
   packSegments,
   packTrial,
   spawn,
@@ -64,6 +67,12 @@ export async function createTrials(
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   })
   const dust = device.createBuffer({ label: 'trials dust', size: MAX_DUST * 32, usage: S })
+  /* friends' ghosts on a call: written every frame, read by the drawing alone */
+  const ghosts = device.createBuffer({
+    label: 'trials ghosts',
+    size: MAX_GHOSTS * GHOST.bytes,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+  })
   let segs: GPUBuffer | null = null
   let field: GPUBuffer | null = null
   let segments = 0
@@ -77,6 +86,7 @@ export async function createTrials(
   let cursor = 0
   let live = 0
   const staging = new ArrayBuffer(TRIAL.bytes)
+  const ghostStaging = new ArrayBuffer(MAX_GHOSTS * GHOST.bytes)
   const group = (pipe: GPUComputePipeline | GPURenderPipeline, entries: [number, GPUBuffer][]) =>
     device.createBindGroup({
       layout: pipe.getBindGroupLayout(0),
@@ -114,6 +124,7 @@ export async function createTrials(
         show: group(show, [
           [0, uniform],
           [4, field],
+          [6, ghosts],
         ]),
         mud: group(mud, [
           [0, uniform],
@@ -172,6 +183,7 @@ export async function createTrials(
         0,
         packTrial({ ...f, w: canvas.width, h: canvas.height, dust: live }, segments, staging),
       )
+      if (f.ghosts?.length) device.queue.writeBuffer(ghosts, 0, packGhosts(f.ghosts, ghostStaging))
       const e = device.createCommandEncoder({ label: 'trials' })
       if (steps > 0 && live) {
         const p = e.beginComputePass()
@@ -197,7 +209,7 @@ export async function createTrials(
       device.queue.submit([e.finish()])
     },
     destroy() {
-      for (const b of [uniform, dust, segs, field]) b?.destroy()
+      for (const b of [uniform, dust, ghosts, segs, field]) b?.destroy()
       groups = null
     },
   }

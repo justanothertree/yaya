@@ -31,7 +31,12 @@ import {
 } from './bus'
 import { phaseLine, type BusButton, type View } from './busWords'
 import { ROOM_TOYS } from './tour'
-import { LIVE_IN_CODE, SHARED_IN_CODE, TURNS_IN_CODE } from './__fixtures__/sharedInCode'
+import {
+  GHOSTS_IN_CODE,
+  LIVE_IN_CODE,
+  SHARED_IN_CODE,
+  TURNS_IN_CODE,
+} from './__fixtures__/sharedInCode'
 
 /*
  * THE LIVENESS BOUND, ASKED OF A PARTY THAT DOES ANYTHING — each browser seeing the call its own
@@ -73,9 +78,9 @@ import { LIVE_IN_CODE, SHARED_IN_CODE, TURNS_IN_CODE } from './__fixtures__/shar
  *  END     once every tour could have ended, every browser here is offered Start.
  */
 
-/* every call-table toy, and toys shared by turns alone — ⚠️ never toys nobody shares, which the
-   dice no longer roll (tour.ts's routable), so the rides would only ever stop at tables — and Gust,
-   which may never be a stop at all (GUST) */
+/* every call-table toy, toys shared by turns alone, and Bike trials, shared by its ghosts (1 Dec
+   2026) — ⚠️ never toys nobody shares, which the dice no longer roll (tour.ts's routable), so the
+   rides would only ever stop at tables — and Gust, which may never be a stop at all (GUST) */
 const PLAIN = [
   'hearts',
   'spades',
@@ -85,6 +90,7 @@ const PLAIN = [
   'gin',
   'cribbage',
   'eights',
+  'trials',
   'gust',
 ]
 const ROLLABLE = [...ROOM_TOYS, ...PLAIN]
@@ -826,10 +832,16 @@ const red = (r: Report) =>
   [...r.stuck, ...r.ret, ...r.eager, ...r.take, ...r.moved, ...r.gust, ...r.end].slice(0, 3)
 
 describe('the toys these parties roll', () => {
-  it('besides the tables, toys shared by turns alone — and Gust, which no tour may stop at', () => {
-    /* read from the code: a match by turns can be played on each, and none opens a call table */
+  it('besides the tables, toys shared by turns alone, a race against ghosts — and Gust, which no tour may stop at', () => {
+    /* read from the code: a match by turns can be played on each, or friends' ghosts ride there,
+       and none opens a call table */
     for (const t of PLAIN.filter((x) => x !== 'gust'))
-      expect([t, TURNS_IN_CODE.has(t), LIVE_IN_CODE.has(t)]).toEqual([t, true, false])
+      expect([t, TURNS_IN_CODE.has(t) || GHOSTS_IN_CODE.has(t), LIVE_IN_CODE.has(t)]).toEqual([
+        t,
+        true,
+        false,
+      ])
+    expect(PLAIN.filter((t) => GHOSTS_IN_CODE.has(t))).toEqual(['trials'])
     expect(SHARED_IN_CODE.has('gust')).toBe(false)
   })
 })

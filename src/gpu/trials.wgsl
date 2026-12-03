@@ -23,6 +23,15 @@ struct Trial {
   passed: f32,
   crashed: f32,
   dust: u32,
+  ghosts: u32,
+}
+
+/** a friend's run on a call, at this frame of your clock: the chassis (x, y, angle, lean), each wheel
+    (x, y, spin), and the rear's last float the ghost's colour — trials.ts's GHOST and packGhosts */
+struct Ghost {
+  body: vec4f,
+  rear: vec4f,
+  front: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> P: Trial;
@@ -31,9 +40,23 @@ struct Trial {
 @group(0) @binding(3) var<storage, read_write> dust: array<vec4f>;
 @group(0) @binding(4) var<storage, read> ground: array<f32>;
 @group(0) @binding(5) var<storage, read> motes: array<vec4f>;
+@group(0) @binding(6) var<storage, read> ghosts: array<Ghost>;
 
 const WHEEL_R = 0.36;
 const G = 14.0;
+/** each ghost's tint by its colour: trials.ts's GHOST_TINTS, which the legend's dots use too. A
+    value indexed at run time, as `cover` indexes its corners — never a module `const` array, which
+    not every browser's compiler will index by a runtime value */
+fn ghost_tint(k: u32) -> vec3f {
+  return array(
+    vec3f(0.25, 0.85, 1.0),
+    vec3f(1.0, 0.4, 0.75),
+    vec3f(0.55, 1.0, 0.35),
+    vec3f(0.75, 0.55, 1.0),
+    vec3f(1.0, 1.0, 1.0),
+    vec3f(0.2, 1.0, 0.75),
+  )[k % 6u];
+}
 
 // ---------------------------------------------------------------- the bake
 
@@ -195,19 +218,19 @@ fn wheel(p: vec2f, w: vec4f, px: f32, col: vec4f) -> vec4f {
   return c;
 }
 
-/** the bike and the rider, from the chassis's pose and the wheels' */
-fn bike(p: vec2f, px: f32, below: vec4f) -> vec4f {
+/** the bike and the rider, from the chassis's pose and the wheels' — yours, or a friend's ghost */
+fn bike(p: vec2f, px: f32, below: vec4f, pose: vec4f, rear: vec4f, front: vec4f, crashed: f32) -> vec4f {
   var c = below;
-  let o = P.body.xy;
-  let a = P.body.z;
-  let lean = P.body.w;
+  let o = pose.xy;
+  let a = pose.z;
+  let lean = pose.w;
   // forks: from each anchor to its wheel's hub
   let rearA = o + rot(vec2f(-0.72, -0.3), a);
   let frontA = o + rot(vec2f(0.72, -0.3), a);
-  let fork = min(capsule(p, rearA, P.rear.xy), capsule(p, frontA + rot(vec2f(-0.08, 0.35), a), P.front.xy));
+  let fork = min(capsule(p, rearA, rear.xy), capsule(p, frontA + rot(vec2f(-0.08, 0.35), a), front.xy));
   c = mix(c, vec4f(0.55, 0.55, 0.6, 1), smoothstep(px, 0.0, fork - 0.035));
-  c = wheel(p, P.rear, px, c);
-  c = wheel(p, P.front, px, c);
+  c = wheel(p, rear, px, c);
+  c = wheel(p, front, px, c);
   // the frame: tank, seat, engine
   let l = rot(p - o, -a);
   let tank = capsule(l, vec2f(-0.2, 0.12), vec2f(0.45, 0.2)) - 0.11;
@@ -215,7 +238,7 @@ fn bike(p: vec2f, px: f32, below: vec4f) -> vec4f {
   let engine = length(max(abs(l - vec2f(0.0, -0.12)) - vec2f(0.22, 0.12), vec2f(0))) - 0.04;
   let frame = min(min(tank, seat), engine);
   var body = vec4f(0.9, 0.35, 0.12, 1);
-  if (P.crashed > 0.5) {
+  if (crashed > 0.5) {
     body = vec4f(0.6, 0.3, 0.2, 1);
   }
   c = mix(c, select(body, vec4f(0.12, 0.12, 0.14, 1), engine < min(tank, seat)), smoothstep(px, 0.0, frame));
@@ -297,7 +320,22 @@ fn show(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     }
   }
   c = flag(p, P.finish, px, 2.0, c);
-  c = bike(p, px, c);
+  // friends' ghosts on a call, under your own bike: each drawn over nothing, so what it covers is its
+  // alpha, then tinted its colour and laid over the course at half strength
+  for (var k = 0u; k < P.ghosts; k++) {
+    let g = ghosts[k];
+    // a whole bike and rider fits in 2.4 m of its chassis: everywhere else this ghost is nothing
+    if (distance(p, g.body.xy) > 2.4) {
+      continue;
+    }
+    let over = bike(p, px, vec4f(0), g.body, g.rear, g.front, 0.0);
+    if (over.a > 0.0) {
+      let tint = ghost_tint(u32(g.rear.w));
+      let seen = mix(over.rgb / over.a, tint, 0.55);
+      c = mix(c, vec4f(seen, 1), over.a * 0.5);
+    }
+  }
+  c = bike(p, px, c, P.body, P.rear, P.front, P.crashed);
   return c;
 }
 

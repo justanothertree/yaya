@@ -22,10 +22,28 @@ const WGSL: Record<string, { size: number; align: number }> = {
 }
 const roundUp = (n: number, k: number) => Math.ceil(n / k) * k
 
+/**
+ * ⚠️ EVERY MEMBER IS READ OR IT THROWS. This used to pick members out with a pattern that wanted
+ * `name: type,` and passed over anything else without a word — an `array<vec4f, 33>` member, an
+ * attribute, a last member with no comma — so a struct of u32, u32, `array<vec4f, 33>`, f32 laid
+ * the f32 out at 8 where WGSL puts it at 544, and the test comparing it with a hand-packed table
+ * would have agreed with a table that was wrong. A second opinion that skips what it cannot read is
+ * not one.
+ */
 export function wgslLayout(source: string, struct: string) {
   const body = source.match(new RegExp(`struct ${struct} \\{([^}]*)\\}`))?.[1]
   if (!body) throw new Error(`no struct ${struct} in that source`)
-  const fields = [...body.replace(/\/\/.*$/gm, '').matchAll(/(\w+)\s*:\s*(\w+)\s*,/g)]
+  const members = body
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean)
+  const fields = members.map((m) => {
+    const f = /^(\w+)\s*:\s*(\w+)$/.exec(m)
+    if (!f) throw new Error(`wgslLayout cannot read "${m}" in struct ${struct}`)
+    return f
+  })
   let at = 0
   let widest = 1
   const offsets: Record<string, number> = {}

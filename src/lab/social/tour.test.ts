@@ -11,6 +11,7 @@ import {
   leadSaid,
   leadWords,
   leaderSees,
+  GHOST_TOYS,
   ROOM_TOYS,
   sendsFor,
   peopleWords,
@@ -28,7 +29,14 @@ import {
 } from './tour'
 import { labFacts, labWhere, type Refusal } from './gate'
 import { rollFaces } from './bus'
-import { LAB_IDS, LIVE_IN_CODE, SHARED_IN_CODE } from './__fixtures__/sharedInCode'
+import {
+  GHOST_CALLS,
+  GHOSTS_IN_CODE,
+  LAB_IDS,
+  LIVE_IN_CODE,
+  SHARED_IN_CODE,
+  callersOf,
+} from './__fixtures__/sharedInCode'
 import { CATEGORIES, META, entries, listed as listedFor } from '../catalog'
 import { matchToy } from '../matches/games'
 
@@ -338,13 +346,10 @@ describe('what Follow costs (settleMs)', () => {
    * a minute, between plain toys, between call-table toys, and between one of each, against every
    * call size up to the cap of twelve: no follower may cost more than 2.5 messages a second.
    */
-  it('no follower costs more than 2.5 messages a second, whatever the call, the toy or the leader', () => {
+  /** the most any follower costs, messages a second, with a leader hopping between `pairs` */
+  const worstOf = (pairs: string[][]) => {
     let worst = 0
-    for (const toys of [
-      ['yacht', 'hearts'],
-      ['fourrow', 'chess'],
-      ['yacht', 'fourrow'],
-    ]) {
+    for (const toys of pairs) {
       for (let people = 2; people <= 12; people++) {
         for (const period of [1, 50, 400, 999, 1000, 1001, 1200, 2000, 2401, 4801, 10_000]) {
           let mine = 'z'
@@ -382,14 +387,41 @@ describe('what Follow costs (settleMs)', () => {
         }
       }
     }
+    return worst
+  }
+  it('no follower costs more than 2.5 messages a second, whatever the call, the toy or the leader', () => {
+    const worst = worstOf([
+      ['yacht', 'hearts'],
+      ['fourrow', 'chess'],
+      ['yacht', 'fourrow'],
+    ])
     expect(worst).toBeLessThanOrEqual(2.5)
     /* and the sweep reached the expensive case, rather than a period nothing could follow */
     expect(worst).toBeGreaterThan(2)
   })
-  it('a call-table toy costs four sends a move and a plain one costs one', () => {
+  /* a toy with ghosts costs two sends a move (sendsFor): each pair its own case, so no case comes
+     near the suite's testTimeout on a loaded machine (vite.config.ts) */
+  for (const pair of [
+    ['trials', 'yacht'],
+    ['trials', 'fourrow'],
+  ])
+    it(`…and onto a race against ghosts: ${pair.join(' and ')}`, () => {
+      const worst = worstOf([pair])
+      expect(worst).toBeLessThanOrEqual(2.5)
+      /* and a follower really was moved, again and again: 1.8 a second for both pairs, measured
+         on 1 Dec 2026, against nothing at all if the sweep never reached a move */
+      expect(worst).toBeGreaterThan(1)
+    })
+  it('a call-table toy costs four sends a move, a toy with ghosts two, and a plain one one', () => {
     expect(sendsFor('fourrow')).toBe(4)
+    /* the `where`, and the one ask useCallGhosts sends on arriving (counted on the dev call, 1 Dec
+       2026: docs/2026-12-01-lab-trials-ghosts.md) */
+    expect(sendsFor('trials')).toBe(2)
     expect(sendsFor('swarm')).toBe(1)
     expect(sendsFor(undefined)).toBe(1)
+    /* and the toys with ghosts are the ones whose source mounts them, read from the code */
+    expect([...GHOST_TOYS].sort()).toEqual(callersOf(GHOST_CALLS).ids)
+    expect([...GHOST_TOYS]).toEqual(['trials'])
   })
 })
 
@@ -627,19 +659,25 @@ describe('on a call, a tour and a follow go only where friends can play together
     expect(SHARED_IN_CODE.size).toBeGreaterThan(LIVE_IN_CODE.size)
     expect(none).toContain('swarm')
     expect(none.length).toBeGreaterThan(0)
+    /* every way is in the sweeps below: a table, a game by turns, and since 3 Dec 2026 a race
+       against friends' ghosts — Bike trials, shared by nothing else */
+    expect([...GHOSTS_IN_CODE]).toEqual(['trials'])
+    expect(LIVE_IN_CODE.has('trials')).toBe(false)
   })
 
   it('🎲 Surprise us never lands on a toy with nothing shared, and lands on every one with', () => {
     const reached = surpriseReach()
     expect([...reached].filter((t) => !SHARED_IN_CODE.has(t)).sort()).toEqual([])
     expect([...SHARED_IN_CODE].filter((t) => !reached.has(t)).sort()).toEqual([])
+    expect(reached.has('trials')).toBe(true)
   })
 
   it("the bus's dice: no face is a toy with nothing shared, face 1 is a table every time", () => {
     const reached = diceReach()
     for (const r of reached) expect([...r].filter((t) => !SHARED_IN_CODE.has(t)).sort()).toEqual([])
-    /* the sweep is wide: face 2 reaches every shared toy */
+    /* the sweep is wide: face 2 reaches every shared toy, the race against ghosts among them */
     expect([...SHARED_IN_CODE].filter((t) => !reached[1].has(t)).sort()).toEqual([])
+    expect(reached[1].has('trials')).toBe(true)
     /* with every table but the eight a tour can have stopped at still left, face 1 — the one the
        dice choose when the guide does not — is always a game for two at a table */
     expect([...reached[0]].filter((t) => !LIVE_IN_CODE.has(t)).sort()).toEqual([])
