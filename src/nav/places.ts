@@ -110,7 +110,7 @@ export const PLACES = [
    * in `!running`, so switching while running works where it is; and Chronicle's Day half is
    * now 38 controls rather than 73, which is the phone problem it was answering.
    */
-  { id: 'chronicle', label: 'Chronicle', icon: '🗓', title: 'Chronicle', nav: member },
+  { id: 'chronicle', label: 'Chronicle', icon: '🗓️', title: 'Chronicle', nav: member },
   /**
    * ⚠️ ROUTABLE AND UNLISTED, WHICH IS WHAT "NOT ITS OWN MODULE" MEANS HERE. The room shipped as
    * a proof that the pipe worked — browser encode, presigned PUT, R2 — and the reading of it
@@ -128,7 +128,7 @@ export const PLACES = [
    * anybody who bookmarked it — a label must be a door, and taking the label away must not take
    * the door with it.
    */
-  { id: 'pictures', label: 'Pictures', icon: '🖼', title: 'Pictures', nav: () => false },
+  { id: 'pictures', label: 'Pictures', icon: '🖼️', title: 'Pictures', nav: () => false },
   {
     id: 'investments',
     label: 'Investments',
@@ -165,11 +165,12 @@ export const PLACES = [
     title: 'Account settings',
     nav: member,
   },
-  { id: 'admin', label: 'Admin', icon: '🛠', title: 'Admin', nav: (v) => v.isAdmin },
+  { id: 'admin', label: 'Admin', icon: '🛠️', title: 'Admin', nav: (v) => v.isAdmin },
   /* ⚠️ Snake is one of the things in here now, not the whole of it — see GamesRoom, and see
      SECTION_ALIASES below for why `#snake` did not stop meaning anything when this was renamed. */
   { id: 'games', label: 'Games', icon: '🎮', title: 'Games', nav: () => true },
-  { id: 'visualizer', label: 'Visualiser', icon: '🎚️', title: 'Visualiser', nav: () => true },
+  /* not the level slider: Windows 10 draws that as a grey box at this size */
+  { id: 'visualizer', label: 'Visualiser', icon: '🌈', title: 'Visualiser', nav: () => true },
   { id: 'instrument', label: 'Instrument', icon: '🎹', title: 'Instrument', nav: () => true },
   { id: 'paint', label: 'Paint', icon: '🎨', title: 'Paint', nav: () => true },
   /**
@@ -194,7 +195,8 @@ export const PLACES = [
    * a second list of sections is exactly what this file exists to prevent.
    */
   { id: 'invite', label: 'Accept invite', icon: '📨', title: 'Accept invite', nav: () => false },
-  { id: 'profile', label: 'Profile', icon: '🪪', title: 'Profile', nav: () => false },
+  /* not the identification card: Windows 10 draws it as a box (tryThese.ts, src/site/glyphs.test.ts) */
+  { id: 'profile', label: 'Profile', icon: '🧑', title: 'Profile', nav: () => false },
 ] as const satisfies readonly PlaceShape[]
 
 /**
@@ -302,4 +304,100 @@ export function sectionOf(hash: string): Section {
   const alias = SECTION_ALIASES[id]
   if (alias) return alias
   return (ALL_SECTIONS as string[]).includes(id) ? (id as Section) : 'home'
+}
+
+/** The games inside the Games room — see GamesRoom. */
+export type GameId = 'snake' | 'playground' | 'fight' | 'park' | 'minions'
+
+/**
+ * The way into the Minions room, for anything that wants to send somebody there.
+ *
+ * ⚠️ NOT `#minions`, though that works when TYPED. It is an alias, so App rewrites the address
+ * bar to a bare `#games` — query and the word that said "minions" both gone — and a games room
+ * that was not already open mounts after that and has only the landing hash to go on: the menu,
+ * in most tabs. A hash whose base IS its section is left alone, so `play=` survives to be read.
+ */
+export const MINIONS_AT = '#games?play=minions'
+
+/** the bases that mean something IN the games room, so a `?room=` on `#chat` is never Snake's */
+const GAME_BASES = /^(snake|minions|pets|games)$/
+
+/** The game one hash names, or null when it names none. */
+function gameIn(hash: string): GameId | null {
+  const [base, query] = hash.replace(/^#/, '').split('?')
+  if (!GAME_BASES.test(base ?? '')) return null
+  const q = new URLSearchParams(query ?? '')
+  // A room to join or a score to beat is a Snake link on any games base — and `#snake` is the
+  // alias every challenge message ever posted was built from.
+  if (base === 'snake' || q.has('room') || q.has('beat')) return 'snake'
+  /* ⚠️ a park to walk into is a park link on any games base — the same rule the line above
+     makes for a snake room, so an invite opened from the menu or from a game lands in the park.
+     Invites are built as `#games?play=park&park=…` (see mapsCloud), so a games base is all
+     they ever carry. */
+  if (q.has('park')) return 'park'
+  /* ⚠️ `#minions` and `#pets` were tabs and are links people hold — see SECTION_ALIASES. They
+     land on the room the tab became, which is Games, open at the creatures. */
+  if (base === 'minions' || base === 'pets') return 'minions'
+  const play = q.get('play')
+  return play === 'snake' ||
+    play === 'playground' ||
+    play === 'fight' ||
+    play === 'park' ||
+    play === 'minions'
+    ? play
+    : null
+}
+
+/**
+ * Which game the games room should open: the one the address bar names NOW, or else the one the
+ * tab arrived for.
+ *
+ * ⚠️ THE CURRENT HASH WINS WHEN IT NAMES A GAME, AND THAT IS A CORRECTION. The landing hash used
+ * to win whenever it was a games hash at all, so a tab opened on `#games` — or refreshed on the
+ * Minions room, whose address bar says `#games` — answered the menu to every later link,
+ * `#games?play=minions` included, and a tab opened from a Snake challenge reopened Snake for a
+ * link that named another game. The landing hash is still needed, but only for what it was kept
+ * for: an alias like `#minions` has been rewritten to a bare `#games` by the time the room mounts,
+ * and that names nothing — and only for the room's FIRST opening, which gamesEntrance decides.
+ *
+ * ⚠️ AND ONLY A GAMES BASE NAMES A GAME. `?room=` is Chat's word too (`#chat?room=` opens a
+ * thread), so reading the query whatever the base said took a chat link for a Snake room.
+ */
+export const gameFromHash = (landedAt: string, nowAt: string): GameId | null =>
+  gameIn(nowAt) ?? gameIn(landedAt)
+
+/** The games room's way in, for one visit — see gamesEntrance. */
+export type GamesEntrance = {
+  /** the game a mount opens with, given the hash now */
+  onMount: (nowAt: string) => GameId | null
+  /** a mount has been committed, so the landing hash has done its job */
+  opened: () => void
+  /** the game a hashchange asks for, or null to leave the room as it is */
+  onHash: (nowAt: string) => GameId | null
+}
+
+/**
+ * The games room's way in: the landing hash for the first opening of the visit, and after that
+ * only the hash as it is.
+ *
+ * ⚠️ ONCE, BECAUSE IT IS A FACT ABOUT HOW THE TAB ARRIVED, NOT ABOUT WHERE IT IS. It was asked on
+ * every mount and every hashchange for the life of the tab, so a tab that landed on a Snake
+ * challenge reopened Snake every time Games was pressed in the nav — the nav's link is a bare
+ * `#games`, which names nothing, so the landing hash answered — and a tab that landed on
+ * `#minions` always opened Minions. A pinned games window did the same on any walk to a page that
+ * names no game, `#paint` or `#chat`, jumping back to the landing game from the corner of the
+ * screen.
+ *
+ * ⚠️ SPENT BY A COMMITTED MOUNT, never by a render: React renders a mount twice in development
+ * and may discard one, so `onMount` only reads and `opened` is what the room calls from an effect.
+ */
+export function gamesEntrance(landedAt: string): GamesEntrance {
+  let landing = landedAt
+  return {
+    onMount: (nowAt) => gameFromHash(landing, nowAt),
+    opened: () => {
+      landing = ''
+    },
+    onHash: (nowAt) => gameIn(nowAt),
+  }
 }

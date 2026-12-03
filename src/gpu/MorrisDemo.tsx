@@ -115,7 +115,8 @@ export function MorrisDemo() {
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
      the board over whatever else was showing; leaving it puts the toy back as it was. A move
-     shows at once and waits for Send; the server plays it and the board comes back. */
+     goes on the tap that completes it — the point, or after a mill the man taken — as it does on
+     the call's table; the server plays it and the board comes back. */
   const lm = useLabMatch('morris')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()

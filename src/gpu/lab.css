@@ -411,10 +411,43 @@ html:has(.lab) {
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
-/* Go and Stop stay side by side, so on a phone the words take a line and the two choices the next */
+/* Go and Stop stay side by side, so on a phone the words take a line and the two choices the next.
+   A Go that leaves a game says so in full ("Leave my game and join Ann"), so it may wrap its words
+   rather than run off the row with a 40-character name */
 .lab-tour-follow-acts {
   display: flex;
   gap: 0.4rem;
+  max-width: 100%;
+}
+.lab-tour-follow-acts .lab-tour-go {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* Go without asking: a line of its own under the words and the buttons, its hint beside it */
+.lab-tour-auto {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+  font-size: 0.85rem;
+}
+.lab-tour-auto-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 32px;
+  cursor: pointer;
+}
+.lab-tour-auto-box input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.lab-tour-auto-hint {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 /* the leader's line: who follows them now. It wraps and never ellipses — on a phone it sits
    outside the fold under the follow row, and a summary line that ellipses would cut the names */
@@ -700,9 +733,13 @@ div.lab-bus-face {
   min-width: min(160px, calc(100vw - 64px));
   overflow-wrap: anywhere;
 }
+/* a follow's Join names the leader and the toy ("Join <a 40-character name> in Four in a row"),
+   so it wraps its own words rather than taking the line past the screen */
 .lab-bus-line-btn {
   min-height: 36px;
+  max-width: 100%;
   padding: 0.2rem 0.75rem;
+  overflow-wrap: anywhere;
 }
 /* while it asks something with a clock (busWords's pins), it stays in view: sticky, so it keeps its
    slot in the page and floats under the nav only once that slot has scrolled above the screen —
@@ -745,6 +782,9 @@ html:has(.lab-bus-line.is-pinned) {
   .lab-tour-one {
     min-height: 48px;
   }
+  .lab-tour-auto-box {
+    min-height: 44px;
+  }
 }
 
 /* ── bike trials ─────────────────────────────────────────────────── */
@@ -783,6 +823,39 @@ html:has(.lab-bus-line.is-pinned) {
 }
 .trials-gas {
   font-weight: 700;
+}
+/* friends' ghosts on a call, fastest first: each entry a dot in its ghost's tint, a name and a
+   time. ⚠️ AN ENTRY WRAPS INSIDE ITSELF, NEVER nowrap: a name can be forty characters, and on a
+   375 phone one entry kept whole would run past the card */
+.trials-ghosts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+}
+.trials-ghost {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+/* ⚠️ RINGED IN THE LEGEND'S OWN TEXT COLOUR, because the tints are picked to show on the dark
+   course and not on the page: as bare dots on the light theme they measured 1.01–2.63 to 1
+   against the legend's background (3 Dec 2026), and the white one, every fifth friend, was a name
+   with no dot at all. The ring is currentColor, which every theme already holds to its text
+   contrast against its own background, so it shows on all of them; the fill stays the shader's.
+   Measured after, the ring against the background: 17.5–17.9 to 1 on light, 16.8 and up on dark,
+   15.9 and up on alt. */
+.trials-ghost-dot {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.8em;
+  height: 0.8em;
+  /* a border, not a box-shadow, so the ring stays inside the dot's own box: the first dot on a
+     line sits on the toy's edge, and a shadow there is drawn past it */
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  vertical-align: -0.06em;
 }
 
 /* ── the film studio ─────────────────────────────────────────────── */
@@ -7103,6 +7176,14 @@ div.beat-banner {
   border: 2px solid #e6a700;
   background: color-mix(in oklab, #ffd34d, transparent 70%);
 }
+/* a box that would score 0, asking once before it is crossed out (YachtDemo): the question is
+   the box itself, in its own row, so the second press lands where the first did */
+.yt-box.is-asking {
+  border: 2px solid #c2410c;
+  background: color-mix(in oklab, #c2410c, transparent 80%);
+  font-size: 0.8rem;
+  line-height: 1.1;
+}
 .yt-done {
   font-weight: 700;
 }
@@ -7509,9 +7590,60 @@ div.beat-banner {
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
   }
 }
+/* ⚠️ AND SO DOES WHAT BECAME OF A SEND, AT EVERY WIDTH. Only a phone's corner was sticky, and a
+   wide screen's sits under the board: measured at 820 and at 1440 by 900 high, a Gomoku refusal
+   said there began at y 970-977, below the window, and the bar that had said it before was off
+   the top whenever the tap was low on the board (y -137 at 820, -136 at 1440). With nothing else
+   to send, a sentence nobody can see is a move that vanished for no reason. */
+.match-send.is-said {
+  /* as wide as what it says, so on a wide screen it is a note at the thumb, not a banner */
+  width: fit-content;
+  max-width: 100%;
+  position: sticky;
+  bottom: calc(var(--bottom-guard, 0px) + 0.5rem);
+  z-index: 2;
+  padding: 0.4rem;
+  border-radius: 10px;
+  background: var(--panel, #fff);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+}
+/* ⚠️ AND CLEAR OF BACK TO TOP, which a phone lifts above its bottom bar (index.css) to exactly
+   the height this corner sticks at, with z-index 30 over this corner's 2. A sentence runs the full
+   width: measured at 375, the arrow (x 315-363) covered the end of "…this is the board now." by
+   291 px² and of a 403's sentence by 250. And a pair of buttons that say what they do reaches it
+   too: Sea battle's "Fire and keep this fleet" and "Move my ships" end at x 332, and the arrow
+   covered up to 29% of Move my ships at 320, 26% at 360, 13% at 375 and 1.4% at 390, where a tap
+   on the covered end scrolled the page to the top and took nothing back (3 Dec). So every corner,
+   said or not, stops short of the arrow's column, and a pair of buttons that does not fit wraps.
+   ⚠️ BOTH SELECTORS: `.match-send.is-said` above sets 100% and outranks a bare `.match-send`, so
+   naming only the bare one gave every sentence the arrow back (15% of a lost shot's at 360). */
+@media (max-width: 819.98px) {
+  .match-send,
+  .match-send.is-said {
+    max-width: calc(100% - 56px);
+  }
+}
+/* ⚠️ AND CLEAR OF THE MATCH'S CHAT, which floats in the bottom-right corner from 700px up (z-index
+   55, faded when idle) over the very band this corner sticks in. Measured from 700 to 820, a lost
+   send's sentence ran under the chat's input — 2,857 px² of it at 700, 2,021 at 768, 1,253 at 820
+   — and a tap on those words landed in the chat. So while the chat floats, the corner ends before
+   it: the chat's own 22rem, in the same fluid rem it is drawn in, plus 6rem for the page's gutter
+   on the left (49-64px across 700-1440), the chat's on the right, a classic scrollbar and some air.
+   The sentence wraps instead, and so do the buttons: Send and Undo never met the chat, but Move my
+   ships, beside Fire and keep this fleet, ran under it by up to 23% at 700, 9.8% at 710 and 3.3%
+   at 720, and a tap on the covered end landed in the chat (3 Dec). This outranks both rules
+   above. */
+html:has(.lab-chat.is-floating) .match-send {
+  max-width: min(100%, calc(100vw - 22rem - 6rem));
+}
 .match-send .btn {
   min-height: 44px;
   min-width: 6rem;
+}
+/* the sentence: its own line, above Send again */
+.match-send .lab-warn {
+  flex-basis: 100%;
+  margin: 0;
 }
 .match-link {
   overflow-wrap: anywhere;

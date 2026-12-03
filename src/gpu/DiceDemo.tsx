@@ -82,8 +82,9 @@ export function DiceDemo() {
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). The server
-     rolls every die (diceRoom.ts): your decisions are made on the dice it rolled, proposed and
-     sent, and the next roll comes back with the board. */
+     rolls every die (diceRoom.ts): your decisions are made on the dice it rolled and go on the
+     press that names them, Keep and roll or Keep and bank, and the next roll comes back with the
+     board. */
   const lm = useLabMatch('dice')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()
@@ -335,9 +336,11 @@ export function DiceDemo() {
               </p>
             ) : !table ? (
               <p className="muted">
-                {lm.hasPending
-                  ? 'Send it, and the server rolls.'
-                  : `${label(mg.turn ?? them)} to roll.`}
+                {lm.sending
+                  ? 'The server rolls next.'
+                  : lm.hasPending
+                    ? 'Not sent yet: send it again, and the server rolls.'
+                    : `${label(mg.turn ?? them)} to roll.`}
               </p>
             ) : (
               <>

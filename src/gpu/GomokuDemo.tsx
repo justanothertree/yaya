@@ -51,7 +51,8 @@ export function GomokuDemo() {
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
      the board over whatever else was showing; leaving it puts the toy back as it was. A placed
-     stone shows at once and waits for Send; the server plays it and the board comes back. */
+     stone shows at once and goes, as it does on the call's table; the server plays it and the
+     board comes back. */
   const lm = useLabMatch('gomoku')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()

@@ -29,11 +29,12 @@ describe("each toy's shared level (ways.ts) is what the code does", () => {
     expect(toysWith('turns').sort()).toEqual(Object.keys(MATCH_TOYS).sort())
   })
 
-  it('ghosts: exactly the toys whose source sends a ghost to the call — none yet', () => {
-    /* ⚠️ GHOST_CALLS is empty, so this says [] equals []: step 4 adds its hook's call there and
-       `trials: ['ghosts']` here in the same commit, and from then on this compares two real lists */
+  it("ghosts: exactly the toys whose source mounts a call's ghosts — Bike trials", () => {
+    /* two real lists since 3 Dec 2026: the toys whose source calls useCallGhosts(, and the
+       registry's — and the first is asked to be non-empty, or this would say [] equals [] again */
     const { ids, unnamed } = callersOf(GHOST_CALLS)
     expect(unnamed).toEqual([])
+    expect(ids).toEqual(['trials'])
     expect(toysWith('ghosts').sort()).toEqual(ids)
   })
 

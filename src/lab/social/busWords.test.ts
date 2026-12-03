@@ -47,7 +47,12 @@ import {
   type Line,
   type View,
 } from './busWords'
-import { LIVE_IN_CODE, SHARED_IN_CODE, TURNS_IN_CODE } from './__fixtures__/sharedInCode'
+import {
+  GHOSTS_IN_CODE,
+  LIVE_IN_CODE,
+  SHARED_IN_CODE,
+  TURNS_IN_CODE,
+} from './__fixtures__/sharedInCode'
 
 /*
  * The plan's cast: Ann, Bo, Cy and Dee. Ids sort Bo < Ann < Cy < Dee, and Ann starts the tour, so
@@ -67,6 +72,7 @@ const LAB: Record<string, string> = {
   hex: 'Hex',
   hearts: 'Hearts',
   backgammon: 'Backgammon',
+  trials: 'Bike trials',
 }
 const NOW = 1_000_000
 const rider = (id: string, over: Partial<Rider> = {}): Rider => ({
@@ -219,6 +225,13 @@ describe('the roll (§1.2, 3)', () => {
     expect(faceCard(ann, 'backgammon').kind).toBe('a game to play by turns')
     expect(faceCard(view(ANN, {}, { stars: true }), 'hearts').star).toBe('no star here')
   })
+  it("a face for Bike trials is a race against each other's ghosts, worth no star (3 Dec 2026)", () => {
+    /* friends' best runs this call ride on everybody else's screen there (useCallGhosts): not a
+       table, not a game by turns, and not "a toy to look at" */
+    const ann = view(ANN, { phase: 'choose', faces: ['fourrow', 'trials', 'hearts'] })
+    expect(faceCard(ann, 'trials').kind).toBe("a race against each other's ghosts")
+    expect(faceCard(view(ANN, {}, { stars: true }), 'trials').star).toBe('no star here')
+  })
   it('every toy friends can play together has words of its own on its face', () => {
     /* read from the code, not from ways.ts: a toy that gains a way — a ghost, step 4 — must gain
        its words in the same change, or its face calls it "a toy to look at" */
@@ -232,6 +245,10 @@ describe('the roll (§1.2, 3)', () => {
     for (const toy of TURNS_IN_CODE)
       if (!LIVE_IN_CODE.has(toy))
         expect([toy, faceCard(ann, toy).kind]).toEqual([toy, 'a game to play by turns'])
+    expect(GHOSTS_IN_CODE.size).toBeGreaterThan(0)
+    for (const toy of GHOSTS_IN_CODE)
+      if (!LIVE_IN_CODE.has(toy) && !TURNS_IN_CODE.has(toy))
+        expect([toy, faceCard(ann, toy).kind]).toEqual([toy, "a race against each other's ghosts"])
   })
   it('a roll somebody made for an idle guide is never said to be the guide’s own', () => {
     /* Bo idled past freeAt; the roll came after it, so anybody on the bus may have made it */
@@ -549,6 +566,13 @@ describe('at the stop (§1.2, 8–9)', () => {
     ).toBe('Stop 2 of 5: Backgammon. Challenge a friend to play it by turns.')
     expect(text(view(CY, at({ stops: [stop('hearts')] }), { myToy: 'hearts' }))).toBe(
       'Stop 1 of 5: Hearts. Challenge a friend to play it by turns.',
+    )
+    /* a race against ghosts (3 Dec 2026): each friend's best run there rides on everybody else's
+       screen, so a finish is the thing to do */
+    expect(
+      text(view(CY, at({ stops: [stop('lamps'), stop('trials')] }), { myToy: 'trials' })),
+    ).toBe(
+      "Stop 2 of 5: Bike trials. Race each other's ghosts: your best run rides on everyone's screen.",
     )
     const bo = view(BO, at(), onIt)
     expect(text(bo)).toBe("Your turn to roll next, once everyone's had a moment at Four in a row.")

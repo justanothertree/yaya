@@ -63,7 +63,7 @@ export function WhatsHere({
   const things: Thing[] = [
     onProfile
       ? {
-          icon: '🪪',
+          icon: '🧑',
           label: 'Your profile',
           hint: 'Your page — how you look to everyone else.',
           run: onProfile,

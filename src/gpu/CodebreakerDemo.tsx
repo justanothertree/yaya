@@ -124,7 +124,9 @@ export function CodebreakerDemo() {
      friend's comes with their yes, the challenger's with their first guess — and afterwards it is
      fetched back from lab-move, the one place that will show it, and only to its owner.
      ⚠️ NO PREVIEW: a guess's marks are only known where the other code is. The code to hide
-     starts as a random one, as Sea battle's fleet starts shuffled, so Accept always brings one. */
+     starts as a random one, as Sea battle's fleet starts shuffled, so Accept always brings one.
+     A guess goes on Guess; on the turn that also hides your code the press says so — 🔒 Hide my
+     code and guess — because that one press fixes the code for the whole race. */
   const [hide, setHide] = useState<(number | null)[]>([])
   const [editing, setEditing] = useState<'code' | 'guess'>('guess')
   /** what the match itself has to say about a guess refused here — never the toy's own line */
@@ -396,7 +398,9 @@ export function CodebreakerDemo() {
     const myIn = view ? crackedIn(view, mside) : null
     const theirIn = view ? crackedIn(view, mtheirs) : null
     const last = view?.guesses[view.guesses.length - 1]
-    const shownCode = mplaced ? (view?.codes[mside] ?? myCode) : laying ? hide : null
+    /* the code on its way with a first guess is shown as it goes, not as "not hidden yet" */
+    const hidingNow = !mplaced && !minvited && lm.view?.you === 0 && (lm.sending || lm.hasPending)
+    const shownCode = mplaced ? (view?.codes[mside] ?? myCode) : laying || hidingNow ? hide : null
     const theirCode = view?.codes[mtheirs] ?? null
     const editingCode = matchEditing() === 'code'
     const words = (() => {
@@ -417,7 +421,7 @@ export function CodebreakerDemo() {
         return `${said ? said + ' ' : ''}Hide your code — a random one is ready; tap a place to change it — and make your first guess at theirs.`
       if (myIn !== null && !lm.canPlay)
         return `${said ? said + ' ' : ''}🔓 You cracked it in ${myIn}. ${them} has as many guesses to match it.`
-      return `${said ? said + ' ' : ''}${lm.canPlay ? 'Your guess.' : lm.hasPending ? 'Send it.' : ''}`
+      return `${said ? said + ' ' : ''}${lm.canPlay ? 'Your guess.' : lm.hasPending && !lm.sending ? 'Not sent yet: send it again.' : ''}`
     })()
     const pegRow = (r: { guess: Code; mark: Mark }, i: number, whose: string) => (
       <li
@@ -436,7 +440,8 @@ export function CodebreakerDemo() {
         <Marks m={r.mark} length={length} />
       </li>
     )
-    const making = lm.canPlay || lm.hasPending
+    /** the guess being made, or the one on its way (no preview: the board waits for its marks) */
+    const making = lm.canPlay || lm.hasPending || lm.sending
     return (
       <div className="lab-keys cb-room" onKeyDown={onKey}>
         <MatchBar lm={lm} sides={['the first to guess', 'the second to guess']} />
@@ -594,7 +599,9 @@ export function CodebreakerDemo() {
               )}
               {!minvited && (
                 <button className="btn" onClick={guessInMatch} disabled={!lm.canPlay}>
-                  Guess ({mine.length + 1} of {mset.tries})
+                  {laying
+                    ? '🔒 Hide my code and guess'
+                    : `Guess (${mine.length + 1} of ${mset.tries})`}
                 </button>
               )}
             </div>

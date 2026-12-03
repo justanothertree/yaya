@@ -130,7 +130,7 @@ export function SaveArt({ art, onClose }: { art: Drawing; onClose: () => void })
           aria-pressed={kind === 'still'}
           onClick={() => pick('still')}
         >
-          🖼 Picture
+          🖼️ Picture
         </button>
         <button
           className={'btn' + (kind === 'timelapse' ? ' is-on' : '')}

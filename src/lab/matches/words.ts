@@ -54,8 +54,19 @@ export function resultWords(v: MatchView): string {
   return won ? `🏆 You win${score}!` : `${them} wins${score}.`
 }
 
+/**
+ * Where the viewer's own move stands: none made yet, one chosen and waiting on Send (a confirm toy,
+ * or a send that never arrived), one kept for Send again that cannot be taken back (a performance
+ * whose send never arrived: a ball let go, a putt struck), or one on its way to the server.
+ *
+ * ⚠️ A CHOSEN MOVE'S LINE NAMES NO BUTTON. Each confirm names its own — Take the shot / Aim again,
+ * Play this turn / Undo, Fire and keep this fleet / Move my ships — and a lost send has Send again,
+ * so "Send your move, or undo it" was wrong under all but the last of them.
+ */
+export type MoveState = 'none' | 'chosen' | 'kept' | 'sending'
+
 /** the match's status line, for the match itself */
-export function matchLine(v: MatchView, pending = false): string {
+export function matchLine(v: MatchView, move: MoveState = 'none'): string {
   const them = otherName(v)
   switch (v.status) {
     case 'invited':
@@ -72,11 +83,15 @@ export function matchLine(v: MatchView, pending = false): string {
       return resultWords(v)
     case 'active':
       if (v.turn === v.you)
-        return pending
-          ? 'Send your move, or undo it and choose again.'
-          : v.mode === 'together'
-            ? 'Your turn to move for the two of you.'
-            : 'Your move.'
+        return move === 'sending'
+          ? 'Sending your move…'
+          : move === 'chosen'
+            ? 'Your move is chosen and not sent yet.'
+            : move === 'kept'
+              ? 'Your move is kept as you made it: send it again.'
+              : v.mode === 'together'
+                ? 'Your turn to move for the two of you.'
+                : 'Your move.'
       if (v.canClaim)
         return `${them} hasn’t moved in 7 days. You can claim the win, or keep waiting.`
       return `${them}’s move${v.turnSince ? ` · since ${ago(v.turnSince)}` : ''}.`

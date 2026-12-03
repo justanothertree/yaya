@@ -50,12 +50,23 @@ import {
 } from './bus'
 import { STALLED, phaseLine, saidOf, type BusButton, type View } from './busWords'
 import { ROOM_TOYS } from './tour'
-import { LIVE_IN_CODE, TURNS_IN_CODE } from './__fixtures__/sharedInCode'
+import { GHOSTS_IN_CODE, LIVE_IN_CODE, TURNS_IN_CODE } from './__fixtures__/sharedInCode'
 
-/* toys to roll: every call-table toy, and toys shared by turns alone — ⚠️ NEVER TOYS NOBODY
-   SHARES, which the dice no longer roll (tour.ts's routable), so a list of them here would leave
-   every random ride stopping only at tables. Nobody starts on any of them. */
-const PLAIN = ['hearts', 'spades', 'yacht', 'backgammon', 'dominoes', 'gin', 'cribbage', 'eights']
+/* toys to roll: every call-table toy, toys shared by turns alone, and Bike trials, shared by its
+   ghosts (3 Dec 2026) — ⚠️ NEVER TOYS NOBODY SHARES, which the dice no longer roll (tour.ts's
+   routable), so a list of them here would leave every random ride stopping only at tables. Nobody
+   starts on any of them. */
+const PLAIN = [
+  'hearts',
+  'spades',
+  'yacht',
+  'backgammon',
+  'dominoes',
+  'gin',
+  'cribbage',
+  'eights',
+  'trials',
+]
 const TOYS = [...ROOM_TOYS, ...PLAIN]
 const START = 'sand'
 
@@ -1429,10 +1440,16 @@ describe('a yes stands until a host has heard it (askAgain)', () => {
 })
 
 describe('the dice (rollFaces)', () => {
-  it('the rides here roll toys shared by turns alone besides the tables, never one nobody shares', () => {
-    /* read from the code: a match by turns can be played on each, and none opens a call table */
+  it('the rides here roll toys shared by turns alone, and a race against ghosts, besides the tables, never one nobody shares', () => {
+    /* read from the code: a match by turns can be played on each, or friends' ghosts ride there,
+       and none opens a call table */
     for (const t of PLAIN)
-      expect([t, TURNS_IN_CODE.has(t), LIVE_IN_CODE.has(t)]).toEqual([t, true, false])
+      expect([t, TURNS_IN_CODE.has(t) || GHOSTS_IN_CODE.has(t), LIVE_IN_CODE.has(t)]).toEqual([
+        t,
+        true,
+        false,
+      ])
+    expect(PLAIN.filter((t) => GHOSTS_IN_CODE.has(t))).toEqual(['trials'])
     expect([...ROOM_TOYS].sort()).toEqual([...LIVE_IN_CODE].sort())
   })
   it('draws only from what may be rolled, never a stop or the toy on screen, a table first', () => {

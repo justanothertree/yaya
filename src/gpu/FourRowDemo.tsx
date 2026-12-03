@@ -182,7 +182,8 @@ export function FourRowDemo() {
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
      the grid over whatever else was showing; leaving it puts the toy back as it was. A dropped
-     disc shows at once and waits for Send; the server plays it and the grid comes back. */
+     disc shows at once and goes, as it does on the call's table; the server plays it and the grid
+     comes back. */
   const lm = useLabMatch('fourrow')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()
@@ -251,7 +252,7 @@ export function FourRowDemo() {
     mode === 'bot' && !inMatch && g.turn !== null && g.turn !== g.you && !g.falling
 
   const dropIn = (col: number) => {
-    // in a match the disc waits for Send; the server plays it and the grid comes back
+    // in a match the disc goes now; the server plays it and the grid comes back
     if (inMatch) return void (game.current.g.heights[col] < game.current.g.rows && lm.play(col))
     // in the call the host decides: this asks it, and the board arrives back with everybody's
     if (mode === 'call') return lab.act({ t: 'move', move: col })

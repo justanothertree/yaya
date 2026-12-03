@@ -1,6 +1,15 @@
 import { PET_TALL } from './play'
 import { inPlay } from './budget'
-import { bodyRatio, isMovePart, rigOf, type Box, type Part, type PartKind } from './rig'
+import {
+  bodyRatio,
+  inkBox,
+  isMovePart,
+  kindOf,
+  rigOf,
+  type Box,
+  type Part,
+  type PartKind,
+} from './rig'
 import type { Drawing } from '../draw/strokes'
 
 /**
@@ -540,6 +549,71 @@ function drawnAttacks(parts: Part[], body: Box): Attack[] {
     })
 }
 
+/** Where the paint room's reach ruler goes, on the page: the body's middle and full reach. */
+export type Ruler = { cx: number; cy: number; left: number; right: number; pinched: boolean }
+
+/**
+ * The reach ruler drawn over a hit layer — see hitGuide in the paint room.
+ *
+ * ⚠️ AND THE NUMBERS COME FROM THE SAME SUM drawnAttacks USES, including the rescue for a
+ * body too big for its page: where there is room the far mark sits at 1.6 body-heights, and
+ * where there is not it sits at the edge of the paper, because that is exactly where maximum
+ * reach now lands. A ruler that disagreed with the scoring would be worse than no ruler.
+ *
+ * ⚠️ BUDGET AND ALL, which is part of "the same sum". movesOf measures against inPlay's parts,
+ * where a move part past the allowance is body — so an asleep tell raised over the head makes
+ * the body taller and full reach further. This ruler left every tell out while the "reach · hits
+ * for" beside it counted the asleep one in, and a hit drawn to the far mark read short of full.
+ *
+ * ⚠️ BUT NOT QUITE THE SAME BOX. inkBox pads the ink — 12% a side, half the fattest stroke and
+ * 0.02 — where drawnAttacks measures the parts bare, so the far mark sits somewhat PAST where full
+ * reach begins, never short of it. Left as it is: closing it moves every ruler inward, which wants
+ * looking at on the board rather than deciding from here.
+ *
+ * ⚠️ AND NEVER THE LAYER IT IS DRAWN OVER, ASLEEP OR NOT. An asleep part is body to every OTHER
+ * layer, which is the budget note above — but a hit past the allowance is still the stroke
+ * somebody is aiming, and counted as body each slash pushed the box out after it, so the middle
+ * and the far mark walked away from the pen as it drew. On a new minion's four slots that is any
+ * hit drawn after four other parts, and the wizard adds each part at the end. Left out, the ruler
+ * stands where it stood before the first slash.
+ *
+ * @param allowed as movesOf's: the parts this creature has earned, or -1 for all of them
+ * @param over the layer the ruler is drawn over, whose own ink is what it measures
+ */
+export function reachRuler(art: Drawing, allowed = -1, over = -1): Ruler | null {
+  /* the body, never a move it can throw — the same exclusion drawnAttacks makes, and it is
+     ALL THREE kinds: a spell layer is no more part of the creature than a slash is, so leaving
+     it in moved this ruler the moment somebody drew one, and a tell is a stage of a move for
+     exactly the same reason. This note said "BOTH" until there were three of them, which is
+     the argument for asking one list rather than repeating a condition. */
+  /* ⚠️ only the move parts inPlay keeps AWAKE: an asleep one is body, as it is to drawnAttacks */
+  const parts = rigOf(art)
+  const live = inPlay(parts, allowed)
+  const asleep = new Set(parts.filter((p, i) => live[i].kind !== p.kind).map((p) => p.layer))
+  const body = inkBox({
+    ...art,
+    strokes: art.strokes.filter((k) => {
+      const l = k.l ?? 0
+      return l !== over && (!isMovePart(kindOf(art, l)) || asleep.has(l))
+    }),
+  })
+  if (!body) return null
+  const h = body.y1 - body.y0
+  if (h <= 0.01) return null
+  const cx = (body.x0 + body.x1) / 2
+  const cy = (body.y0 + body.y1) / 2
+  /* ⚠️ the roomier side decides, because that is the side drawnAttacks measures */
+  const room = Math.max(cx, 1 - cx)
+  const at = Math.min(1.6 * h, room)
+  return {
+    cx,
+    cy,
+    left: Math.max(0, cx - at),
+    right: Math.min(1, cx + at),
+    pinched: 1.6 * h > room,
+  }
+}
+
 /** The union of every part's box: the creature, rather than the paper it sits on. */
 function inkOf(parts: Part[]): Box | null {
   let b: Box | null = null
@@ -971,7 +1045,12 @@ const AFTER_PUSH = 0.9
 /** nothing drawn: every stage is the hit's own layer and nothing is slower — see posedAt */
 export const NO_STAGES: Stages = { wind: null, after: null, slow: 0, hang: 0, push: 1 }
 
-export const stagesOf = (art: Drawing): Stages => stagesFrom(rigOf(art))
+/**
+ * @param allowed as movesOf's: -1, the default, for a creature that is only being drawn or posed.
+ * The paint room's wind-up readout passes the budget, so it times the moves the park will build.
+ */
+export const stagesOf = (art: Drawing, allowed = -1): Stages =>
+  stagesFrom(inPlay(rigOf(art), allowed))
 
 export function stagesFrom(parts: Part[]): Stages {
   const wind = parts.find((p) => p.kind === 'tell')
