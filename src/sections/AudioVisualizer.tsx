@@ -3059,16 +3059,18 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                   {party.following ? (
                     <button
                       className="btn"
+                      /* an action, so its words say what pressing does: "✓ Following Ann" said
+                         what was true, with no pressed state to say it as one, and pressing it
+                         stops following — Share this beside it is the switch */
                       onClick={party.stopFollowing}
                       title="Go back to your own settings"
                     >
-                      ✓ Following {party.followingName}
+                      Stop following {party.followingName}
                     </button>
                   ) : (
                     party.offers.map((o) => (
                       /* ghost: somebody else's offer, quieter than your own ◎ Share beside it;
-                         once you join, ✓ Following takes its place, filled — the label says the
-                         state */
+                         once you join, Stop following takes its place, filled like any action */
                       <button
                         key={o.by}
                         className="btn btn-ghost"

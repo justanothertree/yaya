@@ -419,6 +419,77 @@ function flipsLabelledByState(b) {
   return { flip, wrong }
 }
 
+/**
+ * One `{…}` of a button's content, as it reads: a literal is its text, `cond ? 'a' : 'b'` and
+ * `cond && 'a'` are a choice on `cond`, and a value with no choice in it (`{name}`) is `…`.
+ * Anything else — a branch that is not a literal, two choices in one — gives null.
+ */
+function readPart(expr) {
+  const code = blank(expr, { strings: true })
+  const lit = (a, b) => {
+    const m = /^(['"`])([\s\S]*)\1$/.exec(expr.slice(a, b).trim())
+    /* one literal, not two side by side: blanked, its quote is only at its two ends */
+    if (!m || code.slice(a, b).trim().slice(1, -1).includes(m[1])) return null
+    return m[2].replace(/\$\{[^}]*\}/g, '…')
+  }
+  const whole = lit(0, expr.length)
+  if (whole !== null) return whole
+  const ops = operators(expr)
+  if (ops.length === 1 && expr.slice(0, ops[0].at).trim() === ops[0].cond.trim()) {
+    const { at, ternary } = ops[0]
+    const cond = ops[0].cond.replace(/\s+/g, ' ').trim()
+    if (!ternary) {
+      const yes = lit(at + 2, expr.length)
+      return yes === null ? null : { cond, yes, no: '' }
+    }
+    const colon = code.indexOf(':', at + 1)
+    const yes = colon < 0 ? null : lit(at + 1, colon)
+    const no = colon < 0 ? null : lit(colon + 1, expr.length)
+    return yes === null || no === null ? null : { cond, yes, no }
+  }
+  return /\?|&&|\|\|/.test(code) ? null : '…'
+}
+
+/**
+ * What a button SHOWS, state by state: its content with notes and tags dropped and every choice
+ * in it read both ways — one reading per way its conditions can be set, a condition asked twice
+ * counted once, each with the settings it was read under. Asked with `{ hidden: false }` it
+ * leaves out what is aria-hidden, as the name does. Null where any part cannot be read.
+ */
+function shown(content, { hidden = true } = {}) {
+  let text = content.replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, ' ')
+  if (!hidden) text = spoken(text)
+  text = text.replace(/<\/?[A-Za-z][^<>{}]*(?:\{[^{}]*\}[^<>{}]*)*\/?>/g, ' ')
+  const parts = []
+  let from = 0
+  for (let i = text.indexOf('{'); i >= 0; i = text.indexOf('{', i + 1)) {
+    /* JSX text is not code, so only the expression is blanked — an apostrophe in "Don't" is not
+       a quote — the same way nameOf reads it */
+    const inner = blank(text.slice(i), { strings: true })
+    let depth = 0
+    let end = -1
+    for (let j = 0; j < inner.length && end < 0; j++) {
+      if (inner[j] === '{') depth++
+      else if (inner[j] === '}' && --depth === 0) end = i + j
+    }
+    if (end < 0) return null
+    parts.push(text.slice(from, i), readPart(text.slice(i + 1, end)))
+    from = end + 1
+    i = end
+  }
+  parts.push(text.slice(from))
+  if (parts.includes(null)) return null
+  const conds = [...new Set(parts.filter((p) => typeof p === 'object').map((p) => p.cond))]
+  return Array.from({ length: 2 ** conds.length }, (_, k) => {
+    const when = new Map(conds.map((c, n) => [c, Boolean(k & (1 << n))]))
+    const said = parts.map((p) => (typeof p === 'string' ? p : when.get(p.cond) ? p.yes : p.no))
+    return { when, text: said.join('').replace(/\s+/g, ' ').trim() }
+  })
+}
+
+/** the words in a text and nothing else — no glyph, no punctuation, no case */
+const wordsOf = (text) => (text.match(/\p{L}+/gu) ?? []).join(' ').toLowerCase()
+
 describe('the scanner itself', () => {
   /* a checker that has not been made to fail is a checker reporting that it ran (CLAUDE.md §2):
      each of these is the shape of a defect, fed in, and named */
@@ -609,6 +680,31 @@ describe('the scanner itself', () => {
       ),
     ).toBe(null)
   })
+
+  it('reads what a button shows in each state, and refuses what it cannot read', () => {
+    const texts = (src, o) => shown(one(src).content, o)?.map((s) => s.text) ?? null
+    /* a note is not shown, and each branch is read under its own setting */
+    expect(
+      texts(
+        `<button className="btn">{/* a note */}{on ? '📷 Stop my camera' : '📷 Use my camera'}</button>`,
+      ),
+    ).toEqual(['📷 Use my camera', '📷 Stop my camera'])
+    /* a condition asked twice is one condition, and a tag is not a word */
+    expect(
+      texts(`<button><span aria-hidden>{on ? '◉' : '◎'}</span> Share{on ? ' on' : ''}</button>`),
+    ).toEqual(['◎ Share', '◉ Share on'])
+    /* two conditions, every way they can be set */
+    expect(texts(`<button>{a ? 'A' : 'a'}{b && 'B'}</button>`)).toEqual(['a', 'A', 'aB', 'AB'])
+    /* the hidden markers left out, as the name leaves them out */
+    expect(
+      texts(`<button><span aria-hidden>{on ? '◉' : '◎'}</span> Share</button>`, { hidden: false }),
+    ).toEqual(['Share'])
+    /* a value is shown as one, and an apostrophe in the text is not a quote */
+    expect(texts(`<button>Don't stop {party.followingName}</button>`)).toEqual(["Don't stop …"])
+    /* what it cannot read is not a pass */
+    expect(texts(`<button>{on ? words : 'Run'}</button>`)).toBe(null)
+    expect(texts(`<button>{a ? 'x' : b ? 'y' : 'z'}</button>`)).toBe(null)
+  })
 })
 
 describe('a selected button says so in the DOM', () => {
@@ -709,7 +805,7 @@ describe('a .btn with no pressed state says what pressing does', () => {
    * of each branch against a short vocabulary of words that name a press (PRESS, above). A word
    * outside it is a switch that lost its pressed state, or words to change until they say what
    * pressing does, as the park's "🌍 Close this park" did. A press that does more than flip is
-   * not asked here; the switches among those are held by name in the next block.
+   * not asked here; the switches and actions among those are held by name in the next block.
    */
   const asked = BUTTONS.map((b) => ({ b, found: flipsLabelledByState(b) })).filter((x) => x.found)
 
@@ -748,8 +844,10 @@ describe('a label that names a state, decided one button at a time', () => {
    * ▶ Play / ↻ Play again, Roll / Roll again, Fullscreen / Leave fullscreen, Remove / Remove….
    * A skip list of those would be a list of names, not a rule. The block above asks the one shape
    * where it can (a bare flip); the rest that were decided are written down here, each with why,
-   * and the test holds them to it: a switch keeps `aria-pressed` under ONE name, an opener says
-   * `aria-expanded`, and the action that closes the park says so in the branch that closes it.
+   * and the test holds them to it: a switch keeps `aria-pressed` under ONE name, never a label
+   * held over words that change, an opener says `aria-expanded`, an action whose words were
+   * once a state says what pressing does in each state, and the action that closes the park
+   * says so in the branch that closes it.
    *
    * ⚠️ AND THIRTY MORE OF THE NINETY-SIX were switches the first two passes missed, back here:
    * every Lab sound toggle, Rain's mic, Shadowbox's take, Mines' marking, Paint's dropper and
@@ -814,7 +912,7 @@ describe('a label that names a state, decided one button at a time', () => {
       file: 'src/sections/PaintRoom.tsx',
       name: 'Copy a colour',
       pressed: 'dropper',
-      why: '"Choose a spot" while armed is an instruction about the picture, not the press, which disarms; it stays on screen for a phone, outside the name',
+      why: '"Choose a spot" while armed is an instruction about the picture, not the press, which disarms; the room says it on its note line, so the words on the button are its name in both states',
     },
     {
       file: 'src/sections/PaintRoom.tsx',
@@ -908,6 +1006,23 @@ describe('a label that names a state, decided one button at a time', () => {
       const found = inFile(file).filter((b) => fixedName(b) === name)
       expect(found.length, `one button named "${name}" — ${why}`).toBe(1)
       expect(attr(found[0].tag, 'aria-pressed'), why).toBe(`{${pressed}}`)
+      /**
+       * ⚠️ AND A NAME IN `aria-label` IS NOT A WAY TO CHANGE THE WORDS. A fixed name is there so
+       * the words do not change with the state; an `aria-label` can hold one name over words that
+       * do, and then what you read and what it is called part company. Paint's dropper read
+       * "Choose a spot" while armed and was named "Copy a colour", so a voice-control user saying
+       * the words on it found nothing (WCAG 2.5.3, label in name). Where the name is a label,
+       * the words on screen — the hidden ones too, since you can see them — are the same in
+       * every state; a glyph that changes is a picture of the state, and has no words to differ.
+       */
+      if (attr(found[0].tag, 'aria-label') !== null) {
+        const states = shown(found[0].content)
+        expect(states, 'a label this can read').not.toBeNull()
+        expect(
+          [...new Set(states.map((s) => wordsOf(s.text)))],
+          `the words on "${name}" are the words in every state — ${why}`,
+        ).toHaveLength(1)
+      }
     })
 
   /**
@@ -945,6 +1060,53 @@ describe('a label that names a state, decided one button at a time', () => {
         STATES.map((s) => attr(found[0].tag, s)).filter((v) => v !== null),
         why,
       ).toEqual([])
+    })
+
+  /**
+   * Actions whose words were once a state, held by name: each press does more than flip one
+   * boolean, so the rule above cannot ask it, and none carries a pressed state to be asked about
+   * — so until this list, putting "📷 Camera off" back on Mirror's button left every test green.
+   * The first word of each state's label is pinned against the condition the label is written
+   * on, so a state word put back is red, and so are the two words swapped.
+   *
+   * ⚠️ A LIST BECAUSE THE RULE IT WOULD BE IS NOT ONE. Asked of every .btn with no aria state,
+   * "a branch starting with an -ing word or ending in on / off" named 54 labels on 3 Dec 2026, and
+   * nearly all of them were "Saving…", "Sending…", "Signing in…": a disabled button saying what it
+   * is busy with, which is the right thing for it to say.
+   */
+  const ACTIONS = [
+    {
+      file: 'src/gpu/MirrorDemo.tsx',
+      press: /\btoggleCamera\(/,
+      cond: "camera === 'on'",
+      first: ['stop', 'use'],
+      why: '"📷 Camera off" while the camera was on read as the state it was not, and pressing it turned the camera off',
+    },
+    {
+      file: 'src/sections/AudioVisualizer.tsx',
+      press: /\bparty\.stopFollowing\b/,
+      first: ['stop'],
+      why: '"✓ Following Ann" said what was true, with no pressed state to say it as one, and pressing it stops following — Share this beside it is the switch',
+    },
+  ]
+  for (const { file, press, cond, first, why } of ACTIONS)
+    it(`${file}: "${first.join('" / "')}" is an action that says what pressing does`, () => {
+      const found = inFile(file).filter((b) => press.test(attr(b.tag, 'onClick') ?? ''))
+      expect(found.length, why).toBe(1)
+      const [b] = found
+      expect(
+        [...STATES, 'aria-expanded'].map((s) => attr(b.tag, s)).filter((v) => v !== null),
+        why,
+      ).toEqual([])
+      const states = shown(b.content)
+      expect(states, 'a label this can read').not.toBeNull()
+      if (cond !== undefined)
+        for (const s of states)
+          expect(s.when.has(cond), `the label is written on ${cond}`).toBe(true)
+      expect(
+        states.map((s) => firstWord(s.text)),
+        why,
+      ).toEqual(states.map((s) => (cond === undefined || s.when.get(cond) ? first[0] : first[1])))
     })
 
   it('src/park/ParkRoom.tsx: the button that closes the park says so', () => {

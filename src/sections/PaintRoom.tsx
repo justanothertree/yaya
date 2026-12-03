@@ -3893,23 +3893,24 @@ export function PaintRoom() {
            *
            * ⚠️ IT SAYS WHAT IT IS IN WORDS. A control explained only by a `title` is a
            * control unexplained on every phone on this site — the rule the games bar follows for
-           * the same reason — and the label changes while it is armed, because on a touch screen
-           * there is no hover to tell you the room is waiting for you to point at something.
+           * the same reason — and while it is armed the room says what it is waiting for on its
+           * note line, because on a touch screen there is no hover to tell you the next press on
+           * the picture takes a colour rather than painting one.
            */}
           <button
             type="button"
             className={'btn paint-dropper' + (dropper ? ' is-on' : '')}
-            /* ⚠️ A SWITCH UNDER ONE NAME. "Choose a spot" is an instruction about the picture,
-               not about this button — pressing it disarms — so with no pressed state it was
-               announced as a command it does not carry out. It is "Copy a colour", pressed
-               while armed; the words on it still change, because the phone has no hover to say
-               the room is waiting (above), and a name in `aria-label` keeps them out of the name. */
+            /* ⚠️ A SWITCH UNDER ONE NAME, AND THE NAME IS THE WORDS ON IT. Armed, it used to read
+               "Choose a spot" — an instruction about the picture, not about this button, since
+               pressing it disarms — and with a fixed `aria-label` over it, what you read and what
+               it was called were different words, so a voice-control user saying the ones on
+               screen found nothing (WCAG 2.5.3). It reads "Copy a colour" either way, pressed
+               while armed; the instruction moved to the room's note line, below. */
             aria-pressed={dropper}
-            aria-label="Copy a colour"
             title="Take a colour that is already in the picture"
             onClick={() => setDropper((v) => !v)}
           >
-            <span aria-hidden>💧</span> {dropper ? 'Choose a spot' : 'Copy a colour'}
+            <span aria-hidden>💧</span> Copy a colour
           </button>
           {/**
            * ⚠️ PAPER IS FOLDED AWAY, and the reason is how often each one is wanted rather than
@@ -4254,6 +4255,15 @@ export function PaintRoom() {
         {note && (
           <p className="muted paint-note" role="status">
             {note}
+          </p>
+        )}
+        {/* ⚠️ THE ARMED DROPPER'S WORDS, ON A LINE OF THEIR OWN rather than in `note`, the way
+          the text tool says how it works for as long as it is the tool. Set into `note`, the
+          disarm would clear whatever else it held — the text tool's instructions while T is
+          still the tool, or a "Kept" that has not timed out yet. */}
+        {dropper && (
+          <p className="muted paint-note" role="status">
+            Choose a spot on the picture to copy its colour.
           </p>
         )}
 
