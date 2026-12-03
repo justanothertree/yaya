@@ -956,5 +956,5 @@ twice.
     Shift+Tab back, and hands the focus to the status line while the shot flies.
 15. **Below 820 px every match corner stops 56 px short of its room's right edge** (3B, 3 Dec),
     and while the chat floats every corner stops short of the chat. A pair of buttons that does not
-    fit wraps: Fire and keep this fleet and Move my ships take two rows from 320 to 414 and from 700
+    fit wraps: Fire and keep this fleet and Move my ships take two rows from 320 to 418 and from 700
     to 764, rather than sit under Back to top or the chat.
