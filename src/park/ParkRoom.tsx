@@ -1421,6 +1421,10 @@ export function ParkRoom({
    * ⚠️ THE PARK IS WHERE A BUDGET MEANS ANYTHING, because the park is where a part becomes an
    * ability. The paint room draws every layer and always will — over-budget parts are asleep,
    * not deleted, and a sleeping part still breathes with the rest of the body. See inPlay.
+   *
+   * ⚠️ BUT ITS FIGHT READOUTS ASK THE SAME BUDGET, the same way this does — wins by name, through
+   * the store — because they are a prediction of this room. They did not, for a long time, and
+   * Paint showed `✓ hit` on a minion that walked in here with no hit.
    */
   /* ⚠️ READ THROUGH THE STORE, not called during render. winsWith reads localStorage, which
      React cannot see changing — subscribing means a slot earned this session takes effect
