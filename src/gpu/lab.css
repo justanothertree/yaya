@@ -7176,6 +7176,14 @@ div.beat-banner {
   border: 2px solid #e6a700;
   background: color-mix(in oklab, #ffd34d, transparent 70%);
 }
+/* a box that would score 0, asking once before it is crossed out (YachtDemo): the question is
+   the box itself, in its own row, so the second press lands where the first did */
+.yt-box.is-asking {
+  border: 2px solid #c2410c;
+  background: color-mix(in oklab, #c2410c, transparent 80%);
+  font-size: 0.8rem;
+  line-height: 1.1;
+}
 .yt-done {
   font-weight: 700;
 }
@@ -7600,11 +7608,17 @@ div.beat-banner {
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
 }
 /* ⚠️ AND CLEAR OF BACK TO TOP, which a phone lifts above its bottom bar (index.css) to exactly
-   the height this corner sticks at. Send and Undo sit on the left and never reached it, but a
-   sentence runs the full width: measured at 375, the arrow (x 315-363, z-index 30, over this
-   corner's 2) covered the end of "…this is the board now." by 291 px² and of a 403's sentence by
-   250. Short of the arrow's column, the corner stops before it rather than under it. */
+   the height this corner sticks at, with z-index 30 over this corner's 2. A sentence runs the full
+   width: measured at 375, the arrow (x 315-363) covered the end of "…this is the board now." by
+   291 px² and of a 403's sentence by 250. And a pair of buttons that say what they do reaches it
+   too: Sea battle's "Fire and keep this fleet" and "Move my ships" end at x 332, and the arrow
+   covered up to 29% of Move my ships at 320, 26% at 360, 13% at 375 and 1.4% at 390, where a tap
+   on the covered end scrolled the page to the top and took nothing back (3 Dec). So every corner,
+   said or not, stops short of the arrow's column, and a pair of buttons that does not fit wraps.
+   ⚠️ BOTH SELECTORS: `.match-send.is-said` above sets 100% and outranks a bare `.match-send`, so
+   naming only the bare one gave every sentence the arrow back (15% of a lost shot's at 360). */
 @media (max-width: 819.98px) {
+  .match-send,
   .match-send.is-said {
     max-width: calc(100% - 56px);
   }
@@ -7615,8 +7629,11 @@ div.beat-banner {
    — and a tap on those words landed in the chat. So while the chat floats, the corner ends before
    it: the chat's own 22rem, in the same fluid rem it is drawn in, plus 6rem for the page's gutter
    on the left (49-64px across 700-1440), the chat's on the right, a classic scrollbar and some air.
-   The sentence wraps instead; Send again and Undo sit on the left and never met it. */
-html:has(.lab-chat.is-floating) .match-send.is-said {
+   The sentence wraps instead, and so do the buttons: Send and Undo never met the chat, but Move my
+   ships, beside Fire and keep this fleet, ran under it by up to 23% at 700, 9.8% at 710 and 3.3%
+   at 720, and a tap on the covered end landed in the chat (3 Dec). This outranks both rules
+   above. */
+html:has(.lab-chat.is-floating) .match-send {
   max-width: min(100%, calc(100vw - 22rem - 6rem));
 }
 .match-send .btn {

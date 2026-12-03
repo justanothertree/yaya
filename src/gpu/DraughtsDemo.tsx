@@ -32,6 +32,7 @@ import { MatchBar, MatchSend } from '../lab/matches/MatchBar'
 import { MatchChallenge } from '../lab/matches/MatchChallenge'
 import { useSignedIn } from '../lab/matches/useSignedIn'
 import { otherName } from '../lab/matches/words'
+import { onlyOne } from '../lab/matches/forced'
 
 /** 'call': the room shared with friends in your call (src/lab/social/useLabRoom.ts) */
 type Mode = 'bot' | 'two' | 'call'
@@ -119,15 +120,30 @@ export function DraughtsDemo() {
           : sides[w - 1]
   const verb = (w: Who, plain: string, s: string) => (nameOf(w) === 'You' ? plain : s)
 
+  /**
+   * ⚠️ THE ONE LEGAL MOVE, WHEN THERE IS ONLY ONE, IS PICKED READY — AND NOT PLAYED. Its man shows
+   * picked, every landing of its path lit and every man it takes marked, so a tap on the man or on
+   * any landing plays the whole path; nothing moves until that tap. The same in a match, at the
+   * call's table and alone, because the tap is the same code (forced.ts).
+   */
+  const only = yours ? onlyOne(all) : null
   const candidates = prefix.length
     ? all.filter((m) => same(m.path.slice(0, prefix.length), prefix))
     : []
   const movable = new Set(all.map((m) => m.path[0]))
-  const lit = new Set(candidates.map((m) => m.path[prefix.length]).filter((x) => x !== undefined))
-  // pieces already jumped in a take that is still going
+  const lit = only
+    ? new Set(only.path.slice(1))
+    : new Set(candidates.map((m) => m.path[prefix.length]).filter((x) => x !== undefined))
+  // pieces already jumped in a take that is still going, or all a forced take will jump
   const jumped = new Set(
-    candidates.length ? candidates[0].taken.slice(0, Math.max(0, prefix.length - 1)) : [],
+    only
+      ? only.taken
+      : candidates.length
+        ? candidates[0].taken.slice(0, Math.max(0, prefix.length - 1))
+        : [],
   )
+  /** the man shown picked: the only move's, else the one the player picked */
+  const sel = only ? only.path[0] : prefix[0]
 
   const apply = (m: Move) => {
     const by = game.turn
@@ -164,8 +180,25 @@ export function DraughtsDemo() {
     )
   }
 
+  /** a whole move, made: to the server in a match, to the host at the call's table, else here */
+  const go = (m: Move, forced = false) => {
+    if (inMatch) {
+      // in a match the move goes now; the server plays it and the board comes back
+      setPrefix([])
+      lm.play(m.path, { only: forced })
+    } else if (room) {
+      // in the call the host decides: this asks it, and the board comes back with everybody's
+      setPrefix([])
+      lab.act({ t: 'move', move: m.path })
+    } else apply(m)
+  }
   const tap = (i: number) => {
     if (!yours) return
+    // the only move: a tap on its man or on any landing of its path plays all of it
+    if (only) {
+      if (only.path.includes(i)) go(only, true)
+      return
+    }
     if (movable.has(i) && (prefix.length <= 1 || !lit.has(i))) {
       setPrefix(prefix[0] === i ? [] : [i])
       return
@@ -173,15 +206,7 @@ export function DraughtsDemo() {
     if (!lit.has(i)) return
     const next = [...prefix, i]
     const done = all.find((m) => same(m.path, next))
-    if (done && inMatch) {
-      // in a match the move goes now; the server plays it and the board comes back
-      setPrefix([])
-      lm.play(done.path)
-    } else if (done && room) {
-      // in the call the host decides: this asks it, and the board comes back with everybody's
-      setPrefix([])
-      lab.act({ t: 'move', move: done.path })
-    } else if (done) apply(done)
+    if (done) go(done)
     else setPrefix(next)
   }
   /**
@@ -251,10 +276,10 @@ export function DraughtsDemo() {
     const o = owner(p)
     const what = o ? `${sides[o - 1]} ${isKing(p) ? 'king' : 'man'}` : 'empty'
     const extra = [
-      prefix[0] === i ? 'picked' : '',
+      sel === i ? (only ? 'picked: the only move' : 'picked') : '',
       lit.has(i) ? 'can go here' : '',
       jumped.has(i) ? 'being taken' : '',
-      saved.hints && yours && !prefix.length && movable.has(i) ? 'can move' : '',
+      saved.hints && yours && !only && !prefix.length && movable.has(i) ? 'can move' : '',
     ].filter(Boolean)
     return `${squareName(i)}: ${what}${extra.length ? `, ${extra.join(', ')}` : ''}`
   }
@@ -388,11 +413,11 @@ export function DraughtsDemo() {
                 'dr-sq',
                 o ? `is-p${o}` : '',
                 isKing(p) ? 'is-king' : '',
-                prefix[0] === i ? 'is-picked' : '',
+                sel === i ? 'is-picked' : '',
                 prefix.slice(1).includes(i) ? 'is-path' : '',
                 lit.has(i) ? 'is-lit' : '',
                 jumped.has(i) ? 'is-jumped' : '',
-                saved.hints && yours && !prefix.length && movable.has(i) ? 'can-move' : '',
+                saved.hints && yours && !only && !prefix.length && movable.has(i) ? 'can-move' : '',
                 marks.has(i) ? 'is-last' : '',
               ]
                 .filter(Boolean)
@@ -410,6 +435,11 @@ export function DraughtsDemo() {
           )
         })}
       </div>
+      {only && (
+        <p className="muted mc-note">
+          One move only, picked for you: tap the man or where it lands to play it.
+        </p>
+      )}
       {inMatch && <MatchSend lm={lm} />}
       {mode === 'bot' && !inMatch && (
         <p className="sun-reading">

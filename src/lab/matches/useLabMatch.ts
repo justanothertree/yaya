@@ -29,12 +29,15 @@ import { matchHash } from './words'
  *
  * ⚠️ A MOVE GOES BY THE ACT THAT MAKES IT, as it does on a call's table. `play` reads the toy's row
  * in games.ts (`MatchTurn`): on a `tap` toy the tap that completes the move sends it — the point,
- * the pit, the landing that finishes a path — and on a `perform` toy the moment the performance is
- * a move does; only a `confirm` toy proposes it and waits for Send, with Undo beside it (Pool's
- * shot and Backgammon's whole turn for good; every row says why). Whatever goes, `lab-move` plays
- * it by the toy's own rules against the board at `seq` and refuses it if somebody moved first.
- * Nothing is ever sent without the player's own act, and a forced move is never played for them:
- * `only` says the turn had one move, and the caller passes it only from the player's tap.
+ * the pit, the landing that finishes a path, the press that names it — and on a `perform` toy the
+ * moment the performance is a move does (a ball let go, a putt released); only a `confirm` toy
+ * proposes it and waits for Send, with Undo beside it (Pool's shot and Backgammon's whole turn;
+ * every row says why). `choose` proposes on any toy, for the one move whose confirm belongs to
+ * the move rather than the toy: Sea battle's first shot, which also fixes the fleet for the game.
+ * Whatever goes, `lab-move` plays it by the toy's own rules against the board at `seq` and refuses
+ * it if somebody moved first. Nothing is ever sent without the player's own act, and a forced
+ * move is never played for them (forced.ts): `only` says the turn had one move, and the caller
+ * passes it only from the player's tap on that move.
  *
  * ⚠️ A MOVE ON ITS WAY IS SHOWN, AND IS THE ONLY ONE. For the round trip it is `flying`: on the
  * board (`shown`), `sending` true, `canPlay` false — a tap that looked as if it did nothing would be
@@ -317,6 +320,17 @@ export function useLabMatch(
     else fly(move, true)
     return true
   }
+  /**
+   * Propose a move for Send, whatever the toy's row says: the one move of a toy whose confirm
+   * protects something the rest of its moves do not (Sea battle's first shot fixes the fleet).
+   * True if it is a move.
+   */
+  const choose = (m: unknown) => {
+    if (!view || !ready(m)) return false
+    setSendError(null)
+    setChosen({ m, at: view.seq })
+    return true
+  }
   const undo = () => {
     if (!canUndo) return
     setChosen(null)
@@ -365,6 +379,7 @@ export function useLabMatch(
        (`held` gone, `chosen` not) has answered it: maybe it landed, maybe the board moved on */
     sendError: chosen?.lost && !held ? null : sendError,
     play,
+    choose,
     undo,
     send,
     commit,

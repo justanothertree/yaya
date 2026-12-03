@@ -17,13 +17,21 @@
  * legal move each side has, so "the move that went" cannot be read off an opening position, and a
  * send at the wrong `seq` (every view is at 5) or for the wrong square fails.
  */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ComponentType } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MatchError, type MatchView } from '../lab/matches/cloud'
 import { MatchSend } from '../lab/matches/MatchBar'
 import type { LabMatch } from '../lab/matches/useLabMatch'
 import { MATCH_TOYS } from '../lab/matches/games'
+import {
+  BACKGAMMON_FORCED,
+  BACKGAMMON_FORCED_POINTS,
+  BACKGAMMON_OPENING,
+  CHESS_FORCED,
+  DRAUGHTS_FORCED,
+  DRAUGHTS_FORCED_JUMPS,
+} from '../lab/matches/forcedFixtures'
 import {
   act as roomAct,
   openRoom,
@@ -35,14 +43,30 @@ import {
   type Seat,
   type Wire,
 } from '../lab/social/room'
-import { colOf, rowOf } from './draughts'
+import { BACKGAMMON_KEY, type Pos } from './backgammon'
+import { CHESS_KEY } from './chess'
+import { chessRules } from './chessRoom'
+import { colOf, moves as draughtsMoves, rowOf } from './draughts'
+import { draughtsRules } from './draughtsRoom'
 import { rescueFocus } from './focusRescue'
 import { HOLES } from './halma'
+import { at, emptyBuild } from './shadowbox'
 import { PASS } from './goboard'
 import { goRules, type GoGame } from './goRoom'
 import { SWAP } from './hexRoom'
-import { clueOf, randomBox, type BoxGame } from './shadowboxRoom'
+import { clueOf, randomBox, standIn, type BoxGame } from './shadowboxRoom'
 import { ArtilleryDemo } from './ArtilleryDemo'
+import { BackgammonDemo } from './BackgammonDemo'
+import { BowlingDemo } from './BowlingDemo'
+import { CodebreakerDemo } from './CodebreakerDemo'
+import { DiceDemo } from './DiceDemo'
+import { EightsDemo } from './EightsDemo'
+import { PuttDemo } from './PuttDemo'
+import { RpsDemo } from './RpsDemo'
+import { SeaBattleDemo } from './SeaBattleDemo'
+import { ShadowboxDemo } from './ShadowboxDemo'
+import { ShutDemo } from './ShutDemo'
+import { YachtDemo } from './YachtDemo'
 import { BreakthroughDemo } from './BreakthroughDemo'
 import { ChessDemo } from './ChessDemo'
 import { CubeDemo } from './CubeDemo'
@@ -59,7 +83,6 @@ import { MancalaDemo } from './MancalaDemo'
 import { MorrisDemo } from './MorrisDemo'
 import { PoolDemo } from './PoolDemo'
 import { ReversiDemo } from './ReversiDemo'
-import { ShadowboxDemo } from './ShadowboxDemo'
 import { UltimateDemo } from './UltimateDemo'
 
 const net = vi.hoisted(() => {
@@ -69,6 +92,12 @@ const net = vi.hoisted(() => {
     sends: [] as unknown[][],
     /** how lab-move answers the next send: never, unless a case says otherwise */
     answer: null as null | (() => Promise<unknown>),
+    /** what lab-move shows the viewer of their own hidden side: a fleet, a code, a hand */
+    hidden: null as unknown,
+    /** the computer's next replies at chess, as UCI, for the case that plays alone; else its own */
+    chessReplies: [] as string[],
+    /** where a game of backgammon alone starts, for the case that needs a forced roll alone */
+    bgStart: null as unknown,
     /** every other call to the server a press makes: a rematch's challenge, a resign, a claim */
     other: [] as unknown[][],
     /** the call's table, as useLabRoom hands it to the toy, when a case sits at one */
@@ -101,6 +130,25 @@ vi.mock('../lab/matches/useMatchChat', () => ({
   }),
 }))
 vi.mock('../lab/matches/useSignedIn', () => ({ useSignedIn: () => true }))
+vi.mock('./chess', async (orig) => {
+  const real = await orig<typeof import('./chess')>()
+  return {
+    ...real,
+    choose: (...a: Parameters<typeof real.choose>) => {
+      const next = net.chessReplies.shift()
+      const m =
+        next && real.moves(a[0]).find((x) => `${real.sqName(x.from)}${real.sqName(x.to)}` === next)
+      return m ?? real.choose(...a)
+    },
+  }
+})
+vi.mock('./backgammon', async (orig) => {
+  const real = await orig<typeof import('./backgammon')>()
+  return {
+    ...real,
+    startPos: () => (net.bgStart ? (structuredClone(net.bgStart) as Pos) : real.startPos()),
+  }
+})
 vi.mock('../lab/matches/cloud', async (orig) => {
   const real = await orig<typeof import('../lab/matches/cloud')>()
   return {
@@ -110,6 +158,7 @@ vi.mock('../lab/matches/cloud', async (orig) => {
       net.sends.push(a)
       return net.answer ? net.answer() : new Promise(() => {})
     },
+    myHidden: async () => structuredClone(net.hidden),
     challenge: (...a: unknown[]) => {
       net.other.push(['lab_match_challenge', ...a])
       return new Promise(() => {})
@@ -121,6 +170,17 @@ vi.mock('../lab/matches/cloud', async (orig) => {
     claimMatch: (...a: unknown[]) => {
       net.other.push(['lab_match_claim', ...a])
       return new Promise(() => {})
+    },
+  }
+})
+/* the GPU stage, which has no device here: it says it is live, so a toy that keeps its match's
+   controls behind a working GPU (Shadow box) shows them, and draws nothing */
+vi.mock('./LabStage', async () => {
+  const { useEffect } = await import('react')
+  return {
+    LabStage: ({ onLive }: { onLive?: (live: boolean) => void }) => {
+      useEffect(() => onLive?.(true), [onLive])
+      return null
     },
   }
 })
@@ -156,16 +216,21 @@ function playedIn(rules: AnyRules, plies: number, cands: unknown[], g = rules.fr
 const range = (n: number) => Array.from({ length: n }, (_, i) => i)
 const pairs = (n: number) => range(n * n).map((k) => [Math.floor(k / n), k % n])
 
-/** mount `Toy` on a match at seq 5, the viewer in seat `you` and to move */
+/**
+ * mount `Toy` on a match at seq 5, the viewer in seat `you` and to move — or, `watching`, with Bo
+ * to move and the viewer looking on
+ */
 async function open(
   Toy: ComponentType,
   demo: string,
   settings: Record<string, unknown>,
   g: unknown,
   you: Seat = 0,
+  { watching = false } = {},
 ) {
   const rules = MATCH_TOYS[demo].rulesFor(settings)!
-  expect(rules.turn(g)).toBe(you)
+  const turn = rules.turn(g) as Seat
+  expect(turn === you).toBe(!watching)
   net.view = {
     id: 'm1',
     demo,
@@ -178,7 +243,7 @@ async function open(
     you,
     status: 'active',
     seq: SEQ,
-    turn: you,
+    turn,
     turnSince: null,
     canClaim: false,
     result: null,
@@ -188,7 +253,7 @@ async function open(
   } satisfies MatchView
   location.hash = `#lab?demo=${demo}&match=m1`
   render(<Toy />)
-  await screen.findByText('Your move.')
+  await screen.findByText(watching ? 'Bo’s move.' : 'Your move.')
   /* ⚠️ AND THEN LET THE TOY CATCH UP. The line is MatchBar's, rendered in the same commit as the
      board, but a canvas toy copies the match's board into its own ref in a passive effect, which
      can run after findByText has already returned. Measured without this: Reversi sent nothing in 1
@@ -200,6 +265,15 @@ async function open(
   return rules
 }
 
+/** the toy's hints turned off, as a player who turned them off has them kept, for this case only */
+const hintsOff = (key: string) => {
+  localStorage.setItem(key, JSON.stringify({ hints: false }))
+  onTestFinished(() => localStorage.removeItem(key))
+}
+/** the square a jump from `a` to `b` passes over: between them on the diagonal, by the board */
+const overName = (a: number, b: number) =>
+  `${'abcdefgh'[(colOf(a) + colOf(b)) / 2]}${8 - (rowOf(a) + rowOf(b)) / 2}`
+
 /** what went to lab-move, read the way the server reads it */
 const sent = (rules: AnyRules) =>
   net.sends.map(([id, at, m]) => [id, at, JSON.stringify(rules.readMove(m))])
@@ -210,12 +284,27 @@ const sendLeft = () =>
   screen.queryAllByRole('button').some((b) => /^(Send|Take the shot)/.test(b.textContent ?? ''))
 /** every button on the page, a board's own included (Go's and Chess's points are gridcells) */
 const buttons = () => [...document.querySelectorAll('button')]
+/**
+ * every status line on the page (the match bar's, and the toy's own lines and notes) telling the
+ * player to send, while no button on it says Send: a toy that names its own confirm (Take the
+ * shot, Play this turn, Fire and keep this fleet) or sends on the tap must not be described as
+ * waiting on a Send that is not there. The rules' prose is not asked: Pool's "send a ball to a
+ * cushion" is about the ball.
+ */
+const sendWithoutSend = () =>
+  buttons().some((b) => /^Send\b/.test(b.textContent ?? ''))
+    ? []
+    : [...document.querySelectorAll('p.mc-line, p.mc-note')]
+        .map((p) => p.textContent ?? '')
+        .filter((t) => /\bsend\b/i.test(t))
 /** a board button, by the name the toy gives its square */
 const square = (name: string) => {
   const b = buttons().find((x) => (x.getAttribute('aria-label') ?? '').split(':')[0] === name)
   if (!b) throw new Error(`no square named ${name}`)
   return b
 }
+/** a draughts square by the name the toy gives it: its column letter and row from the bottom */
+const drName = (i: number) => `${'abcdefgh'[colOf(i)]}${8 - rowOf(i)}`
 const press = (el: Element) => act(() => void fireEvent.click(el))
 const key = (el: Element, k: string) => act(() => void fireEvent.keyDown(el, { key: k }))
 
@@ -271,7 +360,7 @@ const askedInMatch = async (byKeys: boolean) => {
 }
 
 /**
- * Go at a call's table: Ann's tab and Bo's, each holding a room made and moved by room.ts's own
+ * A toy at a call's table: Ann's tab and Bo's, each holding a room made and moved by room.ts's own
  * protocol. Ann hosts, hers being the lower id, unless `annHosts` is false: then Bo's tab has the
  * lower id, and what Ann does is asked of him and comes back as his `state`. The wire between them
  * delivers at once, unless `hold` has been called: then it waits for `deliver`, the round trip a
@@ -279,12 +368,12 @@ const askedInMatch = async (byKeys: boolean) => {
  * `net.acted` and done as useLabRoom's act() does it, and refused, as that is, while the table is
  * not live.
  */
-function goTable(annHosts = true) {
+function callTable<G, M>(rules: Rules<G, M>, demo: string, annHosts = true) {
   const tabs = ['ann', 'bo'] as const
   type Tab = (typeof tabs)[number]
   /** each tab's id in the call: the lowest present hosts */
   const idOf: Record<Tab, string> = { ann: 'ann', bo: annHosts ? 'bo' : 'al' }
-  const rooms = {} as Record<Tab, Room<GoGame>>
+  const rooms = {} as Record<Tab, Room<G>>
   const wire: { from: Tab; body: Wire }[] = []
   const send = (from: Tab, out: Wire[]) => wire.push(...out.map((body) => ({ from, body })))
   let live = true
@@ -297,7 +386,7 @@ function goTable(annHosts = true) {
       act: (a) => {
         if (!live) return
         net.acted.push(a)
-        by('ann', a as Action<number>)
+        by('ann', a as Action<M>)
       },
     }
     net.tell()
@@ -307,14 +396,14 @@ function goTable(annHosts = true) {
       const { from, body } = wire.shift()!
       for (const to of tabs) {
         if (to === from) continue
-        const r = receive(goRules, rooms[to], idOf[from], body, 0)
+        const r = receive(rules, rooms[to], idOf[from], body, 0)
         rooms[to] = r.room
         send(to, r.out)
       }
     }
   }
-  const by = (tab: Tab, a: Action<number>) => {
-    const s = roomAct(goRules, rooms[tab], a)
+  const by = (tab: Tab, a: Action<M>) => {
+    const s = roomAct(rules, rooms[tab], a)
     rooms[tab] = s.room
     send(tab, s.out)
     if (!held) flush()
@@ -322,13 +411,13 @@ function goTable(annHosts = true) {
   }
   // each tab opens its room and says hello, then sees the other on the toy; the first act delivers
   for (const tab of tabs) {
-    const s = openRoom(goRules, 'go', idOf[tab], 0)
+    const s = openRoom(rules, demo, idOf[tab], 0)
     rooms[tab] = s.room
     send(tab, s.out)
   }
   for (const tab of tabs) {
     const s = present(
-      goRules,
+      rules,
       rooms[tab],
       tabs.filter((x) => x !== tab).map((x) => idOf[x]),
       0,
@@ -355,6 +444,8 @@ function goTable(annHosts = true) {
     },
   }
 }
+/** Go at a call's table (callTable) */
+const goTable = (annHosts = true) => callTable<GoGame, number>(goRules, 'go', annHosts)
 /**
  * Ann at the table in `seat`, Bo has just passed, and Pass… is pressed: from the keys or not.
  * Ann hosts unless `annHosts` is false.
@@ -400,6 +491,9 @@ beforeEach(() => {
   net.view = null
   net.sends = []
   net.answer = null
+  net.hidden = null
+  net.chessReplies = []
+  net.bgStart = null
   net.other = []
   net.call = null
   net.acted = []
@@ -788,7 +882,9 @@ describe('one-tap boards send on the tap', () => {
       })
     })
 
-    it('an ordinary pass hands the focus on to a control, as before: no hint that waits for nothing', async () => {
+    /* a usable control and not the status line: the line can hold the focus too (it has no
+       `disabled` to fail on), and it is only for a question taken away, which this pass is not */
+    it('an ordinary pass hands the focus on to a control, as before: no hint that waits for nothing, and not the line', async () => {
       const rules = MATCH_TOYS.go.rulesFor({})!
       await open(GoDemo, 'go', {}, rules.decode({ moves: [40, 41, 30, 31] }))
       const pass = screen.getByRole('button', { name: 'Pass' })
@@ -798,8 +894,12 @@ describe('one-tap boards send on the tap', () => {
       await act(async () => {
         await new Promise((r) => setTimeout(r, 0))
       })
-      const at = document.activeElement as HTMLButtonElement | null
-      expect(at && at !== document.body && at.isConnected && !at.disabled).toBe(true)
+      const at = document.activeElement as HTMLButtonElement
+      expect({
+        tag: at.tagName,
+        line: at.matches('.mc-line'),
+        usable: at.isConnected && !at.disabled,
+      }).toEqual({ tag: 'BUTTON', line: false, usable: true })
     })
   })
 
@@ -953,24 +1053,31 @@ describe('from-then-to boards send on the tap that completes the move', () => {
     wentOnTap(rules, m)
   })
 
-  it('Draughts: a take', async () => {
+  it('Draughts: a take with a choice of men goes on its landing', async () => {
     const rules = MATCH_TOYS.draughts.rulesFor({})!
-    // seat 1's one move is the take 10 to 17 (docs/2026-11-30-lab-send-on-tap.md)
+    // the top side to move with two takes on, 4 to 13 and 5 to 12 (found by seeded random play):
+    // nothing forced, so the man is picked first and the landing sends, as any other move
     const g = rules.decode({
       moves: [
-        [21, 16],
-        [9, 14],
-        [24, 21],
-        [14, 17],
-        [21, 14],
+        [22, 18],
+        [9, 13],
+        [21, 17],
+        [13, 22],
+        [26, 17],
+        [8, 13],
+        [17, 8],
       ],
     })
+    expect(draughtsMoves(g.g).map((x) => x.path)).toEqual([
+      [4, 13],
+      [5, 12],
+    ])
     await open(DraughtsDemo, 'draughts', {}, g, 1)
-    const name = (i: number) => `${'abcdefgh'[colOf(i)]}${8 - rowOf(i)}`
-    await press(square(name(10)))
+    await press(square(drName(4)))
     expect(net.sends).toEqual([])
-    await press(square(name(17)))
-    wentOnTap(rules, [10, 17])
+    expect(sendLeft()).toBe(false)
+    await press(square(drName(13)))
+    wentOnTap(rules, [4, 13])
   })
 })
 
@@ -1053,18 +1160,11 @@ describe('a confirm stays where it protects something', () => {
     await key(table, 'ArrowUp')
     await key(table, 'Enter')
     expect(net.sends).toEqual([])
+    expect(sendWithoutSend()).toEqual([])
     const take = screen.getByRole('button', { name: 'Take the shot' })
     expect(screen.getByRole('button', { name: 'Aim again' })).toBeTruthy()
     await press(take)
     expect(net.sends).toHaveLength(1)
-  })
-
-  it('Artillery: Fire still proposes the shot until 3B', async () => {
-    const rules = MATCH_TOYS.artillery.rulesFor({})!
-    await open(ArtilleryDemo, 'artillery', {}, rules.fresh('versus'))
-    await press(screen.getByRole('button', { name: /Fire/ }))
-    expect(net.sends).toEqual([])
-    expect(screen.getByRole('button', { name: 'Send move' })).toBeTruthy()
   })
 })
 
@@ -1244,10 +1344,1098 @@ describe('the corner, asked directly', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 
+  /* every toy but Sea battle's first shot leaves the focus to focusRescue.ts's own choice: a
+     corner given no `sendFocus` or `undoFocus` names nowhere, chosen, sending or lost */
+  it('names nowhere for the focus unless a toy asks it to', () => {
+    const named = () =>
+      [...document.querySelectorAll('.match-send button')].map((b) => [
+        b.textContent,
+        b.getAttribute('data-focus-next'),
+      ])
+    render(<MatchSend lm={kept({ sendError: null })} />)
+    expect(named()).toEqual([
+      ['Send move', null],
+      ['Undo', null],
+    ])
+    cleanup()
+    render(<MatchSend lm={kept({ sendError: null, sending: true, busy: true })} />)
+    expect(named()).toEqual([
+      ['Sending…', null],
+      ['Undo', null],
+    ])
+    cleanup()
+    render(<MatchSend lm={kept({})} send="Take the shot" undo="Aim again" />)
+    expect(named()).toEqual([
+      ['Send again', null],
+      ['Aim again', null],
+    ])
+    cleanup()
+    // and what a toy asks for is what it gets
+    render(<MatchSend lm={kept({ sendError: null })} sendFocus=".a" undoFocus=".b" />)
+    expect(named()).toEqual([
+      ['Send move', '.a'],
+      ['Undo', '.b'],
+    ])
+  })
+
   it('is empty when nothing is chosen and nothing failed: a tap toy shows no bar at all', () => {
     const { container } = render(
       <MatchSend lm={kept({ hasPending: false, sendError: null, sending: true })} />,
     )
     expect(container.innerHTML).toBe('')
+  })
+})
+
+/* ── step 3B: the presses, the performances, Sea battle's shots and the forced moves ────────── */
+
+describe('a labelled press sends on the press', () => {
+  it('Ten thousand: Keep and roll, once', async () => {
+    const rules = MATCH_TOYS.dice.rulesFor({})!
+    // a 5 kept and four more rolled; now 1 2 3 4 6 on the table, the 1 the one die that scores
+    const g = rules.decode({
+      log: [
+        [5, 2, 2, 3, 4, 6],
+        [0, 0, 0],
+        [1, 2, 3, 4, 6],
+      ],
+    })
+    await open(DiceDemo, 'dice', {}, g)
+    await press(screen.getByRole('button', { name: 'Die showing 1' }))
+    expect(net.sends).toEqual([])
+    await press(screen.getByRole('button', { name: /^Keep and roll 4/ }))
+    wentOnTap(rules, { keep: [0], bank: false })
+  })
+
+  it('Ten thousand: Keep and bank, once', async () => {
+    const rules = MATCH_TOYS.dice.rulesFor({})!
+    const g = rules.decode({
+      log: [
+        [5, 2, 2, 3, 4, 6],
+        [0, 0, 0],
+        [1, 2, 3, 4, 6],
+      ],
+    })
+    await open(DiceDemo, 'dice', {}, g)
+    await press(screen.getByRole('button', { name: 'Die showing 1' }))
+    // the 50 kept before and the 100 now
+    await press(screen.getByRole('button', { name: /^Keep and bank 150/ }))
+    wentOnTap(rules, { keep: [0], bank: true })
+  })
+
+  describe('Yacht', () => {
+    const rules = () => MATCH_TOYS.yacht.rulesFor({})!
+    /** one box each filled, and now 6 6 1 2 3 on the table with two rolls left */
+    const sixes = () =>
+      rules().decode({
+        log: [
+          [1, 1, 2, 3, 4],
+          [9, 0],
+          [2, 2, 3, 4, 5],
+          [9, 1],
+          [6, 6, 1, 2, 3],
+        ],
+      })
+
+    it('12 in sixes goes on the one press', async () => {
+      await open(YachtDemo, 'yacht', {}, sixes())
+      await press(screen.getByRole('button', { name: 'Score 12 in sixes' }))
+      wentOnTap(rules(), { box: 'sixes' })
+    })
+
+    it('Roll again goes on the press, with the dice kept', async () => {
+      await open(YachtDemo, 'yacht', {}, sixes())
+      await press(screen.getByRole('button', { name: 'Die 1 showing 6' }))
+      await press(screen.getByRole('button', { name: 'Die 2 showing 6' }))
+      expect(net.sends).toEqual([])
+      await press(screen.getByRole('button', { name: /Roll again/ }))
+      wentOnTap(rules(), { hold: [true, true, false, false, false] })
+    })
+
+    it('a box that would score 0 asks once in place, and the second press crosses it out', async () => {
+      await open(YachtDemo, 'yacht', {}, sixes())
+      await press(screen.getByRole('button', { name: 'Score 0 in yacht' }))
+      expect(net.sends).toEqual([])
+      expect(sendLeft()).toBe(false)
+      // asked on the box itself, which keeps its place in the card
+      const asking = screen.getByRole('button', { name: /^Cross out Yacht\?/ })
+      expect(asking.closest('tr')?.querySelector('th')?.textContent).toMatch(/^Yacht/)
+      await press(asking)
+      wentOnTap(rules(), { box: 'yacht' })
+    })
+
+    it('any other press while a zero asks only takes the question away: the neighbour is not scored', async () => {
+      await open(YachtDemo, 'yacht', {}, sixes())
+      await press(screen.getByRole('button', { name: 'Score 0 in yacht' }))
+      // Choice is the row above Yacht, 44 by 32 like it: a slip there must not score it
+      await press(screen.getByRole('button', { name: 'Score 18 in choice' }))
+      expect(net.sends).toEqual([])
+      expect(screen.queryByRole('button', { name: /^Cross out/ })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Score 0 in yacht' })).toBeTruthy()
+      // and a press after that is a press again
+      await press(screen.getByRole('button', { name: 'Score 18 in choice' }))
+      wentOnTap(rules(), { box: 'choice' })
+    })
+
+    /** Yacht asking, as the first press on its 0 leaves it */
+    const askYacht = async () => {
+      await open(YachtDemo, 'yacht', {}, sixes())
+      await press(screen.getByRole('button', { name: 'Score 0 in yacht' }))
+      expect(screen.getByRole('button', { name: /^Cross out Yacht\?/ })).toBeTruthy()
+    }
+    /** the question gone, Yacht a box again, and nothing sent */
+    const unasked = () => {
+      expect(net.sends).toEqual([])
+      expect(screen.queryByRole('button', { name: /^Cross out/ })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Score 0 in yacht' })).toBeTruthy()
+    }
+
+    it('a die pressed while a zero asks only takes the question away: the die is not kept', async () => {
+      await askYacht()
+      await press(screen.getByRole('button', { name: 'Die 1 showing 6' }))
+      unasked()
+      expect(
+        screen.getByRole('button', { name: 'Die 1 showing 6' }).getAttribute('aria-pressed'),
+      ).toBe('false')
+      // and the next press on it keeps it, as any press does
+      await press(screen.getByRole('button', { name: 'Die 1 showing 6' }))
+      expect(screen.getByRole('button', { name: 'Die 1 showing 6, kept' })).toBeTruthy()
+    })
+
+    it('Roll again pressed while a zero asks only takes the question away: nothing is rolled', async () => {
+      await askYacht()
+      await press(screen.getByRole('button', { name: /Roll again/ }))
+      unasked()
+      await press(screen.getByRole('button', { name: /Roll again/ }))
+      wentOnTap(rules(), { hold: [false, false, false, false, false] })
+    })
+
+    it('a question left asking does not outlive its dice: the next roll that comes is asked afresh', async () => {
+      await askYacht()
+      // the turn played elsewhere (another tab), Bo's after it, and a new roll for Ann: Yacht still
+      // open, and still 0 with these dice, but nobody has pressed it on them
+      net.view = {
+        ...(net.view as MatchView),
+        seq: SEQ + 2,
+        state: rules().encode(
+          rules().decode({
+            log: [
+              [1, 1, 2, 3, 4],
+              [9, 0],
+              [2, 2, 3, 4, 5],
+              [9, 1],
+              [6, 6, 1, 2, 3],
+              [9, 5],
+              [3, 3, 1, 2, 4],
+              [9, 2],
+              [6, 6, 6, 1, 2],
+            ],
+          }),
+        ),
+      }
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      await settle()
+      expect(screen.getByRole('button', { name: 'Die 3 showing 6' })).toBeTruthy()
+      unasked()
+    })
+  })
+
+  describe('Shut the box', () => {
+    const rules = () => MATCH_TOYS.shut.rulesFor({})!
+    const bit = (...t: number[]) => t.reduce((a, x) => a | (1 << (x - 1)), 0)
+    /**
+     * the 9, 8 and 7 shut, two dice chosen, then the 6, 2 and 3 shut: the 1, 4 and 5 left, and one
+     * die or two to choose again (a roll is its faces, a shut 0 and the tiles' bits, a choice 9)
+     */
+    const log = [
+      [6, 3],
+      [0, bit(9)],
+      [4, 4],
+      [0, bit(8)],
+      [5, 2],
+      [0, bit(7)],
+      [9, 2],
+      [6, 5],
+      [0, bit(2, 3, 6)],
+    ]
+
+    it('Roll two and Roll one each go on the press', async () => {
+      const g = rules().decode({ log })
+      expect(g.due).toBe('dice')
+      await open(ShutDemo, 'shut', {}, g)
+      await press(screen.getByRole('button', { name: /Roll two/ }))
+      wentOnTap(rules(), { dice: 2 })
+      cleanup()
+      net.sends = []
+      await open(ShutDemo, 'shut', {}, g)
+      await press(screen.getByRole('button', { name: /Roll one/ }))
+      wentOnTap(rules(), { dice: 1 })
+    })
+
+    it('with a choice of tiles, the tile that completes the total sends', async () => {
+      // all nine up and 7 to shut: the 7, or 6 and 1, or 5 and 2, or 4 and 3 …
+      const g = rules().decode({ log: [[3, 4]] })
+      await open(ShutDemo, 'shut', {}, g)
+      await press(screen.getByRole('button', { name: '4: up' }))
+      expect(net.sends).toEqual([])
+      await press(screen.getByRole('button', { name: '3: up' }))
+      wentOnTap(rules(), { shut: bit(3, 4) })
+    })
+
+    it('with one way to make the total, a tap on any of its tiles sends it whole', async () => {
+      // the 1, 4 and 5 up and 9 to shut: only the 4 and the 5 make it
+      const g = rules().decode({ log: [...log, [9, 2], [5, 4]] })
+      expect(g.up[0]).toBe(bit(1, 4, 5))
+      await open(ShutDemo, 'shut', {}, g)
+      expect(screen.getByRole('button', { name: '1: up' })).toBeTruthy()
+      const five = screen.getByRole('button', { name: /^5: up/ })
+      expect(five.getAttribute('aria-label')).toBe('5: up, one of the only two that make 9')
+      // ringed, the two that make it and not the one that does not
+      const ringed = [1, 4, 5].filter((t) =>
+        screen
+          .getByRole('button', { name: new RegExp(`^${t}: up`) })
+          .classList.contains('is-advised'),
+      )
+      expect(ringed).toEqual([4, 5])
+      await press(five)
+      wentOnTap(rules(), { shut: bit(4, 5) })
+    })
+
+    it('with one way to make the total, a tile outside it is a pick, and then the way waits for the total', async () => {
+      const g = rules().decode({ log: [...log, [9, 2], [5, 4]] })
+      await open(ShutDemo, 'shut', {}, g)
+      // the 1 is no part of 4 + 5: a pick, as any tile is
+      await press(screen.getByRole('button', { name: /^1: up/ }))
+      expect(net.sends).toEqual([])
+      expect(screen.getByRole('button', { name: '1: picked' })).toBeTruthy()
+      // with the 1 picked there is no longer one way from here: the 5 joins the pick (6 of 9)
+      await press(screen.getByRole('button', { name: /^5: up/ }))
+      expect(net.sends).toEqual([])
+      expect(screen.getByRole('button', { name: '5: picked' })).toBeTruthy()
+      // the 1 put back and the 4 added: 4 + 5 make 9, and that tile sends it
+      await press(screen.getByRole('button', { name: '1: picked' }))
+      expect(net.sends).toEqual([])
+      await press(screen.getByRole('button', { name: /^4: up/ }))
+      wentOnTap(rules(), { shut: bit(4, 5) })
+    })
+  })
+
+  describe('Rock, paper, scissors', () => {
+    const settings = { firstTo: 3 }
+    const rules = () => MATCH_TOYS.rps.rulesFor(settings)!
+    /** two rounds played, the challenger to seal the third */
+    const third = () =>
+      rules().decode({
+        rounds: [
+          [0, 1],
+          [2, 2],
+        ],
+        sealed: false,
+      })
+
+    it('a hand goes on the press', async () => {
+      await open(RpsDemo, 'rps', settings, third())
+      await press(screen.getByRole('button', { name: /scissors/i }))
+      wentOnTap(rules(), { play: 2 })
+    })
+
+    it('a number key goes on the key', async () => {
+      await open(RpsDemo, 'rps', settings, third())
+      // from the page, as a real key comes: the toy listens on the window, where it bubbles to
+      await act(() => void fireEvent.keyDown(document.body, { code: 'Digit2', key: '2' }))
+      wentOnTap(rules(), { play: 1 })
+    })
+  })
+
+  describe('Codebreaker', () => {
+    const settings = {}
+    const rules = () => MATCH_TOYS.codebreaker.rulesFor(settings)!
+    const colour = (name: string) =>
+      press(screen.getByRole('button', { name: new RegExp(`^${name} \\(key`) }))
+
+    it('the turn that also hides your code says so on the press, and sends both at once', async () => {
+      // the friend hid theirs with their yes; the challenger's first guess hides theirs
+      const g = rules().decode({ placed: [false, true], guesses: [] })
+      await open(CodebreakerDemo, 'codebreaker', settings, g)
+      for (const c of ['red', 'blue', 'green', 'yellow']) await colour(c)
+      expect(net.sends).toEqual([])
+      await press(screen.getByRole('button', { name: '🔒 Hide my code and guess' }))
+      expect(sendLeft()).toBe(false)
+      expect(net.sends).toHaveLength(1)
+      const m = rules().readMove(net.sends[0][2])!
+      expect(m.guess).toEqual([0, 1, 2, 3])
+      expect(m.code).toHaveLength(4)
+      expect(rules().legal(g, m, 0)).toBe(true)
+      expect(screen.getByText('Sending your move…')).toBeTruthy()
+    })
+
+    it('a later guess goes on Guess', async () => {
+      net.hidden = [5, 4, 3, 2]
+      const g = rules().decode({
+        placed: [true, true],
+        guesses: [
+          [0, 0, 1, 1, 0, 1],
+          [3, 3, 4, 4, 1, 0],
+        ],
+      })
+      await open(CodebreakerDemo, 'codebreaker', settings, g)
+      for (const c of ['teal', 'violet', 'orange', 'green']) {
+        if (screen.queryByRole('button', { name: new RegExp(`^${c} \\(key`) })) await colour(c)
+      }
+      // six colours here: teal is not one, so the guess is violet, orange, green … and one more
+      await colour('red')
+      await press(screen.getByRole('button', { name: /^Guess \(2 of 10\)/ }))
+      wentOnTap(rules(), { guess: [4, 5, 2, 0] })
+    })
+  })
+
+  describe('Shadow box', () => {
+    const Toy = () => <ShadowboxDemo running setRunning={() => {}} onAdapter={() => {}} />
+    /** a box of two stacks, front and side lamps on */
+    const boxA = () => {
+      const build = emptyBuild()
+      build[at(1, 1)] = 2
+      build[at(3, 2)] = 1
+      return { build, show: { front: true, side: true, top: false } }
+    }
+    const boxB = () => {
+      const build = emptyBuild()
+      build[at(2, 0)] = 3
+      return { build, show: { front: true, side: false, top: true } }
+    }
+    /** build `target` on the grid by tapping each stack up to its height */
+    const buildOnGrid = async (target: number[]) => {
+      for (let i = 0; i < target.length; i++)
+        for (let h = 0; h < target[i]; h++)
+          await press(square(`Column ${(i % 5) + 1}, row ${Math.floor(i / 5) + 1} from the front`))
+    }
+
+    it('a round that also hides a box says so on the press, and sends both at once', async () => {
+      const rules = MATCH_TOYS.shadowbox.rulesFor({ rounds: 1 })!
+      // the friend's box came with their yes: the challenger rebuilds it and owes one back
+      const g = rules.decode(
+        rules.encode({
+          rounds: 1,
+          boxes: [[], [null]],
+          clues: [[], [clueOf(boxA())]],
+          rebuilds: [[], []],
+        }),
+      )
+      await open(Toy, 'shadowbox', { rounds: 1 }, g)
+      await buildOnGrid(standIn(clueOf(boxA())))
+      expect(net.sends).toEqual([])
+      await press(screen.getByRole('button', { name: '✔ Play round 1 and hide this box' }))
+      expect(sendLeft()).toBe(false)
+      expect(net.sends).toHaveLength(1)
+      const m = rules.readMove(net.sends[0][2]) as { rebuild: number[]; box?: unknown }
+      expect(m.rebuild).toEqual(standIn(clueOf(boxA())))
+      expect(m.box).toBeTruthy()
+      expect(rules.legal(g, m, 0)).toBe(true)
+    })
+
+    it('a round that hides nothing is Play round alone, and goes on the press', async () => {
+      const rules = MATCH_TOYS.shadowbox.rulesFor({ rounds: 1 })!
+      // one round each: the challenger has rebuilt and hidden; the friend's rebuild owes nothing
+      const g = rules.decode(
+        rules.encode({
+          rounds: 1,
+          boxes: [[null], [null]],
+          clues: [[clueOf(boxB())], [clueOf(boxA())]],
+          rebuilds: [[standIn(clueOf(boxA()))], []],
+        }),
+      )
+      await open(Toy, 'shadowbox', { rounds: 1 }, g, 1)
+      await buildOnGrid(standIn(clueOf(boxB())))
+      await press(screen.getByRole('button', { name: '✔ Play round 1' }))
+      wentOnTap(rules, { rebuild: standIn(clueOf(boxB())) })
+    })
+
+    /**
+     * ⚠️ 3A'S KEY GUARD AND 3B'S PRESS MEET HERE. Since the match's status line can hold the focus,
+     * Shadow box answers every key in the box except one aimed inside a control; the press that
+     * hides a box is a control. So the whole rebuild is made by keys from the line, a key on the
+     * press is the press's own, and the press still sends the rebuild and the box at once.
+     */
+    it('from the status line the keys build the rebuild, and "…and hide this box" still sends on the press', async () => {
+      const rules = MATCH_TOYS.shadowbox.rulesFor({ rounds: 1 })!
+      const g = rules.decode(
+        rules.encode({
+          rounds: 1,
+          boxes: [[], [null]],
+          clues: [[], [clueOf(boxA())]],
+          rebuilds: [[], []],
+        }),
+      )
+      await open(Toy, 'shadowbox', { rounds: 1 }, g)
+      const line = document.querySelector<HTMLElement>('.match-bar .mc-line')!
+      line.focus()
+      const target = standIn(clueOf(boxA()))
+      /** the keys the toy did not take (fireEvent answers true when nothing prevented the default) */
+      const refused: string[] = []
+      const fromLine = (k: string) =>
+        act(() => {
+          if (fireEvent.keyDown(line, { key: k })) refused.push(k)
+        })
+      // the cursor starts at column 3, row 3: walk it to each stack and type its height
+      let [cx, cz] = [2, 2]
+      for (let i = 0; i < target.length; i++) {
+        if (!target[i]) continue
+        const [x, z] = [i % 5, Math.floor(i / 5)]
+        for (; cx < x; cx++) await fromLine('ArrowRight')
+        for (; cx > x; cx--) await fromLine('ArrowLeft')
+        for (; cz < z; cz++) await fromLine('ArrowUp')
+        for (; cz > z; cz--) await fromLine('ArrowDown')
+        await fromLine(String(target[i]))
+      }
+      const n = target.reduce((a, h) => a + h, 0)
+      const count = `${n} blocks · par ${n} · ✓ their shadows`
+      expect({
+        refused,
+        focus: document.activeElement === line,
+        sends: net.sends,
+        count: screen.queryByText(count)?.textContent ?? null,
+      }).toEqual({ refused: [], focus: true, sends: [], count })
+      const play = screen.getByRole('button', { name: '✔ Play round 1 and hide this box' })
+      // a key aimed at the press is the press's own: the toy leaves it and the rebuild is as built
+      let left = false
+      await act(() => {
+        left = fireEvent.keyDown(play, { key: '0' })
+      })
+      expect({ toyLeftIt: left, count: screen.queryByText(count)?.textContent ?? null }).toEqual({
+        toyLeftIt: true,
+        count,
+      })
+      await press(play)
+      expect(sendLeft()).toBe(false)
+      expect(net.sends).toHaveLength(1)
+      const m = rules.readMove(net.sends[0][2]) as { rebuild: number[]; box?: unknown }
+      expect(m.rebuild).toEqual(target)
+      expect(m.box).toBeTruthy()
+      expect(rules.legal(g, m, 0)).toBe(true)
+      expect(screen.getByText('Sending your move…')).toBeTruthy()
+    })
+  })
+
+  it('Artillery: 💥 Fire sends the shot', async () => {
+    const rules = MATCH_TOYS.artillery.rulesFor({})!
+    await open(ArtilleryDemo, 'artillery', {}, rules.fresh('versus'))
+    await press(screen.getByRole('button', { name: /Fire/ }))
+    expect(sendLeft()).toBe(false)
+    expect(net.sends).toHaveLength(1)
+    expect(rules.legal(rules.fresh('versus'), rules.readMove(net.sends[0][2]), 0)).toBe(true)
+    expect(screen.getByText('Sending your move…')).toBeTruthy()
+  })
+})
+
+describe('a performance goes as it is performed, and is never undone', () => {
+  const lost = () =>
+    Promise.reject(
+      new MatchError('The move could not be sent. Check your connection and try again.'),
+    )
+
+  it('Bowling: letting go bowls it, once, and a lost send offers it again with no Undo', async () => {
+    net.answer = lost
+    const rules = MATCH_TOYS.bowling.rulesFor({})!
+    await open(BowlingDemo, 'bowling', {}, rules.fresh('versus'))
+    const bowl = screen.getByRole('button', { name: /Hold to swing, let go to bowl/ })
+    await act(() => void fireEvent.pointerDown(bowl, { pointerId: 1 }))
+    expect(net.sends).toEqual([])
+    await act(() => void fireEvent.pointerUp(bowl, { pointerId: 1 }))
+    expect(net.sends).toHaveLength(1)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    // the ball the line said would stray is kept as it was let go: sent again, never re-bowled
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(screen.getByText('Your move is kept as you made it: send it again.')).toBeTruthy()
+  })
+
+  it('Putt: the release putts it, once, and a lost send has no Undo', async () => {
+    net.answer = lost
+    const rules = MATCH_TOYS.putt.rulesFor({})!
+    await open(PuttDemo, 'putt', {}, rules.fresh('versus'))
+    const green = screen.getByRole('group', { name: /^The green\./ })
+    await key(green, 'ArrowUp')
+    await key(green, 'ArrowUp')
+    expect(net.sends).toEqual([])
+    await key(green, 'Enter')
+    expect(net.sends).toHaveLength(1)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(screen.queryByText(/undo it/)).toBeNull()
+  })
+})
+
+describe('Sea battle: the first shot fixes your fleet, so it asks; every later shot goes', () => {
+  const settings = {}
+  const rules = () => MATCH_TOYS.seabattle.rulesFor(settings)!
+  const theirSea = () => within(screen.getByRole('grid', { name: /^Their sea/ }))
+
+  it('the first shot asks "Fire and keep this fleet", and sends nothing until then', async () => {
+    const g = rules().decode({ placed: [false, true], shots: [] })
+    await open(SeaBattleDemo, 'seabattle', settings, g)
+    await press(theirSea().getByRole('button', { name: /^C3,/ }))
+    expect(net.sends).toEqual([])
+    expect(screen.getByRole('button', { name: 'Move my ships' })).toBeTruthy()
+    // the bar and the toy say what waits without naming a Send that is not there
+    expect(sendWithoutSend()).toEqual([])
+    // while it waits the fleet cannot move under it: what is kept is what is shown
+    expect(screen.queryByRole('button', { name: /Shuffle my fleet/ })).toBeNull()
+    await press(screen.getByRole('button', { name: 'Fire and keep this fleet' }))
+    expect(net.sends).toHaveLength(1)
+    const m = rules().readMove(net.sends[0][2])!
+    expect(m.at).toBe(22)
+    expect(m.fleet).toBeTruthy()
+    expect(rules().legal(g, m, 0)).toBe(true)
+  })
+
+  it('Move my ships takes the shot back, and the fleet can be moved again', async () => {
+    const g = rules().decode({ placed: [false, true], shots: [] })
+    await open(SeaBattleDemo, 'seabattle', settings, g)
+    await press(theirSea().getByRole('button', { name: /^C3,/ }))
+    await press(screen.getByRole('button', { name: 'Move my ships' }))
+    expect(net.sends).toEqual([])
+    expect(sendLeft()).toBe(false)
+    expect(screen.getByRole('button', { name: /Shuffle my fleet/ })).toBeTruthy()
+  })
+
+  /**
+   * ⚠️ THE FLEET'S CONTROLS ARE HIDDEN WHILE THE SHOT WAITS, so when Move my ships went the rescue
+   * had nothing of the fleet's to hand the focus to: it went back up the page to the match bar's
+   * "← Back to playing alone" (the chat's field at 375), and the next Enter left the match —
+   * measured in Chromium on 3 Dec. Move my ships names the ship being moved instead.
+   */
+  it('Move my ships hands the focus to the ship being moved, and the next key stays in the match', async () => {
+    const stop = rescueFocus(document.body)
+    try {
+      const g = rules().decode({ placed: [false, true], shots: [] })
+      await open(SeaBattleDemo, 'seabattle', settings, g)
+      const dock = () => within(screen.getByRole('region', { name: 'Your ships' }))
+      const second = dock().getAllByRole('button')[1]
+      const name = second.textContent
+      await press(second)
+      expect(second.getAttribute('aria-pressed')).toBe('true')
+      const c3 = theirSea().getByRole('button', { name: /^C3,/ })
+      c3.focus()
+      await press(c3)
+      const back = screen.getByRole('button', { name: 'Move my ships' })
+      back.focus()
+      await press(back)
+      await settle()
+      const at = document.activeElement as HTMLElement
+      expect({ inDock: !!at.closest('.sb-dock'), at: focusedName(), sends: net.sends }).toEqual({
+        inDock: true,
+        at: name,
+        sends: [],
+      })
+      // the next Enter is the ship's own: it stays picked, and the match stays on screen
+      await press(at)
+      expect(location.hash).toBe('#lab?demo=seabattle&match=m1')
+      expect(screen.getByRole('button', { name: 'Resign…' })).toBeTruthy()
+    } finally {
+      stop()
+    }
+  })
+
+  /**
+   * ⚠️ AND THE FIRST SHOT ITSELF HIDES EVERYTHING IT WAS AIMED FROM. Their sea waits on the
+   * answer and the fleet's controls are held still, so the rescue found nothing usable in the toy:
+   * the focus went to "← Back to playing alone" (the chat's field at 375), and the next Enter left
+   * the match with the shot thrown away — measured in Chromium on 3 Dec, where main kept the focus
+   * in the toy. It goes to Move my ships, the answer a repeated key does no harm with (as Go's
+   * Pass… goes to Keep playing); Fire is one Shift+Tab back.
+   */
+  it('the first shot by the keys hands the focus to Move my ships, and the key again only takes it back', async () => {
+    const stop = rescueFocus(document.body)
+    try {
+      const g = rules().decode({ placed: [false, true], shots: [] })
+      await open(SeaBattleDemo, 'seabattle', settings, g)
+      const c3 = theirSea().getByRole('button', { name: /^C3,/ })
+      c3.focus()
+      await press(c3)
+      await settle()
+      expect({ at: focusedName(), sends: net.sends }).toEqual({ at: 'Move my ships', sends: [] })
+      // the same key again: the shot taken back, the focus on the ship being moved, in the match
+      await press(document.activeElement!)
+      await settle()
+      const at = document.activeElement as HTMLElement
+      expect({ inDock: !!at.closest('.sb-dock'), sends: net.sends }).toEqual({
+        inDock: true,
+        sends: [],
+      })
+      expect(location.hash).toBe('#lab?demo=seabattle&match=m1')
+      expect(screen.getByRole('button', { name: /Shuffle my fleet/ })).toBeTruthy()
+    } finally {
+      stop()
+    }
+  })
+
+  /**
+   * ⚠️ AND FIRE GOES THE SAME WAY, because the fleet stays held while the shot is on its way. On
+   * main the dock was still there and Send move handed the focus to "↕ Down"; here everything in
+   * the toy was disabled or hidden, so it went to "← Back to playing alone" and the next Enter left
+   * the match with the shot in flight (measured in Chromium on 3 Dec, at 820 and 1440).
+   */
+  it('Fire by the keys hands the focus to the status line, and the key again stays in the match', async () => {
+    const stop = rescueFocus(document.body)
+    try {
+      const g = rules().decode({ placed: [false, true], shots: [] })
+      await open(SeaBattleDemo, 'seabattle', settings, g)
+      const c3 = theirSea().getByRole('button', { name: /^C3,/ })
+      c3.focus()
+      await press(c3)
+      await settle()
+      // Shift+Tab from Move my ships, where the rescue put it
+      const fire = screen.getByRole('button', { name: 'Fire and keep this fleet' })
+      fire.focus()
+      await press(fire)
+      await settle()
+      expect(net.sends).toHaveLength(1)
+      expect({
+        line: !!document.activeElement?.matches('.match-bar .mc-line'),
+        at: focusedName(),
+      }).toEqual({ line: true, at: 'Sending your move…' })
+      await press(document.activeElement!)
+      await settle()
+      expect(net.sends).toHaveLength(1)
+      expect(location.hash).toBe('#lab?demo=seabattle&match=m1')
+    } finally {
+      stop()
+    }
+  })
+
+  /* the hint must not leave the focus waiting on the page when the match, not the shot, takes
+     their sea away: it goes to the status line, saying so, as Go's answers do (it went to my sea's
+     A1 before the hint, and to the page with the hint alone) */
+  it('a match that ends under a first shot’s aim hands the focus to the status line', async () => {
+    const stop = rescueFocus(document.body)
+    try {
+      const g = rules().decode({ placed: [false, true], shots: [] })
+      await open(SeaBattleDemo, 'seabattle', settings, g)
+      theirSea().getByRole('button', { name: /^C3,/ }).focus()
+      await matchEnds('resigned')
+      await settle()
+      expect({
+        line: !!document.activeElement?.matches('.match-bar .mc-line'),
+        says: /Bo resigned/.test(focusedName() ?? ''),
+        sends: net.sends,
+      }).toEqual({ line: true, says: true, sends: [] })
+    } finally {
+      stop()
+    }
+  })
+
+  it('a later shot goes on the tap', async () => {
+    const g = rules().decode({
+      placed: [true, true],
+      shots: [
+        [0, 1],
+        [0, 1],
+      ],
+    })
+    await open(SeaBattleDemo, 'seabattle', settings, g)
+    await press(theirSea().getByRole('button', { name: /^C3,/ }))
+    wentOnTap(rules(), { at: 22 })
+  })
+
+  /**
+   * ⚠️ ONLY THE FIRST SHOT SAYS WHERE THE FOCUS GOES. A later shot asks nothing and goes on the
+   * tap, so nothing of the fleet is hidden under it and focusRescue.ts is left to make its own
+   * choice, the next control in the Tab order, as it does on main. The first shot's hint carried
+   * on would put the focus on the status line, which is out of the Tab order (tabindex -1), so no
+   * choice of the rescue's own ever lands there: that is how the two are told apart.
+   */
+  it('a later shot names nowhere for the focus: the rescue makes its own choice', async () => {
+    const stop = rescueFocus(document.body)
+    try {
+      const g = rules().decode({
+        placed: [true, true],
+        shots: [
+          [0, 1],
+          [0, 1],
+        ],
+      })
+      await open(SeaBattleDemo, 'seabattle', settings, g)
+      const seas = screen.getAllByRole('grid')
+      expect(seas.flatMap((s) => [...s.querySelectorAll('[data-focus-next]')])).toEqual([])
+      const c3 = theirSea().getByRole('button', { name: /^C3,/ })
+      c3.focus()
+      await press(c3)
+      await settle()
+      expect(net.sends).toHaveLength(1)
+      const at = document.activeElement as HTMLElement
+      expect({
+        moved: at !== c3 && at !== document.body,
+        line: at.matches('.match-bar .mc-line'),
+        tabOrder: at.tabIndex >= 0,
+      }).toEqual({ moved: true, line: false, tabOrder: true })
+    } finally {
+      stop()
+    }
+  })
+
+  /* and a later shot whose send was lost offers Send again and Undo as every toy does, naming
+     nowhere: Fire's hint is the first shot's, while the fleet is held still under it */
+  it('a later shot’s lost send names nowhere for the focus either', async () => {
+    net.answer = () => Promise.reject(new MatchError('The move could not be sent.'))
+    const g = rules().decode({
+      placed: [true, true],
+      shots: [
+        [0, 1],
+        [0, 1],
+      ],
+    })
+    await open(SeaBattleDemo, 'seabattle', settings, g)
+    await press(theirSea().getByRole('button', { name: /^C3,/ }))
+    await settle()
+    const again = screen.getByRole('button', { name: 'Send again' })
+    const undo = screen.getByRole('button', { name: 'Undo' })
+    expect([again, undo].map((b) => b.getAttribute('data-focus-next'))).toEqual([null, null])
+  })
+})
+
+describe('Backgammon: the whole turn waits on Play this turn, unless the roll is forced', () => {
+  const rules = () => MATCH_TOYS.backgammon.rulesFor({})!
+  /** a point, by the number the player sees on it, or the bar */
+  const point = (n: number | 'bar') => square(n === 'bar' ? 'The bar' : `Point ${n}`)
+  /** the toy's own line, under its controls: not the match bar's */
+  const toyLine = () =>
+    [...document.querySelectorAll('p.mc-line')].find((p) => !p.closest('.match-bar'))?.textContent
+
+  it('an opening 6-1 played step by step waits on Play this turn', async () => {
+    const g = rules().decode(BACKGAMMON_OPENING)
+    await open(BackgammonDemo, 'backgammon', {}, g)
+    // 13 to 7 and 8 to 7: the classic point
+    await press(point(13))
+    await press(point(7))
+    await press(point(8))
+    await press(point(7))
+    expect(net.sends).toEqual([])
+    // the toy's own line names the button that is there, and nothing says Send
+    expect(sendWithoutSend()).toEqual([])
+    expect(toyLine()).toMatch(/Play this turn sends it/)
+    await press(screen.getByRole('button', { name: 'Play this turn' }))
+    expect(net.sends).toHaveLength(1)
+    expect(rules().legal(g, rules().readMove(net.sends[0][2]), 0)).toBe(true)
+    // on its way, the button reads Sending… and the line no longer asks for it
+    expect(toyLine()).not.toMatch(/Play this turn/)
+    expect(sendWithoutSend()).toEqual([])
+  })
+
+  /* a toy's Send other than Sea battle's first shot names nowhere, so when it is disabled under
+     the focus the rescue makes its own choice, a control in the Tab order, as on main; the status
+     line is out of the Tab order (tabindex -1) and only a hint could send the focus there */
+  it('Play this turn by the keys leaves the focus to the rescue’s own choice', async () => {
+    const stop = rescueFocus(document.body)
+    try {
+      await open(BackgammonDemo, 'backgammon', {}, rules().decode(BACKGAMMON_OPENING))
+      for (const n of [13, 7, 8, 7] as const) await press(point(n))
+      const play = screen.getByRole('button', { name: 'Play this turn' })
+      expect(play.getAttribute('data-focus-next')).toBeNull()
+      play.focus()
+      await press(play)
+      await settle()
+      expect(net.sends).toHaveLength(1)
+      const at = document.activeElement as HTMLElement
+      expect({
+        moved: at !== play && at !== document.body,
+        line: at.matches('.match-bar .mc-line'),
+        tabOrder: at.tabIndex >= 0,
+      }).toEqual({ moved: true, line: false, tabOrder: true })
+    } finally {
+      stop()
+    }
+  })
+
+  it('a turn whose send was lost is asked for again as Send again, not as Play this turn', async () => {
+    net.answer = () =>
+      Promise.reject(
+        new MatchError('The move could not be sent. Check your connection and try again.'),
+      )
+    await open(BackgammonDemo, 'backgammon', {}, rules().decode(BACKGAMMON_OPENING))
+    for (const n of [13, 7, 8, 7] as const) await press(point(n))
+    await press(screen.getByRole('button', { name: 'Play this turn' }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Play this turn' })).toBeNull()
+    expect(toyLine()).toBe('Not sent yet: send it again, and the server rolls for the next.')
+  })
+
+  it('a forced roll goes whole on one tap of a lit checker', async () => {
+    const g = rules().decode(BACKGAMMON_FORCED)
+    await open(BackgammonDemo, 'backgammon', {}, g)
+    expect(point('bar').getAttribute('aria-label')).toMatch(/bring one in/)
+    // a tap anywhere else is not the turn: Point 13 holds none that may move
+    await press(point(13))
+    expect(net.sends).toEqual([])
+    await press(point('bar'))
+    expect(sendLeft()).toBe(false)
+    expect(net.sends).toHaveLength(1)
+    const m = rules().readMove(net.sends[0][2])!
+    expect([...m].sort()).toEqual([
+      [-1, 18],
+      [-1, 20],
+    ])
+    expect(screen.getByText('Sending your move…')).toBeTruthy()
+    expect(sendWithoutSend()).toEqual([])
+    // and the toy says so too, as it does for a turn sent by Play this turn
+    expect(toyLine()).toBe('Your turn is on its way, and the server rolls for the next.')
+  })
+})
+
+describe('Backgammon: the forced turn is lit with the hints off, and alone it is not one tap', () => {
+  const rules = () => MATCH_TOYS.backgammon.rulesFor({})!
+  const point = (n: number | 'bar') => square(n === 'bar' ? 'The bar' : `Point ${n}`)
+  /** the points and the bar lit as ones that may move */
+  const lit = () =>
+    buttons()
+      .filter((b) => b.classList.contains('can-move'))
+      .map((b) => (b.getAttribute('aria-label') ?? '').split(':')[0])
+
+  it('from the bar, with the hints off: the bar is lit, since one tap there is the whole turn', async () => {
+    hintsOff(BACKGAMMON_KEY)
+    await open(BackgammonDemo, 'backgammon', {}, rules().decode(BACKGAMMON_FORCED))
+    expect(lit()).toEqual(['The bar'])
+  })
+
+  it('from two points, with the hints off: both lit, nothing else, and either sends the turn', async () => {
+    hintsOff(BACKGAMMON_KEY)
+    const g = rules().decode(BACKGAMMON_FORCED_POINTS)
+    await open(BackgammonDemo, 'backgammon', {}, g)
+    // Point 23 to 18 and Point 9 to 3: the two checkers the turn moves, as the player counts
+    expect(lit().sort()).toEqual(['Point 23', 'Point 9'])
+    expect(point(9).getAttribute('aria-label')).toMatch(/plays the only turn/)
+    await press(point(9))
+    expect(net.sends).toHaveLength(1)
+    const m = rules().readMove(net.sends[0][2])!
+    expect([...m].sort((a, b) => a[0] - b[0])).toEqual([
+      [8, 2],
+      [22, 17],
+    ])
+    expect(rules().legal(g, m, 0)).toBe(true)
+  })
+
+  it('alone, the same roll is played step by step as ever: a tap picks the checker and no more', async () => {
+    // the forced fixture's board, alone: the player rolls 6 to the computer's 4 and starts with 6-4
+    net.bgStart = rules().decode(BACKGAMMON_FORCED).pos
+    location.hash = '#lab?demo=backgammon'
+    render(<BackgammonDemo />)
+    const dice = vi.spyOn(Math, 'random').mockReturnValueOnce(0.9).mockReturnValueOnce(0.55)
+    await press(screen.getByRole('button', { name: '🎲 Opening roll' }))
+    dice.mockRestore()
+    expect(screen.getByText(/^You rolled 6–4\. Bring your checker in/)).toBeTruthy()
+    expect(point('bar').getAttribute('aria-label')).toMatch(/bring one in$/)
+    await press(point('bar'))
+    // picked, with where it may go lit: the turn is still the player's, a step at a time
+    expect(point('bar').classList.contains('is-picked')).toBe(true)
+    expect(
+      buttons().filter((b) => /can go here/.test(b.getAttribute('aria-label') ?? '')),
+    ).toHaveLength(2)
+    expect(screen.getByRole('button', { name: '↶ Undo' })).toBeTruthy()
+    expect(net.sends).toEqual([])
+  })
+})
+
+describe('a forced move is ready to go, and goes on the player’s own tap', () => {
+  it('Chess: the only move’s piece is picked already, and one tap on its square sends it', async () => {
+    const rules = MATCH_TOYS.chess.rulesFor({})!
+    const g = rules.decode(CHESS_FORCED)
+    await open(ChessDemo, 'chess', {}, g, 1)
+    // shown, not played: nothing has gone before the tap
+    expect(net.sends).toEqual([])
+    expect(square('g7').getAttribute('aria-label')).toMatch(/picked/)
+    expect(square('g6').getAttribute('aria-label')).toMatch(/can move here/)
+    // a tap on another piece of Black's, or on an empty square, is no move at all
+    await press(square('b8'))
+    await press(square('a6'))
+    expect(net.sends).toEqual([])
+    expect(square('g7').getAttribute('aria-label')).toMatch(/picked: the only move/)
+    await press(square('g6'))
+    wentOnTap(rules, 'g7g6')
+  })
+
+  it('Chess, hints off: the only move’s square is still lit, since a tap there plays it', async () => {
+    hintsOff(CHESS_KEY)
+    await open(ChessDemo, 'chess', {}, MATCH_TOYS.chess.rulesFor({})!.decode(CHESS_FORCED), 1)
+    const lit = buttons().filter(
+      (b) => b.classList.contains('is-to') || b.classList.contains('is-take'),
+    )
+    expect(lit.map((b) => (b.getAttribute('aria-label') ?? '').split(':')[0])).toEqual(['g6'])
+  })
+
+  it('Chess: Bo’s only move is not picked on Ann’s screen, and a tap there sends nothing', async () => {
+    const rules = MATCH_TOYS.chess.rulesFor({})!
+    // Black to move after Qh5+, and Ann is White, looking on
+    await open(ChessDemo, 'chess', {}, rules.decode(CHESS_FORCED), 0, { watching: true })
+    expect(square('g7').getAttribute('aria-label')).not.toMatch(/picked/)
+    expect(screen.queryByText(/One move only/)).toBeNull()
+    await press(square('g6'))
+    expect(net.sends).toEqual([])
+  })
+
+  it('Chess: a tap on the picked piece itself sends it too', async () => {
+    const rules = MATCH_TOYS.chess.rulesFor({})!
+    await open(ChessDemo, 'chess', {}, rules.decode(CHESS_FORCED), 1)
+    await press(square('g7'))
+    wentOnTap(rules, 'g7g6')
+  })
+
+  it('Draughts: the forced man is picked with its path lit, and one tap on it sends the take', async () => {
+    const rules = MATCH_TOYS.draughts.rulesFor({})!
+    const g = rules.decode(DRAUGHTS_FORCED)
+    await open(DraughtsDemo, 'draughts', {}, g, 1)
+    expect(net.sends).toEqual([])
+    expect(square(drName(10)).getAttribute('aria-label')).toMatch(/picked/)
+    expect(square(drName(17)).getAttribute('aria-label')).toMatch(/can go here/)
+    // the man it jumps is marked as the one it takes
+    expect(square(overName(10, 17)).getAttribute('aria-label')).toMatch(/being taken/)
+    // another man of the top side's, or an empty square, is no move at all
+    expect(square(drName(1)).getAttribute('aria-label')).toMatch(/man$/)
+    const empty = buttons().find((b) => /: empty$/.test(b.getAttribute('aria-label') ?? ''))!
+    await press(square(drName(1)))
+    await press(empty)
+    expect(net.sends).toEqual([])
+    expect(square(drName(10)).getAttribute('aria-label')).toMatch(/picked: the only move/)
+    await press(square(drName(10)))
+    wentOnTap(rules, [10, 17])
+  })
+
+  it('Draughts: a forced double take goes whole from the landing in the middle of it', async () => {
+    const rules = MATCH_TOYS.draughts.rulesFor({})!
+    await open(DraughtsDemo, 'draughts', {}, rules.decode(DRAUGHTS_FORCED_JUMPS))
+    // 21 over a man to 14, over another to 7: both landings lit, both men marked
+    expect(square(drName(21)).getAttribute('aria-label')).toMatch(/picked: the only move/)
+    for (const at of [14, 7])
+      expect(square(drName(at)).getAttribute('aria-label')).toMatch(/can go here/)
+    for (const [a, b] of [
+      [21, 14],
+      [14, 7],
+    ])
+      expect(square(overName(a, b)).getAttribute('aria-label')).toMatch(/being taken/)
+    await press(square(drName(14)))
+    wentOnTap(rules, [21, 14, 7])
+  })
+
+  it('Draughts: Bo’s only move is not picked on Ann’s screen, and a tap there sends nothing', async () => {
+    const rules = MATCH_TOYS.draughts.rulesFor({})!
+    // the top side to take, and Ann plays the bottom, looking on
+    await open(DraughtsDemo, 'draughts', {}, rules.decode(DRAUGHTS_FORCED), 0, { watching: true })
+    expect(square(drName(10)).getAttribute('aria-label')).not.toMatch(/picked/)
+    expect(screen.queryByText(/One move only/)).toBeNull()
+    await press(square(drName(10)))
+    await press(square(drName(17)))
+    expect(net.sends).toEqual([])
+  })
+
+  it('Draughts: one tap on the last landing sends the take too', async () => {
+    const rules = MATCH_TOYS.draughts.rulesFor({})!
+    await open(DraughtsDemo, 'draughts', {}, rules.decode(DRAUGHTS_FORCED), 1)
+    await press(square(drName(17)))
+    wentOnTap(rules, [10, 17])
+  })
+
+  it('Chess alone: the same preselect against the computer, and the tap plays it', async () => {
+    // a2a3 e7e6 f2f3 Qh4+: White's only move is g3 (found by searching four plies)
+    net.chessReplies = ['e7e6', 'd8h4']
+    location.hash = '#lab?demo=chess'
+    render(<ChessDemo />)
+    const reply = () =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, 200))
+      })
+    await press(square('a2'))
+    await press(square('a3'))
+    await reply()
+    await press(square('f2'))
+    await press(square('f3'))
+    await reply()
+    expect(square('h4').getAttribute('aria-label')).toMatch(/black queen/)
+    expect(square('g2').getAttribute('aria-label')).toMatch(/picked: the only move/)
+    expect(square('g3').getAttribute('aria-label')).toMatch(/can move here/)
+    expect(screen.getByText(/One move only, picked for you/)).toBeTruthy()
+    await press(square('g3'))
+    expect(square('g3').getAttribute('aria-label')).toMatch(/white pawn/)
+    expect(net.sends).toEqual([])
+  })
+
+  it('Draughts alone, two players: the same preselect, and the tap plays it', async () => {
+    location.hash = '#lab?demo=draughts'
+    render(<DraughtsDemo />)
+    await press(screen.getByRole('button', { name: 'Two players' }))
+    for (const [a, b] of DRAUGHTS_FORCED.moves) {
+      await press(square(drName(a)))
+      await press(square(drName(b)))
+    }
+    expect(square(drName(10)).getAttribute('aria-label')).toMatch(/picked/)
+    expect(square(drName(17)).getAttribute('aria-label')).toMatch(/can go here/)
+    await press(square(drName(10)))
+    // the take is played on the board: the man is on 17 and the one it jumped is gone
+    expect(square(drName(17)).getAttribute('aria-label')).not.toMatch(/: empty/)
+    expect(square(drName(10)).getAttribute('aria-label')).toMatch(/: empty/)
+    expect(net.sends).toEqual([])
+  })
+
+  it('Chess at a call’s table: the same preselect, and one tap sends it through the call', async () => {
+    // Bo White, Ann Black: 1. e4 f5 2. Qh5+, and g6 is Ann's only move
+    const t = callTable(chessRules, 'chess')
+    t.by('bo', { t: 'sit', seat: 0 })
+    t.by('ann', { t: 'sit', seat: 1 })
+    t.by('bo', { t: 'move', move: 'e2e4' })
+    t.by('ann', { t: 'move', move: 'f7f5' })
+    t.by('bo', { t: 'move', move: 'd1h5' })
+    location.hash = '#lab?demo=chess'
+    render(<ChessDemo />)
+    await press(screen.getByRole('button', { name: '👥 With the call' }))
+    expect(square('g7').getAttribute('aria-label')).toMatch(/picked: the only move/)
+    expect(net.acted).toEqual([])
+    await press(square('g6'))
+    expect(net.acted).toEqual([{ t: 'move', move: 'g7g6' }])
+    expect(net.sends).toEqual([])
+  })
+
+  it('Draughts at a call’s table: the same preselect, and one tap sends the take through the call', async () => {
+    // Bo the bottom, Ann the top: the fixture's five moves, and the take is Ann's only move
+    const t = callTable(draughtsRules, 'draughts')
+    t.by('bo', { t: 'sit', seat: 0 })
+    t.by('ann', { t: 'sit', seat: 1 })
+    DRAUGHTS_FORCED.moves.forEach((m, k) => t.by(k % 2 ? 'ann' : 'bo', { t: 'move', move: m }))
+    location.hash = '#lab?demo=draughts'
+    render(<DraughtsDemo />)
+    await press(screen.getByRole('button', { name: '👥 With the call' }))
+    expect(square(drName(10)).getAttribute('aria-label')).toMatch(/picked: the only move/)
+    expect(net.acted).toEqual([])
+    await press(square(drName(17)))
+    expect(net.acted).toEqual([{ t: 'move', move: [10, 17] }])
+    expect(net.sends).toEqual([])
+  })
+})
+
+describe('the card toys already sent on the act, and still do, once', () => {
+  it('Crazy eights: a card that goes, or the draw when none does, is one call', async () => {
+    const rules = MATCH_TOYS.eights.rulesFor({})!
+    let seed = 11
+    const random = vi
+      .spyOn(Math, 'random')
+      .mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647)
+    const server = rules.hidden!.accept(rules.fresh('versus'), undefined, 'versus')!
+    random.mockRestore()
+    const you = rules.turn(server) as Seat
+    net.hidden = { hand: server.hands[you], drew: null }
+    await open(EightsDemo, 'eights', {}, rules.decode(rules.encode(server)), you)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    const goes = within(screen.getByRole('group', { name: 'Your hand' }))
+      .getAllByRole('button')
+      .find((b) => !(b as HTMLButtonElement).disabled && !/eight/i.test(b.textContent ?? ''))
+    await press(goes ?? screen.getByRole('button', { name: /^Draw one from the stock/ }))
+    expect(net.sends).toHaveLength(1)
+    expect(sendLeft()).toBe(false)
   })
 })
