@@ -47,8 +47,10 @@ function next(fn: string): Answer | Promise<Answer> {
   return q.length > 1 ? q.shift()! : q[0]
 }
 
+/** who the session says is signed in — a test that switches account says so here */
+let me = 'me-1'
 const fake = {
-  auth: { getSession: async () => ({ data: { session: { user: { id: 'me-1' } } }, error: null }) },
+  auth: { getSession: async () => ({ data: { session: { user: { id: me } } }, error: null }) },
   rpc: (fn: string, args?: Record<string, unknown>) => {
     asked.push({ fn, args })
     return Promise.resolve(next(fn))
@@ -123,6 +125,7 @@ const settle = () =>
 beforeEach(() => {
   calls.length = 0
   asked.length = 0
+  me = 'me-1'
   writerSays = () => {}
   /* open your own page in the read view unless a test says otherwise */
   localStorage.setItem('profile_open_in_edit_v1', 'view')
@@ -599,5 +602,35 @@ describe('found in the seventh review', () => {
     await settle()
     const reads = asked.slice(from).filter((a) => a.fn === 'get_member_profile')
     expect(reads.map((a) => a.args?.p_username)).not.toContain('bo')
+  })
+})
+
+/* Profile is mounted without a key and signing out does not navigate, so the page outlives the
+   session — and the list was only ever replaced by a read that succeeded */
+describe('the People list belongs to the session that read it', () => {
+  it('a sign-out takes the last member’s list off the published page', async () => {
+    const view = render(<Profile authed />)
+    await settle()
+    expect(within(card(/People/) as HTMLElement).getByText('Cy')).toBeTruthy()
+    view.rerender(<Profile authed={false} />) // signed out, still on Bo's published page
+    await settle()
+    expect(screen.getByText(/Nothing public here/)).toBeTruthy() // the published page is drawn
+    expect(screen.queryByText('Cy')).toBeNull()
+    expect(screen.queryByText(/People/, { selector: 'h3' })).toBeNull()
+  })
+
+  it('a different member whose read fails is told so, never shown the last one’s list', async () => {
+    answers.list_member_directory = [ok([{ username: 'cy', name: 'Cy', is_friend: true }]), refused]
+    const view = render(<Profile authed />)
+    await settle()
+    view.rerender(<Profile authed={false} />)
+    await settle()
+    me = 'me-2'
+    view.rerender(<Profile authed />) // somebody else signs in, on the same mounted page
+    await settle()
+    expect(calls.filter((fn) => fn === 'list_member_directory')).toHaveLength(2)
+    expect(screen.getByText(/Couldn.t load the people list/)).toBeTruthy()
+    expect(screen.queryByText('Cy')).toBeNull()
+    expect(screen.getAllByText(/People/, { selector: 'h3' })).toHaveLength(1)
   })
 })
