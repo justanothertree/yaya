@@ -3041,8 +3041,11 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               {party.available && (
                 <div className="viz-row viz-row-wide viz-party">
                   <button
-                    className="btn"
-                    /* "◉ Sharing" / "◎ Share this" says which: an action, no pressed state */
+                    className={'btn' + (party.sharing ? ' is-on' : '')}
+                    /* a switch: "◉ Sharing" said what was true rather than what pressing does,
+                       so the name stays "Share this" and pressed says whether — the ◉ / ◎ is a
+                       marker for the eye */
+                    aria-pressed={party.sharing}
                     onClick={() => (party.sharing ? party.stopSharing() : party.share())}
                     title={
                       party.sharing
@@ -3050,7 +3053,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                         : 'Let the call watch your visualiser — your settings, their audio'
                     }
                   >
-                    {party.sharing ? '◉ Sharing' : '◎ Share this'}
+                    <span aria-hidden>{party.sharing ? '◉' : '◎'}</span> Share this
                   </button>
 
                   {party.following ? (

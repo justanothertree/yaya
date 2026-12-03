@@ -3898,9 +3898,14 @@ export function PaintRoom() {
            */}
           <button
             type="button"
-            className="btn paint-dropper"
-            /* the label names the state ("Choose a spot" while armed), so it is an action: no
-               pressed state and no `is-on`, filled either way */
+            className={'btn paint-dropper' + (dropper ? ' is-on' : '')}
+            /* ⚠️ A SWITCH UNDER ONE NAME. "Choose a spot" is an instruction about the picture,
+               not about this button — pressing it disarms — so with no pressed state it was
+               announced as a command it does not carry out. It is "Copy a colour", pressed
+               while armed; the words on it still change, because the phone has no hover to say
+               the room is waiting (above), and a name in `aria-label` keeps them out of the name. */
+            aria-pressed={dropper}
+            aria-label="Copy a colour"
             title="Take a colour that is already in the picture"
             onClick={() => setDropper((v) => !v)}
           >
@@ -4897,7 +4902,12 @@ export function PaintRoom() {
             loud, and the minion falls out at the end. */}
         <button
           className={'btn' + (petStep ? ' is-on' : '')}
-          aria-pressed={!!petStep}
+          /* ⚠️ AN OPENER, SO EXPANDED, NOT PRESSED. It opens the minion guide (`.paint-pet-guide`,
+             which scrolls itself into view) and pressing it again closes the guide and leaves the
+             drawing exactly as it is. On `aria-pressed` the shared look drew it hollow at rest —
+             "off" — between a filled Keep and a filled Download, on the button the Games room's
+             Minions page sends people here to press. Download and the pets' Adopt are the same. */
+          aria-expanded={!!petStep}
           onClick={() => (petStep ? setPetStep(null) : startPetWizard())}
           title={
             petStep
@@ -4926,8 +4936,11 @@ export function PaintRoom() {
         </button>
         {call.inCall && (
           <button
-            className="btn"
-            /* "◉ Drawing together" / "◎ Draw together" says which: no pressed state */
+            className={'btn' + (party.on ? ' is-on' : '')}
+            /* a switch: "◉ Drawing together" said what was true, which is a state rather than
+               what pressing does, so the name stays "Draw together" and pressed says whether —
+               the ◉ / ◎ is a marker for the eye */
+            aria-pressed={party.on}
             onClick={() => drawParty.setOn(!party.on)}
             title={
               party.on
@@ -4935,7 +4948,7 @@ export function PaintRoom() {
                 : 'Draw together — finished strokes go to everyone in the call'
             }
           >
-            {party.on ? '◉ Drawing together' : '◎ Draw together'}
+            <span aria-hidden>{party.on ? '◉' : '◎'}</span> Draw together
           </button>
         )}
         {party.on && Object.keys(party.peers).length > 0 && (

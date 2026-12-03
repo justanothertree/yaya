@@ -353,8 +353,12 @@ export function CrossingDemo({ running, setRunning, onAdapter }: Props) {
               ))}
             </select>
           </label>
-          <button className="btn btn-ghost" onClick={() => setSound((v) => !v)}>
-            {sound ? '🔔 Sound' : '🔕 Muted'}
+          <button
+            className="btn btn-ghost"
+            aria-pressed={sound}
+            onClick={() => setSound((v) => !v)}
+          >
+            <span aria-hidden>{sound ? '🔔' : '🔕'}</span> Sound
           </button>
         </div>
       )}

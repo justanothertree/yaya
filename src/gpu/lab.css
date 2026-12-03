@@ -93,6 +93,9 @@ html:has(.lab) {
   padding: 0.45rem 0.8rem;
   min-height: 36px;
 }
+/* the Lab's only on-look for a ghost switch — 🔔 Sound, 🎤 Mic, 📱 Tilt, ➖ Take away. A ghost is
+   outside the shared hollow rule, so taking `aria-pressed` off one loses this and nothing else:
+   eighteen sound toggles did, and read on and off alike but for a word */
 .lab-controls .btn.btn-ghost[aria-pressed='true'] {
   background: color-mix(in oklab, var(--accent), transparent 78%);
   border-color: var(--accent);

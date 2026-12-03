@@ -185,8 +185,12 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn btn-ghost" onClick={popAll}>
             💥 Pop them all
           </button>
-          <button className="btn btn-ghost" onClick={() => setSound((s) => !s)}>
-            {sound ? '🔔 Sound on' : '🔕 Sound off'}
+          <button
+            className="btn btn-ghost"
+            aria-pressed={sound}
+            onClick={() => setSound((s) => !s)}
+          >
+            <span aria-hidden>{sound ? '🔔' : '🔕'}</span> Sound
           </button>
         </div>
       )}

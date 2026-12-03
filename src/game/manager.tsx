@@ -2927,9 +2927,10 @@ export function GameManager({
               {mode === 'versus' && conn === 'connected' && (
                 <button
                   className="btn btn--stable"
-                  /* no aria-pressed: the label names the state (Spectate / Spectating), which
-                     makes it an action by the rule above `.btn.is-on` in index.css; the toolbar's
-                     own `data-active` still fills it while you watch */
+                  /* a switch: "Spectating" said what was true rather than what pressing does, so
+                     the name stays "Spectate" and pressed says whether; the toolbar's own
+                     `data-active` is what fills it while you watch */
+                  aria-pressed={spectate}
                   onClick={() => {
                     const next = !spectate
                     setSpectate(next)
@@ -2975,7 +2976,7 @@ export function GameManager({
                   data-active={spectate || undefined}
                   style={{ minWidth: 108 }}
                 >
-                  {spectate ? 'Spectating' : 'Spectate'}
+                  Spectate
                 </button>
               )}
 

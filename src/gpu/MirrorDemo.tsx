@@ -220,7 +220,9 @@ export function MirrorDemo({ running, setRunning, onAdapter }: Props) {
             disabled={camera === 'asking'}
             onClick={() => void toggleCamera()}
           >
-            {camera === 'on' ? '📷 Camera off' : '📷 Use my camera'}
+            {/* an action, so both say what pressing does: "Camera off" while it was on read as
+                the state it was not, the park's "🌍 Open" the other way round */}
+            {camera === 'on' ? '📷 Stop my camera' : '📷 Use my camera'}
           </button>
           <div className="lab-group" role="group" aria-label="Brush">
             {(Object.keys(BRUSHES) as Brush[]).map((b) => (

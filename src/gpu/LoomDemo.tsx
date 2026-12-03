@@ -284,8 +284,12 @@ export function LoomDemo({ running, setRunning, onAdapter }: Props) {
               {zoom < 9 ? 'fine' : zoom < 15 ? 'mid' : 'bold'}
             </span>
           </label>
-          <button className="btn btn-ghost" onClick={() => setSound((v) => !v)}>
-            {sound ? '🔔 Sound on' : '🔕 Sound off'}
+          <button
+            className="btn btn-ghost"
+            aria-pressed={sound}
+            onClick={() => setSound((v) => !v)}
+          >
+            <span aria-hidden>{sound ? '🔔' : '🔕'}</span> Sound
           </button>
         </div>
       )}

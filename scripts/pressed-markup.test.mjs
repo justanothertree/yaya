@@ -29,13 +29,15 @@ import { describe, expect, it } from 'vitest'
  * "Pause, pressed" while nothing is paused was always a contradiction to a screen reader; once
  * `false` drew a `.btn` hollow it was one on screen too — a paused demo's ▶ Run went grey like the
  * ghosts beside it, and a reduced-motion visitor, whose demos start paused, got it on every load.
- * The same shape was the profile song's ▶, the snake's Play, Mines' "⛏ Opening", Pin / Unpin and
- * sixty-odd more — ninety-six buttons lost the attribute on 2 Dec 2026, three of them to
+ * The same shape was the profile song's ▶, the snake's Play, Pin / Unpin, Show / Hide the ring
+ * and sixty-odd more — ninety-six buttons lost the attribute on 2 Dec 2026, three of them to
  * `aria-expanded` because they open a panel. A label that says what pressing WILL DO is an
  * ACTION, so it carries no pressed state and stays filled like every other action. One that only
- * says what is true now is not: three of the ninety-six were that and got the attribute back, and
- * the park host's got words that say what it does (the end of this file). An icon-only switch (the call dock's 🎙, 🖥️, 🤝) keeps its pressed state
- * under a fixed `aria-label` instead, so the glyph is a picture of the state rather than its name.
+ * says what is true now is not: thirty-three of the ninety-six were that and have the attribute
+ * back under one name — eighteen of them the Lab's sound toggles — and the park host's got words
+ * that say what it does (the end of this file). An icon-only switch (the call dock's 🎙, 🖥️, 🤝)
+ * keeps its pressed state under a fixed `aria-label` instead, so the glyph is a picture of the
+ * state rather than its name.
  *
  * It lives in scripts/ and is .mjs for the reason motion-sweep.test.mjs does: it walks the tree.
  */
@@ -182,7 +184,7 @@ const same = (a, b) => a.size > 0 && a.size === b.size && [...a].every((x) => b.
  * same depth. `a && b ? …` gives `a && b` for the `?` and `a` for the `&&`, so a label that
  * switches on `running && !done` is still one that switches on `running`.
  */
-function conditions(expr) {
+function operators(expr) {
   const code = blank(expr, { strings: true })
   const out = []
   for (let i = 0; i < code.length; i++) {
@@ -200,11 +202,63 @@ function conditions(expr) {
       } else if (depth === 0 && (ch === '?' || ch === ':' || ch === ',' || ch === ';')) break
       else if (depth === 0 && ch === '>' && code[j - 1] === '=') break
     }
-    out.push(expr.slice(j + 1, i))
+    out.push({ cond: expr.slice(j + 1, i), at: i, ternary })
     if (and) i++
   }
   return out
 }
+const conditions = (expr) => operators(expr).map((o) => o.cond)
+
+/**
+ * Every `cond ? 'a' : 'b'` in an expression, with the words of each branch — a template's
+ * `${…}` dropped, so `${glyph} Marking` gives " Marking". A branch that is not a literal (a
+ * nested ternary, a variable) gives null, which is a reading nobody may pass on.
+ */
+function ternaries(expr) {
+  const code = blank(expr, { strings: true })
+  const literal = (i) => {
+    while (/\s/.test(code[i] ?? '')) i++
+    const q = code[i]
+    if (q !== "'" && q !== '"' && q !== '`') return null
+    let depth = 0
+    for (let j = i + 1; j < code.length; j++) {
+      if (code[j] === '{') depth++
+      else if (code[j] === '}') depth--
+      else if (code[j] === q && depth === 0)
+        return { text: expr.slice(i + 1, j).replace(/\$\{[^}]*\}/g, ' '), end: j + 1 }
+    }
+    return null
+  }
+  return operators(expr)
+    .filter((o) => o.ternary)
+    .map(({ cond, at }) => {
+      const yes = literal(at + 1)
+      let k = yes ? yes.end : -1
+      while (k >= 0 && /\s/.test(code[k] ?? '')) k++
+      const no = yes && code[k] === ':' ? literal(k + 1) : null
+      return { cond, yes: yes?.text ?? null, no: no?.text ?? null }
+    })
+}
+
+/**
+ * The one boolean a press flips, where flipping it is the whole press: `setSound((v) => !v)`
+ * gives `sound`; `setWear(!wearTheirLook)` and `jam.setOn(!jamming.on)` give what they negate.
+ * A block, a second call or a choice between two functions is not a bare flip, and gives null.
+ */
+function flipOf(onClick) {
+  const code = blank(onClick ?? '', { strings: true })
+    .replace(/\s+/g, ' ')
+    .trim()
+  const own = /^\{ ?\(\) => (?:void )?set([A-Z][\w$]*)\( ?\(?([\w$]+)\)? => !\2 ?\) ?\}$/.exec(code)
+  if (own) return own[1][0].toLowerCase() + own[1].slice(1)
+  const told = /^\{ ?\(\) => (?:void )?(?:[\w$]+\.)?set[A-Z][\w$]*\( ?!([\w$.]+) ?\) ?\}$/.exec(
+    code,
+  )
+  return told ? told[1] : null
+}
+
+/** the first word of a label, past any glyphs before it — null for a label that is all glyph */
+const firstWord = (text) => /^[^\p{L}]*(\p{L}+)/u.exec(text ?? '')?.[1].toLowerCase() ?? null
 
 /**
  * What a screen reader calls the button: its `aria-label` if it has one, otherwise the
@@ -250,7 +304,8 @@ function nameOf(tag, content) {
 function fixedName(b) {
   const label = attr(b.tag, 'aria-label')
   if (label !== null) return /^(["'])[^"'{}]*\1$/.test(label) ? label.slice(1, -1) : null
-  const said = spoken(b.content)
+  // a `{/* … */}` note inside the content is not part of the name, nor a reason it switches
+  const said = spoken(b.content).replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, ' ')
   if (said.includes('{')) return null
   return said
     .replace(/<[^>]*>/g, ' ')
@@ -320,6 +375,49 @@ function stated(b) {
 const namesItsState = (b) =>
   hasBtn(b.className) &&
   stated(b).some(({ reads, switches }) => switches.some((c) => same(idents(c), reads)))
+
+/**
+ * The words that open a label saying what pressing WILL DO, on a press that only flips one
+ * boolean. Short on purpose: it is every such word the tree uses, and a word joins it only by
+ * naming the press in every label that starts with it — never "Sound", "Muted", "Opening", "Tap",
+ * "Their" or a word ending in -ing, which say what is true now.
+ */
+const PRESS = new Set([
+  'pause',
+  'run',
+  'play',
+  'weave',
+  'ride',
+  'fly',
+  'stop',
+  'show',
+  'hide',
+  /* "Only what they hold" (ReconcilePanel): the view it names is the one pressing gives you */
+  'only',
+])
+
+/**
+ * A `.btn` with no aria state whose press flips one boolean and whose name switches on that same
+ * boolean — the shape every one of the ninety-six had once it lost its pressed state. Each is
+ * returned with the label branches whose first word is not a press word, or a branch that could
+ * not be read at all. A branch that is all glyph (⏸ / ▶️) is not asked: naming an icon is a
+ * different question from what its words say.
+ */
+function flipsLabelledByState(b) {
+  if (!hasBtn(b.className) || saysState(b.tag)) return null
+  const flip = flipOf(attr(b.tag, 'onClick'))
+  if (!flip) return null
+  const pairs = ternaries(nameOf(b.tag, b.content)).filter((t) =>
+    same(idents(t.cond), new Set([flip])),
+  )
+  if (!pairs.length) return null
+  const wrong = pairs.flatMap(({ yes, no }) =>
+    yes === null || no === null
+      ? ['(a branch that is not a literal)']
+      : [yes, no].filter((text) => firstWord(text) !== null && !PRESS.has(firstWord(text))),
+  )
+  return { flip, wrong }
+}
 
 describe('the scanner itself', () => {
   /* a checker that has not been made to fail is a checker reporting that it ran (CLAUDE.md §2):
@@ -449,6 +547,68 @@ describe('the scanner itself', () => {
       named(`<button className="vis-opt" aria-pressed={on}>{on ? '✓ ' : ''}{name}</button>`),
     ).toBe(false)
   })
+
+  it('reads what a bare flip flips, in each spelling, and nothing that does more', () => {
+    expect(flipOf(`{() => setSound((v) => !v)}`)).toBe('sound')
+    expect(flipOf(`{() => setRunning(r => !r)}`)).toBe('running')
+    expect(flipOf(`{() => setWear(!wearTheirLook)}`)).toBe('wearTheirLook')
+    expect(flipOf(`{() => jam.setOn(!jamming.on)}`)).toBe('jamming.on')
+    expect(flipOf(`{() => (on ? stop() : start())}`)).toBe(null)
+    expect(flipOf(`{() => { setOpen((v) => !v); setLift(null) }}`)).toBe(null)
+    expect(flipOf(`{() => setSound((v) => !w)}`)).toBe(null)
+  })
+
+  it('tells a label that says what pressing does from one that says what is true now', () => {
+    const wrong = (src) => flipsLabelledByState(one(src))?.wrong ?? null
+    /* the Lab's sound toggle as it was left: neither word is a press */
+    expect(
+      wrong(
+        `<button className="btn btn-ghost" onClick={() => setSound((v) => !v)}>{sound ? '🔔 Sound' : '🔕 Muted'}</button>`,
+      ),
+    ).toEqual(['🔔 Sound', '🔕 Muted'])
+    /* a state read through an object, a template branch and a told flip */
+    expect(
+      wrong(
+        `<button className="btn" onClick={() => jam.setOn(!jamming.on)}>{jamming.on ? '🎶 Jamming' : '🎶 Jam together'}</button>`,
+      ),
+    ).toEqual(['🎶 Jamming', '🎶 Jam together'])
+    expect(
+      wrong(
+        '<button className="btn" onClick={() => setFlagging((f) => !f)}>{flagging ? `${G} Marking` : \'⛏ Opening\'}</button>',
+      ),
+    ).toEqual(['  Marking', '⛏ Opening'])
+    /* an action: both say what pressing does, so nothing is wrong */
+    expect(
+      wrong(
+        `<button className="btn" onClick={() => setRunning((r) => !r)}>{running ? '⏸ Pause' : '▶ Run'}</button>`,
+      ),
+    ).toEqual([])
+    /* a label it cannot read is not a pass */
+    expect(
+      wrong(
+        `<button className="btn" onClick={() => setOn((v) => !v)}>{on ? words : '▶ Run'}</button>`,
+      ),
+    ).toEqual(['(a branch that is not a literal)'])
+    /* not asked: a switch that says so, an opener, all-glyph icons, a press that does more */
+    expect(
+      wrong(
+        `<button className="btn" aria-pressed={sound} onClick={() => setSound((v) => !v)}>{sound ? 'Sound on' : 'Muted'}</button>`,
+      ),
+    ).toBe(null)
+    expect(
+      wrong(
+        `<button className="btn" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? 'Tools open' : 'Tools'}</button>`,
+      ),
+    ).toBe(null)
+    expect(
+      wrong(`<button className="btn" onClick={() => setBig((b) => !b)}>{big ? '⤡' : '⤢'}</button>`),
+    ).toEqual([])
+    expect(
+      wrong(
+        `<button className="btn" onClick={() => (on ? stop() : start())}>{on ? 'Sharing' : 'Share'}</button>`,
+      ),
+    ).toBe(null)
+  })
 })
 
 describe('a selected button says so in the DOM', () => {
@@ -518,9 +678,9 @@ describe('a .btn that says it is pressed is a choice', () => {
      * the WORDS decide which: where both say what pressing will do, it is an action — drop the
      * attribute (and a switched `is-on` with it). Where they say what is true now, it is a switch
      * — keep the attribute under ONE name: take the switching marker out of it with
-     * `aria-hidden`, or name an icon-only one with a fixed `aria-label`. No rule can read that
-     * difference, so the switches decided by hand are held below. A panel opener says
-     * `aria-expanded`.
+     * `aria-hidden`, or name an icon-only one with a fixed `aria-label`. Which of the two the
+     * words are is asked below — as a rule where the press is a bare flip, and button by button
+     * where it is not. A panel opener says `aria-expanded`.
      */
     const offenders = pressedBtns.filter(namesItsState).map(
       (b) =>
@@ -531,6 +691,43 @@ describe('a .btn that says it is pressed is a choice', () => {
     expect(offenders, 'an action labelled by its state, announced and drawn as a choice').toEqual(
       [],
     )
+  })
+})
+
+describe('a .btn with no pressed state says what pressing does', () => {
+  /**
+   * ⚠️ THE OTHER HALF OF THE RULE ABOVE, AND THE HALF THAT WAS OVER-APPLIED. Dropping the
+   * attribute is right only where the words say what pressing WILL DO. Eighteen Lab sound toggles
+   * lost it while reading "🔔 Sound" / "🔕 Muted" or "Sound on" / "Sound off" — words that say
+   * what is true now, so "Sound off, button" sounded like a command and pressing it turned the
+   * sound ON — and with the attribute went the Lab's on-wash, so sound on and sound off differed
+   * by a word. Mines' "⛏ Opening", Shadowbox's "➖ Tap takes a block", the map maker's "Taking
+   * things off", Jamming, Drawing together, Their theme on / off: the same, one room at a time.
+   *
+   * In general a state word cannot be told from a verb. On a press that does nothing but flip one
+   * boolean, labelled by that boolean, the words that occur are few — so this asks the first word
+   * of each branch against a short vocabulary of words that name a press (PRESS, above). A word
+   * outside it is a switch that lost its pressed state, or words to change until they say what
+   * pressing does, as the park's "🌍 Close this park" did. A press that does more than flip is
+   * not asked here; the switches among those are held by name in the next block.
+   */
+  const asked = BUTTONS.map((b) => ({ b, found: flipsLabelledByState(b) })).filter((x) => x.found)
+
+  it('finds the bare flips it is about', () => {
+    /* a floor, so a flip or ternary reader that stopped matching cannot pass on nothing — the
+       Lab's ▶ Run / ⏸ Pause alone were thirty-three on 2 Dec 2026 */
+    expect(BUTTONS.filter((b) => flipOf(attr(b.tag, 'onClick'))).length).toBeGreaterThan(100)
+    expect(asked.length).toBeGreaterThan(35)
+  })
+
+  it('names the press in every branch, or carries the state it names', () => {
+    const offenders = asked
+      .filter(({ found }) => found.wrong.length)
+      .map(({ b, found }) => `${b.where} [${found.flip}] ${found.wrong.join(' / ')}`)
+    expect(
+      offenders,
+      'a label that says what is true now, on a button that says nothing about being pressed',
+    ).toEqual([])
   })
 })
 
@@ -545,15 +742,128 @@ describe('a label that names a state, decided one button at a time', () => {
    * "🎤 Mic" when off, neither a state nor an action, and the pets' "👤 vs 💻" was the match you
    * already had, which pressing switched away from.
    *
-   * No rule here can tell a state word from a verb, and the nearest try shows why. Asked as "one
-   * branch's words are inside the other's", it does catch the mic, the park and the pets — and
-   * beside them honest action pairs that say exactly what pressing does: ▶ Play / ↻ Play again,
-   * Roll / Roll again, Fullscreen / Leave fullscreen, Remove / Remove…. A skip list of those would
-   * be a list of names, not a rule. So the buttons that were decided are written down here, each
-   * with why, and the test holds them to it: a switch keeps `aria-pressed` under ONE name, and the
-   * action that closes the park says so in the branch that closes it.
+   * No rule here can tell a state word from a verb across every press, and the nearest try shows
+   * why. Asked as "one branch's words are inside the other's", it does catch the mic, the park
+   * and the pets — and beside them honest action pairs that say exactly what pressing does:
+   * ▶ Play / ↻ Play again, Roll / Roll again, Fullscreen / Leave fullscreen, Remove / Remove….
+   * A skip list of those would be a list of names, not a rule. The block above asks the one shape
+   * where it can (a bare flip); the rest that were decided are written down here, each with why,
+   * and the test holds them to it: a switch keeps `aria-pressed` under ONE name, an opener says
+   * `aria-expanded`, and the action that closes the park says so in the branch that closes it.
+   *
+   * ⚠️ AND THIRTY MORE OF THE NINETY-SIX were switches the first two passes missed, back here:
+   * every Lab sound toggle, Rain's mic, Shadowbox's take, Mines' marking, Paint's dropper and
+   * Draw together, the map maker's eraser, the pets' corner, the visualiser's Share this, Jam
+   * together, Their theme, the voice bar's mic and the snake's Spectate.
    */
+  const SOUND =
+    'said "🔔 Sound" / "🔕 Muted" or "Sound on" / "Sound off", what is true now: one name, the glyph pictures it, pressed lights the wash'
   const SWITCHES = [
+    ...[
+      'Beams',
+      'Bridge',
+      'Bubbles',
+      'Crossing',
+      'Gates',
+      'Gust',
+      'Harmonograph',
+      'Jigsaw',
+      'Loom',
+      'Mix',
+      'Mobius',
+      'Nonogram',
+      'Orbit',
+      'PegDrop',
+      'Pinball',
+      'Skip',
+      'Slide',
+      'Squish',
+      'Strut',
+      'Topple',
+    ].map((demo) => ({
+      file: `src/gpu/${demo}Demo.tsx`,
+      name: 'Sound',
+      pressed: 'sound',
+      why: SOUND,
+    })),
+    {
+      file: 'src/gpu/LightningDemo.tsx',
+      name: 'Thunder',
+      pressed: 'sound',
+      why: SOUND,
+    },
+    {
+      file: 'src/gpu/RainDemo.tsx',
+      name: '🎤 Blow into the mic',
+      pressed: 'micOn',
+      why: '"Blowing into the mic" said it was listening, and pressing stopped it; 📱 Tilt beside it was already a switch',
+    },
+    {
+      file: 'src/gpu/ShadowboxDemo.tsx',
+      name: '➖ Take away',
+      pressed: 'taking',
+      why: '"➖ Tap takes a block" / "➕ Tap adds a block" said what a tap on the box does now; taking is the thing you turn on',
+    },
+    {
+      file: 'src/gpu/MinesDemo.tsx',
+      name: 'Marking',
+      pressed: 'flagging',
+      why: '"⛏ Opening" / "Marking" named the mode you were in, and pressing left it; the hint says "switch to marking"',
+    },
+    {
+      file: 'src/sections/PaintRoom.tsx',
+      name: 'Copy a colour',
+      pressed: 'dropper',
+      why: '"Choose a spot" while armed is an instruction about the picture, not the press, which disarms; it stays on screen for a phone, outside the name',
+    },
+    {
+      file: 'src/sections/PaintRoom.tsx',
+      name: 'Draw together',
+      pressed: 'party.on',
+      why: '"◉ Drawing together" said what was true; ◉ / ◎ is a hidden marker',
+    },
+    {
+      file: 'src/park/MapMaker.tsx',
+      name: '✕ Take things off',
+      pressed: 'erasing',
+      why: '"✕ Taking things off" named the mode you were in',
+    },
+    {
+      file: 'src/pets/PetsRoom.tsx',
+      name: 'Keep me company',
+      pressed: 'following',
+      why: '"◉ In the corner" said what was true; ◉ / ◎ is a hidden marker',
+    },
+    {
+      file: 'src/sections/AudioVisualizer.tsx',
+      name: 'Share this',
+      pressed: 'party.sharing',
+      why: '"◉ Sharing" said what was true; ◉ / ◎ is a hidden marker',
+    },
+    {
+      file: 'src/sections/InstrumentRoom.tsx',
+      name: '🎶 Jam together',
+      pressed: 'jamming.on',
+      why: '"🎶 Jamming" said what was true; the Lounge help line tells you to press Jam together',
+    },
+    {
+      file: 'src/sections/Profile.tsx',
+      name: '🎨 Their theme',
+      pressed: 'wearTheirLook',
+      why: '"Their theme off, button" read as the command it undoes; "on" / "off" is a hidden marker',
+    },
+    {
+      file: 'src/voice/VoiceBar.tsx',
+      name: 'Mic',
+      pressed: '!v.muted',
+      why: '"🔇 Muted, button" read as a command; pressed while you can be heard, as the call dock\'s mic beside it is',
+    },
+    {
+      file: 'src/game/manager.tsx',
+      name: 'Spectate',
+      pressed: 'spectate',
+      why: '"Spectating" said what was true; the toolbar\'s data-active still fills it',
+    },
     {
       file: 'src/pets/PetFight.tsx',
       name: 'Two players',
@@ -598,6 +908,43 @@ describe('a label that names a state, decided one button at a time', () => {
       const found = inFile(file).filter((b) => fixedName(b) === name)
       expect(found.length, `one button named "${name}" — ${why}`).toBe(1)
       expect(attr(found[0].tag, 'aria-pressed'), why).toBe(`{${pressed}}`)
+    })
+
+  /**
+   * Openers: the press shows or hides a panel, so the state is `aria-expanded`, and an opener is
+   * an action — never drawn hollow at rest. Paint's "🐾 Make a minion" was the last of these on
+   * `aria-pressed`, hollow between a filled Keep and a filled Download, on the button the Games
+   * room's Minions page sends people to press.
+   */
+  const OPENERS = [
+    {
+      file: 'src/sections/PaintRoom.tsx',
+      name: '🐾 Make a minion',
+      expanded: '!!petStep',
+      why: 'it opens the minion guide and closes it again, leaving the drawing as it is',
+    },
+    {
+      file: 'src/sections/PaintRoom.tsx',
+      name: '⤓ Download',
+      expanded: '!!saving',
+      why: 'it opens the save panel below it',
+    },
+    {
+      file: 'src/pets/PetsRoom.tsx',
+      name: '✚ Adopt a drawing',
+      expanded: 'adopting',
+      why: 'it opens the row of drawings below it',
+    },
+  ]
+  for (const { file, name, expanded, why } of OPENERS)
+    it(`${file}: "${name}" is an opener, never a pressed state`, () => {
+      const found = inFile(file).filter((b) => fixedName(b) === name)
+      expect(found.length, `one button named "${name}" — ${why}`).toBe(1)
+      expect(attr(found[0].tag, 'aria-expanded'), why).toBe(`{${expanded}}`)
+      expect(
+        STATES.map((s) => attr(found[0].tag, s)).filter((v) => v !== null),
+        why,
+      ).toEqual([])
     })
 
   it('src/park/ParkRoom.tsx: the button that closes the park says so', () => {

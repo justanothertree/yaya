@@ -1507,8 +1507,11 @@ export function InstrumentRoom({
       {call.inCall ? (
         <div className="inst-row inst-jam">
           <button
-            className="btn"
-            /* "🎶 Jamming" / "🎶 Jam together" says which: an action, no pressed state */
+            className={'btn' + (jamming.on ? ' is-on' : '')}
+            /* a switch: "🎶 Jamming" said what was true rather than what pressing does, so the
+               name stays "Jam together" — the one the out-of-call help line tells you to press —
+               and pressed says whether */
+            aria-pressed={jamming.on}
             onClick={() => jam.setOn(!jamming.on)}
             title={
               jamming.on
@@ -1516,7 +1519,7 @@ export function InstrumentRoom({
                 : 'Play together — everyone in the call hears what you play'
             }
           >
-            {jamming.on ? '🎶 Jamming' : '🎶 Jam together'}
+            🎶 Jam together
           </button>
           {jamming.on &&
             (Object.values(jamming.players).length ? (

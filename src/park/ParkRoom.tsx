@@ -4933,8 +4933,8 @@ ${parkLink(hostName)}`
         {walking && (
           <button
             className="btn"
-            /* this row's switches all name their state ("✕ Dummy away", "✕ Stop sparring",
-               "✕ Boxes off", "⤡ Out"), so they are actions: no pressed state, no `is-on` */
+            /* this row's toggles each say what pressing does ("✕ Dummy away", "✕ Stop sparring",
+               "✕ Hide hitboxes", "⤡ Out"), so they are actions: no pressed state, no `is-on` */
             onClick={() => {
               if (dummy.current) {
                 dummy.current = null
@@ -4989,7 +4989,8 @@ ${parkLink(hostName)}`
             onClick={() => setDebug((v) => !v)}
             title="Draw the boxes the hit test actually uses"
           >
-            {debug ? '✕ Boxes off' : '▦ Show hitboxes'}
+            {/* "✕ Boxes off" while they were on read as the state it was not */}
+            {debug ? '✕ Hide hitboxes' : '▦ Show hitboxes'}
           </button>
         )}
         {/* ⚠️ JOINING IS A BUTTON, NOT A WALK. The park is nine screens; a boss is in one of

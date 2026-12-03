@@ -113,13 +113,17 @@ export function VoiceBar({
         <button
           className={'btn' + (v.muted ? ' is-muted' : '')}
           onClick={v.toggleMute}
-          /* no aria-pressed: the words name the state ("🔇 Muted" / "🎙 Mute"), and the red
-             `is-muted` is this bar's own look for it. Pressed drew the live mic hollow. (The
-             call dock's mic has no words, so it keeps the switch under a fixed name instead —
-             "Microphone", pressed while you can be heard.) */
+          /* ⚠️ A SWITCH, THE SAME WAY ROUND AS THE CALL DOCK'S MIC, which is on screen beside
+             it whenever you are in a call. "🔇 Muted" said what was true rather than what
+             pressing does, so with no pressed state it was announced "Muted, button" — and
+             pressing it unmuted. It is "Mic", pressed while you can be heard, as the dock's
+             "Microphone" is: live is filled, and muted keeps this bar's own red `is-muted`.
+             The glyph and the "off" are markers for the eye. */
+          aria-pressed={!v.muted}
           title={v.muted ? 'Unmute your microphone' : 'Mute your microphone'}
         >
-          {v.muted ? '🔇 Muted' : '🎙 Mute'}
+          <span aria-hidden>{v.muted ? '🔇' : '🎙'}</span> Mic
+          <span aria-hidden>{v.muted ? ' off' : ''}</span>
         </button>
         <button
           className="btn"

@@ -3412,9 +3412,13 @@ section[id] {
  * ⚠️ "NAMES THE STATE" ONLY MAKES AN ACTION WHERE THE WORDS SAY WHAT PRESSING DOES. The park host's
  * button said "🌍 Open" while the park was open — a state that reads as a command, the opposite
  * one — and lost its pressed state for it, so it was announced "Open, button" and closed the park
- * for every guest. It says "🌍 Close this park" now. Where the words name neither (the Lab's
- * "🎤 Mic"), it is a switch: one name, and pressed says whether. No rule can tell a state word from
- * a verb, so scripts/pressed-markup.test.mjs holds the ones decided by hand to a short list.
+ * for every guest. It says "🌍 Close this park" now. Where the words say what is true now, or name
+ * neither (the Lab's "🎤 Mic"), it is a switch: one name, and pressed says whether. Thirty-three
+ * of the ninety-odd were that — every Lab sound toggle among them ("🔔 Sound" / "🔕 Muted"), whose
+ * attribute was also the Lab's only on-look for a ghost — and have it back.
+ * scripts/pressed-markup.test.mjs asks it as a rule where the press only flips one boolean (each
+ * label's first word against a short list of words that name a press), and holds the rest that
+ * were decided by hand to a list. A panel opener (Paint's 🐾 Make a minion) says `aria-expanded`.
  */
 .btn:where(:not(.btn-ghost)):is(
     [aria-pressed='false'],

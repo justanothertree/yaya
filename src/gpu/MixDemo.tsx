@@ -323,8 +323,12 @@ export function MixDemo({ running, setRunning, onAdapter }: Props) {
                 📋 Copy {cup ? hex(cup) : 'colour'}
               </button>
             )}
-            <button className="btn btn-ghost" onClick={() => setSound((s) => !s)}>
-              {sound ? '🔔 Sound' : '🔕 Muted'}
+            <button
+              className="btn btn-ghost"
+              aria-pressed={sound}
+              onClick={() => setSound((s) => !s)}
+            >
+              <span aria-hidden>{sound ? '🔔' : '🔕'}</span> Sound
             </button>
           </div>
           <p className="mix-reading" aria-live="polite">

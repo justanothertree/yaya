@@ -472,8 +472,11 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                    * the corner pet itself is the way back out — see companion.ts.
                    */}
                   <button
-                    className="btn"
-                    /* "◉ In the corner" / "◎ Keep me company" says which: no pressed state */
+                    className={'btn' + (following ? ' is-on' : '')}
+                    /* a switch: "◉ In the corner" said what was true rather than what pressing
+                       does, so the name stays "Keep me company" and pressed says whether — the
+                       ◉ / ◎ is a marker for the eye */
+                    aria-pressed={following}
                     onClick={() =>
                       setCompanion(following ? { on: false } : { on: true, name: chosen.name })
                     }
@@ -483,7 +486,7 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                         : `${chosen.name} will sit in the corner of every page on the site until you put them away`
                     }
                   >
-                    {following ? '◉ In the corner' : '◎ Keep me company'}
+                    <span aria-hidden>{following ? '◉' : '◎'}</span> Keep me company
                   </button>
                   {/* ⚠️ Only once one is actually in the corner. How big the corner pet should be
                       is not a question worth asking somebody who has not got one. */}

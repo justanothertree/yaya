@@ -380,8 +380,12 @@ export function BeamsDemo({ running, setRunning, onAdapter }: Props) {
           >
             💡 Show a way
           </button>
-          <button className="btn btn-ghost" onClick={() => setSound((v) => !v)}>
-            {sound ? '🔔 Sound' : '🔕 Muted'}
+          <button
+            className="btn btn-ghost"
+            aria-pressed={sound}
+            onClick={() => setSound((v) => !v)}
+          >
+            <span aria-hidden>{sound ? '🔔' : '🔕'}</span> Sound
           </button>
         </div>
       )}
