@@ -4590,15 +4590,19 @@ export function ParkRoom({
              *
              * ⚠️ SO IT SHARES FROM HERE RATHER THAN SENDING YOU TO THE MAP MAKER. The map is
              * already selected and the editor already holds its document — walking to another
-             * room to press one button is the journey this codebase keeps removing. The map
-             * maker keeps its own Share button; this is a second door to the same thing, which
-             * is the argument the snap picker and the metronome already make.
+             * room to press one button is the journey this codebase keeps removing. (The map
+             * maker's ⬇ Keep puts a map on the account too; this is the door from here.)
              *
              * ⚠️ AND IT IS OFFERED ONLY ON THE ACCOUNT'S OWN "NO", because pressing it writes:
              * park_map_put replaces by name, so this puts this browser's copy over whatever the
              * account holds under that name. A list that failed to load is said as a failure with
              * Retry, and offers nothing — a blip used to read as "not on your account" and put
              * this button beside a map the account held a newer copy of.
+             *
+             * ⚠️ AND THAT "NO" IS ASKED AGAIN AT THE PRESS. It was read at mount, and a phone that
+             * keeps a map of this name afterwards changes the answer without this page hearing
+             * it — so the offer is a forecast, and the write waits for a fresh "no". A "yes"
+             * writes nothing and turns the offer into Open; a failure writes nothing and is said.
              */}
             {mapPick &&
               onAccount(mineShared, mapPick) === false &&
@@ -4611,23 +4615,28 @@ export function ParkRoom({
                     const mine = stamped.find((m) => m.name === mapPick)
                     if (!mine) return
                     setParksBusy(true)
-                    void saveMapToAccount(mine.doc).then(async (r) => {
+                    void (async () => {
+                      /* the account, asked at the press — see the note above */
+                      const now = namesOf(await myPublished())
+                      if (!now.ok || onAccount(now, mine.name)) {
+                        setParksBusy(false)
+                        setMineShared(now)
+                        return setParkSaid(
+                          now.ok
+                            ? `"${mine.name}" is already on your account.`
+                            : 'Not shared — couldn’t check which maps are on your account.',
+                        )
+                      }
+                      const r = await saveMapToAccount(mine.doc)
                       setParksBusy(false)
                       if (!r.ok) return setParkSaid(r.why)
                       /* ⚠️ THE WRITE IS AN ANSWER EVEN WHEN THE RE-READ FAILS. Reading that failure
                          as `[]` would offer Share again beside every other map on the account;
-                         what was known before, plus the map just put there, is still true. */
+                         what the press read, plus the map just put there, is still true. */
                       const after = namesOf(await myPublished())
-                      setMineShared((was) =>
-                        after.ok || !was?.ok
-                          ? after
-                          : {
-                              ok: true,
-                              data: [...was.data.filter((n) => n !== mine.name), mine.name],
-                            },
-                      )
+                      setMineShared(after.ok ? after : { ok: true, data: [...now.data, mine.name] })
                       setParkSaid('Shared — now open it to let people in.')
-                    })
+                    })()
                   }}
                 >
                   ⇪ Share this map

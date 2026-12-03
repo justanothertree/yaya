@@ -138,11 +138,47 @@ describe('⇪ Share this map', () => {
     expect(screen.getByRole('button', { name: /Open this park/ })).toBeTruthy()
   })
 
+  it('asks the account at the press, and opens rather than writes over a map that reached it since', async () => {
+    /* ⚠️ the list answered at mount — no Meadow — and a phone put a Meadow there afterwards. Share
+       was offered on that old "no", and the press put this browser's copy over the phone's */
+    mine = [ok([]), ok(['Meadow'])]
+    await openOn(['Meadow'], 'Meadow')
+    fireEvent.click(share()!)
+    await settle()
+    expect(puts()).toHaveLength(0)
+    expect(share()).toBeNull()
+    expect(screen.getByRole('button', { name: /Open this park/ })).toBeTruthy()
+    expect(screen.getByText(/already on your account/)).toBeTruthy()
+  })
+
+  it('writes nothing when the account could not be asked at the press', async () => {
+    mine = [ok([]), FAILED]
+    await openOn(['Meadow'], 'Meadow')
+    fireEvent.click(share()!)
+    await settle()
+    expect(puts()).toHaveLength(0)
+    expect(share()).toBeNull()
+    expect(screen.getByRole('alert').textContent).toMatch(/Couldn’t load/)
+    expect(screen.getByText(/^Not shared/)).toBeTruthy()
+  })
+
+  it('shares after asking, when the account still does not hold it', async () => {
+    /* the control for the two above: the ask holds back a write over something, not every write */
+    mine = [ok([]), ok([]), ok(['Meadow'])]
+    await openOn(['Meadow'], 'Meadow')
+    fireEvent.click(share()!)
+    await settle()
+    expect(puts()).toHaveLength(1)
+    expect(puts()[0].args).toMatchObject({ p_name: 'Meadow' })
+    const before = calls.slice(0, calls.indexOf(puts()[0]))
+    expect(before.at(-1)?.fn).toBe('park_map_mine')
+  })
+
   it('does not forget the account after a share whose re-read failed', async () => {
     /* Hollow is on the account; Meadow is only here. Share Meadow, and the list read after the
        write fails — which must not turn into "nothing is on your account", or Hollow is offered
        Share next and this browser's older Hollow goes over the account's. */
-    mine = [ok(['Hollow']), FAILED]
+    mine = [ok(['Hollow']), ok(['Hollow']), FAILED]
     await openOn(['Hollow', 'Meadow'], 'Meadow')
     fireEvent.click(share()!)
     await settle()

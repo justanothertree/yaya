@@ -19,6 +19,8 @@ const FAILED: Answer = { data: null, error: { message: 'TypeError: Failed to fet
 const PENDING = (): Promise<Answer> => new Promise<Answer>(() => {})
 
 let mine: Array<Answer | Promise<Answer>> = []
+/** what park_map_get answers, by name — the account's own copy of a map, packed */
+let bodies: Record<string, unknown> = {}
 const calls: Array<{ fn: string; args: unknown }> = []
 vi.mock('../finance/client', () => ({
   getSupabaseClient: () => ({
@@ -26,6 +28,10 @@ vi.mock('../finance/client', () => ({
       calls.push({ fn, args })
       if (fn === 'park_map_mine') return mine.shift() ?? FAILED
       if (fn === 'park_map_put') return { data: 'm-new', error: null, status: 200 }
+      if (fn === 'park_map_get') {
+        const body = bodies[(args as { p_name: string }).p_name]
+        return body ? { data: body, error: null, status: 200 } : FAILED
+      }
       return { data: null, error: { message: fn }, status: 500 }
     },
     auth: {
@@ -34,8 +40,12 @@ vi.mock('../finance/client', () => ({
   }),
 }))
 
-const onAccount = (names: string[]): Answer => ({
-  data: names.map((name, i) => ({ id: `m${i}`, name, bytes: 4096, updated_at: '2026-12-01' })),
+/**
+ * The account's list. `at` is when every row in it was last written — park_map_put stamps
+ * `updated_at = now()` on each write, so a different `at` under the same name is a different copy.
+ */
+const onAccount = (names: string[], at = '2026-12-01T09:00:00Z'): Answer => ({
+  data: names.map((name, i) => ({ id: `m${i}`, name, bytes: 4096, updated_at: at })),
   error: null,
   status: 200,
 })
@@ -59,6 +69,7 @@ beforeEach(() => {
   localStorage.clear()
   calls.length = 0
   mine = []
+  bodies = {}
 })
 afterEach(() => cleanup())
 
@@ -88,12 +99,16 @@ describe('the maps on your account, in the map maker', () => {
 })
 
 /**
- * ⬇ Keep, signed in, is `park_map_put` — and that REPLACES BY NAME on the account.
+ * ⬇ Keep, signed in, is `park_map_put` — and that REPLACES BY NAME on the account, with no check of
+ * which copy it replaces.
  *
  * The button said "Replace that map" only when THIS BROWSER held the name, so a map kept on a phone
  * — on the account, not here — was written over by a Keep on a laptop, which then said `Kept "Map".`
- * A blank name is "Map", so two unnamed maps on two devices were enough. And when the account's
- * list had not answered, or had failed, nothing could have warned anybody at all.
+ * A blank name is "Map", so two unnamed maps on two devices were enough. Round 1 asked the account
+ * only when its list was unknown, which left three ways through, each found in review: a list read
+ * at mount is STALE by the time a long-open page is kept from, a failed check left a browser copy
+ * that made the next press a Replace nobody had checked, and a Replace that came from this browser's
+ * copy was taken as permission over the account's copy of the same name.
  */
 const art: Drawing = {
   v: 1,
@@ -136,10 +151,11 @@ const inThisBrowser = async (name: string) =>
 
 describe('⬇ Keep, signed in', () => {
   it('says Replace for a name only the account holds, blank being "Map"', async () => {
-    mine = [onAccount(['Map'])]
+    mine = [onAccount(['Map']), onAccount(['Map'])]
     await onBoard('')
     expect(keepButton().textContent).toMatch(/Replace that map/)
-    /* a press on a button that said Replace is the person agreeing to it, and writes as before */
+    /* the button said Replace because of the ACCOUNT's list, and the press finds that same copy
+       there — so the person was warned about the very map this replaces, and it writes */
     await pressKeep()
     expect(puts()).toHaveLength(1)
     expect(puts()[0].args).toMatchObject({ p_name: 'Map' })
@@ -154,7 +170,7 @@ describe('⬇ Keep, signed in', () => {
     expect(keepButton().textContent).toMatch(/Replace that map/)
   })
 
-  it('keeps it in this browser only when the account’s maps could not be checked', async () => {
+  it('keeps it nowhere when the account’s maps could not be checked, and says so', async () => {
     mine = [FAILED, FAILED]
     await onBoard('Faraway')
     expect(keepButton().textContent).toMatch(/Keep the map/)
@@ -162,13 +178,30 @@ describe('⬇ Keep, signed in', () => {
     expect(puts()).toHaveLength(0)
     /* asked at the press, not only at mount */
     expect(reads()).toHaveLength(2)
-    expect(await inThisBrowser('Faraway')).toBe(true)
-    expect(said()).toMatch(/in this browser only/)
-    expect(said()).toMatch(/Couldn’t check the maps on your account/)
+    /* ⚠️ nor a copy in this browser: it would turn the button to Replace on the strength of a
+       read that failed — see the next test. The draft keeps the board across a reload. */
+    expect(await inThisBrowser('Faraway')).toBe(false)
+    expect(keepButton().textContent).toMatch(/Keep the map/)
+    expect(said()).toMatch(/^Not kept/)
+    expect(said()).toMatch(/couldn’t check the maps on your account/)
+    /* renamed since it was opened, so there is unkept work — which the draft holds */
+    expect(said()).toMatch(/a reload offers it back/)
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+  })
+
+  it('does not let a failed check turn the next press into a write over the account’s copy', async () => {
+    /* ⚠️ the round-1 hole: the failed check kept a browser copy, the button turned to Replace on
+       the strength of it, and the next press wrote over the phone's "Faraway" without asking */
+    mine = [FAILED, FAILED, onAccount(['Faraway'])]
+    await onBoard('Faraway')
+    await pressKeep()
+    await pressKeep()
+    expect(puts()).toHaveLength(0)
+    expect(said()).toMatch(/already has a map called "Faraway"/)
   })
 
   it('asks again at the press, and turns to Replace rather than writing over what it finds', async () => {
-    mine = [FAILED, onAccount(['Faraway'])]
+    mine = [FAILED, onAccount(['Faraway']), onAccount(['Faraway'])]
     await onBoard('Faraway')
     expect(keepButton().textContent).toMatch(/Keep the map/)
     await pressKeep()
@@ -178,16 +211,62 @@ describe('⬇ Keep, signed in', () => {
     expect(keepButton().textContent).toMatch(/Replace that map/)
     expect(said()).toMatch(/already has a map called "Faraway"/)
     expect(fetchButton('Faraway')).not.toBeNull()
-    /* and now that it has said so, Replace does */
+    /* and now that it has said so, Replace does — after asking once more, and finding the same copy */
     await pressKeep()
     expect(puts()).toHaveLength(1)
     expect(puts()[0].args).toMatchObject({ p_name: 'Faraway' })
+    /* mount, the first press, and this one — the write came straight after its own ask */
+    const before = calls.slice(0, calls.indexOf(puts()[0]))
+    expect(before.filter((c) => c.fn === 'park_map_mine')).toHaveLength(3)
+    expect(before.at(-1)?.fn).toBe('park_map_mine')
   })
 
-  it('writes as before from a button that already said Replace, list or no list', async () => {
-    /* the person was told: "Here" is in this browser, so the button says Replace without the
-       account's list, and asking again would only stop the write they agreed to */
-    mine = [FAILED]
+  it('asks at every press, so a map another device kept since the page loaded is not written over', async () => {
+    /* ⚠️ the list ANSWERED at mount — nothing called "Map" — and a phone kept one afterwards. A
+       list read once is stale for as long as the page stays open, which for an editor is hours */
+    mine = [onAccount([]), onAccount(['Map'])]
+    await onBoard('')
+    expect(keepButton().textContent).toMatch(/Keep the map/)
+    await pressKeep()
+    expect(puts()).toHaveLength(0)
+    expect(said()).toMatch(/already has a map called "Map"/)
+    expect(keepButton().textContent).toMatch(/Replace that map/)
+  })
+
+  it('takes a Replace from this browser’s copy as nothing about the account’s: it asks once, naming it', async () => {
+    /* "Here" is in this browser AND on the account. The page cannot tell whether they are the
+       same map — maps do not sync, and the account's may be a phone's newer one — and the list
+       that would show the account's is filtered by the name this browser already holds */
+    mine = [onAccount(['Here']), onAccount(['Here']), onAccount(['Here'])]
+    await onBoard('Here')
+    expect(keepButton().textContent).toMatch(/Replace that map/)
+    await pressKeep()
+    expect(puts()).toHaveLength(0)
+    expect(said()).toMatch(/Your account has a map called "Here" too/)
+    expect(keepButton().textContent).toMatch(/Replace it on your account too/)
+    /* one extra press, on a button that names the account, and only then */
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(puts()[0].args).toMatchObject({ p_name: 'Here' })
+  })
+
+  it('asks again if the account’s copy changed between the warning and the press', async () => {
+    mine = [
+      onAccount(['Here']),
+      onAccount(['Here'], '2026-12-01T09:00:00Z'),
+      onAccount(['Here'], '2026-12-01T09:05:00Z'),
+    ]
+    await onBoard('Here')
+    await pressKeep()
+    await pressKeep()
+    expect(puts()).toHaveLength(0)
+    expect(said()).toMatch(/"Here" on your account has changed/)
+  })
+
+  it('writes a Replace from this browser’s copy at once when the account has no map by that name', async () => {
+    /* the control for the two above: the common flow costs no extra press unless there is
+       something on the account to lose */
+    mine = [onAccount([]), onAccount([])]
     await onBoard('Here')
     expect(keepButton().textContent).toMatch(/Replace that map/)
     await pressKeep()
@@ -195,14 +274,40 @@ describe('⬇ Keep, signed in', () => {
     expect(puts()[0].args).toMatchObject({ p_name: 'Here' })
   })
 
+  it('writes nothing from a button that already said Replace when the check fails', async () => {
+    /* ⚠️ THIS PINNED THE OPPOSITE IN ROUND 1 ("writes as before from a button that already said
+       Replace, list or no list"). Replace there was this browser's word, and the account's
+       "Here" may be a different map — so a failed check is not a yes, whatever the label said */
+    mine = [FAILED, FAILED]
+    await onBoard('Here')
+    expect(keepButton().textContent).toMatch(/Replace that map/)
+    await pressKeep()
+    expect(puts()).toHaveLength(0)
+    expect(said()).toMatch(/^Not kept/)
+    /* opened and unchanged, so no draft is held and none is promised */
+    expect(said()).not.toMatch(/reload/)
+  })
+
   it('keeps a new name on the account when the second ask answers', async () => {
-    /* the control for the two above: the check holds back a write over something, not every write */
+    /* the control for the ones above: the check holds back a write over something, not every write */
     mine = [FAILED, onAccount(['Elsewhere'])]
     await onBoard('Faraway')
     await pressKeep()
     expect(puts()).toHaveLength(1)
     expect(puts()[0].args).toMatchObject({ p_name: 'Faraway' })
     expect(said()).toBe('Kept "Faraway".')
+  })
+
+  it('replaces what this page itself put on the account without asking again', async () => {
+    /* keep, carry on, keep: the account's "Faraway" is the one this page just wrote, and the
+       read after that write says which copy that is — so the second press is no surprise */
+    mine = [onAccount([]), onAccount([]), onAccount(['Faraway']), onAccount(['Faraway'])]
+    await onBoard('Faraway')
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(keepButton().textContent).toMatch(/Replace it on your account too/)
+    await pressKeep()
+    expect(puts()).toHaveLength(2)
   })
 
   it('does not write by name while the account’s list is still being read', async () => {
@@ -217,12 +322,77 @@ describe('⬇ Keep, signed in', () => {
   it('knows the account holds what it has just kept there, though this browser is full', async () => {
     /* ⚠️ the list is read once, so it was stale about this page's own write: a map kept to the
        account alone (this browser full) left the button saying Keep for the name it now held */
-    mine = [onAccount(['Elsewhere']), onAccount(['Elsewhere', 'Faraway'])]
+    mine = [onAccount(['Elsewhere']), onAccount(['Elsewhere']), onAccount(['Elsewhere', 'Faraway'])]
     await onBoard('Faraway', ['A', 'B', 'C', 'D', 'E', 'F'])
     await pressKeep()
     expect(puts()).toHaveLength(1)
     expect(await inThisBrowser('Faraway')).toBe(false)
     expect(said()).toMatch(/on your account\. This browser is full/)
     expect(keepButton().textContent).toMatch(/Replace that map/)
+  })
+})
+
+/**
+ * A map too big for this browser, kept under a name this browser already holds.
+ *
+ * saveMap refuses it at the size check, BEFORE it drops the old same-name entry — so the older copy
+ * stays, and the account holds the new one. It said "not stored here", which is false, and on a
+ * later visit that older copy is the only "Garden" the page shows (the account's is filtered out of
+ * "On your account, not in this browser" by the name), so the next Replace from it went over the
+ * account's newer map.
+ */
+describe('⬇ Keep, a map too big for this browser', () => {
+  /* a ground of real strokes, not a padded field — so it is too big for the reason a person's is */
+  const big = (name: string): MapDoc => ({
+    ...doc(name),
+    ground: {
+      v: 1,
+      name: 'ground',
+      ratio: 1,
+      bg: null,
+      strokes: Array.from({ length: 80 }, (_, s) => ({
+        t: 'brush' as const,
+        c: '#4a7c3f',
+        a: 1,
+        w: 0.01,
+        p: Array.from({ length: 2000 }, (_, i) => ((i * 7919 + s * 104729) % 10007) / 10007),
+      })),
+    },
+  })
+
+  it('says an older copy is still in this browser, and that copy is no Replace on the account', async () => {
+    const { saveMap, packMapDoc, mapBytes, MAP_LIMIT } = await import('./maps')
+    /* the fixture is what it says: over this browser's ceiling, and under the account's 2MB */
+    expect(mapBytes(big('Big'))).toBeGreaterThan(MAP_LIMIT.bytes)
+    expect(mapBytes(big('Big'))).toBeLessThan(2 * 1024 * 1024)
+    saveMap(doc('Garden'))
+    bodies = { Big: packMapDoc(big('Big')) }
+    mine = [
+      onAccount(['Big']),
+      onAccount(['Big']),
+      onAccount(['Big', 'Garden']),
+      onAccount(['Big', 'Garden']),
+    ]
+    await open()
+    /* the big one comes from the account, and is kept here as "Garden" */
+    fireEvent.click(fetchButton('Big')!)
+    await settle()
+    fireEvent.change(screen.getByLabelText('What to call it'), { target: { value: 'Garden' } })
+    await settle()
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(puts()[0].args).toMatchObject({ p_name: 'Garden' })
+    expect(said()).toMatch(/^Kept "Garden" on your account\./)
+    expect(said()).toMatch(/older copy/)
+    expect(said()).not.toMatch(/not stored here/)
+    /* the older copy is still here, untouched — not this branch's to delete */
+    expect(await inThisBrowser('Garden')).toBe(true)
+    /* ⚠️ and opening it does not make it the account's: the next press asks before replacing
+       the newer "Garden" this page has just put there */
+    fireEvent.click(screen.getByRole('button', { name: /🗺 Garden/ }))
+    await settle()
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(said()).toMatch(/Your account has a map called "Garden" too/)
   })
 })
