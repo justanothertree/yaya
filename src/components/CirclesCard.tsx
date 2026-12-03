@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getSupabaseClient } from '../finance/client'
 import { previewMember } from '../dev/previewMember'
+import { rosterChanged } from './friendRoster'
 
 type CircleMember = { username: string; name: string }
 type Circle = {
@@ -119,6 +120,13 @@ export function CirclesCard() {
   /**
    * Every write goes through here so one place owns the error text and the reload.
    *
+   * ⚠️ AND THE CHOOSERS' ROSTER, which is not this card's reload. Every Certain chooser fills a
+   * list from one roster that is read once and kept, and a circle is COPIED when pressed — so a
+   * chooser still holding "Nearest" as it was before somebody was taken out of it here put them
+   * back on the list, where the server keeps them because they are still a friend. `rosterChanged`
+   * goes only after a write that SAVED: before, a chooser could re-read the circle as it was, and
+   * a refused write changed nothing.
+   *
    * PromiseLike rather than Promise: a supabase RPC returns a builder that is thenable but has no
    * `catch` or `finally`, so the narrower type does not accept it.
    */
@@ -128,7 +136,10 @@ export function CirclesCard() {
     setErr('')
     const { error } = await fn()
     if (error) setErr(error.message.replace(/^.*\bP0001\b[: ]*/, ''))
-    else await load()
+    else {
+      rosterChanged()
+      await load()
+    }
     setBusy(false)
   }
 

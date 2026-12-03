@@ -88,6 +88,13 @@ async function fetchRoster(): Promise<Read<Roster>> {
  *
  * ⚠️ ONE STORE THAT EVERY CHOOSER LISTENS TO, rather than a copy in each, because a Retry is one
  * question: pressed on one block's chooser, it answers all twenty.
+ *
+ * ⚠️ AN ANSWER IS KEPT UNTIL SOMETHING SAYS IT CHANGED, not for the page's life: a different
+ * account signing in or out (`watchSession` below), or a circle saved on Account
+ * (`rosterChanged`, at the bottom). Either one forgets it, and the open choosers ask again.
+ * A friendship accepted or ended on a profile or in Chat's people list does NOT say so yet — those
+ * writes live in two places — and that staleness is a lesser one: an ex-friend still offered is a
+ * name the server drops from the list, where a stale circle's copy is a grant it keeps.
  */
 type Snapshot = Reading<Roster> & { retrying: boolean }
 let snapshot: Snapshot = { state: 'loading', retrying: false }
@@ -122,11 +129,20 @@ function watchSession() {
       return
     }
     owner = uid
-    generation++
-    asking = false
-    publish({ state: 'loading', retrying: false })
-    if (uid && listeners.size) ask()
+    forget(!!uid)
   })
+}
+
+/**
+ * Drop the answer and any question still in flight — its answer is about a roster that no longer
+ * exists — and, if `again` and a chooser is open, ask now. With none open, the next one to open
+ * finds no answer and asks for itself.
+ */
+function forget(again: boolean) {
+  generation++
+  asking = false
+  publish({ state: 'loading', retrying: false })
+  if (again && listeners.size) ask()
 }
 
 function publish(next: Snapshot) {
@@ -140,7 +156,7 @@ function ask() {
   const mine = generation
   /* settled: getting the client throws with no Supabase configured, which is a failed read too */
   void settled(fetchRoster()).then((r) => {
-    /* asked for an account that is no longer signed in: its answer is somebody else's */
+    /* asked before `forget`: for an account no longer signed in, or about circles since edited */
     if (mine !== generation) return
     asking = false
     publish(
@@ -151,7 +167,8 @@ function ask() {
 
 function subscribe(hear: () => void) {
   listeners.add(hear)
-  /* nothing to ask in the workbench, and nothing to ask again once there is an answer */
+  /* nothing to ask in the workbench, and nothing to ask again while there is an answer — `forget`
+     is what ends one */
   if (!previewMember) {
     watchSession()
     if (snapshot.state !== 'ok') ask()
@@ -181,4 +198,21 @@ export function useFriendRoster(): Reading<Roster> & { retry: () => void; retryi
     return { ...preview, retry }
   }
   return { ...s, retry }
+}
+
+/**
+ * Your friends or your circles just changed: forget the answer and ask again.
+ *
+ * ⚠️ A CIRCLE IS COPIED WHEN IT IS PRESSED, so the copy has to be of the circle as it is NOW. The
+ * answer used to be dropped only when the account changed, so taking somebody out of "Nearest" on
+ * Account and then pressing Nearest in a chooser — same page, same member — filled the list from
+ * the circle as it was before the edit. The server keeps any accepted friend on a Certain list, so
+ * that put back somebody the member had just taken out, as a real grant. CirclesCard calls this
+ * after every write that SAVED; a refused one changed nothing, so nothing is forgotten.
+ *
+ * Nothing in the workbench: its roster is the stand-in above, and there is no server to ask.
+ */
+export function rosterChanged() {
+  if (previewMember) return
+  forget(true)
 }

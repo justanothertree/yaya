@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getSupabaseClient } from '../finance/client'
 import { previewMember } from '../dev/previewMember'
 import { VisibilityPicker } from '../components/VisibilityPicker'
@@ -267,14 +267,26 @@ export function Sharing({
    */
   const [failed, setFailed] = useState(false)
   const [retrying, setRetrying] = useState(false)
+  /**
+   * Which reload is the newest.
+   *
+   * ⚠️ NEWEST WINS, THE RULE `useRead`'s `live` AND THE ROSTER'S `generation` KEEP. `busy` names one
+   * row, so a second row's level can be set while the first row's reload is still out — and that
+   * reload was answered before the second write committed. Landing last, it used to clear a newer
+   * failure or overwrite a newer answer, drawing the second row at "Only me" while friends can see
+   * it. Only the most recent question's answer is drawn.
+   */
+  const asked = useRef(0)
 
   const load = useCallback(async () => {
+    const mine = ++asked.current
     if (!authed) return
     if (previewMember) {
       setState(previewSharing())
       return
     }
     const r = await read(getSupabaseClient().rpc('chronicle_sharing_mine'))
+    if (mine !== asked.current) return
     setFailed(!r.ok)
     if (!r.ok) {
       setState(null)

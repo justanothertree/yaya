@@ -63,9 +63,12 @@ const settle = () =>
  * asking a question the server is never sent.
  */
 let CertainChooser: typeof import('./CertainChooser').CertainChooser
+let rosterChanged: typeof import('./friendRoster').rosterChanged
 beforeEach(async () => {
   vi.resetModules()
   ;({ CertainChooser } = await import('./CertainChooser'))
+  /* the same instance the chooser just loaded: the registry was reset once, above */
+  ;({ rosterChanged } = await import('./friendRoster'))
   calls.length = 0
   sessionListeners.length = 0
   signedIn = 'ann'
@@ -225,5 +228,69 @@ describe('a different account', () => {
     await say('TOKEN_REFRESHED', null)
     expect(screen.getByRole('button', { name: /Quill/ })).toBeTruthy()
     expect(friendCalls()).toBe(1)
+  })
+})
+
+/**
+ * ⚠️ A CIRCLE IS COPIED WHEN IT IS PRESSED, SO THE COPY HAS TO BE OF THE CIRCLE AS IT IS NOW. The
+ * roster is kept for twenty choosers, and nothing used to drop it while the same member stayed
+ * signed in — so taking somebody out of a circle on Account and then pressing that circle in a
+ * chooser put them back on a list, where the server keeps them because they are still a friend.
+ * CirclesCard says `rosterChanged()` after every write that saved.
+ */
+describe('a circle that changed', () => {
+  const MARLOW = { username: 'marlow', name: 'Marlow', status: 'accepted', direction: 'in' }
+  /** before the edit: two in it */
+  const NEAR_BEFORE = {
+    ...NEAR,
+    members: [
+      { username: 'quill', name: 'Quill' },
+      { username: 'marlow', name: 'Marlow' },
+    ],
+  }
+  const circleCalls = () => calls.filter((c) => c === 'my_visibility_circles').length
+
+  it('is read again, and a press fills from the circle as it is now', async () => {
+    answers.list_friends = [ok([QUILL, MARLOW])]
+    answers.my_visibility_circles = [ok([NEAR_BEFORE]), ok([NEAR])]
+    const sent: string[][] = []
+    render(<CertainChooser value={[]} onChange={(next) => sent.push(next)} />)
+    await settle()
+    expect(screen.getByRole('button', { name: /Nearest/ }).textContent).toBe('Nearest (2)')
+    await act(async () => rosterChanged())
+    await settle()
+    /* the press first: marlow on this list is the grant the member had just taken back */
+    fireEvent.click(screen.getByRole('button', { name: /Nearest/ }))
+    expect(sent).toEqual([['quill']])
+    expect(screen.getByRole('button', { name: /Nearest/ }).textContent).toBe('Nearest (1)')
+    expect(circleCalls()).toBe(2)
+  })
+
+  it('with no chooser open, the next one to open asks rather than drawing the old circle', async () => {
+    answers.list_friends = [ok([QUILL, MARLOW])]
+    answers.my_visibility_circles = [ok([NEAR_BEFORE]), ok([NEAR])]
+    render(chooser([]))
+    await settle()
+    cleanup()
+    rosterChanged()
+    expect(circleCalls()).toBe(1)
+    render(chooser([]))
+    await settle()
+    expect(circleCalls()).toBe(2)
+    expect(screen.getByRole('button', { name: /Nearest/ }).textContent).toBe('Nearest (1)')
+  })
+
+  it('an answer still on its way from before the change is never drawn', async () => {
+    let answerOld: (a: Answer) => void = () => {}
+    answers.list_friends = [ok([QUILL, MARLOW])]
+    answers.my_visibility_circles = [new Promise<Answer>((r) => (answerOld = r)), ok([NEAR])]
+    render(chooser([]))
+    await settle()
+    await act(async () => rosterChanged())
+    await settle()
+    expect(screen.getByRole('button', { name: /Nearest/ }).textContent).toBe('Nearest (1)')
+    answerOld(ok([NEAR_BEFORE]))
+    await settle()
+    expect(screen.getByRole('button', { name: /Nearest/ }).textContent).toBe('Nearest (1)')
   })
 })

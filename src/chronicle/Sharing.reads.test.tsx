@@ -36,8 +36,8 @@ const ON = {
 }
 const OFF = { ...ON, timeline: false, timelineReaches: false }
 
-/** what each rpc answers, one entry per call, the last repeating */
-let answers: Record<string, Answer[]> = {}
+/** what each rpc answers, one entry per call, the last repeating — a promise is an answer still on its way */
+let answers: Record<string, (Answer | Promise<Answer>)[]> = {}
 const calls: string[] = []
 const fake = {
   rpc: (fn: string) => {
@@ -116,5 +116,92 @@ describe('a sharing read that failed', () => {
     expect(theSwitch()).toBeNull()
     expect(screen.queryByText(/No goals yet/)).toBeNull()
     expect(screen.getByText(FAILED)).toBeTruthy()
+  })
+})
+
+/**
+ * Two reloads in flight at once, the OLDER landing last.
+ *
+ * `busy` names one row, so while Gym's level is saving and its reload is out, Reading's picker is
+ * live: set it, and a second write and a second reload follow. The first reload was answered on the
+ * server before Reading's write committed, so whatever it says about Reading is from before. When it
+ * comes back after the second one, it used to win — clearing a newer failure and redrawing the
+ * panel, or overwriting a newer answer, with Reading at "Only me" while friends can see it.
+ */
+describe('two reloads that land out of order', () => {
+  const READING = {
+    ...GYM,
+    id: 'a2',
+    name: 'Reading',
+    shared: false,
+    visibility: 'private',
+    reaches: false,
+  }
+  const PRIVATE = { visibility: 'private', shared: false, reaches: false }
+  /** before either press: Gym shared, Reading not */
+  const BEFORE = { ...ON, activities: [GYM, READING] }
+  /** what the first reload saw: Gym's write landed, Reading's had not */
+  const STALE = { ...ON, activities: [{ ...GYM, ...PRIVATE }, READING] }
+  /** what the second reload saw: both writes */
+  const FRESH = {
+    ...ON,
+    activities: [
+      { ...GYM, ...PRIVATE },
+      { ...READING, visibility: 'friends', shared: true, reaches: true },
+    ],
+  }
+
+  const later = () => {
+    let land!: (a: Answer) => void
+    const answer = new Promise<Answer>((r) => (land = r))
+    return { answer, land }
+  }
+
+  /** both presses made, both reloads out and unanswered */
+  async function overlap() {
+    const first = later()
+    const second = later()
+    answers.chronicle_sharing_mine = [ok(BEFORE), first.answer, second.answer]
+    answers.chronicle_activity_set_visibility = [ok('private'), ok('friends')]
+    render(<Sharing authed />)
+    await settle()
+    const gym = screen.getByRole('radiogroup', { name: 'Who can see Gym?' })
+    fireEvent.click(within(gym).getByRole('radio', { name: 'Only me' }))
+    await settle()
+    const reading = screen.getByRole('radiogroup', { name: 'Who can see Reading?' })
+    fireEvent.click(within(reading).getByRole('radio', { name: 'Friends' }))
+    await settle()
+    /* both writes sent and both reloads asked, or this is not the race */
+    expect(calls.filter((c) => c === 'chronicle_activity_set_visibility')).toHaveLength(2)
+    expect(calls.filter((c) => c === 'chronicle_sharing_mine')).toHaveLength(3)
+    return { first, second }
+  }
+
+  it('an older answer does not clear a newer failure', async () => {
+    const { first, second } = await overlap()
+    second.land(refused)
+    await settle()
+    expect(screen.getByText(FAILED)).toBeTruthy()
+    first.land(ok(STALE))
+    await settle()
+    expect(screen.getByText(FAILED)).toBeTruthy()
+    expect(screen.queryByRole('radiogroup', { name: 'Who can see Reading?' })).toBeNull()
+  })
+
+  it('an older answer does not overwrite a newer one', async () => {
+    const { first, second } = await overlap()
+    second.land(ok(FRESH))
+    await settle()
+    const said = () =>
+      within(screen.getByRole('radiogroup', { name: 'Who can see Reading?' })).getByRole('radio', {
+        checked: true,
+      }).textContent
+    expect(said()).toBe('Friends')
+    expect(screen.getByText(/1 activity and 0 goals/)).toBeTruthy()
+    first.land(ok(STALE))
+    await settle()
+    expect(said()).toBe('Friends')
+    expect(screen.getByText(/1 activity and 0 goals/)).toBeTruthy()
+    expect(screen.queryByText(FAILED)).toBeNull()
   })
 })
