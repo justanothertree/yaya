@@ -365,7 +365,7 @@ export function TrialsDemo({ running, setRunning, onAdapter }: Props) {
       {live && (
         <p className="muted lab-hint" aria-live="polite">
           {status.finished
-            ? `Finished in ${clock(r.frames)}${record ? ' — a new best!' : best !== null ? `; your best is ${clock(best)}` : ''}. Start again to beat it.${call.live && unsent === 'long' ? ` Runs over ${clock(GHOST_MAX_FRAMES).replace(/\.00$/, '')} aren't sent to the call as ghosts.` : call.live && unsent === 'odd' ? " This run can't be sent to the call as a ghost." : ''}`
+            ? `Finished in ${clock(r.frames)}${record ? ' — a new best!' : best !== null ? `; your best is ${clock(best)}.` : '.'} Start again to beat it.${call.live && unsent === 'long' ? ` Runs over ${clock(GHOST_MAX_FRAMES).replace(/\.00$/, '')} aren't sent to the call as ghosts.` : call.live && unsent === 'odd' ? " This run can't be sent to the call as a ghost." : ''}`
             : status.crashed
               ? 'Crashed! ↺ Back to the flag puts you on the bike at the last flag you passed — the clock keeps going.'
               : `Get to the chequered flag as fast as you can. Gas and brake drive the back wheel; lean back to lift the front over a block or land a jump, lean forward to keep the nose down on a climb. Hit your head and it is a crash. Each orange flag you pass turns green and is where you start again.${call.live ? " On this call, each friend's best run rides with you as a ghost, starting when you start." : ''}`}

@@ -5,10 +5,10 @@
  *
  * ⚠️ POSES, NOT INPUTS. An input log is smaller (about a fifth), but it replays through the
  * RECEIVER's trials.ts — a tab hours old, on another build, would ride somebody's inputs through
- * different physics — and replaying costs about 88 µs a tick in V8 (106 in JavaScriptCore), a
+ * different physics — and replaying costs about 70 µs a tick in V8 (90 in JavaScriptCore), a
  * millisecond a frame for eleven ghosts here and several on a phone. Poses are what happened, and
- * looking one up costs nothing. Measured 29 Nov 2026 (docs/2026-12-01-lab-trials-ghosts.md): the
- * same ten input logs replayed in V8 and in JavaScriptCore disagree bit for bit from tick 12–130
+ * looking one up costs nothing. Measured 3 Dec 2026 (docs/2026-12-01-lab-trials-ghosts.md): the
+ * same ten input logs replayed in V8 and in JavaScriptCore disagree bit for bit from tick 12–110
  * on and stay within 3.11e-7 m of each other, finishing on the same frame 10 of 10 — the physics
  * is damped rather than chaotic — but an input log still belongs to checked times, not to this.
  *
@@ -33,7 +33,7 @@ export const GHOST_EVERY = 3
 /** runs longer than 2:30 on the clock are not sent; the finish line says so */
 export const GHOST_MAX_FRAMES = 150 * 60
 /**
- * The most a ghost may be, sent or read: the densest ride measured would be 22.6 k at 2:30, and
+ * The most a ghost may be, sent or read: the densest ride measured would be 22.9 k at 2:30, and
  * the party already sends 48 k `art` chunks (party/draw.ts).
  */
 export const MAX_GHOST_CHARS = 24_000
