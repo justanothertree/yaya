@@ -53,6 +53,24 @@ const SHIP_NAMES: Record<number, string> = {
 }
 /** the ship picked in the dock, else the dock's first control: `data-focus-next` (focusRescue.ts) */
 const SHIP_BEING_MOVED = '.sb-dock [role="group"] [aria-pressed="true"] || .sb-dock button'
+/**
+ * Where a square of their sea hands the focus while the first shot is still to be fired.
+ *
+ * ⚠️ THE FIRST SHOT HIDES EVERYTHING IT WAS AIMED FROM: their sea waits on the answer and the fleet
+ * is held still, so `focusRescue.ts` found nothing usable in the toy and went on to "← Back to
+ * playing alone" (the chat's field at 375), where the next Enter left the match and threw the shot
+ * away (measured, 3 Dec). So it names Move my ships, the answer a repeated key does no harm with,
+ * as Go's Pass… names Keep playing; Fire is one Shift+Tab back. And when the match ends under the
+ * aim instead, the status line, which says so: named alone, the answer left the focus on the page.
+ */
+const FIRST_SHOT_ASKED = '.match-send .match-undo || .match-bar .mc-line[tabindex]'
+/**
+ * Where Fire and keep this fleet hands the focus: the status line, saying the shot is on its way.
+ * The fleet stays held while it flies and their sea is not yours to shoot at, so nothing in the
+ * toy is usable; on main the dock was still there and Send move went to "↕ Down", and here the
+ * rescue went on to "← Back to playing alone", where the next Enter left the match (3 Dec).
+ */
+const FIRST_SHOT_SENT = '.match-bar .mc-line[tabindex]'
 const ROWS = 'ABCDEFGHIJ'
 const where = (n: number, i: number) => `${ROWS[Math.floor(i / n)]}${(i % n) + 1}`
 
@@ -109,6 +127,7 @@ function Sea({
   setCursor,
   onKey,
   splash,
+  focusNext,
 }: {
   b: Battle
   fleet: Fleet
@@ -123,6 +142,8 @@ function Sea({
   setCursor: (i: number) => void
   onKey?: (e: KeyboardEvent<HTMLDivElement>) => void
   splash: boolean
+  /** where a square hands the focus when it is disabled under it: `data-focus-next` */
+  focusNext?: string
 }) {
   const { n } = b
   const shipAt = new Map<number, number>()
@@ -184,6 +205,7 @@ function Sea({
                   tabIndex={i === cursor ? 0 : -1}
                   aria-label={`${where(n, i)}, ${showShips && shipAt.has(i) && state === 'unknown' ? 'your ship' : state === 'unknown' ? 'not shot at' : state}`}
                   aria-disabled={!canPick(i)}
+                  data-focus-next={focusNext}
                   onClick={() => {
                     setCursor(i)
                     if (canPick(i)) onPick(i)
@@ -480,6 +502,7 @@ export function SeaBattleDemo() {
                 cursor={cursors.theirs}
                 setCursor={(i) => setCursors((c) => ({ ...c, theirs: i }))}
                 splash={!reduced()}
+                focusNext={placed ? undefined : FIRST_SHOT_ASKED}
               />
             </section>
           )}
@@ -544,11 +567,13 @@ export function SeaBattleDemo() {
         </div>
         {/* ⚠️ Move my ships brings back the fleet's controls, which were hidden while the shot
             waited, so the rescue alone would send the focus back up the page to the match bar,
-            where the next Enter left the match: it names the ship being moved instead */}
+            where the next Enter left the match: it names the ship being moved instead. Fire
+            leaves nothing usable in the toy while the shot flies, so it names the status line */}
         <MatchSend
           lm={lm}
           send={placed ? undefined : 'Fire and keep this fleet'}
           undo={placed ? undefined : 'Move my ships'}
+          sendFocus={placed ? undefined : FIRST_SHOT_SENT}
           undoFocus={placed ? undefined : SHIP_BEING_MOVED}
         />
       </div>

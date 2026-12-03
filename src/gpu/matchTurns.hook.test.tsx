@@ -1909,6 +1909,94 @@ describe('Sea battle: the first shot fixes your fleet, so it asks; every later s
     }
   })
 
+  /**
+   * ⚠️ AND THE FIRST SHOT ITSELF HIDES EVERYTHING IT WAS AIMED FROM. Their sea waits on the
+   * answer and the fleet's controls are held still, so the rescue found nothing usable in the toy:
+   * the focus went to "← Back to playing alone" (the chat's field at 375), and the next Enter left
+   * the match with the shot thrown away — measured in Chromium on 3 Dec, where main kept the focus
+   * in the toy. It goes to Move my ships, the answer a repeated key does no harm with (as Go's
+   * Pass… goes to Keep playing); Fire is one Shift+Tab back.
+   */
+  it('the first shot by the keys hands the focus to Move my ships, and the key again only takes it back', async () => {
+    const stop = rescueFocus(document.body)
+    try {
+      const g = rules().decode({ placed: [false, true], shots: [] })
+      await open(SeaBattleDemo, 'seabattle', settings, g)
+      const c3 = theirSea().getByRole('button', { name: /^C3,/ })
+      c3.focus()
+      await press(c3)
+      await settle()
+      expect({ at: focusedName(), sends: net.sends }).toEqual({ at: 'Move my ships', sends: [] })
+      // the same key again: the shot taken back, the focus on the ship being moved, in the match
+      await press(document.activeElement!)
+      await settle()
+      const at = document.activeElement as HTMLElement
+      expect({ inDock: !!at.closest('.sb-dock'), sends: net.sends }).toEqual({
+        inDock: true,
+        sends: [],
+      })
+      expect(location.hash).toBe('#lab?demo=seabattle&match=m1')
+      expect(screen.getByRole('button', { name: /Shuffle my fleet/ })).toBeTruthy()
+    } finally {
+      stop()
+    }
+  })
+
+  /**
+   * ⚠️ AND FIRE GOES THE SAME WAY, because the fleet stays held while the shot is on its way. On
+   * main the dock was still there and Send move handed the focus to "↕ Down"; here everything in
+   * the toy was disabled or hidden, so it went to "← Back to playing alone" and the next Enter left
+   * the match with the shot in flight (measured in Chromium on 3 Dec, at 820 and 1440).
+   */
+  it('Fire by the keys hands the focus to the status line, and the key again stays in the match', async () => {
+    const stop = rescueFocus(document.body)
+    try {
+      const g = rules().decode({ placed: [false, true], shots: [] })
+      await open(SeaBattleDemo, 'seabattle', settings, g)
+      const c3 = theirSea().getByRole('button', { name: /^C3,/ })
+      c3.focus()
+      await press(c3)
+      await settle()
+      // Shift+Tab from Move my ships, where the rescue put it
+      const fire = screen.getByRole('button', { name: 'Fire and keep this fleet' })
+      fire.focus()
+      await press(fire)
+      await settle()
+      expect(net.sends).toHaveLength(1)
+      expect({
+        line: !!document.activeElement?.matches('.match-bar .mc-line'),
+        at: focusedName(),
+      }).toEqual({ line: true, at: 'Sending your move…' })
+      await press(document.activeElement!)
+      await settle()
+      expect(net.sends).toHaveLength(1)
+      expect(location.hash).toBe('#lab?demo=seabattle&match=m1')
+    } finally {
+      stop()
+    }
+  })
+
+  /* the hint must not leave the focus waiting on the page when the match, not the shot, takes
+     their sea away: it goes to the status line, saying so, as Go's answers do (it went to my sea's
+     A1 before the hint, and to the page with the hint alone) */
+  it('a match that ends under a first shot’s aim hands the focus to the status line', async () => {
+    const stop = rescueFocus(document.body)
+    try {
+      const g = rules().decode({ placed: [false, true], shots: [] })
+      await open(SeaBattleDemo, 'seabattle', settings, g)
+      theirSea().getByRole('button', { name: /^C3,/ }).focus()
+      await matchEnds('resigned')
+      await settle()
+      expect({
+        line: !!document.activeElement?.matches('.match-bar .mc-line'),
+        says: /Bo resigned/.test(focusedName() ?? ''),
+        sends: net.sends,
+      }).toEqual({ line: true, says: true, sends: [] })
+    } finally {
+      stop()
+    }
+  })
+
   it('a later shot goes on the tap', async () => {
     const g = rules().decode({
       placed: [true, true],

@@ -703,17 +703,89 @@ Left, with the verifiers' evidence, because each is on main and not 3B's:
   thousand, Yacht, Shut, Rock paper scissors, Codebreaker, later Sea battle shots and Shadow box,
   and main does the same after its proposing press and after Send. The fix is the one above, a
   `data-focus-next` naming the next control on each such press, as Shut's already does; it is
-  every self-disabling press in the Lab rather than this step's.
+  every self-disabling press in the Lab rather than this step's. (Sea battle's **first** shot was
+  missing from this list because it is not main's: main kept the focus in the toy, and 3B lost it
+  there twice. Fixed in the next section.)
 - **Backgammon's points are 23.95 px wide at 375**, under the 24 px floor (§2, and above).
 - **Preview fixture strings ship in the index chunk** (`preview-me`), on main's build as on this
   one; `src/dev` is untouched here.
 - **Shut lets you pick a tile that cannot reach the total** (a 5 when the total is 9), which the
   player then has to unpick: the same toggle as main's.
 
+### The recheck's finding, fixed (3 Dec 2026, 10:37–11:12 AM EST)
+
+The recheck of `a6deda8a` passed both of the fixes above and found one more defect of 3B's own,
+and measuring it found its sibling. Both are Sea battle's first shot by the keyboard, and both
+are the same mechanism as "Move my ships": 3B holds the fleet still while the first shot waits
+and while it flies (`arranging` is false then), so the dock and Shuffle are hidden and my sea's
+squares are disabled, and their sea is disabled too because the move is no longer yours to make.
+With nothing usable left in the toy, `focusRescue.ts` went on past it.
+
+- **The shot itself.** C3 by Enter put the focus on "Chat with Josh: your line" at 375 and on "←
+  Back to playing alone" at 820 and 1440, where the next Enter left the match and threw the shot
+  away; a mouse click on C3 at 1440 did the same. Main kept the focus in the toy ("A1, not shot
+  at", my sea). Their sea's squares now carry a `data-focus-next` while the first shot is to be
+  fired: **Move my ships**, the answer a repeated key does no harm with, as Go's "Pass…" names
+  Keep playing; Fire and keep this fleet is one Shift+Tab back. And when the match rather than the
+  shot takes their sea away (Josh resigns with the focus on C3), the status line, which says so:
+  named alone, Move my ships left the focus on the page. MatchSend's Undo carries a `match-undo`
+  class for the selector.
+- **Fire.** "Fire and keep this fleet" by Enter, the shot on its way, put the focus in the same
+  two places, and at 820 and 1440 the next Enter left the match with the shot in flight. Main's
+  "Send move" handed it to "↕ Down" in the dock, which main still showed. MatchSend takes
+  `sendFocus` beside `undoFocus`, and Sea battle's first shot names the status line, which reads
+  "Sending your move…" and does nothing with Enter or Space. Later shots and every other toy's
+  Send keep the rescue's own choice, which is main's (below).
+
+Three cases in `matchTurns.hook.test.tsx`, run with the rescue mounted, were written first and
+failed: the shot's at 10:37:06 with the focus on "← Back to playing alone" where Move my ships
+was expected, the resigned match's with the focus on my sea's A1 where the line was expected
+(main's behaviour, kept until the hint needed a fallback), and Fire's at 10:46:47 with the focus on
+"← Back to playing alone" where "Sending your move…" was expected. `matchTurns.hook.test.tsx` has
+107 cases now, 176 with the rest of `src/lab/matches`.
+
+**Mutations (10:38–10:50 AM EST), all 12 red**, each run against the 176 and the file written back
+(`md5sum -c` passed for both files touched):
+
+| Mutation                                                                      | Red    |
+| ----------------------------------------------------------------------------- | ------ |
+| Their sea names nothing (the fix undone); the cells drop the attribute        | 2 each |
+| The hint on later shots instead of the first                                  | 2      |
+| The shot names Fire (`.match-send button`), as the recheck suggested          | 1      |
+| The line fallback dropped; the fallback names the toy's own line (`.sb-said`) | 1 each |
+| Undo loses `match-undo`                                                       | 1      |
+| Fire names nothing (undone); MatchSend's Send drops the attribute             | 1 each |
+| Fire's hint on later shots; Fire names the hidden dock; the two hints swapped | 1 each |
+
+Naming Fire instead was rejected for the reason Go's pass gives: a second Enter, or a held key,
+would fire and fix the fleet before the question had been read. The recheck's own 72 (the
+builder's 28, the verifiers' 29, the first round's 7 and its 8) were run again on this code,
+11:01–11:12 AM: 71 red. Its O3, re-anchored on Send's new attribute, is red now; O7, which drops
+the dock's-first-control fallback that a fresh match never reaches, stays green as it did.
+
+**In a browser (10:41–10:53 AM EST)**, the harness above against this branch's dev server and
+main's (`082e2112`), at 375 (mobile preset, touch), 820 (5,313 characters of coarse rules
+injected) and 1440, every width alike:
+
+- C3 by Enter: nothing posted, the focus on Move my ships with its 2 px ring, in view and not
+  drawn over; the same key again put it on "Carrier · 5" in the dock with the shot taken back and
+  Shuffle there, and a third stayed (`#lab?demo=seabattle&match=m1`, the bar there, 0 posts). C3
+  by tap or click put the focus on Move my ships without a ring, and the next Enter did the same.
+- Shift+Tab to Fire and Enter: one POST, the shot at 22 with all five ships, the focus on the bar's
+  "Sending your move…" with its ring, and the next Enter stayed in the match with 1 post. Answered
+  by the toy's own rules, the shot landed (a hit, so "Your move." again) with the focus still on
+  the line. Lost on the way: the alert, "Send again" / "Move my ships", the focus on the line;
+  Enter there posted nothing, and Send again by Enter posted the same move once more.
+- Josh resigning with the focus on C3: the focus on "🏆 Josh resigned. You win." with its ring;
+  Enter and Space posted nothing and left the hash alone. Space scrolled the page, as it does on any
+  text, so the line went out of view at 375.
+- `mobileAudit` named a planted 16×16 button and 600 px child in all six audited states, then
+  reported 0 of everything, examining 360 to 369 controls.
+
 ## For Evan — defaults
 
 None of these blocks, and each can be overturned in a line. 1–7 are 3A's (30 Nov, and 5–7 from its
-rechecks on 3 Dec); 8–13 are 3B's (1 and 3 Dec, §8). 3B's own list restated 1 to 4, which are not listed
+rechecks on 3 Dec); 8–14 are 3B's (1 and 3 Dec, §8). 3B's own list restated 1 to 4, which are not listed
 twice.
 
 1. **Pool keeps its confirm**, for good: "Take the shot / Aim again".
@@ -744,3 +816,6 @@ twice.
     dock, else the dock's first control, so the next key moves ships rather than leaving.
 13. **A chosen move's line names no button** (3B, 3 Dec): "Your move is chosen and not sent yet.",
     because Play this turn, Fire and keep this fleet and Take the shot each say what they do.
+14. **Sea battle's first shot by the keys hands the focus to Move my ships** (3B, 3 Dec), the answer
+    a repeated key does no harm with, as Go's "Pass…" hands it to Keep playing; Fire is one
+    Shift+Tab back, and hands the focus to the status line while the shot flies.

@@ -182,12 +182,19 @@ export function MatchSend({
   lm,
   send = 'Send move',
   undo = 'Undo',
+  sendFocus,
   undoFocus,
 }: {
   lm: LabMatch
   /** what sending is called on this toy: "Take the shot" */
   send?: string
   undo?: string
+  /**
+   * Where the focus goes when Send is disabled under it, as `data-focus-next` (focusRescue.ts):
+   * for a toy that keeps everything disabled or hidden while the move is on its way, so the rescue
+   * would go on past it (Sea battle's first shot, which names the status line)
+   */
+  sendFocus?: string
   /**
    * Where the focus goes when Undo takes the move back, as `data-focus-next` (focusRescue.ts):
    * for a toy whose controls for changing the move were hidden while it waited, which the rescue
@@ -217,12 +224,12 @@ export function MatchSend({
           {lm.sendError}
         </p>
       )}
-      <button className="btn" disabled={lm.busy} onClick={lm.send}>
+      <button className="btn" disabled={lm.busy} data-focus-next={sendFocus} onClick={lm.send}>
         {lm.sending ? 'Sending…' : failed ? 'Send again' : send}
       </button>
       {lm.canUndo && (
         <button
-          className="btn btn-ghost"
+          className="btn btn-ghost match-undo"
           disabled={lm.busy}
           data-focus-next={undoFocus}
           onClick={lm.undo}
