@@ -399,18 +399,23 @@ export function saidOf(prev: Bus, v: View): string | null {
 /**
  * A face as the guide's card says it: where it goes, what it is, and (step 7) what it is worth.
  * The dice show only toys friends can play together (tour.ts's routable), so "a toy to look at" is
- * only ever a face an older build on the call rolled.
+ * only ever a face an older build on the call rolled. A toy with ghosts (Bike trials, 3 Dec 2026)
+ * is a race: each friend's best run there rides on everybody else's screen. No star — a star is a
+ * game won at a table.
  */
 export function faceCard(v: View, toy: string) {
   const table = ROOM_TOYS.has(toy)
+  const level = levelOf(toy)
   return {
     toy,
     label: `Go to ${toyOf(v, toy)}`,
     kind: table
       ? 'a game for two at a table'
-      : levelOf(toy) === 'turns'
+      : level === 'turns'
         ? 'a game to play by turns'
-        : 'a toy to look at',
+        : level === 'ghosts'
+          ? "a race against each other's ghosts"
+          : 'a toy to look at',
     star: v.stars ? (table ? '⭐ win a game here for a star' : 'no star here') : '',
   }
 }
@@ -542,11 +547,15 @@ function stopLine(v: View): string {
   const stop = lastStop(b)
   const head = `Stop ${b.stops.length} of ${b.len}: ${toyOf(v, stop.toy)}.`
   /* a game by turns has no table here: what there is to do is MatchChallenge's "🎲 Challenge a
-     friend" */
-  if (!ROOM_TOYS.has(stop.toy))
-    return levelOf(stop.toy) === 'turns'
+     friend"; a toy with ghosts is a race, and each finish rides on everybody else's screen */
+  if (!ROOM_TOYS.has(stop.toy)) {
+    const level = levelOf(stop.toy)
+    return level === 'turns'
       ? `${head} Challenge a friend to play it by turns.`
-      : `${head} Have a look around.`
+      : level === 'ghosts'
+        ? `${head} Race each other's ghosts: your best run rides on everyone's screen.`
+        : `${head} Have a look around.`
+  }
   if (!v.stars) return `${head} Sit down and play. ${rollsNext(v)}`
   const up = upNext(b, v)
   const ids = up.map((i) => b.riders[i].id)

@@ -824,6 +824,39 @@ html:has(.lab-bus-line.is-pinned) {
 .trials-gas {
   font-weight: 700;
 }
+/* friends' ghosts on a call, fastest first: each entry a dot in its ghost's tint, a name and a
+   time. ⚠️ AN ENTRY WRAPS INSIDE ITSELF, NEVER nowrap: a name can be forty characters, and on a
+   375 phone one entry kept whole would run past the card */
+.trials-ghosts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+}
+.trials-ghost {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+/* ⚠️ RINGED IN THE LEGEND'S OWN TEXT COLOUR, because the tints are picked to show on the dark
+   course and not on the page: as bare dots on the light theme they measured 1.01–2.63 to 1
+   against the legend's background (3 Dec 2026), and the white one, every fifth friend, was a name
+   with no dot at all. The ring is currentColor, which every theme already holds to its text
+   contrast against its own background, so it shows on all of them; the fill stays the shader's.
+   Measured after, the ring against the background: 17.5–17.9 to 1 on light, 16.8 and up on dark,
+   15.9 and up on alt. */
+.trials-ghost-dot {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.8em;
+  height: 0.8em;
+  /* a border, not a box-shadow, so the ring stays inside the dot's own box: the first dot on a
+     line sits on the toy's edge, and a shadow there is drawn past it */
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  vertical-align: -0.06em;
+}
 
 /* ── the film studio ─────────────────────────────────────────────── */
 .studio-what {
