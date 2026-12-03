@@ -29,9 +29,29 @@ vi.mock('../finance/client', () => ({
   }),
 }))
 vi.mock('../finance/env', () => ({ hasFinanceSupabaseEnv: () => true }))
+/* whose session the browser holds, and whoever is listening for it changing */
+type Who = { id: string; email: string }
+const ADA_SESSION: Who = { id: 'u1', email: 'ada@example.test' }
+const BOB_SESSION: Who = { id: 'u2', email: 'bob@example.test' }
+let session: Who = ADA_SESSION
+let listeners: ((event: string, s: { user: Who } | null) => void)[] = []
 vi.mock('../finance/auth', () => ({
-  getSessionUser: () => Promise.resolve({ id: 'u1', email: 'ada@example.test' }),
+  getSessionUser: () => Promise.resolve(session),
+  onAuthStateChange: (cb: (event: string, s: { user: Who } | null) => void) => {
+    listeners.push(cb)
+    return {
+      data: {
+        subscription: { unsubscribe: () => (listeners = listeners.filter((l) => l !== cb)) },
+      },
+    }
+  },
 }))
+/** the session changes as supabase-js says so to every open tab: the store first, then the event */
+const becomes = (who: Who, event = 'SIGNED_IN') =>
+  act(() => {
+    session = who
+    for (const l of listeners) l(event, { user: who })
+  })
 vi.mock('../dev/previewMember', () => ({
   previewMember: false,
   PREVIEW_ME: { id: 'x', name: 'x', username: 'x', email: 'x' },
@@ -44,10 +64,13 @@ const settle = () =>
   })
 
 const ADA = { username: 'ada1', first_name: 'Ada', last_name: 'L' }
+const BOB = { username: 'bob7', first_name: 'Bob', last_name: 'K' }
 
 beforeEach(() => {
   answers = [ok([ADA])]
   asked = 0
+  session = ADA_SESSION
+  listeners = []
 })
 
 describe('useMe', () => {
@@ -119,5 +142,66 @@ describe('useMe', () => {
     release(ok([ADA]))
     await settle()
     expect(h.result.current.me.username).toBe('ada2')
+  })
+})
+
+/**
+ * ⚠️ ANOTHER MEMBER'S SESSION CAN REPLACE YOURS WITH NO SIGN-OUT BETWEEN, and the hook read you
+ * once per sign-in. Member B opening a password-reset link on a computer where member A still has a
+ * tab open: supabase-js saves B's session over A's and tells every open tab — `PASSWORD_RECOVERY`
+ * or `SIGNED_IN`, never `SIGNED_OUT`. The app was signed in before and is signed in after, so
+ * `authed` never moved and nothing asked again: the menu greeted A, and My profile and View my page
+ * opened A's page, while every call underneath went out as B.
+ */
+describe('useMe, when the session becomes somebody else', () => {
+  it('reads the new member, and shows nothing of the old one while it does', async () => {
+    let release!: (a: Answer) => void
+    answers = [ok([ADA]), new Promise<Answer>((r) => (release = r))]
+    const h = renderHook(() => useMe(true))
+    await settle()
+    expect(h.result.current.me.username).toBe('ada1')
+
+    becomes(BOB_SESSION, 'PASSWORD_RECOVERY')
+    await settle()
+    /* the premise: B's read went out, and has not answered */
+    expect(asked).toBe(2)
+    expect(h.result.current.me.username).not.toBe('ada1')
+    expect(h.result.current.me.name).not.toBe('Ada L')
+
+    release(ok([BOB]))
+    await settle()
+    expect(h.result.current.me).toEqual({
+      name: 'Bob K',
+      email: 'bob@example.test',
+      username: 'bob7',
+    })
+  })
+
+  it('a read of the old member still out when the session changes cannot land', async () => {
+    let release!: (a: Answer) => void
+    answers = [new Promise<Answer>((r) => (release = r)), ok([BOB])]
+    const h = renderHook(() => useMe(true))
+    await settle()
+    expect(asked).toBe(1)
+
+    becomes(BOB_SESSION)
+    await settle()
+    expect(asked).toBe(2)
+    release(ok([ADA]))
+    await settle()
+    expect(h.result.current.me.username).toBe('bob7')
+  })
+
+  /* the cost the fix could bring: every load emits the session it already has, and a token
+     refresh emits it again an hour later — neither is a new member, so neither is a new read */
+  it('the same member’s own events read nothing again', async () => {
+    const h = renderHook(() => useMe(true))
+    await settle()
+    becomes(ADA_SESSION, 'INITIAL_SESSION')
+    becomes(ADA_SESSION, 'TOKEN_REFRESHED')
+    becomes(ADA_SESSION, 'SIGNED_IN')
+    await settle()
+    expect(asked).toBe(1)
+    expect(h.result.current.me.username).toBe('ada1')
   })
 })

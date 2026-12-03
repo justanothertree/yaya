@@ -1290,6 +1290,14 @@ export function PublishCard({ username }: { username: string | null }) {
    * ⚠️ AND IT DOES NOT WAIT FOR THAT READ. Your page exists whether or not this card has heard
    * back about publishing it, so the link stands on its own while the switch is still loading or
    * could not be read — the card used to draw nothing at all in both.
+   *
+   * ⚠️ WHICH IS WHY IT SITS DIRECTLY UNDER THE HEADING, IN EVERY STATE. It was last, after the
+   * switch, so when a slow read answered "members only" the sentence and the switch row went in
+   * between the heading and the link — the link moved down and Publish my page arrived where it
+   * had been. On a wide screen that sentence is one line, and by the stylesheet's sizes the button
+   * covered the lower part of the old link: a press meant for View my page could publish the page.
+   * The loading card is now the start of the answered one, so the read answering adds only below
+   * the link (AccountSettings.reads.test.tsx asks exactly that).
    */
   const view = username ? (
     <a
@@ -1314,6 +1322,7 @@ export function PublishCard({ username }: { username: string | null }) {
   return (
     <article className="card" style={{ display: 'grid', gap: 10 }}>
       <h3 style={{ margin: 0 }}>Your page</h3>
+      {view}
       <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
         {on
           ? 'Anyone with the link can open your page. They see only the blocks set to “Anyone”; the guestbook and your activity stay between members.'
@@ -1332,7 +1341,6 @@ export function PublishCard({ username }: { username: string | null }) {
           Worth a look before you share it: open your own page signed out, or in a private window.
         </p>
       )}
-      {view}
     </article>
   )
 }

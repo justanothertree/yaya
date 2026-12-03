@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { previewMember, PREVIEW_ME } from '../dev/previewMember'
-import { getSessionUser } from '../finance/auth'
+import { getSessionUser, onAuthStateChange } from '../finance/auth'
 import { getSupabaseClient } from '../finance/client'
 import { hasFinanceSupabaseEnv } from '../finance/env'
 import { read } from '../lib/read'
@@ -26,12 +26,15 @@ export function useMe(authed: boolean) {
   /** your profile's read failed — the menu says so where "My profile" would be */
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
+  /** whose session `known` was read under — undefined until a read has asked */
+  const readFor = useRef<string | null | undefined>(undefined)
   useEffect(() => {
     if (previewMember) {
       setKnown({ full: PREVIEW_ME.name, email: PREVIEW_ME.email, username: PREVIEW_ME.username })
       return
     }
     if (!hasFinanceSupabaseEnv() || !authed) {
+      readFor.current = undefined
       setKnown(NOBODY)
       setFailed(false)
       return
@@ -40,6 +43,7 @@ export function useMe(authed: boolean) {
     void (async () => {
       const u = await getSessionUser().catch(() => null)
       if (!live) return
+      readFor.current = u?.id ?? null
       setKnown((k) => ({ ...k, email: u?.email ?? null }))
       /* ⚠️ A FAILED READ IS SAID: it used to be caught as "not a member yet", which took "My
          profile" out of the menu with nothing said (Supabase failure audit, App.tsx:808) */
@@ -61,6 +65,36 @@ export function useMe(authed: boolean) {
       live = false
     }
   }, [authed, tries])
+
+  /**
+   * ⚠️ ANOTHER MEMBER'S SESSION CAN REPLACE YOURS WITH NO SIGN-OUT BETWEEN. A password-reset or
+   * sign-in link opened in another tab of this browser saves that member's session over yours, and
+   * supabase-js tells every open tab with `PASSWORD_RECOVERY` or `SIGNED_IN` — never `SIGNED_OUT`.
+   * The app is signed in before and after, so `authed` never moves, and the read above went out
+   * once per sign-in: the menu greeted the old member, and My profile and View my page opened THEIR
+   * page, while every call underneath went out as the new one.
+   *
+   * So the session's own user is listened for, and a different one is read from scratch — with the
+   * old name and handle dropped at once, because a link to the wrong member's page is worse than no
+   * link for the moment the read takes. Re-asking ends the old read's effect, so an answer about
+   * the old member still on its way is dropped (`live`).
+   *
+   * Only a DIFFERENT user: every load emits the session it already has and a token refresh emits it
+   * again, and neither is a reason to ask. Before any read has said whose it was (`undefined`), the
+   * read that is out will find the session as it is now, so there is nothing to compare with.
+   */
+  useEffect(() => {
+    if (previewMember) return
+    const { data } = onAuthStateChange((_event, session) => {
+      const id = session?.user?.id
+      if (!id || readFor.current === undefined || id === readFor.current) return
+      readFor.current = id
+      setKnown(NOBODY)
+      setFailed(false)
+      setTries((n) => n + 1)
+    })
+    return () => data.subscription.unsubscribe()
+  }, [])
 
   const retry = useCallback(() => setTries((n) => n + 1), [])
 

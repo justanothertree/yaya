@@ -11,8 +11,9 @@ type Answer = { data: unknown; error: unknown; status?: number }
 const ok = (data: unknown): Answer => ({ data, error: null, status: 200 })
 const refused: Answer = { data: null, error: { message: 'upstream timeout' }, status: 504 }
 
-let answers: Record<string, Answer[]> = {}
-function next(fn: string): Answer {
+/* a Promise stands for a read still out — it answers when the test releases it */
+let answers: Record<string, (Answer | Promise<Answer>)[]> = {}
+function next(fn: string): Answer | Promise<Answer> {
   const q = answers[fn] ?? [ok([])]
   return q.length > 1 ? q.shift()! : q[0]
 }
@@ -173,6 +174,48 @@ describe('your page', () => {
     expect(screen.getByRole('button', { name: /publish my page/i })).toBeTruthy()
     expect(screen.queryByRole('link', { name: /view my page/i })).toBeNull()
   })
+
+  /**
+   * ⚠️ THE LINK STOOD WHERE THE PUBLISH BUTTON WAS ABOUT TO BE. While the read was out the card was
+   * the heading and the link; when it answered "members only", the sentence and the switch row
+   * went in BETWEEN them, so the link moved down and Publish my page took its place. On a wide
+   * screen the sentence is one line, and by the stylesheet's sizes the button covered the lower
+   * part of where the link had been — a press meant for View my page, landing as a slow read
+   * answered, published the page, and every block marked "Anyone" was open to anyone with the link.
+   *
+   * So the question is about ORDER, which is the one thing here that decides it: the card is a
+   * single column with nothing reordered or lifted out of the flow, so whatever is drawn before the
+   * link is what is above it. Nothing may be added there when the read answers — then the link
+   * cannot move, and the switch can only arrive below it. Pixels are the Browser pane's question;
+   * happy-dom lays nothing out.
+   */
+  it.each([
+    ['members-only', false, /publish my page/i],
+    ['published', true, /members-only/i],
+  ])(
+    'the publish read answering %s adds nothing above the link, so the switch lands below it',
+    async (_state, on, button) => {
+      let release!: (a: Answer) => void
+      answers.get_my_public_page = [new Promise<Answer>((r) => (release = r))]
+      const { container } = render(<PublishCard username="ada1" />)
+      await settle()
+      const door = () => screen.getByRole('link', { name: /view my page/i })
+      /* everything drawn before the link that is not the card holding it */
+      const above = () =>
+        [...container.querySelectorAll('*')]
+          .filter((el) => !el.contains(door()))
+          .filter((el) => el.compareDocumentPosition(door()) & Node.DOCUMENT_POSITION_FOLLOWING)
+          .map((el) => el.outerHTML)
+      const before = above()
+      expect(before.length).toBeGreaterThan(0)
+
+      release(ok(on))
+      await settle()
+      const sw = screen.getByRole('button', { name: button })
+      expect(above()).toEqual(before)
+      expect(sw.compareDocumentPosition(door()) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+    },
+  )
 })
 
 /**
