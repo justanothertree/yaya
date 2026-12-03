@@ -930,6 +930,8 @@ describe('your own page’s audience', () => {
     ' Your Activity list isn’t checked here; Cy gets your activity, trophies and Snake best only if they’re on it.'
   /** what a Chronicle block says in a preview it cannot draw */
   const CHRONICLE_NOTE = 'Not shown in a preview — they may be sent less than you see.'
+  /** what the row says at every member level about the People card — see the sixth review below */
+  const PEOPLE_NOTE = ' People isn’t shown here; each person sees their own list.'
 
   /* found in the third review: Activity's own setting gates the feed, the medals, the
      achievements and the Snake best alike (get_member_activity, get_member_trophies,
@@ -992,7 +994,8 @@ describe('your own page’s audience', () => {
     expect(note()).toBe(
       'What Cy gets: blocks set to Friends or wider, plus the ones whose list names them.' +
         UNASKED +
-        ' Activity shows here as you see it; they may be sent less.',
+        ' Activity shows here as you see it; they may be sent less.' +
+        PEOPLE_NOTE,
     )
   })
 
@@ -1194,7 +1197,8 @@ describe('your own page’s audience', () => {
     await settle()
     expect(within(card(/Activity/) as HTMLElement).getByText(/Scored 4242/)).toBeTruthy()
     expect(note()).toBe(
-      'Blocks set to Members or wider. Activity shows here as you see it; they may be sent less.',
+      'Blocks set to Members or wider. Activity shows here as you see it; they may be sent less.' +
+        PEOPLE_NOTE,
     )
   })
 
@@ -1251,7 +1255,7 @@ describe('your own page’s audience', () => {
     await settle()
     expect(below()).toEqual({ circuits: false, movies: false })
     expect(note()).toMatch(
-      / Circuits together and Movies aren.t shown here; each person sees only what is in circuits you share\.$/,
+      / Circuits together and Movies aren.t shown here; each person sees only what is in circuits you share\. People isn.t shown here; each person sees their own list\.$/,
     )
     /* a stranger is sent no circuits, and a count this page does not read */
     pick('Anyone')
@@ -1282,7 +1286,7 @@ describe('your own page’s audience', () => {
     pick('Members')
     await settle()
     expect(note()).toMatch(
-      / Circuits together isn.t shown here; each person sees only what is in circuits you share\.$/,
+      / Circuits together isn.t shown here; each person sees only what is in circuits you share\. People isn.t shown here; each person sees their own list\.$/,
     )
   })
 
@@ -1327,6 +1331,67 @@ describe('your own page’s audience', () => {
     pick('Anyone')
     await settle()
     expect(screen.queryByText(/People/, { selector: 'h3' })).toBeNull()
+    /* and not named: a stranger is drawn no People card of their own either */
+    expect(note()).not.toMatch(/People/)
+  })
+
+  /* found in the sixth review: the People list is the READER's, read with their own sign-in — a
+     member who opens your page is drawn their own friends and circuit-mates, starred by their own
+     friendships, and none of yours. Only Anyone left it out, so the previews as Members, Friends and
+     Certain drew your friends with a star on each, under a row that said nothing about it. */
+  it('a preview at every member level draws no People list of yours, and the row says why', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    roster = { friends: [{ username: 'cy', name: 'Cy', status: 'accepted' }], circles: [] }
+    answers.list_member_directory = [
+      ok([
+        { username: 'cy', name: 'Cy', is_friend: true },
+        { username: 'dee', name: 'Dee', is_friend: true },
+      ]),
+    ]
+    render(<Fresh authed />)
+    await settle()
+    /* as you, your list with your stars — so its absence below is the preview's doing */
+    expect(card(/People/).textContent).toMatch(/Cy ⭐.*Dee ⭐/)
+    const asThem = async () => {
+      await settle()
+      expect(screen.queryByText(/People/, { selector: 'h3' })).toBeNull()
+      expect(screen.queryAllByLabelText('Friend')).toHaveLength(0)
+      expect(note()).toContain(PEOPLE_NOTE)
+    }
+    /* Members reaches no block in this fixture ("Nothing on your page is set to Members"), and
+       Friends and Certain reach all three, so both of the row's sentences are asked */
+    pick('Members')
+    await asThem()
+    expect(note()).toMatch(/^Nothing on your page is set to Members/)
+    pick('Friends')
+    await asThem()
+    expect(note()).toMatch(/^Blocks set to Friends or wider/)
+    pick('Certain friends')
+    await asThem()
+    fireEvent.change(
+      within(screen.getByRole('group', { name: 'Preview this page as' })).getByRole('combobox'),
+      { target: { value: 'cy' } },
+    )
+    await asThem()
+    expect(note()).toMatch(/^What Cy gets/)
+    pick('Me')
+    await settle()
+    expect(card(/People/).textContent).toMatch(/Cy ⭐.*Dee ⭐/)
+  })
+
+  /* and named whatever your own list holds, because a member's is theirs: here yours failed */
+  it('nor the People list’s failure at a member level, and the row still names it', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.list_member_directory = [refused]
+    render(<Fresh authed />)
+    await settle()
+    expect(screen.getByText(/Couldn.t load the people list/)).toBeTruthy()
+    for (const level of ['Members', 'Friends', 'Certain friends']) {
+      pick(level)
+      await settle()
+      expect(screen.queryByText(/Couldn.t load the people list/)).toBeNull()
+      expect(note()).toContain(PEOPLE_NOTE)
+    }
   })
 
   it('nor the People list’s failure', async () => {

@@ -1232,9 +1232,19 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     : [p.shared_circuits.length > 0 && 'Circuits together', p.movies_rated > 0 && 'Movies'].filter(
         (x): x is string => typeof x === 'string',
       )
-  const leftOutNote = leftOut.length
-    ? ` ${leftOut.join(' and ')} ${leftOut.length > 1 ? 'aren’t' : 'isn’t'} shown here; each person sees only what is in circuits you share.`
-    : ''
+  /**
+   * ⚠️ AND SO IS PEOPLE, AT EVERY LEVEL (found in the sixth review). It is the READER's list, read
+   * with their own sign-in: a member who opens your page is drawn their own friends and
+   * circuit-mates, starred by their own friendships, and none of yours. Only Anyone left it out, so
+   * the previews as Members, Friends and Certain drew your friends with a star on each. Named at
+   * every member level whatever your own list holds, because theirs does not depend on it — this
+   * note is said only in the member-level rows — and a stranger is drawn none, so StrangerNote says
+   * nothing about it.
+   */
+  const leftOutNote =
+    (leftOut.length
+      ? ` ${leftOut.join(' and ')} ${leftOut.length > 1 ? 'aren’t' : 'isn’t'} shown here; each person sees only what is in circuits you share.`
+      : '') + ' People isn’t shown here; each person sees their own list.'
   async function act(
     kind: 'request_friend' | 'remove_friend' | 'respond_accept' | 'respond_decline',
   ) {
@@ -1893,14 +1903,15 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
         )}
 
         {/* everyone else — the door to their pages. It is the reader's own list, read with their
-            sign-in, so a stranger is sent no such card: not in your preview as Anyone either */}
-        {authed && !(previewing && asStranger) && peopleRead === 'failed' && (
+            sign-in, so no preview draws yours: a member is drawn their own and a stranger none
+            (see `leftOutNote`) */}
+        {authed && !previewing && peopleRead === 'failed' && (
           <div className="card">
             <h3 style={{ marginTop: 0 }}>🧑‍🤝‍🧑 People</h3>
             <CouldNotLoad what="the people list" onRetry={() => setPeopleTry((n) => n + 1)} />
           </div>
         )}
-        {!(previewing && asStranger) && people.length > 0 && (
+        {!previewing && people.length > 0 && (
           <div className="card">
             <h3 style={{ marginTop: 0 }}>🧑‍🤝‍🧑 People</h3>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
