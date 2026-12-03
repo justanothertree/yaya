@@ -17,8 +17,11 @@ export type Errand = 'minion' | 'map'
  * MINIONS_AT. Writing that over itself is no navigation, so the return brought nothing forward
  * and opened nothing; from `#games` it opened Minions in a window the canvas never panned to.
  *
- * ⚠️ OUT HERE, NOT IN PaintRoom, so it can be asked in a test — the paint room cannot be mounted
- * outside a browser. Asked in PaintNote.test.tsx, beside the link it has to agree with.
+ * ⚠️ OUT HERE, NOT IN PaintRoom, so WHERE it goes can be asked without the room — in
+ * PaintNote.test.tsx, beside the link it has to agree with. WHEN it goes is the room's business
+ * (see goBackIfSent: after the save's commit, never inside its click), and that is asked of the
+ * mounted room in PaintRoom.errand.test.tsx. This used to say the room could not be mounted
+ * outside a browser; it can, in happy-dom, and the timing bug was only visible that way.
  */
 export function backIfSent(errand: { current: Errand | null }, from: Errand): boolean {
   if (errand.current !== from) return false

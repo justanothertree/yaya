@@ -1633,8 +1633,24 @@ export function PaintRoom() {
     guideRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [wizardOn])
 
-  /** back to the minions room, once, if that is where the errand started — see errand.ts */
-  const goBackIfSent = (from: Errand) => backIfSent(errand, from)
+  /**
+   * Back to the minions room, once, if that is where the errand started — see errand.ts.
+   *
+   * ⚠️ ASKED FOR IN THE CLICK, TAKEN AFTER ITS COMMIT. The return tells App at once (goHere), and
+   * App answers by moving `active`, which off the canvas deletes this room. Called straight from
+   * Save minion, that move landed in the same render as the save's own `setDocName(name)`, so the
+   * room went with the name still pending: the keep effect never wrote it into paintSession, and
+   * Paint came back with the creature on the board under whatever the page was called before —
+   * the name the next Save offers, and the one its park wins are read by. From an effect it
+   * leaves once the save has committed and every effect of that commit has run, because App's
+   * move is a new render and React finishes a commit's effects before starting one. A new object
+   * each time, so a second ask is heard — backIfSent is what makes it once.
+   */
+  const [wayBack, setWayBack] = useState<{ from: Errand } | null>(null)
+  useEffect(() => {
+    if (wayBack) backIfSent(errand, wayBack.from)
+  }, [wayBack])
+  const goBackIfSent = (from: Errand) => setWayBack({ from })
 
   const nameLayerIfBlank = (i: number, to: string) => {
     if ((layerNames[i] ?? '').trim()) return
@@ -5083,8 +5099,8 @@ export function PaintRoom() {
           <button
             className="btn is-on paint-map-close"
             onClick={() => {
-              if (goBackIfSent('map')) return
-              setMaking(false)
+              if (errand.current === 'map') goBackIfSent('map')
+              else setMaking(false)
             }}
           >
             {errand.current === 'map' ? '✓ Done — back to Minions' : '✕ Close the map maker'}
