@@ -457,6 +457,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   }, [myUid])
   /** the same accepted-friend list the Certain chooser uses, so the two cannot disagree */
   const roster = useFriendRoster()
+  /** whether a call is open on the page drawn, as the call card read it — see `callNote` */
+  const [callOpen, setCallOpen] = useState(false)
   /**
    * The reach the previewed viewer actually has.
    *
@@ -1173,7 +1175,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    */
   const memberWithheld = activityWithheld && !asStranger
   /**
-   * Your own page, looked at as somebody else — the cards under the blocks ask this as well.
+   * Your own page, looked at as somebody else — the cards under the blocks ask this as well, and
+   * so does the call card above them.
    *
    * ⚠️ AND ONLY IN THE READ VIEW. The address opens the editor (`edit=look`) without pressing Edit
    * page, which is what clears a level, so one chosen before outlives it — and under the editor,
@@ -1245,6 +1248,17 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     (leftOut.length
       ? ` ${leftOut.join(' and ')} ${leftOut.length > 1 ? 'aren’t' : 'isn’t'} shown here; each person sees only what is in circuits you share.`
       : '') + ' People isn’t shown here; each person sees their own list.'
+  /**
+   * ⚠️ AND SO IS YOUR CALL (found in the seventh review). The card sat between this row and the
+   * blocks and asked nothing about the preview, so every level drew YOUR card: "🎙 Your call", the
+   * buttons that start one, and with one open the guest list and Close. A stranger is sent no call
+   * and a member only one that is open to them — get_profile_room answers no row to anybody else,
+   * because "a private call right now" is itself the private fact — and which members those are is
+   * the call's audience and invites, not this level. So no preview draws it, and a member-level row
+   * says so while one is open. A stranger is never sent one, so StrangerNote says nothing.
+   */
+  const callNote =
+    previewing && callOpen ? ' Your call isn’t shown here; the people it’s open to see it.' : ''
   async function act(
     kind: 'request_friend' | 'remove_friend' | 'respond_accept' | 'respond_decline',
   ) {
@@ -1606,6 +1620,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                   )}
                   {/* the cards under the blocks are drawn with no block above them */}
                   {unaskedNote}
+                  {callNote}
                   {leftOutNote}
                 </span>
               )}
@@ -1622,6 +1637,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                     : `Blocks set to ${TIER_LABEL[seenAsTier]} or wider.`}
                   {unaskedNote}
                   {feedAsYouSee && ' Activity shows here as you see it; they may be sent less.'}
+                  {callNote}
                   {leftOutNote}
                 </span>
               )}
@@ -1713,8 +1729,15 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
       )}
 
       {/* A call that lives on this page. Renders nothing at all for a visitor with no call to
-          join — which is also, deliberately, what somebody excluded from a private one sees. */}
-      <ProfileCall username={p.username} displayName={display} isMe={p.is_me} />
+          join — which is also, deliberately, what somebody excluded from a private one sees. And
+          nothing in a preview, which it would draw as yours — see `callNote`. */}
+      <ProfileCall
+        username={p.username}
+        displayName={display}
+        isMe={p.is_me}
+        hidden={previewing}
+        onOpen={setCallOpen}
+      />
 
       {/* Optional customization -- only exists on the page at all once there's something to
           show. The editor and the read view are never both mounted: editing shows the working

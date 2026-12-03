@@ -379,6 +379,7 @@ function BlockView({
   inert,
   withheld,
   asOther,
+  asFriend,
 }: {
   block: ProfileBlock
   activity: ActivityItem[]
@@ -390,12 +391,14 @@ function BlockView({
   inert?: boolean
   /** your preview as a member Activity's setting keeps out — see KEPT_BY_ACTIVITY */
   withheld?: boolean
-  /** your own page previewed as somebody else — see ChronicleBlock's `asOther` */
+  /** your own page previewed as somebody else — see ChronicleBlock's `asOther` and Guestbook's */
   asOther?: boolean
+  /** the friend previewed by name, in that case — see ProfileBlocksView's `asFriend` */
+  asFriend?: string
   snakeBest: { score: number; game_mode: string | null } | null
   /** whose page this is — a banner with no colour picked falls back to their own */
   username: string
-  /** the guestbook's compose box addresses you differently on your own page */
+  /** the guestbook and the trophies' empty line speak to you on your own page, outside a preview */
   isMe: boolean
   /**
    * ⚠️ THE VIEWER IS NOT SIGNED IN, which several blocks have to know because their contents
@@ -647,6 +650,8 @@ function BlockView({
           username={username}
           isMe={isMe}
           guest={guest}
+          asOther={asOther}
+          asFriend={asFriend}
           heading={blockHeading(cfg) ?? undefined}
         />
       )
@@ -899,9 +904,13 @@ export function ProfileBlocksView({
               unread={unread}
               snakeBest={snakeBest}
               username={username}
-              isMe={isMe}
+              /* ⚠️ NOT YOU, IN A PREVIEW (found in the seventh review): the guestbook and the
+                 trophies spoke to their owner — "Leave a note on your own page…", "No trophies yet
+                 — go win a round." — at every level short of Anyone, where nobody is sent them */
+              isMe={isMe && !asTier}
               withheld={withheld}
               asOther={!!asTier}
+              asFriend={asFriend}
             />
           </div>
         ))}
@@ -1303,11 +1312,17 @@ function Guestbook({
   username,
   isMe,
   guest,
+  asOther,
+  asFriend,
   heading,
 }: {
   username: string
   isMe: boolean
   guest?: boolean
+  /** your own page previewed as a member — see `mayRemove` */
+  asOther?: boolean
+  /** the friend previewed by name, whose own notes are theirs to remove */
+  asFriend?: string
   heading?: string
 }) {
   const [notes, setNotes] = useState<ProfileNote[]>([])
@@ -1370,6 +1385,17 @@ function Guestbook({
      members. Gated here rather than emptied in `load`, because a read sent as you can land after
      the flip. */
   const shown = guest ? [] : notes
+  /**
+   * ⚠️ `can_delete` IS PER VIEWER, AND THESE WERE READ AS YOU (found in the seventh review).
+   * list_profile_notes sends a page's owner true on every note and anybody else true on the notes
+   * they wrote, so your preview as Members, Friends or Certain drew a working ✕ on every note where
+   * a member is sent one on their own. Previewed as a level there is nobody whose notes those are;
+   * previewed as a named friend, theirs are. Matched on lower(), as the server matches usernames.
+   */
+  const mayRemove = (n: ProfileNote) =>
+    asOther
+      ? !!asFriend && n.author_username.toLowerCase() === asFriend.toLowerCase()
+      : n.can_delete
 
   return (
     <div className="card profile-block is-large">
@@ -1421,7 +1447,7 @@ function Guestbook({
               <span className="muted profile-note-when">
                 {new Date(n.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
               </span>
-              {n.can_delete && (
+              {mayRemove(n) && (
                 <button
                   className="btn profile-note-x"
                   onClick={() => void remove(n.id)}

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * show yet", "0 trophies", no People card, an empty page, a friend button that kept its old
  * standing (docs/2026-11-27-supabase-failure-audit.md, Profile.tsx). The children that are not
  * about these reads are stand-ins; ProfileBlocksView is the real one, because it is where the
- * answers are drawn.
+ * answers are drawn, and so is the call card wherever a test asks for it (`realCall`).
  */
 
 type Answer = { data: unknown; error: unknown; status?: number }
@@ -87,7 +87,26 @@ vi.mock('../dev/previewMember', () => ({
   previewMyBlocks: () => [],
 }))
 vi.mock('../profile/SiteBackdrop', () => ({ SiteBackdrop: () => null }))
-vi.mock('../voice/ProfileCall', () => ({ ProfileCall: () => null }))
+/**
+ * The call card draws nothing unless a test asks for the real one: it makes reads of its own, and
+ * a test about something else should not have to answer them. The voice session is a stand-in, as
+ * in ProfileCall.reads.test.tsx.
+ */
+let realCall = false
+vi.mock('../voice/ProfileCall', async (actual) => {
+  const { ProfileCall } = await actual<typeof import('../voice/ProfileCall')>()
+  const { createElement } = await import('react')
+  return {
+    ProfileCall: (props: Parameters<typeof ProfileCall>[0]) =>
+      realCall ? createElement(ProfileCall, props) : null,
+  }
+})
+vi.mock('../voice/voiceSession', () => ({
+  voiceSession: { join: () => Promise.resolve(), leave() {} },
+}))
+vi.mock('../voice/useVoiceSession', () => ({
+  useVoiceSession: () => ({ inCall: false, joining: false, roomId: null }),
+}))
 vi.mock('../lab/matches/ProfileChallenge', () => ({
   ProfileChallenge: () => null,
   ProfileChallengeButton: () => null,
@@ -142,6 +161,7 @@ beforeEach(() => {
   sessionUid = 'me-1'
   peek = null
   roster = null
+  realCall = false
   writerSays = () => {}
   /* open your own page in the read view unless a test says otherwise */
   localStorage.setItem('profile_open_in_edit_v1', 'view')
@@ -882,6 +902,69 @@ describe('your own page’s audience', () => {
     expect(screen.getByText(/^Notes here are between members/)).toBeTruthy()
   })
 
+  /* found in the seventh review: at Members, Friends and Certain the guestbook was still handed
+     isMe, so it spoke as it does to you, and kept the can_delete every note was read with — and
+     list_profile_notes sends the page's owner true on every note, where a member is sent it on their
+     own notes alone. So each level drew a working ✕ on every note, under "Leave a note on your own
+     page…". Here Cy and Dee each wrote one, and the owner's read says both may go. */
+  const DEES = { ...NOTE, id: 'n2', body: 'Hi Bo', author: 'Dee', author_username: 'dee' }
+  const removable = () =>
+    screen
+      .queryAllByRole('button', { name: 'Remove this note' })
+      .map((b) => b.closest('.profile-note')?.querySelector('.profile-note-author')?.textContent)
+  it('a member-level preview draws the guestbook as they are sent it: their words, their ✕ only', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    roster = { friends: [{ username: 'Cy', name: 'Cy', status: 'accepted' }], circles: [] }
+    answers.get_profile_blocks = [ok([GUESTBOOK])]
+    answers.list_profile_notes = [ok([NOTE, DEES])]
+    render(<Fresh authed />)
+    await settle()
+    /* as you, your words and a ✕ on each — so what changes below is the preview's doing */
+    expect(removable()).toEqual(['Cy', 'Dee'])
+    expect(screen.getByPlaceholderText('Leave a note on your own page…')).toBeTruthy()
+    for (const level of ['Members', 'Friends', 'Certain friends']) {
+      pick(level)
+      await settle()
+      expect(screen.getByText('Lovely page!')).toBeTruthy()
+      expect(removable()).toEqual([])
+      expect(screen.getByPlaceholderText('Say something to bo…')).toBeTruthy()
+    }
+    /* Cy, chosen by name, is sent a ✕ on the note Cy wrote and on no other (the roster spells the
+       name differently from the note: the server matches usernames on lower()) */
+    fireEvent.change(
+      within(screen.getByRole('group', { name: 'Preview this page as' })).getByRole('combobox'),
+      { target: { value: 'Cy' } },
+    )
+    await settle()
+    expect(removable()).toEqual(['Cy'])
+    pick('Me')
+    await settle()
+    expect(removable()).toEqual(['Cy', 'Dee'])
+  })
+
+  it('and an empty guestbook, or an empty shelf, in their words rather than yours', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.get_profile_blocks = [ok([GUESTBOOK, { ...BLOCKS[2], visibility: 'public' }])]
+    answers.list_profile_notes = [ok([])]
+    render(<Fresh authed />)
+    await settle()
+    expect(screen.getByText('Nothing yet — your friends can write here.')).toBeTruthy()
+    expect(screen.getByText('No trophies yet — go win a round.')).toBeTruthy()
+    /* Activity is at Friends in this fixture, so it admits Friends and Certain; Members is kept
+       out, and says so (KEPT_BY_ACTIVITY), which is tested where that was fixed */
+    for (const level of ['Friends', 'Certain friends']) {
+      pick(level)
+      await settle()
+      expect(screen.queryByText(/your friends can write here/)).toBeNull()
+      expect(screen.getByText('Be the first to write something.')).toBeTruthy()
+      expect(screen.queryByText(/go win a round/)).toBeNull()
+      expect(screen.getByText('None yet.')).toBeTruthy()
+    }
+    pick('Members')
+    await settle()
+    expect(screen.getByText('Be the first to write something.')).toBeTruthy()
+  })
+
   /* found in the third review: the feed was swapped for [] and the failure flag was not, so the
      owner's own failed read still drew "Couldn't load activity" with a Retry — about a read a
      stranger's view does not depend on, since Activity here is not set to Anyone */
@@ -1404,6 +1487,106 @@ describe('your own page’s audience', () => {
     pick('Anyone')
     await settle()
     expect(screen.queryByText(/Couldn.t load the people list/)).toBeNull()
+  })
+
+  /* found in the seventh review: the call card sat between the Seen-by row and the blocks and asked
+     nothing about the preview, so every level drew YOUR card — "🎙 Your call", Start, and with a
+     call open the guest list and Close. A visitor is drawn nothing while no call is open, a
+     stranger nothing ever, and get_profile_room answers no row to anybody the call is not open to:
+     "a private call right now" is itself the private fact. */
+  const CALL_NOTE = ' Your call isn’t shown here; the people it’s open to see it.'
+  /** the call card, by its class: the row's own sentence also says "Your call" */
+  const yourCall = () => document.querySelector('.profile-call')
+  it('your call card is drawn in no preview, and with no call open the row says nothing of it', async () => {
+    realCall = true
+    answers.my_visibility_ceiling = [ok('public')]
+    roster = { friends: [{ username: 'cy', name: 'Cy', status: 'accepted' }], circles: [] }
+    published(true)
+    render(<Fresh authed />)
+    await settle()
+    /* as you, the card — so its absence below is the preview's doing */
+    expect(yourCall()?.textContent).toMatch(/Your call.*Start a call on your own page/)
+    expect(screen.getByRole('button', { name: /Open to friends/ })).toBeTruthy()
+    for (const level of ['Certain friends', 'Friends', 'Members', 'Anyone']) {
+      pick(level)
+      await settle()
+      expect(yourCall()).toBeNull()
+      expect(screen.queryByRole('button', { name: /Open to friends|Invite only/ })).toBeNull()
+      expect(note()).not.toMatch(/call/i)
+    }
+    pick('Certain friends')
+    fireEvent.change(
+      within(screen.getByRole('group', { name: 'Preview this page as' })).getByRole('combobox'),
+      { target: { value: 'cy' } },
+    )
+    await settle()
+    expect(yourCall()).toBeNull()
+    pick('Me')
+    await settle()
+    expect(yourCall()).toBeTruthy()
+  })
+
+  it('an open call is not drawn in a preview either, and each member-level row says so', async () => {
+    realCall = true
+    answers.my_visibility_ceiling = [ok('public')]
+    published(true)
+    answers.get_profile_room = [
+      ok([{ room_id: 'pr1', audience: 'private', is_owner: true, open_since: '2026-11-30' }]),
+    ]
+    answers.list_profile_room_invites = [ok([{ username: 'dee', name: 'Dee' }])]
+    render(<Fresh authed />)
+    await settle()
+    /* as you: the call, its tier, its guest list and Close */
+    expect(yourCall()?.textContent).toMatch(/Your call/)
+    expect(screen.getByText('invite only')).toBeTruthy()
+    expect(screen.getByTitle('Remove Dee from the guest list')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Close/ })).toBeTruthy()
+    for (const level of ['Members', 'Friends', 'Certain friends']) {
+      pick(level)
+      await settle()
+      expect(yourCall()).toBeNull()
+      expect(screen.queryByText('invite only')).toBeNull()
+      expect(screen.queryByTitle('Remove Dee from the guest list')).toBeNull()
+      expect(screen.queryByRole('button', { name: /Close/ })).toBeNull()
+      expect(note()).toContain(CALL_NOTE)
+    }
+    /* a stranger is sent no call, open or not, so their row does not mention one */
+    pick('Anyone')
+    await settle()
+    expect(yourCall()).toBeNull()
+    expect(note()).not.toMatch(/call/i)
+    pick('Me')
+    await settle()
+    expect(screen.getByTitle('Remove Dee from the guest list')).toBeTruthy()
+  })
+
+  /* the page keeps what the card last told it, and the card is unmounted while a page loads — so
+     Cy's open call, told on Cy's page, is not said to be yours on the next */
+  it('the row does not call the last page’s open call yours', async () => {
+    realCall = true
+    answers.my_visibility_ceiling = [ok('members')]
+    render(<Fresh authed />)
+    await settle()
+    pick('Members')
+    await settle()
+    answers.get_member_profile = [ok(CY)]
+    answers.get_profile_room = [
+      ok([{ room_id: 'pr2', audience: 'friends', is_owner: false, open_since: '2026-11-30' }]),
+    ]
+    walkTo('cy')
+    await settle()
+    expect(yourCall()?.textContent).toMatch(/Cy's call/)
+    const yours = held()
+    answers.get_member_profile = [ok(ME)]
+    answers.get_profile_room = [yours.p]
+    walkTo('bo')
+    await settle()
+    await settle()
+    expect(note()).toMatch(/^Nothing on your page is set to Members/)
+    expect(note()).not.toMatch(/call/i)
+    yours.release(ok([]))
+    await settle()
+    expect(note()).not.toMatch(/call/i)
   })
 
   /* found beside the fourth review: the friend chosen at Certain was kept when another level was
