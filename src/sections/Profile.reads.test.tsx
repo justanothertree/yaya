@@ -925,6 +925,11 @@ describe('your own page’s audience', () => {
   const KEPT = 'Kept from them by your Activity setting.'
   const ALL = { feed: true, shelf: 2, best: true, count: '2 trophies', card: true }
   const NONE = { feed: false, shelf: 0, best: false, count: KEPT, card: false }
+  /** what the row says where a named friend's place on Activity's own list is not read */
+  const UNASKED =
+    ' Your Activity list isn’t checked here; Cy gets your activity, trophies and Snake best only if they’re on it.'
+  /** what a Chronicle block says in a preview it cannot draw */
+  const CHRONICLE_NOTE = 'Not shown in a preview — they may be sent less than you see.'
 
   /* found in the third review: Activity's own setting gates the feed, the medals, the
      achievements and the Snake best alike (get_member_activity, get_member_trophies,
@@ -984,9 +989,153 @@ describe('your own page’s audience', () => {
     expect(drawn()).toEqual(ALL)
     /* found in the fourth review: whether Cy is on Activity's own list is not read here, and the
        row said nothing about drawing it as you see it */
-    expect(note()).toMatch(
-      /^What Cy gets: .* Activity shows here as you see it; they may be sent less\.$/,
+    expect(note()).toBe(
+      'What Cy gets: blocks set to Friends or wider, plus the ones whose list names them.' +
+        UNASKED +
+        ' Activity shows here as you see it; they may be sent less.',
     )
+  })
+
+  /* found in the fifth review: the sentence above was the FEED's caveat, so it was said only while
+     a feed block with items was on the page — and the shared fixture always has one. Take the feed
+     away and Stats, Trophies and the Snake card were still drawn as you see them, under a row that
+     read "What Cy gets: blocks set to Friends or wider, …" and nothing more, where Cy, off
+     Activity's list, is sent no Snake best, no trophies and no achievements. Each thing Activity
+     gates is asked about on its own: with a Snake best, the card under the blocks alone owes it. */
+  const BIO = { id: 'b', block_type: 'bio', size: 'half', config: { text: 'hi' } }
+  it.each([
+    ['Stats and Trophies, no feed block', [BLOCKS[1], BLOCKS[2]], [], BEST],
+    ['a feed block with nothing in it', BLOCKS, [], BEST],
+    ['only the Snake card', [{ ...BIO, visibility: 'friends' }], [], BEST],
+    [
+      'only the Snake card, and no block reaching Cy',
+      [{ ...BIO, visibility: 'private' }],
+      [],
+      BEST,
+    ],
+    ['Stats alone, and no Snake best', [BLOCKS[1]], [], null],
+    ['Trophies alone, and no Snake best', [BLOCKS[2]], [], null],
+    ['a feed alone, and no Snake best', [BLOCKS[0]], [SNAKE], null],
+  ])(
+    'as a named friend with Activity at Certain friends, the row says so for %s',
+    async (_, page, feed, best) => {
+      answers.my_visibility_ceiling = [ok('members')]
+      roster = { friends: [{ username: 'cy', name: 'Cy', status: 'accepted' }], circles: [] }
+      answers.get_member_profile = [ok({ ...ME, snake_best: best, activity_visibility: 'certain' })]
+      answers.get_profile_blocks = [ok(page)]
+      answers.get_member_activity = [ok(feed)]
+      answers.get_member_trophies = [ok([TROPHY])]
+      answers.list_achievements = [ok([ACT])]
+      render(<Fresh authed />)
+      await settle()
+      pick('Certain friends')
+      fireEvent.change(
+        within(screen.getByRole('group', { name: 'Preview this page as' })).getByRole('combobox'),
+        { target: { value: 'cy' } },
+      )
+      await settle()
+      /* drawn as you see it, which is the decision this sentence has to own */
+      expect(/990 personal best/.test(snakeCard()?.textContent ?? '')).toBe(best !== null)
+      expect(note()).toContain(UNASKED)
+    },
+  )
+
+  /* and only there: where the level is answered, there is nothing unasked to own up to */
+  it('the row says nothing about Activity’s list where the preview answers it', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    roster = { friends: [{ username: 'cy', name: 'Cy', status: 'accepted' }], circles: [] }
+    answers.get_member_profile = [ok({ ...ME, snake_best: BEST, activity_visibility: 'certain' })]
+    answers.get_profile_blocks = [ok([BLOCKS[1], BLOCKS[2]])]
+    answers.get_member_trophies = [ok([TROPHY])]
+    render(<Fresh authed />)
+    await settle()
+    pick('Certain friends') // a friend on no list: Activity's list cannot name them
+    await settle()
+    expect(snakeCard()).toBeFalsy()
+    expect(note()).not.toContain('Activity list')
+    /* Activity at Friends: Cy is a friend, so it is answered */
+    cleanup()
+    answers.get_member_profile = [ok({ ...ME, snake_best: BEST })]
+    render(<Fresh authed />)
+    await settle()
+    pick('Certain friends')
+    fireEvent.change(
+      within(screen.getByRole('group', { name: 'Preview this page as' })).getByRole('combobox'),
+      { target: { value: 'cy' } },
+    )
+    await settle()
+    expect(snakeCard()?.textContent).toMatch(/990 personal best/)
+    expect(note()).not.toContain('Activity list')
+  })
+
+  /** a Chronicle block as get_member_chronicle answers its OWNER: browsing, an Only-me goal */
+  const CHRONICLE = {
+    id: 'c',
+    block_type: 'chronicle',
+    size: 'half',
+    config: { goals: true, live: true },
+    visibility: 'members',
+  }
+  const MINE = {
+    days: 7,
+    time: { free: 150 },
+    top: [{ name: 'Browsing', cat: 'free', colour: null, mins: 150 }],
+    goals: [{ title: 'Quit drinking', target: null, unit: null, done: false }],
+    now: { name: 'Browsing', cat: 'free', colour: null, mins: 12 },
+    reached: 0,
+    open: 1,
+  }
+  const chron = () => card(/Chronicle/) as HTMLElement
+
+  /* found in the fifth review: at Members, Friends and Certain the Chronicle block fetched its
+     figures as you, and get_member_chronicle gives its owner what nobody else is sent — browsing
+     time (card_hides_browsing exempts only `v_target = v_viewer`) and every goal, Only-me ones
+     included (can_see_item is true for an owner at every tier). A MemberChronicle carries neither
+     an `auto` flag nor a goal's level, so there is nothing here to filter it with. */
+  it('the Chronicle block is not drawn as you see it in a preview, and says it cannot be', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    roster = { friends: [{ username: 'cy', name: 'Cy', status: 'accepted' }], circles: [] }
+    answers.get_profile_blocks = [ok([CHRONICLE])]
+    answers.get_member_chronicle = [ok(MINE)]
+    render(<Fresh authed />)
+    await settle()
+    /* as you, all of it — so its absence below is the preview's doing */
+    expect(chron().textContent).toMatch(/Browsing.*Quit drinking.*1 goal on the go/)
+    const asThem = async () => {
+      await settle()
+      expect(chron().textContent).not.toMatch(/Browsing|Quit drinking|goal|2h 30m/)
+      expect(within(chron()).getByText(CHRONICLE_NOTE)).toBeTruthy()
+    }
+    pick('Members')
+    await asThem()
+    pick('Friends')
+    await asThem()
+    pick('Certain friends')
+    await asThem()
+    fireEvent.change(
+      within(screen.getByRole('group', { name: 'Preview this page as' })).getByRole('combobox'),
+      { target: { value: 'cy' } },
+    )
+    await asThem()
+    pick('Me')
+    await settle()
+    expect(chron().textContent).toMatch(/Browsing.*Quit drinking/)
+  })
+
+  /* the guestbook's lesson: a read sent as you can land after the level was pressed */
+  it('nor a Chronicle read that lands after the level was pressed', async () => {
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.get_profile_blocks = [ok([CHRONICLE])]
+    const late = held()
+    answers.get_member_chronicle = [late.p]
+    render(<Fresh authed />)
+    await settle()
+    pick('Friends')
+    await settle()
+    late.release(ok(MINE))
+    await settle()
+    expect(chron().textContent).not.toMatch(/Browsing|Quit drinking/)
+    expect(within(chron()).getByText(CHRONICLE_NOTE)).toBeTruthy()
   })
 
   /* the one of the four a stranger is sent whatever Activity says: get_public_profile carries it */

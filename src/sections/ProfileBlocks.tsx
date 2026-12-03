@@ -378,6 +378,7 @@ function BlockView({
   unread,
   inert,
   withheld,
+  asOther,
 }: {
   block: ProfileBlock
   activity: ActivityItem[]
@@ -389,6 +390,8 @@ function BlockView({
   inert?: boolean
   /** your preview as a member Activity's setting keeps out — see KEPT_BY_ACTIVITY */
   withheld?: boolean
+  /** your own page previewed as somebody else — see ChronicleBlock's `asOther` */
+  asOther?: boolean
   snakeBest: { score: number; game_mode: string | null } | null
   /** whose page this is — a banner with no colour picked falls back to their own */
   username: string
@@ -656,6 +659,7 @@ function BlockView({
           live={cfg.live === true}
           wantsGoals={cfg.goals === true}
           guest={guest}
+          asOther={asOther}
           heading={blockHeading(cfg) ?? undefined}
         />
       )
@@ -897,6 +901,7 @@ export function ProfileBlocksView({
               username={username}
               isMe={isMe}
               withheld={withheld}
+              asOther={!!asTier}
             />
           </div>
         ))}
@@ -1081,6 +1086,7 @@ function ChronicleBlock({
   live,
   wantsGoals,
   guest,
+  asOther,
   heading,
 }: {
   username: string
@@ -1101,6 +1107,19 @@ function ChronicleBlock({
    */
   wantsGoals: boolean
   guest?: boolean
+  /**
+   * ⚠️ YOUR OWN PAGE PREVIEWED AS A MEMBER, WHICH THIS BLOCK CANNOT DRAW (found in the fifth
+   * review). Its figures are fetched for the viewer, and get_member_chronicle gives its owner what
+   * nobody else is sent: browsing time (card_hides_browsing exempts only `v_target = v_viewer`) and
+   * every goal, Only-me ones included, title and count, because can_see_item answers true for an
+   * owner at every tier. So the preview as Friends drew your browsing in the totals, the top five
+   * and "right now", and listed a goal you had kept to yourself — on the row whose point is who
+   * sees what. A MemberChronicle carries no `auto` flag and no goal's level, so there is nothing
+   * here to take them out with; it says it cannot be previewed instead, and asks for nothing.
+   *
+   * A guest is answered first: the preview as Anyone is a stranger, who is sent none of it.
+   */
+  asOther?: boolean
   heading?: string
 }) {
   const [got, setGot] = useState<MemberChronicleResult>(null)
@@ -1110,14 +1129,14 @@ function ChronicleBlock({
     /* ⚠️ not attempted when signed out, for the same reason the guestbook does not:
        get_member_chronicle is granted to `authenticated` alone, so a stranger's call is refused
        and an empty result would be reported as "nothing recorded" to somebody who simply cannot
-       see it. Those are two different facts. */
-    if (guest) {
+       see it. Those are two different facts. Nor in a preview it cannot draw — see `asOther`. */
+    if (guest || asOther) {
       setLoaded(true)
       return
     }
     setGot(await memberChronicle(username, days, live, wantsGoals))
     setLoaded(true)
-  }, [username, days, live, wantsGoals, guest])
+  }, [username, days, live, wantsGoals, guest, asOther])
 
   useEffect(() => {
     setLoaded(false)
@@ -1137,6 +1156,12 @@ function ChronicleBlock({
       {!loaded ? null : guest ? (
         <p className="muted" style={{ margin: 0 }}>
           Sign in to see this.
+        </p>
+      ) : asOther ? (
+        /* gated here rather than only in the read: what was read as you is still held, and a
+           read sent as you can land after the level was pressed — the guestbook's lesson */
+        <p className="muted" style={{ margin: 0 }}>
+          Not shown in a preview — they may be sent less than you see.
         </p>
       ) : got === 'failed' ? (
         /* ⚠️ NOT "nothing recorded" — see memberChronicle. The viewer is already allowed to be

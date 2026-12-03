@@ -1154,12 +1154,14 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    *
    * ⚠️ CERTAIN IS ANSWERED ONLY FOR A FRIEND ON NO LIST. Whether a NAMED friend is on Activity's
    * own list is a read this page does not make (visibility_certain_get on 'profile_activity'), so
-   * for them it is drawn as you see it rather than guessed.
+   * for them it is drawn as you see it rather than guessed — and said, see `unaskedNote`.
    */
+  const activityUnasked =
+    p.is_me && seenAs === 'certain' && !!seenAsFriend && p.activity_visibility === 'certain'
   const activityWithheld =
     p.is_me &&
     seenAsTier !== null &&
-    !(seenAs === 'certain' && !!seenAsFriend && p.activity_visibility === 'certain') &&
+    !activityUnasked &&
     !tierSees(seenAsTier, p.activity_visibility)
   /**
    * The same, for a MEMBER: a stranger is sent the Snake best by get_public_profile whatever
@@ -1193,6 +1195,30 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     blocks.some(
       (b) => b.block_type === 'activity' && tierSees(seenAsTier, b.visibility, onCertainList(b)),
     )
+  /**
+   * ⚠️ WHAT IS DRAWN UNASKED IS SAID WHEREVER IT IS DRAWN (found in the fifth review). For a named
+   * friend with Activity at Certain friends, the feed, the shelf, the Stats block and the Snake
+   * card are all drawn as you see them (see `activityUnasked`), and the only sentence owning up to
+   * it was the FEED's — said only while a feed block with items was on the page. So a page of Stats
+   * and Trophies read "What Cy gets: …" and nothing more over your 990 and your medals, where Cy,
+   * off Activity's list, is sent no Snake best, no trophies and no achievements. The test's shared
+   * fixture always had a feed, which is how it stayed green. Asked of everything Activity gates
+   * that this preview draws, not of the feed.
+   */
+  const unaskedNote =
+    previewing &&
+    activityUnasked &&
+    seenAsTier !== null &&
+    (!!p.snake_best ||
+      blocks.some(
+        (b) =>
+          (b.block_type === 'activity' ||
+            b.block_type === 'stats' ||
+            b.block_type === 'trophies') &&
+          tierSees(seenAsTier, b.visibility, onCertainList(b)),
+      ))
+      ? ` Your Activity list isn’t checked here; ${seenAsName} gets your activity, trophies and Snake best only if they’re on it.`
+      : ''
   /**
    * ⚠️ CIRCUITS TOGETHER AND MOVIES ARE LEFT OUT OF EVERY PREVIEW (found in the fourth review), and
    * the row names them where that audience would see them. Both are per viewer and this page reads
@@ -1569,6 +1595,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                     </>
                   )}
                   {/* the cards under the blocks are drawn with no block above them */}
+                  {unaskedNote}
                   {leftOutNote}
                 </span>
               )}
@@ -1583,6 +1610,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                       ? `What ${seenAsName} gets: blocks set to Friends or wider, plus the ones whose list names them.`
                       : 'A friend who is on no list: blocks set to Friends or wider, and nothing set to Certain friends.'
                     : `Blocks set to ${TIER_LABEL[seenAsTier]} or wider.`}
+                  {unaskedNote}
                   {feedAsYouSee && ' Activity shows here as you see it; they may be sent less.'}
                   {leftOutNote}
                 </span>
