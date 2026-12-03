@@ -1,12 +1,13 @@
-# Lab matches by turns: a move goes on the tap that makes it (step 3A)
+# Lab matches by turns: a move goes on the tap that makes it (steps 3A and 3B)
 
 Evan's plan, step 3: _"Single-move games: when a turn has exactly one legal move, or the move is
 unambiguous, send it on tap with no separate Send button; keep Send only where a confirm really
 matters."_
 
 This file is the record of step 3A: what changed, what it was measured against, what was checked
-in a browser and what only by tests, and what step 3B still has to do. Nothing here touches the
-server, the SQL, `lab-move`, the realtime messages or what leaves the machine.
+in a browser and what only by tests, and what it left for step 3B, which §8 records. 3A was merged
+into main as `082e2112` (PR #499) on 3 Dec 2026. Nothing here touches the server, the SQL,
+`lab-move`, the realtime messages or what leaves the machine.
 
 ## 1. The decision
 
@@ -44,9 +45,11 @@ Another 4.6% of backgammon rolls have no move at all, and the server already pas
 
 - Chess after `e2e4 f7f5 d1h5`: Black's only legal move is `g7g6`.
 - Draughts after `[21,16] [9,14] [24,21] [14,17] [21,14]`: seat 1's only move is the take `[10,17]`
-  (`matchTurns.hook.test.tsx`, "Draughts: a take").
+  (`DRAUGHTS_FORCED`: since 3B it lives in `forcedFixtures.ts`, and the toy case that plays it is
+  "Draughts: the forced man is picked…"; "Draughts: a take" became a take with a choice of men, §8).
 - Backgammon, seed 5 of the random play: seat 0 to play 6-4 from the bar, where the two orders
-  end in the same place (`BACKGAMMON_FORCED` in `useLabMatch.hook.test.ts`, H7).
+  end in the same place (`BACKGAMMON_FORCED`, H7; since 3B it lives in `forcedFixtures.ts` with the
+  other three).
 
 **Target sizes at 375** (headless Chrome, mobile emulation with touch, default boards): Gomoku
 13×13 24×24 (the WCAG 2.5.8 floor), Sea battle 28, Fences squares 31, Go 36, Draughts 39, Chess 40,
@@ -92,9 +95,10 @@ position, so with send on tap a tap would have looked like it did nothing for a 
   - `canUndo` is false for a `perform` toy;
   - an answer for a match you have since left never lands (a generation counter).
 - **`MatchBar`, `MatchSend`, `words.ts`**: the line is `'none' | 'chosen' | 'sending'`, and
-  'sending' reads "Sending your move…". The corner after the board shows Send and Undo only for a
-  chosen move or after a send that did not arrive, and shows a refusal itself (`is-said`, sticky at
-  every width, said once as one alert). On a `tap` toy it is empty until something goes wrong.
+  'sending' reads "Sending your move…" (3B adds `'kept'`, a performance kept after a lost send,
+  §8). The corner after the board shows Send and Undo only for a chosen move or after a send that
+  did not arrive, and shows a refusal itself (`is-said`, sticky at every width, said once as one
+  alert). On a `tap` toy it is empty until something goes wrong.
 - **Go's game-ending pass asks once**, at the call's table and in a match: straight after the other
   side's pass the button reads "Pass…", then "Yes, pass and count" or "Keep playing". Any point
   tapped meanwhile takes the question away. Every other pass goes on the press. By the keyboard,
@@ -102,7 +106,8 @@ position, so with send on tap a tap would have looked like it did nothing for a 
   same key pressed twice asks and then keeps playing. The question's sentence ("They passed:
   passing too ends the game…") lasts exactly as long as the question, and when the match or the
   table takes the question away under an answer or under "Pass…" itself, the focus goes to the
-  status line saying what happened (§4b, §4c).
+  status line saying what happened, unless a new game has turned "Pass…" into a plain Pass that is
+  yours to press, which keeps the focus (§4b, §4c, default 6).
 - **The copy**: every comment and sentence that said a flipped toy's move "waits for Send" now says
   it goes. What still says Send belongs to a `confirm` toy, where it is still true.
 - **Back to top no longer covers the corner's sentence on a phone** (`lab.css`). The arrow is lifted
@@ -110,9 +115,12 @@ position, so with send on tap a tap would have looked like it did nothing for a 
   sit on the left and never met it, but a sentence runs the full width. Measured at 375 before the
   fix, the arrow covered 291 px² of "…this is the board now." and 250 px² of a 403's sentence. After
   it, 0 at 375, 600, 700, 820 and 1440. A said corner below 820 now stops 56 px short of the right.
+  (3B, 3 Dec: so does every corner, said or not, because 3B's Sea battle buttons say what they do
+  and reach the arrow's column; §8, Round 3.)
 - **Nor does the match's chat, which floats bottom-right from 700px up.** While it floats, a said
   corner is at most `100vw - 22rem - 6rem` wide: the chat's own width in the same fluid rem, and
-  the page's gutter, the chat's and some air.
+  the page's gutter, the chat's and some air. (3B, 3 Dec: every corner, said or not, for the same
+  reason as the arrow's; §8, Round 3.)
 
 ## 4. Checked in a browser (30 Nov 2026, 13:27–13:39 EST)
 
@@ -317,12 +325,12 @@ the same server, restarted between the two.
   handler only answered the wrapper's own keys (`e.target !== e.currentTarget`). Before, at 375 and
   1440 (SwiftShader's WebGPU adapter in headless Chromium, the grid drawn at 375): a click on "Your
   move.", then 3, ArrowRight and 2. None was taken by the toy, no block was placed, and ArrowRight
-  went on to App's section arrows and left the Lab (`#contact`). With the line not focusable (as on
-  main), the same click focused the wrapper and all three keys were the toy's: 5 blocks, the cursor
-  to column 4. After: the click focuses the line and all three keys are the toy's, at 375, 820 and
-  1440 (the grid drawn at 1440: 5 blocks, the cursor to column 4), the hash unchanged. The handler
-  now ignores a key only when its target is inside a control (a button, a field or a link), so a
-  control's keys are its own and every other key in the box is the box's.
+  went on to App's section arrows and left the Lab (`#contact`). With the line not focusable (as
+  before `a4bb4dc7`), the same click focused the wrapper and all three keys were the toy's: 5
+  blocks, the cursor to column 4. After: the click focuses the line and all three keys are the
+  toy's, at 375, 820 and 1440 (the grid drawn at 1440: 5 blocks, the cursor to column 4), the hash
+  unchanged. The handler now ignores a key only when its target is inside a control (a button, a
+  field or a link), so a control's keys are its own and every other key in the box is the box's.
 - **What §4b said too broadly.** "Enter and Space on the line do nothing" holds in Go, whose keys
   are its board's. The arrows change section from the line, leaving the Lab, as they do from ↻
   Rematch or 🔗 Copy link (App's own arrows, on main too: measured from Copy link after a resign).
@@ -361,9 +369,10 @@ the same server, restarted between the two.
   that a first send's 409, or a resend's 403, still says why (H14).
 - An answer for a match you have left (H9), a look that lands mid-flight (H10), and a chosen move
   dropped when the board moves on under it (H11).
-- Backgammon's `only` (H7): no tap passes it until 3B.
+- Backgammon's `only` (H7): no tap passes it until 3B. (3B: a forced roll's lit checker does, §8.)
 - A `perform` toy's kept move with no Undo (H8): Curling and Darts send through `commit`, which
   drops a failed move, so no toy reaches this through `play` until Bowling and Putt do in 3B.
+  (3B: they do, and both were driven to it in a browser, §8.)
 - A 400 refusal: the browser drove 409 and 403; the hook treats every non-zero status the same way.
 - From the per-toy file only: Hex's Swap press, Chess's promotion picker, Morris's mill and then the
   man taken, Draughts' take and its man-then-landing, Fox and Halma, and all three Fences cases (a
@@ -373,6 +382,8 @@ the same server, restarted between the two.
 - Firefox and Safari: not measured. Nothing here touches audio or canvas timing.
 
 ## 6. Left for 3B
+
+All four were built in 3B; §8 says how, and what was measured.
 
 - The presses: Ten thousand, Yacht (a box that scores 0 asks once in place), Shut the box, Rock
   paper scissors, Codebreaker and Shadow box (each labelled for what else the press does), and
@@ -392,9 +403,525 @@ the same server, restarted between the two.
 - A resend refused 409 is quiet at the thumb whatever the reason, since it cannot tell "your move
   landed the first time" from "the board moved on without it". The reloaded board says which.
 
-## For Evan — defaults, 30 Nov 2026
+## 8. 3B, 1 Dec 2026
 
-None of these blocks, and each can be overturned in a line:
+Step 3B is `470f1978` on `claude/lab-send-presses` (PR #504). It was built on 3A's `21cc0ac7`, and
+merged with main once 3A was released (PR #499, `082e2112`, 3 Dec 2026): what that merge had to
+keep from both is at the end of this section. Its commit message says what a player met before it;
+in short:
+
+- **The presses send on the press** (row `tap`): Ten thousand's "Keep and roll n" / "Keep and bank
+  n", Yacht's "Roll again" and every score box, Shut the box's "Roll two" / "Roll one" and the tile
+  that completes the total, a hand at Rock paper scissors or its 1/2/3 key, Codebreaker's "Guess",
+  Shadow box's "✔ Play round n" and Artillery's "💥 Fire". A press that also hides something says
+  so: "🔒 Hide my code and guess", "✔ Play round n and hide this box".
+- **The performances go as they happen and are never undone** (row `perform`): Bowling's ball as it
+  is let go, Putt's putt as it is released. A kept one after a lost send reads "Your move is kept as
+  you made it: send it again." with Send again and no Undo.
+- **Yacht's zero asks once, in place**: a box that would score 0 becomes "Cross out?", a second
+  press on it crosses it out, and any other press only takes the question away.
+- **Sea battle's first shot keeps a confirm**, through `choose`, because it also fixes the fleet:
+  "Fire and keep this fleet" / "Move my ships", with the fleet held still while it waits. Every
+  later shot goes on the tap.
+- **Forced moves** (`src/lab/matches/forced.ts`: `onlyOne`, `onlyEnd`, `onlyCombo`, exactly one and
+  never "at most one"): Chess and Draughts show the only move's piece picked and its square or path
+  lit, and a tap on the piece or where it lands plays it; a Backgammon roll with one end position
+  goes whole on one tap of a lit checker; Shut the box with one way to make the total shuts all of
+  it on a tap on any of its tiles. Nothing is played without that tap. The Chess and Draughts
+  preselect is the same code alone and at a call's table, so it shows there too.
+- **Pool keeps its confirm**; Backgammon keeps "Play this turn" (the button, renamed from "Send
+  move") unless the roll is forced; Curling, Darts and the card toys are unchanged.
+
+### Tests, red first (1 Dec 2026, 17:29–17:31 EST, on 3A's head `21cc0ac7`)
+
+3B's four test files and `forcedFixtures.ts` were copied onto 3A's code, which has no `forced.ts`:
+**32 failed, 65 passed of 97**. That is 29 of the 67 cases in `matchTurns.hook.test.tsx` (every toy
+case 3B added, driven by clicks, keys and pointer events with `pointerId: 1`; the other two new ones
+are regressions that were already green: a draughts take with a choice of men, and a Crazy eights
+card still one call), H15 and H16 for `choose` in `useLabMatch.hook.test.ts`, and the kept line in
+`words.test.ts`. `forced.test.ts` could not load. Its 14 cases were each made to fail once: a
+`forced.ts` answering null to everything failed 7, one answering the first of several failed 6,
+and the mutation `≤ 1` for `=== 1` failed the last two (no moves, and no way to make 12 from a 1
+and a 2).
+
+### Mutations (1 Dec 2026, 17:24–17:27 EST)
+
+Each put one mistake back, ran `matchTurns.hook.test.tsx` and `src/lab/matches` (133 tests), and
+wrote the file back; afterwards `md5sum -c` passed for all 12 files touched and `git status` was
+clean. **All 28 went red.**
+
+| Mutation                                                              | Red    |
+| --------------------------------------------------------------------- | ------ |
+| Yacht's row flipped to `confirm`                                      | 4      |
+| Bowling's row flipped to `tap`; Putt's the same                       | 1 each |
+| Ten thousand, RPS, Shut, Codebreaker, Shadow box flipped to `confirm` | 2 each |
+| Artillery and Sea battle flipped to `confirm`                         | 1 each |
+| Chess preselect removed; Draughts preselect removed                   | 3 each |
+| Draughts' forced move sent only from its last landing                 | 2      |
+| Every Yacht box confirms, not only a zero                             | 2      |
+| Sea battle's `play` and `choose` swapped                              | 3      |
+| `onlyCombo` returns the first of two ways                             | 2      |
+| `onlyOne` counts `≤ 1` instead of `=== 1`                             | 2      |
+| `onlyEnd` answers a roll that cannot move                             | 1      |
+| Backgammon: no forced turn; a forced tap sent without `only`          | 1 each |
+| Shut: no one-combination tap                                          | 1      |
+| Chess: a tap on the picked piece itself does not send                 | 1      |
+| Yacht: another box scores while one asks                              | 1      |
+| Sea battle: the fleet can move under a waiting first shot             | 1      |
+| Codebreaker, Shadow box: the press not labelled for what it hides     | 1 each |
+| MatchBar: a kept performance offers "undo it"                         | 2      |
+| `choose` sends at once                                                | 3      |
+
+### Checked in a browser (1 Dec 2026, 17:27–17:48 EST, on `5aa46e45`)
+
+Playwright's full Chromium build against this branch's dev server, with `VITE_SUPABASE_URL` pointed
+at a port nothing listens on: `lab_match_get` and `lab-move` were answered by `page.route`, and
+anything else was aborted, so nothing left the machine. The full build rather than the headless
+shell, because it offers a WebGPU adapter through SwiftShader and Shadow box keeps its match
+controls behind a live GPU. Every match state was made by the toy's own rules and checked by them.
+375 is the mobile preset with touch (`pointer: coarse` true, one touch point); 820 has the 5,273
+characters of `(pointer: coarse)` rules injected by hand; 1440 is a mouse.
+
+- **One press, one call, at all three widths**: Keep and roll, Score 12 in sixes, Roll again with a
+  die held, a forced Shut tile (`{shut: 24}`, the 4 and the 5), Roll two, scissors pressed and the
+  2 key, Shadow box's "✔ Play round 1 and hide this box" (rebuild and box together), Codebreaker's
+  "🔒 Hide my code and guess" (guess and code together), 💥 Fire, Bowling's release, Putt's drag
+  and release, a later Sea battle shot, Backgammon's forced roll on one tap of the bar (both
+  checkers in, `[[-1,18],[-1,20]]`), Chess on g6 (`g7g6`) and Draughts on the forced man
+  (`[10,17]`). Each made exactly one POST at seq 5, the line read "Sending your move…", and there
+  was no corner. Chess from the picked piece and Draughts from its landing, answered by the toy's
+  own rules, came back with the other side to move and no corner.
+- **A refusal at the thumb** (409), on Yacht, Bowling and Putt: the move gone, "it is not your turn"
+  as one alert in the corner with no buttons, sticky, "Your move." in the bar.
+- **A send that never arrived** (aborted request): Yacht kept its box with Send again and Undo, and
+  "Send your move, or undo it and choose again."; Bowling and Putt kept the throw with **Send again
+  alone, no Undo**, the bowl button greyed, and "Your move is kept as you made it: send it
+  again." Send again posted the same move at the same seq 5 every time, at every width.
+- **Yacht's zero, in place.** Choice and Yacht are 44×32 rows. At 375 the first press on Yacht
+  (0) posted nothing, the box read "Cross out?" (77×37, still covering the spot that was pressed),
+  Choice did not move, and the sentence appeared under the card. A press on Choice posted nothing
+  and put the 0 back; Yacht pressed twice then sent `{box: 'yacht'}`, once. At 820 and 1440 the
+  same presses did the same, but only after Playwright had scrolled the box out from under the
+  floating chat (below, "Found in passing").
+- **Sea battle's first shot**: one shot at C3 posted nothing and showed "Fire and keep this fleet"
+  (170–173×44) and "Move my ships" (123–126×44), sticky at 375, with Shuffle gone; "Fire and keep
+  this fleet" then sent the shot with all five ships, once.
+- **Backgammon unforced**: an opening 6-1 played step by step posted nothing and showed "Play this
+  turn" and Undo; pressing it sent the turn once. Forced: the bar's label reads "bring one in: plays
+  the only turn" and the line "Only one way to play it: tap a lit checker and the whole turn goes."
+- **The preselect, nothing sent until the tap**, in a match, alone and at a call's table:
+  - in a match: g7 "picked: the only move" with g6 lit (`is-to`), and "One move only, picked for
+    you: tap the piece or its square to play it."; Draughts' f6 picked with d4 lit;
+  - alone: Chess against the computer (its two replies scripted by rewriting `choose` as
+    `chess.ts` was served), White's only move g3 picked after Qh4+ and played by a tap on g3;
+    Draughts for two players, the fixture's five moves clicked in, the take shown and played on d4;
+  - at a call's table, through the dev call stand-in (two tabs, Ann and Bo, at 375 and 1440): after
+    e4 f5 Qh5+ Bo's g7 was picked and one tap on g6 put the pawn on g6 in Ann's tab too, with no
+    Send bar; Draughts the same, the take landing in both tabs.
+- **`mobileAudit`, made to name a planted fault first every time**: a 16×16 button and a 600 px
+  child in a 120 px box, both named in all **90** audited states, then removed. After that: 0
+  sideways, 0 off the edge, 0 clipped, 0 spills, 0 wordless and 0 inside out everywhere, examining
+  157 to 369 controls a page; `tooSmall` was 0 everywhere except Backgammon at 375, where it names
+  the 24 points (23.95–23.97 px wide). That is not 3B's: 3A's head measures the same 24 at the same
+  widths, and §2 recorded the points as 24 wide.
+
+Screenshots of every state are in the scratch folder the probes ran from, not in the repository.
+
+### Exercised only by tests
+
+- Two presses in one tick (H3): every press here goes through `play`, which that test guards.
+- Shuffle returning after "Move my ships" takes a proposed first shot back. Where the focus goes
+  then, and what the next Enter does, was measured in a browser on 3 Dec (below).
+- Shut the box's tile that completes a total with a choice of tiles (the browser drove the forced
+  case).
+- Firefox and Safari: not measured. Bowling and Putt's release timing is pointer events and a
+  canvas, which is worth a look there.
+
+### Found in passing, and not 3B's
+
+- **The floating match chat takes the clicks it is drawn over.** From 700 px up, an idle chat is
+  transparent at 45% opacity but still a fixed 22rem panel bottom-right, and Yacht's score card sits
+  under it when the page is scrolled down: `elementFromPoint` at the Yacht box's centre found
+  `.lab-chat-empty`, and swept over every scroll position 8 px apart, the Yacht box was clear at 9
+  of 147 at 820 and 10 of 129 at 1440. 3A's head measures the same (9 of 142, 10 of 122), so it
+  predates 3B; it matters more now that a zero in that box asks in place. Not changed here.
+- The match line for a chosen move still said "Send your move, or undo it and choose again." where
+  the buttons say "Play this turn" (Backgammon) or "Fire and keep this fleet" (Sea battle's first
+  shot), as it already did for Pool's "Take the shot". Not changed on 1 Dec; it was 3B's to fix,
+  since 3B made two of those three, and it is fixed below (3 Dec).
+
+### Merged with 3A's release (3 Dec 2026, 7:08–7:31 AM EST)
+
+3A's last two commits (`a4bb4dc7`, `96a75584`) reached main with it after this branch was built on
+`21cc0ac7`. `git merge origin/main` stopped on three files, each resolved so that both sides'
+behaviour survives:
+
+- **`MatchBar.tsx`**: 3A's status line that can hold the focus (`tabIndex={-1}`, never a Tab stop,
+  for Go's answers) now carries 3B's fourth state, `'kept'`.
+- **`matchTurns.hook.test.tsx`**: both sides' doubles side by side (3A's call's table and its
+  rematch, resign and claim calls; 3B's hidden side, the scripted chess replies and the GPU stage
+  that says it is live) and every case from both, 89 in all. The only titles gone are the ones a
+  side retired itself: 3A's earlier focus cases, which 3A rewrote, and "Draughts: a take" and
+  "Artillery: Fire still proposes the shot until 3B", which 3B replaced.
+- **This file**: §8 kept whole, and one list of defaults for Evan at the end, 3A's 1–7 and 3B's
+  8–11.
+
+`ShadowboxDemo.tsx` merged by itself, and it is where the two meet: 3A's key guard (a key is the
+box's unless it is aimed inside a control) and 3B's "✔ Play round n and hide this box", which is a
+control. A new case puts the focus on the match bar's line, types the whole rebuild from there
+(seven keys: three arrows and a 2, three arrows and a 1, 3 blocks at par), leaves a `0` aimed at
+the press to the press, and then sends the rebuild and the box on the press, once. It was made to
+fail four ways first (7:14–7:15 AM EST): the guard put back as it was before `96a75584` (all seven
+keys refused, nothing built), no guard at all (the `0` on the press taken by the box, the rebuild
+changed), Shadow box's row flipped to `confirm` (a Send left) and the press without "and hide this
+box" (no such button). In Playwright's full Chromium against this branch's dev server, with
+`lab_match_get` and `lab-move` answered by `page.route` and everything else aborted, at 375 (mobile
+preset, touch), 820 (5,313 characters of coarse rules injected) and 1440: a click or tap on "Your
+move." put the focus on the line (`P.mc-line`, tabindex -1), the same seven keys from there built
+"3 blocks · par 3 · ✓ their shadows" with the focus still on the line, the hash unchanged and
+nothing posted; the press then made exactly one POST at seq 5 with that rebuild and a box, the bar
+read "Sending your move…" and there was no corner. Bowling's lost send at the same widths: one
+POST, "Your move is kept as you made it: send it again." on the merged line, which still takes the
+focus, and Send again alone. `mobileAudit` named a planted 16×16 button and 600 px child in all six
+states, then reported 0 of everything, examining 158 to 183 controls. Five of fifteen loads of
+Shadow box on this branch drew no grid within the wait, at 375 and 1440, before anything was
+pressed (two of them said "The GPU was taken away mid-run", SwiftShader's device lost); a fresh
+page drew it each time. Main did the same on three loads running at 375, and 3B's head drew it on
+both of its loads.
+
+The 3A recheck's two notes are closed here too. "An ordinary pass hands the focus on to a control"
+also passed with the focus on the status line, which has no `disabled` to fail on: with plain Pass
+given the line's hint, the old assertion stayed green and the new one, a `BUTTON` and not
+`.mc-line`, failed with `{ tag: 'P', line: true }`. And §3's Go bullet now names default 6's
+exception.
+
+Found in passing, and the merge's no more than 3B's: at 375, where the match chat sits in the bar,
+pressing Shadow box's "✔ Play round 1" leaves the focus in the chat's "Say something…" field,
+because the press goes away and `focusRescue.ts` hands its focus to the nearest usable control,
+which there is the field. Measured the same on this merge, on 3B's head and on main (where the
+press proposes); at 1440 all three hand it to "← Back to playing alone". Whether a phone opens its
+keyboard for that focus is not something Chromium's emulation can show. Not changed here.
+
+### The verifiers' findings, fixed (3 Dec 2026, 9:01–9:24 AM EST)
+
+Two verifiers read the head `e08ab306`. One drove every changed toy and found nothing wrong in what
+it did, but 19 of its 29 mutations stayed green: ten gaps in the tests, below. The other found two
+defects that were 3B's own:
+
+- **"Move my ships" threw the keyboard focus out of the fleet, and the next Enter left the
+  match.** The button goes away with the proposal it takes back, and `focusRescue.ts` hands the
+  focus to the next usable control, which was "← Back to playing alone": the fleet's dock, where
+  the ships are moved, was hidden while the shot waited, so the rescue could not find it. `MatchSend`
+  now takes `undoFocus`, a `data-focus-next` for its Undo, and Sea battle names the ship being
+  moved, else the dock's first control. The test, written first, failed at 9:01:24 with the focus
+  on "← Back to playing alone" where "Battleship · 4" was expected.
+- **"Send" in sentences beside buttons that do not say it.** The bar's line for a chosen move, "Send
+  your move, or undo it and choose again.", stood beside "Play this turn", "Fire and keep this
+  fleet" / "Move my ships" and Pool's "Take the shot" / "Aim again". It now reads **"Your move is
+  chosen and not sent yet."** and names no button, because each toy's buttons name themselves;
+  Pool's half was 3A's and is fixed by the same line. Backgammon's own line said "Your turn is
+  played: send it, …" beside "Play this turn". It follows the button now: "Your turn is played:
+  Play this turn sends it, and the server rolls for the next.", "Your turn is on its way, …" while
+  it is sent, and "Not sent yet: send it again, …" beside Send again. Six cases failed first, at
+  9:02:43. Writing the forced roll's case found one more: a forced roll goes on the tap with
+  nothing held, so its line came from the board showing it played, and said "Bo played 3–2. Bo to
+  play." while it was on its way. Sending is asked first now; that case failed first at 9:23 AM.
+
+The ten gaps, each closed by a case on code that was already right, so each is shown to bite by
+its mutation:
+
+- **Shut**: a tap on a tile outside the only way picks it and sends nothing, and with a tile picked
+  the one-way tap is off; only that way's tiles are lit (`is-advised`).
+- **Draughts**: a forced double take (`DRAUGHTS_FORCED_JUMPS`, ten moves to a position where the
+  only move is 21–14–7) is sent whole from its middle landing, with both men marked as being taken;
+  a tap on another man or an empty square sends nothing.
+- **Yacht**: a die pressed, or Roll again, while "Cross out?" asks only takes the question away,
+  and a new roll from the server clears it.
+- **Chess and Backgammon**: a tap anywhere but the only move's piece, square or checker sends
+  nothing.
+- **Not your turn**: watching the other side's only move in Chess or Draughts preselects nothing.
+- **Hints off**: Chess lights only the forced square; Backgammon lights the bar, and both points
+  of a forced turn that starts on the board (`BACKGAMMON_FORCED_POINTS`, seed 50 after 21 turns and
+  a 5–6: only 22→17, hitting, and 8→2).
+- **Alone**: Backgammon's forced roll against the computer stays step by step, with Undo.
+- **At a call's table**: Chess's g7 is picked and one tap on g6 acts `g7g6`; Draughts acts
+  `[10,17]`.
+
+Each new fixture was perturbed once (the draughts fixture's last move dropped; the dice made 4–6)
+and its case failed, then put back. `matchTurns.hook.test.tsx` has 104 cases (89 before),
+`forced.test.ts` 16 (14) and `words.test.ts` 15 (14): 173 with the rest of `src/lab/matches`.
+
+**Mutations (9:11–9:16 AM EST), all 26 red.** Each put one mistake back, ran the 173, and wrote
+the file back (`md5sum -c` passed for every file touched). The four on Backgammon's line were run
+again on its final order, 9:27–9:28 AM, and each failed the same case:
+
+| Mutation                                                                      | Red    |
+| ----------------------------------------------------------------------------- | ------ |
+| Shut: a tap on any tile sends the only way                                    | 1      |
+| Shut: the only way stays on with a tile picked; nothing lit `is-advised`      | 1 each |
+| Draughts: a forced take sent as its first jump only                           | 1      |
+| Draughts: the jumped men not marked                                           | 2      |
+| Yacht: a die, or Roll again, ignores the question; a new roll keeps it        | 1 each |
+| Chess, Draughts, Backgammon: the forced move plays from a tap anywhere        | 1 each |
+| Chess, Draughts: the preselect shown on the other side's turn                 | 1 each |
+| Chess, Backgammon's points and bar: lit only with hints on                    | 1 each |
+| Chess, Draughts: no preselect at a call's table                               | 1 each |
+| Backgammon: the forced turn used alone, where nothing is sent                 | 1      |
+| Sea battle: no `undoFocus`; it names the dock's first control, not the ship   | 1 each |
+| The chosen line put back; Backgammon's line put back                          | 5, 1   |
+| Backgammon's line not redrawn on `sending`; a lost send read as a chosen turn | 1 each |
+| Backgammon: sending asked after a held move (9:23 AM)                         | 1      |
+
+**In a browser (9:17–9:20 and 9:24 AM EST)**, the harness above against this branch's dev server,
+at 375 (mobile preset, touch), 820 (5,313 characters of coarse rules injected) and 1440, every
+width alike:
+
+- **Sea battle**: one shot posted nothing; the bar read "Your move is chosen and not sent yet." and
+  the toy "…fire it, or move your ships first." beside "Fire and keep this fleet" / "Move my
+  ships". "Move my ships" by Enter put the focus on "Battleship · 4" in the dock (the ship picked
+  before the shot), the next Enter stayed in the match (`#lab?demo=seabattle&match=m1`, the bar
+  there, nothing posted), and a pointer press did the same. Fire then made one POST at seq 5, the
+  shot and all five ships.
+- **Backgammon**: a chosen turn read "Your turn is played: Play this turn sends it, …" beside Play
+  this turn; pressing it posted once and read "Your turn is on its way, …". A lost send read "Not
+  sent yet: send it again, …" beside Send again, which posted the same move. A forced roll on one
+  tap of the bar posted `[[-1,18],[-1,20]]` and read "Your turn is on its way, …" where it had read
+  "Josh played 3–2. Josh to play." before the last fix (9:17–9:20).
+- **Pool** and a **Yacht** send that never arrived show the new chosen line beside their own
+  buttons.
+- **`mobileAudit`** named a planted 16×16 button and 600 px child in all 15 audited states, then
+  reported 0 of everything, examining 164 to 375 controls, except Backgammon at 375, where
+  `tooSmall` names the 24 points (24×134) as before.
+
+The dated records above (§4, and §8's browser check of 1 Dec) quote the old chosen line because
+that is what was on screen then.
+
+Left, with the verifiers' evidence, because each is on main and not 3B's:
+
+- **The floating match chat takes the clicks it is drawn over** ("Found in passing" above). Swept
+  on main from 700 to 1440 px: up to 16 of Yacht's 20 controls, and Sea battle's cells, Go,
+  Chess, Draughts and Backgammon's points, are covered at some scroll position.
+- **A press that removes or disables itself hands the focus to the chat field at 375 and to "←
+  Back to playing alone" from 700 px**, where the next Enter leaves the match: measured for Ten
+  thousand, Yacht, Shut, Rock paper scissors, Codebreaker, later Sea battle shots and Shadow box,
+  and main does the same after its proposing press and after Send. The fix is the one above, a
+  `data-focus-next` naming the next control on each such press, as Shut's already does; it is
+  every self-disabling press in the Lab rather than this step's. (Sea battle's **first** shot was
+  missing from this list because it is not main's: main kept the focus in the toy, and 3B lost it
+  there twice. Fixed in the next section.)
+- **Backgammon's points are 23.95 px wide at 375**, under the 24 px floor (§2, and above).
+- **Preview fixture strings ship in the index chunk** (`preview-me`), on main's build as on this
+  one; `src/dev` is untouched here.
+- **Shut lets you pick a tile that cannot reach the total** (a 5 when the total is 9), which the
+  player then has to unpick: the same toggle as main's.
+
+### The recheck's finding, fixed (3 Dec 2026, 10:37–11:12 AM EST)
+
+The recheck of `a6deda8a` passed both of the fixes above and found one more defect of 3B's own,
+and measuring it found its sibling. Both are Sea battle's first shot by the keyboard, and both
+are the same mechanism as "Move my ships": 3B holds the fleet still while the first shot waits
+and while it flies (`arranging` is false then), so the dock and Shuffle are hidden and my sea's
+squares are disabled, and their sea is disabled too because the move is no longer yours to make.
+With nothing usable left in the toy, `focusRescue.ts` went on past it.
+
+- **The shot itself.** C3 by Enter put the focus on "Chat with Josh: your line" at 375 and on "←
+  Back to playing alone" at 820 and 1440, where the next Enter left the match and threw the shot
+  away; a mouse click on C3 at 1440 did the same. Main kept the focus in the toy ("A1, not shot
+  at", my sea). Their sea's squares now carry a `data-focus-next` while the first shot is to be
+  fired: **Move my ships**, the answer a repeated key does no harm with, as Go's "Pass…" names
+  Keep playing; Fire and keep this fleet is one Shift+Tab back. And when the match rather than the
+  shot takes their sea away (Josh resigns with the focus on C3), the status line, which says so:
+  named alone, Move my ships left the focus on the page. MatchSend's Undo carries a `match-undo`
+  class for the selector.
+- **Fire.** "Fire and keep this fleet" by Enter, the shot on its way, put the focus in the same
+  two places, and at 820 and 1440 the next Enter left the match with the shot in flight. Main's
+  "Send move" handed it to "↕ Down" in the dock, which main still showed. MatchSend takes
+  `sendFocus` beside `undoFocus`, and Sea battle's first shot names the status line, which reads
+  "Sending your move…" and does nothing with Enter or Space. Later shots and every other toy's
+  Send keep the rescue's own choice, which is main's (below).
+
+Three cases in `matchTurns.hook.test.tsx`, run with the rescue mounted, were written first and
+failed: the shot's at 10:37:06 with the focus on "← Back to playing alone" where Move my ships
+was expected, the resigned match's with the focus on my sea's A1 where the line was expected
+(main's behaviour, kept until the hint needed a fallback), and Fire's at 10:46:47 with the focus on
+"← Back to playing alone" where "Sending your move…" was expected. `matchTurns.hook.test.tsx` has
+107 cases now, 176 with the rest of `src/lab/matches`.
+
+**Mutations (10:38–10:50 AM EST), all 12 red**, each run against the 176 and the file written back
+(`md5sum -c` passed for both files touched):
+
+| Mutation                                                                      | Red    |
+| ----------------------------------------------------------------------------- | ------ |
+| Their sea names nothing (the fix undone); the cells drop the attribute        | 2 each |
+| The hint on later shots instead of the first                                  | 2      |
+| The shot names Fire (`.match-send button`), as the recheck suggested          | 1      |
+| The line fallback dropped; the fallback names the toy's own line (`.sb-said`) | 1 each |
+| Undo loses `match-undo`                                                       | 1      |
+| Fire names nothing (undone); MatchSend's Send drops the attribute             | 1 each |
+| Fire's hint on later shots; Fire names the hidden dock; the two hints swapped | 1 each |
+
+Naming Fire instead was rejected for the reason Go's pass gives: a second Enter, or a held key,
+would fire and fix the fleet before the question had been read. The recheck's own 72 (the
+builder's 28, the verifiers' 29, the first round's 7 and its 8) were run again on this code,
+11:01–11:12 AM: 71 red. Its O3, re-anchored on Send's new attribute, is red now; O7, which drops
+the dock's-first-control fallback that a fresh match never reaches, stays green as it did.
+
+**In a browser (10:41–10:53 AM EST)**, the harness above against this branch's dev server and
+main's (`082e2112`), at 375 (mobile preset, touch), 820 (5,313 characters of coarse rules
+injected) and 1440, every width alike:
+
+- C3 by Enter: nothing posted, the focus on Move my ships with its 2 px ring, in view and not
+  drawn over at its centre, which is what was measured (its right end was not: Back to top covered
+  up to 13% of it at 375, Round 3 below); the same key again put it on "Carrier · 5" in the dock
+  with the shot taken back and Shuffle there, and a third stayed (`#lab?demo=seabattle&match=m1`,
+  the bar there, 0 posts). C3 by tap or click put the focus on Move my ships without a ring, and
+  the next Enter did the same.
+- Shift+Tab to Fire and Enter: one POST, the shot at 22 with all five ships, the focus on the bar's
+  "Sending your move…" with its ring, and the next Enter stayed in the match with 1 post. Answered
+  by the toy's own rules, the shot landed (a hit, so "Your move." again) with the focus still on
+  the line. Lost on the way: the alert, "Send again" / "Move my ships", the focus on the line;
+  Enter there posted nothing, and Send again by Enter posted the same move once more.
+- Josh resigning with the focus on C3: the focus on "🏆 Josh resigned. You win." with its ring;
+  Enter and Space posted nothing and left the hash alone. Space scrolled the page, as it does on any
+  text, so the line went out of view at 375.
+- `mobileAudit` named a planted 16×16 button and 600 px child in all six audited states, then
+  reported 0 of everything, examining 360 to 369 controls.
+
+### Round 3 (3 Dec 2026, 12:09 PM–1:47 PM EST)
+
+**Main merged in first.** Step 4, a friend's Bike trials ghost on a call (#517), reached main as
+`b49ba74b` at 12:07 PM, after this branch's `217c9c5a`. The merge, `0a939551`, conflicted nowhere:
+its tree is exactly the one `git merge-tree --write-tree 217c9c5a b49ba74b` writes. The one file
+both sides touched is `lab.css`: main's three ghost-legend rules came in after `.trials-gas`, and
+3B's `.yt-box.is-asking` stayed where it was, some 6,350 lines further down.
+`git diff 082e2112 0a939551 -- src/gpu/lab.css` is exactly main's 33 lines and 3B's 8. Every other
+file belonged to one side alone. Typecheck and the full suite (489 files, 7,950 passed, 6 skipped)
+were green on the merge, 12:10–12:13 PM.
+
+**Back to top drew over Move my ships.** 3A stopped a _said_ corner 56 px short of the arrow below
+820 px (§3) and left a corner of buttons full width, because Send and Undo sit on the left. 3B's
+Sea battle first shot puts "Fire and keep this fleet" and "Move my ships" in that corner, and the
+pair ends at x 332, inside the arrow's column from 320 to 390.
+
+Measured 1:09–1:37 PM with the harness above against two dev servers, this branch with the change
+and the merge without it. `elementFromPoint` every 2 px over each button and each sentence, at
+every scroll position 4 px apart from the top of the page to the bottom (the arrow counted only
+past the 200 px where it appears), the worst position reported. Then the last button was tapped at
+that position: at the centre of its covered points if it had any, else 6 px in from its right end,
+with a capture listener on the document saying what the click reached. 320 to 430 are the mobile
+preset with touch, 600 to 820 a mouse with the coarse rules injected by hand, and 1440 a mouse.
+
+| Width         | Arrow over Move my ships, before | A tap on the covered end, before                | After                 |
+| ------------- | -------------------------------- | ----------------------------------------------- | --------------------- |
+| 320           | 29.3%                            | Back to top: the page went from y 2,856 to 15   | 0, the pair in 2 rows |
+| 360           | 26%                              | Back to top: y 2,948 to 14                      | 0, 2 rows             |
+| 375           | 13%                              | Back to top: y 2,948 to 20                      | 0, 2 rows             |
+| 390           | 1.4%                             | Back to top, from the 2 px strip: y 2,928 to 14 | 0, 2 rows             |
+| 414           | 0                                | on the button, which took the shot back         | 0, 2 rows             |
+| 430, 600, 699 | 0                                | on the button                                   | 0, 1 row              |
+
+Each tap that reached the arrow posted nothing and left the shot asking. The recheck's 21%, 10%
+and 1% at 360, 375 and 390 came from its own sweep; these are this sweep's worst positions.
+
+The same sweep, from y 0 where the chat is already on screen, found the floating chat doing the
+same to the same button at its own edge:
+
+| Width         | Chat over Move my ships, before | A tap on the covered end, before | After     |
+| ------------- | ------------------------------- | -------------------------------- | --------- |
+| 700           | 23%                             | in the chat                      | 0, 2 rows |
+| 710           | 9.8%                            | in the chat                      | 0, 2 rows |
+| 720           | 3.3%                            | in the chat                      | 0, 2 rows |
+| 730           | 0                               | on the button                    | 0, 2 rows |
+| 768, 819, 820 | 0                               | on the button                    | 0, 1 row  |
+| 1440          | 0                               | on the button                    | 0, 1 row  |
+
+Resizing one page up from 730 2 px at a time, the pair is back on one row from 766.
+
+Every other corner read 0 under the arrow and 0 under the chat at every width and every scroll
+position, before and after, and a tap on the last button of each that has buttons landed on it:
+Sea battle's lost send ("Send again" / "Move my ships" under its sentence), Backgammon's chosen and
+lost, Pool's "Take the shot" / "Aim again", and Yacht's lost send and its 409 sentence.
+
+The fix, in `lab.css`: below 820 every corner, said or not, is at most `100% - 56px` wide, and a
+pair of buttons that does not fit wraps. While the chat floats, every corner is at most
+`100vw - 22rem - 6rem` wide, where 3A gave that only to a said one. The recheck suggested renaming
+`.match-send.is-said` to `.match-send` inside the media rule. Measured on the merge with that one
+change (1:27–1:31 PM), it cleared Move my ships and gave every sentence the arrow back: the said
+rule above it sets `max-width: 100%` and outranks a bare class, so a lost shot's sentence was
+covered 15.3% at 320 and 360, 10.6% at 375, 8.9% at 390 and 8.3% at 414, and Yacht's 409 sentence
+15.2%, 10.1% and 5.7% at 360, 375 and 390, where the merge reads 0. The rule names both selectors.
+
+After the fix, at all 16 widths and in all seven states (112), nothing read above 0 under the
+arrow or the chat. Fire and keep this fleet measured 170–173×44, Move my ships 123–126×44, and
+every other button at least 96×44; no button and no sentence was clipped. A tap on the last
+button's right end landed on it in all 96 states with buttons. `mobileAudit` named a planted 16×16
+button and a 600 px child in all 112, then reported 0 clipped, spilling, wordless and inside out
+everywhere, examining 164 to 369 controls, and two things that are not this change's:
+
+- Backgammon's 24 points, 24×134, at 320 to 375 (§2 recorded them).
+- At 320, 36 px sideways and 36 to 46 controls off the edge, the nav first, in every state before
+  any move and on both servers: the Lab's match page lays out 356 × 904 there and the phone shows
+  320 × 812 of it, while the site's home and contact pages are 320 wide. Hiding the match chat's
+  form, or its input alone, brings the page back to 320. Main (`b49ba74b`) measures the same 356
+  in Sea battle, Yacht, Backgammon and Pool matches (1:32–1:33 PM). Not changed here. It is also
+  why a tap at 320 is placed through `visualViewport`'s offset: placed by layout coordinates, the
+  first sweep's taps at 320 went 92 px low wherever the phone had panned that far, so 320 was swept
+  again with the offset, 1:26–1:29 PM, and those are the figures above.
+
+Sea battle's focus flows ran again on the fixed CSS at 360, 375, 390 and 820, 1:34–1:36 PM, with
+round 2's script: C3 by Enter put the focus on Move my ships with its ring, in view and on top at
+its centre, now on a second row at 414 and below; the key again put it on "Carrier · 5" with Shuffle
+back, and a third stayed; Fire by the keys posted once (C3, five ships) with the focus on "Sending
+your move…"; lost, on the line, and Send again posted the same move; answered, on "Your move."; C3
+by tap put it on Move my ships without a ring; a resign under the aim, on the line saying so. Each
+as round 2 read at 375 and 820, with 0 page errors. No unit test can hold any of the layout,
+because happy-dom lays nothing out and the repository has no browser tests, so the before sweep is
+the red run for this half.
+
+**Two test gaps closed.** Two of the recheck's mutations stayed green:
+
+- X4: MatchSend's Send names the status line for every toy.
+- X6: every Sea battle shot carries the first shot's hint.
+
+Four cases in `matchTurns.hook.test.tsx` close them:
+
+- **The corner, asked directly.** When a toy names nothing, Send and Undo carry no
+  `data-focus-next`, whether chosen, sending, lost, or in a toy's own words. When it names `.a`
+  and `.b`, they carry those.
+- **A later Sea battle shot.** Neither sea carries the attribute. C3 by the keys sends once, and
+  the rescue makes its own choice: in the Tab order, not the line.
+- **A later shot's lost send.** Send again and Undo name nothing.
+- **Backgammon's Play this turn by the keys.** It carries no attribute, sends once, and leaves the
+  focus to the rescue's choice, not the line.
+
+The file has 111 cases now, 180 with the rest of `src/lab/matches`.
+
+**Mutations (1:05–1:07 PM EST)**, in a scratch worktree at the merge with the new test file. Each
+ran against the new file with the rest of `src/lab/matches`, and against `217c9c5a`'s, which
+passed 176 of 176 every time. The source was written back after each, and `git status` showed the
+test file alone changed:
+
+| Mutation                                                 | New file |
+| -------------------------------------------------------- | -------- |
+| X4: Send names the line when a toy names nothing         | 3 red    |
+| X4b: Undo names the line when a toy names nothing        | 2 red    |
+| X6: their sea names the first shot's hint on every shot  | 1 red    |
+| X6b: Fire's hint (the line) on every shot's Send         | 1 red    |
+| X6c: Move my ships' hint (the ship) on every shot's Undo | 1 red    |
+
+With the attribute checks taken out of the two focus cases, their behavioural halves alone went
+red under X4 and X6: the focus landed on the line (1:07 PM).
+
+**Gates (1:41–1:47 PM EST), on the tree committed here.** `npm run typecheck` passed
+(1:41:00–1:41:47). `npm run lint` reported 0 problems (1:41:47–1:42:18). `npm run test` passed 489
+files, 7,954 tests with 6 skipped: the merge's 7,950 and the four new cases (1:42:25–1:46:06).
+`npm run build` passed (1:46:08–1:47:08).
+
+## For Evan — defaults
+
+None of these blocks, and each can be overturned in a line. 1–7 are 3A's (30 Nov, and 5–7 from its
+rechecks on 3 Dec); 8–15 are 3B's (1 and 3 Dec, §8). 3B's own list restated 1 to 4, which are not listed
+twice.
 
 1. **Pool keeps its confirm**, for good: "Take the shot / Aim again".
 2. **Backgammon keeps "Play this turn"** unless the roll is forced, which 3B sends on one tap.
@@ -410,5 +937,24 @@ None of these blocks, and each can be overturned in a line:
    bigger surprise.
 7. **A click on a match's status line gives the toy its keys** (3 Dec), as a click on any of its
    buttons does, because the line can hold the focus now. New for Codebreaker and Twenty-one, where
-   on main that click put the focus outside the toy; Shadow box's wrapper took it, so it is
+   before 3A that click put the focus outside the toy; Shadow box's wrapper took it, so it is
    unchanged there (§4c).
+8. **A Yacht box that would score 0 asks once, in place** (3B, 1 Dec): it reads "Cross out?", a
+   second press on it crosses it out, and any other press only takes the question away.
+9. **Bowling sends on release too, and neither it nor Putt has an Undo** (3B, 1 Dec): a lost send
+   keeps the throw for Send again.
+10. **Sea battle's first shot keeps its confirm** (3B, 1 Dec), because it fixes the fleet: "Fire and
+    keep this fleet" / "Move my ships". Every later shot goes on the tap.
+11. **The forced-move preselect shows alone and at a call's table too** (3B, 1 Dec), not only in a
+    match: the only move's piece picked and its square or path lit, played by the player's own tap.
+12. **"Move my ships" hands the focus to the ship being moved** (3B, 3 Dec), the one picked in the
+    dock, else the dock's first control, so the next key moves ships rather than leaving.
+13. **A chosen move's line names no button** (3B, 3 Dec): "Your move is chosen and not sent yet.",
+    because Play this turn, Fire and keep this fleet and Take the shot each say what they do.
+14. **Sea battle's first shot by the keys hands the focus to Move my ships** (3B, 3 Dec), the answer
+    a repeated key does no harm with, as Go's "Pass…" hands it to Keep playing; Fire is one
+    Shift+Tab back, and hands the focus to the status line while the shot flies.
+15. **Below 820 px every match corner stops 56 px short of its room's right edge** (3B, 3 Dec),
+    and while the chat floats every corner stops short of the chat. A pair of buttons that does not
+    fit wraps: Fire and keep this fleet and Move my ships take two rows from 320 to 418 and from 700
+    to 764, rather than sit under Back to top or the chat.

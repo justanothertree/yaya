@@ -106,7 +106,9 @@ describe('the status line', () => {
   it('says whose move it is, and that a chosen move still has to be sent', () => {
     expect(matchLine(versus({ status: 'active', turn: 1 }))).toBe('Your move.')
     expect(matchLine(versus({ status: 'active', turn: 1 }), 'none')).toBe('Your move.')
-    expect(matchLine(versus({ status: 'active', turn: 1 }), 'chosen')).toMatch(/^Send your move/)
+    expect(matchLine(versus({ status: 'active', turn: 1 }), 'chosen')).toBe(
+      'Your move is chosen and not sent yet.',
+    )
     expect(matchLine(versus({ status: 'active', turn: 0, turnSince: null }))).toBe('Ann’s move.')
     expect(matchLine(view({ status: 'active', turn: 1, canClaim: false }))).toBe(
       'Your turn to move for the two of you.',
@@ -121,6 +123,18 @@ describe('the status line', () => {
     expect(matchLine(versus({ status: 'active', turn: 0, turnSince: null }), 'sending')).toBe(
       'Ann’s move.',
     )
+  })
+  it('a chosen move names no button: each toy names its own, and a lost send has Send again', () => {
+    // Take the shot, Play this turn, Fire and keep this fleet / Move my ships, Send again / Undo:
+    // a line saying "Send" or "undo" is wrong under all but one of them
+    expect(matchLine(versus({ status: 'active', turn: 1 }), 'chosen')).not.toMatch(
+      /\b(send|undo)\b/i,
+    )
+  })
+  it('a performance kept after a lost send asks for it again, and never offers to undo it', () => {
+    const kept = matchLine(versus({ status: 'active', turn: 1 }), 'kept')
+    expect(kept).toBe('Your move is kept as you made it: send it again.')
+    expect(kept).not.toMatch(/undo/i)
   })
   it('offers the claim only when the server says it may be made', () => {
     expect(matchLine(versus({ status: 'active', turn: 0, canClaim: true }))).toMatch(

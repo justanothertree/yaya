@@ -265,18 +265,16 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   cube: { name: MATCH_NAMES.cube, turn: TAP, rulesFor: () => cubeRules, levels: CUBE_LEVELS },
   artillery: {
     name: MATCH_NAMES.artillery,
-    turn: {
-      sends: 'confirm',
-      why: 'until 3B: 💥 Fire already names the whole shot, and 3B makes it send on the press',
-    },
+    // 💥 Fire names the whole shot, angle and charge set beforehand
+    turn: TAP,
     rulesFor: () => artilleryRules,
     levels: ARTILLERY_LEVELS,
   },
   bowling: {
     name: MATCH_NAMES.bowling,
     turn: {
-      sends: 'confirm',
-      why: 'until 3B, which makes it a performance sent on release: Undo here lets a ball the line said would stray be bowled again on a fresh needle',
+      sends: 'perform',
+      why: 'a ball is bowled the moment it is let go, where the needle stood: a take-back let a ball the line said would stray be bowled again on a fresh needle until it struck',
     },
     rulesFor: () => bowlingRules,
     levels: BOWLING_LEVELS,
@@ -293,8 +291,8 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   putt: {
     name: MATCH_NAMES.putt,
     turn: {
-      sends: 'confirm',
-      why: 'until 3B, which makes it a performance sent on release, as the call table already does',
+      sends: 'perform',
+      why: 'a putt is struck the moment it is released, as on the call’s table: a take-back would let it be struck again until it dropped',
     },
     rulesFor: () => puttRules,
     levels: PUTT_LEVELS,
@@ -312,17 +310,16 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
     name: MATCH_NAMES.backgammon,
     turn: {
       sends: 'confirm',
-      why: 'a turn is two to four steps built from four to eight taps on points 24 px wide, with steps taken back on the way: Play this turn sends the whole of it, for good. Only a roll with one way to play goes on its tap (`only`, wired in 3B)',
+      why: 'a turn is two to four steps built from four to eight taps on points 24 px wide, with steps taken back on the way: Play this turn sends the whole of it. Only a roll with one way to play it goes whole on one tap of a lit checker (`only`, forced.ts)',
     },
     rulesFor: () => backgammonRules,
     levels: BACKGAMMON_LEVELS,
   },
   seabattle: {
     name: MATCH_NAMES.seabattle,
-    turn: {
-      sends: 'confirm',
-      why: 'the first shot also fixes your fleet for the game, so it keeps its confirm for good; 3B sends every later shot on the tap',
-    },
+    // a shot on the tap. The first also fixes your fleet for the game, so it alone is proposed
+    // (`choose`) and asks: Fire and keep this fleet, or Move my ships
+    turn: TAP,
     rulesFor: (s) => {
       const set = readSeaSettings(s)
       return set === null ? null : seaRules(set)
@@ -332,37 +329,30 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   dice: {
     name: MATCH_NAMES.dice,
-    turn: {
-      sends: 'confirm',
-      why: 'until 3B: Keep and roll and Keep and bank already name the move, and 3B sends them on the press',
-    },
+    // Keep and roll, or Keep and bank: the press names the whole decision
+    turn: TAP,
     rulesFor: () => diceRules,
     levels: DICE_LEVELS,
   },
   yacht: {
     name: MATCH_NAMES.yacht,
-    turn: {
-      sends: 'confirm',
-      why: 'until 3B: Roll again and each score box name the move, and 3B sends them on the press, with a box that would score 0 asking once in place',
-    },
+    // Roll again, or a score box; a box that would score 0 asks once in place (YachtDemo)
+    turn: TAP,
     rulesFor: () => yachtRules,
     levels: YACHT_LEVELS,
   },
   shut: {
     name: MATCH_NAMES.shut,
-    turn: {
-      sends: 'confirm',
-      why: 'until 3B: Roll two, Roll one and the tile that completes the total name the move, and 3B sends them on the press',
-    },
+    // Roll two or Roll one, or the tile that completes the total; with one way to make it, any
+    // of its tiles (forced.ts)
+    turn: TAP,
     rulesFor: () => shutRules,
     levels: SHUT_LEVELS,
   },
   codebreaker: {
     name: MATCH_NAMES.codebreaker,
-    turn: {
-      sends: 'confirm',
-      why: 'until 3B: Guess names the move, and on the turn that also hides your code 3B labels the press for that before it sends on it',
-    },
+    // Guess; on the turn that also hides your code the press says so: 🔒 Hide my code and guess
+    turn: TAP,
     rulesFor: (s) => {
       const rules = readCodeSettings(s)
       return rules === null ? null : codeRules(rules)
@@ -371,10 +361,8 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   shadowbox: {
     name: MATCH_NAMES.shadowbox,
-    turn: {
-      sends: 'confirm',
-      why: 'until 3B: Play round names the move, and on a round that also hides a box 3B labels the press for that before it sends on it',
-    },
+    // ✔ Play round n; on a round that also hides a box the press says so: …and hide this box
+    turn: TAP,
     rulesFor: (s) => {
       const set = readBoxSettings(s)
       return set === null ? null : boxRules(set.rounds)
@@ -383,10 +371,8 @@ export const MATCH_TOYS: Record<string, MatchToy> = {
   },
   rps: {
     name: MATCH_NAMES.rps,
-    turn: {
-      sends: 'confirm',
-      why: 'until 3B: a hand names the move, and 3B sends it on the press',
-    },
+    // a hand, pressed or by its key
+    turn: TAP,
     rulesFor: (s) => {
       const set = readRpsSettings(s)
       return set === null ? null : rpsRules(set.firstTo)
