@@ -1344,6 +1344,40 @@ describe('the corner, asked directly', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 
+  /* every toy but Sea battle's first shot leaves the focus to focusRescue.ts's own choice: a
+     corner given no `sendFocus` or `undoFocus` names nowhere, chosen, sending or lost */
+  it('names nowhere for the focus unless a toy asks it to', () => {
+    const named = () =>
+      [...document.querySelectorAll('.match-send button')].map((b) => [
+        b.textContent,
+        b.getAttribute('data-focus-next'),
+      ])
+    render(<MatchSend lm={kept({ sendError: null })} />)
+    expect(named()).toEqual([
+      ['Send move', null],
+      ['Undo', null],
+    ])
+    cleanup()
+    render(<MatchSend lm={kept({ sendError: null, sending: true, busy: true })} />)
+    expect(named()).toEqual([
+      ['Sending…', null],
+      ['Undo', null],
+    ])
+    cleanup()
+    render(<MatchSend lm={kept({})} send="Take the shot" undo="Aim again" />)
+    expect(named()).toEqual([
+      ['Send again', null],
+      ['Aim again', null],
+    ])
+    cleanup()
+    // and what a toy asks for is what it gets
+    render(<MatchSend lm={kept({ sendError: null })} sendFocus=".a" undoFocus=".b" />)
+    expect(named()).toEqual([
+      ['Send move', '.a'],
+      ['Undo', '.b'],
+    ])
+  })
+
   it('is empty when nothing is chosen and nothing failed: a tap toy shows no bar at all', () => {
     const { container } = render(
       <MatchSend lm={kept({ hasPending: false, sendError: null, sending: true })} />,
@@ -2009,6 +2043,61 @@ describe('Sea battle: the first shot fixes your fleet, so it asks; every later s
     await press(theirSea().getByRole('button', { name: /^C3,/ }))
     wentOnTap(rules(), { at: 22 })
   })
+
+  /**
+   * ⚠️ ONLY THE FIRST SHOT SAYS WHERE THE FOCUS GOES. A later shot asks nothing and goes on the
+   * tap, so nothing of the fleet is hidden under it and focusRescue.ts is left to make its own
+   * choice, the next control in the Tab order, as it does on main. The first shot's hint carried
+   * on would put the focus on the status line, which is out of the Tab order (tabindex -1), so no
+   * choice of the rescue's own ever lands there: that is how the two are told apart.
+   */
+  it('a later shot names nowhere for the focus: the rescue makes its own choice', async () => {
+    const stop = rescueFocus(document.body)
+    try {
+      const g = rules().decode({
+        placed: [true, true],
+        shots: [
+          [0, 1],
+          [0, 1],
+        ],
+      })
+      await open(SeaBattleDemo, 'seabattle', settings, g)
+      const seas = screen.getAllByRole('grid')
+      expect(seas.flatMap((s) => [...s.querySelectorAll('[data-focus-next]')])).toEqual([])
+      const c3 = theirSea().getByRole('button', { name: /^C3,/ })
+      c3.focus()
+      await press(c3)
+      await settle()
+      expect(net.sends).toHaveLength(1)
+      const at = document.activeElement as HTMLElement
+      expect({
+        moved: at !== c3 && at !== document.body,
+        line: at.matches('.match-bar .mc-line'),
+        tabOrder: at.tabIndex >= 0,
+      }).toEqual({ moved: true, line: false, tabOrder: true })
+    } finally {
+      stop()
+    }
+  })
+
+  /* and a later shot whose send was lost offers Send again and Undo as every toy does, naming
+     nowhere: Fire's hint is the first shot's, while the fleet is held still under it */
+  it('a later shot’s lost send names nowhere for the focus either', async () => {
+    net.answer = () => Promise.reject(new MatchError('The move could not be sent.'))
+    const g = rules().decode({
+      placed: [true, true],
+      shots: [
+        [0, 1],
+        [0, 1],
+      ],
+    })
+    await open(SeaBattleDemo, 'seabattle', settings, g)
+    await press(theirSea().getByRole('button', { name: /^C3,/ }))
+    await settle()
+    const again = screen.getByRole('button', { name: 'Send again' })
+    const undo = screen.getByRole('button', { name: 'Undo' })
+    expect([again, undo].map((b) => b.getAttribute('data-focus-next'))).toEqual([null, null])
+  })
 })
 
 describe('Backgammon: the whole turn waits on Play this turn, unless the roll is forced', () => {
@@ -2037,6 +2126,31 @@ describe('Backgammon: the whole turn waits on Play this turn, unless the roll is
     // on its way, the button reads Sending… and the line no longer asks for it
     expect(toyLine()).not.toMatch(/Play this turn/)
     expect(sendWithoutSend()).toEqual([])
+  })
+
+  /* a toy's Send other than Sea battle's first shot names nowhere, so when it is disabled under
+     the focus the rescue makes its own choice, a control in the Tab order, as on main; the status
+     line is out of the Tab order (tabindex -1) and only a hint could send the focus there */
+  it('Play this turn by the keys leaves the focus to the rescue’s own choice', async () => {
+    const stop = rescueFocus(document.body)
+    try {
+      await open(BackgammonDemo, 'backgammon', {}, rules().decode(BACKGAMMON_OPENING))
+      for (const n of [13, 7, 8, 7] as const) await press(point(n))
+      const play = screen.getByRole('button', { name: 'Play this turn' })
+      expect(play.getAttribute('data-focus-next')).toBeNull()
+      play.focus()
+      await press(play)
+      await settle()
+      expect(net.sends).toHaveLength(1)
+      const at = document.activeElement as HTMLElement
+      expect({
+        moved: at !== play && at !== document.body,
+        line: at.matches('.match-bar .mc-line'),
+        tabOrder: at.tabIndex >= 0,
+      }).toEqual({ moved: true, line: false, tabOrder: true })
+    } finally {
+      stop()
+    }
   })
 
   it('a turn whose send was lost is asked for again as Send again, not as Play this turn', async () => {

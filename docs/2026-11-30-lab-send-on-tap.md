@@ -115,9 +115,12 @@ position, so with send on tap a tap would have looked like it did nothing for a 
   sit on the left and never met it, but a sentence runs the full width. Measured at 375 before the
   fix, the arrow covered 291 px² of "…this is the board now." and 250 px² of a 403's sentence. After
   it, 0 at 375, 600, 700, 820 and 1440. A said corner below 820 now stops 56 px short of the right.
+  (3B, 3 Dec: so does every corner, said or not, because 3B's Sea battle buttons say what they do
+  and reach the arrow's column; §8, Round 3.)
 - **Nor does the match's chat, which floats bottom-right from 700px up.** While it floats, a said
   corner is at most `100vw - 22rem - 6rem` wide: the chat's own width in the same fluid rem, and
-  the page's gutter, the chat's and some air.
+  the page's gutter, the chat's and some air. (3B, 3 Dec: every corner, said or not, for the same
+  reason as the arrow's; §8, Round 3.)
 
 ## 4. Checked in a browser (30 Nov 2026, 13:27–13:39 EST)
 
@@ -768,9 +771,11 @@ main's (`082e2112`), at 375 (mobile preset, touch), 820 (5,313 characters of coa
 injected) and 1440, every width alike:
 
 - C3 by Enter: nothing posted, the focus on Move my ships with its 2 px ring, in view and not
-  drawn over; the same key again put it on "Carrier · 5" in the dock with the shot taken back and
-  Shuffle there, and a third stayed (`#lab?demo=seabattle&match=m1`, the bar there, 0 posts). C3
-  by tap or click put the focus on Move my ships without a ring, and the next Enter did the same.
+  drawn over at its centre, which is what was measured (its right end was not: Back to top covered
+  up to 13% of it at 375, Round 3 below); the same key again put it on "Carrier · 5" in the dock
+  with the shot taken back and Shuffle there, and a third stayed (`#lab?demo=seabattle&match=m1`,
+  the bar there, 0 posts). C3 by tap or click put the focus on Move my ships without a ring, and
+  the next Enter did the same.
 - Shift+Tab to Fire and Enter: one POST, the shot at 22 with all five ships, the focus on the bar's
   "Sending your move…" with its ring, and the next Enter stayed in the match with 1 post. Answered
   by the toy's own rules, the shot landed (a hit, so "Your move." again) with the focus still on
@@ -782,10 +787,140 @@ injected) and 1440, every width alike:
 - `mobileAudit` named a planted 16×16 button and 600 px child in all six audited states, then
   reported 0 of everything, examining 360 to 369 controls.
 
+### Round 3 (3 Dec 2026, 12:09 PM–1:47 PM EST)
+
+**Main merged in first.** Step 4, a friend's Bike trials ghost on a call (#517), reached main as
+`b49ba74b` at 12:07 PM, after this branch's `217c9c5a`. The merge, `0a939551`, conflicted nowhere:
+its tree is exactly the one `git merge-tree --write-tree 217c9c5a b49ba74b` writes. The one file
+both sides touched is `lab.css`: main's three ghost-legend rules came in after `.trials-gas`, and
+3B's `.yt-box.is-asking` stayed where it was, some 6,350 lines further down.
+`git diff 082e2112 0a939551 -- src/gpu/lab.css` is exactly main's 33 lines and 3B's 8. Every other
+file belonged to one side alone. Typecheck and the full suite (489 files, 7,950 passed, 6 skipped)
+were green on the merge, 12:10–12:13 PM.
+
+**Back to top drew over Move my ships.** 3A stopped a _said_ corner 56 px short of the arrow below
+820 px (§3) and left a corner of buttons full width, because Send and Undo sit on the left. 3B's
+Sea battle first shot puts "Fire and keep this fleet" and "Move my ships" in that corner, and the
+pair ends at x 332, inside the arrow's column from 320 to 390.
+
+Measured 1:09–1:37 PM with the harness above against two dev servers, this branch with the change
+and the merge without it. `elementFromPoint` every 2 px over each button and each sentence, at
+every scroll position 4 px apart from the top of the page to the bottom (the arrow counted only
+past the 200 px where it appears), the worst position reported. Then the last button was tapped at
+that position: at the centre of its covered points if it had any, else 6 px in from its right end,
+with a capture listener on the document saying what the click reached. 320 to 430 are the mobile
+preset with touch, 600 to 820 a mouse with the coarse rules injected by hand, and 1440 a mouse.
+
+| Width         | Arrow over Move my ships, before | A tap on the covered end, before                | After                 |
+| ------------- | -------------------------------- | ----------------------------------------------- | --------------------- |
+| 320           | 29.3%                            | Back to top: the page went from y 2,856 to 15   | 0, the pair in 2 rows |
+| 360           | 26%                              | Back to top: y 2,948 to 14                      | 0, 2 rows             |
+| 375           | 13%                              | Back to top: y 2,948 to 20                      | 0, 2 rows             |
+| 390           | 1.4%                             | Back to top, from the 2 px strip: y 2,928 to 14 | 0, 2 rows             |
+| 414           | 0                                | on the button, which took the shot back         | 0, 2 rows             |
+| 430, 600, 699 | 0                                | on the button                                   | 0, 1 row              |
+
+Each tap that reached the arrow posted nothing and left the shot asking. The recheck's 21%, 10%
+and 1% at 360, 375 and 390 came from its own sweep; these are this sweep's worst positions.
+
+The same sweep, from y 0 where the chat is already on screen, found the floating chat doing the
+same to the same button at its own edge:
+
+| Width         | Chat over Move my ships, before | A tap on the covered end, before | After     |
+| ------------- | ------------------------------- | -------------------------------- | --------- |
+| 700           | 23%                             | in the chat                      | 0, 2 rows |
+| 710           | 9.8%                            | in the chat                      | 0, 2 rows |
+| 720           | 3.3%                            | in the chat                      | 0, 2 rows |
+| 730           | 0                               | on the button                    | 0, 2 rows |
+| 768, 819, 820 | 0                               | on the button                    | 0, 1 row  |
+| 1440          | 0                               | on the button                    | 0, 1 row  |
+
+Resizing one page up from 730 2 px at a time, the pair is back on one row from 766.
+
+Every other corner read 0 under the arrow and 0 under the chat at every width and every scroll
+position, before and after, and a tap on the last button of each that has buttons landed on it:
+Sea battle's lost send ("Send again" / "Move my ships" under its sentence), Backgammon's chosen and
+lost, Pool's "Take the shot" / "Aim again", and Yacht's lost send and its 409 sentence.
+
+The fix, in `lab.css`: below 820 every corner, said or not, is at most `100% - 56px` wide, and a
+pair of buttons that does not fit wraps. While the chat floats, every corner is at most
+`100vw - 22rem - 6rem` wide, where 3A gave that only to a said one. The recheck suggested renaming
+`.match-send.is-said` to `.match-send` inside the media rule. Measured on the merge with that one
+change (1:27–1:31 PM), it cleared Move my ships and gave every sentence the arrow back: the said
+rule above it sets `max-width: 100%` and outranks a bare class, so a lost shot's sentence was
+covered 15.3% at 320 and 360, 10.6% at 375, 8.9% at 390 and 8.3% at 414, and Yacht's 409 sentence
+15.2%, 10.1% and 5.7% at 360, 375 and 390, where the merge reads 0. The rule names both selectors.
+
+After the fix, at all 16 widths and in all seven states (112), nothing read above 0 under the
+arrow or the chat. Fire and keep this fleet measured 170–173×44, Move my ships 123–126×44, and
+every other button at least 96×44; no button and no sentence was clipped. A tap on the last
+button's right end landed on it in all 96 states with buttons. `mobileAudit` named a planted 16×16
+button and a 600 px child in all 112, then reported 0 clipped, spilling, wordless and inside out
+everywhere, examining 164 to 369 controls, and two things that are not this change's:
+
+- Backgammon's 24 points, 24×134, at 320 to 375 (§2 recorded them).
+- At 320, 36 px sideways and 36 to 46 controls off the edge, the nav first, in every state before
+  any move and on both servers: the Lab's match page lays out 356 × 904 there and the phone shows
+  320 × 812 of it, while the site's home and contact pages are 320 wide. Hiding the match chat's
+  form, or its input alone, brings the page back to 320. Main (`b49ba74b`) measures the same 356
+  in Sea battle, Yacht, Backgammon and Pool matches (1:32–1:33 PM). Not changed here. It is also
+  why a tap at 320 is placed through `visualViewport`'s offset: placed by layout coordinates, the
+  first sweep's taps at 320 went 92 px low wherever the phone had panned that far, so 320 was swept
+  again with the offset, 1:26–1:29 PM, and those are the figures above.
+
+Sea battle's focus flows ran again on the fixed CSS at 360, 375, 390 and 820, 1:34–1:36 PM, with
+round 2's script: C3 by Enter put the focus on Move my ships with its ring, in view and on top at
+its centre, now on a second row at 414 and below; the key again put it on "Carrier · 5" with Shuffle
+back, and a third stayed; Fire by the keys posted once (C3, five ships) with the focus on "Sending
+your move…"; lost, on the line, and Send again posted the same move; answered, on "Your move."; C3
+by tap put it on Move my ships without a ring; a resign under the aim, on the line saying so. Each
+as round 2 read at 375 and 820, with 0 page errors. No unit test can hold any of the layout,
+because happy-dom lays nothing out and the repository has no browser tests, so the before sweep is
+the red run for this half.
+
+**Two test gaps closed.** Two of the recheck's mutations stayed green:
+
+- X4: MatchSend's Send names the status line for every toy.
+- X6: every Sea battle shot carries the first shot's hint.
+
+Four cases in `matchTurns.hook.test.tsx` close them:
+
+- **The corner, asked directly.** When a toy names nothing, Send and Undo carry no
+  `data-focus-next`, whether chosen, sending, lost, or in a toy's own words. When it names `.a`
+  and `.b`, they carry those.
+- **A later Sea battle shot.** Neither sea carries the attribute. C3 by the keys sends once, and
+  the rescue makes its own choice: in the Tab order, not the line.
+- **A later shot's lost send.** Send again and Undo name nothing.
+- **Backgammon's Play this turn by the keys.** It carries no attribute, sends once, and leaves the
+  focus to the rescue's choice, not the line.
+
+The file has 111 cases now, 180 with the rest of `src/lab/matches`.
+
+**Mutations (1:05–1:07 PM EST)**, in a scratch worktree at the merge with the new test file. Each
+ran against the new file with the rest of `src/lab/matches`, and against `217c9c5a`'s, which
+passed 176 of 176 every time. The source was written back after each, and `git status` showed the
+test file alone changed:
+
+| Mutation                                                 | New file |
+| -------------------------------------------------------- | -------- |
+| X4: Send names the line when a toy names nothing         | 3 red    |
+| X4b: Undo names the line when a toy names nothing        | 2 red    |
+| X6: their sea names the first shot's hint on every shot  | 1 red    |
+| X6b: Fire's hint (the line) on every shot's Send         | 1 red    |
+| X6c: Move my ships' hint (the ship) on every shot's Undo | 1 red    |
+
+With the attribute checks taken out of the two focus cases, their behavioural halves alone went
+red under X4 and X6: the focus landed on the line (1:07 PM).
+
+**Gates (1:41–1:47 PM EST), on the tree committed here.** `npm run typecheck` passed
+(1:41:00–1:41:47). `npm run lint` reported 0 problems (1:41:47–1:42:18). `npm run test` passed 489
+files, 7,954 tests with 6 skipped: the merge's 7,950 and the four new cases (1:42:25–1:46:06).
+`npm run build` passed (1:46:08–1:47:08).
+
 ## For Evan — defaults
 
 None of these blocks, and each can be overturned in a line. 1–7 are 3A's (30 Nov, and 5–7 from its
-rechecks on 3 Dec); 8–14 are 3B's (1 and 3 Dec, §8). 3B's own list restated 1 to 4, which are not listed
+rechecks on 3 Dec); 8–15 are 3B's (1 and 3 Dec, §8). 3B's own list restated 1 to 4, which are not listed
 twice.
 
 1. **Pool keeps its confirm**, for good: "Take the shot / Aim again".
@@ -819,3 +954,7 @@ twice.
 14. **Sea battle's first shot by the keys hands the focus to Move my ships** (3B, 3 Dec), the answer
     a repeated key does no harm with, as Go's "Pass…" hands it to Keep playing; Fire is one
     Shift+Tab back, and hands the focus to the status line while the shot flies.
+15. **Below 820 px every match corner stops 56 px short of its room's right edge** (3B, 3 Dec),
+    and while the chat floats every corner stops short of the chat. A pair of buttons that does not
+    fit wraps: Fire and keep this fleet and Move my ships take two rows from 320 to 414 and from 700
+    to 764, rather than sit under Back to top or the chat.
