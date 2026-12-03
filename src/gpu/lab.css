@@ -411,10 +411,43 @@ html:has(.lab) {
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
-/* Go and Stop stay side by side, so on a phone the words take a line and the two choices the next */
+/* Go and Stop stay side by side, so on a phone the words take a line and the two choices the next.
+   A Go that leaves a game says so in full ("Leave my game and join Ann"), so it may wrap its words
+   rather than run off the row with a 40-character name */
 .lab-tour-follow-acts {
   display: flex;
   gap: 0.4rem;
+  max-width: 100%;
+}
+.lab-tour-follow-acts .lab-tour-go {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* Go without asking: a line of its own under the words and the buttons, its hint beside it */
+.lab-tour-auto {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+  font-size: 0.85rem;
+}
+.lab-tour-auto-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 32px;
+  cursor: pointer;
+}
+.lab-tour-auto-box input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.lab-tour-auto-hint {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 /* the leader's line: who follows them now. It wraps and never ellipses — on a phone it sits
    outside the fold under the follow row, and a summary line that ellipses would cut the names */
@@ -700,9 +733,13 @@ div.lab-bus-face {
   min-width: min(160px, calc(100vw - 64px));
   overflow-wrap: anywhere;
 }
+/* a follow's Join names the leader and the toy ("Join <a 40-character name> in Four in a row"),
+   so it wraps its own words rather than taking the line past the screen */
 .lab-bus-line-btn {
   min-height: 36px;
+  max-width: 100%;
   padding: 0.2rem 0.75rem;
+  overflow-wrap: anywhere;
 }
 /* while it asks something with a clock (busWords's pins), it stays in view: sticky, so it keeps its
    slot in the page and floats under the nav only once that slot has scrolled above the screen —
@@ -744,6 +781,9 @@ html:has(.lab-bus-line.is-pinned) {
   }
   .lab-tour-one {
     min-height: 48px;
+  }
+  .lab-tour-auto-box {
+    min-height: 44px;
   }
 }
 

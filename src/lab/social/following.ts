@@ -1,3 +1,5 @@
+import { loadKept, writeKept } from '../../gpu/stored'
+
 /**
  * Whom you follow on the Lab (TourStrip's Follow), or null — a store in held.ts's shape, so the
  * party can read it when it says where you are (party.ts's announceHere, through gate.ts's
@@ -24,6 +26,41 @@ export const follows = {
     listeners.add(fn)
     return () => {
       listeners.delete(fn)
+    }
+  },
+}
+
+/**
+ * Go without asking (Bring friends, 30 Nov 2026): a follow moves you even while you are playing,
+ * and goes once a game you were held in is over — never out of a seat or a match, which stay one
+ * tap (tour.ts's followStep, `auto`). A choice kept in this browser, off until ticked.
+ *
+ * ⚠️ IT IS NEVER SAID TO ANYBODY. party.ts says where you are again on every notification of
+ * `follows`, so this keeps its own listeners and never touches that store: a toggle costs nothing
+ * on the call. And it moves nobody by itself: it is read only while you follow somebody, and a
+ * follow still takes a press on each visit to the Lab.
+ */
+const AUTO_KEY = 'lab_follow_auto_v1'
+let auto: boolean | null = null
+const autoListeners = new Set<() => void>()
+
+export const followAuto = {
+  get: (): boolean => (auto ??= loadKept(AUTO_KEY, (t) => t === '1')),
+  set(on: boolean) {
+    if (followAuto.get() === on) return
+    auto = on
+    /* through writeKept, as every Lab write is (resultWatch.test.ts) */
+    try {
+      writeKept(AUTO_KEY, on ? '1' : '0')
+    } catch {
+      /* private mode: kept for this visit */
+    }
+    autoListeners.forEach((l) => l())
+  },
+  subscribe(fn: () => void) {
+    autoListeners.add(fn)
+    return () => {
+      autoListeners.delete(fn)
     }
   },
 }
