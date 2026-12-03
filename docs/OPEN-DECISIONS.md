@@ -1791,8 +1791,9 @@ is neither contact nor payment. Three ways:
 - **Circuit** means three things: the room, a group (the 👥 Circuits tab, "A circuit is your crew"),
   and your own board ("Your Circuit", "Claim your Circuit"). **Circles** are the named friend lists
   behind "Certain friends" (Account → Your circles), but the word is also used loosely for circuits
-  and co-members: Ratings' subtitle "shared with your circles" (true of Reviews, which a circuit
-  scopes, and not of Pool, which goes to friends or picked people since 5 Sep), Chat's subtitle
+  and co-members: Ratings' subtitle "shared with your circles" (true of a review on a circuit, and
+  not of one kept to yourself, nor of a pool, which since 5 Sep is just you, your friends or people
+  you picked), Chat's subtitle
   "your friends, your circles, and everyone you can add" (`ChatPage.tsx`) and its section "People
   in your circles". Account shows "Your circuits & friends" directly above "Your circles".
 
@@ -1812,8 +1813,9 @@ is neither contact nor payment. Three ways:
 
 **Recommendation:** Chronicle keeps its name and gains the one-line subtitle; Pool keeps its name and
 the stale subtitle is fixed; "circle" is reserved for the friend lists, and each loose use says
-what it means: Ratings' subtitle drops its audience ("reviews & pool"), because Reviews go to a
-circuit and pools to friends or picked people, and one phrase cannot name both; Chat's subtitle
+what it means: Ratings' subtitle drops its audience ("reviews & pool"), because a review goes to a
+circuit or to you alone and a pool to you, your friends or picked people, and one phrase cannot
+name them all; Chat's subtitle
 becomes "your friends, your circuits, and everyone you can add"; Chat's section becomes plain
 "Others". All copy, no routes change. A one-word nav rename would need an alias, which
 `places.test.ts` already enforces.
