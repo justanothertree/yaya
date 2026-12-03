@@ -6,6 +6,8 @@ import { TIER_SHORT } from '../components/visibilityLabels'
 import { timelineSays, goalsSays, type Reach } from './sharingCopy'
 import { inkOf } from './record'
 import type { VisibilityTier } from '../circuit/types'
+import { read } from '../lib/read'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 
 /**
  * Who can see a chronicle, in the room where the chronicle is: the timeline switch and what it
@@ -69,16 +71,6 @@ type Goal = Row & { title: string; done: boolean }
  * timeline's.
  */
 type Sharing = Reach & { activities: Act[]; goals: Goal[] }
-
-const EMPTY: Sharing = {
-  timeline: false,
-  hasCard: false,
-  wantsGoals: false,
-  timelineReaches: false,
-  goalsReach: false,
-  activities: [],
-  goals: [],
-}
 
 /**
  * The dev harness has no session, so the switch would otherwise render its signed-out self.
@@ -264,6 +256,17 @@ export function Sharing({
   }, [ask])
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /**
+   * The last read failed.
+   *
+   * ⚠️ NEVER AN EMPTY PANEL. A failure used to become every switch off and no goals, so a member
+   * whose Chronicle IS shared with friends was told it was not — by the one control that can
+   * change it, which would then have turned it on from a state nobody had read (Supabase failure
+   * audit, Sharing.tsx:274). The reloads after the switch and after a level change are reads like
+   * any other, so a failure there drops what was drawn rather than leave a guess on screen.
+   */
+  const [failed, setFailed] = useState(false)
+  const [retrying, setRetrying] = useState(false)
 
   const load = useCallback(async () => {
     if (!authed) return
@@ -271,12 +274,13 @@ export function Sharing({
       setState(previewSharing())
       return
     }
-    const { data, error: e } = await getSupabaseClient().rpc('chronicle_sharing_mine')
-    if (e || !data) {
-      setState(EMPTY)
+    const r = await read(getSupabaseClient().rpc('chronicle_sharing_mine'))
+    setFailed(!r.ok)
+    if (!r.ok) {
+      setState(null)
       return
     }
-    const d = data as Record<string, unknown>
+    const d = r.data as Record<string, unknown>
     setState({
       timeline: d.timeline === true,
       hasCard: d.hasCard === true,
@@ -292,7 +296,25 @@ export function Sharing({
     void load()
   }, [load])
 
-  if (!authed || state === null) return null
+  if (!authed) return null
+
+  if (failed)
+    return (
+      <section className="chron-sharing">
+        <CouldNotLoad
+          what="who can see your Chronicle"
+          retrying={retrying}
+          onRetry={() => {
+            setRetrying(true)
+            void load().finally(() => setRetrying(false))
+          }}
+        />
+        {/* a save that failed before the reload did is still worth saying */}
+        {error && <p className="chron-sharing-err">{error}</p>}
+      </section>
+    )
+
+  if (state === null) return null
 
   const setTimeline = async (on: boolean) => {
     setBusy('timeline')
