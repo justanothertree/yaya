@@ -6,7 +6,7 @@ export type Press = Pick<
   'button' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'defaultPrevented' | 'preventDefault'
 >
 
-/** the event a followed link sends App — see whenFollowed */
+/** the event a followed link, or a goHere, sends App — see whenFollowed */
 const FOLLOWED = 'yaya:followed'
 
 /**
@@ -51,6 +51,26 @@ export function followHere(to: string, e: Press): void {
   if (there.origin + there.pathname + there.search !== here.origin + here.pathname + here.search)
     return
   e.preventDefault()
+  arrive(there)
+}
+
+/**
+ * Going to a place on this page the way a followed link goes there, for a move nobody pressed a
+ * link to make — Paint's way back from an errand is one (see pets/errand.ts).
+ *
+ * ⚠️ THE SAME ARRIVAL, NOT A HASH WRITE, because the bar is just as stale without a press: a
+ * write of the hash the bar already holds is no navigation at all, and a write within the
+ * section `active` names is one App never hears. Everything followHere's notes say about
+ * arriving — the bar first, then App; a hash already there sent again by hand — is `arrive`,
+ * and both doors go through it.
+ */
+export function goHere(hash: `#${string}`): void {
+  arrive(new URL(hash, window.location.href))
+}
+
+/** the bar set, or its hashchange sent again when it already holds the place; then App told */
+function arrive(there: URL): void {
+  const here = window.location
   if (there.hash !== here.hash) here.hash = there.hash
   else
     window.dispatchEvent(
@@ -60,7 +80,7 @@ export function followHere(to: string, e: Press): void {
 }
 
 /**
- * Hear every link followHere follows, as the section it names. App passes goTo.
+ * Hear every link followHere follows and every goHere, as the section it names. App passes goTo.
  *
  * ⚠️ THE SECTION IS READ HERE, THROUGH sectionOf, so an alias lands where a typed one would and
  * nothing but a section ever reaches goTo. Returns the way to stop listening.

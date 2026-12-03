@@ -67,7 +67,7 @@ import { asleepLine, budgetFrom, fightRow, sleeping } from '../pets/budget'
 import { madeNote, type Note } from '../pets/madeNote'
 import { PaintNote } from '../pets/PaintNote'
 import { subscribeWins, winsWith } from '../park/records'
-import { MINIONS_AT } from '../nav/places'
+import { backIfSent, type Errand } from '../pets/errand'
 import { PetView } from '../pets/PetView'
 import {
   PART_DOES,
@@ -1606,7 +1606,7 @@ export function PaintRoom() {
    * the walk. The outward journey is what earns the return one, which is why this is a ref set on
    * arrival rather than a setting.
    */
-  const errand = useRef<'minion' | 'map' | null>(null)
+  const errand = useRef<Errand | null>(null)
   useEffect(() => {
     const q = new URLSearchParams(window.location.hash.split('?')[1] ?? '')
     const make = q.get('make')
@@ -1633,19 +1633,8 @@ export function PaintRoom() {
     guideRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [wizardOn])
 
-  /**
-   * Back where the errand started, once, and never from a page somebody simply walked to.
-   *
-   * ⚠️ TO MINIONS_AT, NOT `minions`, which is an alias — and an alias is rewritten to a bare
-   * `#games` before the games room mounts, so this landed on the games MENU in any tab that had
-   * not arrived on `#minions` itself. See MINIONS_AT.
-   */
-  const goBackIfSent = (from: 'minion' | 'map') => {
-    if (errand.current !== from) return false
-    errand.current = null
-    window.location.hash = MINIONS_AT
-    return true
-  }
+  /** back to the minions room, once, if that is where the errand started — see errand.ts */
+  const goBackIfSent = (from: Errand) => backIfSent(errand, from)
 
   const nameLayerIfBlank = (i: number, to: string) => {
     if ((layerNames[i] ?? '').trim()) return
@@ -1840,22 +1829,27 @@ export function PaintRoom() {
     })
     setNote(said)
     /**
-     * ⚠️ ONLY WHEN IT ALL WORKED, because every other outcome is a sentence somebody has to read.
-     * A minion that is yours while the picture was refused, or a browser out of room, is a real
-     * result and the note is the only place it is said — leaving the page would take the warning
-     * with it. On a clean finish the note says "find them in 🐾 Minions", which is a direction
-     * nobody needs when they are already standing there.
-     */
-    if (made && kept && onDisk && goBackIfSent('minion')) return
-    /**
      * ⚠️ NINE SECONDS FOR ALL OF THEM NOW, because the clean one carries a link — six was long
      * enough to read "find them in 🐾 Minions" and short for reading it AND reaching for it.
      *
      * ⚠️ AND IT CLEARS ONLY ITSELF. Anything else said in those nine seconds — a Keep, the text
      * tool's instructions — is a different note, and this timer wiping it early would take the
      * newer sentence down on the older one's schedule.
+     *
+     * ⚠️ AND IT RUNS WHEN THE ERRAND GOES BACK TOO. Off the canvas going back unmounts this room
+     * and the timer has nothing left to clear; on the canvas Paint stays open beside Games, and
+     * returning before the timer was set left "find them in 🐾 Minions" there until something
+     * else was said.
      */
     window.setTimeout(() => setNote((now) => (now === said ? null : now)), 9000)
+    /**
+     * ⚠️ ONLY WHEN IT ALL WORKED, because every other outcome is a sentence somebody has to read.
+     * A minion that is yours while the picture was refused, or a browser out of room, is a real
+     * result and the note is the only place it is said — leaving the page would take the warning
+     * with it. On a clean finish the note says "find them in 🐾 Minions", which is a direction
+     * nobody needs when they are already standing there.
+     */
+    if (made && kept && onDisk) goBackIfSent('minion')
   }
 
   /**

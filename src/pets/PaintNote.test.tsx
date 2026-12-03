@@ -5,9 +5,11 @@ import { PaintNote } from './PaintNote'
 import { madeNote, type Note } from './madeNote'
 import { gamesEntrance, MINIONS_AT, type GameId } from '../nav/places'
 import { whenFollowed } from '../nav/followHere'
+import { backIfSent, type Errand } from './errand'
 
 /**
- * The paint note's 🐾 Minions link, from wherever the address bar stands.
+ * The paint note's 🐾 Minions link, from wherever the address bar stands — and the errand's
+ * return, which is the same walk to the same room without the press.
  *
  * ⚠️ ON THE CANVAS THE ADDRESS BAR GOES STALE. Paint and Games are windows side by side, and
  * nothing writes the hash back as somebody moves between them — so the bar very often names
@@ -128,5 +130,57 @@ describe('the 🐾 Minions link in the paint note', () => {
            a bar that already names the place shows that nothing of ours was sent */
         if (from === MINIONS_AT) expect([how, heard.events.length]).toEqual([how, 0])
       }
+  })
+})
+
+/**
+ * ⚠️ THE ERRAND'S RETURN STANDS ON THE SAME STALE BAR, and the link above is one of the ways the
+ * bar gets there: press "delete one in 🐾 Minions" from a full store, make room, click back into
+ * the Paint window and finish the minion — the bar still says `#games?play=minions`. Writing the
+ * hash to itself is no navigation, so a return that only wrote it brought nothing forward and
+ * opened nothing, and from `#games` it opened Minions in a window the canvas never panned to.
+ */
+describe('the way back from an errand', () => {
+  it('opens Minions and asks App to bring Games forward, wherever the address bar stands', async () => {
+    for (const sent of ['minion', 'map'] as const)
+      for (const from of [`#paint?make=${sent}`, '#games', '#games?room=abc', MINIONS_AT]) {
+        window.location.hash = from
+        await settle()
+        const errand: { current: Errand | null } = { current: sent }
+        let went = false
+        const heard = await hear(() => {
+          went = backIfSent(errand, sent)
+        })
+        expect([sent, from, went, errand.current, window.location.hash]).toEqual([
+          sent,
+          from,
+          true,
+          null,
+          MINIONS_AT,
+        ])
+        expect([sent, from, heard.games, heard.events.length, heard.asked]).toEqual([
+          sent,
+          from,
+          ['minions'],
+          1,
+          [games],
+        ])
+      }
+  })
+
+  it('goes back once, and never for an errand nobody was sent on', async () => {
+    window.location.hash = '#paint'
+    await settle()
+    const walked: { current: Errand | null } = { current: null }
+    const other: { current: Errand | null } = { current: 'map' }
+    const sent: { current: Errand | null } = { current: 'minion' }
+    const went: boolean[] = []
+    const heard = await hear(() => {
+      went.push(backIfSent(walked, 'minion'), backIfSent(other, 'minion'))
+      went.push(backIfSent(sent, 'minion'), backIfSent(sent, 'minion'))
+    })
+    expect(went).toEqual([false, false, true, false])
+    expect([walked.current, other.current, sent.current]).toEqual([null, 'map', null])
+    expect([heard.games, heard.asked]).toEqual([['minions'], [games]])
   })
 })
