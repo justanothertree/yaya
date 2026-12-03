@@ -1,0 +1,97 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { previewMember, PREVIEW_ME } from '../dev/previewMember'
+import { getSessionUser } from '../finance/auth'
+import { getSupabaseClient } from '../finance/client'
+import { hasFinanceSupabaseEnv } from '../finance/env'
+import { read } from '../lib/read'
+
+export type Me = { name: string | null; email: string | null; username: string | null }
+
+/** what was read; `name` is worked out from it on the way out, see below */
+type Known = { full: string | null; email: string | null; username: string | null }
+const NOBODY: Known = { full: null, email: null, username: null }
+
+/**
+ * Who the cog menu greets, and the handle every link to your own page is built from.
+ *
+ * The email is peeked from the LOCAL session so it paints instantly and can never flash or gate
+ * anything; the real name follows from the profile a moment later. An address is not a name — an
+ * address starting with an initial made the avatar the wrong letter for the person it belonged to.
+ *
+ * Its own hook, rather than state inside App, so that what a rename does to it can be asked
+ * (useMe.test.tsx) — no test renders App, so state that lives there is asked by nothing.
+ */
+export function useMe(authed: boolean) {
+  const [known, setKnown] = useState<Known>(NOBODY)
+  /** your profile's read failed — the menu says so where "My profile" would be */
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
+  useEffect(() => {
+    if (previewMember) {
+      setKnown({ full: PREVIEW_ME.name, email: PREVIEW_ME.email, username: PREVIEW_ME.username })
+      return
+    }
+    if (!hasFinanceSupabaseEnv() || !authed) {
+      setKnown(NOBODY)
+      setFailed(false)
+      return
+    }
+    let live = true
+    void (async () => {
+      const u = await getSessionUser().catch(() => null)
+      if (!live) return
+      setKnown((k) => ({ ...k, email: u?.email ?? null }))
+      /* ⚠️ A FAILED READ IS SAID: it used to be caught as "not a member yet", which took "My
+         profile" out of the menu with nothing said (Supabase failure audit, App.tsx:808) */
+      const r = await read(getSupabaseClient().rpc('get_my_profile'))
+      if (!live) return
+      setFailed(!r.ok)
+      if (!r.ok) return
+      const row = (Array.isArray(r.data) ? r.data[0] : r.data) as {
+        username?: string | null
+        first_name?: string | null
+        last_name?: string | null
+      } | null
+      // no profile row (not a member yet) — the email still greets them
+      if (!row) return
+      const full = [row.first_name, row.last_name].filter(Boolean).join(' ')
+      setKnown((k) => ({ ...k, full: full || null, username: row.username ?? null }))
+    })()
+    return () => {
+      live = false
+    }
+  }, [authed, tries])
+
+  const retry = useCallback(() => setTries((n) => n + 1), [])
+
+  /**
+   * ⚠️ A RENAME ON THE ACCOUNT PAGE, TAKEN AS IT CAME. The handle row calls back with the handle
+   * `rename_my_handle` has just confirmed, and this used to throw it away and only read your
+   * profile again. That read can fail — a 504, a dropped connection — and a failed read changes
+   * nothing, so the menu's My profile kept opening the handle you had given up ("No member named
+   * …" about your own page), and so did View my page on your next visit to Account. The menu says
+   * a failed read only where My profile would be, and the stale handle kept My profile there, so
+   * nothing said anything was wrong.
+   *
+   * The read still goes out, for the rest of what it answers. A read that was already out when
+   * the rename landed cannot put the old handle back: re-asking ends its effect, and an ended
+   * effect's answer is dropped (`live`).
+   */
+  const renamed = useCallback((name: string) => {
+    setKnown((k) => ({ ...k, username: name }))
+    setTries((n) => n + 1)
+  }, [])
+
+  /* ⚠️ THE NAME FALLS BACK TO THE HANDLE when the profile has none, and that fallback is worked out
+     HERE rather than stored, so a rename moves the greeting with the handle — a stored copy stayed
+     on the old handle whenever the read after a rename failed */
+  const me = useMemo<Me>(
+    () => ({
+      name: known.full || known.username || null,
+      email: known.email,
+      username: known.username,
+    }),
+    [known],
+  )
+  return { me, failed, retry, renamed }
+}

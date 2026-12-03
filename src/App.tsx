@@ -59,6 +59,7 @@ import { AudioDock } from './audio/AudioDock'
 import { useReveal } from './hooks/useReveal'
 import { useNoPullToRefresh } from './hooks/useNoPullToRefresh'
 import { useNotifications, type Notice } from './hooks/useNotifications'
+import { useMe } from './hooks/useMe'
 import { useVoicePresence } from './voice/useVoicePresence'
 import { presenceKeyInCall, presenceNameInCall } from './circuit/callName'
 import { armRingtone, playCallSound } from './voice/ringtone'
@@ -69,14 +70,13 @@ import { hasFinanceSupabaseEnv } from './finance/env'
 import {
   cameFromPasswordReset,
   forgetResetMark,
-  getSessionUser,
   onAuthStateChange,
   peekPersistedUserId,
   readLiveSession,
   signOut,
 } from './finance/auth'
 import { forgetPersistedSession, getSupabaseClient } from './finance/client'
-import { previewMember, PREVIEW_ME, PREVIEW_VOICE_IN } from './dev/previewMember'
+import { previewMember, PREVIEW_VOICE_IN } from './dev/previewMember'
 
 // Lazy-load heavier sections (declared at module scope so they don't remount on each App render)
 /**
@@ -135,7 +135,6 @@ import {
   type BackdropId,
 } from './profile/backdrops'
 import { SiteBackdrop } from './profile/SiteBackdrop'
-import { read } from './lib/read'
 const AdminPanel = lazyRetry(
   () => import('./sections/AdminPanel'),
   (m) => m.AdminPanel,
@@ -769,10 +768,6 @@ export default function App() {
     }
   }, [isFinanceAuthed, theme, customPalette, paletteTick, sparksOn, sparksStyle, background])
 
-  // Who the cog menu greets. The email is peeked from the LOCAL session so it paints
-  // instantly and can never flash or gate anything; the real name follows from the profile
-  // a moment later. An address is not a name — an address starting with an initial made the
-  // avatar the wrong letter for the person it belonged to.
   /**
    * Reduce motion, as a site setting.
    *
@@ -786,49 +781,8 @@ export default function App() {
     return onMotionChange(() => setMotionOff(motionReduced()))
   }, [])
 
-  const [me, setMe] = useState<{
-    name: string | null
-    email: string | null
-    username: string | null
-  }>({ name: null, email: null, username: null })
-  /** your profile's read failed — the menu says so where "My profile" would be */
-  const [meFailed, setMeFailed] = useState(false)
-  const [meTry, setMeTry] = useState(0)
-  useEffect(() => {
-    if (previewMember) {
-      setMe({ name: PREVIEW_ME.name, email: PREVIEW_ME.email, username: PREVIEW_ME.username })
-      return
-    }
-    if (!hasFinanceSupabaseEnv() || !isFinanceAuthed) {
-      setMe({ name: null, email: null, username: null })
-      setMeFailed(false)
-      return
-    }
-    let live = true
-    void (async () => {
-      const u = await getSessionUser().catch(() => null)
-      if (!live) return
-      setMe((m) => ({ ...m, email: u?.email ?? null }))
-      /* ⚠️ A FAILED READ IS SAID: it used to be caught as "not a member yet", which took "My
-         profile" out of the menu with nothing said (Supabase failure audit, App.tsx:808) */
-      const r = await read(getSupabaseClient().rpc('get_my_profile'))
-      if (!live) return
-      setMeFailed(!r.ok)
-      if (!r.ok) return
-      const row = (Array.isArray(r.data) ? r.data[0] : r.data) as {
-        username?: string | null
-        first_name?: string | null
-        last_name?: string | null
-      } | null
-      // no profile row (not a member yet) — the email still greets them
-      if (!row) return
-      const full = [row.first_name, row.last_name].filter(Boolean).join(' ')
-      setMe((m) => ({ ...m, name: full || row.username || null, username: row.username ?? null }))
-    })()
-    return () => {
-      live = false
-    }
-  }, [isFinanceAuthed, meTry])
+  /* who the cog menu greets, and the handle every "your page" link is built from — see useMe */
+  const { me, failed: meFailed, retry: retryMe, renamed: meRenamed } = useMe(isFinanceAuthed)
   // ANY mounted canvas (home's or the Circuit's own) announces itself; the global zoom
   // is suspended while one is up — CSS zoom fights the fixed full-screen surface and
   // used to push a "full screen" window past the viewport (scroll to see it all).
@@ -1690,8 +1644,8 @@ export default function App() {
           <AccountSettings
             canFinance={canFinance === true}
             username={me.username}
-            /* a rename on that page: read the handle again, the same read as the menu's Retry */
-            onRenamed={() => setMeTry((n) => n + 1)}
+            /* a rename on that page: the handle it confirmed is yours from now — see useMe */
+            onRenamed={meRenamed}
           />
         ) : (
           <p className="muted">Sign in to manage your account.</p>
@@ -2150,7 +2104,7 @@ export default function App() {
                     }
                   : undefined
               }
-              profileFailed={meFailed ? { retry: () => setMeTry((n) => n + 1) } : undefined}
+              profileFailed={meFailed ? { retry: retryMe } : undefined}
               onSignIn={() => goTo('signin')}
               onSignOut={() => {
                 void signOut().catch(() => {
@@ -2528,7 +2482,7 @@ export default function App() {
                   <AccountSettings
                     canFinance={canFinance === true}
                     username={me.username}
-                    onRenamed={() => setMeTry((n) => n + 1)}
+                    onRenamed={meRenamed}
                   />
                 </Suspense>
               ) : (
@@ -2811,7 +2765,7 @@ export default function App() {
           suspended={suspended}
           unreadChats={notifications.unreadChats}
           friendRequests={notifications.friendRequests}
-          profileFailed={meFailed ? { retry: () => setMeTry((n) => n + 1) } : undefined}
+          profileFailed={meFailed ? { retry: retryMe } : undefined}
           onProfile={
             me.username
               ? () => {

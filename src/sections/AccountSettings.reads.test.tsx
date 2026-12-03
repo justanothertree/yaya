@@ -186,8 +186,9 @@ describe('your page', () => {
  * ⚠️ AND A RENAME ON THIS PAGE IS THE LIKELIEST WAY TO MAKE THE HANDLE STALE. The handle row sits
  * three cards above, and the app read your handle at sign-in and never again — so a link built
  * from that alone went to `#profile?u=<the handle you just gave up>`, which is "No member named …"
- * about your own page. The page follows a rename itself, and tells the app so it reads the handle
- * again and the menu's My profile follows too.
+ * about your own page. The page follows a rename itself, and tells the app the new handle so the
+ * menu's My profile follows too — what the app does with it, a failed read after it included, is
+ * asked in src/hooks/useMe.test.tsx.
  */
 describe('the Account page', () => {
   const link = () => screen.getByRole('link', { name: /view my page/i }).getAttribute('href')

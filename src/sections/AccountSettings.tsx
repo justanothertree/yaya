@@ -1349,7 +1349,8 @@ export function AccountSettings({
    * a call site that forgets it fails the typecheck instead of silently drawing no link.
    */
   username: string | null
-  /** the handle row on this page saved a new handle, so the app's copy of it is out of date */
+  /** the handle row on this page saved this handle, as the server confirmed it — the app's copy is
+      out of date, and takes this one as it comes (see useMe) */
   onRenamed: (name: string) => void
 }) {
   const financeEnabled = hasFinanceSupabaseEnv()
@@ -1359,8 +1360,8 @@ export function AccountSettings({
    * handle at sign-in and never again, and the handle row is three cards above the link to your
    * page — so renaming and then pressing View my page went to the handle you had just given up, and
    * your own page said "No member named …". The link takes the new one at once, without waiting on
-   * a read that can fail; `onRenamed` has the app read it again, so the menu's My profile and the
-   * next visit to this page agree.
+   * a read that can fail — and so does the app: `onRenamed` hands it the confirmed handle, so the
+   * menu's My profile and the next visit to this page agree even when its read after that fails.
    */
   const [renamed, setRenamed] = useState<string | null>(null)
   const handle = renamed ?? username
