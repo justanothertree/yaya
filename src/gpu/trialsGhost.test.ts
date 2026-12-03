@@ -255,6 +255,49 @@ describe('the wire', () => {
       ]).toEqual([off, null])
   })
 
+  it('jumps to a retry that arrives after a gap, and never slides to it', () => {
+    /* the recorder writes a retry on the frame the clock last moved, so only another build's wire
+       can carry one after a gap: the ghost holds where it was until that frame, then jumps */
+    const samples: GhostSample[] = [
+      { frame: 0, x: 300, y: 78, a: 0, lean: 0, rear: -12, front: 9, cut: false },
+      { frame: 6, x: 900, y: 78, a: 0, lean: 0, rear: -12, front: 9, cut: true },
+      { frame: 63, x: 1500, y: 78, a: 0, lean: 0, rear: -12, front: 9, cut: false },
+    ]
+    const ghost = unpackTrialsGhost(packTrialsGhost(samples), GHOST_EVERY, 63)!
+    expect([1, 3, 5].map((f) => ghostAt(ghost, f, 0).body[0])).toEqual([3, 3, 3])
+    expect(ghostAt(ghost, 6, 0).body[0]).toBe(9)
+    /* and an ordinary gap still glides */
+    expect(ghostAt(ghost, 7, 0).body[0]).toBeCloseTo(9 + 6 / 57, 9)
+  })
+
+  it('refuses a wire over the cap even when everything in it is sound', () => {
+    /* a steady roll, written by the header's own rules: six characters a sample, every one a pose
+       on the course, the clock moving three frames at a time */
+    const roll = (n: number): GhostSample[] =>
+      Array.from({ length: n }, (_, i) => ({
+        frame: i * 3,
+        x: 300 + i,
+        y: 78,
+        a: 0,
+        lean: 0,
+        rear: 0,
+        front: 0,
+        cut: false,
+      }))
+    const under = wire(roll(3999))
+    const over = wire(roll(4001))
+    expect([under.length <= MAX_GHOST_CHARS, over.length > MAX_GHOST_CHARS]).toEqual([true, true])
+    expect(unpackTrialsGhost(under, GHOST_EVERY, 3998 * 3)).not.toBeNull()
+    expect(unpackTrialsGhost(over, GHOST_EVERY, 4000 * 3)).toBe(null)
+  })
+
+  it('refuses a first sample off frame 0 when nothing else is wrong', () => {
+    /* every sample three frames later and the length to match: only the start is out */
+    const late = EVERY_FIELD.map((s) => ({ ...s, frame: s.frame + 3 }))
+    expect(unpackTrialsGhost(wire(EVERY_FIELD), GHOST_EVERY, 61)).not.toBeNull()
+    expect(unpackTrialsGhost(wire(late), GHOST_EVERY, 64)).toBe(null)
+  })
+
   it('never hands the wire a pose the far end would refuse', () => {
     /* a pose off the course is refused by the packer too, so a run is never sent that every
        friend would throw away */

@@ -4,6 +4,7 @@ import {
   MAX_CALL_GHOSTS,
   answerAsk,
   answerDue,
+  ghostNews,
   newBook,
   offerMine,
   readGhostWire,
@@ -81,6 +82,20 @@ describe('the book', () => {
     expect(book.theirs.find((g) => g.id === 'f3')).toMatchObject({ frames: 100, colour: 3 })
   })
 
+  it("holds only this toy's runs on this course, whatever the caller already checked", () => {
+    const none = newBook<string>()
+    /* the hook filters the toy before it asks; the book must not lean on that */
+    expect(
+      receiveRun(none, 'josh', 'Josh', run({ run: 'ok', toy: 'timetrial' }), 'trials', codec),
+    ).toBe(none)
+    expect(
+      receiveRun(none, 'josh', 'Josh', run({ run: 'ok', course: 'canyon' }), 'trials', codec),
+    ).toBe(none)
+    expect(
+      receiveRun(none, 'josh', 'Josh', run({ run: 'ok' }), 'trials', codec).theirs,
+    ).toHaveLength(1)
+  })
+
   it('keeps nothing the codec refuses, and cuts a long name to forty characters', () => {
     const none = newBook<string>()
     expect(receiveRun(none, 'josh', 'Josh', run({ run: 'no' }), 'trials', codec)).toBe(none)
@@ -102,5 +117,32 @@ describe('the book', () => {
     expect([b.send, b.wake, b.book]).toEqual([false, ANSWER_MS, a.book])
     expect(answerDue(b.book, ANSWER_MS - 1).send).toBe(false)
     expect(answerDue(b.book, ANSWER_MS).send).toBe(true)
+  })
+})
+
+describe('what a screen reader is told (ghostNews)', () => {
+  /* trials.ts's clock, written out here so the test does not borrow the code's own sum */
+  const time = (frames: number) => `0:${(frames / 60).toFixed(2).padStart(5, '0')}`
+  const josh = { id: 'josh', name: 'Josh', frames: 2472 }
+  const ann = { id: 'ann', name: 'Ann', frames: 2400 }
+  it("tells each friend's run once, and again only when that friend beats it", () => {
+    const first = ghostNews(new Set(), [josh], time)
+    expect(first.said).toBe("Josh's best run this call, 0:41.20, rides with you as a ghost.")
+    /* the same list again — a re-render, a ghost redrawn — says nothing */
+    expect(ghostNews(first.told, [josh], time)).toEqual({ told: first.told, said: null })
+    /* Ann arrives: only Ann is told, whatever order the legend puts them in */
+    const second = ghostNews(first.told, [ann, josh], time)
+    expect(second.said).toBe("Ann's best run this call, 0:40.00, rides with you as a ghost.")
+    /* Josh gets faster: his new time is told, Ann's is not repeated */
+    const third = ghostNews(second.told, [{ ...josh, frames: 2310 }, ann], time)
+    expect(third.said).toBe("Josh's best run this call, 0:38.50, rides with you as a ghost.")
+    expect(ghostNews(third.told, [{ ...josh, frames: 2310 }, ann], time).said).toBe(null)
+    /* nobody there is nothing to say, never an empty sentence */
+    expect(ghostNews(third.told, [], time).said).toBe(null)
+  })
+  it('two runs arriving at once are one announcement, both named', () => {
+    expect(ghostNews(new Set(), [ann, josh], time).said).toBe(
+      "Ann's best run this call, 0:40.00, rides with you as a ghost. Josh's best run this call, 0:41.20, rides with you as a ghost.",
+    )
   })
 })

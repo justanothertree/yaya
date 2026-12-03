@@ -187,3 +187,25 @@ export function prune<T>(book: Book<T>, roster: ReadonlySet<string>): Book<T> {
 /** the legend's order: fastest first, a tie by colour */
 export const fastestFirst = <T>(theirs: readonly CallGhost<T>[]) =>
   [...theirs].sort((a, b) => a.frames - b.frames || a.colour - b.colour)
+
+/**
+ * What a screen reader is told about friends' runs: each friend's run once, when it arrives, and
+ * again only when they beat it — never again because somebody else's arrived, and never for a list
+ * that merely re-rendered. `told` is what has been said already (a friend and a time); `said` is
+ * null when there is nothing new, so the status region keeps its last sentence rather than being
+ * emptied and refilled, which some readers would announce twice.
+ */
+export function ghostNews(
+  told: ReadonlySet<string>,
+  ghosts: readonly Pick<CallGhost<unknown>, 'id' | 'name' | 'frames'>[],
+  time: (frames: number) => string,
+): { told: ReadonlySet<string>; said: string | null } {
+  const fresh = ghosts.filter((g) => !told.has(`${g.id}:${g.frames}`))
+  if (!fresh.length) return { told, said: null }
+  return {
+    told: new Set([...told, ...fresh.map((g) => `${g.id}:${g.frames}`)]),
+    said: fresh
+      .map((g) => `${g.name}'s best run this call, ${time(g.frames)}, rides with you as a ghost.`)
+      .join(' '),
+  }
+}

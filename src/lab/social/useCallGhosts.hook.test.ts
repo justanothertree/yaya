@@ -442,6 +442,29 @@ describe("a friend's Bike trials ghost on the call", () => {
     expect(onEvan.result.current.ghosts.map((g) => [g.id, g.colour])).toEqual([['ann', 0]])
   })
 
+  it("a ghost held is hidden while Evan's gate is shut, and rides again when it opens", async () => {
+    const {
+      pages: [evan, josh],
+      hooks: [onEvan, onJosh],
+    } = await friendsCall('Evan', 'Josh')
+    finish(onJosh, 2470)
+    deliver()
+    expect(held(onEvan)).toEqual([['josh', 2470]])
+    /* Evan stops sharing: nothing is drawn, though the run is still Josh's best this call */
+    evan.share(false)
+    expect([onEvan.result.current.live, held(onEvan)]).toEqual([false, []])
+    evan.share(true)
+    deliver()
+    expect([onEvan.result.current.live, held(onEvan)]).toEqual([true, [['josh', 2470]]])
+    /* a stranger joins the call: the same, and Josh's ghost is back once they have gone */
+    const zed = await open('zed', 'Zed')
+    seat([evan, josh, zed], 'dm', 'call-1', ['zed'])
+    expect([onEvan.result.current.live, held(onEvan)]).toEqual([false, []])
+    leave(zed)
+    deliver()
+    expect([onEvan.result.current.live, held(onEvan)]).toEqual([true, [['josh', 2470]]])
+  })
+
   it('a call ending ends every best in it: the next call starts from nothing', async () => {
     const {
       pages: [evan, josh],
@@ -538,6 +561,38 @@ describe("a friend's Bike trials ghost on the call", () => {
     wait(ANSWER_MS + 1)
     onEvan.rerender(false)
     josh.hook()
+    wait(ANSWER_MS * 2)
+    expect(sends(evan, 'run')).toHaveLength(1)
+  })
+
+  it('unmounting leaves nothing behind: no party listener, no call subscription, no answer owed', async () => {
+    const evan = await open('evan', 'Evan')
+    const josh = await open('josh', 'Josh')
+    seat([evan, josh])
+    evan.share(true)
+    josh.share(true)
+    /* what this page listens to before the toy is mounted: the gate and the party, not the toy */
+    const before = { subs: evan.page.subs.size, listeners: evan.page.listeners.size }
+    const onEvan = evan.hook()
+    deliver()
+    finish(onEvan, 2470)
+    deliver()
+    /* two asks inside ANSWER_MS: the first is answered at once, the second owes a trailing answer */
+    const onJosh = josh.hook()
+    deliver()
+    onJosh.unmount()
+    josh.hook()
+    deliver()
+    expect(sends(evan, 'run')).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(1)
+    expect(evan.page.listeners.size).toBe(before.listeners + 1)
+    expect(evan.page.subs.size).toBeGreaterThan(before.subs)
+
+    onEvan.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(evan.page.listeners.size).toBe(before.listeners)
+    expect(evan.page.subs.size).toBe(before.subs)
+    /* and the answer that was owed is never sent by a toy that is gone */
     wait(ANSWER_MS * 2)
     expect(sends(evan, 'run')).toHaveLength(1)
   })

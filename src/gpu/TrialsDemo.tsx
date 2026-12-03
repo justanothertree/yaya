@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { touchOnly } from '../ui/pointerKind'
+import { ghostNews } from '../lab/social/ghosts'
 import { useCallGhosts } from '../lab/social/useCallGhosts'
 import { Holds, keySource } from './holds'
 import { LabStage } from './LabStage'
@@ -154,20 +155,14 @@ export function TrialsDemo({ running, setRunning, onAdapter }: Props) {
   /* a ghost arriving while you are paused is drawn at once, where your clock stands */
   useEffect(() => redraw.current(), [call.ghosts])
 
-  /* each friend's run told to a screen reader once: when it arrives, and again only when beaten */
-  const told = useRef(new Set<string>())
+  /* each friend's run told to a screen reader once: when it arrives, and again only when beaten
+     (ghosts.ts's ghostNews) */
+  const told = useRef<ReadonlySet<string>>(new Set())
   const [heard, setHeard] = useState('')
   useEffect(() => {
-    const fresh = call.ghosts.filter((g) => !told.current.has(`${g.id}:${g.frames}`))
-    if (!fresh.length) return
-    for (const g of fresh) told.current.add(`${g.id}:${g.frames}`)
-    setHeard(
-      fresh
-        .map(
-          (g) => `${g.name}'s best run this call, ${clock(g.frames)}, rides with you as a ghost.`,
-        )
-        .join(' '),
-    )
+    const news = ghostNews(told.current, call.ghosts, clock)
+    told.current = news.told
+    if (news.said !== null) setHeard(news.said)
   }, [call.ghosts])
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>, down: boolean) => {
