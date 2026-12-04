@@ -179,7 +179,8 @@ export function CertainForItem({
   disabled?: boolean
   label?: string
   /**
-   * The list on the server has been written to, whatever it now holds. ⚠️ FOR A SURFACE THAT SAYS
+   * A save of the list was sent, so what the server holds may have changed — said after a failed
+   * save too, which may have been written before its answer was lost. ⚠️ FOR A SURFACE THAT SAYS
    * WHO AN ITEM REACHES: Chronicle's Sharing panel read "nobody picked yet" and "nothing is shared"
    * from before the list changed, while a friend could already see it (found in review).
    */
@@ -236,7 +237,10 @@ export function CertainForItem({
       await load()
     }
     setBusy(false)
-    if (!error) onSaved?.()
+    /* ⚠️ EVERY ATTEMPT, NOT ONLY A CLEAN ONE: a connection dropped after the server committed
+       answers `error` as well, so an error does not prove nothing was written — the reload above
+       treats it as unknown, and so must whatever says who this item reaches (found in review) */
+    onSaved?.()
   }
 
   return (

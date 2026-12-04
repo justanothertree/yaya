@@ -247,4 +247,23 @@ describe('a Certain list chosen in a row', () => {
     expect(calls.filter((c) => c === 'chronicle_sharing_mine')).toHaveLength(2)
     expect(screen.queryByText('Certain friends — nobody picked yet')).toBeNull()
   })
+
+  it('reads it again after a save that came back failed, which may have been written all the same', async () => {
+    /* a connection dropped after the server committed answers `error` too: the list is unknown,
+       the chooser reads its own again, and the row and the summary must not stay on "nobody" */
+    answers.chronicle_sharing_mine = [
+      ok({ ...ON, timelineReaches: false, activities: [WORK] }),
+      ok({ ...ON, activities: [{ ...WORK, shared: true, reaches: true }] }),
+    ]
+    answers.visibility_certain_get = [ok([]), ok([{ username: 'quill' }])]
+    answers.visibility_certain_set = [
+      { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 },
+    ]
+    render(<Sharing authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Quill' }))
+    await settle()
+    expect(calls.filter((c) => c === 'chronicle_sharing_mine')).toHaveLength(2)
+    expect(screen.queryByText('Certain friends — nobody picked yet')).toBeNull()
+  })
 })
