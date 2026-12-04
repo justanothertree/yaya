@@ -1801,3 +1801,55 @@ describe('your own page’s audience', () => {
     })
   })
 })
+
+/* Profile is mounted without a key and signing out does not navigate, so the page outlives the
+   session — and the list was only ever replaced by a read that succeeded */
+describe('the People list belongs to the session that read it', () => {
+  it('a sign-out takes the last member’s list off the published page', async () => {
+    const view = render(<Profile authed />)
+    await settle()
+    expect(within(card(/People/) as HTMLElement).getByText('Cy')).toBeTruthy()
+    view.rerender(<Profile authed={false} />) // signed out, still on Bo's published page
+    await settle()
+    expect(screen.getByText(/Nothing public here/)).toBeTruthy() // the published page is drawn
+    expect(screen.queryByText('Cy')).toBeNull()
+    expect(screen.queryByText(/People/, { selector: 'h3' })).toBeNull()
+  })
+
+  it('a different member whose read fails is told so, never shown the last one’s list', async () => {
+    answers.list_member_directory = [ok([{ username: 'cy', name: 'Cy', is_friend: true }]), refused]
+    const view = render(<Profile authed />)
+    await settle()
+    view.rerender(<Profile authed={false} />)
+    await settle()
+    sessionUid = 'me-2'
+    view.rerender(<Profile authed />) // somebody else signs in, on the same mounted page
+    await settle()
+    expect(calls.filter((fn) => fn === 'list_member_directory')).toHaveLength(2)
+    expect(screen.getByText(/Couldn.t load the people list/)).toBeTruthy()
+    expect(screen.queryByText('Cy')).toBeNull()
+    expect(screen.getAllByText(/People/, { selector: 'h3' })).toHaveLength(1)
+  })
+
+  /* the other half of the reset (found in review): the case above starts from a read that
+     ANSWERED, so it only goes red without `setPeople([])` — and the last member's failure, kept
+     under the sign-out, would otherwise be said to the next one while their own read is out */
+  it('the last member’s failure is not said to the next one while their read is out', async () => {
+    const theirs = held()
+    answers.list_member_directory = [refused, theirs.p]
+    const view = render(<Profile authed />)
+    await settle()
+    expect(screen.getByText(/Couldn.t load the people list/)).toBeTruthy() // the first read failed
+    view.rerender(<Profile authed={false} />)
+    await settle()
+    sessionUid = 'me-2'
+    view.rerender(<Profile authed />)
+    await settle()
+    expect(calls.filter((fn) => fn === 'list_member_directory')).toHaveLength(2) // theirs is out
+    expect(screen.getByText(/Stats/, { selector: 'h3' })).toBeTruthy() // Bo's page is drawn
+    expect(screen.queryByText(/Couldn.t load the people list/)).toBeNull()
+    theirs.release(ok([{ username: 'dee', name: 'Dee', is_friend: false }]))
+    await settle()
+    expect(within(card(/People/) as HTMLElement).getByText('Dee')).toBeTruthy()
+  })
+})

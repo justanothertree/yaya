@@ -272,6 +272,27 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   /** ⚠️ the directory's read — a failure used to leave the People card out with nothing said */
   const [peopleRead, setPeopleRead] = useState<'loading' | 'ok' | 'failed'>('loading')
   const [peopleTry, setPeopleTry] = useState(0)
+  /**
+   * ⚠️ THE LIST BELONGS TO THE SESSION THAT READ IT (3 Dec 2026). This page is mounted without a
+   * key and signing out does not navigate, so it outlives the session — and the list was only
+   * ever replaced by a read that SUCCEEDED. Signed out on a published page, a visitor was shown
+   * the last member's People card, friends starred; signed back in as somebody else whose read
+   * failed, they got "Couldn't load the people list" and the last member's list together.
+   *
+   * Dropped in render, by comparing with the last render's `authed` rather than in an effect, so
+   * no frame is ever drawn with the old list under the new session. Not on a Retry: the failure
+   * stays said until its answer lands.
+   *
+   * ⚠️ `authed` IS ALL THIS PAGE IS TOLD ABOUT THE SESSION. A different member signing in without
+   * this page ever rendering signed out in between would not be seen here — nor by any other read
+   * on the page, which all key on `authed` too.
+   */
+  const [peopleAuthed, setPeopleAuthed] = useState(authed)
+  if (peopleAuthed !== authed) {
+    setPeopleAuthed(authed)
+    setPeople([])
+    setPeopleRead('loading')
+  }
   const [state, setState] = useState<
     | { kind: 'loading' }
     | { kind: 'missing' }
@@ -1934,7 +1955,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
             <CouldNotLoad what="the people list" onRetry={() => setPeopleTry((n) => n + 1)} />
           </div>
         )}
-        {!previewing && people.length > 0 && (
+        {/* a members-only list, so never drawn signed out, whatever is still in state */}
+        {authed && people.length > 0 && !previewing && (
           <div className="card">
             <h3 style={{ marginTop: 0 }}>🧑‍🤝‍🧑 People</h3>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
