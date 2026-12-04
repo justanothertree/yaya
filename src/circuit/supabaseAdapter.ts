@@ -20,6 +20,7 @@ import { getSupabaseClient, subscribeLogged } from '../finance/client'
 import { CellRefused } from './cellRefused'
 import {
   BoardNotLoaded,
+  CONVERSION_DEPLOYED,
   failedReads,
   mayCache,
   mayWrite,
@@ -280,12 +281,20 @@ async function must<T extends { error: { message: string } | null }>(
  * double in for the network and runs everything else here unchanged — the loads, the merge, the cell
  * writer and its refusals — which is the point of it: a double that replaced this file would test
  * itself. The key keeps the preview's board out of the cache a real session paints from.
+ *
+ * `conversion` is for the tests: it asks the conversion's reader whatever CONVERSION_DEPLOYED says,
+ * so the path production takes the day the draft is applied stays tested while it is not.
  */
 export function createSupabaseAdapter(
-  opts: { client?: ReturnType<typeof getSupabaseClient>; cacheKey?: string } = {},
+  opts: {
+    client?: ReturnType<typeof getSupabaseClient>
+    cacheKey?: string
+    conversion?: boolean
+  } = {},
 ): CircuitAdapter {
   const sb = opts.client ?? getSupabaseClient()
   const cacheKey = opts.cacheKey ?? CLOUD_CACHE_KEY
+  const conversion = opts.conversion ?? CONVERSION_DEPLOYED
 
   /**
    * The board as last loaded, by log id, with sessions in it — what a save compares against to say
@@ -330,11 +339,12 @@ export function createSupabaseAdapter(
       p_from: localISO(since),
       p_to: localISO(tomorrow),
     })
-    /* a converted person's typed cells — none, on a server without the conversion draft */
-    const manualCall = sb.rpc('circuit_manual_sums', {
-      p_from: localISO(since),
-      p_to: localISO(tomorrow),
-    })
+    /* a converted person's typed cells. ⚠️ NOT ASKED while CONVERSION_DEPLOYED is off: production has
+       no such function, and asking anyway was a 404 on every load, reopen and friend's edit. The
+       empty answer is the one a missing reader gets — nobody is converted. See boardLoad.ts. */
+    const manualCall = conversion
+      ? sb.rpc('circuit_manual_sums', { p_from: localISO(since), p_to: localISO(tomorrow) })
+      : Promise.resolve({ data: null, error: null })
     const [ppl, logs, movies, wl, pgroups, groups, pools, votes, ratings] = await Promise.all([
       sb.from('circuit_people').select('*'),
       sb.from('circuit_logs').select('*'),

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { whenFollowed } from '../nav/followHere'
 
 /**
  * Two Account cards when their read fails — rendered, not reasoned about. Your details used to
@@ -11,12 +12,21 @@ type Answer = { data: unknown; error: unknown; status?: number }
 const ok = (data: unknown): Answer => ({ data, error: null, status: 200 })
 const refused: Answer = { data: null, error: { message: 'upstream timeout' }, status: 504 }
 
-let answers: Record<string, Answer[]> = {}
-function next(fn: string): Answer {
+/* a Promise stands for a read still out — it answers when the test releases it */
+let answers: Record<string, (Answer | Promise<Answer>)[]> = {}
+function next(fn: string): Answer | Promise<Answer> {
   const q = answers[fn] ?? [ok([])]
   return q.length > 1 ? q.shift()! : q[0]
 }
-const fake = { rpc: (fn: string) => Promise.resolve(next(fn)) }
+/* ⚠️ WHAT WAS ASKED, not only what was answered (found in review): a fake that dropped the
+   arguments could not tell "make it members-only" from a button that asked to publish */
+let calls: Array<{ fn: string; args?: Record<string, unknown> }> = []
+const fake = {
+  rpc: (fn: string, args?: Record<string, unknown>) => {
+    calls.push({ fn, args })
+    return Promise.resolve(next(fn))
+  },
+}
 
 vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
 vi.mock('../dev/previewMember', () => ({
@@ -24,8 +34,21 @@ vi.mock('../dev/previewMember', () => ({
   PREVIEW_ME: { id: 'x', username: 'x', email: 'x' },
   PREVIEW_GROUPS: [],
 }))
+/* the whole Account page, for the link to your page: signed in, with the network stood in */
+vi.mock('../finance/env', () => ({ hasFinanceSupabaseEnv: () => true }))
+vi.mock('../finance/auth', () => ({
+  cameFromPasswordReset: () => false,
+  getSessionUser: () => Promise.resolve({ id: 'u1', email: 'ada@example.test' }),
+  onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
+  peekPersistedUserId: () => 'u1',
+  signOut: vi.fn(),
+  updateUserEmail: vi.fn(),
+  updateUserPassword: vi.fn(),
+}))
 
-const { MemberProfileCard, CircuitsCard } = await import('./AccountSettings')
+const { AccountSettings, MemberProfileCard, CircuitsCard, PublishCard } = await import(
+  './AccountSettings'
+)
 
 const settle = () =>
   act(async () => {
@@ -47,7 +70,9 @@ const ME = {
 }
 
 beforeEach(() => {
-  answers = { get_my_profile: [ok([ME])], my_circuits: [ok([])] }
+  /* an account the publish switch is for, unless a test says otherwise — see 'who your page is open to' */
+  answers = { get_my_profile: [ok([ME])], my_circuits: [ok([])], may_i_publish_a_page: [ok(true)] }
+  calls = []
 })
 afterEach(cleanup)
 
@@ -96,5 +121,268 @@ describe('your circuits', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await settle()
     expect(screen.getByText('Tuesday crew')).toBeTruthy()
+  })
+})
+
+/**
+ * The way to your own page, from the card about publishing it.
+ *
+ * ⚠️ THE CARD TOLD YOU TO OPEN YOUR PAGE AND HAD NO WAY TO. "Open your own page signed out, or
+ * in a private window" sat on the Your page card, and nothing on the whole Account page linked
+ * there — PublishCard reads only whether the page is published, so it never knew whose page it
+ * was. It is handed the handle now, the same one the menu's My profile uses.
+ *
+ * ⚠️ AND THE LINK DOES NOT WAIT FOR THE PUBLISH READ. The card drew nothing while that read was
+ * out, and none of the card's states — out, failed, members-only, published, or a switch that is
+ * not yours to use — has anything to do with whether your page exists, so the door is asked for
+ * in every one of them.
+ */
+describe('your page', () => {
+  const link = () => screen.getByRole('link', { name: /view my page/i }).getAttribute('href')
+
+  it('links to your own page while it is members-only', async () => {
+    answers.get_my_public_page = [ok(false)]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    expect(screen.getByRole('button', { name: /publish my page/i })).toBeTruthy()
+    expect(link()).toBe('#profile?u=ada1')
+  })
+
+  it('and once it is published', async () => {
+    answers.get_my_public_page = [ok(true)]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    expect(screen.getByRole('button', { name: /members-only/i })).toBeTruthy()
+    expect(link()).toBe('#profile?u=ada1')
+  })
+
+  it('and before the publish read has answered', () => {
+    answers.get_my_public_page = [ok(false)]
+    /* no settle: the read is still out, which is the state the card used to draw nothing in */
+    render(<PublishCard username="ada1" />)
+    expect(screen.queryByRole('button', { name: /publish my page/i })).toBeNull()
+    expect(link()).toBe('#profile?u=ada1')
+  })
+
+  it('and when the publish read failed', async () => {
+    answers.get_my_public_page = [refused]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    expect(screen.queryByRole('button', { name: /publish my page/i })).toBeNull()
+    expect(link()).toBe('#profile?u=ada1')
+  })
+
+  it('and when the switch is not yours to use', async () => {
+    answers.get_my_public_page = [ok(false)]
+    answers.may_i_publish_a_page = [ok(false)]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    expect(screen.getByText(/Pages can.t be opened to people without an account yet/)).toBeTruthy()
+    expect(link()).toBe('#profile?u=ada1')
+  })
+
+  it('a handle is written into the link as a fragment value, not as more of the fragment', async () => {
+    answers.get_my_public_page = [ok(false)]
+    render(<PublishCard username="a&b c" />)
+    await settle()
+    expect(link()).toBe('#profile?u=a%26b%20c')
+  })
+
+  /* ⚠️ ON THE CANVAS THE BAR GOES STALE: Account and your page are windows side by side, and the
+     bar still says `#profile?u=ada1` from the last press — a plain link to that is no navigation at
+     all, so a closed or off-screen page window stayed where it was. Asked through followHere, App
+     hears every press, the way it hears a nav tab (see PaintNote.test.tsx for the same walk). */
+  it('asks App to bring your page forward on every press, wherever the address bar stands', async () => {
+    answers.get_my_public_page = [ok(false)]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    for (const from of ['#account', '#profile?u=ada1']) {
+      window.location.hash = from
+      await new Promise((r) => setTimeout(r, 20))
+      const asked: string[] = []
+      const off = whenFollowed((to) => asked.push(to + ' ' + window.location.hash))
+      fireEvent.click(screen.getByRole('link', { name: /view my page/i }))
+      off()
+      expect([from, asked]).toEqual([from, ['profile #profile?u=ada1']])
+    }
+  })
+
+  it('no handle yet: no link to nowhere', async () => {
+    answers.get_my_public_page = [ok(false)]
+    render(<PublishCard username={null} />)
+    await settle()
+    expect(screen.getByRole('button', { name: /publish my page/i })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /view my page/i })).toBeNull()
+  })
+
+  /**
+   * ⚠️ THE LINK STOOD WHERE THE PUBLISH BUTTON WAS ABOUT TO BE. While the read was out the card was
+   * the heading and the link; when it answered "members only", the sentence and the switch row
+   * went in BETWEEN them, so the link moved down and Publish my page took its place. On a wide
+   * screen the sentence is one line, and by the stylesheet's sizes the button covered the lower
+   * part of where the link had been — a press meant for View my page, landing as a slow read
+   * answered, published the page, and every block marked "Anyone" was open to anyone with the link.
+   *
+   * So the question is about ORDER, which is the one thing here that decides it: the card is a
+   * single column with nothing reordered or lifted out of the flow, so whatever is drawn before the
+   * link is what is above it. Nothing may be added there when the read answers — then the link
+   * cannot move, and the switch can only arrive below it. Pixels are the Browser pane's question;
+   * happy-dom lays nothing out.
+   */
+  it.each([
+    ['members-only', false, true, /publish my page/i],
+    ['published', true, true, /members-only/i],
+    /* the way back, on a card whose switch is not yours to use — it answers in the same place */
+    ['switched on, for an account that may not publish', true, false, /make it members-only/i],
+  ])(
+    'the publish read answering %s adds nothing above the link, so the switch lands below it',
+    async (_state, on, may, button) => {
+      let release!: (a: Answer) => void
+      answers.get_my_public_page = [new Promise<Answer>((r) => (release = r))]
+      answers.may_i_publish_a_page = [ok(may)]
+      const { container } = render(<PublishCard username="ada1" />)
+      await settle()
+      const door = () => screen.getByRole('link', { name: /view my page/i })
+      /* everything drawn before the link that is not the card holding it */
+      const above = () =>
+        [...container.querySelectorAll('*')]
+          .filter((el) => !el.contains(door()))
+          .filter((el) => el.compareDocumentPosition(door()) & Node.DOCUMENT_POSITION_FOLLOWING)
+          .map((el) => el.outerHTML)
+      const before = above()
+      expect(before.length).toBeGreaterThan(0)
+
+      release(ok(on))
+      await settle()
+      const sw = screen.getByRole('button', { name: button })
+      expect(above()).toEqual(before)
+      expect(sw.compareDocumentPosition(door()) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+    },
+  )
+})
+
+/**
+ * The same link, asked of the whole Account page rather than of the card handed a handle by hand.
+ *
+ * ⚠️ EVERY CASE ABOVE PASSES THE HANDLE IN DIRECTLY, so they say the card CAN draw the door and
+ * nothing about whether the page gives it a handle to draw it with. Dropping that one prop would
+ * have brought back the missing link with all of them green — and the last of them reading a
+ * dropped prop as "no handle yet".
+ *
+ * ⚠️ AND A RENAME ON THIS PAGE IS THE LIKELIEST WAY TO MAKE THE HANDLE STALE. The handle row sits
+ * three cards above, and the app read your handle at sign-in and never again — so a link built
+ * from that alone went to `#profile?u=<the handle you just gave up>`, which is "No member named …"
+ * about your own page. The page follows a rename itself, and tells the app the new handle so the
+ * menu's My profile follows too — what the app does with it, a failed read after it included, is
+ * asked in src/hooks/useMe.test.tsx.
+ */
+describe('the Account page', () => {
+  const link = () => screen.getByRole('link', { name: /view my page/i }).getAttribute('href')
+
+  it('gives the card your handle, so the link is to your page', async () => {
+    answers.get_my_public_page = [ok(false)]
+    render(<AccountSettings canFinance={false} username="ada1" onRenamed={vi.fn()} />)
+    await settle()
+    expect(link()).toBe('#profile?u=ada1')
+  })
+
+  it('and after you rename yourself on it, the link is to the new handle — and the app is told', async () => {
+    answers.get_my_public_page = [ok(false)]
+    answers.rename_my_handle = [ok('ada2')]
+    const told = vi.fn()
+    render(<AccountSettings canFinance={false} username="ada1" onRenamed={told} />)
+    await settle()
+    expect(link()).toBe('#profile?u=ada1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your handle' }), {
+      target: { value: 'ada2' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await settle()
+
+    expect(screen.getByText('@ada2')).toBeTruthy()
+    expect(link()).toBe('#profile?u=ada2')
+    expect(told).toHaveBeenCalledWith('ada2')
+  })
+})
+
+/**
+ * "Your page" — the switch that decides whether a link works for strangers. ⚠️ `get_public_profile`
+ * serves a page only while `may_publish_a_page` admits its owner, which today is the admin alone,
+ * and nothing on the card asked: every member was offered "Publish my page", told "Your page is
+ * live", and shown "● Live to anyone with the link" about a page a stranger could not open.
+ */
+describe('who your page is open to', () => {
+  const NOT_YET = /Pages can.t be opened to people without an account yet/
+
+  it('a member who may not publish is not offered it, and is told why in one line', async () => {
+    answers.get_my_public_page = [ok(false)]
+    answers.may_i_publish_a_page = [ok(false)]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    expect(screen.getByText(NOT_YET)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Publish my page' })).toBeNull()
+    expect(screen.queryByText(/“Anyone” starts meaning anyone at all/)).toBeNull()
+  })
+
+  /* the dead switch was pressed by somebody: the way back stays, and nothing says it is live */
+  it('a page already switched on is not called live, and can be switched back', async () => {
+    answers.get_my_public_page = [ok(true)]
+    answers.may_i_publish_a_page = [ok(false)]
+    answers.set_my_public_page = [ok(false)]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    expect(screen.queryByText('● Live to anyone with the link')).toBeNull()
+    expect(screen.queryByText(/Anyone with the link can open your page/)).toBeNull()
+    expect(screen.getByText(NOT_YET)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Make it members-only' }))
+    await settle()
+    expect(calls.filter((c) => c.fn === 'set_my_public_page').map((c) => c.args)).toEqual([
+      { p_on: false },
+    ])
+    expect(screen.queryByRole('button', { name: 'Make it members-only' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Publish my page' })).toBeNull()
+  })
+
+  it('an account that may publish keeps the switch', async () => {
+    answers.get_my_public_page = [ok(false)]
+    answers.may_i_publish_a_page = [ok(true)]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    expect(screen.getByRole('button', { name: 'Publish my page' })).toBeTruthy()
+    expect(screen.queryByText(NOT_YET)).toBeNull()
+  })
+
+  it('and its published page says so', async () => {
+    answers.get_my_public_page = [ok(true)]
+    answers.may_i_publish_a_page = [ok(true)]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    expect(screen.getByText('● Live to anyone with the link')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Make it members-only' })).toBeTruthy()
+    /* found in review: get_public_profile hands a stranger the name, the Snake best and the film
+       count with no setting asked, so "only what you set to Anyone" understated it */
+    const says = screen.getByText(/Anyone with the link can open your page/).textContent ?? ''
+    expect(says).not.toMatch(/only what you set/)
+    expect(says).toMatch(/name/)
+    expect(says).toMatch(/Snake best/)
+    expect(says).toMatch(/films/)
+    /* found in the second review: and member_since, which the page heads with "member since" */
+    expect(says).toMatch(/when you joined/)
+  })
+
+  /* ⚠️ never "may publish" from a read that failed, and never a card that silently vanished */
+  it('a failed read is said, with Retry — not the switch, and not nothing', async () => {
+    answers.get_my_public_page = [ok(false)]
+    answers.may_i_publish_a_page = [refused, ok(true)]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    expect(screen.getByText(/Couldn.t load who your page is open to/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Publish my page' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.queryByText(/Couldn.t load/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Publish my page' })).toBeTruthy()
   })
 })

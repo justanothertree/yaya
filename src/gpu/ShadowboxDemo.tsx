@@ -96,7 +96,9 @@ export function ShadowboxDemo({ running, setRunning, onAdapter }: Props) {
      and, when one is due, a box of your own to hide — the friend's first comes with their yes.
      Their boxes are kept back by the server; what arrives is the shadows each throws, and the GPU
      casts them from par, which throws the very same ones. ⚠️ NO PREVIEW: the shadows of the box you
-     hide are worked out on the server, and nobody's box is shown until the match is over. */
+     hide are worked out on the server, and nobody's box is shown until the match is over.
+     ✔ Play round n goes on the press; on a round that also hides a box it reads "…and hide this
+     box", because that one press hides it for good. */
   const [mRebuild, setMRebuild] = useState<Build>(emptyBuild())
   const [mHide, setMHide] = useState<Build>(emptyBuild())
   const [mShow, setMShow] = useState<Show>({ front: true, side: true, top: false })
@@ -160,7 +162,7 @@ export function ShadowboxDemo({ running, setRunning, onAdapter }: Props) {
       ? { hidden: peekBox.build, mine: peekBox.build, show: peekBox.show, curtain: false }
       : step === 'hide'
         ? { hidden: mHide, mine: mHide, show: mShow, curtain: false }
-        : lm.hasPending && mg && waiting(mg, mside)
+        : (lm.hasPending || lm.sending) && mg && waiting(mg, mside)
           ? {
               hidden: castOf(waiting(mg, mside)!),
               mine: mRebuild,
@@ -259,8 +261,15 @@ export function ShadowboxDemo({ running, setRunning, onAdapter }: Props) {
     setNote('A new round: the builder builds.')
   }
 
+  /* ⚠️ A CONTROL'S KEYS ARE ITS OWN, AND EVERY OTHER KEY IN HERE IS THE BOX'S. This asked
+     `e.target !== e.currentTarget` (only the wrapper's keys), which was the same thing while the
+     wrapper was the only other place the focus could be. A match's status line can hold the focus
+     now (tabindex -1, for Go's ending-pass answers), and a click on it puts the focus there rather
+     than on the wrapper: its keys went unanswered, and the arrows on to App's section arrows,
+     which left the Lab (third recheck, 3 Dec). */
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
+    const control = (e.target as HTMLElement).closest('button, input, select, textarea, [href]')
+    if (e.altKey || e.ctrlKey || e.metaKey || control) return
     const k = e.key.toLowerCase()
     const x = cursor % N
     const z = Math.floor(cursor / N)
@@ -324,9 +333,11 @@ export function ShadowboxDemo({ running, setRunning, onAdapter }: Props) {
           ? 'Your box to hide: build it and choose its lamps — those are the shadows they get.'
           : step === 'rebuild'
             ? `Round ${round} of ${mg.rounds}: build something that throws their shadows, in as few blocks as you can${mOwes ? ' — then hide a box of your own' : ''}.`
-            : lm.hasPending
-              ? 'Send it.'
-              : `${them} is rebuilding.`
+            : lm.sending
+              ? `Round ${round}: your rebuild is on its way.`
+              : lm.hasPending
+                ? 'Not sent yet: send it again.'
+                : `${them} is rebuilding.`
     const overIn = (s: 0 | 1, i: number) => overPar(mg.rebuilds[s][i], mg.clues[s === 0 ? 1 : 0][i])
     matchPanel = (
       <>
@@ -395,6 +406,7 @@ export function ShadowboxDemo({ running, setRunning, onAdapter }: Props) {
             {!minvited && (
               <button className="btn" onClick={play}>
                 ✔ Play round {round}
+                {mOwes ? ' and hide this box' : ''}
               </button>
             )}
           </div>

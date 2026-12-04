@@ -1661,7 +1661,7 @@ export function InstrumentRoom({
           helps whoever hid them, popped them out or is on the canvas. */}
       {!visualsShown && (
         <p className="muted inst-note">
-          Open the <strong>🎚️ Visualiser</strong> and pick <strong>Instrument</strong> to watch
+          Open the <strong>🌈 Visualiser</strong> and pick <strong>Instrument</strong> to watch
           yourself play.
         </p>
       )}

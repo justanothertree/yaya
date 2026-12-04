@@ -130,8 +130,9 @@ export function MancalaDemo() {
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), [])
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
-     the board over whatever else was showing; leaving it puts the toy back as it was. A chosen pit
-     is sown at once and waits for Send; the server sows it and the board comes back. */
+     the board over whatever else was showing; leaving it puts the toy back as it was. A tapped pit
+     is sown at once and sent, as it is on the call's table; the server sows it and the board
+     comes back. */
   const lm = useLabMatch('mancala')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()

@@ -343,7 +343,7 @@ export function SeedlingDemo({ running, setRunning, onAdapter }: Props) {
                 replant([], made)
               }}
             >
-              🛠 Make
+              🛠️ Make
             </button>
           </div>
           {mode === 'play' && (

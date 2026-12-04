@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -1610,3 +1610,287 @@ them. Three ways it could go:
 
 **If it keeps waiting:** nothing breaks. A non-rider at the stage has the line over the top of their
 toy for about 20 s a stop while a tour is going.
+
+---
+
+## 29. The shared read helper — what reached zero, and what of the audit is still open (2 Dec 2026)
+
+**What reached zero on 1 Dec is the lint rule's count**, not the audit. Every read of the shape the
+rule knows — `const { data } = await x.rpc | from | invoke(…)`, or `.then(({ data }) => …)` — goes
+through `read()` (`src/lib/read.ts`), so a failure there is said as one, and `no-restricted-syntax`
+refuses that shape as an **error** at a count of zero; the ratchet that counted it down is gone.
+
+⚠️ **THE AUDIT IS NOT DONE, and an earlier draft of this section said it was.** Every row of
+docs/2026-11-27-supabase-failure-audit.md was re-checked against main at 765b91a, by reading the
+code at each site, into **docs/2026-12-02-supabase-failure-status.md**. Of its 157 rows: **76 are
+fixed, 15 are fine by design, 3 say they failed but offer no Retry, and 63 are still open** — they
+take a failure as an answer in a shape the lint rule cannot see (`?? []` after a `Promise.all`,
+`if (error) return []`, a dropped write, a bare `getSession`). Of the 63:
+
+- **1 can lose data**: the park's "is this map on my account?" read (`mapsCloud.ts`). On a failure
+  it says the map is not shared and offers "⇪ Share this map", which overwrites the account's copy
+  with this browser's.
+- **3 misreport privacy**: Chronicle's sharing panel (shows sharing off while it is on), the friend
+  roster's cached empty list (every Certain chooser then says you have no friends), and the "Your
+  page" card vanishing on a blip — which on main can only hide the admin's live page, since only the
+  admin may publish (#514 changes this card).
+- **48 misreport the result**: a failure shown as an empty or "none" answer — the notification bell
+  (which also stops a friend's call ringing), the Feed, Chat's People list, Chronicle, Pictures, the
+  guestbook, the Circles card — or a write that failed shown as done, like the Snake challenge's
+  "told them ✓".
+- **11 are cosmetic.**
+
+The ledger file lists every one, worst first, with where it is and what a member sees.
+
+**The ask:** may these be the next batches, data loss and privacy first (the park's map read, then
+the three privacy rows), then the 48 by room, with the lint rule taught each new shape as its sites
+move so the count it guards is the audit's and not one shape's?
+
+**Released** (merge times EST; from #497 on, each with exact-head CI, a merge pinned to that SHA,
+post-merge CI and the live build checked for the merge commit):
+
+| PR   | What                                                                                           | Merged           |
+| ---- | ---------------------------------------------------------------------------------------------- | ---------------- |
+| #486 | Failed reads never shown as empty or saved back over real data                                 | 28 Nov, 6:40 AM  |
+| #494 | The helper itself, with the privacy and data-loss sites on it first                            | 29 Nov, 11:08 PM |
+| #496 | A ratchet on the bare-read count                                                               | 30 Nov, 1:00 PM  |
+| #497 | Chat                                                                                           | 30 Nov, 7:43 PM  |
+| #500 | Profile                                                                                        | 1 Dec, 7:32 AM   |
+| #502 | Profile call                                                                                   | 1 Dec, 8:05 AM   |
+| #503 | Account and Admin                                                                              | 1 Dec, 12:27 PM  |
+| #505 | The last four: your profile, pool names, the fund admin check, the game leaderboard's trophies | 1 Dec, 1:32 PM   |
+| #507 | The rule at error, the ratchet removed                                                         | 1 Dec, 1:41 PM   |
+| #506 | The relay's six: a check that could not be made is a 503, not a refusal                        | 1 Dec, 1:50 PM   |
+
+#506 went out under the Render rule: no WebSocket had been accepted by the running instance before
+the merge, and relay-smoke saw the new build answer afterwards.
+
+**What could not be verified from production**, and what stands in for it:
+
+- **The relay's new answers.** `/ice` and the import now answer 503 "could not check" when Supabase
+  cannot be asked, and `/ice` says how long its TURN credentials have left (`expiresIn`), so a call
+  lets dead credentials go. Making production give either needs a Supabase outage or a member's
+  token. `scripts/relay-fail-closed.test.mjs` and `src/voice/iceExpiry.test.ts` cover them, except
+  the three lines that attach `expiresIn` to `/ice`'s answer: the harness cannot mint TURN. If those
+  broke, the client falls back to trusting credentials for the half hour the relay promises.
+- **Investments' failure paths for an admin**: Retry, a failed portfolio read, and signing out while
+  on "All accounts". They need a signed-in admin; the Browser pane has no session, so they rest on
+  `src/sections/Investments.admin.test.tsx`. On the live site: sign out while on All accounts, and
+  the sample page should show no member's account.
+- **`setMembers([])` in the sign-out reset.** A defensive line no screen can reveal, so no test can
+  tell it is there. It is kept on purpose; 7391becf says so.
+
+---
+
+## 30. What a new member's first walk-through raised (1 Dec 2026)
+
+A friend-tester account (@gemini) went through the signed-in site as a new member, made a circuit, a
+song, an animation and a minion, and built a profile from them. The bugs in that report are being
+fixed in their own PRs: #509, #510 and #512–#516 (#509, #510 and #515 were live, the rest still
+open, when this was written).
+These six are design calls, so they are asked rather than built. Each was traced in the
+code; the file references are to main at cd06a2a.
+
+### 30a. Where does a signed-in member land?
+
+**Already built.** An empty or unknown hash resolves to Home for everybody (`sectionOf`,
+`src/nav/places.ts:297-305`), signing in sends you to Home (`src/App.tsx:1343-1345`), and the PWA's
+`start_url` is `/`. Home is the public portfolio (`EvanCook`); being signed in adds exactly one tile
+(Chat). There is no member home and no stored landing preference. It is that way on purpose so far:
+AcceptInvite's last screen offers two doors, "Take a look around" (Home, because "Home is what this
+place actually is") and "See who's here" (Chat, which its comment calls "the one screen that is
+immediately full" for a newcomer, since using the invite makes the friendship)
+(`AcceptInvite.tsx:203-238`). The phone bar already puts Home then Feed first for members.
+
+**The ask.** Three ways it could go:
+
+- **Keep it** (as built): the résumé is the front door for everybody; members reach Feed through
+  the nav or the phone bar's second slot.
+- **Members land on Feed**, only when there is no hash or straight after signing in; a typed `#home`
+  still opens the portfolio, and visitors are unchanged. The cost: a brand-new member's first Feed
+  is thin, because the only friendship a signup creates is with whoever invited them (6ec10877).
+- **A member home**: a new page, or a members' band at the top of Home (what is due in Chronicle,
+  unread chat, friends' recent activity) above the portfolio. The most work.
+
+**Recommendation: members land on Feed**, and AcceptInvite keeps its two doors for the very first
+visit, where Chat is the full screen. It is a small, pure change to the landing rule (a function of
+hash and viewer, testable beside `sectionOf`), it matches the phone bar, and it keeps the portfolio
+where a visitor and a typed link expect it. A thin early Feed is better answered by its own empty
+state (who invited you, what to try) than by landing on a résumé.
+
+**If it keeps waiting:** nothing breaks. Every member's visit starts on the résumé.
+
+### 30b. The top nav: 13 links for a new member — group them?
+
+**Already built.** One list, `PLACES` (`src/nav/places.ts:58-198`), drives the desktop strip, the
+phone launcher and the arrow keys. A member with no finance access who is not an admin gets 13:
+Home, Feed, Circuit, Ratings, Chat, Chronicle, Account, Games, Visualiser, Instrument, Paint, Lab,
+Contact. Evan gets 15. The strip scrolls sideways with an edge fade and ‹ › arrows on a mouse
+(7bd67f85); below 820px it is replaced by a five-item bottom bar and a ☰ launcher. Account is also
+in the ⚙ menu, so it is listed twice.
+
+**Measured** (1 Dec, Browser pane, Chromium, default text size): with a member's 13 labels in the
+real strip, at **1440px it is 38px too narrow** and Contact is off the end; at **1280px it is 165px
+short** and Paint, Lab and Contact are off the end. Evan's 15 are longer still. (The preview
+workbench does not sign the nav in, so the four member-only labels were cloned into the live strip
+from an existing link; the CSS that lays them out is the real one.)
+
+**The ask.** You suggested about five: Feed, Chat, Trackers, Play and the account menu. Three ways:
+
+- **Keep it** (as built): the strip scrolls and says so.
+- **Thin it**: drop the duplicate Account link (the ⚙ menu has it) and move Contact to the footer
+  beside GitHub and LinkedIn. 13 becomes 11 with no new concept.
+- **Group it**: **Home, Feed, Chat, Trackers ▾** (Circuit, Ratings, Chronicle, and Investments for
+  those who have it) **and Play ▾** (Games, Visualiser, Instrument, Paint, Lab), with Account, Admin
+  and Contact in the ⚙ menu or the footer. The groups would be a field on each place in `PLACES`,
+  never a second list (the header of places.ts records Paint going missing from the phone for its
+  whole life because of a second list), so the launcher and the arrow keys keep one order.
+
+**Recommendation: group it, as above.** It is your five plus Home, which stays because it is also
+where visitors are. Two things to know: a hidden link also hides the party rings drawn inside it
+(`App.tsx:2074-2088`), so a group header should show a ring if any room in it has somebody; and
+the grouping needs its own test that every offered place is reachable in the rendered nav —
+`places.test.ts` pins who is offered what and the hash routing, which a grouping cannot break, but
+nothing renders a nav and asks whether a place made it into a group.
+
+**If it keeps waiting:** nothing breaks. The strip goes on scrolling.
+
+### 30c. "＋ Add contact & payment details" in Account
+
+**Already built.** Under "Your info", a member without finance who has never filled any of them sees
+one button (`AccountSettings.tsx:418-429`). Behind it: Phone, Birthday, Address, Venmo, Cash App,
+Zelle, under "Contact & payment details", with "Optional, and nothing on the site asks for them…"
+and a line saying only you and Evan can see them. The fields were once shown to everybody, and
+nine people were asked for their address and their Venmo to vote on films; one filled them in.
+They were hidden, and the button came back as "one quiet button that says what it is for"
+(3231e896, 5 Sep).
+
+**The ask.** It reads corporate, and "Contact" already names the email field above it; a birthday
+is neither contact nor payment. Three ways:
+
+- **Keep it** (as built).
+- **Reword it** to what is behind it, plainly: **"＋ More about you (optional)"**, with the opened
+  heading "More about you" and the "nothing on the site asks for them" line unchanged. Copy only.
+- **Remove the door for non-finance members**, keeping it only for anybody who already saved
+  something there (so it can still be cleared). This reverses 3231e896.
+
+**Recommendation: reword it**, as above. It keeps your 5 Sep decision and only changes words.
+
+**If it keeps waiting:** nothing breaks.
+
+### 30d. Chronicle, Pool, and Circles vs Circuits are not clear to a newcomer
+
+**Already built.**
+
+- **Chronicle** (🗓 in the nav) is a stopwatch for what you are doing plus goals by horizon, with a
+  Friends half. Signed-out visitors get a two-line explanation; the signed-in room shows only the
+  heading, because you asked for it to need no reading (`Chronicle.tsx:1215-1231`).
+- **Pool** is a Ratings tab (`🎲 Pool`, id and links still `watchlist`): a shortlist friends add to
+  and vote on, with 🎲 Pick for us. The Ratings subtitle still says "reviews & watchlist", which went
+  stale with the 30 Jul rename. The Lab's eight-ball toy is also called Pool.
+- **Circuit** means three things: the room, a group (the 👥 Circuits tab, "A circuit is your crew"),
+  and your own board ("Your Circuit", "Claim your Circuit"). **Circles** are the named friend lists
+  behind "Certain friends" (Account → Your circles), but the word is also used loosely for circuits
+  and co-members: Ratings' subtitle "shared with your circles" (true of a review on a circuit, and
+  not of one kept to yourself, nor of a pool, which since 5 Sep is just you, your friends or people
+  you picked), Chat's subtitle
+  "your friends, your circles, and everyone you can add" (`ChatPage.tsx`) and its section "People
+  in your circles". Account shows "Your circuits & friends" directly above "Your circles".
+
+**The ask.** Options per name:
+
+- **Chronicle**: keep the name and give the signed-in heading one short subtitle, as the Circuit has
+  (for example "Time what you do. Aim at what matters."); or rename it ("Tracker", "Day"), keeping
+  `#chronicle` as an alias.
+- **Pool**: keep "🎲 Pool" and fix only the stale subtitle; or rename the Ratings tab ("🎲 Pick one")
+  so only the Lab toy is called Pool.
+- **Circles vs Circuits**: keep "circle" for the friend lists only and replace the loose uses with
+  what each one means; or rename the friend lists ("Friend lists") and leave "circles" loose.
+  Never "friends" for Chat's section: it holds everyone in your directory who is neither a friend
+  nor asking to be one — circuit co-members, and people you have asked who have not answered
+  (`usePeople.ts`, `rel` none or out) — listed below Friends, after the group rooms.
+  Separately, whether one person's board needs its own word ("your board").
+
+**Recommendation:** Chronicle keeps its name and gains the one-line subtitle; Pool keeps its name and
+the stale subtitle is fixed; "circle" is reserved for the friend lists, and each loose use says
+what it means: Ratings' subtitle drops its audience ("reviews & pool"), because a review goes to a
+circuit or to you alone and a pool to you, your friends or picked people, and one phrase cannot
+name them all; Chat's subtitle
+becomes "your friends, your circuits, and everyone you can add"; Chat's section becomes plain
+"Others". All copy, no routes change. A one-word nav rename would need an alias, which
+`places.test.ts` already enforces.
+
+**If it keeps waiting:** nothing breaks; newcomers keep guessing.
+
+### 30e. First-run guidance in four rooms
+
+**Already built.**
+
+- **Visualiser**: with nothing live, the stage shows one muted line along its bottom edge ("Nothing
+  playing on anything yet. Drop a track on this page, use your mic, or play the instrument"), with
+  `pointer-events: none` and no button. Every source is on the 🔊 Sound tab; the panel opens on
+  ◉ Modes on purpose.
+- **Instrument**: "New in Instrument" (your 16 Nov request) shows to everybody until Got it, and sits
+  between the keys and the 1-2-3 starter row, so a newcomer reads a changelog for things they have
+  never used before reaching the steps. The starter row never mentions Keep.
+- **Chat**: on a desktop no conversation opens by itself, and the right half says only "Pick a friend
+  or a room to start reading." Phones hide that empty half.
+- **Keep**: Instrument's ⬇ Keep this song is inside 📁 Songs, closed by default, by your 14 Nov call
+  (f48c9fab). Paint's ⬇ Keep is visible and was already enlarged on 11 Oct (cb825e30), in a row of
+  six under the paper — on every screen size, since the paper is ordered first on a phone too.
+
+**The ask, and a recommendation for each:**
+
+- **Visualiser**: keep it; or open on 🔊 Sound when nothing is live; or **put three buttons on the
+  empty stage — 🎵 Open a track, 🎤 My mic, 🎹 Play the instrument** (recommended: an empty stage
+  should offer the way out, and the buttons go as soon as anything plays).
+- **Instrument news**: keep it; **or move it below the song area** (recommended: it stays under the
+  keys, which its comment requires, and the starter row comes first); or show it only to returning
+  visitors, which needs a "has been here" signal that does not exist.
+- **Chat**: keep the sentence; or open the latest conversation (not recommended: opening one marks it
+  read and changes the bell); **or fill the empty half with how to start** — who invited you, the
+  Lounge, how to add a friend (recommended).
+- **Keep**: keep it; or add a fourth starter step, "4. Keep it — 📁 Songs" — but the starter row
+  goes away the moment the song has a layer (`SongControls.tsx:225`), so that step would vanish
+  exactly when there is first something to keep; **or a one-line hint that appears after the first
+  layer and points at 📁 Songs → ⬇ Keep, until the first Keep** (recommended: it is on screen at the
+  moment it is needed and does not reverse your 14 Nov call); or put Keep back in the transport once
+  a song has a layer. Paint: leave it as enlarged on 11 Oct.
+
+**If it keeps waiting:** nothing breaks; first visits stay harder than they need to be.
+
+### 30f. Circuit: "Add me" on a circuit you are already on, and which circuit you are viewing
+
+**Already built — and the first half is a bug, found while tracing this.** A circuit's card decides
+"✓ you're on this board" from the Circuit store, but creating or joining a circuit refreshes only the
+circuit list and your claims (`CircuitsPanel.tsx:60-69`), never the store. For a brand-new member
+that heals itself: their first circuit writes a new board to `circuit_people`, which the store does
+watch, so it reloads within a moment. It does not heal for a member who **already owns a board**
+(only `circuit_person_groups` is written, which the store does not watch) or one who got a **claim**
+filed instead (only `circuit_person_claims`). Their card goes on offering "➕ Add me" for a circuit
+they are on, or waiting on, until the room is re-entered, and the store's "You're not in a circuit
+yet…" notice can stay with it.
+
+⚠️ **And pressing it is not always harmless.** A member with no board who joins a circuit holding an
+unclaimed person of the same name gets a CLAIM filed, not a board (`_circuit_add_self`, case b,
+migration 20261122233938). The stale card then offers "➕ Add me" rather than "Waiting for an
+admin…", and adding under any other name creates a second board beside the pending claim — the very
+thing the card hides Add me to prevent.
+
+The second half is a design call. The 👥 picker appears only from two circuits up; the heading is
+always "The Circuit"; with one circuit the view is "all", which for a new member includes Evan's
+public board; and no tab prints which circuit you are looking at.
+
+**The ask.**
+
+- **"Add me"**: may I fix it? Given the second-board case above, I would rather not wait. The
+  smallest fix is to refresh the store after a create or join succeeds; the alternative is adding
+  circuit membership to the store's realtime, which refetches for every member on every membership
+  change (coalesced at 180ms). **Recommendation: refresh after
+  create or join**, test-first, in its own PR.
+- **Which circuit**: keep it; **or always name it** — the circuit's name (or "All circuits") under the
+  heading, and the picker from one circuit up (recommended); or default the view to your own circuit
+  once you have one, which also changes Ratings, because the two share `circuit_view_group`.
+
+**If it keeps waiting:** nothing breaks. A new circuit's card is wrong until you leave and come back,
+and a newcomer cannot tell their circuit from Evan's public board.

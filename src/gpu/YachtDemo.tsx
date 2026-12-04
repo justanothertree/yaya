@@ -167,15 +167,25 @@ export function YachtDemo() {
   }, [game.over])
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). The server
-     rolls every die (yachtRoom.ts): a hold, or a box, is chosen on the dice it rolled, proposed and
-     sent, and the next roll comes back with the board. */
+     rolls every die (yachtRoom.ts): Roll again, with the dice kept, and each score box go on the
+     press, and the next roll comes back with the board.
+     ⚠️ A BOX THAT WOULD SCORE 0 ASKS ONCE, IN PLACE: it turns into "Cross out?" and a second
+     press on it sends, while any other press only takes the question away. Crossing out is for
+     good, and the boxes are rows 44 by 32 px — Choice sits right above Yacht — so a slip one row
+     off would have spent a 50-point box for nothing. The question is on the box itself, and
+     nothing above it moves, so the second press lands where the first did. */
   const lm = useLabMatch('yacht')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()
   const mg = inMatch ? (lm.shown as YachtGame | null) : null
   const [mHeld, setMHeld] = useState([false, false, false, false, false])
+  /** the box asking whether to cross it out, after one press on it would have scored 0 */
+  const [asking, setAsking] = useState<Cat | null>(null)
   const rollKey = mg ? `${mg.log.length}|${lm.hasPending}` : ''
-  useEffect(() => setMHeld(mg ? [...mg.g.held] : [false, false, false, false, false]), [rollKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setMHeld(mg ? [...mg.g.held] : [false, false, false, false, false])
+    setAsking(null)
+  }, [rollKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const wasInMatch = useRef(inMatch)
   useEffect(() => {
     if (wasInMatch.current && !inMatch) fresh('bot')
@@ -264,6 +274,23 @@ export function YachtDemo() {
     const g = mg?.g ?? null
     const rolledM = !!g && g.rolls < 3 && !mg!.need
     const canDecide = lm.canPlay && rolledM
+    /** a question asked is only ever about the dice on the table, while the turn is still yours */
+    const asked = canDecide ? asking : null
+    /** any press while a box asks only takes the question away: true if one did */
+    const unask = () => {
+      if (asked === null) return false
+      setAsking(null)
+      return true
+    }
+    const scoreBox = (k: Cat) => {
+      if (asked !== null) {
+        setAsking(null)
+        if (asked === k) lm.play({ box: k })
+        return
+      }
+      if (g && score(g.dice, k) === 0) setAsking(k)
+      else lm.play({ box: k })
+    }
     const myCard = g?.cards[me] ?? {}
     const theirCard = g?.cards[them] ?? {}
     /* what the other side last scored, from the log: the dice as they lay, and the box */
@@ -312,7 +339,9 @@ export function YachtDemo() {
                         : `Die ${i + 1}, not rolled yet`
                     }
                     disabled={!canDecide || g.rolls === 0}
-                    onClick={() => setMHeld((h) => h.map((x, k) => (k === i ? !x : x)))}
+                    onClick={() => {
+                      if (!unask()) setMHeld((h) => h.map((x, k) => (k === i ? !x : x)))
+                    }}
                     style={rolledM ? undefined : { opacity: 0.45 }}
                   >
                     <DieFace face={d} />
@@ -322,7 +351,9 @@ export function YachtDemo() {
               <div className="lab-controls yt-roll">
                 <button
                   className="btn"
-                  onClick={() => lm.play({ hold: mHeld })}
+                  onClick={() => {
+                    if (!unask()) lm.play({ hold: mHeld })
+                  }}
                   disabled={!canDecide || g.rolls === 0 || mHeld.every(Boolean)}
                 >
                   🎲 Roll again ({g.rolls} left)
@@ -352,16 +383,18 @@ export function YachtDemo() {
                           <span className="yt-done">{myCard[k]}</span>
                         ) : (
                           <button
-                            className="yt-box"
+                            className={`yt-box${asked === k ? ' is-asking' : ''}`}
                             disabled={!could}
                             aria-label={
-                              could
-                                ? `Score ${score(g.dice, k)} in ${BOXES[k][0].toLowerCase()}`
-                                : `${BOXES[k][0]}: open`
+                              asked === k
+                                ? `Cross out ${BOXES[k][0]}? Press again to score 0 in it`
+                                : could
+                                  ? `Score ${score(g.dice, k)} in ${BOXES[k][0].toLowerCase()}`
+                                  : `${BOXES[k][0]}: open`
                             }
-                            onClick={() => lm.play({ box: k })}
+                            onClick={() => scoreBox(k)}
                           >
-                            {could ? score(g.dice, k) : '·'}
+                            {asked === k ? 'Cross out?' : could ? score(g.dice, k) : '·'}
                           </button>
                         )}
                       </td>
@@ -380,6 +413,12 @@ export function YachtDemo() {
             </table>
           </div>
         )}
+        {/* below the card, so the question never moves the box it is about */}
+        <p className="muted yt-said" aria-live="polite">
+          {asked
+            ? `Nothing scores in ${BOXES[asked][0].toLowerCase()} with these dice. Press Cross out? again to score 0 there for good, or anything else to keep it open.`
+            : ''}
+        </p>
         <MatchSend lm={lm} />
       </div>
     )

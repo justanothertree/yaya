@@ -248,7 +248,7 @@ export function SettingsMenu({
             onProfile()
           }}
         >
-          <span>🪪 My profile</span>
+          <span>🧑 My profile</span>
           <span className="muted">›</span>
         </button>
       )}

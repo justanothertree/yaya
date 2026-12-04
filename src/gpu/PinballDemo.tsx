@@ -357,7 +357,7 @@ export function PinballDemo({ running, setRunning, onAdapter }: Props) {
               aria-pressed={mode === 'build'}
               onClick={() => setMode('build')}
             >
-              🛠 Build
+              🛠️ Build
             </button>
           </div>
           {mode === 'play' && (

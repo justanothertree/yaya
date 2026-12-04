@@ -435,8 +435,66 @@ export const TRIAL = {
   passed: 136,
   crashed: 140,
   dust: 144,
+  /** how many friends' ghosts are in the ghost buffer (trialsGhost.ts, on a call) */
+  ghosts: 148,
   bytes: 160,
 } as const
+
+/**
+ * A friend's ghost as the shader draws it, one `struct Ghost` in a storage buffer: the chassis
+ * (x, y, angle, lean), and each wheel (x, y, spin, and in the rear's last float the ghost's
+ * colour, an index into GHOST_TINTS).
+ *
+ * ⚠️ A STORAGE BUFFER, NOT AN ARRAY IN THE UNIFORM, because wgslLayout — the only second opinion
+ * a hand-packed struct has here — could not read an `array<…>` member and used to skip it
+ * silently: measured on a struct of u32, u32, `array<vec4f, 33>`, f32, it put the f32 at 8 where
+ * WGSL puts it at 544. It throws on one now; this keeps the uniform out of that question entirely.
+ */
+export const GHOST = { body: 0, rear: 16, front: 32, bytes: 48 } as const
+/** every friend on a full call (CALL_HARD_LIMIT 12, less you) */
+export const MAX_GHOSTS = 11
+/**
+ * The ghosts' tints, by colour index, as the shader's ghost_tint and the legend's dots both use
+ * them (trials.test.ts reads the shader's and holds the two together). Six, so on a full call two
+ * friends can share one; the legend says which is whose.
+ */
+export const GHOST_TINTS: readonly (readonly [number, number, number])[] = [
+  [0.25, 0.85, 1],
+  [1, 0.4, 0.75],
+  [0.55, 1, 0.35],
+  [0.75, 0.55, 1],
+  [1, 1, 1],
+  [0.2, 1, 0.75],
+]
+
+/** a ghost's pose at one frame: what `struct Ghost` holds, and what trialsGhost.ts's ghostAt says */
+export type GhostPose = {
+  /** x, y, angle, lean */
+  body: readonly [number, number, number, number]
+  /** x, y, spin */
+  rear: readonly [number, number, number]
+  front: readonly [number, number, number]
+  /** an index into GHOST_TINTS, any whole number */
+  colour: number
+}
+
+/**
+ * Up to MAX_GHOSTS poses into the ghost buffer, in `struct Ghost`'s layout; how many it wrote is
+ * what `Trial.ghosts` says (packTrial).
+ */
+export function packGhosts(
+  poses: readonly GhostPose[],
+  into = new ArrayBuffer(MAX_GHOSTS * GHOST.bytes),
+): ArrayBuffer {
+  const fl = new Float32Array(into)
+  poses.slice(0, MAX_GHOSTS).forEach((g, k) => {
+    const at = (k * GHOST.bytes) / 4
+    fl.set(g.body, at + GHOST.body / 4)
+    fl.set([...g.rear, g.colour % GHOST_TINTS.length], at + GHOST.rear / 4)
+    fl.set([...g.front, 0], at + GHOST.front / 4)
+  })
+  return into
+}
 
 /** the baked distance field's spacing, metres a texel */
 export const TEXEL = 1 / 8
@@ -503,6 +561,8 @@ export type Frame = {
   course: Course
   passed: number
   dust: number
+  /** friends' ghosts on a call, at this frame of your clock; none drawn when absent */
+  ghosts?: readonly GhostPose[]
 }
 
 export function packTrial(f: Frame, segments: number, into = new ArrayBuffer(TRIAL.bytes)) {
@@ -531,6 +591,7 @@ export function packTrial(f: Frame, segments: number, into = new ArrayBuffer(TRI
   fl[TRIAL.passed / 4] = f.passed
   fl[TRIAL.crashed / 4] = b.crashed ? 1 : 0
   u[TRIAL.dust / 4] = f.dust
+  u[TRIAL.ghosts / 4] = Math.min(f.ghosts?.length ?? 0, MAX_GHOSTS)
   return into
 }
 

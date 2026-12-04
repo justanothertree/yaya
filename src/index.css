@@ -1494,7 +1494,7 @@
   /**
    * Takes the slack and gives it back, so the buttons never move.
    *
-   * The second line swaps between "3 in call" and "🗣 Alice, Bob" as people talk, and without
+   * The second line swaps between "3 in call" and "🗣️ Alice, Bob" as people talk, and without
    * `flex: 1` + hidden overflow that width change pushed every control sideways — so the
    * mute button moved under your cursor exactly when someone started speaking, which is
    * precisely when you are most likely to be reaching for it.
@@ -1656,7 +1656,7 @@
   color: var(--grn, #22cc78);
 }
 .voice-row-label.is-talking::before {
-  content: '🗣 ';
+  content: '🗣️ ';
 }
 /* the level bar, with the threshold marked on it */
 .mic-meter {
@@ -4896,6 +4896,25 @@ section[id] {
 /* Edge arrow buttons */
 .back-to-top {
   right: 12px;
+}
+/**
+ * ⚠️ THE FOOTER'S ICONS KEEP CLEAR OF THE BUTTON ABOVE, because the button is fixed and they are
+ * not. They end the footer's row, flush with the page's right gutter, and the gutter is narrower
+ * than the button's footprint — 12px in, 44px wide (48 at ≤700px), so it reaches 56-60px from the
+ * edge, and the gutter is as little as ~10px on a phone. Scrolled to the bottom, the stylesheet's
+ * own numbers put back-to-top over LinkedIn from about 470 to 1720px wide, and at z-index 30 it
+ * takes the click there: LinkedIn goes back to the top instead.
+ *
+ * 56px of their own, in PIXELS because the root size is fluid and the button is not, takes the
+ * worst case (a 10px gutter against 60px) clear by about 6px. On the icons and not on the row, so
+ * the copyright line gets no narrower; where the row wraps on a narrow phone the icons start their
+ * own line at the left, where this margin is empty space beside them.
+ */
+.footer-icons {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+  margin-inline-end: 56px;
 }
 @media (max-width: 700px) {
   .back-to-top {
@@ -13068,11 +13087,38 @@ a.cz-msg-author:focus-visible {
 .profile-canvas-tile .muted {
   font-size: 0.72rem;
 }
-/* ⚠️ The tools keep their absolute top-right corner — they are about 1.2rem tall and the
-   tile is 3.4rem, so they fit inside it. What the tile needs is room not to run underneath them,
-   and only while it is the selected one, since that is the only time they exist. */
+/* ⚠️ The tools stay absolute here, inside the tile, but NOT in its corner: the grip hangs over
+   that corner above them (z-index 4 to their 3) and covered the top of ✕, so a press on Remove
+   picked the block up instead. So they sit UNDER the grip. It reaches 26px − 0.55rem into the
+   cell, and further at a large root, where its own glyph sets its height; 1.6rem clears it at
+   both ends of the root's range, and a mouse's bar still ends inside a 3.4rem tile (a finger's
+   does not — see the rule after this one).
+
+   ⚠️ DOWN, NOT LEFT. Stepping them left by the grip's width took that 0.25rem + 40px from the
+   selected tile's name, and a third-width tile on a page set to the column width does not have
+   it: the padding came to more than the cell, so the name got nothing and the tile stuck out past
+   its own cell. The tile has height to spare and no width to spare, so the room it keeps on its
+   right is back to what it was. scripts/profile-tools-grip.test.mjs asks all three — clear of the
+   grip, inside the tile, room for the name — of a mouse and a finger, wide and narrow.
+
+   ⚠️ THAT ROOM IS NOT THE WHOLE BAR WITH A MOUSE. 7.5rem was set when the bar had five buttons; a
+   mouse gets seven now (a finger gets three), so in a narrow tile the bar still lies over the end
+   of the name, lower down than it used to. What the room does promise is a tile that never pads
+   itself past its own cell. */
+.profile-canvas.is-arranging .profile-canvas-tools {
+  top: 1.6rem;
+}
 .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
   padding-right: 7.5rem;
+}
+/* ⚠️ A finger's buttons are 34px, too tall to fit under the grip in a 3.4rem tile — so the tile
+   being worked on grows to hold them (their top, the buttons, the bar's own padding, and the
+   0.25rem they used to keep from the corner) rather than letting them hang into the gap below,
+   where the next row's grip is. From 700px only: below that the tools step left instead. */
+@media (min-width: 700px) and (hover: none) and (pointer: coarse) {
+  .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
+    min-height: calc(1.6rem + 34px + 0.3rem + 0.25rem);
+  }
 }
 .profile-canvas.is-arranging .profile-canvas-cell.is-selected {
   outline-offset: 2px;
@@ -13085,8 +13131,15 @@ a.cz-msg-author:focus-visible {
     min-height: 2.5rem;
     padding: 0.3rem 0.55rem;
   }
+  /* ⚠️ and here the tools step LEFT of the grip, not under it: a 2.5rem tile has no height to
+     put them below it, and every tile is the full width, so the room is there to give */
+  .profile-canvas.is-arranging .profile-canvas-tools {
+    top: 0.25rem;
+    right: calc(0.5rem + 40px);
+  }
   .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
-    padding-right: 4.5rem;
+    /* the 4.5rem it always kept, plus the 0.25rem + 40px the tools stepped left */
+    padding-right: calc(4.75rem + 40px);
   }
 }
 .profile-canvas-cell.is-target {
@@ -13512,6 +13565,40 @@ a.cz-msg-author:focus-visible {
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   backdrop-filter: blur(3px);
 }
+/**
+ * ⚠️ IN THE FULL EDITOR THE TOOLS ARE A ROW ABOVE THE BLOCK, NOT A LID ON IT.
+ *
+ * Arrange mode was given room for them (its tile pads its right side, above); the full editor never
+ * was, and there the cell holds the REAL block. So the bar lay across the top of the selected card
+ * — over its heading, and over anything right-aligned in its head — at 88% opacity with a blur,
+ * which is to say unreadably, on exactly the block you had just picked to work on. On touch the
+ * buttons are 34px and it covered a line or two.
+ *
+ * ⚠️ RELATIVE, NOT STATIC. In flow is the point, but a static box paints underneath the absolute
+ * `.profile-canvas-pick` (z-index 2) that covers the whole cell, so every press on a tool would
+ * select the block instead. Relative keeps it in flow and still stacks it above the pick.
+ *
+ * ⚠️ THE RIGHT MARGIN CLEARS THE GRIP, and that is a second fix in the same line: the grip hangs
+ * over the cell's top-right corner (right 0.5rem, 34px wide, about 17px down, z-index 4), and with
+ * the bar pinned to that corner the stylesheet's own numbers put it over the top of ✕ — a press on
+ * the upper part of Remove would pick the block up instead. Arrange mode has the same corner and
+ * clears it the other way, UNDER the grip rather than beside it, because there the tools sit on a
+ * tile with no width to spare (`.profile-canvas.is-arranging .profile-canvas-tools`). Here they
+ * have a row of their own, so stepping left costs the block nothing.
+ *
+ * The cost is that selecting a block grows its cell by this row, so the blocks after it shift
+ * down while it is selected. Reserving the room in the block instead would shift them just the
+ * same; the only layout that does not move is one where the bar covers something.
+ */
+.profile-canvas:not(.is-arranging) .profile-canvas-tools {
+  position: relative;
+  top: auto;
+  right: auto;
+  width: fit-content;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin: 0 calc(0.5rem + 40px) 0.35rem auto;
+}
 /* ⚠️ NO PRESSED RULE OF ITS OWN. There was one — `border-color` and `color: var(--accent)`, written
    for a bordered button — and on a `.btn` filled with the accent it put the pressed ▮/▮▮/▮▮▮/⇔
    glyph in the same colour as its own background, so the chosen width was the one you could not
@@ -13678,6 +13765,29 @@ a.cz-msg-author:focus-visible {
   .profile-canvas-cell.is-alone > .profile-block {
     max-width: 100%;
   }
+}
+
+/**
+ * The Song block's picker: a STACK, one thing per line — see SongPicker.
+ *
+ * ⚠️ It was a flex row that could not wrap, holding a dropdown that will not shrink below its
+ * longest song name, so whatever sat beside the dropdown paid for it: the autoplay sentence came
+ * out one or two words a line. `minmax(0, 1fr)` keeps the column the panel's width whatever is in
+ * it, and the dropdown may be narrower than its longest option — the name clips inside it — rather
+ * than widening the panel. The same rule `.profile-song-picked li .viz-select` gives the track
+ * rows below.
+ */
+.profile-song-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.profile-song-pick > select {
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .profile-song-auto {
@@ -21484,6 +21594,11 @@ button.chron-runnote-n {
    needs cutting again -- and a long word must not push the row past its card */
 .feed-quote {
   font-size: 0.86em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* a Lab note's recorded result, out of the same 80 characters, so it wraps the same way */
+.feed-result {
   min-width: 0;
   overflow-wrap: anywhere;
 }

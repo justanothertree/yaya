@@ -22,6 +22,10 @@ import { devFriends } from '../lab/social/friends'
  *   pace=0.25                        the party tour's timers (bus.ts's †) run this fast: 0 < pace
  *                                    <= 1, anything else is 1 (bus.ts's knobs says why only faster).
  *                                    Give every tab the same pace — it is read by each, not sent
+ *   admin=1                          this tab's Lab lists the toys the owner hid, as an admin's
+ *                                    does (GpuLab's devAdmin). Only the listing: no owner tools, no
+ *                                    catalog call, no session. Which toys are hidden is the
+ *                                    catalog's answer, as in production
  * The tab remembers its identity in sessionStorage and goes on to the Lab; a reload keeps it.
  * Close the tab, or open `#dev-call?off=1`, to leave.
  *
@@ -50,6 +54,8 @@ type Cfg = {
   unfriend?: string[]
   /** the party tour's pace, read by useBus's devPace */
   pace?: number
+  /** this tab lists hidden toys as an admin's Lab does (GpuLab's devAdmin) */
+  admin?: boolean
 }
 type Msg =
   | { t: 'here'; id: string; name: string; stranger: boolean; unfriend?: string[] }
@@ -73,17 +79,18 @@ function readCfg(asked: string): Cfg | null {
       id: /^[0-9a-f-]{36}$/.test(q.get('id') ?? '')
         ? q.get('id')!
         : `dev-${Math.random().toString(36).slice(2, 8)}`,
-      name: (q.get('name') ?? 'Tab').slice(0, 20),
+      name: (q.get('name') ?? 'Tab').slice(0, 40),
       kind: KINDS.includes(kind) ? kind : 'dm',
       stranger: q.get('stranger') === '1',
       meter: q.get('meter') === '1',
       unfriend: (q.get('unfriend') ?? '')
         .split(',')
-        .map((n) => n.trim().slice(0, 20))
+        .map((n) => n.trim().slice(0, 40))
         .filter(Boolean),
     }
     const pace = Number(q.get('pace'))
     if (q.has('pace') && pace > 0 && pace <= 1) cfg.pace = pace
+    if (q.get('admin') === '1') cfg.admin = true
     sessionStorage.setItem(KEY, JSON.stringify(cfg))
     location.hash = '#lab'
     return cfg

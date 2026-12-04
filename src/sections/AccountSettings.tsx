@@ -25,6 +25,9 @@ import { PhoneAlertsCard } from '../notify/PhoneAlertsCard'
 import { Toast } from '../circuit/ui/Toast'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { loadMyCircuits, loadMyDetails } from './accountReads'
+import { loadPublishing, publishingChanged } from '../profile/profileReads'
+import { useRead } from '../lib/useRead'
+import { followHere } from '../nav/followHere'
 import { readNicknames, maySaveNicknames, type NicknamesRead } from './nicknamesRead'
 import {
   backupName,
@@ -236,7 +239,14 @@ type MyProfile = {
 }
 
 /** exported for its test (AccountSettings.reads.test.tsx) */
-export function MemberProfileCard({ canFinance }: { canFinance: boolean }) {
+export function MemberProfileCard({
+  canFinance,
+  onRenamed,
+}: {
+  canFinance: boolean
+  /** the handle row saved a new handle — the page's link to your page follows it */
+  onRenamed?: (name: string) => void
+}) {
   const sb = useMemo(() => getSupabaseClient(), [])
   /* opened by hand this visit. Not persisted, because once anything is filled in `hasSerious`
      keeps the block open by itself — and an empty section that stays expanded forever because
@@ -358,7 +368,10 @@ export function MemberProfileCard({ canFinance }: { canFinance: boolean }) {
           <HandleRow
             sb={sb}
             username={form.username}
-            onRenamed={(name) => setForm((f) => (f ? { ...f, username: name } : f))}
+            onRenamed={(name) => {
+              setForm((f) => (f ? { ...f, username: name } : f))
+              onRenamed?.(name)
+            }}
           />
         )}
       </div>
@@ -1237,27 +1250,23 @@ function BackupCard() {
  * ⚠️ IT SAYS WHAT CHANGES, in the words of the thing that changes. Not "make profile public"
  * — what actually happens is that the blocks you already marked "Anyone" stop meaning "any
  * member" and start meaning anyone at all, which is a sentence somebody can act on.
+ *
+ * ⚠️ AND IT IS ONLY OFFERED TO AN ACCOUNT THAT MAY USE IT. `get_public_profile` opens a page only
+ * while `may_publish_a_page` admits its owner — the admin alone, today — and the switch never
+ * asked, so every member could flip it, read "Your page is live" and "● Live to anyone with the
+ * link", and hand out a link that showed a stranger "This page is not published". So it asks
+ * `may_i_publish_a_page` beside the flag (loadPublishing). A member it does not admit is told so
+ * in one line; one who already flipped it keeps the way back, because a flag left on is a page
+ * that opens by itself the day publishing does. A failed read says so and offers neither, since
+ * "may publish" is the one answer a read that did not arrive must never give.
  */
-function PublishCard() {
-  const [on, setOn] = useState<boolean | null>(null)
+export function PublishCard({ username }: { username: string | null }) {
+  /* ⚠️ The workbench has no session, so both reads would fail there; it is left unasked, and the
+     card is only its heading and the link to your page. */
+  const page = useRead(() => (previewMember ? null : loadPublishing(getSupabaseClient())), [])
+  /** what the switch last answered — newer than the read, so it wins */
+  const [flipped, setFlipped] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
-  const [missing, setMissing] = useState(false)
-
-  useEffect(() => {
-    let live = true
-    void getSupabaseClient()
-      .rpc('get_my_public_page')
-      .then(({ data, error }) => {
-        if (!live) return
-        /* the migration has not been run — say so rather than drawing a switch that does
-           nothing, which is the failure this whole page keeps being about */
-        if (error) setMissing(true)
-        else setOn(data === true)
-      })
-    return () => {
-      live = false
-    }
-  }, [])
 
   const flip = async (next: boolean) => {
     setBusy(true)
@@ -1267,18 +1276,106 @@ function PublishCard() {
       showToast('Could not change that — ' + error.message)
       return
     }
-    setOn(data === true)
-    showToast(data === true ? 'Your page is live' : 'Your page is members-only again')
+    setFlipped(data === true)
+    /* the profile's own readers of this switch are open beside this card on the canvas */
+    publishingChanged()
+    showToast(data === true ? 'Your page is live' : 'Your page is members-only')
   }
 
-  if (missing || on === null) return null
+  /**
+   * ⚠️ THE DOOR TO THE PAGE THIS CARD IS ABOUT. The card told you to open your own page and
+   * nothing on Account linked there — PublishCard only ever read WHETHER it is published, so it
+   * did not know whose it was. The handle is the page's, which follows a rename made on it (see
+   * AccountSettings).
+   *
+   * ⚠️ FOLLOWED THROUGH followHere, NOT LEFT TO THE BROWSER. On the canvas Account and your page
+   * are windows side by side and the bar still names the page from the last press, so a plain
+   * link to it is no navigation at all: a closed page window stayed closed and an open one off the
+   * screen stayed off it. followHere tells App on every press, as a nav tab does.
+   *
+   * ⚠️ AND IT DOES NOT WAIT FOR THAT READ. Your page exists whether or not this card has heard
+   * back about publishing it, or about whether you may, so the link stands on its own while
+   * those reads are out, when they failed, and when the switch is not yours to use.
+   *
+   * ⚠️ WHICH IS WHY IT SITS DIRECTLY UNDER THE HEADING, IN EVERY STATE. It was last, after the
+   * switch, so when a slow read answered "members only" the sentence and the switch row went in
+   * between the heading and the link — the link moved down and Publish my page arrived where it
+   * had been. On a wide screen that sentence is one line, and by the stylesheet's sizes the button
+   * covered the lower part of the old link: a press meant for View my page could publish the page.
+   * The loading card is now the start of every answered one, so a read answering adds only below
+   * the link (AccountSettings.reads.test.tsx asks exactly that).
+   */
+  const mine = username ? '#profile?u=' + encodeURIComponent(username) : null
+  const view = mine ? (
+    <a
+      className="btn btn-ghost"
+      href={mine}
+      onClick={(e) => followHere(mine, e)}
+      style={{ justifySelf: 'start' }}
+    >
+      View my page
+    </a>
+  ) : null
+
+  if (page.state === 'failed')
+    return (
+      <article className="card" style={{ display: 'grid', gap: 10 }}>
+        <h3 style={{ margin: 0 }}>Your page</h3>
+        {view}
+        <CouldNotLoad
+          what="who your page is open to"
+          onRetry={page.retry}
+          retrying={page.retrying}
+        />
+      </article>
+    )
+  if (page.state !== 'ok')
+    return (
+      view && (
+        <article className="card" style={{ display: 'grid', gap: 10 }}>
+          <h3 style={{ margin: 0 }}>Your page</h3>
+          {view}
+        </article>
+      )
+    )
+  const on = flipped ?? page.data.on
+  const { may } = page.data
+
+  if (!may)
+    return (
+      <article className="card" style={{ display: 'grid', gap: 10 }}>
+        <h3 style={{ margin: 0 }}>Your page</h3>
+        {view}
+        <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+          Pages can’t be opened to people without an account yet.
+        </p>
+        {on && (
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button className="btn" type="button" disabled={busy} onClick={() => void flip(false)}>
+              {busy ? '…' : 'Make it members-only'}
+            </button>
+            <span className="muted" style={{ fontSize: '0.78rem' }}>
+              Yours is set to open once they can.
+            </span>
+          </div>
+        )}
+      </article>
+    )
 
   return (
     <article className="card" style={{ display: 'grid', gap: 10 }}>
       <h3 style={{ margin: 0 }}>Your page</h3>
+      {view}
       <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+        {/* ⚠️ "what you set to Anyone", not "the blocks": your activity reaches a stranger too
+            when it is set to Anyone (get_public_activity), which this used to say it never did.
+            ⚠️ AND NOT "ONLY" (found in review): get_public_profile also hands a stranger your
+            first name, the date you joined (member_since, under the page's heading), your Snake
+            best and how many films you have rated, with no setting consulted — so the sentence
+            names them rather than understating who sees what. The join date was missed the first
+            time (found in the second review). */}
         {on
-          ? 'Anyone with the link can open your page. They see only the blocks set to “Anyone”; the guestbook and your activity stay between members.'
+          ? 'Anyone with the link can open your page. They see your name, when you joined, your Snake best and how many films you’ve rated, plus what you set to “Anyone”; the guestbook stays between members.'
           : 'Members only. Turn this on and “Anyone” starts meaning anyone at all.'}
       </p>
       <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1299,8 +1396,33 @@ function PublishCard() {
 }
 
 // ── Account & security: login email + password ─────────────────────────────
-export function AccountSettings({ canFinance = false }: { canFinance?: boolean } = {}) {
+export function AccountSettings({
+  canFinance = false,
+  username,
+  onRenamed,
+}: {
+  canFinance?: boolean
+  /**
+   * your handle, for the link to your own page — the one the menu's My profile uses. REQUIRED, so
+   * a call site that forgets it fails the typecheck instead of silently drawing no link.
+   */
+  username: string | null
+  /** the handle row on this page saved this handle, as the server confirmed it — the app's copy is
+      out of date, and takes this one as it comes (see useMe) */
+  onRenamed: (name: string) => void
+}) {
   const financeEnabled = hasFinanceSupabaseEnv()
+
+  /**
+   * ⚠️ A RENAME MADE HERE, WHICH THE `username` PROP DOES NOT KNOW ABOUT YET. The app read your
+   * handle at sign-in and never again, and the handle row is three cards above the link to your
+   * page — so renaming and then pressing View my page went to the handle you had just given up, and
+   * your own page said "No member named …". The link takes the new one at once, without waiting on
+   * a read that can fail — and so does the app: `onRenamed` hands it the confirmed handle, so the
+   * menu's My profile and the next visit to this page agree even when its read after that fails.
+   */
+  const [renamed, setRenamed] = useState<string | null>(null)
+  const handle = renamed ?? username
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -1547,12 +1669,18 @@ export function AccountSettings({ canFinance = false }: { canFinance?: boolean }
         <>
           {resetting && passwordCard}
 
-          <MemberProfileCard canFinance={canFinance} />
+          <MemberProfileCard
+            canFinance={canFinance}
+            onRenamed={(name) => {
+              setRenamed(name)
+              onRenamed(name)
+            }}
+          />
 
           <NicknamesCard />
           <CircuitsCard />
           <CirclesCard />
-          <PublishCard />
+          <PublishCard username={handle} />
           {/* renders nothing until there is a key and a browser that can take alerts — see the
               card's own note */}
           <PhoneAlertsCard />

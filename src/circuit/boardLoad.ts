@@ -20,6 +20,14 @@
 import type { CircuitAdapter } from './adapter'
 import type { CircuitState } from './types'
 
+/**
+ * Whether production has the conversion's reader, `circuit_manual_sums`. It does not: the conversion
+ * is a draft and OPEN-DECISIONS §20d (answered 22 Nov 2026) says no cutover, so the board does not
+ * ask. ⚠️ FLIP THIS IN THE SAME CHANGE THAT APPLIES docs/2026-11-09-circuit-logs-conversion.DRAFT.sql
+ * — left off after it, a converted person's cells are read from their pre-conversion rows.
+ */
+export const CONVERSION_DEPLOYED = false
+
 /** Every read one load makes, by the table or function it asks. */
 export const BOARD_READS = [
   'circuit_people',
@@ -50,11 +58,13 @@ const isMissingFunction = (e: NonNullable<ReadAnswer['error']>) =>
  *
  * ⚠️ ONE EXCEPTION, AND IT IS DELIBERATE: `circuit_manual_sums` NOT BEING THERE. That reader belongs
  * to the conversion, which is a draft (docs/2026-11-09-circuit-logs-conversion.DRAFT.sql) and in no
- * applied migration, and Evan's answer to OPEN-DECISIONS §20d is that there is no cutover. So on
- * production every call is a function-not-found, and "nobody is converted" is the true answer to it.
- * Only that refusal is excused: the same reader failing for any other reason — the day it is
- * deployed and a connection drops — is a failure like any other, because it would read converted
- * people's cells from their pre-conversion rows.
+ * applied migration, and Evan's answer to OPEN-DECISIONS §20d is that there is no cutover — so while
+ * CONVERSION_DEPLOYED is off it is not asked at all, and its answer is the empty one. When it is
+ * asked and comes back function-not-found, "nobody is converted" is still the true answer: that
+ * covers a cutover that flips the switch before the draft lands. Only that refusal is excused: the
+ * same reader failing for any other reason — the day it is deployed and a connection drops — is a
+ * failure like any other, because it would read converted people's cells from their pre-conversion
+ * rows.
  *
  * ⚠️ AND NOT `circuit_session_sums`, which this file's tests once excused the same way. That was a
  * server without the grid, and production has not been one since

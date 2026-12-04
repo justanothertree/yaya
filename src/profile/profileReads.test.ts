@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { activityLine } from '../sections/activityLine'
 import {
   loadAchievements,
   loadActivity,
   loadDirectory,
   loadMemberProfile,
   loadPublicActivity,
+  loadPublishing,
   loadTrophies,
   loadWriterUid,
 } from './profileReads'
@@ -91,6 +93,54 @@ describe('the page’s own reads ask about the page in the address', () => {
   })
 })
 
+/**
+ * A workout on a profile's Activity block is the day it was logged. The server sends
+ * `circuit_logs.date` as `l.date::timestamptz` — midnight UTC — and read as an instant west of UTC
+ * that is the evening before, so the line said 30/11 about a workout done on 1/12. The expected
+ * day is the one logged, as a literal.
+ */
+describe('the activity reads put a workout on the day it was logged', () => {
+  const workout = {
+    kind: 'circuit_log',
+    at: '2026-12-01T00:00:00+00:00',
+    detail: null,
+    score: 118,
+    items: [{ name: 'Push-ups', unit: 'reps', val: 40, points: 40 }],
+  }
+  const rating = { kind: 'rating', at: '2026-12-01T00:30:00+00:00', detail: 'Mistfall', score: 94 }
+
+  it.each([
+    ['activity', loadActivity],
+    ['public activity', loadPublicActivity],
+  ] as const)('%s, west of UTC', async (_name, load) => {
+    vi.stubEnv('TZ', 'America/New_York')
+    try {
+      /* ⚠️ IN THE SERVER'S OWN ORDER, found in review. `get_member_activity` ends `order by at desc`
+         on the stamps it made, so the rating (00:30Z) comes before the workout (00:00Z). A fixture
+         in the other order hid that moving the workout's `at` broke the newest-first list. */
+      const r = await load(client(ok([rating, workout])), 'ada')
+      if (!r.ok) throw new Error('expected an answer')
+      /* newest first, by the reader's calendar: the workout was logged for 1 Dec, the rating
+         was made at 7:30pm on 30 Nov here */
+      expect(r.data.map((a) => a.kind)).toEqual(['circuit_log', 'rating'])
+      expect(new Date(r.data[0].at).toLocaleDateString('en-CA')).toBe('2026-12-01')
+      // and the sentence the block draws says that day, as this reader's calendar writes it
+      expect(activityLine(r.data[0])).toContain(new Date(2026, 11, 1, 12).toLocaleDateString())
+      // a rating carries a real clock, so it is left at the instant the server sent
+      expect(r.data[1]).toEqual(rating)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('keeps a list with no workout in it exactly as the server sent it', async () => {
+    const older = { kind: 'rating', at: '2026-11-30T10:00:00Z', detail: 'Older', score: 70 }
+    const r = await loadActivity(client(ok([rating, older])), 'ada')
+    if (!r.ok) throw new Error('expected an answer')
+    expect(r.data).toEqual([rating, older])
+  })
+})
+
 describe('loadMemberProfile — the refresh after a friend action', () => {
   it('a row is an answer', async () => {
     expect(await loadMemberProfile(client(ok({ username: 'ada' })), 'ada')).toEqual({
@@ -114,5 +164,46 @@ describe('loadWriterUid — whose page writer this is', () => {
   it('a session read that failed on the network, or threw, is a failure', async () => {
     expect((await loadWriterUid(client(ok(null), 'fail'))).ok).toBe(false)
     expect((await loadWriterUid(client(ok(null), 'throw'))).ok).toBe(false)
+  })
+})
+
+/**
+ * Whether your page is published, and whether it may be. ⚠️ `may_i_publish_a_page` IS THE HALF
+ * NOTHING ASKED: the card offered "Publish my page" to every member and said "Live to anyone with
+ * the link" after a flip that `get_public_profile` ignores for all but an admin.
+ */
+describe('loadPublishing — the two switches behind "Your page"', () => {
+  /** a client answering each rpc by name */
+  function both(on: Answer | 'throw', may: Answer | 'throw') {
+    const asked: string[] = []
+    return {
+      asked,
+      rpc: (fn: string) => {
+        asked.push(fn)
+        const a = fn === 'may_i_publish_a_page' ? may : on
+        return a === 'throw' ? Promise.reject(new Error('network')) : Promise.resolve(a)
+      },
+    }
+  }
+
+  it('asks both, and gives both answers', async () => {
+    const sb = both(ok(true), ok(false))
+    expect(await loadPublishing(sb)).toEqual({ ok: true, data: { on: true, may: false } })
+    expect([...sb.asked].sort()).toEqual(['get_my_public_page', 'may_i_publish_a_page'])
+  })
+
+  it('an admin who has not published', async () => {
+    expect(await loadPublishing(both(ok(false), ok(true)))).toEqual({
+      ok: true,
+      data: { on: false, may: true },
+    })
+  })
+
+  /* ⚠️ never "may publish" from a read that failed — and never "not published" either */
+  it('a failure of either is a failure, not an answer', async () => {
+    for (const a of [...FAILURES, ok('yes')]) {
+      expect((await loadPublishing(both(a, ok(true)))).ok).toBe(false)
+      expect((await loadPublishing(both(ok(false), a))).ok).toBe(false)
+    }
   })
 })

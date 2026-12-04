@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCircuit } from '../store'
 import { peopleInGroup } from '../groupFilter'
 import { dayTotal, monthLabel, monthTotal } from '../scoring'
-import { dayOfMonth, localISO, todayMonth } from '../dates'
+import { addMonths, dayOfMonth, monthAxis, monthNumber, monthsHeld, todayMonth } from '../dates'
 import { catColor } from '../catColors'
 import type { Person } from '../types'
 
@@ -56,18 +56,19 @@ export function Charts({
   // people scoped to the viewed circuit (shared filter)
   const people = useMemo(() => peopleInGroup(state.people, viewGroup), [state.people, viewGroup])
   const curMonth = todayMonth()
-  const months = useMemo(
-    () => [...new Set(state.logs.map((l) => l.date.slice(0, 7)))].sort(),
-    [state.logs],
-  )
+  /* ⚠️ THE MONTHS OF THE PEOPLE DRAWN, as Monthly totals takes them (found in review): from every
+     circuit's logs, a circuit whose only month was March opened on another circuit's December.
+     ⚠️ AND READ AS IT READS THEM, through `monthsHeld` (found in the third review): `slice(0, 7)`
+     cut a five-digit year's date to "20266-1", which this opened on and the strip never drew. */
+  const months = useMemo(() => {
+    const drawn = new Set(people.map((p) => p.id))
+    return monthsHeld(state.logs.filter((l) => drawn.has(l.personId)).map((l) => l.date))
+  }, [people, state.logs])
   const [picked, setPicked] = useState('')
   const ym =
     picked || (months.includes(curMonth) ? curMonth : months[months.length - 1] || curMonth)
-  const shiftMonth = (d: number) => {
-    const [y, m] = ym.split('-').map(Number)
-    const dt = new Date(y, m - 1 + d, 1)
-    setPicked(localISO(dt).slice(0, 7))
-  }
+  /* counted, not stepped through a Date, which turned ◀ from March 0025 into February 1925 */
+  const shiftMonth = (d: number) => setPicked(addMonths(ym, d))
 
   const [y, m] = ym.split('-').map(Number)
   const days = new Date(y, m, 0).getDate()
@@ -165,7 +166,7 @@ export function Charts({
             className="btn"
             aria-label="Next month"
             onClick={() => shiftMonth(1)}
-            disabled={ym >= curMonth}
+            disabled={monthNumber(ym) >= monthNumber(curMonth)}
           >
             ▶
           </button>
@@ -467,23 +468,28 @@ export function Charts({
         </>
       )}
 
-      {/* monthly totals across all months with data */}
-      {months.length > 1 && <MonthlyTotals viewGroup={viewGroup} />}
+      {/* monthly totals, the circuit's months in order; it hides itself only when its one month is
+          the one the race chart is on (see the ⚠️ in it — never "when there is one month") */}
+      <MonthlyTotals viewGroup={viewGroup} shown={ym} />
     </div>
   )
 }
 
-function MonthlyTotals({ viewGroup = '' }: { viewGroup?: string }) {
+/** `shown` is the month the race chart above is on, so a strip of that one month says nothing new */
+function MonthlyTotals({ viewGroup = '', shown }: { viewGroup?: string; shown: string }) {
   const state = useCircuit()
   const people = useMemo(() => peopleInGroup(state.people, viewGroup), [state.people, viewGroup])
-  const months = useMemo(
-    () => [...new Set(state.logs.map((l) => l.date.slice(0, 7)))].sort(),
-    [state.logs],
-  )
+  /* ⚠️ THE MONTHS OF THE PEOPLE DRAWN, not of every log loaded: those gave a circuit's strip other
+     circuits' months as bare labels. Every month from their first to their last — see monthAxis. */
+  const months = useMemo(() => {
+    const drawn = new Set(people.map((p) => p.id))
+    return monthAxis(state.logs.filter((l) => drawn.has(l.personId)).map((l) => l.date))
+  }, [people, state.logs])
   const data = useMemo(
     () =>
-      months.map((ym) => ({
+      months.map(({ ym, label }) => ({
         ym,
+        label,
         people: people
           .map((p) => ({ p, total: monthTotal(p, state.logs, ym) }))
           .filter((x) => x.total > 0),
@@ -491,6 +497,10 @@ function MonthlyTotals({ viewGroup = '' }: { viewGroup?: string }) {
     [months, people, state.logs],
   )
   const maxT = Math.max(1, ...data.flatMap((d) => d.people.map((x) => x.total)))
+  /* ⚠️ ONE MONTH IS HIDDEN ONLY WHEN IT IS THE ONE THE RACE CHART ABOVE IS SHOWING (found in the
+     second review). A month picked with ◀ outlives a change of circuit, so "the race chart already
+     shows it" was not true by itself, and a one-month circuit's only data could be drawn nowhere. */
+  if (data.length === 0 || (data.length === 1 && data[0].ym === shown)) return null
 
   return (
     <>
@@ -532,7 +542,7 @@ function MonthlyTotals({ viewGroup = '' }: { viewGroup?: string }) {
               ))}
             </div>
             <div className="muted" style={{ fontSize: '0.7rem', marginTop: 4 }}>
-              {monthLabel(mo.ym).replace(/ \d{4}$/, '')}
+              {mo.label}
             </div>
           </div>
         ))}

@@ -152,7 +152,7 @@ export const TRY_THESE: Invite[] = [
     slot: 'hero',
     group: 'make',
     live: 'viz',
-    icon: '🎚️',
+    icon: '🌈',
     title: 'Watch music move',
     /* ⚠️ It says "that" because it IS that — the picture is drawn from the analyser the keys
        above are feeding, so the sentence is checkable by pressing one. It had a play button of its
@@ -171,7 +171,7 @@ export const TRY_THESE: Invite[] = [
     href: '#profile?demo=1',
     /* ⚠️ NOT 🪪. It is an Emoji 14 character and Segoe UI Emoji on Windows 10 has no glyph
        for it, so it rendered as an empty tofu box, blown up large by the tile art.
-       Check a new icon actually draws before trusting it. */
+       Check a new icon actually draws before trusting it — glyphs.test.ts asks all of src. */
     icon: '🧑',
     title: 'See a profile page',
     line: 'Four of the looks, cycling. Everyone builds a page out of blocks — a song, a drawing, scores, a guestbook — and from somebody’s page you can add them, message them, call them, or draw and play together.',

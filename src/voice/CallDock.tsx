@@ -205,7 +205,7 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
         {/* Who's talking wins over the roster while it's happening — that's the information
             you want mid-call, and it's the Discord cue Evan's friends asked for. */}
         {speakingNames(peers).length > 0 ? (
-          <span className="call-dock-talking">🗣 {speakingNames(peers).join(', ')}</span>
+          <span className="call-dock-talking">🗣️ {speakingNames(peers).join(', ')}</span>
         ) : (
           <span className="muted">{callWord(peers)}</span>
         )}

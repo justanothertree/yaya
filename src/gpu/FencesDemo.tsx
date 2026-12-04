@@ -87,8 +87,10 @@ export function FencesDemo() {
   const recorded = useRef(false)
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
-     the board over whatever else was showing; leaving it puts the toy back as it was. A move
-     shows at once and waits for Send; the server plays it and the board comes back. */
+     the board over whatever else was showing; leaving it puts the toy back as it was. A step
+     goes on the tap of its lit square, a fence on the click (or, by touch, on the second tap of
+     the crossing it is aimed at), as on the call's table; the server plays it and the board
+     comes back. */
   const lm = useLabMatch('fences')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()
@@ -161,7 +163,7 @@ export function FencesDemo() {
 
   const apply = (m: Move) => {
     if (inMatch) {
-      // the move shows at once and waits for Send; the server plays it
+      // the move shows at once and goes; the server plays it
       if (!yourTurn || !isMove(view, m)) return false
       lm.play(m)
       setFencing(false)

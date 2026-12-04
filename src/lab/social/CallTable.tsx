@@ -149,7 +149,9 @@ export function CallTable<G, M>(p: Props<G, M>) {
           {refused && <span className="muted">{refused}</span>}
         </div>
       )}
-      <p className="mc-line" aria-live="polite">
+      {/* focusable, never in the Tab order: a control that goes with the game it was about can
+          hand the focus here, to the sentence saying what happened (Go's ending-pass answers) */}
+      <p className="mc-line" aria-live="polite" tabIndex={-1}>
         {line()}
         {room && table.live && room.mode === 'together' && rules.computer && (
           <span className="muted">

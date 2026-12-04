@@ -36,6 +36,7 @@ import { installClickFx, setClickFxEnabled, setClickFxStyle, type FxStyle } from
 import { FX_STYLES } from './ui/fxStyles'
 import { applyCursorSkin, isCursorSkin, type CursorSkin } from './ui/cursorSkin'
 import { SECTION_ALIASES, SECTION_TITLES, navFor, sectionOf, type Section } from './nav/places'
+import { whenFollowed } from './nav/followHere'
 import { isTypingTarget } from './nav/typing'
 import {
   NAV_FLAGS_KEY,
@@ -59,6 +60,7 @@ import { AudioDock } from './audio/AudioDock'
 import { useReveal } from './hooks/useReveal'
 import { useNoPullToRefresh } from './hooks/useNoPullToRefresh'
 import { useNotifications, type Notice } from './hooks/useNotifications'
+import { useMe } from './hooks/useMe'
 import { useVoicePresence } from './voice/useVoicePresence'
 import { presenceKeyInCall, presenceNameInCall } from './circuit/callName'
 import { armRingtone, playCallSound } from './voice/ringtone'
@@ -69,14 +71,13 @@ import { hasFinanceSupabaseEnv } from './finance/env'
 import {
   cameFromPasswordReset,
   forgetResetMark,
-  getSessionUser,
   onAuthStateChange,
   peekPersistedUserId,
   readLiveSession,
   signOut,
 } from './finance/auth'
 import { forgetPersistedSession, getSupabaseClient } from './finance/client'
-import { previewMember, PREVIEW_ME, PREVIEW_VOICE_IN } from './dev/previewMember'
+import { previewMember, PREVIEW_VOICE_IN } from './dev/previewMember'
 
 // Lazy-load heavier sections (declared at module scope so they don't remount on each App render)
 /**
@@ -135,7 +136,6 @@ import {
   type BackdropId,
 } from './profile/backdrops'
 import { SiteBackdrop } from './profile/SiteBackdrop'
-import { read } from './lib/read'
 const AdminPanel = lazyRetry(
   () => import('./sections/AdminPanel'),
   (m) => m.AdminPanel,
@@ -425,7 +425,9 @@ export default function App() {
   // (see the effect below) — same shape/mechanism Circuit already uses for "Log today"
   const [focusPane, setFocusPane] = useState<{ id: string; nonce: number } | null>(null)
   /**
-   * Bumped on every nav click, INCLUDING a click on the tab you're already on.
+   * Bumped on every nav click, INCLUDING a click on the tab you're already on — and on every
+   * in-site link pressed through followHere, which is the same request from inside a page, and
+   * on every goHere, which is that request made without the press (Paint's errand return).
    *
    * On the canvas, "go to Chat" means "pan the camera to the Chat window". Once you're on
    * Chat and have panned away, clicking Chat again is the obvious way back — but `active`
@@ -769,10 +771,6 @@ export default function App() {
     }
   }, [isFinanceAuthed, theme, customPalette, paletteTick, sparksOn, sparksStyle, background])
 
-  // Who the cog menu greets. The email is peeked from the LOCAL session so it paints
-  // instantly and can never flash or gate anything; the real name follows from the profile
-  // a moment later. An address is not a name — an address starting with an initial made the
-  // avatar the wrong letter for the person it belonged to.
   /**
    * Reduce motion, as a site setting.
    *
@@ -786,49 +784,8 @@ export default function App() {
     return onMotionChange(() => setMotionOff(motionReduced()))
   }, [])
 
-  const [me, setMe] = useState<{
-    name: string | null
-    email: string | null
-    username: string | null
-  }>({ name: null, email: null, username: null })
-  /** your profile's read failed — the menu says so where "My profile" would be */
-  const [meFailed, setMeFailed] = useState(false)
-  const [meTry, setMeTry] = useState(0)
-  useEffect(() => {
-    if (previewMember) {
-      setMe({ name: PREVIEW_ME.name, email: PREVIEW_ME.email, username: PREVIEW_ME.username })
-      return
-    }
-    if (!hasFinanceSupabaseEnv() || !isFinanceAuthed) {
-      setMe({ name: null, email: null, username: null })
-      setMeFailed(false)
-      return
-    }
-    let live = true
-    void (async () => {
-      const u = await getSessionUser().catch(() => null)
-      if (!live) return
-      setMe((m) => ({ ...m, email: u?.email ?? null }))
-      /* ⚠️ A FAILED READ IS SAID: it used to be caught as "not a member yet", which took "My
-         profile" out of the menu with nothing said (Supabase failure audit, App.tsx:808) */
-      const r = await read(getSupabaseClient().rpc('get_my_profile'))
-      if (!live) return
-      setMeFailed(!r.ok)
-      if (!r.ok) return
-      const row = (Array.isArray(r.data) ? r.data[0] : r.data) as {
-        username?: string | null
-        first_name?: string | null
-        last_name?: string | null
-      } | null
-      // no profile row (not a member yet) — the email still greets them
-      if (!row) return
-      const full = [row.first_name, row.last_name].filter(Boolean).join(' ')
-      setMe((m) => ({ ...m, name: full || row.username || null, username: row.username ?? null }))
-    })()
-    return () => {
-      live = false
-    }
-  }, [isFinanceAuthed, meTry])
+  /* who the cog menu greets, and the handle every "your page" link is built from — see useMe */
+  const { me, failed: meFailed, retry: retryMe, renamed: meRenamed } = useMe(isFinanceAuthed)
   // ANY mounted canvas (home's or the Circuit's own) announces itself; the global zoom
   // is suspended while one is up — CSS zoom fights the fixed full-screen surface and
   // used to push a "full screen" window past the viewport (scroll to see it all).
@@ -1106,9 +1063,17 @@ export default function App() {
      * returning browser — so the saving here is far smaller than it was. Syncing once is still
      * right: a page load has one library, and two sweeps of it answer the same question twice.
      *
-     * A boolean set synchronously is the whole fix. It is deliberately not reset on failure —
-     * the effect tears down and re-runs on sign-out, which is the moment a fresh attempt is
-     * actually warranted.
+     * A boolean set synchronously is the whole fix. It is deliberately not reset on failure.
+     *
+     * ⚠️ AND IT IS NOT RESET ON SIGN-OUT EITHER, whatever this note used to say. It claimed "the
+     * effect tears down and re-runs on sign-out", and this effect has no dependencies, so it runs
+     * once per page load and `startedSync` stays true until the next one. So a member who signs
+     * out and back in within one visit gets no second sync, and something kept while they were
+     * out — which the watcher saw while it was nobody's to send — reaches the account on the next
+     * load's sync instead (that path is the one src/draw/paintNote.test.ts models). Resetting it
+     * here is not a one-line change: the watcher still running from the first sign-in sees a
+     * second sync's pulls as fresh edits and sends them back — measured 2 Dec 2026, an item pulled
+     * by `syncLibrary` under a live watcher went straight back out as a `library_put`.
      */
     let startedSync = false
     const startLibrarySync = () => {
@@ -1288,6 +1253,12 @@ export default function App() {
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
+  /* ⚠️ and a link that was PRESSED goes where a nav tab goes — on the canvas the address bar
+     only names the last section pressed, so a link into it changes nothing `active` can see,
+     and navPing is the only thing that pans to its window or reopens a closed one. See
+     followHere, and goHere for the same move made without a press. goTo only calls setters, so
+     the one it closed over first is as good as any. */
+  useEffect(() => whenFollowed(goTo), [])
 
   // Announce section and sync hash when active changes
   useEffect(() => {
@@ -1649,16 +1620,16 @@ export default function App() {
     investments: '📈 Investments',
     'account-settings': '👤 Account',
     games: '🎮 Games',
-    visualizer: '🎚️ Visualiser',
+    visualizer: '🌈 Visualiser',
     instrument: '🎹 Instrument',
     paint: '🎨 Paint',
     lab: '🧪 Lab',
     contact: '✉️ Contact',
-    admin: '🛠 Admin',
+    admin: '🛠️ Admin',
     signin: '🔑 Sign in',
     chat: '💬 Chat',
     ratings: '📝 Ratings',
-    profile: '🪪 Profile',
+    profile: '🧑 Profile',
   }
   /**
    * The inner content for a single-window tab (mirrors the section body).
@@ -1679,7 +1650,12 @@ export default function App() {
         )
       case 'account-settings':
         return isFinanceAuthed ? (
-          <AccountSettings canFinance={canFinance === true} />
+          <AccountSettings
+            canFinance={canFinance === true}
+            username={me.username}
+            /* a rename on that page: the handle it confirmed is yours from now — see useMe */
+            onRenamed={meRenamed}
+          />
         ) : (
           <p className="muted">Sign in to manage your account.</p>
         )
@@ -1697,7 +1673,7 @@ export default function App() {
       case 'instrument':
         return <InstrumentRoom inCanvas username={me.username} />
       case 'paint':
-        return <PaintRoom />
+        return <PaintRoom viewer={viewer} />
       case 'lab':
         return <GpuLab viewer={viewer} />
       case 'contact':
@@ -1918,7 +1894,7 @@ export default function App() {
     if (!u) return
     openAndFocus({
       id: 'profile:' + u.toLowerCase(),
-      title: '🪪 @' + u,
+      title: '🧑 @' + u,
       node: <Profile authed={isFinanceAuthed} username={u} />,
     })
   }
@@ -2137,7 +2113,7 @@ export default function App() {
                     }
                   : undefined
               }
-              profileFailed={meFailed ? { retry: () => setMeTry((n) => n + 1) } : undefined}
+              profileFailed={meFailed ? { retry: retryMe } : undefined}
               onSignIn={() => goTo('signin')}
               onSignOut={() => {
                 void signOut().catch(() => {
@@ -2512,7 +2488,11 @@ export default function App() {
                     </div>
                   }
                 >
-                  <AccountSettings canFinance={canFinance === true} />
+                  <AccountSettings
+                    canFinance={canFinance === true}
+                    username={me.username}
+                    onRenamed={meRenamed}
+                  />
                 </Suspense>
               ) : (
                 <div className="card">
@@ -2605,7 +2585,7 @@ export default function App() {
                * exactly this. One press does all three from the page you are already looking at.
                */}
               <div className="viz-head">
-                <h2>🎚️ Visualiser</h2>
+                <h2>🌈 Visualiser</h2>
                 {!vizFloating && (
                   <button
                     className="btn btn-ghost no-print"
@@ -2675,7 +2655,7 @@ export default function App() {
                * has ever seen it. This deletes it rather than hiding it at a second breakpoint.
                */}
               <Suspense fallback={<div aria-busy>Loading…</div>}>
-                <PaintRoom />
+                <PaintRoom viewer={viewer} />
               </Suspense>
             </section>
           )}
@@ -2744,7 +2724,8 @@ export default function App() {
               What&apos;s here?
             </button>
           </span>
-          <span style={{ display: 'inline-flex', gap: 12, alignItems: 'center' }}>
+          {/* ⚠️ its own clearance from the fixed back-to-top button — see .footer-icons */}
+          <span className="footer-icons">
             <a
               href={site.socials.github}
               className="icon-link"
@@ -2793,7 +2774,7 @@ export default function App() {
           suspended={suspended}
           unreadChats={notifications.unreadChats}
           friendRequests={notifications.friendRequests}
-          profileFailed={meFailed ? { retry: () => setMeTry((n) => n + 1) } : undefined}
+          profileFailed={meFailed ? { retry: retryMe } : undefined}
           onProfile={
             me.username
               ? () => {

@@ -11,7 +11,6 @@ import { activityLine, type ActivityItem } from './activityLine'
 import { createPortal } from 'react-dom'
 import { moveTab } from '../ui/tabStrip'
 import { getSupabaseClient } from '../finance/client'
-import { read } from '../lib/read'
 import { useRead } from '../lib/useRead'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
 import {
@@ -71,6 +70,7 @@ import { ArtBlock } from '../profile/ProfileArt'
 import { CONFIG_LIMIT, configSize } from '../profile/blockSize'
 import { preflight } from '../profile/pageStore'
 import { withSong } from '../profile/newBlock'
+import { loadPublishing, onPublishingChanged } from '../profile/profileReads'
 import type { PageWriter, PutOutcome, Status } from '../profile/pageWriter'
 import type { Song } from '../audio/songFile'
 import { ARROW_STEP, gridKey } from '../profile/gridKeys'
@@ -120,15 +120,28 @@ export type Achievement = {
   have: number
 }
 
+/**
+ * The achievements somebody has actually earned, as opposed to the ones still being worked on.
+ *
+ * ⚠️ ONE DEFINITION, BECAUSE TWO PLACES COUNT TROPHIES. The Trophies card draws every Snake medal
+ * and every earned achievement under one heading; the stats block said "N trophies" from the medals
+ * alone, so the same page could read "0 trophies" above a card full of them. Both ask this now.
+ */
+const earned = (acts: readonly Achievement[] = []) => acts.filter((a) => a.have >= a.goal)
+
+/** what the Trophies card shows as won: every Snake medal, and every achievement earned */
+const trophyCount = (medals: readonly ProfileTrophy[], acts?: readonly Achievement[]) =>
+  medals.length + earned(acts).length
+
 /** one glyph per module, so an achievement says where it came from without spelling it out */
 const MODULE_ICON: Record<string, string> = {
   circuit: '🏆',
   snake: '🎮',
   reviewer: '⭐',
-  profile: '🪪',
+  profile: '🧑',
   paint: '🎨',
   instrument: '🎹',
-  visual: '🎚️',
+  visual: '🌈',
 }
 
 export type ProfileBlock = {
@@ -284,10 +297,10 @@ const BLOCK_LABEL: Record<ProfileBlock['block_type'], string> = {
   trophies: '🏆 Trophies',
   song: '🎵 Song',
   visualizer: '◉ Visualiser',
-  art: '🖼 Art',
+  art: '🖼️ Art',
   pet: '🐾 Minion',
   looks: '🎭 Looks',
-  chronicle: '🗓 Chronicle',
+  chronicle: '🗓️ Chronicle',
 }
 
 /**
@@ -329,6 +342,16 @@ export type Unread = {
 }
 
 /**
+ * What a block Activity's setting empties says, in your own preview as an audience it keeps out.
+ *
+ * ⚠️ A LIST HELD BACK IS NOT AN EMPTY ONE (found in the fourth review). The preview hands these
+ * blocks the [] that audience is sent, and they drew it as empty in your own words: "No trophies
+ * yet — go win a round." over a shelf you have, "Nothing to show yet." over your feed, "No Snake
+ * score yet" over your best. That is false about you, and it is not what they read either.
+ */
+const KEPT_BY_ACTIVITY = 'Kept from them by your Activity setting.'
+
+/**
  * A failed read, where a block would have drawn its answer. ⚠️ AN EDITOR PREVIEW HAS NO RETRY: the
  * canvas takes every click to select the block under it (`.profile-canvas-cell > .profile-block`
  * is `pointer-events: none`), so a button there could never be pressed — the page above the editor
@@ -354,6 +377,9 @@ function BlockView({
   guest,
   unread,
   inert,
+  withheld,
+  asOther,
+  asFriend,
 }: {
   block: ProfileBlock
   activity: ActivityItem[]
@@ -363,10 +389,16 @@ function BlockView({
   unread?: Unread
   /** an editor's preview, which takes no clicks — see Unloaded */
   inert?: boolean
+  /** your preview as a member Activity's setting keeps out — see KEPT_BY_ACTIVITY */
+  withheld?: boolean
+  /** your own page previewed as somebody else — see ChronicleBlock's `asOther` and Guestbook's */
+  asOther?: boolean
+  /** the friend previewed by name, in that case — see ProfileBlocksView's `asFriend` */
+  asFriend?: string
   snakeBest: { score: number; game_mode: string | null } | null
   /** whose page this is — a banner with no colour picked falls back to their own */
   username: string
-  /** the guestbook's compose box addresses you differently on your own page */
+  /** the guestbook and the trophies' empty line speak to you on your own page, outside a preview */
   isMe: boolean
   /**
    * ⚠️ THE VIEWER IS NOT SIGNED IN, which several blocks have to know because their contents
@@ -461,36 +493,52 @@ function BlockView({
         </div>
       )
     }
-    case 'stats':
+    case 'stats': {
+      const won = trophyCount(trophies, achievements)
       return (
         <div className={'card profile-block is-' + block.size}>
           {/* ⚠️ YOUR WORDS IF YOU WROTE ANY, the type's name otherwise. A guestbook that says
               "leave me something rude" is a different invitation from one that says "Guestbook",
               and the heading is the cheapest place on a page to sound like a person. */}
           <h3 style={{ marginTop: 0 }}>{blockHeading(cfg) ?? '📊 Stats'}</h3>
-          <p style={{ margin: 0 }}>
-            {snakeBest ? (
-              <>
-                <strong style={{ fontSize: '1.4rem' }}>{snakeBest.score}</strong>{' '}
-                <span className="muted">Snake best</span>
-              </>
-            ) : (
-              <span className="muted">No Snake score yet</span>
-            )}
-          </p>
-          {!guest && unread?.trophies ? (
-            <Unloaded what="trophies" unread={unread} inert={inert} />
+          {/* both lines are Activity's to give, so one sentence says neither was */}
+          {withheld ? (
+            <p className="muted" style={{ margin: 0 }}>
+              {KEPT_BY_ACTIVITY}
+            </p>
+          ) : (
+            <p style={{ margin: 0 }}>
+              {snakeBest ? (
+                <>
+                  <strong style={{ fontSize: '1.4rem' }}>{snakeBest.score}</strong>{' '}
+                  <span className="muted">Snake best</span>
+                </>
+              ) : (
+                <span className="muted">No Snake score yet</span>
+              )}
+            </p>
+          )}
+          {/* ⚠️ EITHER READ FAILING LEAVES THE COUNT SHORT, now that it counts achievements as
+              well as medals — and a figure that is quietly too low is the lie Unread exists to
+              stop. So it says which list it could not read rather than giving half a sum. */}
+          {withheld ? null : !guest && (unread?.trophies || unread?.achievements) ? (
+            <Unloaded
+              what={unread.trophies ? 'trophies' : 'achievements'}
+              unread={unread}
+              inert={inert}
+            />
           ) : (
             <p className="muted" style={{ margin: '0.3rem 0 0' }}>
               {/* ⚠️ "0 trophies" to a signed-out reader is a LIE, not a lock — the list arrives as
                   props and a stranger is handed an empty one, so a shelf full of them counts as
                   none. The snake score above it is real, because the payload carries that. And
                   to a member it was the same lie whenever the read failed — see Unread. */}
-              {guest ? 'Sign in to see trophies' : `${trophies.length} trophies`}
+              {guest ? 'Sign in to see trophies' : `${won} ${won === 1 ? 'trophy' : 'trophies'}`}
             </p>
           )}
         </div>
       )
+    }
     case 'status': {
       const text = typeof cfg.text === 'string' ? cfg.text.trim() : ''
       const emoji = typeof cfg.emoji === 'string' && cfg.emoji ? cfg.emoji : '💭'
@@ -508,10 +556,14 @@ function BlockView({
     }
     case 'trophies': {
       // Snake trophies already existed and were only ever COUNTED (the stats block says "3
-      // trophies"). Naming them is the difference between a number and something worth showing.
-      const won = trophies
-      const acts = achievements ?? []
-      const got = acts.filter((a) => a.have >= a.goal)
+      // trophies", and counts what this card shows — see trophyCount). Naming them is the
+      // difference between a number and something worth showing.
+      /* ⚠️ A GUEST IS HANDED NEITHER LIST, so a guest draws neither (found in review). A stranger's
+         lists arrive empty; the owner's "Seen by → Anyone" preview draws as a guest with the
+         owner's own lists, and showed a shelf no stranger is ever served. */
+      const won = guest ? [] : trophies
+      const acts = guest ? [] : (achievements ?? [])
+      const got = earned(acts)
       /* ⚠️ the nearest few, not every locked one. Fifteen greyed-out rows is a chore list; the
          three you are closest to is a nudge. Sorted by how far along you are. */
       const near = acts
@@ -574,13 +626,19 @@ function BlockView({
                 </span>
               ))}
             </div>
-          ) : (
+          ) : /* ⚠️ "NONE" IS AN ANSWER ABOUT BOTH LISTS. It was the medal list's empty branch
+               alone, so a member with earned achievements and no Snake medal read "No trophies
+               yet" directly under them — and a failed achievements read said it about a list
+               nobody had read. Locked ones in progress do not count: nothing earned is none. */
+          got.length > 0 || (!guest && unread?.achievements) ? null : (
             <p className="muted" style={{ margin: 0 }}>
-              {guest
-                ? 'Sign in to see these.'
-                : isMe
-                  ? 'No trophies yet — go win a round.'
-                  : 'None yet.'}
+              {withheld
+                ? KEPT_BY_ACTIVITY
+                : guest
+                  ? 'Sign in to see these.'
+                  : isMe
+                    ? 'No trophies yet — go win a round.'
+                    : 'None yet.'}
             </p>
           )}
         </div>
@@ -592,6 +650,8 @@ function BlockView({
           username={username}
           isMe={isMe}
           guest={guest}
+          asOther={asOther}
+          asFriend={asFriend}
           heading={blockHeading(cfg) ?? undefined}
         />
       )
@@ -604,6 +664,7 @@ function BlockView({
           live={cfg.live === true}
           wantsGoals={cfg.goals === true}
           guest={guest}
+          asOther={asOther}
           heading={blockHeading(cfg) ?? undefined}
         />
       )
@@ -630,7 +691,11 @@ function BlockView({
                   and became genuinely ambiguous: get_public_activity returns [] both for a feed
                   that is members-only and for one that is public and empty, and the client cannot
                   tell those apart. So the wording is true either way rather than picking one. */}
-              {guest ? 'Nothing public here — sign in to see more.' : 'Nothing to show yet.'}
+              {withheld
+                ? KEPT_BY_ACTIVITY
+                : guest
+                  ? 'Nothing public here — sign in to see more.'
+                  : 'Nothing to show yet.'}
             </p>
           )}
         </div>
@@ -690,6 +755,7 @@ export function ProfileBlocksView({
   guest = false,
   asTier,
   asFriend,
+  withheld,
   page,
 }: {
   blocks: ProfileBlock[]
@@ -698,6 +764,11 @@ export function ProfileBlocksView({
   achievements?: Achievement[]
   /** what the page could not read — see Unread */
   unread?: Unread
+  /**
+   * `asTier` is a member Activity's setting keeps out, so the activity, trophies and stats blocks
+   * say so rather than drawing the empty lists they are handed — see KEPT_BY_ACTIVITY
+   */
+  withheld?: boolean
   snakeBest: { score: number; game_mode: string | null } | null
   username: string
   isMe?: boolean
@@ -833,7 +904,13 @@ export function ProfileBlocksView({
               unread={unread}
               snakeBest={snakeBest}
               username={username}
-              isMe={isMe}
+              /* ⚠️ NOT YOU, IN A PREVIEW (found in the seventh review): the guestbook and the
+                 trophies spoke to their owner — "Leave a note on your own page…", "No trophies yet
+                 — go win a round." — at every level short of Anyone, where nobody is sent them */
+              isMe={isMe && !asTier}
+              withheld={withheld}
+              asOther={!!asTier}
+              asFriend={asFriend}
             />
           </div>
         ))}
@@ -1019,6 +1096,7 @@ function ChronicleBlock({
   live,
   wantsGoals,
   guest,
+  asOther,
   heading,
 }: {
   username: string
@@ -1039,6 +1117,19 @@ function ChronicleBlock({
    */
   wantsGoals: boolean
   guest?: boolean
+  /**
+   * ⚠️ YOUR OWN PAGE PREVIEWED AS A MEMBER, WHICH THIS BLOCK CANNOT DRAW (found in the fifth
+   * review). Its figures are fetched for the viewer, and get_member_chronicle gives its owner what
+   * nobody else is sent: browsing time (card_hides_browsing exempts only `v_target = v_viewer`) and
+   * every goal, Only-me ones included, title and count, because can_see_item answers true for an
+   * owner at every tier. So the preview as Friends drew your browsing in the totals, the top five
+   * and "right now", and listed a goal you had kept to yourself — on the row whose point is who
+   * sees what. A MemberChronicle carries no `auto` flag and no goal's level, so there is nothing
+   * here to take them out with; it says it cannot be previewed instead, and asks for nothing.
+   *
+   * A guest is answered first: the preview as Anyone is a stranger, who is sent none of it.
+   */
+  asOther?: boolean
   heading?: string
 }) {
   const [got, setGot] = useState<MemberChronicleResult>(null)
@@ -1048,14 +1139,14 @@ function ChronicleBlock({
     /* ⚠️ not attempted when signed out, for the same reason the guestbook does not:
        get_member_chronicle is granted to `authenticated` alone, so a stranger's call is refused
        and an empty result would be reported as "nothing recorded" to somebody who simply cannot
-       see it. Those are two different facts. */
-    if (guest) {
+       see it. Those are two different facts. Nor in a preview it cannot draw — see `asOther`. */
+    if (guest || asOther) {
       setLoaded(true)
       return
     }
     setGot(await memberChronicle(username, days, live, wantsGoals))
     setLoaded(true)
-  }, [username, days, live, wantsGoals, guest])
+  }, [username, days, live, wantsGoals, guest, asOther])
 
   useEffect(() => {
     setLoaded(false)
@@ -1071,10 +1162,16 @@ function ChronicleBlock({
 
   return (
     <div className={'card profile-block is-' + size}>
-      <h3 style={{ marginTop: 0 }}>{heading ?? '🗓 Chronicle'}</h3>
+      <h3 style={{ marginTop: 0 }}>{heading ?? '🗓️ Chronicle'}</h3>
       {!loaded ? null : guest ? (
         <p className="muted" style={{ margin: 0 }}>
           Sign in to see this.
+        </p>
+      ) : asOther ? (
+        /* gated here rather than only in the read: what was read as you is still held, and a
+           read sent as you can land after the level was pressed — the guestbook's lesson */
+        <p className="muted" style={{ margin: 0 }}>
+          Not shown in a preview — they may be sent less than you see.
         </p>
       ) : got === 'failed' ? (
         /* ⚠️ NOT "nothing recorded" — see memberChronicle. The viewer is already allowed to be
@@ -1216,11 +1313,17 @@ function Guestbook({
   username,
   isMe,
   guest,
+  asOther,
+  asFriend,
   heading,
 }: {
   username: string
   isMe: boolean
   guest?: boolean
+  /** your own page previewed as a member — see `mayRemove` */
+  asOther?: boolean
+  /** the friend previewed by name, whose own notes are theirs to remove */
+  asFriend?: string
   heading?: string
 }) {
   const [notes, setNotes] = useState<ProfileNote[]>([])
@@ -1277,6 +1380,24 @@ function Guestbook({
     else await load()
   }
 
+  /* ⚠️ A GUEST IS DRAWN NO NOTES, WHATEVER IS HELD (found in the third review). Your own "Seen by →
+     Anyone" preview is this same instance with `guest` flipped on, so it still held every note it
+     had read as you — and drew them, ✕ and all, under a line saying the guestbook stays between
+     members. Gated here rather than emptied in `load`, because a read sent as you can land after
+     the flip. */
+  const shown = guest ? [] : notes
+  /**
+   * ⚠️ `can_delete` IS PER VIEWER, AND THESE WERE READ AS YOU (found in the seventh review).
+   * list_profile_notes sends a page's owner true on every note and anybody else true on the notes
+   * they wrote, so your preview as Members, Friends or Certain drew a working ✕ on every note where
+   * a member is sent one on their own. Previewed as a level there is nobody whose notes those are;
+   * previewed as a named friend, theirs are. Matched on lower(), as the server matches usernames.
+   */
+  const mayRemove = (n: ProfileNote) =>
+    asOther
+      ? !!asFriend && n.author_username.toLowerCase() === asFriend.toLowerCase()
+      : n.can_delete
+
   return (
     <div className="card profile-block is-large">
       <h3 style={{ marginTop: 0 }}>{heading ?? '💬 Guestbook'}</h3>
@@ -1305,7 +1426,7 @@ function Guestbook({
         </div>
       )}
       {err && <p style={{ color: '#f46b6b', margin: '0 0 0.5rem', fontSize: '0.82rem' }}>{err}</p>}
-      {notes.length === 0 && loaded && (
+      {shown.length === 0 && loaded && (
         <p className="muted" style={{ margin: 0, fontSize: '0.88rem' }}>
           {guest
             ? 'Notes here are between members — sign in to read them or leave one.'
@@ -1315,7 +1436,7 @@ function Guestbook({
         </p>
       )}
       <div style={{ display: 'grid', gap: '0.5rem' }}>
-        {notes.map((n) => (
+        {shown.map((n) => (
           <div key={n.id} className="profile-note">
             <div className="profile-note-head">
               <a
@@ -1327,7 +1448,7 @@ function Guestbook({
               <span className="muted profile-note-when">
                 {new Date(n.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
               </span>
-              {n.can_delete && (
+              {mayRemove(n) && (
                 <button
                   className="btn profile-note-x"
                   onClick={() => void remove(n.id)}
@@ -1452,7 +1573,7 @@ function isBlockEmpty(block: ProfileBlock): boolean {
  * editor was describing the wrong thing. What is in the block is always shown; the local library
  * is only what you can ADD FROM, and when it is empty that is what gets said.
  */
-function SongPicker({
+export function SongPicker({
   value,
   onChange,
 }: {
@@ -1460,6 +1581,7 @@ function SongPicker({
   onChange: (config: Record<string, unknown>) => void
 }) {
   const items = useSyncExternalStore(subscribeLibrary, library, library)
+  const headId = useId()
   /**
    * ⚠️ Say so BEFORE the save fails.
    *
@@ -1491,8 +1613,22 @@ function SongPicker({
       </p>
     )
   return (
-    <label className="inst-pick" style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-      <span className="muted">Songs</span>
+    /**
+     * ⚠️ A GROUP, NOT A LABEL — and a stack, not a row.
+     *
+     * This was one flex `<label>` around the heading, the playlist, the add dropdown, the warning
+     * and the autoplay tickbox: a row that could not wrap, beside a dropdown that will not shrink
+     * below its longest song name, so the autoplay sentence was crushed into a column of single
+     * words next to "Pick one…". It was also a label holding a label, and a label names only its
+     * FIRST labelable descendant — the add dropdown was called "Songs Start playing as soon as the
+     * browser allows it" while the playlist was empty, and once a song was on it the label went to
+     * that song's look dropdown and the add dropdown had no name of its own. One thing per line
+     * now, and the dropdown carries its own name.
+     */
+    <div className="profile-song-pick" role="group" aria-labelledby={headId}>
+      <span className="muted" id={headId}>
+        Songs
+      </span>
       {/**
        * ⚠️ ADD rather than replace. One song in a block is a loop and several are a playlist,
        * and the only difference in the data is how many there are — so the control is a list you
@@ -1599,6 +1735,7 @@ function SongPicker({
       ) : (
         <select
           className="viz-select"
+          aria-label={picked.length ? 'Add another song' : 'Add a song'}
           value=""
           onChange={(e) => {
             const add = items.find((i: LibraryItem) => i.song.name === e.target.value)
@@ -1635,7 +1772,7 @@ function SongPicker({
         />
         <span className="muted">Start playing as soon as the browser allows it</span>
       </label>
-    </label>
+    </div>
   )
 }
 
@@ -1723,7 +1860,7 @@ function ArtPicker({
                 onChange({ ...value, art: [...chosen, packed] })
               }}
             >
-              <span aria-hidden>🖼</span>
+              <span aria-hidden>🖼️</span>
               <span className="fx-style-label">{a.name}</span>
             </button>
           )
@@ -2096,16 +2233,19 @@ function BlockFields({
           />
         </div>
       )
+    /* ⚠️ Said from what each block DRAWS. The trophies line used to say "the Snake rounds
+       you've won" over a card that also shows the achievements earned in every module, and the
+       stats count now counts those too (trophyCount). */
     case 'stats':
       return (
         <p className="muted" style={{ margin: 0 }}>
-          Fills in automatically from your Snake results — nothing to set here.
+          Fills in from your Snake best and your trophies — nothing to set here.
         </p>
       )
     case 'trophies':
       return (
         <p className="muted" style={{ margin: 0 }}>
-          Fills in from the Snake rounds you&apos;ve won — nothing to set here.
+          Fills in with your Snake medals and the achievements you earn — nothing to set here.
         </p>
       )
     case 'guestbook':
@@ -2594,9 +2734,21 @@ export function ProfileBlocksEditor({
    * was `data === true`, so a read that failed said "Anyone means any member, until you publish"
    * on a page that WAS published — understating who could see a public block, which is the one
    * direction a privacy note must never err in — and hid the published count below.
+   *
+   * ⚠️ AND THE FLAG IS NOT THE PAGE BEING OPEN. `get_public_profile` serves it only while
+   * `may_publish_a_page` admits the owner (the admin alone, today), and the flag can be on without
+   * that — so the count below told members what "a visitor who is not signed in sees" of a page no
+   * such visitor can load. Both are asked, and the page is open only when both say so.
+   *
+   * ⚠️ AND ASKED AGAIN WHEN THE SWITCH MOVES (found in the third review). It was asked once, when
+   * the editor opened, so publishing from the Account window beside it left the note under an
+   * Anyone block saying "until you publish", and the count of what a stranger sees missing, about
+   * a page a stranger could now open — see publishingChanged.
    */
-  const published = useRead<boolean>(() => read(getSupabaseClient().rpc('get_my_public_page')), [])
-  const pagePublic = published.state === 'ok' && published.data === true
+  const published = useRead(() => loadPublishing(getSupabaseClient()), [])
+  const { retry: askPublishedAgain } = published
+  useEffect(() => onPublishingChanged(askPublishedAgain), [askPublishedAgain])
+  const pagePublic = published.state === 'ok' && published.data.on && published.data.may
 
   /**
    * ⚠️ FOCUS IS THE SELECTION, once a keyboard is involved. The arrow keys read which cell the
@@ -3734,7 +3886,10 @@ export function ProfileBlocksEditor({
                         retrying={published.retrying}
                       />
                     ) : (
-                      published.state === 'ok' && (
+                      /* not to an account that may not publish: Account offers it nothing to
+                         publish with, and the picker above already says who such a block reaches */
+                      published.state === 'ok' &&
+                      published.data.may && (
                         <p className="muted" style={{ margin: 0, fontSize: '0.75rem' }}>
                           {pagePublic
                             ? '● Your page is published, so “Anyone” means anyone at all — signed in or not.'
@@ -4183,7 +4338,7 @@ export function ProfileBlocksEditor({
             <strong>
               {blocks.filter((b) => b.visibility === 'public').length} of {blocks.length}
             </strong>{' '}
-            {blocks.length === 1 ? 'block' : 'blocks'}. The rest are members only.
+            {blocks.length === 1 ? 'block' : 'blocks'}.
           </span>
         )}
         {blocked && (

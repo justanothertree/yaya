@@ -241,7 +241,7 @@ export function SquishDemo({ running, setRunning, onAdapter }: Props) {
             ↺ Unpin all
           </button>
           <label className="btn btn-ghost">
-            🖼 Your photo
+            🖼️ Your photo
             <input
               type="file"
               accept="image/*"

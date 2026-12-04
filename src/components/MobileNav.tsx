@@ -325,7 +325,7 @@ export function MobileNav({
                     onProfile()
                   }}
                 >
-                  🪪 My profile
+                  🧑 My profile
                 </button>
               )}
               {/**
