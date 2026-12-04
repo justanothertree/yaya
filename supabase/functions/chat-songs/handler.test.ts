@@ -23,6 +23,8 @@ const state = {
   pullsWhenNamed: -1,
   body: null as null | { pulls: number; ended: boolean; cancelled: boolean },
   rpcs: [] as string[],
+  /** what is_suspended answers — a failure resolves, as supabase-js's always does */
+  suspended: { data: false, error: null } as { data: unknown; error: { message: string } | null },
 }
 
 const anon = (): Who => ({ data: { user: null }, error: { message: 'JWT expired' } })
@@ -41,7 +43,7 @@ vi.mock('jsr:@supabase/supabase-js@2', () => ({
     },
     rpc: async (fn: string) => {
       state.rpcs.push(fn)
-      if (fn === 'is_suspended') return { data: false, error: null }
+      if (fn === 'is_suspended') return state.suspended
       if (fn === 'chat_song_get')
         return { data: [{ key: 'songs/x.webm', mime: 'audio/webm' }], error: null }
       if (fn === 'chat_song_abandoned') return { data: [], error: null }
@@ -87,6 +89,7 @@ beforeEach(() => {
   state.pullsWhenNamed = -1
   state.body = null
   state.rpcs = []
+  state.suspended = { data: false, error: null }
 })
 
 /** a request whose body is `size` bytes in 64 KiB chunks, every pull counted */
@@ -199,5 +202,43 @@ describe('an upload that is refused is answered, not left hanging', () => {
     expect(res.status).toBe(413)
     expect(state.body?.cancelled).toBe(true)
     expect(state.body?.ended).toBe(false)
+  })
+})
+
+/**
+ * ⚠️ A SUSPENSION CHECK THAT FAILED IS NOT A "NO". `is_suspended` resolves on failure as
+ * `{ data: null, error }`, and `suspended === true` read that as "not suspended" — so a timeout
+ * at the wrong moment let a suspended member put a song up. An upload finishes through the
+ * service client, where no function-level guard sees the member, so this check is the only one.
+ */
+describe('the suspension check', () => {
+  const failed = { data: null, error: { message: 'canceling statement due to statement timeout' } }
+
+  it('refuses an upload when it could not be asked, and says to try again', async () => {
+    state.who = member()
+    state.suspended = failed
+    const res = await handler(post(1_000, upload))
+    expect(res.status).toBe(503)
+    expect(await res.json()).toEqual({ error: 'couldn’t check your account just now — try again' })
+    expect(state.rpcs).not.toContain('chat_song_claim')
+    /* answered, so read to its end */
+    expect(state.body?.ended).toBe(true)
+  })
+
+  it('refuses a suspended caller’s upload, as before', async () => {
+    state.who = member()
+    state.suspended = { data: true, error: null }
+    const res = await handler(post(1_000, upload))
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ error: 'your account is suspended' })
+    expect(state.rpcs).not.toContain('chat_song_claim')
+  })
+
+  it('still lets a play through when it could not be asked — a suspended member may play', async () => {
+    state.who = member()
+    state.suspended = failed
+    const res = await handler(post(0, {}, play()))
+    expect(res.status).toBe(200)
+    expect(state.rpcs).toContain('chat_song_get')
   })
 })

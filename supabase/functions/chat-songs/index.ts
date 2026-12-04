@@ -228,10 +228,21 @@ Deno.serve(async (req) => {
    * stops somebody putting things on other people's screens, and must not trap them with a song
    * they want taken down. And this cannot be left to the RPCs alone, because an upload finishes
    * through the SERVICE client, where `auth.uid()` is null and no function guard sees the member.
+   *
+   * ⚠️ AND A CHECK THAT FAILED IS NOT A "NO". The call resolves on failure as `{ data: null,
+   * error }`, and reading only `data` took that as "not suspended" — so a timeout at the wrong
+   * moment let a suspended member put a song up. It fails closed for everything a suspended member
+   * could not do anyway, with a sentence that says to try again; play and remove go on regardless.
    */
-  const { data: suspended } = await supabase.rpc('is_suspended', { p_user_id: user.id })
-  if (suspended === true && op !== 'play' && op !== 'remove') {
-    return await refuse({ error: 'your account is suspended' }, 403)
+  if (op !== 'play' && op !== 'remove') {
+    const { data: suspended, error: unchecked } = await supabase.rpc('is_suspended', {
+      p_user_id: user.id,
+    })
+    if (unchecked) {
+      console.error('could not check suspension', unchecked.message)
+      return await refuse({ error: 'couldn’t check your account just now — try again' }, 503)
+    }
+    if (suspended === true) return await refuse({ error: 'your account is suspended' }, 403)
   }
 
   /**
@@ -291,7 +302,9 @@ Deno.serve(async (req) => {
    */
   const tidy = async () => {
     try {
-      const { data: lost } = await supabase.rpc('chat_song_abandoned')
+      /* best effort: a list that could not be read is tried again at the next upload or remove */
+      const { data: lost, error } = await supabase.rpc('chat_song_abandoned')
+      if (error) return console.error('could not list abandoned songs', error.message)
       await Promise.all(
         ((lost ?? []) as Abandoned[]).map(async (a) => {
           if (await deleteObject(kit, a.key)) await markGone(a.id)

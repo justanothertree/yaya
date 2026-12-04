@@ -67,6 +67,9 @@ const corsFor = (origin: string | null, asked?: string | null): Record<string, s
   Vary: 'Origin, Access-Control-Request-Headers',
 })
 
+/** what a question this function had to ask, and could not, says: the member can simply retry */
+const TRY_AGAIN = 'couldn’t check your account just now — try again'
+
 const json = (body: unknown, status: number, origin: string | null) =>
   new Response(JSON.stringify(body), {
     status,
@@ -228,10 +231,21 @@ Deno.serve(async (req) => {
    * ⚠️ AND THIS CANNOT BE LEFT TO THE RPCs. `op: 'ready'` finishes through the SERVICE ROLE
    * client below, where `auth.uid()` is null by construction and no function-level guard can see
    * the member at all. That path is gated here or nowhere.
+   *
+   * ⚠️ AND A CHECK THAT FAILED IS NOT A "NO". The call resolves on failure as `{ data: null,
+   * error }`, and reading only `data` took a timeout as "not suspended" — on the one path that
+   * cannot be guarded anywhere else. It fails closed for everything a suspended member could not do
+   * anyway, with a sentence that says to try again; `remove` and `view` go on regardless.
    */
-  const { data: suspended } = await supabase.rpc('is_suspended', { p_user_id: user.id })
-  if (suspended === true && body.op !== 'remove' && body.op !== 'view') {
-    return json({ error: 'your account is suspended' }, 403, origin)
+  if (body.op !== 'remove' && body.op !== 'view') {
+    const { data: suspended, error: unchecked } = await supabase.rpc('is_suspended', {
+      p_user_id: user.id,
+    })
+    if (unchecked) {
+      console.error('could not check suspension', unchecked.message)
+      return json({ error: TRY_AGAIN }, 503, origin)
+    }
+    if (suspended === true) return json({ error: 'your account is suspended' }, 403, origin)
   }
 
   /**
@@ -258,7 +272,9 @@ Deno.serve(async (req) => {
        question about the PROJECT — is storage configured, what is the bucket called — rather than
        about the caller's own pictures, and the answer is of no use to a member and of obvious use
        to anybody else. A diagnostic is exactly the kind of door worth keeping narrow. */
-    const { data: admin } = await supabase.rpc('is_admin')
+    /* a check that failed says so — it already refused, but "not allowed" told the admin a lie */
+    const { data: admin, error: unchecked } = await supabase.rpc('is_admin')
+    if (unchecked) return json({ error: TRY_AGAIN }, 503, origin)
     if (admin !== true) return json({ error: 'not allowed' }, 403, origin)
     try {
       const res = await kit.client.fetch(kit.base, { method: 'HEAD' })
@@ -353,8 +369,10 @@ Deno.serve(async (req) => {
      *
      * It is one more RPC on the server's side of the wire and no extra round trip for the browser.
      */
-    const { data: used } = await supabase.rpc('pictures_used')
-    return json({ pictures: out, used }, 200, origin)
+    /* ⚠️ null when it could not be read, never a number: the room draws no figure for null
+       (cloud.ts), and a 0 would say the account had room it may not have */
+    const { data: used, error: noUsage } = await supabase.rpc('pictures_used')
+    return json({ pictures: out, used: noUsage ? null : used }, 200, origin)
   }
 
   /**
@@ -467,8 +485,14 @@ Deno.serve(async (req) => {
        * the hourly sweep in `picture_claim` takes the row.
        */
       if (verdict.drop) {
-        const { data: keys } = await supabase.rpc('picture_drop', { p_id: body.id })
-        const k = keys as { key: string; thumb_key: string } | null
+        /* best effort, as it always was: a drop that could not be asked deletes nothing here, and
+           the refusal below is said either way. Logged, so a row and objects left behind by it
+           can be found rather than inferred. */
+        const { data: keys, error: notDropped } = await supabase.rpc('picture_drop', {
+          p_id: body.id,
+        })
+        if (notDropped) console.error('could not drop a refused picture', notDropped.message)
+        const k = notDropped ? null : (keys as { key: string; thumb_key: string } | null)
         if (k) {
           await Promise.all(
             [k.key, k.thumb_key].map(async (one) => {
