@@ -3553,7 +3553,13 @@ export function ProfileBlocksEditor({
                 </button>
                 <button
                   className="btn"
-                  title="Copy how this one looks, then tap another block to give it the same"
+                  /* the only words on a glyph, so they say what THIS press does: it lets go of a
+                     held look as well as taking one (found in review) */
+                  title={
+                    heldLook
+                      ? 'Put the look down without giving it to a block'
+                      : 'Copy how this one looks, then tap another block to give it the same'
+                  }
                   aria-pressed={!!heldLook}
                   /* a switch: the press that took the look lets go of it, as Cancel below does */
                   onClick={() => (heldLook ? setHeldLook(null) : takeLook(i))}

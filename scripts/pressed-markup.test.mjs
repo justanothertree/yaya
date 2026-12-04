@@ -768,12 +768,13 @@ describe('a selected button says so in the DOM', () => {
 
 /**
  * ⚠️ AN INLINE FADE OUTRANKS `.btn:disabled`, so it must stand aside while the button does.
- * `opacity: 0.7` written into a `.btn`'s style is the quiet look for a secondary press — ✓ Friends,
- * Decline, Requested, Delete this pool — and an inline style beats every rule in index.css. While
- * the press is out (`disabled={acting}`), `.btn:disabled` says 0.45 and the style says 0.7: the
- * button greys but barely fades, so the one moment it cannot be pressed it looks nearly as live
- * as it did a second before (found in review, 3 Dec 2026). The fade is written behind the same
- * condition the button is disabled by, so the shared rule is the only one speaking then.
+ * `opacity: 0.7` written into a `.btn`'s style is the quiet look for a secondary press — Remove
+ * friend, Decline, Cancel request, Delete this pool — and an inline style beats every rule in
+ * index.css. While the press is out (`disabled={acting}`), `.btn:disabled` says 0.45 and the style
+ * says 0.7: the button greys but barely fades, so the one moment it cannot be pressed it looks
+ * nearly as live as it did a second before (found in review, 3 Dec 2026). The fade is written
+ * behind the same condition the button is disabled by, so the shared rule is the only one
+ * speaking then.
  */
 function fadesWhileDisabled(b) {
   const off = attr(b.tag, 'disabled')
