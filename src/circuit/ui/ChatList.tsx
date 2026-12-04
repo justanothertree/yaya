@@ -317,7 +317,7 @@ export function ChatList({
             disabled={busy === p.username}
             onClick={() => void ppl.act(p.username, 'remove')}
             title="Cancel request"
-            style={{ opacity: 0.7 }}
+            style={busy === p.username ? undefined : { opacity: 0.7 }}
           >
             Requested
           </button>

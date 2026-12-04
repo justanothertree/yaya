@@ -766,6 +766,46 @@ describe('a selected button says so in the DOM', () => {
   })
 })
 
+/**
+ * ⚠️ AN INLINE FADE OUTRANKS `.btn:disabled`, so it must stand aside while the button does.
+ * `opacity: 0.7` written into a `.btn`'s style is the quiet look for a secondary press — ✓ Friends,
+ * Decline, Requested, Delete this pool — and an inline style beats every rule in index.css. While
+ * the press is out (`disabled={acting}`), `.btn:disabled` says 0.45 and the style says 0.7: the
+ * button greys but barely fades, so the one moment it cannot be pressed it looks nearly as live
+ * as it did a second before (found in review, 3 Dec 2026). The fade is written behind the same
+ * condition the button is disabled by, so the shared rule is the only one speaking then.
+ */
+function fadesWhileDisabled(b) {
+  const off = attr(b.tag, 'disabled')
+  const behind = /^\{\s*([\s\S]+?)\s*\?\s*(?:undefined|null)\s*:\s*\{[\s\S]*\}\s*\}$/.exec(b.style)
+  /* the same EXPRESSION, not the same names: `!acting ? undefined : …` reads `acting` too, and
+     fades the button only while it is out — the bug at its worst */
+  const flat = (s) => s.replace(/\s+/g, ' ').trim()
+  return !(behind && off.startsWith('{') && flat(behind[1]) === flat(off.slice(1, -1)))
+}
+
+describe('a .btn faded in its own style stands aside while it is disabled', () => {
+  const faded = BUTTONS.filter(
+    (b) =>
+      hasBtn(b.className) &&
+      ![null, '{false}'].includes(attr(b.tag, 'disabled')) &&
+      /\bopacity\s*:/.test(b.style),
+  )
+
+  it('finds the buttons it is about', () => {
+    /* a floor: the four this was written for, so a scanner that stopped reading `style` or
+       `disabled` cannot pass by asking about nothing */
+    expect(faded.length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('writes the fade behind the condition that disables the button', () => {
+    expect(
+      faded.filter(fadesWhileDisabled).map((b) => b.where),
+      'an inline opacity holds a disabled .btn at its rest fade: write it as `{off ? undefined : { opacity }}`',
+    ).toEqual([])
+  })
+})
+
 describe('a .btn that says it is pressed is a choice', () => {
   const pressedBtns = BUTTONS.filter((b) => hasBtn(b.className) && stated(b).length)
 

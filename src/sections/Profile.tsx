@@ -1399,7 +1399,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                   title="Remove friend"
                   onClick={() => void act('remove_friend')}
                   disabled={acting}
-                  style={{ opacity: 0.7 }}
+                  style={acting ? undefined : { opacity: 0.7 }}
                 >
                   ✓ Friends
                 </button>
@@ -1426,7 +1426,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                 </button>
                 <button
                   className="btn"
-                  style={{ opacity: 0.7 }}
+                  style={acting ? undefined : { opacity: 0.7 }}
                   onClick={() => void act('respond_decline')}
                   disabled={acting}
                 >
