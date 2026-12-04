@@ -41,6 +41,9 @@ afterEach(cleanup)
 /** let a navigation's own hashchange pass — happy-dom, like a browser, sends it on a later task */
 const settle = () => new Promise((r) => setTimeout(r, 30))
 
+/* the same nobody the client's session answers with above; the viewer only words the paint note */
+const SIGNED_OUT = { financeOn: true, authed: false, suspended: false }
+
 function Site({ canvas }: { canvas: boolean }) {
   const [active, setActive] = useState<Section>(() => sectionOf(window.location.hash))
   useEffect(() => {
@@ -54,7 +57,7 @@ function Site({ canvas }: { canvas: boolean }) {
   }, [])
   return (
     <>
-      {(canvas || active === 'paint') && <PaintRoom />}
+      {(canvas || active === 'paint') && <PaintRoom viewer={SIGNED_OUT} />}
       <p data-testid="active">{active}</p>
     </>
   )

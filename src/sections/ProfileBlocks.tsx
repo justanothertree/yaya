@@ -1572,7 +1572,7 @@ function isBlockEmpty(block: ProfileBlock): boolean {
  * editor was describing the wrong thing. What is in the block is always shown; the local library
  * is only what you can ADD FROM, and when it is empty that is what gets said.
  */
-function SongPicker({
+export function SongPicker({
   value,
   onChange,
 }: {
@@ -1580,6 +1580,7 @@ function SongPicker({
   onChange: (config: Record<string, unknown>) => void
 }) {
   const items = useSyncExternalStore(subscribeLibrary, library, library)
+  const headId = useId()
   /**
    * ⚠️ Say so BEFORE the save fails.
    *
@@ -1611,8 +1612,22 @@ function SongPicker({
       </p>
     )
   return (
-    <label className="inst-pick" style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-      <span className="muted">Songs</span>
+    /**
+     * ⚠️ A GROUP, NOT A LABEL — and a stack, not a row.
+     *
+     * This was one flex `<label>` around the heading, the playlist, the add dropdown, the warning
+     * and the autoplay tickbox: a row that could not wrap, beside a dropdown that will not shrink
+     * below its longest song name, so the autoplay sentence was crushed into a column of single
+     * words next to "Pick one…". It was also a label holding a label, and a label names only its
+     * FIRST labelable descendant — the add dropdown was called "Songs Start playing as soon as the
+     * browser allows it" while the playlist was empty, and once a song was on it the label went to
+     * that song's look dropdown and the add dropdown had no name of its own. One thing per line
+     * now, and the dropdown carries its own name.
+     */
+    <div className="profile-song-pick" role="group" aria-labelledby={headId}>
+      <span className="muted" id={headId}>
+        Songs
+      </span>
       {/**
        * ⚠️ ADD rather than replace. One song in a block is a loop and several are a playlist,
        * and the only difference in the data is how many there are — so the control is a list you
@@ -1719,6 +1734,7 @@ function SongPicker({
       ) : (
         <select
           className="viz-select"
+          aria-label={picked.length ? 'Add another song' : 'Add a song'}
           value=""
           onChange={(e) => {
             const add = items.find((i: LibraryItem) => i.song.name === e.target.value)
@@ -1755,7 +1771,7 @@ function SongPicker({
         />
         <span className="muted">Start playing as soon as the browser allows it</span>
       </label>
-    </label>
+    </div>
   )
 }
 

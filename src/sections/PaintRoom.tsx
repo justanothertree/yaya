@@ -58,6 +58,7 @@ import {
 } from '../draw/gallery'
 import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
+import { paintNote, type PaintViewer } from '../draw/paintNote'
 import { together } from '../party/together'
 import { drawParty } from '../party/draw'
 import { applyLayerOp, type LayerOp, type Stack } from '../draw/layerOps'
@@ -263,7 +264,15 @@ const PAPER_SHAPES: Array<[string, string, number]> = [
   ['9/16', 'Phone 9:16', 9 / 16],
 ]
 
-export function PaintRoom() {
+/**
+ * @param viewer App's own `viewer`, which says where a drawing you keep goes — see paintNote.
+ *   REQUIRED, not defaulted: a default visitor is exactly the old bug, a member told the visitor's
+ *   line, and a mount that forgot the prop would bring it back with nothing failing. And the whole
+ *   viewer, not a boolean built at the mount: that was `hasFinanceSupabaseEnv() &&
+ *   isFinanceAuthed`, which dropped the suspension and told a paused member — whose keeps the
+ *   account refuses — that their drawings follow it.
+ */
+export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const host = useRef<HTMLDivElement>(null)
   /** the whole room, so fullscreen keeps the tools with the picture */
   const wrap = useRef<HTMLElement>(null)
@@ -5228,9 +5237,19 @@ export function PaintRoom() {
       {/* ⚠️ THE ONLY PART OF THIS ANYBODY NEEDED. It used to explain that drawings are kept as
           strokes rather than an image, and that this is why they stay sharp, why undo is free and
           why one fits in a profile — all of which are reasons the format was chosen, not things
-          somebody drawing a cat has to know. The sentence they might actually want is the last
-          one. */}
-      <p className="muted paint-note">Nothing here is uploaded.</p>
+          somebody drawing a cat has to know. The sentence they might actually want is where a
+          kept drawing goes — and that depends on who is looking, which is why it is four
+          sentences: "Nothing here is uploaded." was said to members too, whose drawings sync, the
+          members' line would be false for a paused account, whose keeps are refused, and the
+          visitor's "sign in" is a door a build with no backend does not have.
+
+          ⚠️ AND IT GOES WITH THE PAPER WHILE THE MAP MAKER IS OPEN. Every one of those sentences
+          is about a DRAWING, and the map maker has a Keep of its own into a store with other
+          rules: maps are not one of the kinds library/cloud.ts syncs, so a visitor's kept map is
+          never carried to the account by signing in, and a paused member's refused one is not
+          owed. Left up, the line sat under "⬇ Keep the map" promising both. MapMaker says where
+          each map went itself. */}
+      {!making && <p className="muted paint-note">{paintNote(viewer)}</p>}
       {/**
        * ⚠️ PINNED ABOVE THE NAV ON A PHONE, WHERE A THUMB ALREADY IS. The guide's own Save sits
        * at the bottom of a box that scrolls inside the page, so on a phone it was under the fold of

@@ -831,7 +831,8 @@ describe('your own page’s audience', () => {
       render(
         <>
           <Fresh authed />
-          <PublishCard />
+          {/* the switch is what is asked here, not the link to your page */}
+          <PublishCard username={null} />
         </>,
       )
       await settle()
@@ -1786,7 +1787,8 @@ describe('your own page’s audience', () => {
       render(
         <>
           <Fresh authed />
-          <PublishCard />
+          {/* the switch is what is asked here, not the link to your page */}
+          <PublishCard username={null} />
         </>,
       )
       await settle()
