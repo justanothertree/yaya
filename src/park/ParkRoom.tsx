@@ -4656,52 +4656,56 @@ export function ParkRoom({
               />
             )}
 
-            {/* ⚠️ OR THE PARK THAT IS OPEN, whatever the list says: my_park_room answered with it,
-                and a room's map is on the account by construction (park_rooms.map_id cascades
+            {/* ⚠️ OR MY ROOM'S PARK, OPEN OR SHUT, whatever the list says: my_park_room answered with
+                it, and a room's map is on the account by construction (park_rooms.map_id cascades
                 from park_maps). Gated on the list alone, a park_map_mine blip left an open park
-                that could be neither closed nor narrowed until the list answered. */}
-            {mapPick && (onAccount(mineShared, mapPick) === true || hosting === mapPick) && (
-              <button
-                className={'btn' + (hosting === mapPick ? ' is-on' : '')}
-                aria-pressed={hosting === mapPick}
-                disabled={parksBusy}
-                onClick={() => {
-                  setParksBusy(true)
-                  /* ⚠️ annotated, because closing answers without a room and opening answers with one —
+                that could be neither closed nor narrowed until the list answered — and a shut one
+                offered Invite beside no way to open it (found in review). */}
+            {mapPick &&
+              (onAccount(mineShared, mapPick) === true ||
+                hosting === mapPick ||
+                hostMap === mapPick) && (
+                <button
+                  className={'btn' + (hosting === mapPick ? ' is-on' : '')}
+                  aria-pressed={hosting === mapPick}
+                  disabled={parksBusy}
+                  onClick={() => {
+                    setParksBusy(true)
+                    /* ⚠️ annotated, because closing answers without a room and opening answers with one —
                      the two branches are one expression and the wider of the two is the truth */
-                  const go: Promise<Opened> =
-                    hosting === mapPick ? closePark() : openPark(mapPick, doorWidth)
-                  void go.then((r) => {
-                    setParksBusy(false)
-                    if (!r.ok) return setParkSaid(r.why)
-                    const nowOpen = hosting !== mapPick
-                    setHosting(nowOpen ? mapPick : null)
-                    /**
-                     * ⚠️ THE ROOM IS KEPT WHEN IT CLOSES, not cleared. Closing sets `open_at` to
-                     * null on a row that stays — the guest list survives it and so does the room
-                     * — so throwing the id away here would mean reopening could not put the host
-                     * back into their own park until a reload. What makes a map shared is
-                     * `hosting`, which IS cleared; the id is only where it lives.
-                     */
-                    if (nowOpen && r.room) setHostRoom(r.room)
-                    if (nowOpen) setHostMap(mapPick)
-                    setParkSaid(
-                      !nowOpen
-                        ? 'Your park is closed.'
-                        : doorWidth === 'private'
-                          ? 'Your park is open to the people you invite.'
-                          : doorWidth === 'members'
-                            ? 'Your park is open to any member.'
-                            : 'Your park is open — friends can walk in.',
-                    )
-                    if (nowOpen) void loadGuests()
-                    else setGuests(null)
-                  })
-                }}
-              >
-                {hosting === mapPick ? '🌍 Open' : '⇪ Open this park'}
-              </button>
-            )}
+                    const go: Promise<Opened> =
+                      hosting === mapPick ? closePark() : openPark(mapPick, doorWidth)
+                    void go.then((r) => {
+                      setParksBusy(false)
+                      if (!r.ok) return setParkSaid(r.why)
+                      const nowOpen = hosting !== mapPick
+                      setHosting(nowOpen ? mapPick : null)
+                      /**
+                       * ⚠️ THE ROOM IS KEPT WHEN IT CLOSES, not cleared. Closing sets `open_at` to
+                       * null on a row that stays — the guest list survives it and so does the room
+                       * — so throwing the id away here would mean reopening could not put the host
+                       * back into their own park until a reload. What makes a map shared is
+                       * `hosting`, which IS cleared; the id is only where it lives.
+                       */
+                      if (nowOpen && r.room) setHostRoom(r.room)
+                      if (nowOpen) setHostMap(mapPick)
+                      setParkSaid(
+                        !nowOpen
+                          ? 'Your park is closed.'
+                          : doorWidth === 'private'
+                            ? 'Your park is open to the people you invite.'
+                            : doorWidth === 'members'
+                              ? 'Your park is open to any member.'
+                              : 'Your park is open — friends can walk in.',
+                      )
+                      if (nowOpen) void loadGuests()
+                      else setGuests(null)
+                    })
+                  }}
+                >
+                  {hosting === mapPick ? '🌍 Open' : '⇪ Open this park'}
+                </button>
+              )}
 
             {/**
              * ⚠️ THE DOOR AND THE GUEST LIST WERE MUTUALLY EXCLUSIVE, which made invite-only
@@ -4716,29 +4720,32 @@ export function ParkRoom({
              * reaching them. Saying the setting cannot move was the easy answer to a question
              * that already had a real one.
              */}
-            {mapPick && (onAccount(mineShared, mapPick) === true || hosting === mapPick) && (
-              <label className="park-visit-door">
-                <span className="sr-only">Who may come</span>
-                <select
-                  value={doorWidth}
-                  onChange={(e) => {
-                    const next = e.target.value as ParkAudience
-                    setDoorWidth(next)
-                    /* already open? then this IS the change, not a setting for next time */
-                    if (hosting !== mapPick) return
-                    setParksBusy(true)
-                    void openPark(mapPick, next).then((r) => {
-                      setParksBusy(false)
-                      setParkSaid(r.ok ? 'Your park’s door changed.' : r.why)
-                    })
-                  }}
-                >
-                  <option value="friends">friends</option>
-                  <option value="members">any member</option>
-                  <option value="private">only who I invite</option>
-                </select>
-              </label>
-            )}
+            {mapPick &&
+              (onAccount(mineShared, mapPick) === true ||
+                hosting === mapPick ||
+                hostMap === mapPick) && (
+                <label className="park-visit-door">
+                  <span className="sr-only">Who may come</span>
+                  <select
+                    value={doorWidth}
+                    onChange={(e) => {
+                      const next = e.target.value as ParkAudience
+                      setDoorWidth(next)
+                      /* already open? then this IS the change, not a setting for next time */
+                      if (hosting !== mapPick) return
+                      setParksBusy(true)
+                      void openPark(mapPick, next).then((r) => {
+                        setParksBusy(false)
+                        setParkSaid(r.ok ? 'Your park’s door changed.' : r.why)
+                      })
+                    }}
+                  >
+                    <option value="friends">friends</option>
+                    <option value="members">any member</option>
+                    <option value="private">only who I invite</option>
+                  </select>
+                </label>
+              )}
 
             {/* ⚠️ THE GUEST LIST NEEDS A ROOM, NOT AN OPEN ONE. An invite to a park that is shut
                 is perfectly good — they walk in when you open it — and gating this on "open"

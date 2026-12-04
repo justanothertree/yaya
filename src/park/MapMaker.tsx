@@ -350,18 +350,26 @@ export function MapMaker() {
   /** undefined until asked — "signed out" and "haven't looked" are different answers */
   const [signedInNow, setSignedInNow] = useState<boolean | undefined>(undefined)
   const [pulling, setPulling] = useState<string | null>(null)
+  /**
+   * Who is signed in, then the account's list for them. ⚠️ "Could not tell" is a FAILED READ of
+   * that list, said with Retry — it stopped here, so the list never drew and nothing said why,
+   * which is the silence the alert exists for (found in review). The last answer about who you are
+   * stands, as at the press.
+   */
+  const askAccount = useCallback(async (): Promise<Read<PublishedMap[]> | null> => {
+    const yes = await signedIn()
+    if (yes === null)
+      return { ok: false, why: 'Couldn’t check that you’re signed in.', transient: true }
+    setSignedInNow(yes)
+    return yes ? myPublished() : null
+  }, [])
   useEffect(() => {
     let gone = false
-    void signedIn().then((yes) => {
-      /* null is "could not tell", which is the same as not having looked */
-      if (gone || yes === null) return
-      setSignedInNow(yes)
-      if (yes) void myPublished().then((r) => !gone && setShared(r))
-    })
+    void askAccount().then((r) => !gone && setShared(r))
     return () => {
       gone = true
     }
-  }, [])
+  }, [askAccount])
   const wide = outBy(fat)
 
   /** stamping things down, drawing the ground under them, or saying where you arrive */
@@ -1365,9 +1373,13 @@ export function MapMaker() {
     const listed = shared?.ok ? named(shared.data, saving.name) : []
     /* the board this press is about — an agreement it earns is set only while it is still up */
     const asOf = board.current
+    /* ⚠️ THE LIST'S COPY ONLY WHERE THE PAGE HAS NO RECORD OF ITS OWN for that name. A board
+       fetched or kept from here knows which copy it is; read again after a phone kept the name,
+       the list's copy was the phone's, and counting it let the press go over it unasked (found
+       in review). With an agreement, a different copy is "changed since", which asks. */
     const mayReplace = [
       agreed?.key === key ? agreed.copy : null,
-      !here && listed.length ? copyOf(listed) : null,
+      !here && listed.length && agreed?.key !== key ? copyOf(listed) : null,
     ]
     void (async () => {
       /**
@@ -2036,7 +2048,7 @@ export function MapMaker() {
           retrying={sharedRetrying}
           onRetry={() => {
             setSharedRetrying(true)
-            void myPublished().then((r) => {
+            void askAccount().then((r) => {
               setShared(r)
               setSharedRetrying(false)
             })

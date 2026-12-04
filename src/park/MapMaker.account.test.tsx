@@ -108,6 +108,29 @@ describe('the maps on your account, in the map maker', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(fetchButton('Faraway')).not.toBeNull()
   })
+
+  /* ⚠️ COULD NOT TELL WHO YOU ARE IS A FAILED READ TOO (found in review): it stopped the mount
+     there, so the list never drew and nothing said why — the same silence the alert exists for */
+  it('says so when whether you are signed in could not be read, and Retry asks both again', async () => {
+    session = null
+    sessionSays = { name: 'AuthRetryableFetchError', message: 'Failed to fetch' }
+    mine = [onAccount(['Faraway'])]
+    await open()
+    expect(screen.getByRole('alert').textContent).toMatch(/Couldn’t load the maps on your account/)
+    session = { user: { id: 'u1' } }
+    sessionSays = null
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(fetchButton('Faraway')).not.toBeNull()
+  })
+
+  it('and says nothing of the sort to somebody signed out', async () => {
+    session = null
+    await open()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(reads()).toHaveLength(0)
+  })
 })
 
 /**
@@ -499,5 +522,50 @@ describe('⬇ Keep, a map too big for this browser', () => {
     await pressKeep()
     expect(puts()).toHaveLength(1)
     expect(said()).toMatch(/Your account has a map called "Garden" too/)
+  })
+
+  /**
+   * ⚠️ A LIST READ AGAIN IS NOT A NEW WARNING (found in review). A board fetched from the account
+   * carries its own record of which copy it is. The list's copy of the name counted as one the
+   * press may replace as well — meant for a name the button called Replace on the list's word
+   * alone — so once the list was read again after a phone kept that name, the phone's copy WAS the
+   * list's copy, and the laptop's board went over it with no confirming press.
+   */
+  it('asks before replacing a newer copy the list has been read again to show', async () => {
+    const { packMapDoc } = await import('./maps')
+    bodies = { Faraway: packMapDoc(doc('Faraway')) }
+    mine = [
+      onAccount(['Faraway'], '2026-12-01T09:00:00Z'),
+      /* the press's ask fails, and Retry reads the list again — after a phone kept "Faraway" */
+      FAILED,
+      onAccount(['Faraway'], '2026-12-02T09:00:00Z'),
+      onAccount(['Faraway'], '2026-12-02T09:00:00Z'),
+    ]
+    await open()
+    fireEvent.click(fetchButton('Faraway')!)
+    await settle()
+    await pressKeep()
+    expect(said()).toMatch(/couldn’t check the maps on your account/)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    await pressKeep()
+    expect(puts()).toHaveLength(0)
+    expect(said()).toMatch(/"Faraway" on your account has changed since this page read it/)
+  })
+
+  it('and replaces the copy it was opened from, read again unchanged, without asking', async () => {
+    /* the control: the same path with nobody else writing — the agreement still holds */
+    const { packMapDoc } = await import('./maps')
+    bodies = { Faraway: packMapDoc(doc('Faraway')) }
+    mine = [onAccount(['Faraway']), FAILED, onAccount(['Faraway']), onAccount(['Faraway'])]
+    await open()
+    fireEvent.click(fetchButton('Faraway')!)
+    await settle()
+    await pressKeep()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(puts()[0].args).toMatchObject({ p_name: 'Faraway' })
   })
 })

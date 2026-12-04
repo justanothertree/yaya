@@ -33,12 +33,15 @@ const MY_ROOM = {
   open_since: '2026-12-01T00:00:00Z',
   host: 'me',
 }
+/** when my room was opened — null is a room that exists and is closed */
+let openSince: string | null = MY_ROOM.open_since
 vi.mock('../finance/client', () => ({
   getSupabaseClient: () => ({
     rpc: async (fn: string, args: unknown) => {
       calls.push({ fn, args })
       if (fn === 'park_map_mine') return mine.shift() ?? FAILED
-      if (fn === 'my_park_room') return { data: [MY_ROOM], error: null, status: 200 }
+      if (fn === 'my_park_room')
+        return { data: [{ ...MY_ROOM, open_since: openSince }], error: null, status: 200 }
       if (fn === 'open_park_room') return { data: MY_ROOM.room_id, error: null, status: 200 }
       return { data: null, error: { message: fn }, status: 500 }
     },
@@ -119,6 +122,7 @@ const opens = () => calls.filter((c) => c.fn === 'open_park_room')
 
 beforeEach(() => {
   vi.resetModules()
+  openSince = MY_ROOM.open_since
   localStorage.clear()
   calls.length = 0
   mine = []
@@ -168,6 +172,16 @@ describe('the host’s door', () => {
     mine = [FAILED]
     await reload()
     expect(screen.getByRole('button', { name: /🌍 Open/ })).toBeTruthy()
+    expect((screen.getByLabelText('Who may come') as HTMLSelectElement).value).toBe('private')
+  })
+
+  it('can open the closed park, and set its door, while the list of maps has failed', async () => {
+    /* the same reason as above, for a room that is shut: my_park_room named its map, and the room
+       exists only while that map is on the account — Invite was offered and Open was not */
+    openSince = null
+    mine = [FAILED]
+    await reload()
+    expect(screen.getByRole('button', { name: /Open this park/ })).toBeTruthy()
     expect((screen.getByLabelText('Who may come') as HTMLSelectElement).value).toBe('private')
   })
 
