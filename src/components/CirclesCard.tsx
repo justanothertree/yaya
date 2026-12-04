@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getSupabaseClient } from '../finance/client'
 import { previewMember } from '../dev/previewMember'
+import { rosterChanged } from './friendRoster'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 
 type CircleMember = { username: string; name: string }
 type Circle = {
@@ -87,6 +89,8 @@ export function CirclesCard() {
   const [draft, setDraft] = useState('')
   const [renaming, setRenaming] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [retrying, setRetrying] = useState(false)
 
   /**
    * ⚠️ THE ACCEPTED FILTER IS APPLIED TO BOTH PATHS IN ONE PLACE, and the first version applied
@@ -95,6 +99,13 @@ export function CirclesCard() {
    * would never have offered, and adding them would have failed against a rule the UI appeared
    * not to know. A double that is more permissive than the thing it stands in for invents bugs
    * that are not there and hides the shape of the real one.
+   *
+   * ⚠️ A READ THAT FAILED IS SAID, NEVER DRAWN AS "NO CIRCLES". supabase-js answers a failure with
+   * `data: null`, and `?? []` turned that into "You haven't made a circle yet" with every Add
+   * select gone. It matters most straight after a write whose reply was lost: `act` reads the card
+   * again then, and the dropped connection that lost the reply usually fails that read as well
+   * (found in review). Either half failing is the card failing — circles with no friends to add
+   * to them is a quieter version of the same wrong answer.
    */
   const load = async () => {
     const accepted = (list: Friend[]) => list.filter((x) => x.status === 'accepted')
@@ -107,6 +118,11 @@ export function CirclesCard() {
       sb.rpc('my_visibility_circles'),
       sb.rpc('list_friends').then((r) => r),
     ])
+    if (c.error || f.error) {
+      setFailed(true)
+      return
+    }
+    setFailed(false)
     setCircles((c.data as Circle[]) ?? [])
     setFriends(accepted((f.data as Friend[]) ?? []))
   }
@@ -119,18 +135,69 @@ export function CirclesCard() {
   /**
    * Every write goes through here so one place owns the error text and the reload.
    *
+   * ⚠️ AND THE CHOOSERS' ROSTER, which is not this card's reload. Every Certain chooser fills a
+   * list from one roster that is kept between reads, and a circle is COPIED when pressed — so a
+   * chooser still holding "Nearest" as it was before somebody was taken out of it here put them
+   * back on the list, where the server keeps them because they are still a friend. `rosterChanged`
+   * goes once the write has ANSWERED — before, a chooser could re-read the circle as it was — and
+   * after every answer but a refusal. ⚠️ Only the server saying no (a 4xx: P0001 is a 400) proves
+   * nothing changed; a connection dropped after the server committed answers `error` too, so a
+   * lost reply forgets the roster and reads the card again like a saved one (found in review). It
+   * reaches this page only; another tab or device catches up when it comes back into view
+   * (`watchReturn` in friendRoster.ts). And it is SAID that way: the raw text of a lost reply is
+   * "TypeError: Failed to fetch", which tells nobody whether the change happened.
+   *
    * PromiseLike rather than Promise: a supabase RPC returns a builder that is thenable but has no
    * `catch` or `finally`, so the narrower type does not accept it.
    */
-  const act = async (fn: () => PromiseLike<{ error: { message: string } | null }>) => {
+  const act = async (
+    fn: () => PromiseLike<{ error: { message: string } | null; status?: number }>,
+  ) => {
     if (previewMember) return
     setBusy(true)
     setErr('')
-    const { error } = await fn()
-    if (error) setErr(error.message.replace(/^.*\bP0001\b[: ]*/, ''))
-    else await load()
+    const { error, status } = await fn()
+    const refused = !!error && typeof status === 'number' && status >= 400 && status < 500
+    if (error)
+      setErr(refused ? error.message.replace(/^.*\bP0001\b[: ]*/, '') : 'That may not have saved.')
+    if (!refused) {
+      rosterChanged()
+      await load()
+    }
     setBusy(false)
   }
+
+  const head = (
+    <>
+      <h3 style={{ margin: 0 }}>Your circles</h3>
+      <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+        A circle is a smaller group than all your friends. Name one, put a few friends in it, and
+        you can share something with just them.
+      </p>
+
+      {err && (
+        <p className="muted" role="status" style={{ margin: 0, fontSize: '0.8rem' }}>
+          {err}
+        </p>
+      )}
+    </>
+  )
+
+  /* the circles as last drawn may be from before a write that saved, so they go too */
+  if (failed)
+    return (
+      <article className="card" style={{ display: 'grid', gap: '0.7rem' }}>
+        {head}
+        <CouldNotLoad
+          what="your circles"
+          retrying={retrying}
+          onRetry={() => {
+            setRetrying(true)
+            void load().finally(() => setRetrying(false))
+          }}
+        />
+      </article>
+    )
 
   if (circles === null) return null
 
@@ -163,17 +230,7 @@ export function CirclesCard() {
 
   return (
     <article className="card" style={{ display: 'grid', gap: '0.7rem' }}>
-      <h3 style={{ margin: 0 }}>Your circles</h3>
-      <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
-        A circle is a smaller group than all your friends. Name one, put a few friends in it, and
-        you can share something with just them.
-      </p>
-
-      {err && (
-        <p className="muted" role="status" style={{ margin: 0, fontSize: '0.8rem' }}>
-          {err}
-        </p>
-      )}
+      {head}
 
       {circles.length === 0 && !adding && (
         <p className="muted" style={{ margin: 0 }}>

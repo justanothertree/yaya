@@ -64,9 +64,15 @@ export function CertainChooser({
     onChange(next)
   }
 
-  if (!roster) return <p className="vis-hint muted">Loading your friends…</p>
+  if (roster.state === 'loading') return <p className="vis-hint muted">Loading your friends…</p>
 
-  if (roster.friends.length === 0)
+  /* ⚠️ NEVER THE EMPTY STATE BELOW, which says "the same as Only me" — read off a failure, that is
+     a privacy sentence about an item whose list may let several friends see it. No names are
+     drawn either, so nothing here can change the list until there is a list of friends to pick. */
+  if (roster.state === 'failed')
+    return <CouldNotLoad what="your friends" onRetry={roster.retry} retrying={roster.retrying} />
+
+  if (roster.data.friends.length === 0)
     return (
       <p className="vis-hint muted">
         {/* ⚠️ The honest empty state. "Certain friends" with no friends to choose is not a broken
@@ -80,7 +86,7 @@ export function CertainChooser({
     <div className="certain-chooser">
       <div className="vis-label">{label}</div>
       <div className="certain-names" role="group" aria-label={label}>
-        {roster.friends.map((f) => {
+        {roster.data.friends.map((f) => {
           const on = has(value, f.username)
           return (
             <button
@@ -101,15 +107,19 @@ export function CertainChooser({
         })}
       </div>
 
-      {roster.circles.length > 0 && (
+      {/* ⚠️ NOT PRESSABLE WHILE THE ROSTER IS ASKED AGAIN (`checking`, see friendRoster): a press
+          copies the circle as drawn, and the question is out because that drawing may be old */}
+      {roster.data.circles.length > 0 && (
         <div className="certain-circles">
-          <span className="muted">Fill from a circle</span>
-          {roster.circles.map((c) => (
+          <span className="muted">
+            {roster.checking ? 'Checking your circles…' : 'Fill from a circle'}
+          </span>
+          {roster.data.circles.map((c) => (
             <button
               key={c.id}
               type="button"
               className="btn certain-circle-btn"
-              disabled={disabled || c.members.length === 0}
+              disabled={disabled || !!roster.checking || c.members.length === 0}
               onClick={() => fill(c)}
               title={
                 c.members.length === 0
@@ -160,6 +170,7 @@ export function CertainForItem({
   id,
   disabled = false,
   label,
+  onSaved,
 }: {
   /** one of `owns_item`'s kinds: profile_block, chronicle_activity, chronicle_goal,
       circuit_person, player_registry, profile_activity */
@@ -167,6 +178,14 @@ export function CertainForItem({
   id: string
   disabled?: boolean
   label?: string
+  /**
+   * A save of the list was sent, so what the server holds may have changed — said after a failed
+   * save too (`failed`), which may have been written before its answer was lost. ⚠️ FOR A SURFACE
+   * THAT SAYS
+   * WHO AN ITEM REACHES: Chronicle's Sharing panel read "nobody picked yet" and "nothing is shared"
+   * from before the list changed, while a friend could already see it (found in review).
+   */
+  onSaved?: (failed: boolean) => void
 }) {
   /* ⚠️ A FAILED READ IS KEPT AS ONE, never as an empty list — see certainRead.ts. The tap below
      sends the whole list, so "nobody chosen" read off an error is a tap that erases everybody. */
@@ -219,6 +238,10 @@ export function CertainForItem({
       await load()
     }
     setBusy(false)
+    /* ⚠️ EVERY ATTEMPT, NOT ONLY A CLEAN ONE: a connection dropped after the server committed
+       answers `error` as well, so an error does not prove nothing was written — the reload above
+       treats it as unknown, and so must whatever says who this item reaches (found in review) */
+    onSaved?.(!!error)
   }
 
   return (
