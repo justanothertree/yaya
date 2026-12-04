@@ -337,8 +337,16 @@ export function MapMaker() {
    * read. Set when this page wrote it, when it was opened from the account, or when a press has
    * just said the account holds it — and good only while the account still answers the same, so a
    * write from anywhere else since makes the next press ask again. See keep.
+   *
+   * ⚠️ ONE PER NAME, BY `keyOf` — a Map, so a map called "constructor" is not a record somebody
+   * already holds. It was a single slot, so keeping this board as "Pond", or a press asking about
+   * "Lake", overwrote the record of the "Garden" it was opened from; renamed back, the board had
+   * no record for its own name and the list's copy — a phone's by then — was gone over unasked
+   * (found in review). Only openDoc empties it: a different board is a different copy.
+   * `''` is a record of a copy nobody knows, which matches nothing, so the next press asks once.
    */
-  const [agreed, setAgreed] = useState<{ key: string; copy: string } | null>(null)
+  const [agreed, setAgreed] = useState<ReadonlyMap<string, string>>(() => new Map())
+  const agree = (key: string, copy: string) => setAgreed((a) => new Map(a).set(key, copy))
   /**
    * ⚠️ WHICH BOARD AN AGREEMENT WAS EARNED FOR — bumped by every openDoc. A press sets its
    * agreement after a round trip, and a board opened inside that trip is a different copy: the
@@ -580,7 +588,7 @@ export function MapMaker() {
     /* ⚠️ and a different map is a different copy: whatever a press had agreed to replace on the
        account was agreed about the last board. A copy from this browser is never the account's
        on its own say-so — see keep — so only the account's own door sets it again. */
-    setAgreed(null)
+    setAgreed(new Map())
   }
 
   /**
@@ -598,6 +606,11 @@ export function MapMaker() {
     restore: (d) => {
       if (!d) return
       openDoc(d)
+      /* ⚠️ A COPY NOBODY KNOWS, not no record (found in review). The draft holds the map and not
+         where it came from — one opened from the account and edited is exactly what it carries
+         across a reload — and with no record, the list read on the way in, showing a phone's
+         newer copy by then, counted as one the press may go over. So the first press asks. */
+      agree(keyOf(d.name), '')
       setSaid(`Brought back "${d.name}", not kept yet.`)
     },
     offer: true,
@@ -1354,7 +1367,7 @@ export function MapMaker() {
     const here = holds(mine, n)
     const there = shared?.ok ? named(shared.data, n) : []
     if (!here && !there.length) return '⬇ Keep the map'
-    if (here && there.length && agreed?.key === keyOf(n) && agreed.copy === copyOf(there))
+    if (here && there.length && agreed.get(keyOf(n)) === copyOf(there))
       return '⬇ Replace it on your account too'
     return '⬇ Replace that map'
   }
@@ -1378,8 +1391,8 @@ export function MapMaker() {
        the list's copy was the phone's, and counting it let the press go over it unasked (found
        in review). With an agreement, a different copy is "changed since", which asks. */
     const mayReplace = [
-      agreed?.key === key ? agreed.copy : null,
-      !here && listed.length && agreed?.key !== key ? copyOf(listed) : null,
+      agreed.get(key) ?? null,
+      !here && listed.length && !agreed.has(key) ? copyOf(listed) : null,
     ]
     void (async () => {
       /**
@@ -1416,7 +1429,7 @@ export function MapMaker() {
         if (there.length && !mayReplace.includes(copy)) {
           /* nothing written anywhere; the next press may replace this copy, and only this one —
              if this is still the board it was asked about */
-          if (board.current === asOf) setAgreed({ key, copy })
+          if (board.current === asOf) agree(key, copy)
           return setSaid(
             mayReplace.some(Boolean)
               ? `"${saving.name}" on your account has changed since this page read it. Press again to replace it.`
@@ -1453,7 +1466,7 @@ export function MapMaker() {
            that name made the phone's copy the list's, which was then written over unasked
            (found in review). An unknown copy matches nothing, so the next press asks once. */
         if (board.current === asOf)
-          setAgreed({ key, copy: after.ok ? copyOf(named(after.data, saving.name)) : '' })
+          agree(key, after.ok ? copyOf(named(after.data, saving.name)) : '')
         return
       }
       if (local) {
@@ -2080,12 +2093,12 @@ export function MapMaker() {
                   setPulling(r.name)
                   /* the copy this list said the account held: what the board now IS, so Keep may
                      replace it without asking — unless the account answers differently by then */
-                  const copy = { key: keyOf(r.name), copy: copyOf(named(shared.data, r.name)) }
+                  const copy = copyOf(named(shared.data, r.name))
                   void fetchMyMap(r.name).then((d) => {
                     setPulling(null)
                     if (!d) return setSaid(`Could not fetch "${r.name}".`)
                     openDoc(d)
-                    setAgreed(copy)
+                    agree(keyOf(r.name), copy)
                     /* a kept map, so not unsaved until it is changed */
                     wip.markSaved()
                     setSaid(`Working on "${d.name}".`)

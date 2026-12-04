@@ -50,6 +50,13 @@ vi.mock('../finance/client', () => ({
   }),
 }))
 
+/** the draft store, in memory: what a reload finds — kept between mounts the way IndexedDB is */
+const draftRows = new Map<string, unknown>()
+vi.mock('../drafts/device', async () => {
+  const { makeDrafts, memoryBackend } = await import('../drafts/drafts')
+  return { drafts: makeDrafts(memoryBackend(draftRows), () => 'u1') }
+})
+
 /**
  * The account's list. `at` is when every row in it was last written — park_map_put stamps
  * `updated_at = now()` on each write, so a different `at` under the same name is a different copy.
@@ -78,6 +85,7 @@ beforeEach(() => {
   vi.resetModules()
   localStorage.clear()
   calls.length = 0
+  draftRows.clear()
   mine = []
   bodies = {}
   session = { user: { id: 'u1' } }
@@ -385,6 +393,7 @@ describe('⬇ Keep, signed in', () => {
     ] as const) {
       cleanup()
       localStorage.clear()
+      draftRows.clear()
       calls.length = 0
       session = { user: { id: 'u1' } }
       sessionSays = null
@@ -581,6 +590,59 @@ describe('⬇ Keep, a map too big for this browser', () => {
     expect(said()).toMatch(/"Faraway" on your account has changed since this page read it/)
   })
 
+  /**
+   * ⚠️ A RECORD IS PER NAME (found in review). The page held ONE record, so keeping this board
+   * under another name, or a press asking about another name, replaced the record of the copy it
+   * was opened from. Renamed back, the board had no record for its own name, and the list's copy
+   * — a phone's, by then — counted as one it may go over unasked.
+   */
+  it('still knows which copy it was opened from after keeping under another name', async () => {
+    const { packMapDoc } = await import('./maps')
+    bodies = { Garden: packMapDoc(doc('Garden')) }
+    mine = [
+      onAccount(['Garden'], '2026-12-01T09:00:00Z'),
+      /* a phone keeps "Garden" before this page keeps "Pond" */
+      onAccount(['Garden'], '2026-12-02T09:00:00Z'),
+      onAccount(['Garden', 'Pond'], '2026-12-02T09:00:00Z'),
+      onAccount(['Garden', 'Pond'], '2026-12-02T09:00:00Z'),
+    ]
+    await open()
+    fireEvent.click(fetchButton('Garden')!)
+    await settle()
+    fireEvent.change(screen.getByLabelText('What to call it'), { target: { value: 'Pond' } })
+    await settle()
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(puts()[0].args).toMatchObject({ p_name: 'Pond' })
+    fireEvent.change(screen.getByLabelText('What to call it'), { target: { value: 'Garden' } })
+    await settle()
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(said()).toMatch(/"Garden" on your account has changed since this page read it/)
+  })
+
+  it('and after a press asked about another name', async () => {
+    const { packMapDoc } = await import('./maps')
+    bodies = { Garden: packMapDoc(doc('Garden')) }
+    mine = [
+      onAccount(['Garden', 'Lake'], '2026-12-01T09:00:00Z'),
+      onAccount(['Garden', 'Lake'], '2026-12-02T09:00:00Z'),
+      onAccount(['Garden', 'Lake'], '2026-12-02T09:00:00Z'),
+    ]
+    await open()
+    fireEvent.click(fetchButton('Garden')!)
+    await settle()
+    fireEvent.change(screen.getByLabelText('What to call it'), { target: { value: 'Lake' } })
+    await settle()
+    await pressKeep()
+    expect(puts()).toHaveLength(0)
+    fireEvent.change(screen.getByLabelText('What to call it'), { target: { value: 'Garden' } })
+    await settle()
+    await pressKeep()
+    expect(puts()).toHaveLength(0)
+    expect(said()).toMatch(/"Garden" on your account has changed since this page read it/)
+  })
+
   it('and replaces the copy it was opened from, read again unchanged, without asking', async () => {
     /* the control: the same path with nobody else writing — the agreement still holds */
     const { packMapDoc } = await import('./maps')
@@ -595,5 +657,54 @@ describe('⬇ Keep, a map too big for this browser', () => {
     await pressKeep()
     expect(puts()).toHaveLength(1)
     expect(puts()[0].args).toMatchObject({ p_name: 'Faraway' })
+  })
+})
+
+/**
+ * A board brought back from a draft — after a reload, a pull-down on a phone, or leaving Paint.
+ *
+ * ⚠️ THE DRAFT CARRIES THE MAP, NOT WHERE IT CAME FROM (found in review). A map opened from the
+ * account and edited is held by the draft until it is kept, and bringing it back went through
+ * openDoc, which forgets every record — so the list read on the way in, which by then showed a
+ * phone's newer copy, counted as one the press may go over, and it did, unasked.
+ */
+describe('⬇ Keep, a board brought back from a draft', () => {
+  const draftOf = async (name: string) => {
+    const { draftKey } = await import('../drafts/drafts')
+    draftRows.set(draftKey('map', 'u1'), { v: 1, at: Date.now(), body: doc(name) })
+  }
+
+  it('asks once before replacing a copy of that name the account holds', async () => {
+    await draftOf('Garden')
+    mine = [
+      onAccount(['Garden'], '2026-12-02T09:00:00Z'),
+      onAccount(['Garden'], '2026-12-02T09:00:00Z'),
+      onAccount(['Garden'], '2026-12-02T09:00:00Z'),
+      onAccount(['Garden'], '2026-12-02T09:00:00Z'),
+    ]
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }))
+    await settle()
+    expect(keepButton().textContent).toMatch(/Replace that map/)
+    await pressKeep()
+    expect(puts()).toHaveLength(0)
+    expect(said()).toMatch(
+      /Your account already has a map called "Garden". Press again to replace it/,
+    )
+    /* once: the second press has been told what it replaces */
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(puts()[0].args).toMatchObject({ p_name: 'Garden' })
+  })
+
+  it('and keeps it at once under a name the account does not hold', async () => {
+    /* the control: the record of an unknown copy matches nothing, and asks about nothing */
+    await draftOf('Garden')
+    mine = [onAccount(['Elsewhere']), onAccount(['Elsewhere']), onAccount(['Elsewhere', 'Garden'])]
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }))
+    await settle()
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
   })
 })
