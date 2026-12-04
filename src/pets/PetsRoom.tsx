@@ -339,8 +339,8 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                     underneath read as what they are — a way to look at one pose on purpose */}
                 <div className="pets-stances">
                   <button
-                    className={'btn' + (playing ? ' is-on' : '')}
-                    aria-pressed={playing}
+                    className="btn"
+                    /* ■ Stop / 🎮 Play names what pressing does: an action, filled either way */
                     onClick={() => setPlaying((v) => !v)}
                     title={
                       playing
@@ -360,11 +360,7 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                 <div className="pets-stances">
                   {/* ⚠️ apart from the five, because it is not one of them: those are poses to
                       leave a creature in, and this one gives the creature back after a moment */}
-                  <button
-                    className={'btn' + (pouncing ? ' is-on' : '')}
-                    onClick={pounce}
-                    title={`Make ${chosen.name} pounce`}
-                  >
+                  <button className="btn" onClick={pounce} title={`Make ${chosen.name} pounce`}>
                     ⚡ Pounce
                   </button>
                   {STANCES.map(([id, label]) => (
@@ -449,6 +445,9 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                    */}
                   <button
                     className={'btn' + (following ? ' is-on' : '')}
+                    /* a switch: "◉ In the corner" said what was true rather than what pressing
+                       does, so the name stays "Keep me company" and pressed says whether — the
+                       ◉ / ◎ is a marker for the eye */
                     aria-pressed={following}
                     onClick={() =>
                       setCompanion(following ? { on: false } : { on: true, name: chosen.name })
@@ -459,7 +458,7 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                         : `${chosen.name} will sit in the corner of every page on the site until you put them away`
                     }
                   >
-                    {following ? '◉ In the corner' : '◎ Keep me company'}
+                    <span aria-hidden>{following ? '◉' : '◎'}</span> Keep me company
                   </button>
                   {/* ⚠️ Only once one is actually in the corner. How big the corner pet should be
                       is not a question worth asking somebody who has not got one. */}
@@ -571,7 +570,9 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
       <div className="pets-adopt">
         <button
           className={'btn' + (adopting ? ' is-on' : '')}
-          aria-pressed={adopting}
+          /* it opens the row of drawings below it, so expanded, not pressed: pressed drew it
+             hollow on every first visit, and hollow AND faded while there was nothing to adopt */
+          aria-expanded={adopting}
           disabled={!drawings.length}
           onClick={() => setAdopting((v) => !v)}
           title={

@@ -247,7 +247,7 @@ describe('a friend action', () => {
     expect(screen.getByText(/Couldn.t load where you stand with Bo/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await settle()
-    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Cancel request' })).toBeTruthy()
     expect(screen.queryByText(/where you stand/)).toBeNull()
   })
 
@@ -286,7 +286,7 @@ describe('an answer for a page you have walked away from', () => {
     await settle()
     refresh.release(ok({ ...BO, friend_status: 'pending_out' }))
     await settle()
-    expect(screen.queryByRole('button', { name: 'Request sent' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cancel request' })).toBeNull()
     expect(screen.getAllByText('Cy').length).toBeGreaterThan(0)
   })
 
@@ -498,7 +498,7 @@ describe('found in the fourth review', () => {
     await settle()
     walkTo('bo')
     await settle()
-    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Cancel request' })).toBeTruthy()
     first.release(refused)
     await settle()
     expect(screen.queryByText(/where you stand/)).toBeNull()
@@ -548,7 +548,7 @@ describe('found in the fifth review', () => {
     await settle()
     asked.release(ok(null))
     await settle()
-    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Cancel request' })).toBeTruthy()
   })
 
   /* a Retry and an action's refresh on one visit had no order: an older answer could land last
@@ -570,10 +570,10 @@ describe('found in the fifth review', () => {
     await settle()
     fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
     await settle()
-    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Cancel request' })).toBeTruthy()
     retried.release(ok(BO)) // older: from before the second action
     await settle()
-    expect(screen.getByRole('button', { name: 'Request sent' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Cancel request' })).toBeTruthy()
   })
 
   /* the demo hard-codes "no friendship", so its Add friend could only ever fail — and now that a

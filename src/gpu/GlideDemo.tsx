@@ -218,7 +218,6 @@ export function GlideDemo({ running, setRunning, onAdapter }: Props) {
             </label>
             <button
               className="btn"
-              aria-pressed={circling}
               aria-keyshortcuts="Space"
               disabled={!!outcome}
               onClick={() => {

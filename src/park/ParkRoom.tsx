@@ -4591,8 +4591,11 @@ export function ParkRoom({
 
             {mapPick && mineShared.includes(mapPick) && (
               <button
-                className={'btn' + (hosting === mapPick ? ' is-on' : '')}
-                aria-pressed={hosting === mapPick}
+                className="btn"
+                /* an action, so no pressed state and no `is-on` (the rule above `.btn.is-on` in
+                   index.css) — and so its words say what pressing DOES. ⚠️ It said "🌍 Open" while
+                   the park was open: a state that reads as a command, and the opposite one, since
+                   pressing it closes the park for every guest. */
                 disabled={parksBusy}
                 onClick={() => {
                   setParksBusy(true)
@@ -4628,7 +4631,7 @@ export function ParkRoom({
                   })
                 }}
               >
-                {hosting === mapPick ? '🌍 Open' : '⇪ Open this park'}
+                {hosting === mapPick ? '🌍 Close this park' : '⇪ Open this park'}
               </button>
             )}
 
@@ -4933,8 +4936,9 @@ ${parkLink(hostName)}`
             that circles, "did that land" and "was it still there" are one question. */}
         {walking && (
           <button
-            className={'btn' + (dummyShown ? ' is-on' : '')}
-            aria-pressed={!!dummyShown}
+            className="btn"
+            /* this row's toggles each say what pressing does ("✕ Dummy away", "✕ Stop sparring",
+               "✕ Hide hitboxes", "⤡ Out"), so they are actions: no pressed state, no `is-on` */
             onClick={() => {
               if (dummy.current) {
                 dummy.current = null
@@ -4971,8 +4975,7 @@ ${parkLink(hostName)}`
         */}
         {walking && dummyShown && (
           <button
-            className={'btn' + (sparring ? ' is-on' : '')}
-            aria-pressed={sparring}
+            className="btn"
             onClick={() => {
               const on = !spar.current.on
               spar.current = { on, t: 0, turn: 0, aim: { x: 1, y: 0 }, low: false }
@@ -4986,12 +4989,12 @@ ${parkLink(hostName)}`
         )}
         {walking && (
           <button
-            className={'btn' + (debug ? ' is-on' : '')}
-            aria-pressed={debug}
+            className="btn"
             onClick={() => setDebug((v) => !v)}
             title="Draw the boxes the hit test actually uses"
           >
-            {debug ? '✕ Boxes off' : '▦ Show hitboxes'}
+            {/* "✕ Boxes off" while they were on read as the state it was not */}
+            {debug ? '✕ Hide hitboxes' : '▦ Show hitboxes'}
           </button>
         )}
         {/* ⚠️ JOINING IS A BUTTON, NOT A WALK. The park is nine screens; a boss is in one of
@@ -5038,7 +5041,6 @@ ${parkLink(hostName)}`
         {walking && (
           <button
             className="btn btn-ghost"
-            aria-pressed={full}
             title={full ? 'Leave fullscreen' : 'Fill the screen'}
             onClick={() => {
               const el = stage.current

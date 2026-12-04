@@ -600,12 +600,15 @@ export function ShadowboxDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (inMatch ? !!step : mode === 'puzzle' || phase === 'build' || phase === 'guess') && (
         <div className="lab-controls">
+          {/* a switch for the mode you turn on: "➖ Tap takes a block" / "➕ Tap adds a block" said
+              what a tap does now, so it read as a command for the opposite. A tap adds unless
+              this is pressed, which the hint below says too. */}
           <button
             className="btn btn-ghost"
             aria-pressed={taking}
             onClick={() => setTaking((v) => !v)}
           >
-            {taking ? '➖ Tap takes a block' : '➕ Tap adds a block'}
+            ➖ Take away
           </button>
         </div>
       )}

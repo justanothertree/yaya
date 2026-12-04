@@ -93,6 +93,9 @@ html:has(.lab) {
   padding: 0.45rem 0.8rem;
   min-height: 36px;
 }
+/* the Lab's only on-look for a ghost switch — 🔔 Sound, 🎤 Mic, 📱 Tilt, ➖ Take away. A ghost is
+   outside the shared hollow rule, so taking `aria-pressed` off one loses this and nothing else:
+   eighteen sound toggles did, and read on and off alike but for a word */
 .lab-controls .btn.btn-ghost[aria-pressed='true'] {
   background: color-mix(in oklab, var(--accent), transparent 78%);
   border-color: var(--accent);
@@ -389,7 +392,10 @@ html:has(.lab) {
 .lab-tour-wrap {
   display: contents;
 }
-.lab-tour-follow.is-on {
+/* `is-following`, not `is-on`: the button's NAME says the state ("Stop following Ann"), on purpose
+   — see TourStrip — and `is-on` is the class that means "chosen" and must carry aria-pressed
+   (scripts/pressed-markup.test.mjs). Same wash as before. */
+.lab-tour-follow.is-following {
   background: color-mix(in oklab, var(--accent), transparent 78%);
   border-color: var(--accent);
 }
@@ -871,8 +877,11 @@ html:has(.lab-bus-line.is-pinned) {
 .studio-pick select {
   min-height: 36px;
 }
-/* a colour is a button that is its colour; its name is its label for anyone who cannot see it */
-.lab-controls .btn.studio-swatch {
+/* a colour is a button that is its colour; its name is its label for anyone who cannot see it.
+   Named by its ghost class, the same weight as `.btn` was: every swatch is
+   `btn btn-ghost studio-swatch`, and a ghost never gets the shared off look's inset edge, so this
+   border is its only one (scripts/pressed-state.test.mjs asks that of every bordered `.btn`). */
+.lab-controls .btn-ghost.studio-swatch {
   width: 36px;
   min-width: 36px;
   padding: 0;
@@ -1334,8 +1343,11 @@ html:has(.lab-bus-line.is-pinned) {
   font-weight: 700;
   border: 2px solid var(--border);
 }
+/* matched, the pots rest — faded, but each keeps its own paint, because the colours ARE the
+   puzzle you just solved: the shared disabled look's desaturation is undone */
 .mix-paint:disabled {
   opacity: 0.55;
+  filter: none;
 }
 .mix-count {
   font-weight: 400;
@@ -1372,8 +1384,12 @@ html:has(.lab-bus-line.is-pinned) {
   outline: 3px solid var(--accent-2);
   outline-offset: 1px;
 }
+/* ⚠️ answered, not unavailable: the verdict is the outline's colour, so the shared disabled look's
+   fade AND its desaturation are both undone — `saturate(0.35)` drained right and wrong to a
+   grey-green beside a dusty pink while this rule only said `opacity` */
 .iv-answer:disabled {
   opacity: 1;
+  filter: none;
 }
 .iv-verdict strong {
   flex: 1 1 220px;
@@ -5773,7 +5789,9 @@ div.beat-banner {
   user-select: none;
   -webkit-user-select: none;
 }
-.cu-room .btn.cu-go.is-on {
+/* while a finger is on it — not a choice, so not `is-on` and no aria-pressed: the label says
+   "Sweeping!" and a pressed state on a hold button read as "Hold to sweep, not pressed" */
+.cu-room .btn.cu-go.is-held {
   background: color-mix(in oklab, var(--accent), transparent 70%);
 }
 

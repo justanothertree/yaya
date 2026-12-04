@@ -81,7 +81,7 @@ export function SongControls({
        */}
       <div className="inst-row inst-transport">
         <button
-          className={'btn' + (loop.playing ? ' is-on' : '')}
+          className="btn"
           onClick={() => (loop.playing ? stopLoop() : startLoop())}
           title={loop.playing ? 'Stop the loop' : 'Start the loop'}
         >
@@ -243,7 +243,10 @@ export function SongControls({
             <span className="muted">2. Something to play over</span>
             <button
               className={'btn' + (beatsOpen ? ' is-on' : '')}
-              aria-pressed={beatsOpen}
+              /* it OPENS the beats tool, so expanded, as the same button in the parts list says —
+                 pressed would draw it hollow, "off", which is the wrong thing for step 2 to say */
+              aria-expanded={beatsOpen}
+              aria-controls="inst-tool-beats"
               onClick={toggleBeats}
               title="Drums, chords, a bassline and a fill — drop any of them in, then change them"
             >

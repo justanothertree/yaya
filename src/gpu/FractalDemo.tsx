@@ -263,19 +263,19 @@ export function FractalDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <button className="btn" onClick={() => setRunning((r) => !r)} aria-pressed={running}>
+          <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
           <span className="lab-score" aria-label="How far in">
             {depth}
           </span>
-          <button className="btn btn-ghost" aria-pressed={diving} onClick={dive}>
+          <button className="btn btn-ghost" onClick={dive}>
             {diving ? '⏹ Stop' : '✨ Dive'}
           </button>
           <button className="btn btn-ghost" onClick={goHome}>
             ⟲ All of it
           </button>
-          <button className="btn btn-ghost" aria-pressed={!!julia} onClick={toJulia}>
+          <button className="btn btn-ghost" onClick={toJulia}>
             {julia ? '↩ Mandelbrot' : '◎ Julia from here'}
           </button>
           {julia && (

@@ -178,7 +178,7 @@ export function ErosionDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <button className="btn" onClick={() => setRunning((r) => !r)} aria-pressed={running}>
+          <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
           <div className="lab-group" role="group" aria-label="What a finger does">

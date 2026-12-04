@@ -2239,7 +2239,8 @@ function TradesLedger({ accounts }: { accounts: AccountPortfolio[] | null }) {
                         className="btn btn-ghost"
                         onClick={() => askOrFlip(p)}
                         disabled={busySym !== null || !canWrite}
-                        aria-pressed={p.isFamily}
+                        /* no aria-pressed: the label names the side it is on ("Family" /
+                           "Personal"), and "Personal, not pressed" said nothing true */
                         aria-expanded={askFor === key}
                         title={
                           p.isFamily

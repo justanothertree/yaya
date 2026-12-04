@@ -948,6 +948,7 @@ function LooksBlock({ block }: { block: ProfileBlock }) {
           <button
             key={l.name}
             className={'plook' + (worn === l.name ? ' is-on' : '')}
+            aria-pressed={worn === l.name}
             disabled={!live}
             title={live ? `Put ${l.name} on` : l.name}
             onClick={() => {
@@ -3236,7 +3237,8 @@ export function ProfileBlocksEditor({
         {!arranging && (
           <button
             className={'btn' + (starters ? ' is-on' : '')}
-            aria-pressed={starters}
+            /* it opens the layouts, so expanded: an opener keeps its fill (see `.btn.is-on`) */
+            aria-expanded={starters}
             onClick={() => setStarters((v) => !v)}
             title={
               blocks.length
@@ -3311,8 +3313,9 @@ export function ProfileBlocksEditor({
         )}
         {blocks.length > 1 && (
           <button
-            className={'btn' + (arranging ? ' is-on' : '')}
-            aria-pressed={arranging}
+            className="btn"
+            /* "✓ Done arranging" / "⇅ Arrange" names what pressing does: an action, no pressed
+               state and no `is-on` */
             onClick={() => {
               setArranging((v) => !v)
               setLiftIdx(null)
@@ -3550,14 +3553,22 @@ export function ProfileBlocksEditor({
                 </button>
                 <button
                   className="btn"
-                  title="Copy how this one looks, then tap another block to give it the same"
+                  /* the only words on a glyph, so they say what THIS press does: it lets go of a
+                     held look as well as taking one (found in review) */
+                  title={
+                    heldLook
+                      ? 'Put the look down without giving it to a block'
+                      : 'Copy how this one looks, then tap another block to give it the same'
+                  }
                   aria-pressed={!!heldLook}
-                  onClick={() => takeLook(i)}
+                  /* a switch: the press that took the look lets go of it, as Cancel below does */
+                  onClick={() => (heldLook ? setHeldLook(null) : takeLook(i))}
                 >
                   🎨
                 </button>
+                {/* ghost: the one action among five toggles, and a filled `.btn` now means "on" */}
                 <button
-                  className="btn"
+                  className="btn btn-ghost"
                   title={'Make another ' + BLOCK_LABEL[b.block_type] + ' just like this one'}
                   disabled={blocks.length >= 20}
                   onClick={() => duplicateAt(i)}

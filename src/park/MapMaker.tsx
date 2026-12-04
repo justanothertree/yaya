@@ -1569,7 +1569,9 @@ export function MapMaker() {
             <span className="muted map-size-say">{say(zfat)}</span>
           </label>
           <button
-            className="btn"
+            /* ghost: an action in a row whose other two buttons are a choice, where a solid fill
+               now means "the one chosen" — solid, it would read as a third option, switched on */
+            className="btn btn-ghost"
             disabled={!block}
             onClick={() => {
               /* ⚠️ it was one-way too, like everything here that is not a ground stroke */
@@ -1727,12 +1729,15 @@ export function MapMaker() {
             >
               ✧ Scatter
             </button>
+            {/* a switch for the mode you turn on: "✕ Taking things off" named the mode you were
+                in, a state rather than what pressing does, so the name stays put and pressed
+                says whether. Hollow is placing, filled is taking off. */}
             <button
               className={'btn' + (erasing ? ' is-on' : '')}
               aria-pressed={erasing}
               onClick={() => setErasing((v) => !v)}
             >
-              {erasing ? '✕ Taking things off' : '✕ Take things off'}
+              ✕ Take things off
             </button>
           </div>
         </>

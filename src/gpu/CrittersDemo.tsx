@@ -316,7 +316,7 @@ export function CrittersDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && mode !== 'build' && (
         <div className="lab-controls">
-          <button className="btn" onClick={() => setRunning((r) => !r)} aria-pressed={running}>
+          <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
           <span className="lab-score" aria-live="polite">
@@ -351,7 +351,6 @@ export function CrittersDemo({ running, setRunning, onAdapter }: Props) {
           {champion && (
             <button
               className="btn btn-ghost"
-              aria-pressed={mode === 'champion'}
               onClick={() => setMode(mode === 'champion' ? 'race' : 'champion')}
             >
               👑 {mode === 'champion' ? 'Back to the race' : 'Watch the champion'}

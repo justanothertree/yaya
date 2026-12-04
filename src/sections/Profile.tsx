@@ -1448,18 +1448,24 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                   <button
                     className="btn"
                     style={{ padding: '0 0.4rem', fontSize: '0.72rem' }}
+                    /* ⚠️ A SWITCH UNDER ONE NAME. "on" / "off" say what is true now, not what
+                       pressing does — with no pressed state "Their theme off, button" read as the
+                       command it undoes. The name is "Their theme", pressed says whether, and the
+                       "on" / "off" stays on screen as a marker for the eye. */
                     aria-pressed={wearTheirLook}
                     onClick={() => setWear(!wearTheirLook)}
+                    /* this page only: `setWear` writes nothing, and the next profile starts from
+                       LOOK_KEY's default again (above) — "Remembered for every profile" was not so */
                     title={
                       wearTheirLook
-                        ? 'Turn off — show profiles in your own theme instead. Remembered for every profile.'
-                        : 'Turn on — let profiles show their own theme. Remembered for every profile.'
+                        ? 'Turn off — show this page in your own theme instead'
+                        : 'Turn on — show this page in their theme'
                     }
                   >
                     {/* On/off for THIS window, not a mode swap. "Their theme / My theme" read as
                         a picker between two options, so it was never obvious which one you were
                         currently looking at — the label named the choice rather than the state. */}
-                    {wearTheirLook ? '🎨 Their theme on' : '🎨 Their theme off'}
+                    🎨 Their theme<span aria-hidden>{wearTheirLook ? ' on' : ' off'}</span>
                   </button>
                 </>
               )}
@@ -1684,25 +1690,21 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                   open={challenging}
                   onToggle={() => setChallenging((c) => !c)}
                 />
+                {/* ⚠️ THE PRESS, NOT THE STATE: this read "✓ Friends", looked like a badge, and one
+                    tap ended the friendship — "Remove friend" was a title a phone never shows */}
                 <button
                   className="btn"
-                  title="Remove friend"
                   onClick={() => void act('remove_friend')}
                   disabled={acting}
-                  style={{ opacity: 0.7 }}
+                  style={acting ? undefined : { opacity: 0.7 }}
                 >
-                  ✓ Friends
+                  Remove friend
                 </button>
               </>
             )}
             {p.friend_status === 'pending_out' && (
-              <button
-                className="btn"
-                title="Cancel request"
-                onClick={() => void act('remove_friend')}
-                disabled={acting}
-              >
-                Request sent
+              <button className="btn" onClick={() => void act('remove_friend')} disabled={acting}>
+                Cancel request
               </button>
             )}
             {p.friend_status === 'pending_in' && (
@@ -1716,7 +1718,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                 </button>
                 <button
                   className="btn"
-                  style={{ opacity: 0.7 }}
+                  style={acting ? undefined : { opacity: 0.7 }}
                   onClick={() => void act('respond_decline')}
                   disabled={acting}
                 >

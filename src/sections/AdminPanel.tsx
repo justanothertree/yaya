@@ -424,19 +424,7 @@ export function AdminPanel() {
   const expired = invites.filter((i) => !i.used_at && i.state === 'expired')
   const used = invites.filter((i) => i.used_at)
   const tabBtn = (t: typeof tab, label: string) => (
-    <button
-      className="btn"
-      onClick={() => setTab(t)}
-      style={
-        tab === t
-          ? {
-              background: 'var(--accent,#7c6af7)',
-              color: 'var(--btn-text)',
-              borderColor: 'transparent',
-            }
-          : {}
-      }
-    >
+    <button className="btn" onClick={() => setTab(t)} aria-pressed={tab === t}>
       {label}
     </button>
   )

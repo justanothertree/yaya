@@ -350,7 +350,7 @@ export function MobiusDemo({ running, setRunning, onAdapter }: Props) {
             aria-pressed={sound}
             onClick={() => setSound((v) => !v)}
           >
-            {sound ? '🔔 Sound' : '🔕 Muted'}
+            <span aria-hidden>{sound ? '🔔' : '🔕'}</span> Sound
           </button>
         </div>
       )}

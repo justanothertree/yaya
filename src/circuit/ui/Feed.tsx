@@ -589,21 +589,7 @@ export function Feed({
           style={{ display: 'inline-flex', gap: '0.3rem', marginLeft: 'auto', flexWrap: 'wrap' }}
         >
           {views.map(([k, label]) => (
-            <button
-              key={k}
-              className="btn"
-              onClick={() => setView(k)}
-              aria-pressed={view === k}
-              style={
-                view === k
-                  ? {
-                      background: 'var(--accent, #7c6af7)',
-                      color: 'var(--btn-text)',
-                      borderColor: 'transparent',
-                    }
-                  : undefined
-              }
-            >
+            <button key={k} className="btn" onClick={() => setView(k)} aria-pressed={view === k}>
               {label}
             </button>
           ))}
@@ -654,6 +640,7 @@ export function Feed({
                 <button
                   key={p.id}
                   className={`cz-chip${on ? ' cz-on' : ''}`}
+                  aria-pressed={on}
                   onClick={() => setFilter(p.id)}
                   style={{
                     borderColor: on ? 'transparent' : p.color,

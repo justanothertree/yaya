@@ -230,7 +230,7 @@ function SingDoor({
         </button>
         {words && (
           <button
-            className={'btn btn-ghost' + (singing ? ' is-on' : '')}
+            className="btn btn-ghost"
             onClick={() => (singing ? stopSinging() : startSinging())}
           >
             {singing ? '■ Stop singing' : '▶ Sing the song'}
@@ -393,7 +393,7 @@ function Songs({
         {/* ⚠️ A FIRST VISIT HAS NOTHING TO BOUNCE, so it is not offered — see `parts` in useTakes */}
         {parts > 0 && (
           <button
-            className={'btn btn-ghost' + (bouncing ? ' is-on' : '')}
+            className="btn btn-ghost"
             disabled={!!bouncing || exporting}
             onClick={() => void doBounce(singOneLap)}
             title="Bounce every part, every take and the sung words to its own WAV, in real time"
