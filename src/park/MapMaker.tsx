@@ -1356,8 +1356,13 @@ export function MapMaker() {
    * map. So opening your own map, editing and keeping costs one extra press, once per opening, and
    * only when the account holds that name too; keeping again after that costs nothing.
    *
-   * ⚠️ ONE ROUND TRIP REMAINS between the ask and the write, which only park_map_put itself can
-   * close (a write that names the copy it expects). That is a migration, and not this change.
+   * ⚠️ TWO ROUND TRIPS REMAIN, either side of the write, which only park_map_put itself can close.
+   * Between the ask and the write, a phone's Keep of the same name is gone over at once. Between
+   * the write and the read after it, a phone's Keep is what that read sees, and it is recorded as
+   * this page's own copy — so it is gone over at the next press instead (found in review). The
+   * upsert keeps the row id and returns no write time, so nothing here can tell the two copies
+   * apart. A write that names the copy it expects, and answers with the one it wrote, closes both;
+   * that is a migration, and not this change.
    */
   /**
    * What the button says. It is drawn from the lists as last read, so it is a forecast: the press
@@ -1457,8 +1462,10 @@ export function MapMaker() {
         )
         /* ⚠️ AND THE LIST IS TOLD, because it was read before this write and would otherwise
            say Keep for a name the account now holds — the browser-full case, where `mine` does
-           not have it either. The copy it now names is this page's own, so the next press may
-           replace it without asking; a failed re-read is said, and the next press asks. */
+           not have it either. The copy it now names is taken as this page's own — so the next
+           press may replace it without asking — which is true unless another device kept the
+           name inside this round trip (see the note on keep). A failed re-read is said, and the
+           next press asks. */
         const after = await myPublished()
         setShared(after)
         /* ⚠️ A FAILED READ-BACK STILL LEAVES A RECORD, of a copy nobody knows (''). Cleared, the
