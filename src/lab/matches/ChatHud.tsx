@@ -22,10 +22,12 @@ const onWide = (fn: () => void) => {
 
 /**
  * The chat for a match by turns, the same on every toy that has them: the lines so far and a box
- * to write in. It is faded until something happens — a line arriving, you typing, the pointer on
- * it — and never fully invisible, as the snake games' is. What travels, who may read it and what
- * is kept is the caller's business (MatchBar, with useMatchChat). A live game in a call has no
- * chat of its own and uses the call's (src/lab/social/CallChatButton.tsx).
+ * to write in. It is faded until something happens — a line arriving, you typing, a mouse on the
+ * row you write in — and never fully invisible, as the snake games' is. Floating and faded, it
+ * lets taps and clicks through to the toy under it, all but that row's (lab.css has why, and the
+ * figures). What travels, who may read it and what is kept is the caller's business (MatchBar,
+ * with useMatchChat). A live game in a call has no chat of its own and uses the call's
+ * (src/lab/social/CallChatButton.tsx).
  */
 export function ChatHud({
   lines,
