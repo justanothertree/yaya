@@ -189,7 +189,7 @@ export function Pictures({ authed = false }: { authed?: boolean } = {}) {
                     {sayBytes(p.bytes)} · {p.w}×{p.h}
                   </span>
                   <button
-                    className={'btn btn-ghost chron-x' + (confirming === p.id ? ' is-on' : '')}
+                    className={'btn btn-ghost chron-x' + (confirming === p.id ? ' is-danger' : '')}
                     onClick={() => void drop(p)}
                     disabled={busy}
                     aria-label={

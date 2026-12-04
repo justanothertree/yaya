@@ -740,7 +740,7 @@ export function NonogramDemo({ running, setRunning, onAdapter }: Props) {
               aria-pressed={sound}
               onClick={() => setSound((s) => !s)}
             >
-              {sound ? '🔔 Sound' : '🔕 Muted'}
+              <span aria-hidden>{sound ? '🔔' : '🔕'}</span> Sound
             </button>
             {puzzle.level === null &&
               kept.some((k) => k.code === puzzle.id) &&

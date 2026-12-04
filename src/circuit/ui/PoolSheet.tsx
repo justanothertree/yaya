@@ -312,7 +312,7 @@ export function PoolSheet({
             <button
               className="btn"
               onClick={() => setConfirmDel(true)}
-              style={{ opacity: 0.6 }}
+              style={busy ? undefined : { opacity: 0.6 }}
               disabled={busy}
             >
               Delete this pool

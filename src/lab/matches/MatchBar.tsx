@@ -66,7 +66,10 @@ export function MatchBar({ lm, sides }: { lm: LabMatch; sides: [string, string] 
       {/* focusable, never in the Tab order: a control that goes with the game it was about can
           hand the focus here, to the sentence saying what happened (Go's ending-pass answers) */}
       <p className="mc-line" aria-live="polite" tabIndex={-1}>
-        {matchLine(v, lm.sending ? 'sending' : lm.hasPending ? 'chosen' : 'none')}
+        {matchLine(
+          v,
+          lm.sending ? 'sending' : lm.hasPending ? (lm.canUndo ? 'chosen' : 'kept') : 'none',
+        )}
       </p>
       {/* a send's own failure is said at the thumb, by MatchSend, and not twice */}
       {lm.error && lm.error !== lm.sendError && (
@@ -179,11 +182,25 @@ export function MatchSend({
   lm,
   send = 'Send move',
   undo = 'Undo',
+  sendFocus,
+  undoFocus,
 }: {
   lm: LabMatch
   /** what sending is called on this toy: "Take the shot" */
   send?: string
   undo?: string
+  /**
+   * Where the focus goes when Send is disabled under it, as `data-focus-next` (focusRescue.ts):
+   * for a toy that keeps everything disabled or hidden while the move is on its way, so the rescue
+   * would go on past it (Sea battle's first shot, which names the status line)
+   */
+  sendFocus?: string
+  /**
+   * Where the focus goes when Undo takes the move back, as `data-focus-next` (focusRescue.ts):
+   * for a toy whose controls for changing the move were hidden while it waited, which the rescue
+   * cannot find on its own (Sea battle's fleet, under a first shot)
+   */
+  undoFocus?: string
 }) {
   const refused = !lm.hasPending && lm.sendError && lm.view?.status === 'active'
   if (refused)
@@ -207,11 +224,16 @@ export function MatchSend({
           {lm.sendError}
         </p>
       )}
-      <button className="btn" disabled={lm.busy} onClick={lm.send}>
+      <button className="btn" disabled={lm.busy} data-focus-next={sendFocus} onClick={lm.send}>
         {lm.sending ? 'Sending…' : failed ? 'Send again' : send}
       </button>
       {lm.canUndo && (
-        <button className="btn btn-ghost" disabled={lm.busy} onClick={lm.undo}>
+        <button
+          className="btn btn-ghost match-undo"
+          disabled={lm.busy}
+          data-focus-next={undoFocus}
+          onClick={lm.undo}
+        >
           {undo}
         </button>
       )}

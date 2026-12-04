@@ -238,7 +238,9 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
       <button
         className={'btn' + (rosterOpen ? ' is-on' : '')}
         onClick={() => setRosterOpen((v) => !v)}
-        aria-pressed={rosterOpen}
+        /* it opens a panel, like 💬 and ⚙ beside it — expanded, not pressed, or it alone would
+           go hollow while the dock's other two openers stayed filled */
+        aria-expanded={rosterOpen}
         title="Who's in this call"
       >
         👥 {peers.length + 1}
@@ -337,6 +339,11 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
         className={'btn' + (shareAll ? ' is-on' : '')}
         onClick={() => together.setOn(!shareAll)}
         aria-pressed={shareAll}
+        /* ⚠️ ONE NAME, AND PRESSED SAYS WHETHER. These four are real switches with no words, so
+           the glyph was the whole name and it changed with the state — 🤝 / 🫱, 👀 / 👁, 🖥️ / 🖵,
+           🔇 / 🎙 — which is a label naming its state with aria-pressed beside it saying it again.
+           A fixed name keeps the switch and leaves the glyph as a picture of it. */
+        aria-label="Share everything with the call"
         title={
           onPrivatePage
             ? 'This page is never shared — you stay private here'
@@ -363,6 +370,7 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
             key={p.by}
             className={'btn' + (on ? ' is-on' : '')}
             aria-pressed={on}
+            aria-label={`Follow ${p.name.split(' ')[0]}`}
             onClick={() => (on ? shared.unfollowAll(p.by) : shared.followAll(p.by))}
             title={
               on
@@ -378,6 +386,7 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
         className={'btn' + (sharing ? ' is-on' : '')}
         onClick={() => (sharing ? stopShare() : void startShare())}
         aria-pressed={sharing}
+        aria-label="Share your screen"
         title={
           shareError ?? (sharing ? 'Stop sharing your screen' : 'Share your screen with the call')
         }
@@ -387,7 +396,11 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
       <button
         className={'btn' + (muted ? ' is-muted' : '')}
         onClick={toggleMute}
-        aria-pressed={muted}
+        /* ⚠️ PRESSED WHILE YOU CAN BE HEARD, as 🤝 and 🖥️ are while sharing. It was "Mute",
+           pressed when muted — which the shared look drew as the one lit mic in the dock, with the
+           live one hollow beside it: the opposite of what a glance at a mic should tell you. */
+        aria-pressed={!muted}
+        aria-label="Microphone"
         title={muted ? 'Unmute your microphone' : 'Mute your microphone'}
       >
         {muted ? '🔇' : '🎙'}

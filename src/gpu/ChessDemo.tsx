@@ -33,6 +33,7 @@ import { useLabMatch } from '../lab/matches/useLabMatch'
 import { MatchBar, MatchSend } from '../lab/matches/MatchBar'
 import { MatchChallenge } from '../lab/matches/MatchChallenge'
 import { useSignedIn } from '../lab/matches/useSignedIn'
+import { onlyOne } from '../lab/matches/forced'
 
 const LEVEL_NAMES: Record<Level, string> = { easy: 'Easy', fair: 'Fair', hard: 'Hard' }
 const BOARD_NAMES: Record<Saved['board'], string> = { wood: 'Wood', green: 'Green', blue: 'Blue' }
@@ -50,6 +51,8 @@ const NAMES: Record<string, string> = {
 }
 const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }
 const sideName = (s: Side) => (s === 'w' ? 'white' : 'black')
+/** said when the turn has one legal move, which is shown picked and goes on a tap */
+const ONLY_WORDS = ' One move only, picked for you: tap the piece or its square to play it.'
 
 type Turn = { pos: Pos; move: Move | null; name: string }
 
@@ -100,6 +103,16 @@ export function ChessDemo() {
   const legal = ended ? [] : moves(pos)
   // whose pieces are at the bottom, and whose a tap may pick up
   const me: Side = inMatch ? matchSide : room ? callSide : you
+  /** whether a tap may move now: in a match, at the call's table, or alone against the computer */
+  const canTap = inMatch ? lm.canPlay : room ? callTurn : !over && !thinking && pos.turn === you
+  /**
+   * ⚠️ THE ONE LEGAL MOVE, WHEN THERE IS ONLY ONE, IS PICKED READY — AND NOT PLAYED. Its piece shows
+   * picked and its square lit, so a tap on either plays it; nothing moves until that tap. It is the
+   * same in a match, at the call's table and alone, because the tap is the same code (forced.ts).
+   */
+  const only = canTap && !promo ? onlyOne(legal) : null
+  /** the piece shown picked: the only move's, else the one the player picked */
+  const sel = only ? only.from : picked
 
   const finish = (p: Pos, hist: string[]) => {
     const o = outcome(p, hist)
@@ -151,13 +164,13 @@ export function ChessDemo() {
   }
 
   /** a move made here: to the room in a call, else against the computer */
-  const make = (m: Move) => {
+  const make = (m: Move, only = false) => {
     if (inMatch) {
       // a match's move goes on the square that completes it, or the promotion picked; the server
       // plays it and the board comes back
       setPicked(null)
       setPromo(null)
-      return void lm.play(uci(m))
+      return void lm.play(uci(m), { only })
     }
     if (!room) return advance(line, m)
     setPicked(null)
@@ -165,6 +178,11 @@ export function ChessDemo() {
     lab.act({ t: 'move', move: uci(m) })
   }
   const tap = (i: number) => {
+    // the only move: a tap on its piece or its square plays it, and nothing else is a move
+    if (only) {
+      if (i === only.from || i === only.to) make(only, true)
+      return
+    }
     if (inMatch || room) {
       if (!(inMatch ? lm.canPlay : callTurn) || promo) return
       if (picked !== null) {
@@ -290,9 +308,7 @@ export function ChessDemo() {
     refs.current[next]?.focus()
   }
 
-  const targets = new Set(
-    picked === null ? [] : legal.filter((m) => m.from === picked).map((m) => m.to),
-  )
+  const targets = new Set(sel === null ? [] : legal.filter((m) => m.from === sel).map((m) => m.to))
   const checked = inCheck(pos) ? kingSq(pos, pos.turn) : -1
   // what each side has taken, and who is ahead on material
   const taken = { w: [] as string[], b: [] as string[] }
@@ -385,6 +401,7 @@ export function ChessDemo() {
           <p className="muted mc-note">
             You play {sideName(me)}.{checked >= 0 ? ' Check!' : ''}
             {last ? ` Last move ${shown[shown.length - 1].name}.` : ''}
+            {only ? ONLY_WORDS : ''}
           </p>
         )
       ) : withCall ? (
@@ -392,6 +409,7 @@ export function ChessDemo() {
           <p className="muted mc-note">
             You play {sideName(callSide)}.{checked >= 0 ? ' Check!' : ''}
             {last ? ` Last move ${shown[shown.length - 1].name}.` : ''}
+            {only ? ONLY_WORDS : ''}
           </p>
         )
       ) : (
@@ -400,7 +418,7 @@ export function ChessDemo() {
             (thinking
               ? 'The computer is thinking…'
               : pos.turn === you
-                ? `Your move — you play ${sideName(you)}.${checked >= 0 ? ' Check!' : ''}${last ? ` They played ${line[line.length - 1].name}.` : ''}`
+                ? `Your move — you play ${sideName(you)}.${checked >= 0 ? ' Check!' : ''}${last ? ` They played ${line[line.length - 1].name}.` : ''}${only ? ONLY_WORDS : ''}`
                 : '')}
         </p>
       )}
@@ -425,15 +443,15 @@ export function ChessDemo() {
                 className={[
                   'ch-sq',
                   dark ? 'is-dark' : 'is-light',
-                  picked === i ? 'is-picked' : '',
-                  saved.hints && targets.has(i) ? (x ? 'is-take' : 'is-to') : '',
+                  sel === i ? 'is-picked' : '',
+                  (saved.hints || only) && targets.has(i) ? (x ? 'is-take' : 'is-to') : '',
                   last && (last.from === i || last.to === i) ? 'is-last' : '',
                   checked === i ? 'is-check' : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
                 tabIndex={cursor === i ? 0 : -1}
-                aria-label={`${sqName(i)}: ${x ? `${x === x.toUpperCase() ? 'white' : 'black'} ${NAMES[kind]}` : 'empty'}${targets.has(i) ? ', can move here' : ''}${picked === i ? ', picked' : ''}`}
+                aria-label={`${sqName(i)}: ${x ? `${x === x.toUpperCase() ? 'white' : 'black'} ${NAMES[kind]}` : 'empty'}${targets.has(i) ? ', can move here' : ''}${sel === i ? (only ? ', picked: the only move' : ', picked') : ''}`}
                 onFocus={() => setCursor(i)}
                 onClick={() => {
                   setCursor(i)

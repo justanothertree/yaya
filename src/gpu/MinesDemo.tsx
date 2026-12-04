@@ -417,8 +417,11 @@ export function MinesDemo() {
         >
           ↻ {mode === 'today' || challenge ? 'Start again' : 'New board'}
         </button>
+        {/* a switch for the mode the hint calls "switch to marking": "⛏ Opening" / "Marking"
+            named the mode you were in and pressing left it. Hollow is opening, filled is
+            marking, and the name stays put. */}
         <button className="btn" aria-pressed={flagging} onClick={() => setFlagging((f) => !f)}>
-          {flagging ? `${MARK_GLYPH[saved.mark]} Marking` : '⛏ Opening'}
+          <span aria-hidden>{MARK_GLYPH[saved.mark]}</span> Marking
         </button>
       </div>
 

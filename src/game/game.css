@@ -63,17 +63,27 @@
    controls looked broken even though they worked. */
 .snake-toolbar .btn[data-active],
 .snake-side-settings .btn[data-active] {
-  opacity: 1;
   background: var(--accent);
   color: var(--btn-text);
   border: 1px solid var(--border);
 }
+/* ⚠️ NOT ON A DISABLED ONE. Three classes outweigh `.btn:disabled`, so this used to hold a guest's
+   host-only settings and Force start at the 0.7 they had when they worked — and the chosen one's
+   old `opacity: 1` kept it at full strength — while the shared fade never arrived. A disabled
+   button here takes that fade like any other (scripts/pressed-state.test.mjs). */
+.snake-toolbar .btn:not([data-active]):not(:disabled),
+.snake-side-settings .btn:not([data-active]):not(:disabled) {
+  opacity: 0.7;
+}
 .snake-toolbar .btn:not([data-active]),
 .snake-side-settings .btn:not([data-active]) {
-  opacity: 0.7;
   background: var(--control-bg);
   color: var(--text);
   border: 1px solid var(--border);
+  /* one edge: the shared off look (index.css, below `.btn.is-on`) draws an inset one for a
+     `.btn` that has no border, and this one has — together every unchosen Apples, Edges and
+     Mode read as a 2px edge beside the 1px Restart */
+  box-shadow: none;
 }
 .snake-toolbar .btn--stable {
   min-width: 96px;

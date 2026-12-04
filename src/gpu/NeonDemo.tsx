@@ -151,7 +151,7 @@ export function NeonDemo({ running, setRunning, onAdapter }: Props) {
               spellCheck={false}
             />
           </label>
-          <button className="btn" onClick={() => setRunning((r) => !r)} aria-pressed={running}>
+          <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
           <div className="lab-group" role="group" aria-label="Style">

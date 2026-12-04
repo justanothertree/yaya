@@ -280,7 +280,9 @@ function YourSongs({ again }: { again: string | undefined }) {
                 </span>
               )}
               <button
-                className={'btn btn-ghost inst-send-mine-x' + (sure === s.file_id ? ' is-on' : '')}
+                className={
+                  'btn btn-ghost inst-send-mine-x' + (sure === s.file_id ? ' is-danger' : '')
+                }
                 onClick={() => void remove(s)}
                 disabled={busy}
                 aria-label={sure === s.file_id ? `Remove ${s.name}` : `Remove ${s.name}…`}

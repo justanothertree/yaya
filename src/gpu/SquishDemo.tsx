@@ -254,7 +254,7 @@ export function SquishDemo({ running, setRunning, onAdapter }: Props) {
             aria-pressed={sound}
             onClick={() => setSound((s) => !s)}
           >
-            {sound ? '🔊 Sound on' : '🔇 Sound off'}
+            <span aria-hidden>{sound ? '🔊' : '🔇'}</span> Sound
           </button>
           {note && <span className="muted">{note}</span>}
         </div>

@@ -330,7 +330,6 @@ export function SunDemo({ running, setRunning, onAdapter }: Props) {
                 )}
                 <button
                   className="btn"
-                  aria-pressed={playing}
                   onClick={() => {
                     setPlaying((p) => !p)
                     if (!running) setRunning(true)

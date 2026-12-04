@@ -176,9 +176,10 @@ export function PuttDemo() {
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts), on the
      toy's own course. It takes the green over whatever else was showing; leaving it puts the toy
-     back as it was. ⚠️ NO PREVIEW: a putt shown rolling before Send could be struck, watched and
-     taken back until it dropped. Letting go only proposes it; the server rolls it and the ball
-     moves when the card comes back, as a call's putts do. */
+     back as it was. ⚠️ NO PREVIEW, AND NO TAKE-BACK: a putt shown rolling before the server rolled
+     it could be watched and taken back until it dropped, so letting go sends it at once (games.ts,
+     `perform`), as the call's table does; the server rolls it and the ball moves when the card
+     comes back, as a call's putts do. */
   const lm = useLabMatch('putt', { preview: false })
   const inMatch = !!lm.id
   const signedIn = useSignedIn()
@@ -382,7 +383,7 @@ export function PuttDemo() {
 
   const putt = (angle: number, power: number) => {
     if (inMatch) {
-      // proposed, and sent with Send: the server rolls it and the ball moves for everybody
+      // sent on the release, never taken back: the server rolls it and the ball moves for everybody
       aim.current.power = 0
       lm.play({ angle, power })
       return

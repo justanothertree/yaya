@@ -365,7 +365,7 @@ export function SeedlingDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && mode === 'play' && (
         <div className="lab-controls">
-          <button className="btn" onClick={grow} aria-pressed={growing}>
+          <button className="btn" onClick={grow}>
             {growing ? '⏸ Pause' : shown.end >= 0 ? '⏮ Again' : '▶ Grow'}
           </button>
           <button className="btn btn-ghost" onClick={() => replant()}>

@@ -2911,7 +2911,10 @@ export function GameManager({
                     suppressBlurPauseRef.current = false
                   }, 0)
                 }}
-                aria-pressed={!paused}
+                /* ⚠️ NO aria-pressed, as on its twin over the board (`.snake-fab`): the label
+                   names the state — Play / Pause, Ready / Ready ✓ — so it is an action, and
+                   mirroring `paused` said "Pause, pressed" mid-game and "Ready ✓, not pressed"
+                   once you were ready. */
                 title={paused ? 'Play' : 'Pause'}
                 disabled={
                   mode === 'versus' &&
@@ -2924,6 +2927,9 @@ export function GameManager({
               {mode === 'versus' && conn === 'connected' && (
                 <button
                   className="btn btn--stable"
+                  /* a switch: "Spectating" said what was true rather than what pressing does, so
+                     the name stays "Spectate" and pressed says whether; the toolbar's own
+                     `data-active` is what fills it while you watch */
                   aria-pressed={spectate}
                   onClick={() => {
                     const next = !spectate
@@ -2970,7 +2976,7 @@ export function GameManager({
                   data-active={spectate || undefined}
                   style={{ minWidth: 108 }}
                 >
-                  {spectate ? 'Spectating' : 'Spectate'}
+                  Spectate
                 </button>
               )}
 
@@ -3529,7 +3535,10 @@ export function GameManager({
                         return
                       }
                     }}
-                    aria-pressed={!paused}
+                    /* ⚠️ NO aria-pressed. It is only drawn in versus, where it says Ready and is an
+                       action. It used to mirror `paused`, which says nothing about being ready, and
+                       under the site's pressed rule a false one draws a `.btn` hollow — "off" — on
+                       top of the board, on the one button you came here to press. */
                     title={paused ? 'Play' : 'Pause'}
                     disabled={
                       mode === 'versus' &&
@@ -3731,6 +3740,7 @@ export function GameManager({
                             <button
                               key={id}
                               className={'preview-pick' + (watching === id ? ' is-on' : '')}
+                              aria-pressed={watching === id}
                               onClick={() => setWatching(watching === id ? null : id)}
                               title={
                                 watching === id

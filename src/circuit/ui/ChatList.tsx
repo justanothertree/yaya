@@ -316,10 +316,10 @@ export function ChatList({
             className="btn cz-tap"
             disabled={busy === p.username}
             onClick={() => void ppl.act(p.username, 'remove')}
-            title="Cancel request"
-            style={{ opacity: 0.7 }}
+            style={busy === p.username ? undefined : { opacity: 0.7 }}
           >
-            Requested
+            {/* the press, not the state — "Requested" ended the request with a title as its only word */}
+            Cancel request
           </button>
         )}
         {p.rel === 'none' && (

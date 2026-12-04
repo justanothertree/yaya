@@ -271,7 +271,7 @@ export function RainDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <button className="btn" onClick={() => setRunning((r) => !r)} aria-pressed={running}>
+          <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
           <div className="lab-group" role="group" aria-label="What a finger does">
@@ -309,8 +309,10 @@ export function RainDemo({ running, setRunning, onAdapter }: Props) {
           >
             🌬 Hold to breathe
           </button>
+          {/* a switch, as 📱 Tilt beside it is: "Blowing into the mic" said what was true and
+              pressing stopped it, so the words stay put and pressed lights the wash */}
           <button className="btn btn-ghost" aria-pressed={micOn} onClick={() => void toggleMic()}>
-            🎤 {micOn ? 'Blowing into the mic' : 'Blow into the mic'}
+            🎤 Blow into the mic
           </button>
           {touchOnly() && canTilt() && (
             <button

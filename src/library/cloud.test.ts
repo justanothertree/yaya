@@ -74,7 +74,8 @@ async function load() {
   const cloud = await import('./cloud')
   const gallery = await import('../draw/gallery')
   const strokes = await import('../draw/strokes')
-  return { cloud, gallery, strokes }
+  const pets = await import('../pets/pets')
+  return { cloud, gallery, strokes, pets }
 }
 
 /* every send is a promise chain with no timers in it, so a long enough run of microtasks
@@ -349,5 +350,44 @@ describe('a change made while a send is still out', () => {
     /* neither comes back: Dawn's delete was owed from before the slow send, Dusk's from during it */
     expect(next.gallery.gallery().map((a) => a.name)).toEqual([])
     expect(sent('library_drop').sort()).toEqual(['Dawn', 'Dusk'])
+  })
+})
+
+/**
+ * ⚠️ SAVING A MINION SENDS TWO library_put CALLS, AND THEY ARE TWO THINGS. Seen in the network
+ * tab it looks like one save sent twice, and it is not: Paint's finishPet keeps the drawing in the
+ * gallery AND the creature in the minions ("THIS ENDS IN TWO KEEPS"), and a pet holds its own copy
+ * of the drawing on purpose (PetsRoom) — the gallery copy is what "↻ Update from the drawing"
+ * compares against. So the pair is a picture row and a pet row, and removing either one breaks
+ * something that works.
+ *
+ * What would be a bug is the same row twice, and that is what this pins: one put per slot, in
+ * the order finishPet makes them, and nothing at all when the same minion is saved again unchanged.
+ */
+describe('saving a minion', () => {
+  it('puts the picture and the pet once each, and nothing more for an unchanged save', async () => {
+    const { cloud, gallery, pets } = await load()
+    const stop = cloud.watchLibrary(() => 'u1')
+    const puts = () =>
+      net.calls.filter((c) => c.fn === 'library_put').map((c) => [c.args.p_kind, c.args.p_name])
+
+    /* what finishPet does, in its order */
+    gallery.saveArt(drawing('Rex'))
+    pets.savePet('Rex', drawing('Rex'))
+    await drain()
+    expect(puts()).toEqual([
+      ['art', 'Rex'],
+      ['pet', 'Rex'],
+    ])
+
+    /* Save minion pressed again with nothing changed */
+    gallery.saveArt(drawing('Rex'))
+    pets.savePet('Rex', drawing('Rex'))
+    await drain()
+    expect(puts()).toEqual([
+      ['art', 'Rex'],
+      ['pet', 'Rex'],
+    ])
+    stop()
   })
 })

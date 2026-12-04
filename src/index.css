@@ -2691,7 +2691,7 @@ li {
   color: var(--text);
   border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
 }
-.btn-ghost:hover {
+.btn-ghost:hover:where(:not(:disabled)) {
   background: var(--icon-bg-hover);
   border-color: var(--border-strong);
 }
@@ -3102,6 +3102,14 @@ section[id] {
 .nav-menu-steps .btn:hover {
   transform: none;
 }
+/* ⚠️ ONE EDGE. These already draw the hollow look with a real border, so the shared off rule's
+   inset edge (below `.btn.is-on`) drew a second band inside it: every unchosen Status and Theme
+   button had a 2px edge beside the 1px −, % and + in the same rows. Three classes, so it beats
+   the shared rule at rest and under the mouse. scripts/pressed-state.test.mjs asks it of every
+   room that borders a `.btn`. */
+.nav-menu-steps .btn:is([aria-pressed='false'], [aria-checked='false'], [aria-selected='false']) {
+  box-shadow: none;
+}
 .nav-menu-pct {
   min-width: 3rem;
   text-align: center;
@@ -3247,6 +3255,11 @@ section[id] {
   color: var(--btn-text);
   border-color: transparent;
 }
+/* bordered already, so the shared off rule's inset edge would draw a second one — see
+   `.nav-menu-steps` above */
+.cz-menu .btn:is([aria-pressed='false'], [aria-checked='false'], [aria-selected='false']) {
+  box-shadow: none;
+}
 /* hidden windows sit back until you call them up */
 .cz-menu .btn.is-min {
   background: transparent;
@@ -3306,11 +3319,16 @@ section[id] {
   color: var(--text);
   border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
 }
-.btn.btn-ghost:hover {
+/* ⚠️ A DISABLED BUTTON DOES NOT ANSWER THE MOUSE. These had no guard, so a button that would do
+   nothing still rose and brightened under the pointer exactly like a live one. The guard is
+   `:where(:not(:disabled))` rather than a bare `:not`, which would add a class's weight and start
+   beating the scoped rules that switch the lift off — `.nav-menu-steps .btn:hover` sits earlier in
+   this file at exactly the weight a bare `:not` would reach. */
+.btn.btn-ghost:hover:where(:not(:disabled)) {
   background: var(--icon-bg-hover);
   border-color: var(--border-strong);
 }
-.btn:hover {
+.btn:hover:where(:not(:disabled)) {
   transform: translateY(-1px);
 }
 /* weight: a button compresses under the press — the click answers the hand */
@@ -3326,35 +3344,108 @@ section[id] {
     transform: none;
   }
 }
+/**
+ * ⚠️ DISABLED IS ITS OWN LOOK, AND IT KEEPS ITS FILL. It was `opacity: 0.6` and nothing else, which
+ * on a bright accent fill stays bright, so a dead button and a live one were hard to tell apart.
+ * Now that hollow means OFF (below), a disabled control must not go hollow as well, or "not
+ * available" would read as "not chosen" — it fades and loses its colour instead, and reads as
+ * "not now". The filter is already in `.btn`'s transition, so it eases rather than snaps.
+ *
+ * ⚠️ THE HOLLOW RULE HAS NO `:not(:disabled)`, ON PURPOSE. A disabled SWITCH that is off is still
+ * off, and drawing it filled would say it was on; it is hollow and faded, which is both true. What
+ * must never be hollow is a disabled ACTION — and an action carries no pressed state, which is
+ * why Paint's ⤓ Download and the pets' ✚ Adopt, which open a panel, say `aria-expanded`: on
+ * `aria-pressed` they were hollow at rest and hollow AND faded with nothing to save or adopt.
+ *
+ * ⚠️ AND A ROOM THAT SAYS HOW FADED SAYS HOW GREY. Where disabled means "answered" and the colour
+ * is the answer — Intervals' verdict outlines, Mix's paint pots — the room's own `:disabled` rule
+ * set `opacity` and could not see the filter arrive, so it undoes `filter` beside it.
+ * scripts/pressed-state.test.mjs asks that of every scoped `:disabled` opacity on a `.btn`.
+ */
 .btn:disabled {
-  opacity: 0.6;
+  opacity: 0.45;
+  filter: saturate(0.35);
   cursor: not-allowed;
 }
 /**
- * ⚠️ `.is-on` WAS NEVER STYLED, AND THIRTY-THREE TOGGLES SAID IT.
+ * ⚠️ OFF IS HOLLOW, ON IS FILLED, AND THE ARIA STATE DECIDES WHICH.
  *
- * The visualiser's sway chips, Mirror and art styles; the instrument's Jam, Loop, Library and
- * metronome; paint's select, frames, playback, symmetry and echo; the piano roll's note length;
- * the profile block editor; the settings menu's status and theme; the call dock's roster,
- * pointers and share — every one of them marks its state with `'btn' + is-on`, and `.is-on` is
- * declared two dozen times in this file WITHOUT ONE OF THEM BEING `.btn.is-on`. Each use is
- * scoped to its own component class, so the bare pairing matched nothing.
+ * `.is-on` once went unstyled while thirty-three toggles said it — the visualiser's sway chips and
+ * Mirror, the instrument's Jam and metronome, paint's select and symmetry, the piano roll's note
+ * length, the profile block editor, the settings menu, the call dock. The markup was right the whole
+ * way through and a sighted person had nothing at all.
  *
- * Which means the markup was right the whole way through — aria-pressed is set, a screen reader
- * announces the state correctly — and a sighted person had nothing at all. Every one of those
- * buttons looked the same pressed as unpressed.
+ * The first repair was A RING RATHER THAN A RECOLOUR — the reasoning being that `.btn` is already
+ * solid accent, and a rule touching that many buttons should only add. It added too little. On the
+ * default theme the ring is #052e16 at 55% inside a #22c55e button, and BOTH states were still a
+ * solid accent fill: the owner reported selected and unselected buttons as identical everywhere on
+ * the site, with one exception he pointed at — the profile's "Who can see your activity?" popover,
+ * whose `.vis-opt` is hollow when off and filled when on, in the same box both ways. This copies it.
  *
- * ⚠️ A RING RATHER THAN A RECOLOUR, because `.btn` is already solid accent. Anything that
- * changed the fill would have to be louder than a solid accent button to read as "more on", and
- * a rule touching thirty-three buttons in seven rooms is the last place to start shouting. This
- * only adds.
+ * ⚠️ KEYED ON THE ATTRIBUTE, NOT A CLASS. `is-on` is a styling hook that means nothing to a screen
+ * reader; `aria-pressed`, `aria-checked` and `aria-selected` are what it announces. Making the
+ * attribute the thing that paints means a button cannot look chosen without saying so, nor say so
+ * without looking it — so every real toggle that already said so was fixed without touching its
+ * component, and every button that said so WITHOUT being a toggle was drawn wrong by it until its
+ * component stopped (below). scripts/pressed-markup.test.mjs asks the markup's half, both ways: a
+ * switched `is-on` carries one, and a `.btn` carrying one is not labelled by the state it reports.
  *
- * ⚠️ currentColor, so it is correct without knowing anything about the button. A solid `.btn`
- * sets `color: var(--btn-text)` and a `.btn-ghost` sets `color: var(--text)`, so the ring is a
- * softened version of whatever that button's own text already contrasts against — right on both
- * variants, in both themes, with no second palette to keep in step.
+ * ⚠️ THE EDGE IS AN INSET SHADOW, NOT A BORDER. `.btn` has `border: none`, so a border would make a
+ * button 2px bigger every time it was switched off and the row would jump. A room that gives a
+ * solid `.btn` a real border of its own (the settings menu's steps, the Circuit's menu, the snake's
+ * settings) clears this shadow for its off state, or the two draw a 2px edge together.
+ *
+ * ⚠️ `:where()` HOLDS IT AT TWO CLASSES' WEIGHT, so a room's own deliberate look still wins — the
+ * profile's edge previews and the snake toolbar's `[data-active]`. And
+ * `:not(.btn-ghost)` because a ghost is hollow already, with a real border an inset one would draw
+ * twice; it also leaves the lab's ghost toggles, which have their own pressed rules in lab.css,
+ * exactly as they were.
+ *
+ * ⚠️ A FOLD OPENER IS NOT A CHOICE, so `aria-expanded` is deliberately absent: an open Effects or
+ * Paper menu keeps its fill and wears the ring. And where the LABEL names the state (▶ Play /
+ * ⏹ Stop), the button carries neither the attribute nor `is-on` — it is an action that says what it
+ * will do, and it stays filled like every other action. Missed on ninety-odd buttons at first —
+ * every Lab demo's ▶ Run went hollow whenever it was paused, which for a reduced-motion visitor was
+ * every load. A switch with no words (the call dock's 🎙) keeps the attribute under a fixed
+ * `aria-label`, so the glyph pictures the state instead of naming it.
+ *
+ * ⚠️ "NAMES THE STATE" ONLY MAKES AN ACTION WHERE THE WORDS SAY WHAT PRESSING DOES. The park host's
+ * button said "🌍 Open" while the park was open — a state that reads as a command, the opposite
+ * one — and lost its pressed state for it, so it was announced "Open, button" and closed the park
+ * for every guest. It says "🌍 Close this park" now. Where the words say what is true now, or name
+ * neither (the Lab's "🎤 Mic"), it is a switch: one name, and pressed says whether. Thirty-three
+ * of the ninety-odd were that — every Lab sound toggle among them ("🔔 Sound" / "🔕 Muted"), whose
+ * attribute was also the Lab's only on-look for a ghost — and have it back.
+ * scripts/pressed-markup.test.mjs asks it as a rule where the press only flips one boolean (each
+ * label's first word against a short list of words that name a press), and holds the rest that
+ * were decided by hand to a list. A panel opener (Paint's 🐾 Make a minion) says `aria-expanded`.
  */
-.btn.is-on {
+.btn:where(:not(.btn-ghost)):is(
+    [aria-pressed='false'],
+    [aria-checked='false'],
+    [aria-selected='false']
+  ) {
+  background: var(--control-bg, rgba(127, 127, 127, 0.12));
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border, rgba(127, 127, 127, 0.25));
+}
+.btn:where(:not(.btn-ghost)):is(
+    [aria-pressed='false'],
+    [aria-checked='false'],
+    [aria-selected='false']
+  ):where(:hover:not(:disabled)) {
+  background: var(--icon-bg-hover, var(--control-bg));
+  box-shadow: inset 0 0 0 1px var(--border-strong, var(--border));
+}
+/* the ring stays, on top of the fill, as a second signal in SHAPE for whoever cannot separate the
+   two fills by brightness. currentColor, so it is a softened version of whatever the button's own
+   text already contrasts against — on a solid `.btn` or a ghost, in every theme. */
+.btn.is-on,
+.btn:where(:not(.btn-ghost)):is(
+    [aria-pressed='true'],
+    [aria-checked='true'],
+    [aria-selected='true']
+  ) {
   box-shadow: inset 0 0 0 2px color-mix(in oklab, currentColor, transparent 45%);
 }
 
@@ -3839,11 +3930,11 @@ section[id] {
    descendant that exists nowhere. A selector list broken by a comment is invisible in review and
    silent at runtime — nothing is misspelt, nothing errors, the rule simply never matches.
 
-   ⚠️ AND THE CHIPS HAD NO SELECTED STATE AT ALL. They are marked `.btn.is-on`, but `.is-on`
-   is never styled on its own anywhere in this file — every one of its two dozen uses is scoped to
-   its own component. So aria-pressed was true, a screen reader said so, and the chip looked
-   exactly like its neighbours: the one control on the panel where you could not see what you had
-   turned on. */
+   ⚠️ AND THE CHIPS HAD NO SELECTED STATE AT ALL. They are marked `.btn.is-on`, and at the time
+   `.is-on` was never styled on its own anywhere in this file — every one of its two dozen uses was
+   scoped to its own component (the shared look is above `.btn.is-on` now). So aria-pressed was
+   true, a screen reader said so, and the chip looked exactly like its neighbours: the one control
+   on the panel where you could not see what you had turned on. */
 .viz-sway-keys {
   display: inline-flex;
   gap: 0.25rem;
@@ -3853,21 +3944,18 @@ section[id] {
   padding: 1px 8px;
   font-size: 0.74rem;
 }
-/* ⚠️ No fill of its own: the shared `.btn.is-on` ring does that job now, and an "on" chip is
-   simply a normal solid `.btn` while an "off" one is a ghost — the site's existing pair for loud
-   and quiet, rather than a third look invented here. See the chips' className. */
+/* ⚠️ No fill of its own: an "on" chip is a solid `.btn` and an "off" one is a ghost, which is the
+   site's hollow-off / filled-on pattern (the note above `.btn.is-on`) rather than a third look
+   invented here. See the chips' className. Disabled is the shared `.btn:disabled` too. */
 /* ⚠️ Colour is not the only signal. These chips are small and sit shoulder to shoulder, and a
-   tinted border beside an untinted one is exactly the pair that disappears for the ~8% of men who
-   cannot separate those hues. The dot says the same thing again in shape. */
+   filled chip beside a hollow one still leans on telling two fills apart. The dot says the same
+   thing again in shape — in the chip's own text colour, because it sits ON the accent fill: it was
+   `var(--accent)`, accent on accent, and so the second signal was the one thing nobody could see. */
 .viz-sway-keys .btn.is-on::before {
   content: '●';
   margin-right: 0.3em;
   font-size: 0.7em;
   vertical-align: 0.12em;
-  color: var(--accent);
-}
-.viz-sway-keys .btn:disabled {
-  opacity: 0.45;
 }
 
 /* ── saved visualiser looks ──────────────────────────────────────────────────
@@ -4062,14 +4150,17 @@ section[id] {
 }
 
 /* armed and recording have to look different at a glance — one means "about to", the other
-   means "right now", and confusing them costs you a take */
+   means "right now", and confusing them costs you a take.
+   ⚠️ A RING, NOT A BORDER-COLOUR: `.btn` has `border: none`, so the `border-color` these used to
+   set drew nothing, and armed was `--accent-2` text on an accent fill. Recording's wash is
+   see-through, so its ground is the panel and its text is the panel's text. */
 .inst-rec.is-armed {
-  border-color: var(--accent-2);
-  color: var(--accent-2);
+  box-shadow: inset 0 0 0 2px var(--accent-2);
 }
 .inst-rec.is-rec {
-  border-color: var(--accent-2);
+  box-shadow: inset 0 0 0 2px var(--accent-2);
   background: color-mix(in oklab, var(--accent-2), transparent 70%);
+  color: var(--text);
   font-weight: 600;
 }
 .inst-playhead {
@@ -4806,6 +4897,25 @@ section[id] {
 .back-to-top {
   right: 12px;
 }
+/**
+ * ⚠️ THE FOOTER'S ICONS KEEP CLEAR OF THE BUTTON ABOVE, because the button is fixed and they are
+ * not. They end the footer's row, flush with the page's right gutter, and the gutter is narrower
+ * than the button's footprint — 12px in, 44px wide (48 at ≤700px), so it reaches 56-60px from the
+ * edge, and the gutter is as little as ~10px on a phone. Scrolled to the bottom, the stylesheet's
+ * own numbers put back-to-top over LinkedIn from about 470 to 1720px wide, and at z-index 30 it
+ * takes the click there: LinkedIn goes back to the top instead.
+ *
+ * 56px of their own, in PIXELS because the root size is fluid and the button is not, takes the
+ * worst case (a 10px gutter against 60px) clear by about 6px. On the icons and not on the row, so
+ * the copyright line gets no narrower; where the row wraps on a narrow phone the icons start their
+ * own line at the left, where this margin is empty space beside them.
+ */
+.footer-icons {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+  margin-inline-end: 56px;
+}
 @media (max-width: 700px) {
   .back-to-top {
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
@@ -5058,6 +5168,17 @@ select {
   background: transparent;
   color: inherit;
   border: 1px solid currentColor;
+  /* one edge: a pressed state's inset ring or edge would draw inside this border */
+  box-shadow: none;
+}
+/* ⚠️ AND THE ARMED REMOVE NEEDS A LOOK OF ITS OWN HERE. Remove only ever renders in your own
+   bubble, where the rule above beats `.btn.is-danger`'s red on colour, border and hover — so once
+   the armed press moved off `is-on` (whose ring this rule never touched) it looked exactly like
+   the unarmed "Remove…". Red on the accent bubble is not a colour to count on, so it says it in
+   the bubble's own colour: a wash and a second edge, both currentColor. */
+.cz-msg.is-mine .cz-song .btn.is-danger {
+  background: color-mix(in oklab, currentColor 20%, transparent);
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 /* ⚠️ AND SO IS THE FOCUS RING: the site's is a 2px accent outline, which on your own bubble is
    accent on accent — a keyboard reaching ▶, Remove or the player saw nothing move. The bubble's
@@ -12068,7 +12189,10 @@ a.cz-msg-author:focus-visible {
  * button in the row was ALREADY `rgb(34, 197, 94)` — `.btn` itself is accent-filled here — so the
  * colour distinguished nothing, and the matching `:disabled` override made Keep the only hollow
  * control in the row, which read as the broken one rather than the important one. `.btn:disabled`
- * already says unavailable with `opacity: 0.6`, the same way it does everywhere else.
+ * already says unavailable — faded and greyed, but still filled — the same way it does everywhere.
+ * ⚠️ AND HOLLOW HAS A MEANING NOW: a `.btn` toggle reads hollow when it is OFF (the note above
+ * `.btn.is-on`), so the toggles in this row that are off are no longer accent like the rest. Keep is
+ * an action, never a toggle, and must stay filled — a hollow Keep would now say "switched off".
  *
  * So what is left is the thing that was actually wrong: it is bigger than its neighbours, and its
  * label is bigger. Keeping is what you do to the thing you just drew — everything else in this row
@@ -12183,6 +12307,14 @@ a.cz-msg-author:focus-visible {
 .paint-wrap.is-full .paint-note {
   display: none;
 }
+/* ⚠️ EXCEPT THE ARMED DROPPER'S LINE, which is read while drawing. Fullscreen keeps the tools,
+   and a touch screen shows no `copy` cursor, so this line is the only thing saying the next tap on
+   the picture takes a colour rather than painting one. It lives in the colour row (see
+   PaintRoom), so a note inside a row is the one this brings back. */
+.paint-wrap:fullscreen .paint-row > .paint-note,
+.paint-wrap.is-full .paint-row > .paint-note {
+  display: block;
+}
 .paint-wrap:fullscreen .paint-tools-panel,
 .paint-wrap.is-full .paint-tools-panel {
   position: absolute;
@@ -12285,8 +12417,9 @@ a.cz-msg-author:focus-visible {
   outline-offset: 1px;
   border-radius: 6px;
 }
+/* a halo OUTSIDE the button, because inside it is already the accent — and no border-colour, which
+   on a `.btn` (`border: none`) drew nothing */
 .paint-fold-open.is-live {
-  border-color: var(--accent, #7c6af7);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #7c6af7) 35%, transparent);
 }
 /**
@@ -12463,6 +12596,14 @@ a.cz-msg-author:focus-visible {
 .paint-note {
   font-size: 0.8rem;
   margin: 0;
+}
+/* ⚠️ A NOTE IN A ROW IS A LINE OF ITS OWN, under the controls rather than squeezed in after the
+   last of them. The armed dropper's words live at the end of the colour row so that arming it can
+   never put a line above the button — see PaintRoom — and a full-width basis is what wraps them
+   onto the row's last line. No `order` here, or anywhere that reaches inside the row: the line
+   follows the button because the markup says so (scripts/paint-dropper-line.test.mjs). */
+.paint-row > .paint-note {
+  flex: 1 1 100%;
 }
 @media (max-width: 780px) {
   .paint-board {
@@ -12946,11 +13087,38 @@ a.cz-msg-author:focus-visible {
 .profile-canvas-tile .muted {
   font-size: 0.72rem;
 }
-/* ⚠️ The tools keep their absolute top-right corner — they are about 1.2rem tall and the
-   tile is 3.4rem, so they fit inside it. What the tile needs is room not to run underneath them,
-   and only while it is the selected one, since that is the only time they exist. */
+/* ⚠️ The tools stay absolute here, inside the tile, but NOT in its corner: the grip hangs over
+   that corner above them (z-index 4 to their 3) and covered the top of ✕, so a press on Remove
+   picked the block up instead. So they sit UNDER the grip. It reaches 26px − 0.55rem into the
+   cell, and further at a large root, where its own glyph sets its height; 1.6rem clears it at
+   both ends of the root's range, and a mouse's bar still ends inside a 3.4rem tile (a finger's
+   does not — see the rule after this one).
+
+   ⚠️ DOWN, NOT LEFT. Stepping them left by the grip's width took that 0.25rem + 40px from the
+   selected tile's name, and a third-width tile on a page set to the column width does not have
+   it: the padding came to more than the cell, so the name got nothing and the tile stuck out past
+   its own cell. The tile has height to spare and no width to spare, so the room it keeps on its
+   right is back to what it was. scripts/profile-tools-grip.test.mjs asks all three — clear of the
+   grip, inside the tile, room for the name — of a mouse and a finger, wide and narrow.
+
+   ⚠️ THAT ROOM IS NOT THE WHOLE BAR WITH A MOUSE. 7.5rem was set when the bar had five buttons; a
+   mouse gets seven now (a finger gets three), so in a narrow tile the bar still lies over the end
+   of the name, lower down than it used to. What the room does promise is a tile that never pads
+   itself past its own cell. */
+.profile-canvas.is-arranging .profile-canvas-tools {
+  top: 1.6rem;
+}
 .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
   padding-right: 7.5rem;
+}
+/* ⚠️ A finger's buttons are 34px, too tall to fit under the grip in a 3.4rem tile — so the tile
+   being worked on grows to hold them (their top, the buttons, the bar's own padding, and the
+   0.25rem they used to keep from the corner) rather than letting them hang into the gap below,
+   where the next row's grip is. From 700px only: below that the tools step left instead. */
+@media (min-width: 700px) and (hover: none) and (pointer: coarse) {
+  .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
+    min-height: calc(1.6rem + 34px + 0.3rem + 0.25rem);
+  }
 }
 .profile-canvas.is-arranging .profile-canvas-cell.is-selected {
   outline-offset: 2px;
@@ -12963,8 +13131,15 @@ a.cz-msg-author:focus-visible {
     min-height: 2.5rem;
     padding: 0.3rem 0.55rem;
   }
+  /* ⚠️ and here the tools step LEFT of the grip, not under it: a 2.5rem tile has no height to
+     put them below it, and every tile is the full width, so the room is there to give */
+  .profile-canvas.is-arranging .profile-canvas-tools {
+    top: 0.25rem;
+    right: calc(0.5rem + 40px);
+  }
   .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
-    padding-right: 4.5rem;
+    /* the 4.5rem it always kept, plus the 0.25rem + 40px the tools stepped left */
+    padding-right: calc(4.75rem + 40px);
   }
 }
 .profile-canvas-cell.is-target {
@@ -13390,14 +13565,48 @@ a.cz-msg-author:focus-visible {
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   backdrop-filter: blur(3px);
 }
+/**
+ * ⚠️ IN THE FULL EDITOR THE TOOLS ARE A ROW ABOVE THE BLOCK, NOT A LID ON IT.
+ *
+ * Arrange mode was given room for them (its tile pads its right side, above); the full editor never
+ * was, and there the cell holds the REAL block. So the bar lay across the top of the selected card
+ * — over its heading, and over anything right-aligned in its head — at 88% opacity with a blur,
+ * which is to say unreadably, on exactly the block you had just picked to work on. On touch the
+ * buttons are 34px and it covered a line or two.
+ *
+ * ⚠️ RELATIVE, NOT STATIC. In flow is the point, but a static box paints underneath the absolute
+ * `.profile-canvas-pick` (z-index 2) that covers the whole cell, so every press on a tool would
+ * select the block instead. Relative keeps it in flow and still stacks it above the pick.
+ *
+ * ⚠️ THE RIGHT MARGIN CLEARS THE GRIP, and that is a second fix in the same line: the grip hangs
+ * over the cell's top-right corner (right 0.5rem, 34px wide, about 17px down, z-index 4), and with
+ * the bar pinned to that corner the stylesheet's own numbers put it over the top of ✕ — a press on
+ * the upper part of Remove would pick the block up instead. Arrange mode has the same corner and
+ * clears it the other way, UNDER the grip rather than beside it, because there the tools sit on a
+ * tile with no width to spare (`.profile-canvas.is-arranging .profile-canvas-tools`). Here they
+ * have a row of their own, so stepping left costs the block nothing.
+ *
+ * The cost is that selecting a block grows its cell by this row, so the blocks after it shift
+ * down while it is selected. Reserving the room in the block instead would shift them just the
+ * same; the only layout that does not move is one where the bar covers something.
+ */
+.profile-canvas:not(.is-arranging) .profile-canvas-tools {
+  position: relative;
+  top: auto;
+  right: auto;
+  width: fit-content;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin: 0 calc(0.5rem + 40px) 0.35rem auto;
+}
+/* ⚠️ NO PRESSED RULE OF ITS OWN. There was one — `border-color` and `color: var(--accent)`, written
+   for a bordered button — and on a `.btn` filled with the accent it put the pressed ▮/▮▮/▮▮▮/⇔
+   glyph in the same colour as its own background, so the chosen width was the one you could not
+   read. The shared `.btn[aria-pressed]` look (hollow off, filled on) is the whole of it now. */
 .profile-canvas-tools .btn {
   padding: 0.1rem 0.3rem;
   font-size: 0.7rem;
   line-height: 1.3;
-}
-.profile-canvas-tools .btn[aria-pressed='true'] {
-  border-color: var(--accent, #7c6af7);
-  color: var(--accent, #7c6af7);
 }
 
 @media (hover: none) and (pointer: coarse) {
@@ -13556,6 +13765,29 @@ a.cz-msg-author:focus-visible {
   .profile-canvas-cell.is-alone > .profile-block {
     max-width: 100%;
   }
+}
+
+/**
+ * The Song block's picker: a STACK, one thing per line — see SongPicker.
+ *
+ * ⚠️ It was a flex row that could not wrap, holding a dropdown that will not shrink below its
+ * longest song name, so whatever sat beside the dropdown paid for it: the autoplay sentence came
+ * out one or two words a line. `minmax(0, 1fr)` keeps the column the panel's width whatever is in
+ * it, and the dropdown may be narrower than its longest option — the name clips inside it — rather
+ * than widening the panel. The same rule `.profile-song-picked li .viz-select` gives the track
+ * rows below.
+ */
+.profile-song-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.profile-song-pick > select {
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .profile-song-auto {
@@ -14798,6 +15030,55 @@ a.cz-msg-author:focus-visible {
 .profile-slot[data-finish='solid'] > .profile-block a,
 .profile-canvas-cell[data-finish='solid'] > .profile-block a {
   color: #fff;
+}
+/* ⚠️ AND A HOLLOW BUTTON TAKES THE PANEL'S WHITE, NOT THE THEME'S TEXT. The off look (below
+   `.btn.is-on`) and a ghost both draw in `--text`, which is #0f172a in the light theme — dark on
+   this dark panel, about 1.9:1 on a blue tint and 1.2:1 at the gradient's foot. The song block's
+   ▶ was drawn that way for every light-theme visitor on arrival, and a failed block's Retry is a
+   ghost. A filled `.btn` is accent with its own text, and reads in any theme as it is. An armed
+   delete keeps its red. */
+.profile-slot[data-finish='solid']
+  > .profile-block
+  .btn:is(.btn-ghost, [aria-pressed='false'], [aria-checked='false'], [aria-selected='false']):not(
+    .is-danger
+  ),
+.profile-canvas-cell[data-finish='solid']
+  > .profile-block
+  .btn:is(.btn-ghost, [aria-pressed='false'], [aria-checked='false'], [aria-selected='false']):not(
+    .is-danger
+  ) {
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+/* the off look's edge is an inset shadow (a ghost's is its border, recoloured above) */
+.profile-slot[data-finish='solid']
+  > .profile-block
+  .btn:where(:not(.btn-ghost)):is(
+    [aria-pressed='false'],
+    [aria-checked='false'],
+    [aria-selected='false']
+  ),
+.profile-canvas-cell[data-finish='solid']
+  > .profile-block
+  .btn:where(:not(.btn-ghost)):is(
+    [aria-pressed='false'],
+    [aria-checked='false'],
+    [aria-selected='false']
+  ) {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+.profile-slot[data-finish='solid']
+  > .profile-block
+  .btn:is(.btn-ghost, [aria-pressed='false'], [aria-checked='false'], [aria-selected='false']):not(
+    .is-danger
+  ):hover:where(:not(:disabled)),
+.profile-canvas-cell[data-finish='solid']
+  > .profile-block
+  .btn:is(.btn-ghost, [aria-pressed='false'], [aria-checked='false'], [aria-selected='false']):not(
+    .is-danger
+  ):hover:where(:not(:disabled)) {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 /* the picker */
@@ -21486,15 +21767,18 @@ button.chron-runnote-n {
   color: #f46b6b;
 }
 
-/* ⚠️ A DELETE THAT HAS BEEN ASKED ABOUT, and the only red button in the instrument. It exists
-   because the takes list had a one-press ✕ that destroyed the only copy of a recording; the
-   second press is a different button saying what it does, rather than a `window.confirm` the
-   Browser pane auto-dismisses. See TakesPanel. */
+/* ⚠️ A DELETE THAT HAS BEEN ASKED ABOUT. It exists because the takes list had a one-press ✕ that
+   destroyed the only copy of a recording; the second press is a different button saying what it
+   does, rather than a `window.confirm` the Browser pane auto-dismisses. See TakesPanel.
+   ⚠️ ON A GHOST: a border and a ground of its own are what this recolours. On a solid `.btn` the
+   border-colour drew nothing and the red text sat on the accent fill. The other two-press removes
+   (a sent song, a chat song, a picture) wore `is-on` for their armed press, which says "chosen" and
+   is now hollow-or-filled by aria state; armed is not a choice, it is this. */
 .btn.is-danger {
   border-color: var(--loss);
   color: var(--loss);
 }
-.btn.is-danger:hover {
+.btn.is-danger:hover:where(:not(:disabled)) {
   background: color-mix(in srgb, var(--loss) 18%, transparent);
 }
 
@@ -22441,7 +22725,13 @@ button.chron-runnote-n {
   font-size: 0.75rem;
   line-height: 1;
 }
-.inst-word-cell.is-on {
+/* ⚠️ `has-words`, NOT `is-on`: a bar with words in it is a fact about the song, not a choice — the
+   cell opens the lyrics at that bar, it does not switch anything — and `is-on` is the class that
+   means "chosen" and has to say so in aria (scripts/pressed-markup.test.mjs). Same fill as a
+   sounding bar's `.inst-bar-cell.is-on`, so the strip reads the same as the parts above it. */
+.inst-word-cell.has-words {
+  background: var(--accent);
+  border-color: var(--accent);
   color: var(--bg);
 }
 .inst-lyric-bars {

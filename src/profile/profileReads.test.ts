@@ -6,6 +6,7 @@ import {
   loadDirectory,
   loadMemberProfile,
   loadPublicActivity,
+  loadPublishing,
   loadTrophies,
   loadWriterUid,
 } from './profileReads'
@@ -163,5 +164,46 @@ describe('loadWriterUid — whose page writer this is', () => {
   it('a session read that failed on the network, or threw, is a failure', async () => {
     expect((await loadWriterUid(client(ok(null), 'fail'))).ok).toBe(false)
     expect((await loadWriterUid(client(ok(null), 'throw'))).ok).toBe(false)
+  })
+})
+
+/**
+ * Whether your page is published, and whether it may be. ⚠️ `may_i_publish_a_page` IS THE HALF
+ * NOTHING ASKED: the card offered "Publish my page" to every member and said "Live to anyone with
+ * the link" after a flip that `get_public_profile` ignores for all but an admin.
+ */
+describe('loadPublishing — the two switches behind "Your page"', () => {
+  /** a client answering each rpc by name */
+  function both(on: Answer | 'throw', may: Answer | 'throw') {
+    const asked: string[] = []
+    return {
+      asked,
+      rpc: (fn: string) => {
+        asked.push(fn)
+        const a = fn === 'may_i_publish_a_page' ? may : on
+        return a === 'throw' ? Promise.reject(new Error('network')) : Promise.resolve(a)
+      },
+    }
+  }
+
+  it('asks both, and gives both answers', async () => {
+    const sb = both(ok(true), ok(false))
+    expect(await loadPublishing(sb)).toEqual({ ok: true, data: { on: true, may: false } })
+    expect([...sb.asked].sort()).toEqual(['get_my_public_page', 'may_i_publish_a_page'])
+  })
+
+  it('an admin who has not published', async () => {
+    expect(await loadPublishing(both(ok(false), ok(true)))).toEqual({
+      ok: true,
+      data: { on: false, may: true },
+    })
+  })
+
+  /* ⚠️ never "may publish" from a read that failed — and never "not published" either */
+  it('a failure of either is a failure, not an answer', async () => {
+    for (const a of [...FAILURES, ok('yes')]) {
+      expect((await loadPublishing(both(a, ok(true)))).ok).toBe(false)
+      expect((await loadPublishing(both(ok(false), a))).ok).toBe(false)
+    }
   })
 })

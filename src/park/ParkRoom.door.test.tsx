@@ -171,7 +171,7 @@ describe('the host’s door', () => {
   it('can close the open park, or narrow its door, while the list of maps has failed', async () => {
     mine = [FAILED]
     await reload()
-    expect(screen.getByRole('button', { name: /🌍 Open/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Close this park/ })).toBeTruthy()
     expect((screen.getByLabelText('Who may come') as HTMLSelectElement).value).toBe('private')
   })
 
@@ -196,7 +196,7 @@ describe('the host’s door', () => {
     expect(screen.getByText(/Not shared — couldn.t check/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Which park'), { target: { value: 'Meadow' } })
     await settle()
-    expect(screen.getByRole('button', { name: /🌍 Open/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Close this park/ })).toBeTruthy()
     expect(screen.getByLabelText('Who may come')).toBeTruthy()
   })
 

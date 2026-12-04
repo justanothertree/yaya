@@ -1044,7 +1044,7 @@ function LyricsRow({
         {lines.map((w, b) => (
           <button
             key={b}
-            className={'inst-bar-cell inst-word-cell' + (w.trim() ? ' is-on' : '')}
+            className={'inst-bar-cell inst-word-cell' + (w.trim() ? ' has-words' : '')}
             onClick={(e) => {
               pressed(e)
               showLyrics(b)
@@ -1068,11 +1068,12 @@ function LyricsRow({
           onChange={(e) => setWordsLevel(l.id, Number(e.target.value))}
         />
       </label>
+      {/* ▶ / ■ names what pressing does, so it is an action like its twins in LyricsPanel and
+          SongTools: no pressed state, no `is-on`, filled either way */}
       <button
-        className={'btn inst-icon' + (singing ? ' is-on' : '')}
+        className="btn inst-icon"
         onClick={() => (singing ? stopSinging() : startSinging())}
         aria-label={singing ? 'Stop singing' : 'Sing the song through'}
-        aria-pressed={singing}
         title={singing ? 'Stop singing' : 'Play the song from the top with the words sung'}
       >
         {singing ? '■' : '▶'}

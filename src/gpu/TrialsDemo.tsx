@@ -331,7 +331,7 @@ export function TrialsDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <button className="btn" onClick={() => setRunning((x) => !x)} aria-pressed={running}>
+          <button className="btn" onClick={() => setRunning((x) => !x)}>
             {running ? '⏸ Pause' : '▶ Ride'}
           </button>
           <button className="btn btn-ghost" onClick={again}>

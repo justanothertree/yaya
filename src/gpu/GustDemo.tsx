@@ -276,11 +276,7 @@ export function GustDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn" onClick={fresh}>
             {score.winner >= 0 ? '🏒 Again' : '⏮ New match'}
           </button>
-          <button
-            className="btn btn-ghost"
-            onClick={() => setRunning((r) => !r)}
-            aria-pressed={!running}
-          >
+          <button className="btn btn-ghost" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Play'}
           </button>
         </div>
@@ -328,7 +324,7 @@ export function GustDemo({ running, setRunning, onAdapter }: Props) {
             aria-pressed={sound}
             onClick={() => setSound((v) => !v)}
           >
-            {sound ? '🔔 Sound' : '🔕 Muted'}
+            <span aria-hidden>{sound ? '🔔' : '🔕'}</span> Sound
           </button>
         </div>
       )}

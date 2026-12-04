@@ -422,7 +422,8 @@ export function PaletteDemo({ running, setRunning, onAdapter }: Props) {
                   <button
                     className="btn btn-ghost"
                     aria-pressed={s.locked}
-                    aria-label={s.locked ? `Unlock ${h}` : `Lock ${h}`}
+                    /* one name, and pressed says which: "Unlock #c0ffee, pressed" was both */
+                    aria-label={`Lock ${h}`}
                     onClick={() => toggleLock(i)}
                   >
                     {s.locked ? '🔒' : '🔓'}

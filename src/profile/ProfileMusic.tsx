@@ -272,10 +272,13 @@ export function SongBlock({
   return (
     <div className="card profile-block profile-song">
       <div className="profile-song-head">
+        {/* ▶ / ⏹ names what pressing does, so it is an action: no pressed state and no `is-on`.
+            With them it was the card's one control drawn hollow — "off" — for every visitor on
+            arrival, and on a Solid block in a light theme, dark on dark. */}
         <button
-          className={'btn profile-song-play' + (isMe ? ' is-on' : '')}
+          className="btn profile-song-play"
           onClick={() => (isMe ? stopSong() : startAt(track))}
-          aria-pressed={isMe}
+          aria-label={isMe ? 'Stop' : 'Play this'}
           title={isMe ? 'Stop' : 'Play this'}
         >
           {isMe ? '⏹' : '▶'}

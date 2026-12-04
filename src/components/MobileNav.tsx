@@ -256,6 +256,7 @@ export function MobileNav({
                 <button
                   key={d.key}
                   className={'mtile' + (isOn(d) ? ' is-on' : '')}
+                  aria-current={isOn(d) ? 'page' : undefined}
                   style={{
                     animationDelay: `${Math.min(i, 8) * 28}ms`,
                     ...ring(d)?.style,

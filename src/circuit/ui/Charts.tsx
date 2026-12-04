@@ -191,21 +191,7 @@ export function Charts({
               ['rolling', 'Rolling'],
             ] as ['cumulative' | 'daily' | 'rolling', string][]
           ).map(([k, label]) => (
-            <button
-              key={k}
-              className="btn"
-              onClick={() => setMode(k)}
-              aria-pressed={mode === k}
-              style={
-                mode === k
-                  ? {
-                      background: 'var(--accent, #7c6af7)',
-                      color: 'var(--btn-text)',
-                      borderColor: 'transparent',
-                    }
-                  : undefined
-              }
-            >
+            <button key={k} className="btn" onClick={() => setMode(k)} aria-pressed={mode === k}>
               {label}
             </button>
           ))}
