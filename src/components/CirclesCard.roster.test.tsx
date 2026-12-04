@@ -117,6 +117,53 @@ describe('a circle edited on Account', () => {
     expect(calls.filter((c) => c === 'my_visibility_circles').length).toBe(before + 1)
   })
 
+  /* ⚠️ AND THE READ AFTERWARDS USUALLY FAILS TOO (found in review): the dropped connection that
+     lost the write's reply is still down when the card reads itself again, and a failed read used
+     to come back as "no circles" — so taking Marlow out of Nearest on a bad signal ended with
+     every circle gone and "You haven't made a circle yet", with nothing to press. */
+  it('says it could not read the circles after a lost reply, rather than that there are none', async () => {
+    const lost = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
+    answers.visibility_circle_set_member = [lost]
+    answers.my_visibility_circles = [ok([NEAR]), lost, ok([NEAR])]
+    answers.list_friends = [ok(FRIENDS), lost, ok(FRIENDS)]
+    render(<CirclesCard />)
+    await settle()
+    takeOut('Marlow')
+    await settle()
+    expect(screen.queryByText('You haven’t made a circle yet.')).toBeNull()
+    expect(screen.getByText(/Couldn’t load your circles/)).toBeTruthy()
+    expect(screen.getByText('That may not have saved.')).toBeTruthy()
+    /* nothing can be made from a list nobody could read */
+    expect(screen.queryByRole('button', { name: 'New circle' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.queryByText(/Couldn’t load your circles/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Take Marlow out of Nearest' })).toBeTruthy()
+  })
+
+  it('says so when the circles cannot be read at all, with Retry', async () => {
+    answers.my_visibility_circles = [
+      { data: null, error: { message: 'upstream timeout' }, status: 504 },
+      ok([NEAR]),
+    ]
+    render(<CirclesCard />)
+    await settle()
+    expect(screen.queryByText('You haven’t made a circle yet.')).toBeNull()
+    expect(screen.getByText(/Couldn’t load your circles/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Take Quill out of Nearest' })).toBeTruthy()
+  })
+
+  /* the friends half fails alone: every Add select used to vanish with nothing said */
+  it('says so when only the friends cannot be read', async () => {
+    answers.list_friends = [{ data: null, error: { message: 'upstream timeout' }, status: 504 }]
+    render(<CirclesCard />)
+    await settle()
+    expect(screen.getByText(/Couldn’t load your circles/)).toBeTruthy()
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+
   it('every write that saved says so — adding, making and deleting a circle too', async () => {
     render(<CirclesCard />)
     await settle()

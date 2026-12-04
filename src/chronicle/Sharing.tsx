@@ -162,6 +162,13 @@ function previewSharing(): Sharing {
 }
 
 /**
+ * What a failed save says. ⚠️ "MAY NOT", because an error does not prove nothing was written: a
+ * connection dropped after the server committed answers one too. The panel reads itself again
+ * after every save, so what it shows next is the server's answer either way.
+ */
+const MAY_NOT_HAVE_SAVED = 'That may not have saved.'
+
+/**
  * One row for both lists, because they are the same control over the same ladder.
  *
  * ⚠️ A FOLD PER ROW, NOT A PICKER PER ROW. Three levels, a hint and a list of friends is four
@@ -172,12 +179,6 @@ function previewSharing(): Sharing {
  * The two lists differ in their table, their setter and one optional word in the summary. A second
  * copy of this would be a second place for the "reaches nobody" line to go stale.
  */
-/**
- * What a failed save says. ⚠️ "MAY NOT", because an error does not prove nothing was written: a
- * connection dropped after the server committed answers one too. The panel reads itself again
- * after every save, so what it shows next is the server's answer either way.
- */
-const MAY_NOT_HAVE_SAVED = 'That may not have saved.'
 
 function ShareRow({
   name,
@@ -342,8 +343,8 @@ export function Sharing({
   const setTimeline = async (on: boolean) => {
     setBusy('timeline')
     setError(null)
-    /* optimistic, and put back on failure -- a switch that waits a round trip before moving
-       reads as not having been pressed, which is how you get pressed twice */
+    /* optimistic -- a switch that waits a round trip before moving reads as not having been
+       pressed, which is how you get pressed twice. Never put back by hand: see below. */
     setState((s) => (s ? { ...s, timeline: on } : s))
     if (previewMember) {
       setBusy(null)
