@@ -157,6 +157,35 @@ describe('the host’s door', () => {
     expect(screen.queryByText(/not on your account yet/)).toBeNull()
   })
 
+  /**
+   * ⚠️ CLOSING AND NARROWING THE OPEN PARK DO NOT WAIT FOR THE MAP LIST (found in review). Both were
+   * drawn only on the list's "yes", so a park_map_mine blip — at mount, or at a Share press that
+   * threw a good list away — left the host with an open park they could neither close nor make
+   * invite-only until the list answered. The park my_park_room says is open is on the account
+   * already: park_rooms.map_id cascades from park_maps.
+   */
+  it('can close the open park, or narrow its door, while the list of maps has failed', async () => {
+    mine = [FAILED]
+    await reload()
+    expect(screen.getByRole('button', { name: /🌍 Open/ })).toBeTruthy()
+    expect((screen.getByLabelText('Who may come') as HTMLSelectElement).value).toBe('private')
+  })
+
+  it('a Share whose check failed leaves the open park its controls', async () => {
+    /* Meadow on the account, Hollow only here: Share is offered for Hollow */
+    mine = [ok(['Meadow']), FAILED]
+    await reload()
+    fireEvent.change(screen.getByLabelText('Which park'), { target: { value: 'Hollow' } })
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /Share this map/ }))
+    await settle()
+    expect(screen.getByText(/Not shared — couldn.t check/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Which park'), { target: { value: 'Meadow' } })
+    await settle()
+    expect(screen.getByRole('button', { name: /🌍 Open/ })).toBeTruthy()
+    expect(screen.getByLabelText('Who may come')).toBeTruthy()
+  })
+
   it('says the map is not on the account when the account answered that it is not', async () => {
     /* the control for the one above: the refusal is real, and only an answered "no" earns it */
     mine = [ok(['Meadow'])]

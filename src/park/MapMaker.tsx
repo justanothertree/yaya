@@ -339,6 +339,14 @@ export function MapMaker() {
    * write from anywhere else since makes the next press ask again. See keep.
    */
   const [agreed, setAgreed] = useState<{ key: string; copy: string } | null>(null)
+  /**
+   * ⚠️ WHICH BOARD AN AGREEMENT WAS EARNED FOR — bumped by every openDoc. A press sets its
+   * agreement after a round trip, and a board opened inside that trip is a different copy: the
+   * read after a too-big write said "an older copy is still in this browser", and opening that
+   * copy before the read came back let the agreement earned by the big board replace the
+   * account's newer map from the old one, with no confirming press (found in review).
+   */
+  const board = useRef(0)
   /** undefined until asked — "signed out" and "haven't looked" are different answers */
   const [signedInNow, setSignedInNow] = useState<boolean | undefined>(undefined)
   const [pulling, setPulling] = useState<string | null>(null)
@@ -559,6 +567,7 @@ export function MapMaker() {
        documents. */
     setHist(emptyHistory<Step>())
     setErasing(false)
+    board.current++
     /* ⚠️ and a different map is a different copy: whatever a press had agreed to replace on the
        account was agreed about the last board. A copy from this browser is never the account's
        on its own say-so — see keep — so only the account's own door sets it again. */
@@ -1353,19 +1362,24 @@ export function MapMaker() {
        said Replace for when only the account's list held the name — which the person was shown,
        listed below under "On your account" */
     const listed = shared?.ok ? named(shared.data, saving.name) : []
+    /* the board this press is about — an agreement it earns is set only while it is still up */
+    const asOf = board.current
     const mayReplace = [
       agreed?.key === key ? agreed.copy : null,
       !here && listed.length ? copyOf(listed) : null,
     ]
     void (async () => {
       /**
-       * ⚠️ ASKED AGAIN IF THE ANSWER HAS NOT ARRIVED. `signedInNow` starts undefined and is
-       * filled by a round trip on mount — so pressing Keep in the first moment after the page
-       * loads would read "not signed in" and quietly save to the browser only, which is the
-       * exact failure this whole change exists to remove. Undefined means "do not know", and
-       * the honest response to not knowing is to find out.
+       * ⚠️ ASKED AT EVERY PRESS, NOT TAKEN FROM MOUNT. The mount's answer is a round trip late in
+       * the first moment after the page loads — read as "not signed in", that quietly saved to the
+       * browser only, the exact failure this whole change exists to remove — and it is stale for
+       * the rest of the page's life: a sign-out in another tab left every press asking the
+       * account as nobody and saying "Not kept… Press again" about a press that could never work,
+       * and a sign-in elsewhere left every press saving to the browser only (found in review).
+       * The session is read locally, so asking costs nothing.
        */
-      const yes = signedInNow ?? (await signedIn())
+      const yes = await signedIn()
+      setSignedInNow(yes)
       /* the account, asked at the press — every press, see the note above */
       if (yes) {
         const now = await myPublished()
@@ -1379,8 +1393,9 @@ export function MapMaker() {
         const there = named(now.data, saving.name)
         const copy = copyOf(there)
         if (there.length && !mayReplace.includes(copy)) {
-          /* nothing written anywhere; the next press may replace this copy, and only this one */
-          setAgreed({ key, copy })
+          /* nothing written anywhere; the next press may replace this copy, and only this one —
+             if this is still the board it was asked about */
+          if (board.current === asOf) setAgreed({ key, copy })
           return setSaid(
             mayReplace.some(Boolean)
               ? `"${saving.name}" on your account has changed since this page read it. Press again to replace it.`
@@ -1412,7 +1427,8 @@ export function MapMaker() {
            replace it without asking; a failed re-read is said, and the next press asks. */
         const after = await myPublished()
         setShared(after)
-        setAgreed(after.ok ? { key, copy: copyOf(named(after.data, saving.name)) } : null)
+        if (board.current === asOf)
+          setAgreed(after.ok ? { key, copy: copyOf(named(after.data, saving.name)) } : null)
         return
       }
       if (local) {

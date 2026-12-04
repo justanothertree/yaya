@@ -4656,7 +4656,11 @@ export function ParkRoom({
               />
             )}
 
-            {mapPick && onAccount(mineShared, mapPick) === true && (
+            {/* ⚠️ OR THE PARK THAT IS OPEN, whatever the list says: my_park_room answered with it,
+                and a room's map is on the account by construction (park_rooms.map_id cascades
+                from park_maps). Gated on the list alone, a park_map_mine blip left an open park
+                that could be neither closed nor narrowed until the list answered. */}
+            {mapPick && (onAccount(mineShared, mapPick) === true || hosting === mapPick) && (
               <button
                 className={'btn' + (hosting === mapPick ? ' is-on' : '')}
                 aria-pressed={hosting === mapPick}
@@ -4712,7 +4716,7 @@ export function ParkRoom({
              * reaching them. Saying the setting cannot move was the easy answer to a question
              * that already had a real one.
              */}
-            {mapPick && onAccount(mineShared, mapPick) === true && (
+            {mapPick && (onAccount(mineShared, mapPick) === true || hosting === mapPick) && (
               <label className="park-visit-door">
                 <span className="sr-only">Who may come</span>
                 <select

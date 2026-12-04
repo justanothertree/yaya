@@ -22,6 +22,8 @@ let mine: Array<Answer | Promise<Answer>> = []
 /** what park_map_get answers, by name — the account's own copy of a map, packed */
 let bodies: Record<string, unknown> = {}
 const calls: Array<{ fn: string; args: unknown }> = []
+/** who the auth library says is signed in now — a test signs out elsewhere by clearing it */
+let session: { user: { id: string } } | null = { user: { id: 'u1' } }
 vi.mock('../finance/client', () => ({
   getSupabaseClient: () => ({
     rpc: async (fn: string, args: unknown) => {
@@ -35,7 +37,7 @@ vi.mock('../finance/client', () => ({
       return { data: null, error: { message: fn }, status: 500 }
     },
     auth: {
-      getSession: async () => ({ data: { session: { user: { id: 'u1' } } }, error: null }),
+      getSession: async () => ({ data: { session }, error: null }),
     },
   }),
 }))
@@ -70,6 +72,7 @@ beforeEach(() => {
   calls.length = 0
   mine = []
   bodies = {}
+  session = { user: { id: 'u1' } }
 })
 afterEach(() => cleanup())
 
@@ -319,6 +322,34 @@ describe('⬇ Keep, signed in', () => {
     expect(keepButton().textContent).toMatch(/Replace that map/)
   })
 
+  /**
+   * ⚠️ SIGNED OUT SINCE THE PAGE LOADED IS SIGNED OUT (found in review). Whether anybody was signed
+   * in was asked once, at mount, so after a sign-out in another tab every Keep asked the account
+   * as nobody, was refused, and said "Not kept… Press again" about a press that could never work —
+   * while signed out, the browser is the only copy and there is no account list to hide anything
+   * from, so the old rule is the right one.
+   */
+  it('keeps it in this browser after a sign-out elsewhere, rather than refusing every press', async () => {
+    mine = [onAccount([]), FAILED]
+    await onBoard('Faraway')
+    session = null
+    await pressKeep()
+    expect(puts()).toHaveLength(0)
+    expect(await inThisBrowser('Faraway')).toBe(true)
+    expect(said()).toBe('Kept "Faraway".')
+  })
+
+  it('and keeps it on the account after a sign-in elsewhere', async () => {
+    /* the other direction of the same stale answer: signed out at mount, signed in since */
+    session = null
+    mine = [onAccount([])]
+    await onBoard('Faraway')
+    session = { user: { id: 'u1' } }
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(reads()).toHaveLength(2)
+  })
+
   it('knows the account holds what it has just kept there, though this browser is full', async () => {
     /* ⚠️ the list is read once, so it was stale about this page's own write: a map kept to the
        account alone (this browser full) left the button saying Keep for the name it now held */
@@ -391,6 +422,43 @@ describe('⬇ Keep, a map too big for this browser', () => {
        the newer "Garden" this page has just put there */
     fireEvent.click(screen.getByRole('button', { name: /🗺 Garden/ }))
     await settle()
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(said()).toMatch(/Your account has a map called "Garden" too/)
+  })
+
+  /**
+   * ⚠️ AND NOT WHEN IT IS OPENED WHILE THE WRITE IS STILL BEING READ BACK (found in review). The
+   * read after the write set its agreement after an await, about whatever board was up by then —
+   * and the message it had just shown, "an older copy", is an invitation to open exactly that copy
+   * inside the round trip. The agreement it earned was about the big board, so it went over the
+   * account's newer map with no confirming press.
+   */
+  it('nor when that copy is opened while the write is still being read back', async () => {
+    const { saveMap, packMapDoc } = await import('./maps')
+    saveMap(doc('Garden'))
+    bodies = { Big: packMapDoc(big('Big')) }
+    let readBack: (a: Answer) => void = () => {}
+    mine = [
+      onAccount(['Big']),
+      onAccount(['Big']),
+      new Promise<Answer>((r) => (readBack = r)),
+      onAccount(['Big', 'Garden']),
+    ]
+    await open()
+    fireEvent.click(fetchButton('Big')!)
+    await settle()
+    fireEvent.change(screen.getByLabelText('What to call it'), { target: { value: 'Garden' } })
+    await settle()
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(said()).toMatch(/older copy/)
+    /* inside the round trip: the copy the message points at */
+    fireEvent.click(screen.getByRole('button', { name: /🗺 Garden/ }))
+    await settle()
+    readBack(onAccount(['Big', 'Garden']))
+    await settle()
+    expect(keepButton().textContent).not.toMatch(/Replace it on your account too/)
     await pressKeep()
     expect(puts()).toHaveLength(1)
     expect(said()).toMatch(/Your account has a map called "Garden" too/)
