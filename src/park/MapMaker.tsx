@@ -1448,8 +1448,12 @@ export function MapMaker() {
            replace it without asking; a failed re-read is said, and the next press asks. */
         const after = await myPublished()
         setShared(after)
+        /* ⚠️ A FAILED READ-BACK STILL LEAVES A RECORD, of a copy nobody knows (''). Cleared, the
+           list's copy of the name counted for the next press — and a Retry after a phone kept
+           that name made the phone's copy the list's, which was then written over unasked
+           (found in review). An unknown copy matches nothing, so the next press asks once. */
         if (board.current === asOf)
-          setAgreed(after.ok ? { key, copy: copyOf(named(after.data, saving.name)) } : null)
+          setAgreed({ key, copy: after.ok ? copyOf(named(after.data, saving.name)) : '' })
         return
       }
       if (local) {

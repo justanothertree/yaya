@@ -421,6 +421,34 @@ describe('⬇ Keep, signed in', () => {
     expect(said()).toMatch(/on your account\. This browser is full/)
     expect(keepButton().textContent).toMatch(/Replace that map/)
   })
+
+  /**
+   * ⚠️ A READ-BACK THAT FAILED STILL LEAVES THIS PAGE A RECORD (found in review). It cleared the
+   * agreement, and with none, the list's copy of the name counted as one the press may replace —
+   * so a phone's "Faraway", kept after this page's own write and shown by a Retry, was written
+   * over by the next press with nothing asked.
+   */
+  it('asks before replacing a copy kept elsewhere after its own write could not be read back', async () => {
+    mine = [
+      onAccount(['Elsewhere']),
+      onAccount(['Elsewhere']),
+      FAILED,
+      onAccount(['Elsewhere', 'Faraway'], '2026-12-02T09:00:00Z'),
+      onAccount(['Elsewhere', 'Faraway'], '2026-12-02T09:00:00Z'),
+    ]
+    await onBoard('Faraway', ['A', 'B', 'C', 'D', 'E', 'F'])
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(await inThisBrowser('Faraway')).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    /* asked, not written: this page never learned which copy it wrote, so it says the account has one */
+    expect(said()).toMatch(
+      /Your account already has a map called "Faraway". Press again to replace it/,
+    )
+  })
 })
 
 /**
