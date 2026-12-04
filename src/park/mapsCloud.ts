@@ -1,5 +1,5 @@
 import { getSupabaseClient } from '../finance/client'
-import { read, type Read } from '../lib/read'
+import { read, sessionOf, type Read } from '../lib/read'
 import { packMapDoc } from './maps'
 import { readMapDoc, type MapDoc } from './mapDoc'
 
@@ -35,6 +35,10 @@ import { readMapDoc, type MapDoc } from './mapDoc'
     it — the relay decides who may join from the audience alone. `open_park_room`'s allowlist
     already refuses it, so the narrowness here agrees with the server rather than trailing it. */
 export type ParkAudience = 'friends' | 'members' | 'private'
+
+/** whether a word the server sent back is one of the three a park may be */
+export const isParkAudience = (s: unknown): s is ParkAudience =>
+  s === 'friends' || s === 'members' || s === 'private'
 
 /**
  * A link straight into somebody's park.
@@ -121,6 +125,11 @@ export async function unpublishMap(name: string): Promise<Said> {
  * It is my own row, but localStorage is editable by anything on this origin and so is a round
  * trip through a database — "a trusted path wrote it" is not a thing that can be said about
  * anything coming back over a wire.
+ *
+ * ⚠️ NULL IS "COULD NOT FETCH", and its one caller says exactly that — a failure, an unreadable
+ * map and a row gone since the list was read are all a press that did not open anything, and
+ * nothing is written on the strength of it. That is why it stayed a null when myPublished below
+ * stopped being one.
  */
 export async function fetchMyMap(name: string): Promise<MapDoc | null> {
   const { data, error } = await getSupabaseClient().rpc('park_map_get', { p_name: name.trim() })
@@ -128,12 +137,34 @@ export async function fetchMyMap(name: string): Promise<MapDoc | null> {
   return readMapDoc(data)
 }
 
-/** The ones on my account — never anybody else's, which is the RPC's own rule. */
-export async function myPublished(): Promise<PublishedMap[]> {
-  const { data, error } = await getSupabaseClient().rpc('park_map_mine')
-  if (error || !Array.isArray(data)) return []
-  return data as PublishedMap[]
+/**
+ * The ones on my account — never anybody else's, which is the RPC's own rule.
+ *
+ * ⚠️ A FAILURE IS NOT AN EMPTY LIST, AND HERE AN EMPTY LIST IS AN OFFER TO OVERWRITE (the Supabase
+ * failure audit, mapsCloud.ts:132). It was `[]`, so a blip told the park "nothing of yours is on
+ * the account": the door said a map was not there, and '⇪ Share this map' was offered beside every
+ * map this browser held. park_map_put replaces by name, so one press put this browser's copy over
+ * a newer one the account was holding. `park_map_mine` returns a table, so nobody's maps is `[]`
+ * and a null is a read that did not happen.
+ */
+export async function myPublished(): Promise<Read<PublishedMap[]>> {
+  const r = await read<unknown>(getSupabaseClient().rpc('park_map_mine'))
+  if (!r.ok) return r
+  return Array.isArray(r.data)
+    ? { ok: true, data: r.data as PublishedMap[] }
+    : { ok: false, why: 'not a list', transient: false }
 }
+
+/**
+ * Whether the account holds a map of this name: yes, no, or `null` for "nobody knows".
+ *
+ * ⚠️ THREE ANSWERS, BECAUSE TWO OF THEM ACT. "No" offers Share, which writes over the account's
+ * copy, and turns a host's door away; "yes" offers Open. A list that is still loading or failed to
+ * load is neither, and must not be read as either — so a caller compares with `=== false` or
+ * `=== true` and the third answer falls through both.
+ */
+export const onAccount = (list: Read<readonly string[]> | null, name: string): boolean | null =>
+  list?.ok ? list.data.includes(name) : null
 
 /** Open my park on a published map, so people can come to it. */
 /** what opening answers with: the usual sentence, plus the room it opened as */
@@ -238,10 +269,22 @@ export async function uninviteFromPark(username: string): Promise<Said> {
   return said(error)
 }
 
-/** Whether anybody is signed in at all, so a room can say so once rather than per button. */
-export async function signedIn(): Promise<boolean> {
-  const { data } = await getSupabaseClient().auth.getSession()
-  return !!data.session
+/**
+ * Whether anybody is signed in at all, so a room can say so once rather than per button — or
+ * `null` when that could not be read.
+ *
+ * ⚠️ COULD NOT ASK IS NOT SIGNED OUT (lib/read.ts, sessionOf). With the access token expired,
+ * getSession refreshes over the network, and a refresh that fails answers `{ session: null,
+ * error }`; a full localStorage makes it throw. Read as `false`, a signed-in member's Keep saved
+ * to the browser only and said Kept, about a map the account never got.
+ */
+export async function signedIn(): Promise<boolean | null> {
+  try {
+    const s = sessionOf(await getSupabaseClient().auth.getSession())
+    return s.state === 'unknown' ? null : s.state === 'signed-in'
+  } catch {
+    return null
+  }
 }
 
 export const NOT_SIGNED_IN = SIGN_IN

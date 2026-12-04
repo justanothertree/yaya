@@ -11,8 +11,10 @@ import {
   fetchParkMap,
   findPark,
   inviteToPark,
+  isParkAudience,
   myPark,
   myPublished,
+  onAccount,
   parkFromHash,
   parkLink,
   saveMapToAccount,
@@ -23,6 +25,7 @@ import {
   type Opened,
   type OpenPark,
   type ParkAudience,
+  type PublishedMap,
 } from './mapsCloud'
 import {
   rouse,
@@ -895,6 +898,10 @@ function lungePush(
 /** The one park, until there is a reason for a second. */
 export const PARK_ROOM = 'park'
 
+/** a read of the maps on my account, as the names the park asks about — a failure stays one */
+const namesOf = (r: Read<PublishedMap[]>): Read<string[]> =>
+  r.ok ? { ok: true, data: r.data.map((m) => m.name) } : r
+
 /** Everybody on one little map, so a park bigger than a screen is not a park you get lost in. */
 function MiniMap({
   cam,
@@ -1105,7 +1112,16 @@ export function ParkRoom({
   const [hostMap, setHostMap] = useState<string | null>(null)
   /** my own handle, taken from the room itself — so a link to my park never guesses at it */
   const [hostName, setHostName] = useState<string | null>(null)
-  const [mineShared, setMineShared] = useState<string[]>([])
+  /**
+   * The names of the maps on my account — `null` until asked.
+   *
+   * ⚠️ A FAILED READ IS SAID, NEVER `[]`, because `[]` here was an offer to overwrite. It made every
+   * map in this browser "not on your account", so '⇪ Share this map' appeared beside a map the
+   * account held a newer copy of, and park_map_put replaces by name. Ask it with `onAccount`, which
+   * has a third answer for "nobody knows" that neither Share nor Open acts on.
+   */
+  const [mineShared, setMineShared] = useState<Read<string[]> | null>(null)
+  const [mineRetrying, setMineRetrying] = useState(false)
   /**
    * Who may come to mine, and how wide the door is.
    *
@@ -1121,6 +1137,15 @@ export function ParkRoom({
   /** who the host has let in — `null` until asked, and a failed read is said, never `[]` */
   const [guests, setGuests] = useState<Read<Invitee[]> | null>(null)
   const [guestsRetrying, setGuestsRetrying] = useState(false)
+  /**
+   * How wide my room's door is — 'friends' only until my_park_room says what it really is.
+   *
+   * ⚠️ RESTORED ON MOUNT, BECAUSE EVERY open_park_room WRITES IT. That call upserts
+   * `audience = excluded.audience`, so Open, the select and the host's door all send this as the
+   * room's audience. It used to start as 'friends' on every page load and stay there: a park
+   * opened as "only who I invite" showed 'friends' after a reload, and the next door the host
+   * walked through opened it to every friend.
+   */
   const [doorWidth, setDoorWidth] = useState<ParkAudience>('friends')
   const loadGuests = useCallback(async () => {
     setGuests(await parkInvites())
@@ -1130,8 +1155,8 @@ export function ParkRoom({
      finding out by being pressed — see park_map_mine, which only ever returns your own */
   useEffect(() => {
     let gone = false
-    void myPublished().then((rows) => {
-      if (!gone) setMineShared(rows.map((r) => r.name))
+    void myPublished().then((r) => {
+      if (!gone) setMineShared(namesOf(r))
     })
     /* ⚠️ what is ALREADY open, so the button and the guest list describe the world rather than
        only what this page has done to it — see hostRoom */
@@ -1141,6 +1166,8 @@ export function ParkRoom({
       setHostMap(r.map_name)
       setHostName((r as { host?: string }).host ?? null)
       if (r.open_since) setHosting(r.map_name)
+      /* the room's own audience, open or shut, so the next open_park_room keeps it — see doorWidth */
+      if (isParkAudience(r.audience)) setDoorWidth(r.audience)
     })
     return () => {
       gone = true
@@ -1809,8 +1836,13 @@ export function ParkRoom({
         /* ⚠️ ON THE ACCOUNT, NOT JUST ON THIS MACHINE. open_park_room resolves a name against
            park_maps and refuses otherwise — so a door to a map you have drawn and not kept is
            a door the room cannot go through, and saying which is the difference between a dead
-           door and a broken one. */
-        if (!mineShared.includes(to)) {
+           door and a broken one.
+           ⚠️ ONLY WHEN THE ACCOUNT HAS ANSWERED "NO". A list still loading, or one that failed,
+           used to say this about a map that may well be there; not knowing asks open_park_room,
+           which keeps the rule this sentence describes and refuses in its own words. That call
+           writes no map, but it does write the room's audience — which is why doorWidth is the
+           room's own, restored on mount, rather than a default. */
+        if (onAccount(mineShared, to) === false) {
           setDoorSaid('That map is not on your account yet, so the park cannot go there.')
           return
         }
@@ -4562,12 +4594,22 @@ export function ParkRoom({
              *
              * ⚠️ SO IT SHARES FROM HERE RATHER THAN SENDING YOU TO THE MAP MAKER. The map is
              * already selected and the editor already holds its document — walking to another
-             * room to press one button is the journey this codebase keeps removing. The map
-             * maker keeps its own Share button; this is a second door to the same thing, which
-             * is the argument the snap picker and the metronome already make.
+             * room to press one button is the journey this codebase keeps removing. (The map
+             * maker's ⬇ Keep puts a map on the account too; this is the door from here.)
+             *
+             * ⚠️ AND IT IS OFFERED ONLY ON THE ACCOUNT'S OWN "NO", because pressing it writes:
+             * park_map_put replaces by name, so this puts this browser's copy over whatever the
+             * account holds under that name. A list that failed to load is said as a failure with
+             * Retry, and offers nothing — a blip used to read as "not on your account" and put
+             * this button beside a map the account held a newer copy of.
+             *
+             * ⚠️ AND THAT "NO" IS ASKED AGAIN AT THE PRESS. It was read at mount, and a phone that
+             * keeps a map of this name afterwards changes the answer without this page hearing
+             * it — so the offer is a forecast, and the write waits for a fresh "no". A "yes"
+             * writes nothing and turns the offer into Open; a failure writes nothing and is said.
              */}
             {mapPick &&
-              !mineShared.includes(mapPick) &&
+              onAccount(mineShared, mapPick) === false &&
               stamped.some((m) => m.name === mapPick) && (
                 <button
                   className="btn"
@@ -4577,63 +4619,100 @@ export function ParkRoom({
                     const mine = stamped.find((m) => m.name === mapPick)
                     if (!mine) return
                     setParksBusy(true)
-                    void saveMapToAccount(mine.doc).then(async (r) => {
+                    void (async () => {
+                      /* the account, asked at the press — see the note above */
+                      const now = namesOf(await myPublished())
+                      if (!now.ok || onAccount(now, mine.name)) {
+                        setParksBusy(false)
+                        setMineShared(now)
+                        return setParkSaid(
+                          now.ok
+                            ? `"${mine.name}" is already on your account.`
+                            : 'Not shared — couldn’t check which maps are on your account.',
+                        )
+                      }
+                      const r = await saveMapToAccount(mine.doc)
                       setParksBusy(false)
                       if (!r.ok) return setParkSaid(r.why)
-                      setMineShared((await myPublished()).map((x) => x.name))
+                      /* ⚠️ THE WRITE IS AN ANSWER EVEN WHEN THE RE-READ FAILS. Reading that failure
+                         as `[]` would offer Share again beside every other map on the account;
+                         what the press read, plus the map just put there, is still true. */
+                      const after = namesOf(await myPublished())
+                      setMineShared(after.ok ? after : { ok: true, data: [...now.data, mine.name] })
                       setParkSaid('Shared — now open it to let people in.')
-                    })
+                    })()
                   }}
                 >
                   ⇪ Share this map
                 </button>
               )}
-
-            {mapPick && mineShared.includes(mapPick) && (
-              <button
-                className="btn"
-                /* an action, so no pressed state and no `is-on` (the rule above `.btn.is-on` in
-                   index.css) — and so its words say what pressing DOES. ⚠️ It said "🌍 Open" while
-                   the park was open: a state that reads as a command, and the opposite one, since
-                   pressing it closes the park for every guest. */
-                disabled={parksBusy}
-                onClick={() => {
-                  setParksBusy(true)
-                  /* ⚠️ annotated, because closing answers without a room and opening answers with one —
-                     the two branches are one expression and the wider of the two is the truth */
-                  const go: Promise<Opened> =
-                    hosting === mapPick ? closePark() : openPark(mapPick, doorWidth)
-                  void go.then((r) => {
-                    setParksBusy(false)
-                    if (!r.ok) return setParkSaid(r.why)
-                    const nowOpen = hosting !== mapPick
-                    setHosting(nowOpen ? mapPick : null)
-                    /**
-                     * ⚠️ THE ROOM IS KEPT WHEN IT CLOSES, not cleared. Closing sets `open_at` to
-                     * null on a row that stays — the guest list survives it and so does the room
-                     * — so throwing the id away here would mean reopening could not put the host
-                     * back into their own park until a reload. What makes a map shared is
-                     * `hosting`, which IS cleared; the id is only where it lives.
-                     */
-                    if (nowOpen && r.room) setHostRoom(r.room)
-                    if (nowOpen) setHostMap(mapPick)
-                    setParkSaid(
-                      !nowOpen
-                        ? 'Your park is closed.'
-                        : doorWidth === 'private'
-                          ? 'Your park is open to the people you invite.'
-                          : doorWidth === 'members'
-                            ? 'Your park is open to any member.'
-                            : 'Your park is open — friends can walk in.',
-                    )
-                    if (nowOpen) void loadGuests()
-                    else setGuests(null)
+            {mapPick && mineShared?.ok === false && stamped.some((m) => m.name === mapPick) && (
+              <CouldNotLoad
+                what="which maps are on your account"
+                retrying={mineRetrying}
+                onRetry={() => {
+                  setMineRetrying(true)
+                  void myPublished().then((r) => {
+                    setMineShared(namesOf(r))
+                    setMineRetrying(false)
                   })
                 }}
-              >
-                {hosting === mapPick ? '🌍 Close this park' : '⇪ Open this park'}
-              </button>
+              />
             )}
+
+            {/* ⚠️ OR MY ROOM'S PARK, OPEN OR SHUT, whatever the list says: my_park_room answered with
+                it, and a room's map is on the account by construction (park_rooms.map_id cascades
+                from park_maps). Gated on the list alone, a park_map_mine blip left an open park
+                that could be neither closed nor narrowed until the list answered — and a shut one
+                offered Invite beside no way to open it (found in review). */}
+            {mapPick &&
+              (onAccount(mineShared, mapPick) === true ||
+                hosting === mapPick ||
+                hostMap === mapPick) && (
+                <button
+                  className="btn"
+                  /* an action, so no pressed state and no `is-on` (the rule above `.btn.is-on` in
+                     index.css) — and so its words say what pressing DOES. ⚠️ It said "🌍 Open" while
+                     the park was open: a state that reads as a command, and the opposite one, since
+                     pressing it closes the park for every guest. */
+                  disabled={parksBusy}
+                  onClick={() => {
+                    setParksBusy(true)
+                    /* ⚠️ annotated, because closing answers without a room and opening answers with one —
+                     the two branches are one expression and the wider of the two is the truth */
+                    const go: Promise<Opened> =
+                      hosting === mapPick ? closePark() : openPark(mapPick, doorWidth)
+                    void go.then((r) => {
+                      setParksBusy(false)
+                      if (!r.ok) return setParkSaid(r.why)
+                      const nowOpen = hosting !== mapPick
+                      setHosting(nowOpen ? mapPick : null)
+                      /**
+                       * ⚠️ THE ROOM IS KEPT WHEN IT CLOSES, not cleared. Closing sets `open_at` to
+                       * null on a row that stays — the guest list survives it and so does the room
+                       * — so throwing the id away here would mean reopening could not put the host
+                       * back into their own park until a reload. What makes a map shared is
+                       * `hosting`, which IS cleared; the id is only where it lives.
+                       */
+                      if (nowOpen && r.room) setHostRoom(r.room)
+                      if (nowOpen) setHostMap(mapPick)
+                      setParkSaid(
+                        !nowOpen
+                          ? 'Your park is closed.'
+                          : doorWidth === 'private'
+                            ? 'Your park is open to the people you invite.'
+                            : doorWidth === 'members'
+                              ? 'Your park is open to any member.'
+                              : 'Your park is open — friends can walk in.',
+                      )
+                      if (nowOpen) void loadGuests()
+                      else setGuests(null)
+                    })
+                  }}
+                >
+                  {hosting === mapPick ? '🌍 Close this park' : '⇪ Open this park'}
+                </button>
+              )}
 
             {/**
              * ⚠️ THE DOOR AND THE GUEST LIST WERE MUTUALLY EXCLUSIVE, which made invite-only
@@ -4648,36 +4727,39 @@ export function ParkRoom({
              * reaching them. Saying the setting cannot move was the easy answer to a question
              * that already had a real one.
              */}
-            {mapPick && mineShared.includes(mapPick) && (
-              <label className="park-visit-door">
-                <span className="sr-only">Who may come</span>
-                <select
-                  value={doorWidth}
-                  onChange={(e) => {
-                    const next = e.target.value as ParkAudience
-                    setDoorWidth(next)
-                    /* already open? then this IS the change, not a setting for next time */
-                    if (hosting !== mapPick) return
-                    setParksBusy(true)
-                    void openPark(mapPick, next).then((r) => {
-                      setParksBusy(false)
-                      setParkSaid(r.ok ? 'Your park’s door changed.' : r.why)
-                    })
-                  }}
-                >
-                  <option value="friends">friends</option>
-                  <option value="members">any member</option>
-                  <option value="private">only who I invite</option>
-                </select>
-              </label>
-            )}
+            {mapPick &&
+              (onAccount(mineShared, mapPick) === true ||
+                hosting === mapPick ||
+                hostMap === mapPick) && (
+                <label className="park-visit-door">
+                  <span className="sr-only">Who may come</span>
+                  <select
+                    value={doorWidth}
+                    onChange={(e) => {
+                      const next = e.target.value as ParkAudience
+                      setDoorWidth(next)
+                      /* already open? then this IS the change, not a setting for next time */
+                      if (hosting !== mapPick) return
+                      setParksBusy(true)
+                      void openPark(mapPick, next).then((r) => {
+                        setParksBusy(false)
+                        setParkSaid(r.ok ? 'Your park’s door changed.' : r.why)
+                      })
+                    }}
+                  >
+                    <option value="friends">friends</option>
+                    <option value="members">any member</option>
+                    <option value="private">only who I invite</option>
+                  </select>
+                </label>
+              )}
 
             {/* ⚠️ THE GUEST LIST NEEDS A ROOM, NOT AN OPEN ONE. An invite to a park that is shut
                 is perfectly good — they walk in when you open it — and gating this on "open"
                 was half of what made inviting unreachable. A room exists from the first time
                 you ever opened this park; before that there is nothing to invite anybody to,
                 and it says so rather than offering a box that would be refused. */}
-            {mapPick && mineShared.includes(mapPick) && hostMap !== mapPick && (
+            {mapPick && onAccount(mineShared, mapPick) === true && hostMap !== mapPick && (
               <span className="muted">Open it once, then you can invite people to it.</span>
             )}
             {mapPick && hostMap === mapPick && (
