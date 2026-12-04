@@ -1,5 +1,5 @@
 import { getSupabaseClient } from '../finance/client'
-import { read, type Read } from '../lib/read'
+import { read, sessionOf, type Read } from '../lib/read'
 import { packMapDoc } from './maps'
 import { readMapDoc, type MapDoc } from './mapDoc'
 
@@ -269,10 +269,22 @@ export async function uninviteFromPark(username: string): Promise<Said> {
   return said(error)
 }
 
-/** Whether anybody is signed in at all, so a room can say so once rather than per button. */
-export async function signedIn(): Promise<boolean> {
-  const { data } = await getSupabaseClient().auth.getSession()
-  return !!data.session
+/**
+ * Whether anybody is signed in at all, so a room can say so once rather than per button — or
+ * `null` when that could not be read.
+ *
+ * ⚠️ COULD NOT ASK IS NOT SIGNED OUT (lib/read.ts, sessionOf). With the access token expired,
+ * getSession refreshes over the network, and a refresh that fails answers `{ session: null,
+ * error }`; a full localStorage makes it throw. Read as `false`, a signed-in member's Keep saved
+ * to the browser only and said Kept, about a map the account never got.
+ */
+export async function signedIn(): Promise<boolean | null> {
+  try {
+    const s = sessionOf(await getSupabaseClient().auth.getSession())
+    return s.state === 'unknown' ? null : s.state === 'signed-in'
+  } catch {
+    return null
+  }
 }
 
 export const NOT_SIGNED_IN = SIGN_IN

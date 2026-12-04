@@ -353,7 +353,8 @@ export function MapMaker() {
   useEffect(() => {
     let gone = false
     void signedIn().then((yes) => {
-      if (gone) return
+      /* null is "could not tell", which is the same as not having looked */
+      if (gone || yes === null) return
       setSignedInNow(yes)
       if (yes) void myPublished().then((r) => !gone && setShared(r))
     })
@@ -1376,9 +1377,17 @@ export function MapMaker() {
        * the rest of the page's life: a sign-out in another tab left every press asking the
        * account as nobody and saying "Not kept… Press again" about a press that could never work,
        * and a sign-in elsewhere left every press saving to the browser only (found in review).
-       * The session is read locally, so asking costs nothing.
+       *
+       * ⚠️ AND "COULD NOT TELL" IS A FAILED ASK, NOT A SIGN-OUT. It is mostly a local read, but
+       * with the token expired it is a network refresh, and one that fails answers no session —
+       * read as signed out, that saved to this browser only and said Kept (found in review). So it
+       * writes nothing anywhere, like a failed park_map_mine below, and the last answer stands.
        */
       const yes = await signedIn()
+      if (yes === null)
+        return setSaid(
+          `Not kept — couldn’t check that you’re signed in.${unkept ? ' It is still on this board, and a reload offers it back.' : ''} Press again to try.`,
+        )
       setSignedInNow(yes)
       /* the account, asked at the press — every press, see the note above */
       if (yes) {

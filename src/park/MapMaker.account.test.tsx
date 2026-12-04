@@ -24,6 +24,11 @@ let bodies: Record<string, unknown> = {}
 const calls: Array<{ fn: string; args: unknown }> = []
 /** who the auth library says is signed in now — a test signs out elsewhere by clearing it */
 let session: { user: { id: string } } | null = { user: { id: 'u1' } }
+/**
+ * what getSession says beside it: nothing, an error (a refresh that failed on the network answers
+ * `{ session: null, error }` — auth-js's __loadSession), or a throw (a full localStorage)
+ */
+let sessionSays: null | { name: string; message: string } | 'throws' = null
 vi.mock('../finance/client', () => ({
   getSupabaseClient: () => ({
     rpc: async (fn: string, args: unknown) => {
@@ -37,7 +42,10 @@ vi.mock('../finance/client', () => ({
       return { data: null, error: { message: fn }, status: 500 }
     },
     auth: {
-      getSession: async () => ({ data: { session }, error: null }),
+      getSession: async () => {
+        if (sessionSays === 'throws') throw new Error('QuotaExceededError')
+        return { data: { session }, error: sessionSays }
+      },
     },
   }),
 }))
@@ -73,6 +81,7 @@ beforeEach(() => {
   mine = []
   bodies = {}
   session = { user: { id: 'u1' } }
+  sessionSays = null
 })
 afterEach(() => cleanup())
 
@@ -337,6 +346,34 @@ describe('⬇ Keep, signed in', () => {
     expect(puts()).toHaveLength(0)
     expect(await inThisBrowser('Faraway')).toBe(true)
     expect(said()).toBe('Kept "Faraway".')
+  })
+
+  /**
+   * ⚠️ BUT COULD NOT ASK IS NOT SIGNED OUT (found in review, lib/read.ts's own rule). With the
+   * access token expired — a laptop waking, a tab back after an hour — getSession refreshes over
+   * the network, and a refresh that fails answers \`{ session: null, error }\`. Read as signed out,
+   * that press saved to this browser only and said `Kept`, for a map the account never got: the
+   * exact path the press-time check exists to close. It is a failed ask like any other.
+   */
+  it('keeps it nowhere when whether you are signed in could not be read, and says so', async () => {
+    for (const fails of [
+      { name: 'AuthRetryableFetchError', message: 'Failed to fetch' },
+      'throws',
+    ] as const) {
+      cleanup()
+      localStorage.clear()
+      calls.length = 0
+      session = { user: { id: 'u1' } }
+      sessionSays = null
+      mine = [onAccount([])]
+      await onBoard('Faraway')
+      session = null
+      sessionSays = fails
+      await pressKeep()
+      expect([fails, puts().length]).toEqual([fails, 0])
+      expect([fails, await inThisBrowser('Faraway')]).toEqual([fails, false])
+      expect([fails, said()]).toEqual([fails, expect.stringMatching(/^Not kept — couldn’t check/)])
+    }
   })
 
   it('and keeps it on the account after a sign-in elsewhere', async () => {
