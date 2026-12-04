@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getSupabaseClient } from '../../finance/client'
 import { sessionOf } from '../../lib/read'
 import { CouldNotLoad } from '../../ui/CouldNotLoad'
-import { useCircuit } from '../store'
+import { circuitStore, useCircuit } from '../store'
 import { showToast } from '../toast'
 import { VisibilityPicker } from '../../components/VisibilityPicker'
 import { TIER_LABEL } from '../../components/visibilityLabels'
@@ -72,6 +72,20 @@ export function CircuitsPanel() {
     void refresh()
   }, [refresh])
 
+  /**
+   * ⚠️ A CHANGE TO WHICH CIRCUITS YOU ARE ON IS A CHANGE TO THE CIRCUIT'S BOARD, and only this
+   * panel's list was being read again. Each card decides "✓ you're on this board" — and whether
+   * to offer ➕ Add me — from the Circuit STORE, which watches the board's own tables and not
+   * `circuit_person_groups` or `circuit_person_claims`. So somebody who already owned a board, or
+   * whose Add me filed a claim, was offered Add me again for a circuit they were on or waiting on,
+   * until the room was re-entered — and adding under another name beside a pending claim makes the
+   * second board the card hides Add me to prevent (OPEN-DECISIONS §30f, found 1 Dec 2026).
+   */
+  const refreshAll = useCallback(
+    () => Promise.all([refresh(), circuitStore.refresh()]).then(() => undefined),
+    [refresh],
+  )
+
   useEffect(() => {
     void sb.auth.getSession().then((res) => {
       const s = sessionOf(res)
@@ -95,11 +109,16 @@ export function CircuitsPanel() {
       // Already a member is the common "failure" here and is not worth an error: they followed
       // an invite to somewhere they already are, which from their side worked.
       showToast(error ? error.message : 'Joined circuit')
-      if (!error) await refresh()
+      if (!error) await refreshAll()
     })()
-  }, [sb, refresh])
+  }, [sb, refreshAll])
 
-  const run = async (fn: () => PromiseLike<{ error: { message: string } | null }>, ok: string) => {
+  /** `board`: the change was to which circuits you are on, so the Circuit's board is read too */
+  const run = async (
+    fn: () => PromiseLike<{ error: { message: string } | null }>,
+    ok: string,
+    board = false,
+  ) => {
     setBusy(true)
     setErr(null)
     const { error } = await fn()
@@ -108,32 +127,45 @@ export function CircuitsPanel() {
       setErr(error.message)
     } else {
       showToast(ok)
-      await refresh()
+      await (board ? refreshAll() : refresh())
     }
   }
 
   const create = () =>
-    run(async () => {
-      const r = await sb.rpc('create_circuit', { p_name: newName })
-      if (!r.error) setNewName('')
-      return r
-    }, 'Circuit created')
+    run(
+      async () => {
+        const r = await sb.rpc('create_circuit', { p_name: newName })
+        if (!r.error) setNewName('')
+        return r
+      },
+      'Circuit created',
+      true,
+    )
 
   const join = () =>
-    run(async () => {
-      const r = await sb.rpc('join_circuit', { p_code: joinCode.trim() })
-      if (!r.error) setJoinCode('')
-      return r
-    }, 'Joined circuit')
+    run(
+      async () => {
+        const r = await sb.rpc('join_circuit', { p_code: joinCode.trim() })
+        if (!r.error) setJoinCode('')
+        return r
+      },
+      'Joined circuit',
+      true,
+    )
 
-  const leave = (id: string) => run(() => sb.rpc('leave_circuit', { p_group: id }), 'Left circuit')
+  const leave = (id: string) =>
+    run(() => sb.rpc('leave_circuit', { p_group: id }), 'Left circuit', true)
 
   const del = (id: string) =>
-    run(async () => {
-      const r = await sb.rpc('delete_circuit', { p_group: id })
-      if (!r.error) setConfirmDelFor(null)
-      return r
-    }, 'Circuit deleted')
+    run(
+      async () => {
+        const r = await sb.rpc('delete_circuit', { p_group: id })
+        if (!r.error) setConfirmDelFor(null)
+        return r
+      },
+      'Circuit deleted',
+      true,
+    )
 
   /* ⚠️ A REQUEST, NOT A CLAIM (§19e). This used to say "this is now your Circuit", which was true
      at once and was the problem: whoever pressed first got the person's whole log. An admin
@@ -165,7 +197,7 @@ export function CircuitsPanel() {
     setAddName('')
     setAddColor(ADD_PALETTE[0])
     showToast(addMeToast(data, state.people))
-    await refresh()
+    await refreshAll()
   }
 
   const rename = (groupId: string) =>
