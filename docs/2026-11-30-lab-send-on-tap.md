@@ -545,6 +545,8 @@ Screenshots of every state are in the scratch folder the probes ran from, not in
   `.lab-chat-empty`, and swept over every scroll position 8 px apart, the Yacht box was clear at 9
   of 147 at 820 and 10 of 129 at 1440. 3A's head measures the same (9 of 142, 10 of 122), so it
   predates 3B; it matters more now that a zero in that box asks in place. Not changed here.
+  ✅ Fixed on 4 Dec: the idle chat lets presses through but on its box and Send
+  (docs/2026-12-04-lab-chat-presses-through.md).
 - The match line for a chosen move still said "Send your move, or undo it and choose again." where
   the buttons say "Play this turn" (Backgammon) or "Fire and keep this fleet" (Sea battle's first
   shot), as it already did for Pool's "Take the shot". Not changed on 1 Dec; it was 3B's to fix,
