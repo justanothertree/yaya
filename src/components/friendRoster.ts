@@ -94,17 +94,26 @@ async function fetchRoster(): Promise<Read<Roster>> {
  * THIS PAGE (`rosterChanged`, at the bottom), forgets it and the open choosers ask again. A circle
  * saved anywhere else — another tab, the phone — cannot say so here, so the page coming back, or
  * another chooser opening, asks again quietly once the answer is older than `FRESH_FOR_MS`
- * (`watchReturn`). What that still misses, plainly: a press in the one round trip after coming
- * back, while the old answer is still drawn; a trip elsewhere to edit a circle that leaves and
- * comes back inside `FRESH_FOR_MS` of this page's last answer; and a page that never loses focus
- * while another device edits — the desktop left in front while the phone takes somebody out of a
- * circle. Each can still copy the old circle.
+ * (`watchReturn`), and no circle can be copied while that question is out (`checking`). What that
+ * still misses, plainly: a trip elsewhere to edit a circle that leaves and comes back inside
+ * `FRESH_FOR_MS` of this page's last answer; and a page that never loses focus while another
+ * device edits — the desktop left in front while the phone takes somebody out of a circle. Each
+ * can still copy the old circle.
  * A friendship accepted or ended on a profile or in Chat's people list calls nothing — those
  * writes live in two places — so it is caught only by that same age rule, and that staleness is
  * the lesser one: an ex-friend still offered is a name the server drops from the list, where a
  * stale circle's copy is a grant it keeps.
  */
-type Snapshot = Reading<Roster> & { retrying: boolean }
+/**
+ * ⚠️ `checking`: AN ANSWER STILL DRAWN WHILE IT IS ASKED AGAIN, which is the one moment its
+ * circles must not be copied. The re-read is quiet so the choosers do not flash "Loading…" at
+ * every return — but a chooser opened onto an old answer, or a press in the round trip after
+ * coming back, otherwise filled from exactly the circle the question was asked to replace, and
+ * the server keeps any accepted friend on a Certain list (found in review). The friends' names
+ * stay pressable: a name is the member's own choice, where a circle is a copy of a list that may
+ * have changed.
+ */
+type Snapshot = Reading<Roster> & { retrying: boolean; checking?: boolean }
 let snapshot: Snapshot = { state: 'loading', retrying: false }
 let asking = false
 const listeners = new Set<() => void>()
@@ -121,7 +130,8 @@ const listeners = new Set<() => void>()
  * one return's burst of events (focus and visibilitychange arrive together) and a page of choosers
  * mounting at once; `asking` already makes those one question while it is out, and this keeps a
  * second event just after the answer lands from asking again. One read of two small RPCs per
- * return at most, and only while a chooser is open.
+ * return at most, and only while something that draws the roster is open: a chooser, or the
+ * profile's Seen-by friend picker (Profile.tsx, SeenAsWho).
  */
 const FRESH_FOR_MS = 5_000
 /** when the answer drawn now arrived, by `Date.now()` */
@@ -177,8 +187,8 @@ function watchSession() {
  * after the question failed would go on drawing exactly the circle the question was for. So it is
  * published like any failed read — the chooser says it couldn't load, with Retry.
  *
- * Only while something is listening: with no chooser open there is nothing to redraw, and the next
- * one to open finds an old answer and asks for itself (`subscribe`). Registered on first use, like
+ * Only while something is listening: with nothing drawing the roster there is nothing to redraw,
+ * and the next thing to draw it finds an old answer and asks for itself (`subscribe`). Registered on first use, like
  * `watchSession`, so this file still has no side effect at module scope for rollup to keep.
  */
 let watchingReturn = false
@@ -215,6 +225,8 @@ function ask() {
   if (asking) return
   asking = true
   const mine = generation
+  /* an answer being asked again is drawn, and not copied from, until the new one lands */
+  if (snapshot.state === 'ok') publish({ ...snapshot, checking: true })
   /* settled: getting the client throws with no Supabase configured, which is a failed read too */
   void settled(fetchRoster()).then((r) => {
     /* asked before `forget`: for an account no longer signed in, or about circles since edited */
@@ -255,7 +267,12 @@ let preview: Snapshot | undefined
  * Loading, your friends, or a failure with Retry — the same shape `useRead` gives a screen, so a
  * failure has to be drawn as one: `data` is undefined unless the state is `ok`.
  */
-export function useFriendRoster(): Reading<Roster> & { retry: () => void; retrying: boolean } {
+export function useFriendRoster(): Reading<Roster> & {
+  retry: () => void
+  retrying: boolean
+  /** an answer drawn while it is asked again — no circle is copied from it (see `Snapshot`) */
+  checking?: boolean
+} {
   const s = useSyncExternalStore(subscribe, current)
   if (previewMember) {
     preview ??= { state: 'ok', data: previewRoster(), retrying: false }

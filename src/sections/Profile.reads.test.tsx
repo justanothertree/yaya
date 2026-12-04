@@ -116,12 +116,17 @@ type RosterSays = { state: 'loading' | 'ok' | 'failed'; data?: unknown }
 let rosterSays: RosterSays = { state: 'loading' }
 const rosterRetry = vi.fn()
 /* a test sets `roster` for an answered list, or `rosterSays` for loading and failure */
+/** renders that read the roster — every one is a listener, and a listener re-reads on each return */
+let rosterReads = 0
 vi.mock('../components/friendRoster', () => ({
-  useFriendRoster: () => ({
-    ...(roster ? { state: 'ok' as const, data: roster } : rosterSays),
-    retry: rosterRetry,
-    retrying: false,
-  }),
+  useFriendRoster: () => {
+    rosterReads++
+    return {
+      ...(roster ? { state: 'ok' as const, data: roster } : rosterSays),
+      retry: rosterRetry,
+      retrying: false,
+    }
+  },
 }))
 /** what the page writer tells its subscribers — the test says it through this */
 let writerSays: (e: { type: string; name: string; page: unknown }) => void = () => {}
@@ -171,6 +176,7 @@ beforeEach(() => {
   asked.length = 0
   rosterSays = { state: 'loading' }
   rosterRetry.mockClear()
+  rosterReads = 0
   sessionUid = 'me-1'
   peek = null
   roster = null
@@ -693,6 +699,69 @@ describe('the "Seen by" friend picker', () => {
     const row = await seenAsCertain()
     expect(within(row).getByRole('option', { name: 'Quill' })).toBeTruthy()
     expect(within(row).queryByText(/Couldn.t load/)).toBeNull()
+  })
+
+  /**
+   * ⚠️ THE FRIEND CHOSEN OUTLIVES THE LIST THAT OFFERED THEM (found in review). The roster is read
+   * again when the page comes back, and a read again that fails is published as a failure — so
+   * Quill's option went, the controlled select showed its first option, "a friend on no list",
+   * and the page under it went on drawing what Quill gets. Choosing the option it appeared to
+   * show did nothing, because it was not the value. The control and the preview must agree.
+   */
+  it('keeps the friend chosen, by name, when the list is read again and fails', async () => {
+    rosterSays = {
+      state: 'ok',
+      data: { friends: [{ username: 'quill', name: 'Quill', status: 'accepted' }], circles: [] },
+    }
+    vi.resetModules()
+    const { Profile: Fresh } = await import('./Profile')
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.get_member_profile = [ok(ME)]
+    const page = render(<Fresh authed />)
+    await settle()
+    const row = screen.getByRole('group', { name: 'Preview this page as' })
+    fireEvent.click(within(row).getByRole('button', { name: 'Certain friends' }))
+    fireEvent.change(within(row).getByRole('combobox'), { target: { value: 'quill' } })
+    await settle()
+    expect(screen.getByText(/What Quill gets/)).toBeTruthy()
+    /* the store publishing the failed read again: every reader draws again */
+    rosterSays = { state: 'failed' }
+    page.rerender(<Fresh authed />)
+    await settle()
+    expect(within(row).getByText(/Couldn.t load your friends/)).toBeTruthy()
+    const select = within(row).getByRole('combobox') as HTMLSelectElement
+    expect(select.value).toBe('quill')
+    expect(select.selectedOptions[0]?.textContent).toBe('Quill')
+    expect(screen.getByText(/What Quill gets/)).toBeTruthy()
+    /* and the option it is not on is one a press reaches */
+    fireEvent.change(select, { target: { value: '' } })
+    await settle()
+    expect(screen.getByText(/A friend who is on no list/)).toBeTruthy()
+  })
+
+  /* every reader is a listener, and a listener makes each return to the tab read the roster again
+     (friendRoster's watchReturn) — so only the row that draws your friends may be one */
+  it('reads your friends only while the row that offers them is drawn', async () => {
+    rosterSays = {
+      state: 'ok',
+      data: { friends: [{ username: 'quill', name: 'Quill', status: 'accepted' }], circles: [] },
+    }
+    vi.resetModules()
+    const { Profile: Fresh } = await import('./Profile')
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.get_member_profile = [ok({ ...BO_FIELDS(), username: 'cy', first_name: 'Cy' })]
+    const page = render(<Fresh authed username="cy" />)
+    await settle()
+    expect(rosterReads, 'somebody else’s page').toBe(0)
+    page.unmount()
+    answers.get_member_profile = [ok(ME)]
+    render(<Fresh authed />)
+    await settle()
+    expect(rosterReads, 'your own page, previewed as nobody').toBe(0)
+    const row = screen.getByRole('group', { name: 'Preview this page as' })
+    fireEvent.click(within(row).getByRole('button', { name: 'Certain friends' }))
+    await settle()
+    expect(rosterReads, 'Seen by → Certain friends').toBeGreaterThan(0)
   })
 })
 

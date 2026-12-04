@@ -107,15 +107,19 @@ export function CertainChooser({
         })}
       </div>
 
+      {/* ⚠️ NOT PRESSABLE WHILE THE ROSTER IS ASKED AGAIN (`checking`, see friendRoster): a press
+          copies the circle as drawn, and the question is out because that drawing may be old */}
       {roster.data.circles.length > 0 && (
         <div className="certain-circles">
-          <span className="muted">Fill from a circle</span>
+          <span className="muted">
+            {roster.checking ? 'Checking your circles…' : 'Fill from a circle'}
+          </span>
           {roster.data.circles.map((c) => (
             <button
               key={c.id}
               type="button"
               className="btn certain-circle-btn"
-              disabled={disabled || c.members.length === 0}
+              disabled={disabled || !!roster.checking || c.members.length === 0}
               onClick={() => fill(c)}
               title={
                 c.members.length === 0

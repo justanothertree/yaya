@@ -397,23 +397,10 @@ describe('a circle that changed', () => {
     })
 
     /* the half that makes the line above safe: nobody was drawing the old answer, and the next
-       chooser to open must not start drawing it */
-    it('the next chooser to open after an old answer asks rather than drawing it', async () => {
-      answers.list_friends = [ok([QUILL, MARLOW])]
-      answers.my_visibility_circles = [ok([NEAR_BEFORE]), ok([NEAR])]
-      render(chooser([]))
-      await settle()
-      cleanup()
-      clock += 10_000
-      render(chooser([]))
-      await settle()
-      expect(circleCalls()).toBe(2)
-      expect(nearest()).toBe('Nearest (1)')
-    })
-
-    /* quietly: every chooser on the page flashing "Loading your friends…" at each tab switch would
-       be the store's own noise, and the answer is still the best there is until the new one lands */
-    it('keeps the old answer drawn while the new one is on its way', async () => {
+       chooser to open must not copy it. ⚠️ ASSERTED BEFORE THE ANSWER LANDS (found in review):
+       the mount asks quietly, so the old circle is on screen for that round trip, and a test that
+       settled first only ever saw the new one */
+    it('the next chooser to open after an old answer asks, and copies nothing from it meanwhile', async () => {
       let answerNew: (a: Answer) => void = () => {}
       answers.list_friends = [ok([QUILL, MARLOW])]
       answers.my_visibility_circles = [
@@ -422,11 +409,47 @@ describe('a circle that changed', () => {
       ]
       render(chooser([]))
       await settle()
+      cleanup()
+      clock += 10_000
+      const sent: string[][] = []
+      render(<CertainChooser value={[]} onChange={(next) => sent.push(next)} />)
+      await settle()
+      expect(circleCalls()).toBe(2)
+      fireEvent.click(screen.getByRole('button', { name: /Nearest/ }))
+      expect(sent).toEqual([])
+      expect(screen.getByText(/Checking your circles/)).toBeTruthy()
+      answerNew(ok([NEAR]))
+      await settle()
+      expect(nearest()).toBe('Nearest (1)')
+      fireEvent.click(screen.getByRole('button', { name: /Nearest/ }))
+      expect(sent).toEqual([['quill']])
+      expect(screen.queryByText(/Checking your circles/)).toBeNull()
+    })
+
+    /* quietly: every chooser on the page flashing "Loading your friends…" at each tab switch would
+       be the store's own noise, and the names are still the best there is until the new answer
+       lands — but a circle is COPIED when pressed, so the old one is drawn and not pressable */
+    it('keeps the old answer drawn while the new one is on its way, and copies no circle from it', async () => {
+      let answerNew: (a: Answer) => void = () => {}
+      answers.list_friends = [ok([QUILL, MARLOW])]
+      answers.my_visibility_circles = [
+        ok([NEAR_BEFORE]),
+        new Promise<Answer>((r) => (answerNew = r)),
+      ]
+      const sent: string[][] = []
+      render(<CertainChooser value={[]} onChange={(next) => sent.push(next)} />)
+      await settle()
       clock += 10_000
       await comeBack()
       expect(circleCalls()).toBe(2)
       expect(screen.queryByText(/Loading your friends/)).toBeNull()
       expect(nearest()).toBe('Nearest (2)')
+      /* the press in the round trip after coming back, which used to put marlow back */
+      fireEvent.click(screen.getByRole('button', { name: /Nearest/ }))
+      expect(sent).toEqual([])
+      /* a name is not a copy: the friends themselves stay pressable */
+      fireEvent.click(screen.getByRole('button', { name: 'Quill' }))
+      expect(sent).toEqual([['quill']])
       answerNew(ok([NEAR]))
       await settle()
       expect(nearest()).toBe('Nearest (1)')

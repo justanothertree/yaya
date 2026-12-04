@@ -189,6 +189,69 @@ function SeenAsLevels({
   )
 }
 
+/** a friend the Certain preview looks through the eyes of, with the name the sentences use */
+type Chosen = { username: string; name: string }
+
+/**
+ * Which friend "Seen by → Certain friends" looks through the eyes of.
+ *
+ * ⚠️ ITS OWN COMPONENT SO THE PAGE READS YOUR FRIENDS ONLY WHILE THIS IS DRAWN, the way
+ * SeenAsLevels asks the ceiling only on your own page. Everything that reads the roster is a
+ * listener, and a listener makes every return to the tab read it again (friendRoster's
+ * watchReturn) — the page used to be one on every profile it drew, a member's own, anybody
+ * else's, a window pinned to somebody, where nothing showed a friend at all.
+ *
+ * ⚠️ AND THE FRIEND CHOSEN STAYS AN OPTION when the list is not there to offer them (found in
+ * review). A read again that fails is published as a failure, and `forget` publishes loading —
+ * so their option went, the controlled select showed its first one, "a friend on no list", and the
+ * page under it went on drawing what that friend gets. Choosing the option it appeared to show
+ * did nothing, because it was not the value. The name is kept with the choice for the same reason:
+ * the sentences below say whose page this is, with or without a list to look them up in.
+ *
+ * The same accepted-friend list the Certain chooser uses, so the two cannot disagree.
+ */
+function SeenAsWho({
+  chosen,
+  onPick,
+}: {
+  chosen: Chosen | null
+  onPick: (who: Chosen | null) => void
+}) {
+  const roster = useFriendRoster()
+  const friends = roster.state === 'ok' ? roster.data.friends : []
+  const kept = chosen && !friends.some((f) => f.username === chosen.username) ? chosen : null
+  return (
+    <>
+      <label className="profile-seenas-who">
+        <span className="muted">as</span>
+        <select
+          className="btn"
+          value={chosen?.username ?? ''}
+          onChange={(e) => {
+            const u = e.target.value
+            onPick(u ? (friends.find((f) => f.username === u) ?? kept) : null)
+          }}
+        >
+          <option value="">a friend on no list</option>
+          {kept && <option value={kept.username}>{kept.name}</option>}
+          {friends.map((f) => (
+            <option key={f.username} value={f.username}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {/* ⚠️ SAID, because the select alone would offer only "a friend on no list" and read as an
+          account with no friends. That one option needs no list, so it stays. */}
+      {roster.state === 'failed' && (
+        <div className="profile-seenas-note">
+          <CouldNotLoad what="your friends" onRetry={roster.retry} retrying={roster.retrying} />
+        </div>
+      )}
+    </>
+  )
+}
+
 /**
  * What the Seen-by row says about a stranger, which depends on a switch the row does not own.
  *
@@ -415,7 +478,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    * possible wrong answer about who can see what. So it asks which friend. Evan's decision, 3
    * Nov: let him pick one and see the page as them, on the list versus not on it.
    */
-  const [seenAsFriend, setSeenAsFriend] = useState<string | null>(null)
+  const [seenAsWho, setSeenAsWho] = useState<Chosen | null>(null)
+  const seenAsFriend = seenAsWho?.username ?? null
   /**
    * The signed-in account's own id, for the one Certain list whose item IS its owner.
    *
@@ -453,12 +517,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
    */
   useEffect(() => {
     setSeenAs(null)
-    setSeenAsFriend(null)
+    setSeenAsWho(null)
   }, [myUid])
-  /** the same accepted-friend list the Certain chooser uses, so the two cannot disagree */
-  const roster = useFriendRoster()
-  /** nobody to offer until the list has answered — and a failure says so beside the picker */
-  const friends = roster.state === 'ok' ? roster.data.friends : []
   /** whether a call is open on the page drawn, as the call card read it — see `callNote` */
   const [callOpen, setCallOpen] = useState(false)
   /**
@@ -486,10 +546,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     seenAs === 'certain' &&
     !!seenAsFriend &&
     (b.certain ?? []).some((n) => n.toLowerCase() === seenAsFriend.toLowerCase())
-  /** the previewed friend's own name — the list stores usernames, the sentence wants a person */
-  const seenAsName =
-    friends.find((f) => f.username.toLowerCase() === (seenAsFriend ?? '').toLowerCase())?.name ??
-    seenAsFriend
+  /** the previewed friend's own name, kept with the choice — the sentence wants a person */
+  const seenAsName = seenAsWho?.name ?? seenAsFriend
   /**
    * ⚠️ HELD SEPARATELY FROM `p`, because it is the one part of the payload the owner edits in
    * place. Writing it back into the profile object would mean either refetching the whole profile
@@ -1574,34 +1632,7 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
              * it is guessing. Until per-item lists existed this row honestly could not preview
              * the level at all; now it can, by looking through one person's eyes.
              */}
-            {seenAs === 'certain' && (
-              <label className="profile-seenas-who">
-                <span className="muted">as</span>
-                <select
-                  className="btn"
-                  value={seenAsFriend ?? ''}
-                  onChange={(e) => setSeenAsFriend(e.target.value || null)}
-                >
-                  <option value="">a friend on no list</option>
-                  {friends.map((f) => (
-                    <option key={f.username} value={f.username}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {/* ⚠️ SAID, because the select alone would offer only "a friend on no list" and read
-                as an account with no friends. That one option needs no list, so it stays. */}
-            {seenAs === 'certain' && roster.state === 'failed' && (
-              <div className="profile-seenas-note">
-                <CouldNotLoad
-                  what="your friends"
-                  onRetry={roster.retry}
-                  retrying={roster.retrying}
-                />
-              </div>
-            )}
+            {seenAs === 'certain' && <SeenAsWho chosen={seenAsWho} onPick={setSeenAsWho} />}
             {/* a stranger's note asks whether the page opens at all — see StrangerNote */}
             {seenAs === 'public' && !blocksFailed && (
               <StrangerNote
