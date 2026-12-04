@@ -7759,10 +7759,28 @@ html:has(.lab-chat.is-floating) .match-send {
   /* idle: legible but recessive, never invisible — a chat you cannot find is worse than one that
      is slightly in the way */
   opacity: 0.45;
+  /* ⚠️ AND WHAT SHOWS THROUGH IT IS WHAT A PRESS REACHES. Idle, all of it but the box and Send is
+     a faint drawing over the board, and it took every press, pointer and wheel on whatever showed
+     through: with Yacht's 0 under the log, two presses on it asked nothing and sent nothing (mouse
+     at 700, 1024 and 1440, touch at 820), the pointer on its way woke the panel (:hover) and hid
+     the box, and a wheel there moved nothing. Measured 4 Dec 2026, scrolling 8 px at a time, every
+     Yacht box was under it at 22-23 of the positions that showed it, at all four widths; so were
+     Sea battle's right-hand cells at 700 and Backgammon's right-hand points at 700 and 820. So the
+     idle panel lets them all through and only its own two controls take them; pointing at either,
+     typing, focusing the box or a line arriving gives the whole panel back (below), so a finger
+     reaches the log by tapping the box. What is left in the way is that box, drawn as one, at
+     about 5 of a control's positions, with the control clear at 30 or more: so no padding is
+     reserved below the page to scroll things clear of it. ChatHud.render.test.tsx asks it, and
+     docs/2026-12-04-lab-chat-presses-through.md has the sweep. */
+  pointer-events: none;
   transition:
     opacity 0.25s ease,
     background-color 0.25s ease,
     border-color 0.25s ease;
+}
+.lab-chat.is-floating input,
+.lab-chat.is-floating button {
+  pointer-events: auto;
 }
 .lab-chat.is-floating.is-live,
 .lab-chat.is-floating:hover,
@@ -7771,6 +7789,7 @@ html:has(.lab-chat.is-floating) .match-send {
   background: var(--panel);
   border-color: var(--border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
 }
 .lab-chat-log {
   /* a fixed height: a box that grew as lines arrived would push the board down mid-game */
