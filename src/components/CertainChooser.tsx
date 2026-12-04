@@ -170,6 +170,7 @@ export function CertainForItem({
   id,
   disabled = false,
   label,
+  onSaved,
 }: {
   /** one of `owns_item`'s kinds: profile_block, chronicle_activity, chronicle_goal,
       circuit_person, player_registry, profile_activity */
@@ -177,6 +178,12 @@ export function CertainForItem({
   id: string
   disabled?: boolean
   label?: string
+  /**
+   * The list on the server has been written to, whatever it now holds. ⚠️ FOR A SURFACE THAT SAYS
+   * WHO AN ITEM REACHES: Chronicle's Sharing panel read "nobody picked yet" and "nothing is shared"
+   * from before the list changed, while a friend could already see it (found in review).
+   */
+  onSaved?: () => void
 }) {
   /* ⚠️ A FAILED READ IS KEPT AS ONE, never as an empty list — see certainRead.ts. The tap below
      sends the whole list, so "nobody chosen" read off an error is a tap that erases everybody. */
@@ -229,6 +236,7 @@ export function CertainForItem({
       await load()
     }
     setBusy(false)
+    if (!error) onSaved?.()
   }
 
   return (

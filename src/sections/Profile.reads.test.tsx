@@ -739,6 +739,34 @@ describe('the "Seen by" friend picker', () => {
     expect(screen.getByText(/A friend who is on no list/)).toBeTruthy()
   })
 
+  /* ⚠️ BUT ONLY WHILE THE LIST IS NOT THERE TO SAY (found in review). Kept past an answer that no
+     longer holds them, an ex-friend went on being previewed as a Certain friend — "What Quill gets:
+     blocks set to Friends or wider…" — when the server sends Quill none of it */
+  it('lets go of a friend the list, read again, no longer holds', async () => {
+    rosterSays = {
+      state: 'ok',
+      data: { friends: [{ username: 'quill', name: 'Quill', status: 'accepted' }], circles: [] },
+    }
+    vi.resetModules()
+    const { Profile: Fresh } = await import('./Profile')
+    answers.my_visibility_ceiling = [ok('members')]
+    answers.get_member_profile = [ok(ME)]
+    const page = render(<Fresh authed />)
+    await settle()
+    const row = screen.getByRole('group', { name: 'Preview this page as' })
+    fireEvent.click(within(row).getByRole('button', { name: 'Certain friends' }))
+    fireEvent.change(within(row).getByRole('combobox'), { target: { value: 'quill' } })
+    await settle()
+    expect(screen.getByText(/What Quill gets/)).toBeTruthy()
+    rosterSays = { state: 'ok', data: { friends: [], circles: [] } }
+    page.rerender(<Fresh authed />)
+    await settle()
+    expect((within(row).getByRole('combobox') as HTMLSelectElement).value).toBe('')
+    expect(within(row).queryByRole('option', { name: 'Quill' })).toBeNull()
+    expect(screen.queryByText(/What Quill gets/)).toBeNull()
+    expect(screen.getByText(/A friend who is on no list/)).toBeTruthy()
+  })
+
   /* every reader is a listener, and a listener makes each return to the tab read the roster again
      (friendRoster's watchReturn) — so only the row that draws your friends may be one */
   it('reads your friends only while the row that offers them is drawn', async () => {

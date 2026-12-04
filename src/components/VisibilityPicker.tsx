@@ -43,6 +43,7 @@ export function VisibilityPicker({
   certain,
   onCertainChange,
   certainItem,
+  onCertainSaved,
 }: {
   value: VisibilityTier
   onChange: (v: VisibilityTier) => void
@@ -66,6 +67,8 @@ export function VisibilityPicker({
    * caller's back is the worse surprise.
    */
   certainItem?: { kind: string; id: string }
+  /** `certainItem`'s list was saved — see CertainForItem's `onSaved` */
+  onCertainSaved?: () => void
 }) {
   const { tier: ceiling, failed } = useMyCeiling()
   const offered = offeredTiers(ceiling, value, omit)
@@ -101,7 +104,12 @@ export function VisibilityPicker({
         (certain && onCertainChange ? (
           <CertainChooser value={certain} onChange={onCertainChange} disabled={disabled} />
         ) : certainItem ? (
-          <CertainForItem kind={certainItem.kind} id={certainItem.id} disabled={disabled} />
+          <CertainForItem
+            kind={certainItem.kind}
+            id={certainItem.id}
+            disabled={disabled}
+            onSaved={onCertainSaved}
+          />
         ) : null)}
       {failed && (
         <p className="vis-hint muted" role="status">

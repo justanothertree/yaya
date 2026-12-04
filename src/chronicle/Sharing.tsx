@@ -181,6 +181,7 @@ function ShareRow({
   reaches,
   busy,
   onChange,
+  onListSaved,
 }: {
   name: string
   colour?: string | null
@@ -191,6 +192,8 @@ function ShareRow({
   reaches: boolean
   busy: boolean
   onChange: (t: VisibilityTier) => void
+  /** the row's Certain list was saved: `reaches`, and the summary above, are from before it */
+  onListSaved: () => void
 }) {
   return (
     <li>
@@ -225,6 +228,7 @@ function ShareRow({
           disabled={busy}
           onChange={onChange}
           certainItem={item}
+          onCertainSaved={onListSaved}
         />
       </details>
     </li>
@@ -424,6 +428,7 @@ export function Sharing({
                 reaches={a.reaches}
                 busy={busy === a.id}
                 onChange={(t) => void setTier('activity', a.id, t)}
+                onListSaved={() => void load()}
               />
             ))}
           </ul>
@@ -461,6 +466,7 @@ export function Sharing({
               reaches={g.reaches}
               busy={busy === g.id}
               onChange={(t) => void setTier('goal', g.id, t)}
+              onListSaved={() => void load()}
             />
           ))}
         </ul>

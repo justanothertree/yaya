@@ -208,6 +208,11 @@ type Chosen = { username: string; name: string }
  * did nothing, because it was not the value. The name is kept with the choice for the same reason:
  * the sentences below say whose page this is, with or without a list to look them up in.
  *
+ * ⚠️ ONLY WHILE THE LIST IS NOT THERE, THOUGH. A list that answered without them is the list
+ * saying they are no longer a friend, and a friend-of-nobody gets none of what a Certain friend
+ * does — so the choice goes back to "a friend on no list", the way SeenAsLevels lets go of a
+ * level it no longer offers (found in review).
+ *
  * The same accepted-friend list the Certain chooser uses, so the two cannot disagree.
  */
 function SeenAsWho({
@@ -219,7 +224,14 @@ function SeenAsWho({
 }) {
   const roster = useFriendRoster()
   const friends = roster.state === 'ok' ? roster.data.friends : []
-  const kept = chosen && !friends.some((f) => f.username === chosen.username) ? chosen : null
+  const listed =
+    !!chosen && friends.some((f) => f.username.toLowerCase() === chosen.username.toLowerCase())
+  /* kept only while there is no list to say otherwise; an answered list without them lets go */
+  const kept = chosen && roster.state !== 'ok' ? chosen : null
+  const gone = !!chosen && roster.state === 'ok' && !listed
+  useEffect(() => {
+    if (gone) onPick(null)
+  }, [gone, onPick])
   return (
     <>
       <label className="profile-seenas-who">

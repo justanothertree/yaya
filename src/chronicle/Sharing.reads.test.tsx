@@ -48,6 +48,15 @@ const fake = {
 }
 vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
 vi.mock('../dev/previewMember', () => ({ previewMember: false }))
+/* the friends a Certain list is chosen from — the roster has its own tests (CertainChooser.reads) */
+vi.mock('../components/friendRoster', () => ({
+  useFriendRoster: () => ({
+    state: 'ok',
+    data: { friends: [{ username: 'quill', name: 'Quill', status: 'accepted' }], circles: [] },
+    retry: () => {},
+    retrying: false,
+  }),
+}))
 
 const { Sharing } = await import('./Sharing')
 
@@ -203,5 +212,39 @@ describe('two reloads that land out of order', () => {
     expect(said()).toBe('Friends')
     expect(screen.getByText(/1 activity and 0 goals/)).toBeTruthy()
     expect(screen.queryByText(FAILED)).toBeNull()
+  })
+})
+
+/**
+ * ⚠️ A LIST CHOSEN IN A ROW IS A CHANGE TO WHAT THE PANEL SAYS (found in review). Setting an
+ * activity to Certain friends reloads the panel, and with nobody on the list yet the row says
+ * "nobody picked yet" and the summary that nothing is shared. Picking somebody in the chooser under
+ * that row saved the list and told nobody, so the panel went on saying nothing was shared while a
+ * friend could see the sittings — the dangerous direction, on the panel's normal path.
+ */
+describe('a Certain list chosen in a row', () => {
+  const WORK = {
+    ...GYM,
+    id: 'a3',
+    name: 'Work',
+    shared: false,
+    visibility: 'certain',
+    reaches: false,
+  }
+  it('reads the panel again, so the row and the summary say who it reaches', async () => {
+    answers.chronicle_sharing_mine = [
+      ok({ ...ON, timelineReaches: false, activities: [WORK] }),
+      ok({ ...ON, activities: [{ ...WORK, shared: true, reaches: true }] }),
+    ]
+    answers.visibility_certain_get = [ok([])]
+    answers.visibility_certain_set = [ok(1)]
+    render(<Sharing authed />)
+    await settle()
+    expect(screen.getByText('Certain friends — nobody picked yet')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Quill' }))
+    await settle()
+    expect(calls).toContain('visibility_certain_set')
+    expect(calls.filter((c) => c === 'chronicle_sharing_mine')).toHaveLength(2)
+    expect(screen.queryByText('Certain friends — nobody picked yet')).toBeNull()
   })
 })
