@@ -12288,6 +12288,14 @@ a.cz-msg-author:focus-visible {
 .paint-wrap.is-full .paint-note {
   display: none;
 }
+/* ⚠️ EXCEPT THE ARMED DROPPER'S LINE, which is read while drawing. Fullscreen keeps the tools,
+   and a touch screen shows no `copy` cursor, so this line is the only thing saying the next tap on
+   the picture takes a colour rather than painting one. It lives in the colour row (see
+   PaintRoom), so a note inside a row is the one this brings back. */
+.paint-wrap:fullscreen .paint-row > .paint-note,
+.paint-wrap.is-full .paint-row > .paint-note {
+  display: block;
+}
 .paint-wrap:fullscreen .paint-tools-panel,
 .paint-wrap.is-full .paint-tools-panel {
   position: absolute;

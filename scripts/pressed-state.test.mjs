@@ -579,4 +579,32 @@ describe('a disabled .btn', () => {
       .map((s) => `${s.file}: ${s.text}`)
     expect(offenders, "a room's own disabled look, greyed by a filter it never set").toEqual([])
   })
+
+  it('fades in the snake panel too, where every button has a rest opacity of its own', () => {
+    /**
+     * ⚠️ AN OPACITY THAT OUTWEIGHS `.btn:disabled` AND NEVER NAMES IT TAKES THE FADE AWAY. The
+     * snake panel draws an unchosen option at 0.7 and a chosen one at 1, three classes deep —
+     * heavier than the shared two — so a guest in a versus room saw Force start and every
+     * host-only Speed, Map, Apples and Edges at the same 0.7 as when they worked, and the host's
+     * choice at full strength. The filter still arrived, and on a neutral hollow button
+     * `saturate` changes nothing you can see. A rest opacity in that panel says
+     * `:not(:disabled)`, so the shared fade is the one a dead button gets.
+     */
+    const floor = weight('.btn:disabled')
+    const panel = ALL.filter(
+      (s) =>
+        /\.snake-(toolbar|side-settings)(?![\w-])/.test(scopeOf(s)) &&
+        BTN.test(subjectOf(s)) &&
+        decl(s.body, 'opacity') !== null,
+    )
+    /* the unchosen look at least, in both places — a reader that found none would pass on nothing */
+    expect(panel.length, 'the snake panel sets a rest opacity').toBeGreaterThanOrEqual(2)
+    const offenders = panel
+      .filter((s) => heavier(weight(s.text), floor) >= 0 && !/:disabled/.test(subjectOf(s)))
+      .map((s) => `${s.file}: ${s.text} { opacity: ${decl(s.body, 'opacity')} }`)
+    expect(
+      offenders,
+      'these outweigh the shared fade on a button that will not do anything',
+    ).toEqual([])
+  })
 })

@@ -87,8 +87,22 @@ describe("the armed dropper's line", () => {
     ).toBe(true)
   })
 
-  it('is a note, so fullscreen keeps hiding it with the rest of the prose', () => {
+  /* ⚠️ FULLSCREEN HIDES THE PROSE AND KEEPS THIS. Fullscreen keeps the tools — an overlay on a
+     phone, the rail on a wide screen — and a touch screen has no `copy` cursor, so this line is
+     the only thing that says the next tap on the picture takes a colour rather than painting one.
+     It is read while drawing, which is exactly what the hide is not for. */
+  it('is a note in the row, which fullscreen shows while it hides the rest of the prose', () => {
     expect(attrOf(LINES[0], 'className')).toMatch(/(^|[\s"'])paint-note(?=[\s"']|$)/)
+    const shown = (selector) => DISPLAYS.filter((d) => d.selector === selector).map((d) => d.value)
+    for (const full of ['.paint-wrap:fullscreen', '.paint-wrap.is-full']) {
+      expect(shown(`${full} .paint-note`), `${full}: the room's other notes still go`).toEqual([
+        'none',
+      ])
+      expect(
+        shown(`${full} .paint-row > .paint-note`),
+        `${full}: the armed dropper's line stays, by a rule that outranks the hide`,
+      ).toEqual(['block'])
+    }
   })
 })
 
@@ -131,6 +145,15 @@ const ORDERED = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   .flatMap((m) => splitTop(m[1], /,/).filter((s, i) => i % 2 === 0))
   .map((s) => s.trim().replace(/\s+/g, ' '))
   .filter(Boolean)
+
+/** every selector of every innermost rule that sets `display`, with the value it sets */
+const DISPLAYS = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) => {
+  const value = /(?:^|[;\s])display\s*:\s*([^;]+)/.exec(m[2])?.[1].trim()
+  if (!value) return []
+  return splitTop(m[1], /,/)
+    .filter((s, i) => i % 2 === 0)
+    .map((s) => ({ selector: s.trim().replace(/\s+/g, ' '), value }))
+})
 
 const ROW_CLASS = /\.paint-(?:row|draw)(?![\w-])/
 /**
