@@ -115,6 +115,18 @@ describe('changing your circuits brings the Circuit’s board up to date', () =>
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
+  /* the 👥 picker and the pool's circuit list read names from the board, which a rename alone
+     never told (review, 4 Dec) */
+  it('after renaming a circuit', async () => {
+    answers.my_circuits = ok([{ ...CREW, is_owner: true, role: 'owner' }])
+    await open()
+    await press('✏️ Rename')
+    type('New circuit name', 'Band')
+    await press(/^Save$/)
+    expect(calls).toContain('rename_circuit')
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
   it('and not after a change that was refused, which changed nothing', async () => {
     answers.join_circuit = refused('that code is not a circuit')
     answers.create_circuit = refused('you already have a circuit called that')

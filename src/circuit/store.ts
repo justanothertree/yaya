@@ -323,6 +323,11 @@ export function createCircuitStore(): CircuitStore {
      * was not on the board (found 4 Dec 2026). Every caller in that window shares the one run
      * after, so a burst still costs two fetches, and each caller's promise settles once the board
      * includes the moment it asked.
+     *
+     * ⚠️ THIS ORDERS refresh() AGAINST refresh() AND NOTHING ELSE. The room's first load, the
+     * refresh behind a kept board and a friend's edit all fetch the board too, outside this queue —
+     * so it is the ADAPTER that keeps a board asked for earlier from landing over one asked for
+     * later (`landed` in supabaseAdapter.ts), which on an invite link is the case that matters.
      */
     refresh: function refresh(): Promise<void> {
       if (!adapter?.reload) return Promise.resolve()

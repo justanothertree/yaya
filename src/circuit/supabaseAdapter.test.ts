@@ -33,9 +33,12 @@ let held: Promise<void> | null = null
 const fake = {
   from(table: string) {
     return {
+      /* the rows are read when the query is ASKED, and only the answer waits — a query held in
+         flight answers with the table as it was, which is what a slow response is */
       select: async () => {
+        const rows = tables[table] ?? []
         if (held) await held
-        return failing.has(table) ? failure(table) : { data: tables[table] ?? [], error: null }
+        return failing.has(table) ? failure(table) : { data: rows, error: null }
       },
       upsert: (row: unknown) => {
         calls.push({ kind: 'upsert', name: table, args: row })
@@ -452,5 +455,66 @@ describe('the board this device had, before the fresh one lands', () => {
     expect(calls[0].args).toMatchObject({ p_seen_sessions: 12, p_seen_manual: 8 })
     release()
     await settle()
+  })
+})
+
+/**
+ * A board asked for earlier, landing after one asked for later (review of §30f, 4 Dec 2026). On an
+ * invite link the room's first load and the join's own refresh overlap by construction, and the
+ * first load coming back last put back the board from before the join.
+ */
+describe('two boards in flight at once', () => {
+  const before = [{ id: 'g-old', name: 'The Crew' }]
+  const after = [...before, { id: 'g-new', name: 'Band' }]
+
+  it('answers a fetch that comes back behind a later one with the later board', async () => {
+    tables.circuit_groups = before
+    const a = createSupabaseAdapter()
+    let release!: () => void
+    held = new Promise<void>((r) => (release = r))
+    const first = a.reload!()
+    held = null
+    tables.circuit_groups = after
+    const second = await a.reload!()
+    expect(second.groups!.map((g) => g.id)).toEqual(['g-old', 'g-new'])
+    release()
+    expect((await first).groups!.map((g) => g.id)).toEqual(['g-old', 'g-new'])
+    /* and the copy kept for next visit is the later one too */
+    expect(
+      JSON.parse(localStorage.getItem(CACHE)!).groups.map((g: { id: string }) => g.id),
+    ).toEqual(['g-old', 'g-new'])
+  })
+
+  it('keeps the join on the board when the room’s first load lands after the join’s refresh', async () => {
+    tables.circuit_groups = before
+    const s = createCircuitStore()
+    const a = createSupabaseAdapter()
+    let release!: () => void
+    held = new Promise<void>((r) => (release = r))
+    /* the room opens: its first load goes out, and is slow */
+    const opened = s.init(a)
+    held = null
+    /* the join lands, and its refresh goes out after it */
+    tables.circuit_groups = after
+    await s.refresh()
+    expect(s.getState().groups!.map((g) => g.id)).toEqual(['g-old', 'g-new'])
+    release()
+    await opened
+    expect(s.getState().groups!.map((g) => g.id)).toEqual(['g-old', 'g-new'])
+  })
+
+  it('still takes an earlier whole board when the later one failed', async () => {
+    tables.circuit_groups = after
+    const a = createSupabaseAdapter()
+    let release!: () => void
+    held = new Promise<void>((r) => (release = r))
+    const first = a.reload!()
+    held = null
+    failing.add('circuit_groups')
+    const second = await a.reload!()
+    expect(second.loadFailed).toEqual(['circuit_groups'])
+    failing.clear()
+    release()
+    expect((await first).groups!.map((g) => g.id)).toEqual(['g-old', 'g-new'])
   })
 })

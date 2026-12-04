@@ -201,14 +201,20 @@ export function CircuitsPanel() {
   }
 
   const rename = (groupId: string) =>
-    run(async () => {
-      const r = await sb.rpc('rename_circuit', { p_group: groupId, p_name: renameVal })
-      if (!r.error) {
-        setRenameFor(null)
-        setRenameVal('')
-      }
-      return r
-    }, 'Circuit renamed')
+    run(
+      async () => {
+        const r = await sb.rpc('rename_circuit', { p_group: groupId, p_name: renameVal })
+        if (!r.error) {
+          setRenameFor(null)
+          setRenameVal('')
+        }
+        return r
+        /* the 👥 picker and the pool's circuit list take names from the board, and `circuit_groups`
+         is not watched — so a rename re-reads it too, like every other change to your circuits */
+      },
+      'Circuit renamed',
+      true,
+    )
 
   /**
    * ⚠️ THE TOAST NAMED THE TIER THAT WAS ASKED FOR, WHICH IS THE ONE THING IT MUST NOT DO.
