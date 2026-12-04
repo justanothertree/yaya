@@ -1690,25 +1690,21 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                   open={challenging}
                   onToggle={() => setChallenging((c) => !c)}
                 />
+                {/* ⚠️ THE PRESS, NOT THE STATE: this read "✓ Friends", looked like a badge, and one
+                    tap ended the friendship — "Remove friend" was a title a phone never shows */}
                 <button
                   className="btn"
-                  title="Remove friend"
                   onClick={() => void act('remove_friend')}
                   disabled={acting}
                   style={acting ? undefined : { opacity: 0.7 }}
                 >
-                  ✓ Friends
+                  Remove friend
                 </button>
               </>
             )}
             {p.friend_status === 'pending_out' && (
-              <button
-                className="btn"
-                title="Cancel request"
-                onClick={() => void act('remove_friend')}
-                disabled={acting}
-              >
-                Request sent
+              <button className="btn" onClick={() => void act('remove_friend')} disabled={acting}>
+                Cancel request
               </button>
             )}
             {p.friend_status === 'pending_in' && (

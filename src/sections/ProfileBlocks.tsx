@@ -3555,7 +3555,8 @@ export function ProfileBlocksEditor({
                   className="btn"
                   title="Copy how this one looks, then tap another block to give it the same"
                   aria-pressed={!!heldLook}
-                  onClick={() => takeLook(i)}
+                  /* a switch: the press that took the look lets go of it, as Cancel below does */
+                  onClick={() => (heldLook ? setHeldLook(null) : takeLook(i))}
                 >
                   🎨
                 </button>

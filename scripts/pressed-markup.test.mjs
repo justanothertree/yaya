@@ -1196,4 +1196,32 @@ describe('a label that names a state, decided one button at a time', () => {
     expect(closing).not.toMatch(/\bopen\b/i)
     expect(opening, 'the label while pressing it opens the park').toMatch(/\bopen\b/i)
   })
+
+  it('src/sections/ProfileBlocks.tsx: 🎨 is a switch its own press lets go of', () => {
+    const found = inFile('src/sections/ProfileBlocks.tsx').filter(
+      (b) => attr(b.tag, 'aria-pressed') === '{!!heldLook}',
+    )
+    expect(found.length).toBe(1)
+    /* a pressed state its own press cannot clear is a one-way action in a switch's look: the
+       second press copied the same look again and stayed filled (found in review, 3 Dec 2026) */
+    expect(attr(found[0].tag, 'onClick')).toMatch(/\bheldLook\s*\?\s*setHeldLook\(null\)/)
+  })
+
+  it('a press that ends a friendship or a request says so, not only in a title', () => {
+    /* "✓ Friends", "Request sent" and "Requested" named a state, one tap ended it, and the only
+       words that said so were a `title` — which a phone never shows */
+    const onClick = (b) => attr(b.tag, 'onClick') ?? ''
+    const ends = [
+      ...inFile('src/sections/Profile.tsx').filter((b) =>
+        /act\('remove_friend'\)/.test(onClick(b)),
+      ),
+      ...inFile('src/circuit/ui/ChatList.tsx').filter((b) =>
+        /act\([^)]*'remove'\)/.test(onClick(b)),
+      ),
+    ]
+    expect(ends.length).toBe(3)
+    expect(
+      ends.map((b) => `${b.where} "${fixedName(b)}"`).filter((s) => !/"(Remove|Cancel)\b/.test(s)),
+    ).toEqual([])
+  })
 })
