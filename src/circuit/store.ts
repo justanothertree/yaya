@@ -168,7 +168,9 @@ export function createCircuitStore(): CircuitStore {
    */
   const recent = new Map<string, { op: Op; at: number }>()
   const RECENT_MS = 4000
-  let refreshing = false
+  /** the refresh that is out, and the one to run after it — see refresh */
+  let refreshing: Promise<void> | null = null
+  let queued: Promise<void> | null = null
 
   const emit = () => listeners.forEach((l) => l())
   const refreshHist = () => {
@@ -314,19 +316,41 @@ export function createCircuitStore(): CircuitStore {
      * It lands the way a realtime board does — adopted, our last few seconds of writes replayed on
      * top, undo kept — because it IS the same board, newer. One at a time; a failure leaves the
      * board on screen as it was, which is what it was before this existed.
+     *
+     * ⚠️ ONE AT A TIME, AND A CALL WHILE ONE IS OUT RUNS AGAIN AFTER IT — it used to return at once.
+     * The one in flight was asked before whatever the new caller just did, so dropping the call
+     * dropped the very change it was made for: a circuit joined while the Circuit was refreshing
+     * was not on the board (found 4 Dec 2026). Every caller in that window shares the one run
+     * after, so a burst still costs two fetches, and each caller's promise settles once the board
+     * includes the moment it asked.
+     *
+     * ⚠️ THIS ORDERS refresh() AGAINST refresh() AND NOTHING ELSE. The room's first load, the
+     * refresh behind a kept board and a friend's edit all fetch the board too, outside this queue —
+     * so it is the ADAPTER that keeps a board asked for earlier from landing over one asked for
+     * later (`landed` in supabaseAdapter.ts), which on an invite link is the case that matters.
      */
-    async refresh() {
-      const a = adapter
-      if (!a?.reload || refreshing) return
-      refreshing = true
-      try {
-        const next = await a.reload()
-        if (adapter === a) adoptState(withRecent(next))
-      } catch {
-        /* the board on screen stays; the next change or reload brings the rest */
-      } finally {
-        refreshing = false
+    refresh: function refresh(): Promise<void> {
+      if (!adapter?.reload) return Promise.resolve()
+      if (refreshing) {
+        queued ??= refreshing.then(() => {
+          queued = null
+          return refresh()
+        })
+        return queued
       }
+      const a = adapter
+      const reload = a.reload!
+      refreshing = (async () => {
+        try {
+          const next = await reload()
+          if (adapter === a) adoptState(withRecent(next))
+        } catch {
+          /* the board on screen stays; the next change or reload brings the rest */
+        }
+      })().finally(() => {
+        refreshing = null
+      })
+      return refreshing
     },
     getState: () => state,
     subscribe(listener) {

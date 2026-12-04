@@ -310,6 +310,22 @@ export function createSupabaseAdapter(
    * board wait while this is not empty — see mayWrite.
    */
   let unloaded: BoardRead[] = []
+  /**
+   * ⚠️ A BOARD ASKED FOR EARLIER NEVER REPLACES ONE ASKED FOR LATER. Four things fetch the board —
+   * the first load, the refresh behind a kept board, a friend's edit coming in, and `reload` — and
+   * each used to land whenever it landed. On an invite link they overlap by construction: the room
+   * opens on Circuits, the join is sent and the first load starts in the same beat, and the join's
+   * own reload follows one round trip later. When the first load came back last it put back the
+   * board from before the join, `circuit_person_groups` is not watched, and the card offered
+   * ➕ Add me for a circuit you were on (found in review, 4 Dec 2026).
+   *
+   * So every fetch is numbered as it starts, and one that comes back behind a later one answers
+   * with that later board — before it touches `remember`, `unloaded` or the cache, which would
+   * otherwise go stale too. Only a WHOLE board counts as landed: a later load that failed says
+   * nothing about the newer state, and an earlier whole one is still better than none.
+   */
+  let asked = 0
+  let landed: { at: number; board: CircuitState } | null = null
 
   /** what the write path compares against: the board on screen, by log id, and who is linked */
   function remember(s: CircuitState) {
@@ -326,6 +342,7 @@ export function createSupabaseAdapter(
   }
 
   async function loadAll(): Promise<CircuitState> {
+    const at = ++asked
     /**
      * ⚠️ CHRONICLE'S SESSIONS, ADDED INTO THE CELLS THEY BELONG TO. Four hundred days, the session
      * reader's own limit. ⚠️ A REFUSAL OF IT IS A FAILED LOAD, not "no sessions": it once was, for a
@@ -379,6 +396,7 @@ export function createSupabaseAdapter(
       circuit_session_sums: sessionRes,
       circuit_manual_sums: manualRes,
     })
+    if (landed && landed.at > at) return landed.board
     unloaded = failed
     if (!mayCache(failed)) {
       console.error('[circuit] the board did not load:', failed.join(', '))
@@ -431,6 +449,7 @@ export function createSupabaseAdapter(
       votes: ((votes.data as VoteRow[] | null) ?? []).map(rowToVote),
       ratings: ((ratings.data as RatingRow[] | null) ?? []).map(rowToRating),
     }
+    landed = { at, board: s }
     remember(s)
     loadedOnce = true
     /* the one place the board is kept for next visit, so the question above is asked of every copy */
