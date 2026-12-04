@@ -72,4 +72,29 @@ describe('the read rule, in the gate', () => {
       expect(found[0].message).toMatch(/refuse when the answer is a gate/)
     }
   })
+
+  /* ⚠️ a call awaited for nothing has no `data` to destructure, so the two selectors above never see
+     it — and a refused one resolves, so the try/catch it sat in could not either (review, 4 Dec) */
+  it('is an ERROR in an edge function for an rpc awaited and thrown away', async () => {
+    const thrownAway = async (code, file = 'supabase/functions/x/__read_rule_probe__.ts') => {
+      const [r] = await eslint.lintText(code, { filePath: join(cwd, file), warnIgnored: false })
+      return (r?.messages ?? []).filter((m) => m.message.startsWith('Awaited and thrown away'))
+    }
+    const found = await thrownAway(
+      "export async function f(sb){ try { await sb.rpc('x', { p: 1 }) } catch (e) { console.error(e) } }",
+    )
+    expect(found).toHaveLength(1)
+    expect(found[0].severity).toBe(2)
+    expect(
+      await thrownAway(
+        "export async function f(sb){ const { error } = await sb.rpc('x'); if (error) console.error(error.message) }",
+      ),
+    ).toHaveLength(0)
+    expect(
+      await thrownAway(
+        "export async function f(sb){ await sb.rpc('x') }",
+        'supabase/functions/x/__read_rule_probe__.test.ts',
+      ),
+    ).toHaveLength(0)
+  })
 })

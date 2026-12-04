@@ -169,13 +169,28 @@ export default defineConfig([
    * through the service client, where nothing else sees the member (found 4 Dec 2026). Deno cannot
    * import src/lib/read.ts, so the message says what to do instead. Tests are left out here too.
    */
+  /*
+   * ⚠️ AND A CALL AWAITED FOR NOTHING, which the two selectors above cannot see because nothing is
+   * destructured. `await supabase.rpc('chat_song_remove', …)` sat inside a try whose catch said
+   * "could not let a failed song go" — and a refused call RESOLVES, so that catch could only ever
+   * see a thrown network error. `picture_orphan_log` was the same, and its comment promised the
+   * function log would hold what the call did not. Both read `error` now (found in review, 4 Dec).
+   */
   {
     files: ['supabase/functions/**/*.ts'],
     ignores: ['supabase/functions/**/*.test.ts'],
     rules: {
-      'no-restricted-syntax': bareRead(
-        'Takes `data` and never looks at `error`, so a failed call reads as an answer. Check `error`, and refuse when the answer is a gate.',
-      ),
+      'no-restricted-syntax': [
+        ...bareRead(
+          'Takes `data` and never looks at `error`, so a failed call reads as an answer. Check `error`, and refuse when the answer is a gate.',
+        ),
+        {
+          selector:
+            'ExpressionStatement > AwaitExpression > CallExpression[callee.property.name=/^(rpc|invoke)$/]',
+          message:
+            'Awaited and thrown away: a supabase-js call RESOLVES on failure, so a try/catch never sees it. Read `error`.',
+        },
+      ],
     },
   },
 ])

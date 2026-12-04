@@ -25,6 +25,9 @@ const state = {
   rpcs: [] as string[],
   /** what is_suspended answers — a failure resolves, as supabase-js's always does */
   suspended: { data: false, error: null } as { data: unknown; error: { message: string } | null },
+  /** what chat_song_claim and chat_song_remove answer; unset, a claim answers nothing */
+  claim: null as null | { id: string; key: string },
+  removed: { data: null, error: null } as { data: unknown; error: { message: string } | null },
 }
 
 const anon = (): Who => ({ data: { user: null }, error: { message: 'JWT expired' } })
@@ -47,6 +50,8 @@ vi.mock('jsr:@supabase/supabase-js@2', () => ({
       if (fn === 'chat_song_get')
         return { data: [{ key: 'songs/x.webm', mime: 'audio/webm' }], error: null }
       if (fn === 'chat_song_abandoned') return { data: [], error: null }
+      if (fn === 'chat_song_claim' && state.claim) return { data: [state.claim], error: null }
+      if (fn === 'chat_song_remove') return state.removed
       return { data: null, error: null }
     },
   }),
@@ -90,6 +95,8 @@ beforeEach(() => {
   state.body = null
   state.rpcs = []
   state.suspended = { data: false, error: null }
+  state.claim = null
+  state.removed = { data: null, error: null }
 })
 
 /** a request whose body is `size` bytes in 64 KiB chunks, every pull counted */
@@ -240,5 +247,27 @@ describe('the suspension check', () => {
     const res = await handler(post(0, {}, play()))
     expect(res.status).toBe(200)
     expect(state.rpcs).toContain('chat_song_get')
+  })
+})
+
+describe('a claimed song that fails', () => {
+  /* a refused call RESOLVES, so the try/catch around `chat_song_remove` never saw one: the row went on
+     holding the member's room for an hour, and nothing anywhere said so */
+  it('says in the function log when its row could not be let go', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    state.who = member()
+    state.claim = { id: 'c1', key: 'songs/c1.webm' }
+    state.removed = {
+      data: null,
+      error: { message: 'canceling statement due to statement timeout' },
+    }
+    /* a thousand zero bytes are not a webm, so the verdict refuses them after the claim */
+    const res = await handler(post(1_000, upload))
+    expect(res.status).toBe(400)
+    expect(state.rpcs).toContain('chat_song_remove')
+    expect(said.mock.calls.map((c) => c.join(' '))).toContain(
+      'could not let a failed song go c1 canceling statement due to statement timeout',
+    )
+    said.mockRestore()
   })
 })

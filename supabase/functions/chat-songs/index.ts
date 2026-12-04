@@ -362,8 +362,10 @@ Deno.serve(async (req) => {
      * and a 404 counts as gone.
      */
     const fail = async (why: string, status: number) => {
+      /* ⚠️ READ, not only awaited: a refused call RESOLVES, so the catch alone never saw one */
       try {
-        await supabase.rpc('chat_song_remove', { p_id: claim.id })
+        const { error } = await supabase.rpc('chat_song_remove', { p_id: claim.id })
+        if (error) console.error('could not let a failed song go', claim.id, error.message)
       } catch (e) {
         console.error('could not let a failed song go', claim.id, String(e))
       }

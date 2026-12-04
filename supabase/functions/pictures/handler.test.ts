@@ -20,6 +20,8 @@ const state = {
   rpcs: [] as string[],
   /** what each rpc answers; anything not named answers ok(null) */
   answers: {} as Record<string, Answer>,
+  /** what R2 answers a DELETE with */
+  r2Delete: 204,
 }
 
 vi.mock('jsr:@supabase/supabase-js@2', () => ({
@@ -42,8 +44,8 @@ vi.mock('npm:aws4fetch@1.0.20', () => ({
     async sign(req: Request) {
       return new Request(req.url + '&X-Amz-Signature=stand-in', { method: req.method })
     }
-    async fetch() {
-      return new Response(null, { status: 200 })
+    async fetch(_url: string, init?: { method?: string }) {
+      return new Response(null, { status: init?.method === 'DELETE' ? state.r2Delete : 200 })
     }
   },
 }))
@@ -72,6 +74,7 @@ beforeAll(async () => {
 beforeEach(() => {
   state.rpcs = []
   state.answers = { is_suspended: ok(false), pictures_mine: ok([]) }
+  state.r2Delete = 204
 })
 
 const ask = (body: Record<string, unknown>) =>
@@ -95,11 +98,24 @@ describe('the suspension check', () => {
     expect(state.rpcs).not.toContain('picture_claim')
   })
 
-  it('refuses to finish one through the service client when it could not be asked', async () => {
+  /* ⚠️ picture_pending refuses a suspended member itself, as the caller, before the service client
+     is reached (20261103173426) — and the objects are already in R2 by now, so a second asking
+     here would only strand them when it failed */
+  it('leaves finishing an upload to picture_pending, which asks in the database', async () => {
     state.answers.is_suspended = failed
+    state.answers.picture_pending = { data: null, error: { message: 'your account is suspended' } }
     const res = await ask({ op: 'ready', id: '22222222-2222-4222-8222-222222222222' })
-    expect(res.status).toBe(503)
-    expect(state.rpcs).toEqual(['is_suspended'])
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'your account is suspended' })
+    expect(state.rpcs).toEqual(['picture_pending'])
+  })
+
+  it('does not refuse a finish the database let through because the check here failed', async () => {
+    state.answers.is_suspended = failed
+    state.answers.picture_pending = ok({ ready: true })
+    const res = await ask({ op: 'ready', id: '22222222-2222-4222-8222-222222222222' })
+    expect(res.status).toBe(200)
+    expect(state.rpcs).not.toContain('is_suspended')
   })
 
   it('refuses a suspended caller’s upload, as before', async () => {
@@ -152,5 +168,24 @@ describe('the usage figure beside the gallery', () => {
   it('is the server’s figure when it was read', async () => {
     state.answers.pictures_used = ok({ bytes: 5, limit: 50 })
     expect((await (await ask({ op: 'view' })).json()).used).toEqual({ bytes: 5, limit: 50 })
+  })
+})
+
+describe('an object left in R2 after a delete', () => {
+  /* a refused call RESOLVES, so the try/catch around the log never saw one — and the row is gone
+     by then, so the function's own log is the only place the keys can still be found */
+  it('is said in the function log when it could not be written down', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    state.r2Delete = 500
+    state.answers.picture_drop = ok({ key: 'u/p1', thumb_key: 'u/p1-t' })
+    state.answers.picture_orphan_log = failed
+    const res = await ask({ op: 'remove', id: '22222222-2222-4222-8222-222222222222' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true, orphaned: true })
+    expect(state.rpcs).toContain('picture_orphan_log')
+    expect(said.mock.calls.map((c) => c.join(' '))).toContain(
+      'could not log an orphaned picture u/p1 u/p1-t canceling statement due to timeout',
+    )
+    said.mockRestore()
   })
 })

@@ -228,16 +228,20 @@ Deno.serve(async (req) => {
    * people's screens; it should not trap them with a picture they want taken down — possibly the
    * very one they were suspended for. Everything that creates or publishes is shut.
    *
-   * ⚠️ AND THIS CANNOT BE LEFT TO THE RPCs. `op: 'ready'` finishes through the SERVICE ROLE
-   * client below, where `auth.uid()` is null by construction and no function-level guard can see
-   * the member at all. That path is gated here or nowhere.
+   * ⚠️ AND `ready` IS ASKED IN THE DATABASE, NOT HERE. It finishes through the SERVICE ROLE client
+   * below, where `auth.uid()` is null and `picture_ready` cannot see the member — but before
+   * that it calls `picture_pending` AS THE CALLER, and since 20261103173426 that function refuses
+   * a suspended member itself, and refuses when the question cannot be answered, because an error
+   * inside it is an error out of it. So nothing reaches the service client unasked. Asking again
+   * here added no gate and one more way to fail AFTER both objects are in R2: "try again" restarts
+   * the upload from a new claim, and the first copy's row holds room for an hour and then leaves
+   * its objects in the bucket with nothing pointing at them.
    *
    * ⚠️ AND A CHECK THAT FAILED IS NOT A "NO". The call resolves on failure as `{ data: null,
-   * error }`, and reading only `data` took a timeout as "not suspended" — on the one path that
-   * cannot be guarded anywhere else. It fails closed for everything a suspended member could not do
-   * anyway, with a sentence that says to try again; `remove` and `view` go on regardless.
+   * error }`, and reading only `data` took a timeout as "not suspended". It fails closed for
+   * everything a suspended member could not do anyway, with a sentence that says to try again.
    */
-  if (body.op !== 'remove' && body.op !== 'view') {
+  if (body.op !== 'remove' && body.op !== 'view' && body.op !== 'ready') {
     const { data: suspended, error: unchecked } = await supabase.rpc('is_suspended', {
       p_user_id: user.id,
     })
@@ -369,8 +373,8 @@ Deno.serve(async (req) => {
      *
      * It is one more RPC on the server's side of the wire and no extra round trip for the browser.
      */
-    /* ⚠️ null when it could not be read, never a number: the room draws no figure for null
-       (cloud.ts), and a 0 would say the account had room it may not have */
+    /* null when it could not be read, never a number — and the room says so rather than drawing
+       one (Pictures.tsx), because a 0 would say the account had room it may not have */
     const { data: used, error: noUsage } = await supabase.rpc('pictures_used')
     return json({ pictures: out, used: noUsage ? null : used }, 200, origin)
   }
@@ -569,12 +573,21 @@ Deno.serve(async (req) => {
         const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
         if (serviceKey) {
           const asService = createClient(Deno.env.get('SUPABASE_URL')!, serviceKey)
-          await asService.rpc('picture_orphan_log', {
+          /* ⚠️ READ, not only awaited: a refused call RESOLVES, so the catch below never saw one
+             and the keys were written nowhere at all */
+          const { error: unlogged } = await asService.rpc('picture_orphan_log', {
             p_owner: user.id,
             p_key: keys.key,
             p_thumb_key: keys.thumb_key,
             p_which: !gone[0] && !gone[1] ? 'both' : !gone[0] ? 'full' : 'thumb',
           })
+          if (unlogged)
+            console.error(
+              'could not log an orphaned picture',
+              keys.key,
+              keys.thumb_key,
+              unlogged.message,
+            )
         } else {
           console.error('orphaned picture, and no service key to write it down', keys.key)
         }
