@@ -27,6 +27,7 @@ import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { loadMyCircuits, loadMyDetails } from './accountReads'
 import { loadPublishing, publishingChanged } from '../profile/profileReads'
 import { useRead } from '../lib/useRead'
+import { followHere } from '../nav/followHere'
 import { readNicknames, maySaveNicknames, type NicknamesRead } from './nicknamesRead'
 import {
   backupName,
@@ -1284,8 +1285,13 @@ export function PublishCard({ username }: { username: string | null }) {
   /**
    * ⚠️ THE DOOR TO THE PAGE THIS CARD IS ABOUT. The card told you to open your own page and
    * nothing on Account linked there — PublishCard only ever read WHETHER it is published, so it
-   * did not know whose it was. Same route as the menu's My profile; the handle is the page's,
-   * which follows a rename made on it (see AccountSettings).
+   * did not know whose it was. The handle is the page's, which follows a rename made on it (see
+   * AccountSettings).
+   *
+   * ⚠️ FOLLOWED THROUGH followHere, NOT LEFT TO THE BROWSER. On the canvas Account and your page
+   * are windows side by side and the bar still names the page from the last press, so a plain
+   * link to it is no navigation at all: a closed page window stayed closed and an open one off the
+   * screen stayed off it. followHere tells App on every press, as a nav tab does.
    *
    * ⚠️ AND IT DOES NOT WAIT FOR THAT READ. Your page exists whether or not this card has heard
    * back about publishing it, or about whether you may, so the link stands on its own while
@@ -1299,10 +1305,12 @@ export function PublishCard({ username }: { username: string | null }) {
    * The loading card is now the start of every answered one, so a read answering adds only below
    * the link (AccountSettings.reads.test.tsx asks exactly that).
    */
-  const view = username ? (
+  const mine = username ? '#profile?u=' + encodeURIComponent(username) : null
+  const view = mine ? (
     <a
       className="btn btn-ghost"
-      href={'#profile?u=' + encodeURIComponent(username)}
+      href={mine}
+      onClick={(e) => followHere(mine, e)}
       style={{ justifySelf: 'start' }}
     >
       View my page

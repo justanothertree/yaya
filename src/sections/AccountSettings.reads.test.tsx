@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { whenFollowed } from '../nav/followHere'
 
 /**
  * Two Account cards when their read fails — rendered, not reasoned about. Your details used to
@@ -185,6 +186,25 @@ describe('your page', () => {
     render(<PublishCard username="a&b c" />)
     await settle()
     expect(link()).toBe('#profile?u=a%26b%20c')
+  })
+
+  /* ⚠️ ON THE CANVAS THE BAR GOES STALE: Account and your page are windows side by side, and the
+     bar still says `#profile?u=ada1` from the last press — a plain link to that is no navigation at
+     all, so a closed or off-screen page window stayed where it was. Asked through followHere, App
+     hears every press, the way it hears a nav tab (see PaintNote.test.tsx for the same walk). */
+  it('asks App to bring your page forward on every press, wherever the address bar stands', async () => {
+    answers.get_my_public_page = [ok(false)]
+    render(<PublishCard username="ada1" />)
+    await settle()
+    for (const from of ['#account', '#profile?u=ada1']) {
+      window.location.hash = from
+      await new Promise((r) => setTimeout(r, 20))
+      const asked: string[] = []
+      const off = whenFollowed((to) => asked.push(to + ' ' + window.location.hash))
+      fireEvent.click(screen.getByRole('link', { name: /view my page/i }))
+      off()
+      expect([from, asked]).toEqual([from, ['profile #profile?u=ada1']])
+    }
   })
 
   it('no handle yet: no link to nowhere', async () => {
