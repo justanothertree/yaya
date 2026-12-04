@@ -68,7 +68,7 @@ export function VisibilityPicker({
    */
   certainItem?: { kind: string; id: string }
   /** `certainItem`'s list was saved — see CertainForItem's `onSaved` */
-  onCertainSaved?: () => void
+  onCertainSaved?: (failed: boolean) => void
 }) {
   const { tier: ceiling, failed } = useMyCeiling()
   const offered = offeredTiers(ceiling, value, omit)

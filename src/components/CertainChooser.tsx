@@ -180,11 +180,12 @@ export function CertainForItem({
   label?: string
   /**
    * A save of the list was sent, so what the server holds may have changed — said after a failed
-   * save too, which may have been written before its answer was lost. ⚠️ FOR A SURFACE THAT SAYS
+   * save too (`failed`), which may have been written before its answer was lost. ⚠️ FOR A SURFACE
+   * THAT SAYS
    * WHO AN ITEM REACHES: Chronicle's Sharing panel read "nobody picked yet" and "nothing is shared"
    * from before the list changed, while a friend could already see it (found in review).
    */
-  onSaved?: () => void
+  onSaved?: (failed: boolean) => void
 }) {
   /* ⚠️ A FAILED READ IS KEPT AS ONE, never as an empty list — see certainRead.ts. The tap below
      sends the whole list, so "nobody chosen" read off an error is a tap that erases everybody. */
@@ -240,7 +241,7 @@ export function CertainForItem({
     /* ⚠️ EVERY ATTEMPT, NOT ONLY A CLEAN ONE: a connection dropped after the server committed
        answers `error` as well, so an error does not prove nothing was written — the reload above
        treats it as unknown, and so must whatever says who this item reaches (found in review) */
-    onSaved?.()
+    onSaved?.(!!error)
   }
 
   return (

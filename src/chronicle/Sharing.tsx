@@ -172,6 +172,13 @@ function previewSharing(): Sharing {
  * The two lists differ in their table, their setter and one optional word in the summary. A second
  * copy of this would be a second place for the "reaches nobody" line to go stale.
  */
+/**
+ * What a failed save says. ⚠️ "MAY NOT", because an error does not prove nothing was written: a
+ * connection dropped after the server committed answers one too. The panel reads itself again
+ * after every save, so what it shows next is the server's answer either way.
+ */
+const MAY_NOT_HAVE_SAVED = 'That may not have saved.'
+
 function ShareRow({
   name,
   colour,
@@ -192,8 +199,8 @@ function ShareRow({
   reaches: boolean
   busy: boolean
   onChange: (t: VisibilityTier) => void
-  /** the row's Certain list was saved: `reaches`, and the summary above, are from before it */
-  onListSaved: () => void
+  /** a save of the row's Certain list was sent: `reaches`, and the summary above, are from before it */
+  onListSaved: (failed: boolean) => void
 }) {
   return (
     <li>
@@ -343,13 +350,21 @@ export function Sharing({
       return
     }
     const { error: e } = await getSupabaseClient().rpc('chronicle_share_timeline', { p_on: on })
-    if (e) {
-      setState((s) => (s ? { ...s, timeline: !on } : s))
-      setError('That did not save. Try again?')
-    } else {
-      await load()
-    }
+    /* ⚠️ READ AGAIN EITHER WAY, as setTier does. A failed reply is not a refusal: a connection
+       dropped after the server committed answers `error` as well, and putting the switch back
+       said "Off. Nobody can see your sittings" about a timeline friends could see (found in
+       review). The reload ends at the server's answer or at the panel's "couldn't load". */
+    if (e) setError(MAY_NOT_HAVE_SAVED)
+    await load()
     setBusy(null)
+  }
+
+  /** a row's Certain list was sent — see CertainForItem's `onSaved` */
+  const listSaved = async (failed: boolean) => {
+    /* ⚠️ SAID BY THE PANEL: a failed reload takes the chooser and its own error line off the
+       screen, and the dropped connection that failed the save usually fails the reload too */
+    setError(failed ? MAY_NOT_HAVE_SAVED : null)
+    await load()
   }
 
   /**
@@ -392,7 +407,7 @@ export function Sharing({
       which === 'activity' ? 'chronicle_activity_set_visibility' : 'chronicle_goal_set_visibility',
       { p_id: id, p_tier: tier },
     )
-    if (e) setError('That did not save. Try again?')
+    if (e) setError(MAY_NOT_HAVE_SAVED)
     /* reload either way, rather than trust the returned tier on its own: the row's `reaches`
        depends on a list this call did not touch, and the panel's count is built from it */
     await load()
@@ -428,7 +443,7 @@ export function Sharing({
                 reaches={a.reaches}
                 busy={busy === a.id}
                 onChange={(t) => void setTier('activity', a.id, t)}
-                onListSaved={() => void load()}
+                onListSaved={(failed) => void listSaved(failed)}
               />
             ))}
           </ul>
@@ -466,7 +481,7 @@ export function Sharing({
               reaches={g.reaches}
               busy={busy === g.id}
               onChange={(t) => void setTier('goal', g.id, t)}
-              onListSaved={() => void load()}
+              onListSaved={(failed) => void listSaved(failed)}
             />
           ))}
         </ul>

@@ -100,6 +100,23 @@ describe('a circle edited on Account', () => {
     expect(rosterChanged).not.toHaveBeenCalled()
   })
 
+  /* ⚠️ A REPLY THAT NEVER CAME IS NOT A REFUSAL (found in review): a connection dropped after the
+     server committed answers `error` too, and a chooser still holding the circle as it was then
+     copies somebody back onto a list. Only the server saying no (a 4xx) proves nothing changed. */
+  it('forgets the roster after a removal whose answer was lost, which may have saved', async () => {
+    answers.visibility_circle_set_member = [
+      { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 },
+    ]
+    render(<CirclesCard />)
+    await settle()
+    const before = calls.filter((c) => c === 'my_visibility_circles').length
+    takeOut('Marlow')
+    await settle()
+    expect(rosterChanged).toHaveBeenCalledTimes(1)
+    /* and the card reads its own circles again, rather than keep drawing Marlow in Nearest */
+    expect(calls.filter((c) => c === 'my_visibility_circles').length).toBe(before + 1)
+  })
+
   it('every write that saved says so — adding, making and deleting a circle too', async () => {
     render(<CirclesCard />)
     await settle()

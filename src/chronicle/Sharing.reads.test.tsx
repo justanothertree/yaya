@@ -266,4 +266,42 @@ describe('a Certain list chosen in a row', () => {
     expect(calls.filter((c) => c === 'chronicle_sharing_mine')).toHaveLength(2)
     expect(screen.queryByText('Certain friends — nobody picked yet')).toBeNull()
   })
+
+  it('still says the save may not have gone through when the panel then cannot be read', async () => {
+    /* the same dropped connection usually fails the reload too, and the failed panel takes the
+       chooser — and its error line — off the screen: the panel says it instead (found in review) */
+    answers.chronicle_sharing_mine = [
+      ok({ ...ON, timelineReaches: false, activities: [WORK] }),
+      refused,
+    ]
+    answers.visibility_certain_get = [ok([]), refused]
+    answers.visibility_certain_set = [
+      { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 },
+    ]
+    render(<Sharing authed />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Quill' }))
+    await settle()
+    expect(screen.getByText(FAILED)).toBeTruthy()
+    expect(screen.getByText(/may not have saved/)).toBeTruthy()
+  })
+})
+
+describe('the switch, when its answer is lost', () => {
+  /* ⚠️ A FAILED REPLY IS NOT A REFUSAL (found in review): a connection dropped after the server
+     committed answers `error` as well, and the switch put itself back and said "Off. Nobody can see
+     your sittings" about a timeline friends could see. It reads the panel again either way. */
+  it('reads the panel again rather than drawing the switch as it was', async () => {
+    answers.chronicle_sharing_mine = [ok(OFF), ok(ON)]
+    answers.chronicle_share_timeline = [
+      { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 },
+    ]
+    render(<Sharing authed />)
+    await settle()
+    fireEvent.click(theSwitch()!)
+    await settle()
+    expect(calls.filter((c) => c === 'chronicle_sharing_mine')).toHaveLength(2)
+    expect((theSwitch() as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByText(/may not have saved/)).toBeTruthy()
+  })
 })

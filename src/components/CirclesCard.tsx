@@ -124,20 +124,26 @@ export function CirclesCard() {
    * list from one roster that is kept between reads, and a circle is COPIED when pressed — so a
    * chooser still holding "Nearest" as it was before somebody was taken out of it here put them
    * back on the list, where the server keeps them because they are still a friend. `rosterChanged`
-   * goes only after a write that SAVED: before, a chooser could re-read the circle as it was, and
-   * a refused write changed nothing. It reaches this page only; another tab or device catches up
-   * when it comes back into view (`watchReturn` in friendRoster.ts).
+   * goes once the write has ANSWERED — before, a chooser could re-read the circle as it was — and
+   * after every answer but a refusal. ⚠️ Only the server saying no (a 4xx: P0001 is a 400) proves
+   * nothing changed; a connection dropped after the server committed answers `error` too, so a
+   * lost reply forgets the roster and reads the card again like a saved one (found in review). It
+   * reaches this page only; another tab or device catches up when it comes back into view
+   * (`watchReturn` in friendRoster.ts).
    *
    * PromiseLike rather than Promise: a supabase RPC returns a builder that is thenable but has no
    * `catch` or `finally`, so the narrower type does not accept it.
    */
-  const act = async (fn: () => PromiseLike<{ error: { message: string } | null }>) => {
+  const act = async (
+    fn: () => PromiseLike<{ error: { message: string } | null; status?: number }>,
+  ) => {
     if (previewMember) return
     setBusy(true)
     setErr('')
-    const { error } = await fn()
+    const { error, status } = await fn()
     if (error) setErr(error.message.replace(/^.*\bP0001\b[: ]*/, ''))
-    else {
+    const refused = !!error && typeof status === 'number' && status >= 400 && status < 500
+    if (!refused) {
       rosterChanged()
       await load()
     }
