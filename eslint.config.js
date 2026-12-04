@@ -5,6 +5,24 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
+/**
+ * A Supabase read that takes `data` and never looks at `error`, in both shapes it is written in —
+ * one pair of selectors, said in each place's own words (see the two blocks that use it below).
+ */
+const bareRead = (message) => [
+  'error',
+  {
+    selector:
+      "VariableDeclarator[id.type='ObjectPattern'][id.properties.length=1][id.properties.0.key.name='data'] > AwaitExpression CallExpression[callee.property.name=/^(rpc|from|invoke)$/]",
+    message,
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='then'] > ArrowFunctionExpression > ObjectPattern[properties.length=1][properties.0.key.name='data']",
+    message,
+  },
+]
+
 export default defineConfig([
   /**
    * ⚠️ `.claude` IS IGNORED FOR THE REASON vite.config.ts IGNORES IT, and this config had not
@@ -138,19 +156,39 @@ export default defineConfig([
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}'],
     rules: {
+      'no-restricted-syntax': bareRead(
+        'Takes `data` and never looks at `error`, so a failed call reads as an answer. Use read() from src/lib/read.ts.',
+      ),
+    },
+  },
+
+  /**
+   * ⚠️ AND THE EDGE FUNCTIONS, WHERE A BARE READ IS A GATE. The rule above stopped at src/, and
+   * the two functions that put things on other people's screens each asked `is_suspended` with
+   * `data` alone — so a timeout read as "not suspended", on the path that finishes an upload
+   * through the service client, where nothing else sees the member (found 4 Dec 2026). Deno cannot
+   * import src/lib/read.ts, so the message says what to do instead. Tests are left out here too.
+   */
+  /*
+   * ⚠️ AND A CALL AWAITED FOR NOTHING, which the two selectors above cannot see because nothing is
+   * destructured. `await supabase.rpc('chat_song_remove', …)` sat inside a try whose catch said
+   * "could not let a failed song go" — and a refused call RESOLVES, so that catch could only ever
+   * see a thrown network error. `picture_orphan_log` was the same, and its comment promised the
+   * function log would hold what the call did not. Both read `error` now (found in review, 4 Dec).
+   */
+  {
+    files: ['supabase/functions/**/*.ts'],
+    ignores: ['supabase/functions/**/*.test.ts'],
+    rules: {
       'no-restricted-syntax': [
-        'error',
+        ...bareRead(
+          'Takes `data` and never looks at `error`, so a failed call reads as an answer. Check `error`, and refuse when the answer is a gate.',
+        ),
         {
           selector:
-            "VariableDeclarator[id.type='ObjectPattern'][id.properties.length=1][id.properties.0.key.name='data'] > AwaitExpression CallExpression[callee.property.name=/^(rpc|from|invoke)$/]",
+            'ExpressionStatement > AwaitExpression > CallExpression[callee.property.name=/^(rpc|invoke)$/]',
           message:
-            'Takes `data` and never looks at `error`, so a failed call reads as an answer. Use read() from src/lib/read.ts.',
-        },
-        {
-          selector:
-            "CallExpression[callee.property.name='then'] > ArrowFunctionExpression > ObjectPattern[properties.length=1][properties.0.key.name='data']",
-          message:
-            'Takes `data` and never looks at `error`, so a failed call reads as an answer. Use read() from src/lib/read.ts.',
+            'Awaited and thrown away: a supabase-js call RESOLVES on failure, so a try/catch never sees it. Read `error`.',
         },
       ],
     },
