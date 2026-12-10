@@ -25,11 +25,39 @@
  * moving it back would cost the round a second handover for nothing. So `refereeOf` is asked only
  * when the role is free, never every tick.
  *
+ * ⚠️ AND THE FIRST REFEREE IS A CLAIM LIKE EVERY LATER ONE, NEVER WORKED OUT IN SILENCE. A round's
+ * start comes over the call and the links over the relay, so a tab can start a round before its
+ * link has heard somebody arrive or leave. Each tab working out the first referee from its own
+ * link gave two referees for the whole round: Cy, not yet told Bo had arrived, held Ann, while
+ * everyone else held Bo, and no handover ever fired, because the one each tab held was still
+ * there. So a round starts holding whatever claim to it the tab has heard, UNCLAIMED if none
+ * (`startRound`), and the referee by its own link claims the next epoch. And the other way round:
+ * the relay is quicker than the call, so that claim can reach a tab before the start does, and the
+ * tab keeps it rather than starting again from nothing.
+ *
+ * ⚠️ AND A TAB WHOSE LINK OPENS TELLS THE ROOM WHAT IT HOLDS, AND WHOEVER HOLDS NEWER SAYS IT BACK
+ * (`retell`, `hear`). A claim reaches the sockets in the room once, when it is made, and a tab
+ * whose link was down then never hears it: the referee it holds is gone and the one who took over
+ * is not it, so it follows nobody for the rest of the round. Worse, a referee whose link dropped
+ * and came back after the role moved holds its own old claim, and by its own link the role is
+ * still its own: two browsers would run the game. So the arrival tells the room what it holds,
+ * UNCLAIMED included, which is how it asks; every tab holding newer says theirs back, to it alone;
+ * and a tab that comes to hold a claim from a back tells the room in turn, because a back reached
+ * it alone, the room may be as far behind as it was, and whoever knew may have gone. A claim is
+ * never answered: whoever made it told the room what it held when its link opened, and was
+ * answered then.
+ *
+ * What that costs is bounded by the door, which lets eight sockets into a room however many are
+ * on the call (labDoor.mjs's LAB): an arrival costs its tell, a back from each of the seven others
+ * holding newer and one tell more, and a tab that blips holding what the room holds costs its tell
+ * alone. The sweep that found the splits, and the rules it replaced, are in the doc's step 5.
+ *
  * ⚠️ TWO CLAIMS AT ONCE ARE SETTLED THE SAME WAY ON EVERY TAB (`takes`): the higher epoch, then the
  * lower id — room.ts's `newer`, imported, as chairs.ts imports `lowest`, so the three roles break
  * ties on ids one way. Two tabs can claim at once when their links disagree for a moment about who
  * is left; both claims reach everybody, and everybody, the two included, ends with the same one.
- * An epoch is a count of handovers within one round, never a clock and never chairs.ts's seq.
+ * An epoch counts the claims made in one round, the first being 1 — never a clock, and never
+ * chairs.ts's seq.
  *
  * ⚠️ LINKED IS COUNTED BY SOCKET, AND SOMEBODY IS LINKED WHILE ANY SOCKET OF THEIRS IS. The relay
  * names sockets: `labin {who: [{from, uid}]}` on arriving, `lab-here {from, uid}`, `lab-gone
@@ -40,7 +68,7 @@
 import { lowest, newer } from '../social/room'
 import type { Round } from './chairs'
 
-/** a claim to referee a round: the `e`th handover in it, by `by` */
+/** a claim to referee a round: the `e`th claim made in it, by `by` (UNCLAIMED is the 0th) */
 export type Epoch = { e: number; by: string }
 
 /**
@@ -58,6 +86,49 @@ export function refereeOf(
 
 /** whether a claim I hear replaces the one I hold: a higher epoch, then on one epoch a lower id */
 export const takes = (held: Epoch, inc: Epoch) => newer(inc.e, inc.by, held.e, held.by)
+
+/** a round nobody has claimed yet: what a tab holds until it hears a claim to it */
+export const UNCLAIMED: Epoch = Object.freeze({ e: 0, by: '' })
+
+/**
+ * A round starting on my tab, holding whatever claim to it I have heard already (`heard`, or
+ * UNCLAIMED): a claim travels over the relay and the start over the call, so the referee's claim
+ * can land before the start does. If by my own link the role is free and mine, I claim it, one
+ * epoch on, and say so to the room; anybody else waits to hear it.
+ */
+export function startRound(
+  me: string,
+  heard: Epoch,
+  starters: Round['starters'],
+  linked: ReadonlySet<string>,
+  away: ReadonlySet<string>,
+): { held: Epoch; claim: Epoch | null } {
+  const claim = handover(me, heard, starters, linked, away)
+  return { held: claim ?? heard, claim }
+}
+
+/**
+ * How a claim was said, which travels with it: taking the role (`claim`, from startRound or
+ * handover), what a tab holds told to the whole room (`tell`, from retell or from `hear`), or said
+ * back to the one tab whose tell was older (`back`, from `hear`)
+ */
+export type Said = 'claim' | 'tell' | 'back'
+
+/**
+ * A claim heard from another socket, and what to say after it. I hold it if it wins (`takes`).
+ * A `tell` older than mine gets mine `back`, to its teller alone: that tab is behind. And a claim I
+ * come to hold from a `back` I `tell` the room, because a back reached me alone and the room may
+ * be as far behind as I was. A `claim` is never answered: whoever made it told the room what it
+ * held when its link opened, and was answered then.
+ */
+export function hear(
+  held: Epoch,
+  inc: Epoch,
+  said: Said,
+): { held: Epoch; say: 'tell' | 'back' | null } {
+  if (takes(held, inc)) return { held: inc, say: said === 'back' ? 'tell' : null }
+  return { held, say: said === 'tell' && takes(inc, held) ? 'back' : null }
+}
 
 /**
  * Whether I take the role over now: the referee I hold is no longer linked, or is away, and of
@@ -96,3 +167,11 @@ export function linksAfter(links: Links, f: LinkFrame): Links {
 /** who is linked: everybody with a socket in the room, and me while my own link is up */
 export const linkedOf = (links: Links, me: string | null): Set<string> =>
   new Set(me === null ? links.values() : [me, ...links.values()])
+
+/**
+ * What to `tell` the room after a link frame: when my own link opens (`labin`), the claim I hold,
+ * UNCLAIMED included, which is how an arrival asks; whoever holds a newer one says it back
+ * (`hear`). Null for every other frame.
+ */
+export const retell = (held: Epoch, f: LinkFrame): Epoch | null =>
+  f.type === 'labin' ? held : null

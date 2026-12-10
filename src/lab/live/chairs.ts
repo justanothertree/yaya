@@ -365,7 +365,7 @@ const progress = (r: Round) => r.n * PHASES.length + PHASES.indexOf(r.phase)
  * caught up with Bo, still hosted; she took Cy's start, Bo took Dee's sit, both at one seq. By
  * publisher alone Bo's won, so Cy and Dee watched round 1 begin and end without a move, and begin
  * again when the start reached Bo; a start Ann held for the pace was simply lost. A lost sit costs
- * a press; a lost start costs a round its referee may already be playing (step 5).
+ * a press; a lost start costs a round its referee may already be playing (referee.ts).
  *
  * ⚠️ NOR BY A HIGHER SEQ FROM A TABLE THAT NEVER HAD IT (verification of 27 Nov 2026). The start
  * Ann sent as she hung up reached Dee, and Cy, who never had it, hosted on: Dee owed it her, a

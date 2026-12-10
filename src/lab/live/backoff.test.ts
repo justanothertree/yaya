@@ -175,8 +175,8 @@ describe('5.1 nextTry, swept: no link opens more than six sockets in any minute'
         if (l.gaveUp) gaveUp++
       }
     }
-    // the sweep was not a sweep of nothing: measured on 4 Dec 2026, 136,921 sockets, 745 tries
-    // the cap held back past their own delay, and 14,912 losses given up on
+    // the sweep was not a sweep of nothing: measured on 10 Dec 2026, as on 4 Dec, 136,921 sockets,
+    // 745 tries the cap held back past their own delay, and 14,912 losses given up on
     expect(sockets).toBeGreaterThan(SEEDS * 20)
     expect(most).toBe(6)
     expect(capped).toBeGreaterThan(SEEDS / 10)
