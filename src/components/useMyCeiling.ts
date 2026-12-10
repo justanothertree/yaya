@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getSupabaseClient } from '../finance/client'
 import { previewMember } from '../dev/previewMember'
-import { peekPersistedUserId } from '../finance/auth'
+import { onAuthStateChange, peekPersistedUserId } from '../finance/auth'
 import type { VisibilityTier } from '../circuit/types'
 
 /**
@@ -45,6 +45,9 @@ let inFlight: Promise<VisibilityTier | undefined> | undefined
  */
 let cachedFor: string | null | undefined
 
+/** still asking: one object, so a render that has nothing new hands back the same thing */
+const ASKING: Ceiling = { tier: undefined, failed: false }
+
 function forThisAccount(): void {
   const who = peekPersistedUserId()
   if (who === cachedFor) return
@@ -85,10 +88,28 @@ async function fetchCeiling(): Promise<VisibilityTier | undefined> {
  * Cached for the session: the answer changes only when Evan marks an age band or grants admin.
  */
 export function useMyCeiling(): Ceiling {
-  const [state, setState] = useState<Ceiling>(() => {
-    if (previewMember) return { tier: 'public', failed: false }
+  /**
+   * ⚠️ WHO IS SIGNED IN, AS LAST HEARD, so a row that STAYS ON SCREEN asks again. Whose answer the
+   * cache holds was settled above, but only a mount ever looked: the Seen-by row and a visibility
+   * picker can sit through a sign-out and a sign-in from the nav, and they went on offering the
+   * last account's levels until something else redrew them. A session event is only the nudge —
+   * the stored session stays the one authority, the same one `forThisAccount` reads, so the two
+   * cannot name different accounts.
+   */
+  const [who, setWho] = useState<string | null>(() =>
+    previewMember ? null : peekPersistedUserId(),
+  )
+  useEffect(() => {
+    if (previewMember) return
+    const { data } = onAuthStateChange(() => setWho(peekPersistedUserId()))
+    return () => data.subscription.unsubscribe()
+  }, [])
+
+  /** the answer, and the account it is for: one for anybody else is not drawn */
+  const [answer, setAnswer] = useState<{ who: string | null; c: Ceiling }>(() => {
+    if (previewMember) return { who, c: { tier: 'public', failed: false } }
     forThisAccount()
-    return cached ? { tier: cached, failed: false } : { tier: undefined, failed: false }
+    return { who, c: cached ? { tier: cached, failed: false } : ASKING }
   })
 
   useEffect(() => {
@@ -101,17 +122,19 @@ export function useMyCeiling(): Ceiling {
        request — so the admin's lookup, still out across a sign-out and a sign-in, landed in the
        next account's cache and offered it "Anyone" for the rest of the tab. An answer is kept
        only under the account it was asked for. */
-    const who = cachedFor
+    const asked = cachedFor
     inFlight ??= fetchCeiling()
     void inFlight.then((t) => {
-      if (t && cachedFor === who) cached = t
+      if (t && cachedFor === asked) cached = t
       if (!alive) return
-      setState(t ? { tier: t, failed: false } : { tier: undefined, failed: true })
+      setAnswer({ who, c: t ? { tier: t, failed: false } : { tier: undefined, failed: true } })
     })
     return () => {
       alive = false
     }
-  }, [])
+  }, [who])
 
-  return state
+  if (answer.who === who) return answer.c
+  /* somebody else's answer: this account's if it is already kept, and otherwise still asking */
+  return cachedFor === who && cached ? { tier: cached, failed: false } : ASKING
 }

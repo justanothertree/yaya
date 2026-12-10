@@ -12,7 +12,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 let signedIn: string | null = 'admin-id'
 /** what each account's lookups answer, in order — a promise is an answer held back */
 const ceilings: Record<string, Array<string | null | Promise<string | null>>> = {}
-vi.mock('../finance/auth', () => ({ peekPersistedUserId: () => signedIn }))
+/** every listener the hook has on the session, so a test can say "the account just changed" */
+const heard = new Set<() => void>()
+vi.mock('../finance/auth', () => ({
+  peekPersistedUserId: () => signedIn,
+  onAuthStateChange: (cb: () => void) => {
+    heard.add(cb)
+    return { data: { subscription: { unsubscribe: () => heard.delete(cb) } } }
+  },
+}))
+/** sign somebody else in on this tab, the way the nav does it: no reload, and the session says so */
+const becomes = (who: string | null) =>
+  act(async () => {
+    signedIn = who
+    heard.forEach((cb) => cb())
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+  })
 vi.mock('../finance/client', () => ({
   getSupabaseClient: () => ({
     rpc: async () => {
@@ -105,5 +120,65 @@ describe('the ceiling belongs to the account that asked', () => {
     const third = renderHook(() => useMyCeiling())
     expect(third.result.current).toEqual({ tier: 'friends', failed: false })
     third.unmount()
+  })
+})
+
+/* Every case above remounts the hook between accounts, which is what a room change does. The
+   Seen-by row and a visibility picker can also STAY on screen across a sign-out and a sign-in from
+   the nav, and the hook asked once, on mount — so the row went on offering the last account's
+   levels until something else redrew it. */
+describe('a row that stays on screen across an account change', () => {
+  it('lets go of the last account’s ceiling at once, and asks for the next one’s', async () => {
+    signedIn = 'stay-admin-id'
+    ceilings['stay-admin-id'] = ['public']
+    let land!: (t: string) => void
+    ceilings['stay-family-id'] = [new Promise<string>((r) => (land = r))]
+    const row = renderHook(() => useMyCeiling())
+    await settle()
+    expect(row.result.current).toEqual({ tier: 'public', failed: false })
+
+    await becomes('stay-family-id')
+    /* still asking: the admin's "Anyone" is not offered to the family member meanwhile */
+    expect(row.result.current).toEqual({ tier: undefined, failed: false })
+
+    land('friends')
+    await settle()
+    expect(row.result.current).toEqual({ tier: 'friends', failed: false })
+    row.unmount()
+  })
+
+  it('says a failed lookup for the next account, not the last account’s answer', async () => {
+    signedIn = 'stay-ok-id'
+    ceilings['stay-ok-id'] = ['members']
+    ceilings['stay-down-id'] = [null]
+    const row = renderHook(() => useMyCeiling())
+    await settle()
+    expect(row.result.current.tier).toBe('members')
+
+    await becomes('stay-down-id')
+    expect(row.result.current).toEqual({ tier: undefined, failed: true })
+    row.unmount()
+  })
+
+  it('a session event for the same account asks nothing again', async () => {
+    signedIn = 'stay-same-id'
+    ceilings['stay-same-id'] = ['members']
+    const row = renderHook(() => useMyCeiling())
+    await settle()
+    /* the queue is empty now: a second ask would come back as a failure */
+    await becomes('stay-same-id')
+    expect(row.result.current).toEqual({ tier: 'members', failed: false })
+    row.unmount()
+  })
+
+  it('stops listening when the row goes', async () => {
+    signedIn = 'stay-gone-id'
+    ceilings['stay-gone-id'] = ['members']
+    const before = heard.size
+    const row = renderHook(() => useMyCeiling())
+    await settle()
+    expect(heard.size).toBe(before + 1)
+    row.unmount()
+    expect(heard.size).toBe(before)
   })
 })
