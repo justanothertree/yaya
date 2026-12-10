@@ -165,9 +165,10 @@ export default defineConfig([
   /**
    * ⚠️ AND THE EDGE FUNCTIONS, WHERE A BARE READ IS A GATE. The rule above stopped at src/, and
    * the two functions that put things on other people's screens each asked `is_suspended` with
-   * `data` alone — so a timeout read as "not suspended", on the path that finishes an upload
-   * through the service client, where nothing else sees the member (found 4 Dec 2026). Deno cannot
-   * import src/lib/read.ts, so the message says what to do instead. Tests are left out here too.
+   * `data` alone — so a timeout read as "not suspended" (found 4 Dec 2026). For an upload the
+   * database asks again in its claim, so that cost bytes rather than a breach; for the pictures
+   * `seen` and `check` ops nothing else asks, and there it was the gate. Deno cannot import
+   * src/lib/read.ts, so the message says what to do instead. Tests are left out here too.
    */
   /*
    * ⚠️ AND A CALL AWAITED FOR NOTHING, which the two selectors above cannot see because nothing is

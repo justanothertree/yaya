@@ -214,9 +214,11 @@ describe('an upload that is refused is answered, not left hanging', () => {
 
 /**
  * ⚠️ A SUSPENSION CHECK THAT FAILED IS NOT A "NO". `is_suspended` resolves on failure as
- * `{ data: null, error }`, and `suspended === true` read that as "not suspended" — so a timeout
- * at the wrong moment let a suspended member put a song up. An upload finishes through the
- * service client, where no function-level guard sees the member, so this check is the only one.
+ * `{ data: null, error }`, and `suspended === true` read that as "not suspended", so the song was
+ * read in before anything refused it. This is the early answer and not the lock: the database's
+ * `chat_song_claim` refuses a suspended member itself, and supabase/tests/chat-songs.sql §7 pins
+ * that. What is asked here is that the handler says so BEFORE it takes the bytes, and says "try
+ * again" rather than going on when it could not ask.
  */
 describe('the suspension check', () => {
   const failed = { data: null, error: { message: 'canceling statement due to statement timeout' } }

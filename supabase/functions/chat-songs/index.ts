@@ -226,13 +226,20 @@ Deno.serve(async (req) => {
   /**
    * ⚠️ A SUSPENDED MEMBER MAY ONLY `play` AND `remove`, the decision made for pictures: suspension
    * stops somebody putting things on other people's screens, and must not trap them with a song
-   * they want taken down. And this cannot be left to the RPCs alone, because an upload finishes
-   * through the SERVICE client, where `auth.uid()` is null and no function guard sees the member.
+   * they want taken down.
+   *
+   * ⚠️ THIS IS THE EARLY ANSWER, NOT THE LOCK. `chat_song_claim` refuses a suspended member in the
+   * database, as the caller, before anything here reaches the service client
+   * (supabase/tests/chat-songs.sql §7), and an error inside it is an error out of it, so a question
+   * it cannot answer is not a yes either. What asking here buys is the ORDER: the claim comes
+   * after the song has been read in, so without this a suspended member uploads the whole file to
+   * be told no.
    *
    * ⚠️ AND A CHECK THAT FAILED IS NOT A "NO". The call resolves on failure as `{ data: null,
-   * error }`, and reading only `data` took that as "not suspended" — so a timeout at the wrong
-   * moment let a suspended member put a song up. It fails closed for everything a suspended member
-   * could not do anyway, with a sentence that says to try again; play and remove go on regardless.
+   * error }`, and reading only `data` took that as "not suspended": the song was read in and the
+   * claim then put the same question to a database that had just failed to answer it. It fails
+   * closed for everything a suspended member could not do anyway, with a sentence that says to try
+   * again; play and remove go on regardless.
    */
   if (op !== 'play' && op !== 'remove') {
     const { data: suspended, error: unchecked } = await supabase.rpc('is_suspended', {

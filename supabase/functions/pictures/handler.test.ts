@@ -8,8 +8,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
  *
  * ⚠️ WHY THESE TESTS EXIST. A supabase-js call RESOLVES on failure as `{ data: null, error }`, and
  * this file read `data` alone in four places. Two of them were gates: `is_suspended` read a
- * timeout as "not suspended", on the path that finishes an upload through the SERVICE client,
- * where no function-level guard sees the member at all.
+ * timeout as "not suspended", and for `seen` and `check` nothing in the database asks again.
+ * (An upload is asked again there — `picture_claim` to start one and `picture_pending` to finish
+ * it both refuse a suspended member as the caller — which is why `ready` is not asked here.)
  */
 
 type Answer = { data: unknown; error: { message: string } | null }
