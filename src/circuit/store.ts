@@ -300,7 +300,13 @@ export function createCircuitStore(): CircuitStore {
       }
       adapter = a
       recent.clear()
-      replaceState(await a.load())
+      /* ⚠️ WITH WHAT WAS TYPED WHILE IT WAS OUT PUT BACK ON TOP. The first load can be the last to
+         land: on an invite link the join's refresh brings a board first, and a cell can be typed
+         on it. A save still on its way when this arrived was wiped off the screen and then
+         succeeded — and the next cell typed on that day sent the wiped one back to its old value
+         as if that had been typed (review, 10 Dec 2026). `recent` was cleared a line above, so
+         all it can hold here is writes made on THIS adapter since. */
+      replaceState(withRecent(await a.load()))
       // Every board from elsewhere lands straight away — including the echo of our own write,
       // which is why `recent` exists to put the last few seconds of our edits back on top.
       unsub = a.subscribe((external) => adoptState(withRecent(external)))

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
  * The adapter's save path for a person linked to an account — the half of §19g(2) that lives in
@@ -30,6 +30,8 @@ const failure = (name: string) => ({
 })
 /** while set, every table read waits on it — the fresh board has not landed yet */
 let held: Promise<void> | null = null
+/** while set, a cell write waits on it — sent, and not yet answered */
+let writing: Promise<void> | null = null
 const fake = {
   from(table: string) {
     return {
@@ -68,7 +70,10 @@ const fake = {
     if (name !== 'circuit_session_sums' && name !== 'circuit_manual_sums')
       calls.push({ kind: 'rpc', name, args })
     if (failing.has(name)) return Promise.resolve(failure(name))
-    return Promise.resolve({ data: null, error: null, ...rpcAnswer(name, args) })
+    const answer = { data: null, error: null, ...rpcAnswer(name, args) }
+    return name === 'circuit_cell_set' && writing
+      ? writing.then(() => answer)
+      : Promise.resolve(answer)
   },
   channel: () => ({
     on: (_kind: string, _filter: unknown, cb: () => void) => void onChange.push(cb),
@@ -110,12 +115,14 @@ const person = (id: string, owner: string | null) => ({
   visibility: 'private',
 })
 
+afterEach(() => void vi.useRealTimers())
 beforeEach(() => {
   calls.length = 0
   asked.length = 0
   onChange.length = 0
   failing.clear()
   held = null
+  writing = null
   tables.circuit_people = [person('mine', 'user-1'), person('nobody', null)]
   tables.circuit_logs = [
     {
@@ -516,5 +523,209 @@ describe('two boards in flight at once', () => {
     failing.clear()
     release()
     expect((await first).groups!.map((g) => g.id)).toEqual(['g-old', 'g-new'])
+  })
+
+  /**
+   * ⚠️ WHAT THE SCREEN IS TOLD AND WHAT THE ADAPTER DOES ABOUT A WRITE ARE ONE ANSWER (review,
+   * 10 Dec 2026). The screen gates on the board's mark and the adapter on its own record of the
+   * failure, and a fetch answered with the later board used to hand it back unmarked whatever had
+   * failed since: Retry came off the screen and the next save was refused with "Retry first".
+   *
+   * ⚠️ `failing` IS READ WHEN A TABLE ANSWERS, not when it is asked — so it is cleared before the
+   * held fetch is let go, and the oldest lands WHOLE. Left set, it would fail that fetch as well.
+   */
+  it('keeps the mark when the oldest lands last, behind a whole board and a newer one that failed', async () => {
+    tables.circuit_groups = before
+    const a = createSupabaseAdapter()
+    let release!: () => void
+    held = new Promise<void>((r) => (release = r))
+    const oldest = a.reload!()
+    held = null
+    tables.circuit_groups = after
+    expect((await a.reload!()).loadFailed).toBeUndefined()
+    failing.add('circuit_groups')
+    expect((await a.reload!()).loadFailed).toEqual(['circuit_groups'])
+    failing.clear()
+    release()
+    const shown = await oldest
+    expect(shown.loadFailed).toEqual(['circuit_groups'])
+    /* and it is the later whole board under the mark — not the oldest's own rows, and never a
+       blank made of the failure */
+    expect(shown.groups!.map((g) => g.id)).toEqual(['g-old', 'g-new'])
+    await expect(
+      a.saveRating({ id: 'm1::user-1', movieId: 'm1', userId: 'user-1', score: 7 }),
+    ).rejects.toThrow('the board did not load')
+    expect(calls).toEqual([])
+  })
+
+  /* the other way round, and the commoner one in the field: a request that hung and then errored,
+     after a later load had already brought the board. Its failure is about rows nobody is shown. */
+  it('answers a fetch that failed behind a later whole board with that board, and goes on saving', async () => {
+    tables.circuit_groups = before
+    const a = createSupabaseAdapter()
+    let release!: () => void
+    held = new Promise<void>((r) => (release = r))
+    const first = a.reload!()
+    held = null
+    tables.circuit_groups = after
+    await a.reload!()
+    /* read when the held fetch answers, so this fails the earlier one and only it */
+    failing.add('circuit_groups')
+    release()
+    const shown = await first
+    expect(shown.loadFailed).toBeUndefined()
+    expect(shown.groups!.map((g) => g.id)).toEqual(['g-old', 'g-new'])
+    await a.saveRating({ id: 'm1::user-1', movieId: 'm1', userId: 'user-1', score: 7 })
+    expect(calls.map((c) => `${c.kind} ${c.name}`)).toEqual(['upsert circuit_ratings'])
+  })
+
+  /**
+   * ⚠️ A WRONG WRITE, NOT A STALE SCREEN. A linked person's day is saved as the cells that differ
+   * from what the adapter last knew the day to be. Answered with the later board, the first load
+   * put the screen back to before the save and left the adapter's copy after it — so the next cell
+   * typed on that day sent the saved one back to its old value as well, and with the figures the
+   * server holds under it, so nothing refused.
+   *
+   * ⚠️ ASKED OF WHAT THE SERVER IS SENT, and the day is taken from the store each time — the day as
+   * the screen has it, which is what an autosave sends. Three ways the older board can arrive, and
+   * each got it wrong differently.
+   */
+  describe('a cell saved on the later board, and then the earlier one lands', () => {
+    const DAY = 'l-mine-2026-11-07'
+    /** a linked person with two cells on one day: 8 typed and 12 from sessions, and 4 typed */
+    function twoCells() {
+      tables.circuit_people = [
+        {
+          ...person('mine', 'user-1'),
+          exercises: [
+            { id: 'quad', name: 'Quad Curl', unit: 'reps', mult: 1, col: 0, row: 0 },
+            { id: 'calf', name: 'Calf Raise', unit: 'reps', mult: 1, col: 1, row: 0 },
+          ],
+        },
+        person('nobody', null),
+      ]
+      tables.circuit_logs = [
+        {
+          id: DAY,
+          person_id: 'mine',
+          date: '2026-11-07',
+          entries: [
+            { eid: 'quad', val: 8 },
+            { eid: 'calf', val: 4 },
+          ],
+          img: null,
+        },
+      ]
+    }
+    function room() {
+      const s = createCircuitStore()
+      const a = createSupabaseAdapter()
+      const day = () => s.getState().logs.find((l) => l.id === DAY)!
+      const typed = (eid: string, val: number) => ({
+        ...day(),
+        entries: day().entries.map((e) => (e.eid === eid ? { ...e, val } : e)),
+      })
+      const cells = () =>
+        calls
+          .filter((c) => c.name === 'circuit_cell_set')
+          .map((c) => {
+            const sent = c.args as { p_exercise: string; p_total: number }
+            return `${sent.p_exercise} = ${sent.p_total}`
+          })
+      return { s, a, day, typed, cells }
+    }
+    const saved = [
+      { eid: 'quad', val: 25 },
+      { eid: 'calf', val: 4 },
+    ]
+
+    /* ⚠️ LONG AFTER, which is the half that matters. For a few seconds the store puts its own
+       writes back on top of whatever lands, and that alone kept this green with the board
+       answered bare. A first load that hangs is not that quick — past those seconds, the only
+       thing keeping the saved cell on screen is the board the adapter answers with. */
+    it('is not sent back to its old value when the room’s first load lands long after the save', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      twoCells()
+      const { s, a, day, typed, cells } = room()
+      let release!: () => void
+      held = new Promise<void>((r) => (release = r))
+      /* the room opens: its first load goes out, and is slow */
+      const opened = s.init(a)
+      held = null
+      /* a later board lands, and a cell is typed on it and saved */
+      await s.refresh()
+      expect(day().entries).toEqual([
+        { eid: 'quad', val: 20 },
+        { eid: 'calf', val: 4 },
+      ])
+      await s.saveLog(typed('quad', 25))
+      expect(cells()).toEqual(['quad = 25'])
+      /* the first load lands behind it, and what was saved is still what the screen shows */
+      vi.setSystemTime(Date.now() + 60_000)
+      release()
+      await opened
+      expect(day().entries).toEqual(saved)
+      calls.length = 0
+      /* a different cell of that day */
+      await s.saveLog(typed('calf', 6))
+      expect(cells()).toEqual(['calf = 6'])
+    })
+
+    /**
+     * ⚠️ THE SAME BOARD ARRIVING THE OTHER WAY: behind a kept board, as a friend's edit does. There
+     * the store puts the last few seconds of its own writes back on top, so the screen kept the
+     * saved cell whatever the adapter did — and taking the adapter's copy back to before the save
+     * (the first fix tried for the test above) made the next cell re-send the saved one, against
+     * figures the server had moved past. It refuses that, and the new cell is rolled back.
+     */
+    it('is not sent a second time when the board behind a kept one lands after the save', async () => {
+      twoCells()
+      /* this device has a kept board */
+      await createSupabaseAdapter().reload!()
+      const { s, a, day, typed, cells } = room()
+      let release!: () => void
+      held = new Promise<void>((r) => (release = r))
+      /* the room opens on it at once, and the fresh board behind it is slow */
+      await s.init(a)
+      held = null
+      await s.refresh()
+      await s.saveLog(typed('quad', 25))
+      expect(cells()).toEqual(['quad = 25'])
+      release()
+      await settle()
+      expect(day().entries).toEqual(saved)
+      calls.length = 0
+      await s.saveLog(typed('calf', 6))
+      expect(cells()).toEqual(['calf = 6'])
+    })
+
+    /**
+     * ⚠️ AND WITH THE SAVE STILL ON ITS WAY. The first load landing between a cell write being sent
+     * and being answered wiped the typed cell off the screen; the write then succeeded, and the
+     * next cell typed on that day sent the wiped one back to its old value. The store's first
+     * load puts what was typed while it was out back on top, as every other arrival does.
+     */
+    it('stays on screen, and is not sent back, when the first load lands while its save is still out', async () => {
+      twoCells()
+      const { s, a, day, typed, cells } = room()
+      let release!: () => void
+      held = new Promise<void>((r) => (release = r))
+      const opened = s.init(a)
+      held = null
+      await s.refresh()
+      /* the cell is typed and its save is sent, and not yet answered */
+      let answer!: () => void
+      writing = new Promise<void>((r) => (answer = r))
+      const saving = s.saveLog(typed('quad', 25))
+      release()
+      await opened
+      expect(day().entries).toEqual(saved)
+      answer()
+      await saving
+      writing = null
+      calls.length = 0
+      await s.saveLog(typed('calf', 6))
+      expect(cells()).toEqual(['calf = 6'])
+    })
   })
 })

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CircuitState, Person } from '../types'
 
 /**
  * Circuits: what changing your circuits tells the Circuit's own board (OPEN-DECISIONS §30f).
@@ -38,9 +39,21 @@ vi.mock('../../finance/client', () => ({
     },
   }),
 }))
-const { refresh } = vi.hoisted(() => ({ refresh: vi.fn(async () => undefined) }))
+/** the Circuit's board once the server has answered: nobody on it, and no mark that a load failed */
+const NO_BOARD: CircuitState = {
+  people: [],
+  logs: [],
+  movies: [],
+  watchlist: [],
+  groupsLoaded: true,
+}
+const { refresh, board } = vi.hoisted(() => ({
+  refresh: vi.fn(async () => undefined),
+  /* what the store holds — a test replaces it and draws the panel again, see `boardLands` */
+  board: { now: { people: [], logs: [], movies: [], watchlist: [] } as CircuitState },
+}))
 vi.mock('../store', () => ({
-  useCircuit: () => ({ people: [], logs: [], movies: [], watchlist: [] }),
+  useCircuit: () => board.now,
   circuitStore: { refresh },
 }))
 vi.mock('../toast', () => ({ showToast: () => undefined }))
@@ -60,11 +73,19 @@ beforeEach(() => {
   refresh.mockClear()
   sessionStorage.clear()
   answers = { my_circuits: ok([CREW]), my_person_claims: ok([]) }
+  board.now = NO_BOARD
 })
 afterEach(cleanup)
 
 async function open() {
-  render(<CircuitsPanel />)
+  const view = render(<CircuitsPanel />)
+  await settle()
+  return view
+}
+/** the store's board changes and the panel is drawn from it again — the stand-in is not subscribed */
+async function boardLands(view: RenderResult, next: CircuitState) {
+  board.now = next
+  view.rerender(<CircuitsPanel />)
   await settle()
 }
 const type = (placeholder: string, value: string) =>
@@ -140,5 +161,147 @@ describe('changing your circuits brings the Circuit’s board up to date', () =>
     type('Your name in this circuit', 'Quill')
     await press(/^Add$/)
     expect(refresh).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * What is left of §30f once the board is read again (review, 10 Dec 2026): the list of circuits is
+ * a far smaller read than the board, so it lands first. For that gap a circuit just joined has a
+ * card and a board that does not know about it yet — and the card offered ➕ Add me beside the claim
+ * the join had just filed. A name typed there made the second board.
+ */
+describe('➕ Add me is offered only by a board that has answered', () => {
+  const NAME = 'Your name in this circuit'
+  const addMe = () => screen.getByRole('button', { name: '➕ Add me' }) as HTMLButtonElement
+  /** an unclaimed person in The Crew, and the caller's request to be them */
+  const SAM: Person = {
+    id: 'p-sam',
+    name: 'Sam',
+    color: '#7c6af7',
+    exercises: [],
+    colLabels: [],
+    ownerUserId: null,
+    groupIds: ['g1'],
+  }
+  const ASKED = {
+    id: 'c1',
+    person_id: 'p-sam',
+    person_name: 'Sam',
+    status: 'pending',
+    requested_at: '2026-12-10T12:00:00Z',
+  }
+  /** a board read that stays out until the test lands it */
+  function slowBoard() {
+    let land!: () => void
+    refresh.mockImplementationOnce(() => new Promise<undefined>((r) => (land = () => r(undefined))))
+    return () => land()
+  }
+
+  /* ⚠️ the form was keyed on which card had been pressed and nothing else, so it stayed when the
+     card stopped offering — with Add still live and its ✕ Cancel gone with the button */
+  it('takes the form away when the board lands and the card stops offering', async () => {
+    /* the list has landed, the request with it; the board has not, so nobody is on it yet */
+    answers.my_person_claims = ok([ASKED])
+    const view = await open()
+    await press('➕ Add me')
+    type(NAME, 'Sammy')
+    expect(screen.getByRole('button', { name: /^Add$/ })).toBeTruthy()
+    await boardLands(view, { ...NO_BOARD, people: [SAM] })
+    expect(screen.getByText('Waiting for an admin to confirm you are Sam')).toBeTruthy()
+    expect(screen.queryByPlaceholderText(NAME)).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Add$/ })).toBeNull()
+    expect(calls).not.toContain('add_self_to_circuit')
+  })
+
+  it('cannot be pressed while a change to your circuits is still being read back', async () => {
+    const land = slowBoard()
+    await open()
+    type('Paste a join code', 'ABC123')
+    await press('Join')
+    /* the list is back and the board is not */
+    expect(addMe().disabled).toBe(true)
+    await press('➕ Add me')
+    expect(screen.queryByPlaceholderText(NAME)).toBeNull()
+    land()
+    await settle()
+    expect(addMe().disabled).toBe(false)
+    await press('➕ Add me')
+    expect(screen.getByPlaceholderText(NAME)).toBeTruthy()
+  })
+
+  /* a form opened before the change stays where it is, and waits like the button does */
+  it('will not send a form that was already open until the board has answered', async () => {
+    const land = slowBoard()
+    await open()
+    await press('➕ Add me')
+    type(NAME, 'Quill')
+    type('Circuit name (e.g. The Crew)', 'Band')
+    await press('Create')
+    expect((screen.getByRole('button', { name: /^Add$/ }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.keyDown(screen.getByPlaceholderText(NAME), { key: 'Enter' })
+    await settle()
+    expect(calls).not.toContain('add_self_to_circuit')
+    land()
+    await settle()
+    await press(/^Add$/)
+    expect(calls).toContain('add_self_to_circuit')
+  })
+
+  /* ⚠️ the read-back REJECTING, which the store's own refresh never does and a stand-in can: a
+     wait that only ends on success is a button that is dead until the room is left */
+  it('can be pressed again when the read-back fails', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      refresh.mockRejectedValueOnce(new Error('the board threw'))
+      await open()
+      type('Paste a join code', 'ABC123')
+      await press('Join')
+      expect(addMe().disabled).toBe(false)
+      await press('➕ Add me')
+      expect(screen.getByPlaceholderText(NAME)).toBeTruthy()
+      /* and it is said somewhere, since nothing awaits this to hear it */
+      expect(logged).toHaveBeenCalledTimes(1)
+    } finally {
+      logged.mockRestore()
+    }
+  })
+
+  /* ⚠️ the room draws this panel anew for each tab, so a wait kept in the panel started again at
+     nothing on a look at the Board and back — with the join's board read still out */
+  it('is still held after a look at another tab and back', async () => {
+    const land = slowBoard()
+    const view = await open()
+    type('Paste a join code', 'ABC123')
+    await press('Join')
+    expect(addMe().disabled).toBe(true)
+    view.unmount()
+    await open()
+    expect(addMe().disabled).toBe(true)
+    land()
+    await settle()
+    expect(addMe().disabled).toBe(false)
+  })
+
+  /* ⚠️ on a device with no kept board the list of circuits lands before the first board does,
+     and until it did every card read "nobody of yours is on this" off a board with nobody on it */
+  it('is not offered before the board has answered at all', async () => {
+    board.now = { people: [], logs: [], movies: [], watchlist: [] }
+    const view = await open()
+    /* the card is there, and says nothing yet about whether you are on it */
+    expect(screen.getByRole('button', { name: 'Leave' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '➕ Add me' })).toBeNull()
+    await boardLands(view, NO_BOARD)
+    expect(addMe().disabled).toBe(false)
+  })
+
+  /* "you are not on this board" is read off the board, and one that did not load cannot say it —
+     the same reason nothing is offered when who you are could not be read */
+  it('is not offered on a board that did not load, which says so and offers Retry', async () => {
+    board.now = { ...NO_BOARD, loadFailed: ['circuit_people'] }
+    await open()
+    expect(screen.queryByRole('button', { name: '➕ Add me' })).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain('Couldn’t load the board.')
+    await press('Retry')
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 })
