@@ -199,12 +199,14 @@ vi.mock('../lab/social/useLabRoom', async (orig) => {
   }
 })
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyRules = Rules<any, any>
 const SEQ = 5
 
-/** a game a few moves in: each side plays the first of `cands` its rules allow, `plies` times */
-function playedIn(rules: AnyRules, plies: number, cands: unknown[], g = rules.fresh('versus')) {
+/**
+ * a game a few moves in: each side plays the first of `cands` its rules allow, `plies` times.
+ * Generic over the toy, like `callTable` below: a `Rules<G, M>` is invariant in both, so no one
+ * type takes every toy's rules, and each helper here keeps the game and move it was handed.
+ */
+function playedIn<G, M>(rules: Rules<G, M>, plies: number, cands: M[], g = rules.fresh('versus')) {
   for (let k = 0; k < plies; k++) {
     const by = rules.turn(g) as Seat
     const m = cands.find((x) => rules.legal(g, x, by))
@@ -275,9 +277,11 @@ const overName = (a: number, b: number) =>
   `${'abcdefgh'[(colOf(a) + colOf(b)) / 2]}${8 - (rowOf(a) + rowOf(b)) / 2}`
 
 /** what went to lab-move, read the way the server reads it */
-const sent = (rules: AnyRules) =>
+const sent = <G, M>(rules: Rules<G, M>) =>
   net.sends.map(([id, at, m]) => [id, at, JSON.stringify(rules.readMove(m))])
-const wire = (rules: AnyRules, m: unknown) => [['m1', SEQ, JSON.stringify(rules.readMove(m))]]
+const wire = <G, M>(rules: Rules<G, M>, m: unknown) => [
+  ['m1', SEQ, JSON.stringify(rules.readMove(m))],
+]
 /** is there a Send of any kind to press: the corner after the board, or a button saying Send */
 const sendLeft = () =>
   !!document.querySelector('.match-send') ||
@@ -309,7 +313,7 @@ const press = (el: Element) => act(() => void fireEvent.click(el))
 const key = (el: Element, k: string) => act(() => void fireEvent.keyDown(el, { key: k }))
 
 /** after the act: it went once, as this move, and nothing is left to send */
-const wentOnTap = (rules: AnyRules, m: unknown) => {
+const wentOnTap = <G, M>(rules: Rules<G, M>, m: unknown) => {
   expect(sendLeft()).toBe(false)
   expect(sent(rules)).toEqual(wire(rules, m))
   expect(screen.getByText('Sending your move…')).toBeTruthy()
@@ -1084,7 +1088,7 @@ describe('from-then-to boards send on the tap that completes the move', () => {
 describe('Fences: a step on the tap, a fence by touch on the second tap', () => {
   const settings = { size: 9 }
   /** each side steps forward once: seat 0 from e1 to e2, seat 1 from e9 to e8 */
-  const twoSteps = (rules: AnyRules) =>
+  const twoSteps = <G, M>(rules: Rules<G, M>) =>
     rules.decode({
       n: 9,
       moves: [
@@ -1539,6 +1543,40 @@ describe('a labelled press sends on the press', () => {
       await settle()
       expect(screen.getByRole('button', { name: 'Die 3 showing 6' })).toBeTruthy()
       unasked()
+    })
+
+    it('dice picked but never sent do not outlive their roll: the next roll starts with none kept', async () => {
+      await open(YachtDemo, 'yacht', {}, sixes())
+      await press(screen.getByRole('button', { name: 'Die 1 showing 6' }))
+      expect(screen.getByRole('button', { name: 'Die 1 showing 6, kept' })).toBeTruthy()
+      // the same turn played elsewhere, as above: a different five dice, and no pick made on them
+      net.view = {
+        ...(net.view as MatchView),
+        seq: SEQ + 2,
+        state: rules().encode(
+          rules().decode({
+            log: [
+              [1, 1, 2, 3, 4],
+              [9, 0],
+              [2, 2, 3, 4, 5],
+              [9, 1],
+              [6, 6, 1, 2, 3],
+              [9, 5],
+              [3, 3, 1, 2, 4],
+              [9, 2],
+              [6, 6, 6, 1, 2],
+            ],
+          }),
+        ),
+      }
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      await settle()
+      expect(screen.getByRole('button', { name: 'Die 3 showing 6' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /, kept$/ })).toBeNull()
+      expect(net.sends).toEqual([])
     })
   })
 
