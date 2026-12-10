@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SettingsMenu } from '../components/SettingsMenu'
 import type { PartyHere } from '../party/party'
-import { NavStrip } from './NavStrip'
+import { NavStrip, STRIP_HERE } from './NavStrip'
 import { menuFor, navFor, type Section, type Viewer } from './places'
 
 /**
@@ -142,6 +142,26 @@ describe('a group', () => {
     expect(screen.queryByRole('link', { name: /Circuit/ })).toBeNull()
   })
 
+  /**
+   * ⚠️ A PRESS THE ROOM KEEPS TO ITSELF IS STILL A PRESS SOMEWHERE ELSE. The piano roll stops the
+   * pointerdown on a note it is about to drag and a canvas window stops the one on its resize
+   * handle, and neither moves focus — so a listener that waited for the press to come back up
+   * never heard it, and the panel stayed open over the room being edited.
+   */
+  it('closes on a press the room under it keeps to itself', () => {
+    render(
+      <div>
+        <nav>
+          <NavStrip places={navFor(member)} active="home" onGo={() => {}} whoIsWhere={{}} />
+        </nav>
+        <div data-testid="note" onPointerDown={(e) => e.stopPropagation()} />
+      </div>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Trackers/ }))
+    fireEvent.pointerDown(screen.getByTestId('note'))
+    expect(screen.queryByRole('link', { name: /Circuit/ })).toBeNull()
+  })
+
   it('closes when you go somewhere, by any route', () => {
     const { view } = strip()
     fireEvent.click(screen.getByRole('button', { name: /Trackers/ }))
@@ -179,12 +199,197 @@ describe('a group', () => {
     expect(down.defaultPrevented).toBe(true)
   })
 
+  /**
+   * ⚠️ A CLICK HERE MOVES NO FOCUS, WHICH IS SAFARI. A mouse press on a button there leaves focus
+   * on <body>, and Escape was an onKeyDown on the ▾ and the panel — so it was heard only while
+   * focus was inside them, and after a mouse open it did nothing.
+   *
+   * ⚠️ FROM <body>, NEVER FROM `window`. A key pressed with nothing focused starts at the body,
+   * and an event dispatched ON window makes window the target, where capture and bubble collapse
+   * into the order listeners were added (CLAUDE.md §2) — which would say nothing about a listener
+   * that works by going first.
+   */
+  it('closes on Escape with focus outside it, and hands focus to its button', () => {
+    strip()
+    const play = screen.getByRole('button', { name: /Play/ })
+    fireEvent.click(play)
+    expect(document.activeElement).toBe(document.body)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(document.getElementById('nav-group-play')).toBeNull()
+    expect(document.activeElement).toBe(play)
+  })
+
+  /**
+   * ⚠️ THE ROOMS LISTEN FOR ESCAPE ON `window` AND DO NOT ASK WHETHER IT WAS USED. The piano roll
+   * closes its editor on it and Paint drops the selection, so an Escape that was only marked
+   * handled closed the panel and did that as well. `heard` is one of those listeners.
+   */
+  it('spends that Escape, so a room listening on window never hears it', () => {
+    strip()
+    const heard = vi.fn()
+    const escapes = () =>
+      heard.mock.calls.filter(([e]) => (e as KeyboardEvent).key === 'Escape').length
+    window.addEventListener('keydown', heard)
+    try {
+      /* with nothing focused, and with focus on a room in the panel */
+      fireEvent.click(screen.getByRole('button', { name: /Play/ }))
+      const loose = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      act(() => void document.body.dispatchEvent(loose))
+      expect(loose.defaultPrevented).toBe(true)
+      const trackers = screen.getByRole('button', { name: /Trackers/ })
+      trackers.focus()
+      fireEvent.keyDown(trackers, { key: 'ArrowDown' })
+      fireEvent.keyDown(screen.getByRole('link', { name: /Circuit/ }), { key: 'Escape' })
+      expect(document.getElementById('nav-group-trackers')).toBeNull()
+      expect(escapes()).toBe(0)
+      /* and with no group open the key is the room's again, so `heard` was not simply deaf */
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(escapes()).toBe(1)
+    } finally {
+      window.removeEventListener('keydown', heard)
+    }
+  })
+
+  /**
+   * ⚠️ WHY THAT LISTENER CAPTURES. Heard on the way back up instead, the key reaches the document
+   * only after everything under React's root has had it — and one handler there that keeps its
+   * keys to itself, which App's arrow-key note tells every such handler to remember to do, would
+   * leave an open panel that Escape cannot close.
+   */
+  it('takes Escape before a handler under React’s root can keep it', () => {
+    render(
+      <nav onKeyDown={(e) => e.stopPropagation()}>
+        <NavStrip places={navFor(member)} active="home" onGo={() => {}} whoIsWhere={{}} />
+      </nav>,
+    )
+    const trackers = screen.getByRole('button', { name: /Trackers/ })
+    trackers.focus()
+    fireEvent.keyDown(trackers, { key: 'ArrowDown' })
+    fireEvent.keyDown(screen.getByRole('link', { name: /Circuit/ }), { key: 'Escape' })
+    expect(document.getElementById('nav-group-trackers')).toBeNull()
+    expect(document.activeElement).toBe(trackers)
+  })
+
+  /**
+   * ⚠️ FOCUS GOING NOWHERE IS NOT FOCUS LEAVING. Safari takes focus away on a mouse press rather
+   * than giving it to the link or button pressed, so a blur whose relatedTarget is null arrives
+   * on mousedown — and closing on it unmounted the panel before the click, so the room pressed
+   * was never gone to.
+   */
+  it('stays open when focus goes nowhere, so the press that follows still lands', () => {
+    const { onGo } = strip()
+    const trackers = screen.getByRole('button', { name: /Trackers/ })
+    trackers.focus()
+    fireEvent.keyDown(trackers, { key: 'ArrowDown' })
+    const circuit = screen.getByRole('link', { name: /Circuit/ })
+    expect(document.activeElement).toBe(circuit)
+    act(() => circuit.blur())
+    expect(document.activeElement).toBe(document.body)
+    expect(document.getElementById('nav-group-trackers')).not.toBeNull()
+    fireEvent.click(screen.getByRole('link', { name: /Ratings/ }))
+    expect(onGo).toHaveBeenCalledWith('ratings')
+  })
+
+  it('closes when focus lands somewhere else, as Tab does walking out of it', () => {
+    strip()
+    const trackers = screen.getByRole('button', { name: /Trackers/ })
+    trackers.focus()
+    fireEvent.keyDown(trackers, { key: 'ArrowDown' })
+    expect(document.getElementById('nav-group-trackers')).not.toBeNull()
+    act(() => screen.getByRole('link', { name: /Home/ }).focus())
+    expect(document.getElementById('nav-group-trackers')).toBeNull()
+  })
+
+  /**
+   * ⚠️ AND WHEN FOCUS WAS NEVER INSIDE IT, which a blur on the group cannot see. Opened by a mouse
+   * in Safari, focus is on <body>; a dialog opened by a key then takes focus as it mounts. The
+   * group has to close under it, or the dialog's first Escape is spent on the group instead.
+   */
+  it('closes when focus lands somewhere else without ever having been inside', () => {
+    strip()
+    fireEvent.click(screen.getByRole('button', { name: /Trackers/ }))
+    expect(document.activeElement).toBe(document.body)
+    act(() => screen.getByRole('link', { name: /Home/ }).focus())
+    expect(document.getElementById('nav-group-trackers')).toBeNull()
+  })
+
+  /**
+   * ⚠️ THE ROOM YOU ARE IN GOES NOWHERE, so App's move-focus-to-<main> does not run — and closing
+   * unmounts the link that had focus. Every other way out of a group hands focus somewhere.
+   */
+  it('hands focus to its button when you choose the room you are already in', () => {
+    const { onGo } = strip({ active: 'circuit' })
+    const trackers = screen.getByRole('button', { name: /Trackers/ })
+    trackers.focus()
+    fireEvent.keyDown(trackers, { key: 'ArrowDown' })
+    const circuit = screen.getByRole('link', { name: /Circuit/ })
+    expect(document.activeElement).toBe(circuit)
+    fireEvent.click(circuit)
+    expect(onGo).toHaveBeenCalledWith('circuit')
+    expect(document.getElementById('nav-group-trackers')).toBeNull()
+    expect(document.activeElement).toBe(trackers)
+  })
+
+  it('and leaves focus for the page to take when the room is another one', () => {
+    strip({ active: 'circuit' })
+    const trackers = screen.getByRole('button', { name: /Trackers/ })
+    trackers.focus()
+    fireEvent.keyDown(trackers, { key: 'ArrowDown' })
+    fireEvent.click(screen.getByRole('link', { name: /Ratings/ }))
+    expect(document.getElementById('nav-group-trackers')).toBeNull()
+    expect(document.activeElement).not.toBe(trackers)
+  })
+
   it('says it holds the room you are in', () => {
     strip({ active: 'chronicle' })
     const trackers = screen.getByRole('button', { name: /Trackers/ })
     expect(trackers.className).toContain('is-current')
     expect(trackers.textContent).toContain('you are in Chronicle')
     expect(screen.getByRole('button', { name: /Play/ }).className).not.toContain('is-current')
+  })
+})
+
+/**
+ * ⚠️ TWO THINGS OUTSIDE THIS FILE READ THE STRIP, AND BOTH WENT ON READING THE OLD ONE. Each
+ * looked for a link per room. A grouped room's link exists only while its panel is open and a
+ * ⚙ menu place has none, so both found a fraction of what they were after and said nothing.
+ */
+describe('what the strip tells the rest of the page', () => {
+  /* App scrolls this into view when the room changes, so the strip shows where you are */
+  it('marks where you are: the place’s own link, or the ▾ of the group it is under', () => {
+    for (const v of everyViewer) {
+      for (const place of navFor(v)) {
+        strip({ v, active: place.id })
+        const here = document.querySelector(STRIP_HERE)
+        const said = `${place.id} for ${JSON.stringify(v)}`
+        if (place.group === 'menu') expect(here, said).toBeNull()
+        else if (place.group === null) {
+          expect(here?.tagName, said).toBe('A')
+          expect(here?.getAttribute('href'), said).toBe(`#${place.id}`)
+        } else {
+          expect(here?.tagName, said).toBe('BUTTON')
+          expect(here?.getAttribute('aria-controls'), said).toBe(`nav-group-${place.group}`)
+          /* and only the ▾ with the panel open, where the room's own link is current too */
+          fireEvent.click(here!)
+          const inPanel = document.querySelector(`#nav-group-${place.group} a[aria-current="page"]`)
+          expect(inPanel, said).not.toBeNull()
+          expect([...document.querySelectorAll(STRIP_HERE)], said).toEqual([here])
+        }
+        cleanup()
+      }
+    }
+  })
+
+  /* scripts/mobile-audit.js sweeps the rooms this names, at a width where the strip is hidden */
+  it('names every place it was given, the ⚙ menu’s and a closed group’s included', () => {
+    for (const v of everyViewer) {
+      strip({ v })
+      expect(
+        document.querySelector('nav [data-places]')?.getAttribute('data-places')?.split(' '),
+        JSON.stringify(v),
+      ).toEqual(navFor(v).map((p) => p.id))
+      cleanup()
+    }
   })
 })
 

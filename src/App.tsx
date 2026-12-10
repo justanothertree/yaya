@@ -43,7 +43,7 @@ import {
   sectionOf,
   type Section,
 } from './nav/places'
-import { NavStrip } from './nav/NavStrip'
+import { NavStrip, STRIP_HERE } from './nav/NavStrip'
 import { whenFollowed } from './nav/followHere'
 import { isTypingTarget } from './nav/typing'
 import {
@@ -1489,9 +1489,11 @@ export default function App() {
   // Swipe still works where it's asked for and scoped to an element: Snake's controls, the
   // nav link strip, the sub-tab strips.
 
-  // Keep active nav link visible in the top bar on section change
+  // Keep where you are visible in the top bar on section change: the room's own link, or the ▾
+  // of the group it is under. The selector lives beside the strip's markup — see STRIP_HERE for
+  // what happened while it lived here. A ⚙ menu place has nothing on the strip to show.
   useEffect(() => {
-    const el = document.querySelector('.nav-links a[aria-current="page"]') as HTMLElement | null
+    const el = document.querySelector<HTMLElement>(STRIP_HERE)
     el?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
   }, [active])
 

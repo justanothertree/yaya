@@ -4,6 +4,24 @@ import { occupancy } from '../party/whereEveryone'
 import { stripOf, type GroupId, type Place, type Section } from './places'
 
 /**
+ * What on the strip says where you are: the current place's own link, or the ▾ of the group
+ * holding it. App scrolls it into view when the room changes.
+ *
+ * ⚠️ KEPT BESIDE THE MARKUP IT DESCRIBES, BECAUSE IN APP IT WENT STALE WITHOUT A SOUND. It was
+ * `.nav-links a[aria-current="page"]`, written when every room had a link of its own. A grouped
+ * room's link exists only while its panel is open, so for every room under a ▾ it matched
+ * nothing and the effect did nothing: where the strip overflows — a narrow desktop window at a
+ * large text size — the lit ▾ stayed under the edge fade. NavStrip.test.tsx asks this of every
+ * place on the strip.
+ *
+ * `>` keeps an open panel's own aria-current link out of it — that link is inside `.nav-links`
+ * too, and it is the ▾ that has to be on screen. A ⚙ menu place has nothing on the strip, and
+ * matches nothing.
+ */
+export const STRIP_HERE =
+  '.nav-links > a[aria-current="page"], .nav-links .nav-group-btn.is-current'
+
+/**
  * The desktop strip: a link per place of its own, and a ▾ per group (OPEN-DECISIONS §30b).
  *
  * ⚠️ IT DRAWS WHAT IT IS GIVEN. `places` is `navFor(viewer)`, the list the phone launcher and the
@@ -77,18 +95,79 @@ export function NavStrip({
     if (!open) return
     const close = () => setOpen(null)
     const links = linksRef.current
+    /** the open group: its ▾ and its panel */
+    const group = () => scrollRef.current?.querySelector('.nav-group.is-open')
+    const inGroup = (at: EventTarget | null) => !!at && !!group()?.contains(at as Node)
+    /**
+     * ⚠️ CAPTURED, LIKE `escape` BELOW AND FOR THE SAME REASON. A room is allowed to keep a press
+     * to itself — the piano roll stops the pointerdown on a note it is about to drag, a canvas
+     * window stops the one on its resize handle — and React stops it at its root, so heard on the
+     * way back up this never ran. Those presses move no focus either, so nothing else closed the
+     * panel: it stayed open over the room being edited, and the next Escape was spent on it.
+     */
     const outside = (e: PointerEvent) => {
-      const at = e.target as Node | null
-      if (at && scrollRef.current?.querySelector('.nav-group.is-open')?.contains(at)) return
+      if (!inGroup(e.target)) close()
+    }
+    /**
+     * ⚠️ FOCUS LANDING SOMEWHERE ELSE CLOSES IT; FOCUS GOING NOWHERE DOES NOT. This was an onBlur
+     * on the group that closed whenever focus left for anything outside it, and nothing at all
+     * counted as outside. Safari does not focus a link or a button on a mouse press, it takes
+     * focus away — so with focus in a group by keyboard, pressing one of its rooms closed the
+     * panel on mousedown, before the click, and nothing navigated; and pressing the ▾ to close
+     * it closed it and then opened it again. Chrome did the same for a press in the panel's own
+     * padding. A press anywhere else is `outside`'s already.
+     *
+     * ⚠️ ASKED OF THE DOCUMENT, NOT OF THE GROUP, because a blur needs focus to have been inside
+     * to begin with — and after a mouse press on the ▾ in Safari it never was. Tab walking out
+     * past the panel lands on something, and so does a dialog opened by a key (? for What's
+     * here), which takes focus as it mounts. That second one is what `escape` below relies on.
+     */
+    const elsewhere = (e: FocusEvent) => {
+      if (!inGroup(e.target)) close()
+    }
+    /**
+     * ⚠️ ESCAPE IS HEARD AT THE DOCUMENT, WHEREVER FOCUS IS. It was an onKeyDown on the ▾ and on
+     * the panel, which hear a key only while focus is inside them — and Safari leaves focus on
+     * <body> after a mouse press, so there Escape did nothing at all.
+     *
+     * ⚠️ AND IT IS SPENT HERE. The rooms listen for Escape on `window` and do not ask whether it
+     * was used: the piano roll closes its editor, Paint drops the selection. `preventDefault`
+     * alone closed the panel AND did that. Stopped at the document, the key never reaches a
+     * bubble listener on window.
+     *
+     * ⚠️ IN THE CAPTURE PHASE, because the panel is what is on top of the screen and the press is
+     * meant for it: capturing takes the key before anything under React's root can act on it, or
+     * stop it short of here. And on `document` rather than `window`, so the photo viewer — which
+     * captures on window, and sits over everything — is still asked first, by where it listens
+     * rather than by who happened to mount first.
+     *
+     * ⚠️ WHICH WOULD ROB A DIALOG, IF A GROUP COULD BE OPEN UNDER ONE. Modal and What's here
+     * close on Escape from window's bubble phase, after this in either phase. A group cannot be
+     * open there: the press that opens a dialog is a press outside the group, and a dialog takes
+     * focus as it mounts, which is `elsewhere`.
+     *
+     * (`globalThis.KeyboardEvent`: this file imports React's type under that name, and this one
+     * is the browser's.)
+     */
+    const escape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      const button = group()?.querySelector<HTMLElement>('.nav-group-btn')
       close()
+      button?.focus()
     }
     links?.addEventListener('scroll', close, { passive: true })
     window.addEventListener('resize', close)
-    document.addEventListener('pointerdown', outside)
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('focusin', elsewhere)
+    document.addEventListener('keydown', escape, true)
     return () => {
       links?.removeEventListener('scroll', close)
       window.removeEventListener('resize', close)
-      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('focusin', elsewhere)
+      document.removeEventListener('keydown', escape, true)
     }
   }, [open])
 
@@ -106,6 +185,13 @@ export function NavStrip({
       className={
         'nav-scroll' + (more.l && !open ? ' can-l' : '') + (more.r && !open ? ' can-r' : '')
       }
+      /* ⚠️ EVERY PLACE IT WAS GIVEN, SAID WHERE A SCRIPT CAN READ IT. scripts/mobile-audit.js
+         walks the rooms the nav offers, and it used to find them as links in here. A grouped
+         room is a link only while its panel is open and a ⚙ menu place is never one, so the
+         sweep visited two or three rooms and called the site clean. This is the list itself —
+         the one the phone launcher and the ⚙ menu also draw from — so it cannot be short of a
+         room either of them shows. */
+      data-places={places.map((p) => p.id).join(' ')}
     >
       {/* the arrows are a pointer affordance: touch already swipes this strip, and the keyboard
           reaches the links by tabbing (which scrolls them into view), so they stay out of the
@@ -191,7 +277,9 @@ function PlaceLink({
  *
  * ⚠️ A DISCLOSURE, NOT A MENU. These are links to pages, so they stay links. `role="menu"` would
  * make a screen reader expect arrow keys alone and take Tab away. Up and Down move between the
- * rooms as a convenience, and Escape closes the panel and returns focus to the button.
+ * rooms as a convenience, and Escape closes the panel and returns focus to the button. Escape
+ * and "focus went somewhere else" are NavStrip's, asked of the document while a group is open —
+ * neither can be heard from in here when focus is not in here, which is where Safari leaves it.
  */
 function Group({
   id,
@@ -262,10 +350,6 @@ function Group({
       focusFirst.current = true
       onToggle(id, e.currentTarget)
     }
-    if (e.key === 'Escape' && open) {
-      e.preventDefault()
-      onClose()
-    }
   }
   const onPanelKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const all = links()
@@ -275,21 +359,10 @@ function Group({
       const step = e.key === 'ArrowDown' ? 1 : -1
       all[(at + step + all.length) % all.length]?.focus()
     }
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      onClose()
-      buttonRef.current?.focus()
-    }
   }
 
   return (
-    <span
-      className={'nav-group' + (open ? ' is-open' : '')}
-      /* focus leaving the group closes it, so Tab never walks out past an open panel */
-      onBlur={(e) => {
-        if (open && !e.currentTarget.contains(e.relatedTarget as Node | null)) onClose()
-      }}
-    >
+    <span className={'nav-group' + (open ? ' is-open' : '')}>
       <button
         ref={buttonRef}
         type="button"
@@ -327,6 +400,12 @@ function Group({
                 onClick={() => {
                   onGo(place.id)
                   onClose()
+                  /* ⚠️ THE ROOM YOU ARE ALREADY IN GOES NOWHERE, so nothing else takes focus.
+                     Closing unmounts this link and focus fell to <body> with it — and on the
+                     canvas, pressing the room you are in is how you pan back to its window, so
+                     it is a press people make. A real change of room is App's to handle: it
+                     moves focus to <main>, and this must not fight it. */
+                  if (place.id === active) buttonRef.current?.focus()
                 }}
                 aria-current={active === place.id ? 'page' : undefined}
                 style={ring?.style}
