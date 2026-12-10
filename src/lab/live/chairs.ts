@@ -28,8 +28,9 @@
  * leave, the next person to sit takes over. So there is a captain whenever anybody is seated, and
  * a captain who goes is replaced the moment they are gone, with nobody voting on it.
  *
- * The REFEREE runs a round's play on the relay: the lowest id among the round's starters who is
- * linked to it and not away, so never a watcher. referee.ts chooses it and hands it over.
+ * The REFEREE runs a round's play on the relay: a starter, never a watcher, who claims the role
+ * when it is free (the lowest id among the starters linked to it and not away) and keeps it until
+ * they go. referee.ts has the rule, and how every tab comes to hold the same claim.
  *
  *
  * ⚠️ `since` IS A SEQ, NOT A CLOCK. The captain is decided by who sat first, and the host who

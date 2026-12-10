@@ -10,13 +10,13 @@
  * B), so no browser ever holds another seat's cards.
  *
  *
- * ⚠️ THE REFEREE IS THE LOWEST ID AMONG THE ROUND'S STARTERS WHO ARE LINKED AND NOT AWAY — NEVER A
- * WATCHER. Starters are the people the round began with (chairs.ts's `round.starters`), so a watcher
- * never referees however low their id, and a watcher who wanders off — following the bus to another
- * toy, which closes their link — changes nothing. Linked is the relay's word, not the call's: a
- * starter whose link is down cannot run anything. And away is what somebody has said of themselves
- * (a hidden tab, whose timers the browser slows to a crawl), so the role goes to somebody whose
- * game is actually running.
+ * ⚠️ THE ROLE IS CLAIMED BY THE LOWEST ID AMONG THE ROUND'S STARTERS WHO ARE LINKED AND NOT AWAY —
+ * NEVER A WATCHER. Starters are the people the round began with (chairs.ts's `round.starters`), so
+ * a watcher never referees however low their id, and a watcher who wanders off — following the bus
+ * to another toy, which closes their link — changes nothing. Linked is the relay's word, not the
+ * call's: a starter whose link is down cannot run anything. And away is what somebody has said of
+ * themselves (a hidden tab, whose timers the browser slows to a crawl), so the role goes to
+ * somebody whose game is actually running.
  *
  * ⚠️ THE ROLE CHANGES HANDS ONLY WHEN ITS HOLDER GOES, AND NEVER COMES BACK BY ITSELF. Every tab
  * holds the claim it believes (`Epoch`: a count and whose it is). When the holder's link closes or
@@ -41,23 +41,34 @@
  * is not it, so it follows nobody for the rest of the round. Worse, a referee whose link dropped
  * and came back after the role moved holds its own old claim, and by its own link the role is
  * still its own: two browsers would run the game. So the arrival tells the room what it holds,
- * UNCLAIMED included, which is how it asks; every tab holding newer says theirs back, to it alone;
- * and a tab that comes to hold a claim from a back tells the room in turn, because a back reached
- * it alone, the room may be as far behind as it was, and whoever knew may have gone. A claim is
- * never answered: whoever made it told the room what it held when its link opened, and was
- * answered then.
+ * UNCLAIMED included, which is how it asks; every tab holding newer says theirs back, to that
+ * account alone (the relay's `to`, which it strips, so how a claim was said travels inside it,
+ * `Said`); and a tab that comes to hold a claim from a back tells the room in turn, because a back
+ * reached it alone, the room may be as far behind as it was, and whoever knew may have gone. A
+ * claim is never answered: whoever made it told the room what it held when its link opened, and
+ * was answered then. Answering claims as well turned nothing red but the test that says so, since
+ * a claim reaches every socket in the room in order and a socket out of it asks when it opens.
+ * What the relay drops past its rate windows, without a word, answering would not repair either:
+ * a dropped claim reaches nobody to answer it. That is step 6's (the doc's step 5, Left).
  *
  * What that costs is bounded by the door, which lets eight sockets into a room however many are
- * on the call (labDoor.mjs's LAB): an arrival costs its tell, a back from each of the seven others
- * holding newer and one tell more, and a tab that blips holding what the room holds costs its tell
- * alone. The sweep that found the splits, and the rules it replaced, are in the doc's step 5.
+ * on the call (labDoor.mjs's LAB): in a room that agrees, an arrival costs its tell, a back from
+ * each of the seven others holding newer and one tell more, and a tab that blips holding what the
+ * room holds costs its tell alone. The sweep that found the splits, what the rules cost there, and
+ * the rules they replaced are in the doc's step 5.
+ *
+ * And what it does not avoid: an arrival works out whether the role is free before any back can
+ * reach it, so a starter coming back to a room whose role moved while it was gone claims the next
+ * epoch from what it last held, and with a lower id than the holder's it takes the role at that
+ * epoch (`takes`): one handover more, on every tab alike (5.7). Waiting a back's round trip first
+ * is a timer, and step 6's to weigh.
  *
  * ⚠️ TWO CLAIMS AT ONCE ARE SETTLED THE SAME WAY ON EVERY TAB (`takes`): the higher epoch, then the
  * lower id — room.ts's `newer`, imported, as chairs.ts imports `lowest`, so the three roles break
  * ties on ids one way. Two tabs can claim at once when their links disagree for a moment about who
  * is left; both claims reach everybody, and everybody, the two included, ends with the same one.
- * An epoch counts the claims made in one round, the first being 1 — never a clock, and never
- * chairs.ts's seq.
+ * An epoch is one more than the claim it takes over from, the round's first being 1 — never a
+ * clock, and never chairs.ts's seq.
  *
  * ⚠️ LINKED IS COUNTED BY SOCKET, AND SOMEBODY IS LINKED WHILE ANY SOCKET OF THEIRS IS. The relay
  * names sockets: `labin {who: [{from, uid}]}` on arriving, `lab-here {from, uid}`, `lab-gone
@@ -68,12 +79,12 @@
 import { lowest, newer } from '../social/room'
 import type { Round } from './chairs'
 
-/** a claim to referee a round: the `e`th claim made in it, by `by` (UNCLAIMED is the 0th) */
+/** a claim to referee a round, by `by`: epoch `e`, one more than the claim it took over from */
 export type Epoch = { e: number; by: string }
 
 /**
- * The round's referee, as every tab works it out from what its own link knows: of the starters,
- * the lowest id that is linked and not away, or null when there is none
+ * Who may claim the role while it is free, as a tab works it out from what its own link knows: of
+ * the starters, the lowest id that is linked and not away, or null when there is none
  */
 export function refereeOf(
   starters: Round['starters'],
@@ -116,10 +127,10 @@ export type Said = 'claim' | 'tell' | 'back'
 
 /**
  * A claim heard from another socket, and what to say after it. I hold it if it wins (`takes`).
- * A `tell` older than mine gets mine `back`, to its teller alone: that tab is behind. And a claim I
- * come to hold from a `back` I `tell` the room, because a back reached me alone and the room may
- * be as far behind as I was. A `claim` is never answered: whoever made it told the room what it
- * held when its link opened, and was answered then.
+ * A `tell` older than mine gets mine `back`, to its teller's account alone: that tab is behind.
+ * And a claim I come to hold from a `back` I `tell` the room, because a back reached me alone and
+ * the room may be as far behind as I was. A `claim` is never answered: whoever made it told the
+ * room what it held when its link opened, and was answered then.
  */
 export function hear(
   held: Epoch,
@@ -155,7 +166,7 @@ export type LinkFrame =
 /** every other socket let into the room, as its account: socket → uid */
 export type Links = ReadonlyMap<string, string>
 
-/** the room after a frame: labin starts it afresh (a new link), the others add or take one socket */
+/** the room after a frame: labin starts it afresh (a new link); the others add or take a socket */
 export function linksAfter(links: Links, f: LinkFrame): Links {
   if (f.type === 'labin') return new Map(f.who.map((w) => [w.from, w.uid]))
   const next = new Map(links)
