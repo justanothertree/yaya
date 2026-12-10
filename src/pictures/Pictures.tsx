@@ -244,9 +244,18 @@ export function Pictures({ authed = false }: { authed?: boolean } = {}) {
            * spoken for, across five phantoms. A figure shown against a limit has to be the figure
            * the limit uses, or a refusal arrives at a number the screen calls fine.
            */}
+          {/* ⚠️ AND NO FIGURE WHEN IT COULD NOT BE READ. `used` is null only when the server's
+              count failed, and this line used to draw it as "0 KB of 50.0 MB" — an empty account,
+              which is exactly the figure a refusal arrives at when the screen calls it fine. */}
           <p className="muted pics-used">
-            {used ? used.count : kept.length} of {PICTURES_EACH} · {sayBytes(used ? used.bytes : 0)}{' '}
-            of {sayBytes(PICTURE_BYTES_ALL)}
+            {used ? (
+              <>
+                {used.count} of {PICTURES_EACH} · {sayBytes(used.bytes)} of{' '}
+                {sayBytes(PICTURE_BYTES_ALL)}
+              </>
+            ) : (
+              'Couldn’t count the space these use just now.'
+            )}
             {used && used.count > used.ready ? (
               <span className="muted">
                 {' '}
