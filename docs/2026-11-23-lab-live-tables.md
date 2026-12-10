@@ -1036,10 +1036,11 @@ it may now. Sharing the same 150 out more fairly was reasoned through, not built
 rather than queues can keep a quiet table's moves only by holding room back for them before they
 arrive, which is room a busy honest table could otherwise have had. And four accounts at the
 client's own forty a second look exactly like the four honest players above. Waiting costs nobody
-anything: no client opens a Lab table until step 5, and step 5's client is the first thing that
-sends at real rates, which is what the number should be set against. The comment beside
-`globalHz` says this now, so the 150 is no longer unexplained. That comment is the commit's only
-change to `server/`, which now stamps as `10b53e746d25` (it was `84892a068aac`).
+anything: no client opens a Lab table until step 6 (step 5 turned out pure, see Step 5), and
+step 6's client is the first thing that sends at real rates, which is what the number should be
+set against. The comment beside `globalHz` says this now, so the 150 is no longer unexplained.
+That comment is the commit's only change to `server/`, which now stamps as `10b53e746d25` (it was
+`84892a068aac`).
 
 ### A third review's finding: one account could keep a friend at the door (26 Nov 2026)
 
@@ -1161,8 +1162,8 @@ in at 555, 876, 621 and 250 ms, with the same outcomes for the 390.
   (`relay-lab.test.mjs`) is the CI copy of the wiring, and it is only as faithful as its stand-in.
 - **A friendship ended inside the minute** is still believed for the rest of it (the cache), and a
   friendship ended mid-game is never re-checked, as a park's vouching is not.
-- **The client (step 5) has two more codes to word:** `too-many-places`, and `one-table`, which an
-  honest client never meets because it opens a link per table visit. The second review adds none:
+- **Worded in step 5:** `too-many-places`, and `one-table`, which an honest client never meets
+  because it opens a link per table visit (Step 5 has the sentences). The second review adds none:
   `one-table` now also answers a socket that has been in another room, and only the door says
   `lab-full`, at eight let in.
 - **No per-address cap.** Sockets that never sign in are bounded by the connection gate (30 a
@@ -1184,15 +1185,15 @@ in at 555, 876, 621 and 250 ms, with the same outcomes for the 390.
   same hello skipped the same step and no leaving cleared the timer at all. No client sends a
   second hello to a room it is in, and park behaviour is not changed here.
 - **150 a second across the relay is three accounts' worth — kept at 150 for now (Evan, 27 Nov
-  2026).** His answer: keep `LAB.globalHz` at 150 and revisit it with measurements once step 5 has
-  real game traffic. So the figures below stand as the case for that later look, not as an open
-  ask. Any three
+  2026).** His answer: keep `LAB.globalHz` at 150 and revisit it with measurements once the live
+  client has real game traffic (step 5, as the plan stood then; it is step 6's link, see Step 5).
+  So the figures below stand as the case for that later look, not as an open ask. Any three
   accounts that each reach somebody else at a live table fill it, and so do four honest players
   near the forty a second the client's outbox stays under. A table none of them is at loses its
   moves while they do: 0 to 2 of 20 heard against three accounts, and 4 to 7 of 20 lost to four
   honest players, in every run so far. The second review's verification (above) has the
   measurements, with what 300 and 600 change, and why splitting the same 150 more fairly only moves
-  the loss. The revisit belongs with step 5's client, the first thing that sends at real rates;
+  the loss. The revisit belongs with step 6's client, the first thing that sends at real rates;
   nothing is at stake before then, because no client opens a Lab table.
 - **At the relay's 500 rooms, a hello is an existence test.** A new code gets `too-many-rooms`
   and a used one gets `welcome` (measured with `MAX_ROOMS=3`). Getting there means holding 500
@@ -1220,7 +1221,8 @@ network with a call roster beside it.
   imported from room.ts with `newer` and `answersHello`, so a two-seat room and a four-chair table
   can never pick different hosts from the same people. The host may be watching. The captain sets
   the table and starts each round, and is derived: of the seated people here, whoever sat
-  earliest. That is Evan's answer above, whoever sat down first. The referee is step 5's.
+  earliest. That is Evan's answer above, whoever sat down first. The referee is step 5's
+  (referee.ts).
 - **Requests:** `sit {chair}` and `stand` from anyone; `cpu`, `swap`, `mode`, `opts` and
   `start {n}` from the captain only; `over {n, result}` from a starter of round `n`, the first
   report counting. Mid-round nothing is taken but `over` and, where the toy says so (Spades), a
@@ -1754,3 +1756,194 @@ message", where a late one is enough.
   name one id that neither `knew` nor a chair does, of the kind `knew` already lists.
 - **A tab's seq can go back**, when it takes a table with a lower seq that is further into its
   rounds. Nothing here reads a seq as a clock, and step 6 must not either.
+
+## Step 5: who referees a round, when the link tries again, and a quiet pointer
+
+The rules a live table's link to the relay keeps, and who runs a round's play, as pure modules with
+tests: `src/lab/live/referee.ts` and `src/lab/live/backoff.ts`. Nothing imports either yet, so
+nothing goes on the wire: step 6 opens the link and sends the claims. One thing is wired, because it
+is small and its whole test is the real code: `party.ts` asks `src/lab/live/livePlay.ts` before it
+sends my pointer or a tap over a toy. Nothing sets livePlay yet, so in production it is always null
+and the party sends exactly what it did. Nothing under `server/` or `supabase/` changes.
+
+### The rules, and why
+
+- **The referee is the lowest id among the round's starters who is linked and not away**
+  (`refereeOf`). Starters are chairs.ts's `round.starters`, the people the round began with, so a
+  watcher never referees, however low their id, and a watcher who follows the bus to another toy
+  changes nothing. Linked is the relay's word, not the call's: a starter whose link is down cannot
+  run anything. Away is what somebody has said of themselves, because a hidden tab's timers crawl.
+  Spades has no browser referee: the relay deals (Evan's answer B, above).
+- **The role changes hands only when its holder goes, and never comes back by itself** (`handover`).
+  Every tab holds a claim, `{e, by}`. When the holder's link closes or they go away, the lowest
+  starter left claims the next epoch, and only they do. When the old referee returns, nothing
+  happens: the game is running on somebody else's screen, and moving it back would cost the round a
+  second handover for nothing. So `refereeOf` is asked when the role is free, never every tick.
+- **Two claims at once are settled the same way on every tab** (`takes`): the higher epoch, then the
+  lower id. That is room.ts's `newer`, imported as chairs.ts imports `lowest`, so all three roles
+  break ties on ids one way. An epoch counts handovers within one round. It is never a clock and
+  never chairs.ts's seq, which can go back.
+- **Linked is counted by socket** (`linksAfter`, `linkedOf`). The relay names sockets:
+  `labin {who: [{from, uid}]}` on arriving, `lab-here {from, uid}`, `lab-gone {from}`. A tab that
+  reloads opens a new socket, and the relay may let it in before the old one's close lands. Read by
+  account, that close would make a referee who never left look gone, and hand the round over from
+  under them.
+- **A cold start is survived: the first socket may take 70 s** (`CONNECT_MS`). The relay sleeps on
+  Render's free plan and takes 30–50 s to wake, by voiceSession.ts's account, and the table says
+  "up to a minute" while it counts. The line says "Connecting…" for 3 s and then counts the wake
+  (`linkLine`). Giving up at 30 s would tell four friends the game server cannot be reached at every
+  first game of the day.
+- **A lost link tries again at 1, 2, 4, 8, 15 and 15 s, and the round is lost at 60 s** (`nextTry`).
+  A blip is over in a moment, so the first try is soon; a relay not back by 15 s is not coming back
+  soon, and a round paused for a minute is one nobody is still waiting for.
+- **And never more than six sockets in any minute, counting every socket the link opened.** The
+  relay's connection gate lets one address open 30 a minute and then refuses the whole address for
+  the rest of it, a household's other tabs, Snake and the park included. A link that came back and
+  was lost again starts its delays at 1 s, so a cap counted only since the last loss lets a flapping
+  relay drive one tab past its share. One account may hold four places (`LAB.tabs`), so every one of
+  them reconnecting at once opens at most 24 of the 30. The test reads both numbers out of the
+  relay's own source.
+- **Nothing over a toy I am playing live** (`party.ts`, `livePlay`). At a live table the pointer is
+  playing: Air hockey's paddle, Stackfall's piece. The game already shows every friend where it is,
+  so the party's copy would be the same movement again, as Realtime messages each friend is metered
+  for, drawn over the game on their screens. Not the toy position and not the page position either,
+  which at the page rate would cost more than the toy's. It is asked before the friends-only gate,
+  so a gate shut by a stranger arriving does not turn the paddle into a page pointer sent to them.
+  Off the stage, the page pointer goes out as it always has.
+- **livePlay is held.ts's shape, and apart from heldSeat.** heldSeat is "a seat in an unfinished
+  game", which the tour's Follow reads and a round between two starts still has. livePlay is
+  "playing right now", which a watcher never is and a player stops being when the round ends. Two
+  lifetimes, two stores. As with heldSeat, only the toy that set it can clear it.
+
+### Where it differs from the plan, and why
+
+1. **`nextTry(tries, lostAt, now)` takes the time of every try, not an attempt number.** Only the
+   times can hold six to a minute across a link that flaps: an attempt number restarts at each new
+   loss, and the minute does not. The delays still count from the last loss alone, so a link back
+   for a while starts again at 1 s.
+2. **Every refusal the relay can send a Lab socket has words, not only the two step 3 left.**
+   `too-many-places` and `one-table`, and with them `too-many-rooms` and `bad-room`, which the relay
+   can also say to a Lab hello. `liveWords.test.ts` reads labDoor.mjs's `SAY` and the relay's own
+   `code:` lines, so a code added there and not worded here fails a test. `one-table` and `bad-room`
+   are our own mistakes, never the person's, and both say so: "Something went wrong connecting to
+   this table. Reload to play." `too-many-places` names the door's own numbers, two tables or four
+   tabs, and its test reads `LAB.tabs`.
+3. **net.ts's header said the relay carries voice signalling.** It has not since signalling moved to
+   Supabase Realtime: a call reaches the relay only over HTTP, a ping to wake it and `/ice` for its
+   TURN credentials. The header says so now.
+
+### Measured, 4 Dec 2026
+
+- **Tests:** `backoff.test.ts` 9, `referee.test.ts` 22, `livePlay.test.ts` 5,
+  `party.pointer.test.ts` 6 and `liveWords.test.ts` 28 (3 new or changed). Each was written against
+  stubs first: 8 of 9, 18 of 22, 4 of 5, 4 of 6 and the 3 liveWords tests went red. The ones that
+  passed are controls and guards a stub that does nothing also keeps: the party's control run and
+  another toy's round, a claim heard twice or older, an away referee never claiming, the gate test,
+  and unsubscribing. `party.pointer.test.ts` drives the real `flush` and `onTap` in happy-dom, with
+  only the call and the friends-only gate stood in. `referee.test.ts` plays rounds over an in-memory
+  relay that sends `labin`, `lab-here` and `lab-gone` the way labDoor.mjs does, in every delivery
+  order the test names, and 5.8 runs a whole table through chairs.ts to a round's end.
+- **Sweeps:** `nextTry` over 4,000 lives of twelve losses each, flapping included: 136,921 sockets,
+  745 tries held back by the minute's cap and 14,912 losses given up, and no minute busier than 6,
+  with 6 reached; and 500 lives of four places at once, under the address's gate. `refereeOf` over
+  20,000 random tables, the expectation the smallest eligible id compared as a number; `takes` over
+  5,000 rounds of 2 to 5 tabs hearing the same claims in shuffled orders, repeats included. The
+  sweeps assert their own reach, so a fixture that stopped exercising the rule fails.
+- **Mutations, 29, each made once and put back,** with all five files' md5 checked after every one,
+  red counted over `src/lab/live` and `party.pointer.test.ts` (268 tests). Every one went red. The
+  plan's rows:
+
+  | Row  | Mutation                                       | Red                                 |
+  | ---- | ---------------------------------------------- | ----------------------------------- |
+  | 5.1  | a constant 1 s delay                           | 2 in 5.1                            |
+  | 5.2  | the connect timeout at 30 s                    | 2 in 5.2                            |
+  | 5.3  | `>=` on the epoch                              | 4: 2 in 5.3, 5.7, the `takes` sweep |
+  | 5.4  | the referee from the relay's roster alone      | 10: 5.4–5.9, the `refereeOf` sweep  |
+  | 5.5  | `refereeOf` asked afresh every tick            | 1: 5.5, the role back to Bo         |
+  | 5.6  | the next referee from the whole roster         | 4: 5.5, 2 in 5.6, 5.7               |
+  | 5.7  | the first claim heard kept                     | 3: 5.3, 5.7, the `takes` sweep      |
+  | 5.8  | referee = table host (lowest linked or seated) | 10, as 5.4                          |
+  | 5.9  | watchers counted as linked                     | 10, as 5.4                          |
+  | 5.10 | `clear` from any toy                           | 2 in livePlay.test.ts               |
+  | 5.11 | livePlay read in `onTap` only                  | 4 in 5.11                           |
+
+  5.4, 5.8 and 5.9 come to one change in `refereeOf`, a set wider than the starters that lets the
+  lowest-id watcher in, and they turn the same ten tests red. They are three names for one fault,
+  not three faults caught. And the mutations beyond the plan's:
+
+  | Mutation                                          | Red                                       |
+  | ------------------------------------------------- | ----------------------------------------- |
+  | no minute cap                                     | 3: the flap, the sweep (7), the gate (32) |
+  | the cap counted only since the loss               | 3, as no minute cap                       |
+  | never gives up                                    | 4 in 5.1                                  |
+  | the round lost at 30 s                            | 2 in 5.1                                  |
+  | delays counted from every try, not since the loss | 4 in 5.1                                  |
+  | the waking line from 0 s                          | 1 in 5.2                                  |
+  | `lab-gone` read by account                        | 1, the reload                             |
+  | `linkedOf` without me                             | 5: the roster, 2 in 5.6, 5.7, 5.9         |
+  | `labin` merged into the old room                  | 1, a new link                             |
+  | `handover` ignoring an away holder                | 1 in 5.5                                  |
+  | `refereeOf` not skipping the away                 | 4: 3 in 5.5, the sweep                    |
+  | `refereeOf` by chair order                        | 10, as 5.4                                |
+  | `flush` quiets only the toy position              | 3 in 5.11                                 |
+  | `flush` asks the gated spot                       | 1: 5.11's shut gate                       |
+  | `onTap` without livePlay                          | 2 in 5.11                                 |
+  | `livePlay.set` tells nobody                       | 1 in livePlay.test.ts                     |
+  | no words for `too-many-rooms`                     | 2 in liveWords.test.ts                    |
+  | three tables in the `too-many-places` sentence    | 2 in liveWords.test.ts                    |
+
+  The first run of "never gives up" hung vitest rather than failing it, because the sweep's loops
+  were unbounded. Every loop now stops at 50 tries and asserts it did not reach that.
+
+- **On a dev call, 4 Dec 2026**, my own dev server: Bo
+  (`#dev-call?name=Bo&id=00000000-0000-0000-0000-000000000001`) and Ann (`…name=Ann&id=…0002`) in
+  one Playwright context, both on `#lab?demo=stack`, Bo sharing. A third page listened on the dev
+  call's own transport, the `dev-call` BroadcastChannel, and counted Bo's `party` envelopes while
+  the mouse moved over five points on the Stackfall stage three times, two touches landed there, and
+  then the mouse moved off the stage. livePlay was set and cleared through the app's own instance,
+  the URL `performance.getEntriesByType('resource')` says the page loaded.
+
+  | Run, EST          | Phase                     | `stack` ptr | page ptr | `stack` tap |
+  | ----------------- | ------------------------- | ----------- | -------- | ----------- |
+  | control, 17:00:46 | over the stage            | 21          | 0        | 2           |
+  |                   | over the stage, again     | 21          | 0        | 2           |
+  |                   | off the stage             | 1           | 11       | 0           |
+  | 17:00:59          | over the stage, last      | 21          | 0        | 2           |
+  | main, 17:01:08    | over the stage, unset     | 22          | 0        | 2           |
+  |                   | over it, livePlay `stack` | 0           | 0        | 0           |
+  |                   | off the stage, still set  | 0           | 11       | 0           |
+  | 17:01:21          | over the stage, cleared   | 22          | 0        | 2           |
+
+  The control's one toy pointer off the stage is the mouse's first step out, half way from the last
+  point on the stage; with livePlay set, that step is quiet too. Every tap came with the
+  friends-only gate open, so the toy positions were allowed throughout. **The first control run
+  (16:58 EST) measured a probe bug, not a product bug.** The dev call sends a tab on to a plain
+  `#lab` once it has read its name, and the Lab then names the toy it opens on. A tab told
+  `#lab?demo=stack` before that landed went back to Swarm, and its pointer went out as Swarm's: 0
+  toy pointers counted as Stackfall's. The probe now waits for the Lab to name a toy before naming
+  Stackfall, and checks both tabs' addresses at the end.
+
+### Left
+
+Each item earlier steps left for this one, and what became of it:
+
+- **Done here:** the words for `too-many-places` and `one-table` (step 3), with `too-many-rooms` and
+  `bad-room`; the connect timeout and the waking line; the relay's per-address gate, respected by
+  the minute's cap (step 3's "no per-address cap" stays a relay decision, and the client now keeps
+  inside the gate); linked counted per socket; and "a seq is never a clock" (step 4), which
+  referee.ts and backoff.ts keep: epochs are their own count and every time is the caller's. That
+  last one stays a rule for step 6.
+- **Step 6, unchanged:** `LAB.globalHz`'s revisit (Evan's answer of 27 Nov), which needs the first
+  thing that sends at real rates, and that is step 6's link, not this step; the hello's retry at
+  3 s; the captain's second Start; `relayed` counting a newcomer's hand-over (the proposal in step
+  4); counting an absence only once it has lasted `ROSTER_LAG_MS`.
+- **Step 6, new:** setting and clearing livePlay, and heldSeat, which this step does not touch. The
+  link that keeps `tries` and opens the sockets, where every socket counts, a `door-unavailable`
+  retry and a reload included. Waiting the minute after `rate-limited`. A claim believed only from a
+  relay-stamped `uid` that is among the starters and equal to its `by`, since `from` and `uid` are
+  the relay's to write and `d` is anybody's. Saying when you go away. One account's two tabs at one
+  table: one uid, so when the role is that account's both tabs hold it, and only one of them may run
+  the game. The round's play inside a try that ends it with `ROUND_BROKE` rather than freezing every
+  screen.
+- **`lab-full` says "eight people"**, and the door counts sockets: one account's two tabs are two of
+  the eight. A nit in the words, left as the plan wrote them.

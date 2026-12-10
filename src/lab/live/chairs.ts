@@ -10,7 +10,7 @@
  * sends or draws anything: the call's `live` messages are step 6's to wire.
  *
  * The call carries only who sits where and the round. Play itself goes over the relay, in the
- * friends-only Lab room `code` names, and a seated friend's browser referees it (step 5).
+ * friends-only Lab room `code` names, and a seated friend's browser referees it (referee.ts).
  *
  *
  * THREE ROLES, NEVER ONE ELECTION
@@ -28,7 +28,8 @@
  * leave, the next person to sit takes over. So there is a captain whenever anybody is seated, and
  * a captain who goes is replaced the moment they are gone, with nobody voting on it.
  *
- * The REFEREE runs a round's play on the relay, and is step 5's.
+ * The REFEREE runs a round's play on the relay: the lowest id among the round's starters who is
+ * linked to it and not away, so never a watcher. referee.ts chooses it and hands it over.
  *
  *
  * ⚠️ `since` IS A SEQ, NOT A CLOCK. The captain is decided by who sat first, and the host who

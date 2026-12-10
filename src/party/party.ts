@@ -5,6 +5,7 @@ import { labSocial } from '../lab/social/social'
 import { isToyId, labFacts, labWhere } from '../lab/social/gate'
 import { follows } from '../lab/social/following'
 import { TOY_EVENT, currentToy } from '../lab/links'
+import { livePlay } from '../lab/live/livePlay'
 import { TAP_MS } from './cursorPlace'
 
 /**
@@ -245,13 +246,9 @@ export function labStage(): HTMLElement | null {
   return document.querySelector<HTMLElement>('.lab-toy .lab-stage')
 }
 
-/**
- * Where on a Lab toy a point is, when it may be said: on the Lab page, the friends-only gate
- * open, a toy named, and the point over that toy's stage. Null otherwise — and then the pointer
- * goes out exactly as it always has, as a page position.
- */
-function labSpot(clientX: number, clientY: number) {
-  if (currentRoute() !== 'lab' || !labSocial.allowed()) return null
+/** where on the Lab toy on screen a point is: on the Lab page, a toy named, the point over its stage */
+function stageSpot(clientX: number, clientY: number) {
+  if (currentRoute() !== 'lab') return null
   const sub = currentToy()
   const stage = labStage()
   if (!sub || !stage) return null
@@ -262,6 +259,14 @@ function labSpot(clientX: number, clientY: number) {
   if (tx < 0 || tx > 1 || ty < 0 || ty > 1) return null
   return { sub, tx: Number(tx.toFixed(4)), ty: Number(ty.toFixed(4)) }
 }
+
+/**
+ * Where on a Lab toy a point is, when it may be said: the friends-only gate open, and the point
+ * over the toy's stage. Null otherwise — and then the pointer goes out exactly as it always has,
+ * as a page position.
+ */
+const labSpot = (clientX: number, clientY: number) =>
+  labSocial.allowed() ? stageSpot(clientX, clientY) : null
 
 let raf = 0
 let lastSent = 0
@@ -274,8 +279,17 @@ let detach: Array<() => void> = []
 function flush() {
   raf = 0
   if (!pending || !state.sharing) return
+  const on = stageSpot(pending.x, pending.y)
+  /* ⚠️ NOTHING OVER A TOY I AM PLAYING LIVE (livePlay.ts): there the pointer is the paddle or the
+     piece, and the game itself shows every friend where it is. Not the toy's position, and not the
+     page's either, which at SEND_HZ would cost more than the toy's. Asked before the gate, so a
+     gate shut by a stranger does not turn the paddle into a page pointer sent to them */
+  if (on && livePlay.get() === on.sub) {
+    pending = null
+    return
+  }
   const now = performance.now()
-  const spot = labSpot(pending.x, pending.y)
+  const spot = labSocial.allowed() ? on : null
   if (now - lastSent < (spot ? LAB_SEND_MS : SEND_MS)) {
     // too soon — come back on a later frame rather than dropping the sample
     raf = requestAnimationFrame(flush)
@@ -314,7 +328,8 @@ function onTap(e: PointerEvent) {
   if (!state.sharing || e.pointerType === 'mouse') return
   if (document.visibilityState !== 'visible') return
   const spot = labSpot(e.clientX, e.clientY)
-  if (spot) sendParty('tap', { route: 'lab', ...spot })
+  // and no tap on a toy I am playing live: a press there is a move in the game (flush, above)
+  if (spot && livePlay.get() !== spot.sub) sendParty('tap', { route: 'lab', ...spot })
 }
 
 /**
