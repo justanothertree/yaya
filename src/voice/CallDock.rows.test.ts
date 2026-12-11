@@ -147,10 +147,11 @@ describe('the call dock', () => {
 
 describe('what rises from above the dock', () => {
   /**
-   * ⚠️ ONE PLACE FOR ALL THREE PANELS (CallDock's note on `panel`). The roster was written as an
-   * offset from the screen's bottom, a one-row dock's height and a guard, while the chat and the
-   * microphone panel say "one gap above the dock's own top edge". A taller dock put the roster
-   * over its own top rows: measured 67 px into the dock at 375 with eleven sharing.
+   * ⚠️ ONE PLACE FOR ALL ITS PANELS (CallDock's note on `panel`). The roster was written as an
+   * offset from the screen's bottom, a one-row dock's height and a guard, while the chat, the
+   * microphone panel and now the Follow menu (all `.call-pop`) say "one gap above the dock's own
+   * top edge". A taller dock put the roster over its own top rows: measured 67 px into the dock at
+   * 375 with eleven sharing, when each of them was a 👁 of its own.
    */
   it('puts the roster where the chat and the microphone panel go', () => {
     for (const width of [375, 820, 1440]) {
@@ -167,11 +168,13 @@ describe('what rises from above the dock', () => {
    * dock's height. A phone's dock is two rows, and the audio dock covered the call's name there by
    * 35 px at 375. The call dock publishes its real height as --dock-h; these are heights measured
    * on it: one row on main (47 at 820, 49 at 1440), two rows (84 at 375, 85 at 820, 87 at 1440),
-   * and with eleven sharing (161 at 820, 164 at 1440, 197 at 375).
+   * and with eleven sharing a 👁 each (161 at 820, 164 at 1440, 197 at 375). Since the Follow menu
+   * of 11 Dec 2026 eleven sharing is three rows (122 at 375, 123 at 820, 125 at 1440); the taller
+   * ones stay as bounds the rule must still hold at.
    */
   it('keeps the audio dock clear of the call dock at every height the call dock has', () => {
     const root = document.documentElement.style
-    for (const h of [47, 49, 84, 85, 87, 161, 164, 197]) {
+    for (const h of [47, 49, 84, 85, 87, 122, 123, 125, 161, 164, 197]) {
       root.setProperty('--dock-h', `${h}px`)
       const call = el('div', 'call-dock')
       const audio = el('div', 'audio-dock')
@@ -185,10 +188,11 @@ describe('what rises from above the dock', () => {
 
   /**
    * ⚠️ AND NEVER TALLER THAN THE ROOM ABOVE THE DOCK, as the other panels are not. With the roster
-   * one gap above the dock, twelve rows of names over a phone's five-row dock (eleven sharing) put
-   * its head, and its ✕, 10 px up under the nav at 375×812. A phone's tokens there, measured in a
-   * call: a 66 px guard (its bottom bar) and a 48 px nav; and the dock's heights measured at 375:
-   * two rows, eleven sharing, then the share refused, then a 39-character name on top of that.
+   * one gap above the dock, twelve rows of names over a phone's five-row dock (eleven sharing, a 👁
+   * each) put its head, and its ✕, 10 px up under the nav at 375×812. A phone's tokens there,
+   * measured in a call: a 66 px guard (its bottom bar) and a 48 px nav; and the dock's heights
+   * measured at 375: two rows, eleven sharing, then the share refused, then a 39-character name on
+   * top of that. Eleven sharing is 122 px since the Follow menu; the taller docks stay as bounds.
    */
   it('keeps the roster’s head below the nav however tall the dock grows', () => {
     const NAV = 48

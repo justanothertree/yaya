@@ -68,6 +68,17 @@ function PeerAudio({
   return <audio ref={ref} autoPlay playsInline />
 }
 
+/**
+ * ⚠️ UP TO TWO SHARING, A 👁 EACH; FROM THREE, ONE MENU (Evan, 11 Dec 2026, OPEN-DECISIONS.md
+ * §32). A button a person was a row of the dock every few people: eleven sharing made a phone's
+ * dock five rows, 197 px. Folded, it is two rows at 820 and 1440 with three or five sharing, and
+ * three on a phone (122 px) however many share — the same as one sharer, because a phone's second
+ * row is full before anybody shares. Evan's word was "Follow…"; the opener reads "👁 Follow"
+ * because the ellipsis was the 1 px that took it onto a third row at 1440 and 820. The menu holds
+ * the same buttons, so following works the same either way.
+ */
+const OWN_FOLLOW_BUTTONS = 2
+
 /** DEV ONLY: a #dev-call tab opened with meter=1 shows the admin's meter (src/dev/labCall.ts) */
 const devMeter = () => {
   try {
@@ -84,7 +95,7 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
    * ⚠️ They all rise from the same place, directly above the dock, so two open at once is one
    * hidden behind the other. A single value makes opening one the same act as closing the rest.
    */
-  const [panel, setPanel] = useState<'roster' | 'mic' | 'chat' | null>(null)
+  const [panel, setPanel] = useState<'roster' | 'mic' | 'chat' | 'follow' | null>(null)
   /** the control on the page the chat was opened from (callChatOpen.ts), which gets the focus back
    *  when the panel's ✕ closes it; null when it was the dock's own 💬, right beside the panel */
   const [chatFrom, setChatFrom] = useState<HTMLElement | null>(null)
@@ -143,6 +154,7 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
    * like it would show people who stopped sharing minutes ago.
    */
   const sharers = shared.sharers()
+  const folded = sharers.length > OWN_FOLLOW_BUTTONS
   // recomputed on every render rather than watched: the dock re-renders on navigation anyway,
   // and a hashchange listener here would be a second copy of the one party.ts already keeps
   const onPrivatePage = routeIsPrivate()
@@ -172,6 +184,11 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
   useEffect(() => {
     if (!inCall) setPanel(null)
   }, [inCall])
+  /* and the Follow menu to a crowd: down to two sharing, they have their own buttons again and
+     the menu's opener is gone, so it closes rather than waiting to reopen on its own at three */
+  useEffect(() => {
+    if (!folded) setPanel((was) => (was === 'follow' ? null : was))
+  }, [folded])
 
   /* the chat can also be opened from the page — a live Lab game's "Call chat" (callChatOpen.ts) —
      and only while there is a call to open it for; that button is a toggle, so it can close it too */
@@ -190,6 +207,28 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
   useEffect(() => () => setCallChatShown(false), [])
 
   if (!inCall) return null
+
+  /* one person's 👁, on the dock or in the Follow menu: the same switch in either place */
+  const followButton = (p: (typeof sharers)[number]) => {
+    const on = sharedState.followingAll.includes(p.by)
+    return (
+      <button
+        key={p.by}
+        className={'btn' + (on ? ' is-on' : '')}
+        aria-pressed={on}
+        aria-label={`Follow ${p.name.split(' ')[0]}`}
+        onClick={() => (on ? shared.unfollowAll(p.by) : shared.followAll(p.by))}
+        title={
+          on
+            ? `Stop following ${p.name}`
+            : `Follow everything ${p.name} is showing — ${p.count} open now, and whatever they open next`
+        }
+      >
+        {on ? '👀' : '👁'} {p.name.split(' ')[0]}
+      </button>
+    )
+  }
+  const followingAny = sharers.some((p) => sharedState.followingAll.includes(p.by))
 
   return (
     <div className="call-dock" role="status" aria-live="polite" ref={dockRef}>
@@ -362,26 +401,44 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
        *
        * Still a decision, though: nobody is followed until you say so, and touching any control
        * of theirs hands that window — and the standing answer — back to you.
+       *
+       * ⚠️ ON THE DOCK FOR TWO, IN A MENU FROM THREE (OWN_FOLLOW_BUTTONS). The buttons are the
+       * same; from three they sit in a panel behind one opener, which says at a glance whether you
+       * follow anybody — lit, and 👀 — and each row says in words whose windows and how many,
+       * because the title saying it does not exist on a phone.
        */}
-      {sharers.map((p) => {
-        const on = sharedState.followingAll.includes(p.by)
-        return (
-          <button
-            key={p.by}
-            className={'btn' + (on ? ' is-on' : '')}
-            aria-pressed={on}
-            aria-label={`Follow ${p.name.split(' ')[0]}`}
-            onClick={() => (on ? shared.unfollowAll(p.by) : shared.followAll(p.by))}
-            title={
-              on
-                ? `Stop following ${p.name}`
-                : `Follow everything ${p.name} is showing — ${p.count} open now, and whatever they open next`
-            }
-          >
-            {on ? '👀' : '👁'} {p.name.split(' ')[0]}
-          </button>
-        )
-      })}
+      {!folded && sharers.map(followButton)}
+      {folded && (
+        <button
+          className={'btn' + (followingAny || panel === 'follow' ? ' is-on' : '')}
+          onClick={() => setPanel((was) => (was === 'follow' ? null : 'follow'))}
+          aria-expanded={panel === 'follow'}
+          aria-label="Follow someone sharing"
+          title={`${sharers.length} people are sharing — follow one of them`}
+        >
+          {followingAny ? '👀' : '👁'} Follow
+        </button>
+      )}
+      {folded && panel === 'follow' && (
+        <div className="call-pop" role="dialog" aria-label="Follow someone sharing">
+          <div className="callroster-head">
+            <strong>Follow someone sharing</strong>
+            <button className="btn" onClick={() => setPanel(null)} aria-label="Close">
+              ✕
+            </button>
+          </div>
+          <ul className="callroster-list">
+            {sharers.map((p) => (
+              <li key={p.by} className="callroster-row call-follow-row">
+                {followButton(p)}
+                <span className="muted callroster-status">
+                  {p.count} {p.count === 1 ? 'window' : 'windows'} open
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <button
         className={'btn' + (sharing ? ' is-on' : '')}
         onClick={() => (sharing ? stopShare() : void startShare())}
