@@ -1755,6 +1755,9 @@ describe('step 6: two sentences for a screen reader', () => {
 })
 
 describe('the line floats only to ask something with a clock (pins)', () => {
+  /* Dee boarded at stop 1 and has said nothing to this departure: a rider with nothing pressed,
+     the person the floating line is for. Somebody not on the bus never sees it float (§28, below) */
+  const riders = [rider(ANN), rider(BO), rider(CY), rider(DEE)]
   const win = {
     phase: 'ready' as const,
     toy: 'fourrow',
@@ -1762,6 +1765,7 @@ describe('the line floats only to ask something with a clock (pins)', () => {
     readyAt: NOW - 3000,
     due: NOW + 12_000,
     stops: [stop('lamps')],
+    riders,
   }
   const count = {
     stops: [stop('lamps'), stop('fourrow')],
@@ -1769,6 +1773,7 @@ describe('the line floats only to ask something with a clock (pins)', () => {
     guide: 1,
     leaveAt: NOW + 1000,
     openAt: NOW + 30_000,
+    riders,
   }
   const thisWindow = 'tour0001:2:fourrow'
   /** the line as drawn for `me`, and whether it floats */
@@ -1899,5 +1904,90 @@ describe('the line floats only to ask something with a clock (pins)', () => {
       const { line, pin } = at(me, p, v, null)
       expect([what, !!line, pin]).toEqual([what, true, false])
     }
+  })
+
+  /*
+   * docs/OPEN-DECISIONS.md §28: Evan chose "Float it only for riders", 10 Dec 2026. Somebody on
+   * the call who has never boarded has no no to give — the window offers them Take me there and
+   * nothing else, the departure Come too and nothing else — so a line floating over their toy for
+   * every stop was one nothing they could press would stop. They see it in its place above the toy
+   * and scroll to it; their first yes boards them, and from then on it floats for them as for
+   * anybody.
+   */
+  describe('§28: it floats only for somebody on the bus', () => {
+    /** Eve: on the call and on the Lab, never boarded */
+    const EVE = 'u5'
+    const call = {
+      roster: new Set([ANN, BO, CY, DEE, EVE]),
+      present: new Set([ANN, BO, CY, DEE, EVE]),
+    }
+    const hopped = riders.map((r) => (r.id === DEE ? { ...r, on: false } : r))
+    /* who, and the riders as the bus holds them: the oracle is the world's — are they on it */
+    const people: [string, string, Rider[], boolean][] = [
+      ['Dee, a rider', DEE, riders, true],
+      ['Eve, never on the bus', EVE, riders, false],
+      ['Dee, hopped off', DEE, hopped, false],
+    ]
+    it('the window and the landing ask a non-rider in place, a rider floating', () => {
+      for (const [who, me, rs, aboard] of people)
+        for (const [what, p, act] of [
+          ['the window', win, 'take'],
+          ['the landing', count, 'come'],
+        ] as const) {
+          const v = view(me, { ...p, riders: rs }, call)
+          const line = busLine(v)!
+          const c = [who, what]
+          /* the same one yes is drawn for each: what differs is whether it chases them */
+          expect([c, line.buttons.map((b) => b.act)]).toEqual([c, [act]])
+          expect([c, pins(v, line, null)]).toEqual([c, aboard])
+          /* and the reason, from the panel: a rider has a no to give there, nobody else does */
+          const nos = (phaseLine(v)?.buttons ?? []).filter((b) => b.act === 'no').length
+          if (what === 'the window') expect([c, nos]).toEqual([c, aboard ? 1 : 0])
+        }
+    })
+    it('through a whole stop, Eve pressing nothing: in place at every moment, Dee floating', () => {
+      /* the window's 15 s, the bus leaving, and Come too until the last rider lands */
+      const times: [Partial<Bus>, number][] = []
+      for (let t = 0; t < 15_000; t += 1000) times.push([win, NOW + t])
+      const landed = NOW + 1000 + 3 * hopMs(5, 'fourrow')
+      for (let t = NOW; t < landed; t += 250) times.push([count, t])
+      let asked = 0
+      for (const [p, now] of times)
+        for (const [who, me, aboard] of [
+          ['Eve', EVE, false],
+          ['Dee', DEE, true],
+        ] as const) {
+          const v = view(me, p, { ...call, now, people: 5 })
+          const line = busLine(v)
+          if (!line?.buttons.length) continue
+          asked++
+          expect([who, now - NOW, pins(v, line, null)]).toEqual([who, now - NOW, aboard])
+        }
+      /* the sweep asked something at every moment it visited, for both */
+      expect(asked).toBe(times.length * 2)
+    })
+    it('the first Take me there makes Eve a rider: from then on it floats for her', () => {
+      /* stop 2's window, in place: she scrolls up to it and presses Take me there */
+      const before = view(EVE, win, call)
+      const take = busLine(before)!
+      expect(pins(before, take, null)).toBe(false)
+      const a = answerOf(before.bus, take.buttons[0], null, null)!
+      const consent = { tour: 'tour0001', n: a.press.n, toy: a.press.toy, leaves: null }
+      /* the host's next state boards her (bus.ts's decide: pressing yes is boarding) */
+      const onIt = [...riders, rider(EVE)]
+      const going = view(EVE, { ...win, riders: onIt, ready: [0, 4] }, { ...call, consent })
+      const stay = busLine(going)!
+      expect(stay.buttons.map((b) => b.act)).toEqual(['stay'])
+      expect(pins(going, stay, a.declined)).toBe(true)
+      /* stop 3's window, as any rider sees it */
+      const next = view(
+        EVE,
+        { ...win, toy: 'hex', ready: [1], stops: [stop('lamps'), stop('fourrow')], riders: onIt },
+        { ...call, myToy: 'fourrow' },
+      )
+      const line = busLine(next)!
+      expect(line.buttons.map((b) => b.act)).toEqual(['take'])
+      expect(pins(next, line, null)).toBe(true)
+    })
   })
 })

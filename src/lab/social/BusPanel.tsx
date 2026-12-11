@@ -169,7 +169,8 @@ export function BusPanel({
  * and no more.
  * ⚠️ NOT A LIVE REGION: what it says is said to the strip's status region, once (useBus, useFollow).
  *
- * It stays in view while it asks something with a clock (busWords's pins, an invite's first 20 s):
+ * It stays in view while it asks a rider something with a clock (busWords's pins; an invite, for
+ * its first 20 s):
  * sticky, so it keeps its place in the page and floats under the nav only once that place has
  * scrolled above the screen — the phone player at the stage, for whom the line exists. Measured on
  * 26 Nov at 375, the line in its place was 108 px above the screen with the stage filling it.

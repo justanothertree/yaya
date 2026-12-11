@@ -607,4 +607,49 @@ describe('a disabled .btn', () => {
       'these outweigh the shared fade on a button that will not do anything',
     ).toEqual([])
   })
+
+  it('draws the snake’s Play / Pause and Restart filled, as the actions they are', () => {
+    /**
+     * ⚠️ AN ACTION IS NOT AN OPTION NOBODY CHOSE (decided 4 Dec 2026). The toolbar draws every
+     * `.btn` without `[data-active]` hollow at 0.7, which is right for an unpicked Mode and was
+     * wrong for the two buttons you press to play: they sat in the row looking like the Mode you
+     * had not chosen. They carry `snake-act`, and no toolbar rule drawing the unchosen look may
+     * land on one. The buttons are found by what pressing them does, not by their class, so a
+     * third that starts a game and lacks the class is named rather than missed.
+     */
+    const src = readFileSync(join('src', 'game', 'manager.tsx'), 'utf8')
+    const starts = src
+      .split('<button')
+      .slice(1)
+      .map((b) => b.slice(0, b.indexOf('</button>')))
+      .filter((b) => /\bdoRestart\(\)/.test(b))
+    expect(starts.length, 'Play / Pause and Restart').toBe(2)
+    for (const b of starts)
+      expect(/className="([^"]*)"/.exec(b)?.[1], b.slice(0, 80)).toMatch(/(^|\s)snake-act(\s|$)/)
+    /* the unchosen look: a fill from --control-bg, or a rest opacity, on a toolbar `.btn` that is
+       not the chosen one — the `:not(…)` stripped first, where `[data-active]` means the opposite */
+    const unchosen = ALL.filter(
+      (s) =>
+        /\.snake-toolbar(?![\w-])/.test(scopeOf(s)) &&
+        BTN.test(subjectOf(s)) &&
+        !/\[data-active\]/.test(subjectOf(s).replace(/:not\([^()]*\)/g, '')) &&
+        (decl(s.body, 'opacity') !== null ||
+          /var\(--control-bg/.test(decl(s.body, 'background') ?? '')),
+    )
+    /* the fill and the fade at least — a reader that found neither would pass on nothing */
+    expect(unchosen.length).toBeGreaterThanOrEqual(2)
+    expect(
+      unchosen.filter((s) => !subjectOf(s).includes(':not(.snake-act)')).map((s) => s.text),
+      'these draw Play and Restart as an option nobody chose',
+    ).toEqual([])
+    /* and its own rule paints nothing over `.btn`'s accent, nor fades it at rest */
+    const own = ALL.filter((s) =>
+      /\.snake-act(?![\w-])/.test(subjectOf(s).replace(/:not\([^()]*\)/g, '')),
+    )
+    expect(own.length).toBeGreaterThan(0)
+    for (const s of own) {
+      expect([s.text, decl(s.body, 'background')]).toEqual([s.text, null])
+      expect([s.text, decl(s.body, 'opacity')]).toEqual([s.text, null])
+    }
+  })
 })

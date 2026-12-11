@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Drawing } from '../draw/strokes'
 import type { MapDoc } from './mapDoc'
 
 /**
- * The map maker's "On your account, not in this browser" list, when the list could not be read.
+ * The map maker's "On your account" list, when the list could not be read.
  *
  * A failed `park_map_mine` came back as `[]`, so the list of maps the account holds and this
  * browser does not simply was not drawn — an account holding a map perfectly well looked like it
@@ -307,7 +307,7 @@ describe('⬇ Keep, signed in', () => {
     expect(keepButton().textContent).toMatch(/Keep the map/)
     await pressKeep()
     expect(puts()).toHaveLength(0)
-    /* nor here: a copy in this browser would hide the account's from the list that fetches it */
+    /* nor here: a copy in this browser would mark the account's as this browser's too */
     expect(await inThisBrowser('Faraway')).toBe(false)
     expect(keepButton().textContent).toMatch(/Replace that map/)
     expect(said()).toMatch(/already has a map called "Faraway"/)
@@ -337,7 +337,7 @@ describe('⬇ Keep, signed in', () => {
   it('takes a Replace from this browser’s copy as nothing about the account’s: it asks once, naming it', async () => {
     /* "Here" is in this browser AND on the account. The page cannot tell whether they are the
        same map — maps do not sync, and the account's may be a phone's newer one — and the list
-       that would show the account's is filtered by the name this browser already holds */
+       that shows the account's can only mark the name as being in both places */
     mine = [onAccount(['Here']), onAccount(['Here']), onAccount(['Here'])]
     await onBoard('Here')
     expect(keepButton().textContent).toMatch(/Replace that map/)
@@ -633,9 +633,9 @@ describe('⬇ Keep, while another device keeps the same name', () => {
  *
  * saveMap refuses it at the size check, BEFORE it drops the old same-name entry — so the older copy
  * stays, and the account holds the new one. It said "not stored here", which is false, and on a
- * later visit that older copy is the only "Garden" the page shows (the account's is filtered out of
- * "On your account, not in this browser" by the name), so the next Replace from it went over the
- * account's newer map.
+ * later visit that older copy was the only "Garden" the page showed (the account's was left out of
+ * "On your account" by the name — it is marked there now), so the next Replace from it went over
+ * the account's newer map.
  */
 describe('⬇ Keep, a map too big for this browser', () => {
   /* a ground of real strokes, not a padded field — so it is too big for the reason a person's is */
@@ -874,5 +874,158 @@ describe('⬇ Keep, a board brought back from a draft', () => {
     await settle()
     await pressKeep()
     expect(puts()).toHaveLength(1)
+  })
+})
+
+/**
+ * A kept map's ✕ (decided 4 Dec 2026: it asks first).
+ *
+ * One press deleted the map from this browser and, signed in, the account's map of that name
+ * too — and neither comes back: this browser's may be the only copy there is, and the account's
+ * may be a different map kept on a phone. Two maps are kept here so a delete that took the wrong
+ * one, or both, would show.
+ */
+describe('a kept map’s ✕', () => {
+  const drops = () => calls.filter((c) => c.fn === 'park_map_drop')
+  const bin = (name: string) => screen.getByRole('button', { name: `Delete ${name}…` })
+  const question = (name: string) => screen.queryByRole('group', { name: `Delete “${name}”?` })
+  async function keptHere() {
+    const { saveMap } = await import('./maps')
+    saveMap(doc('Pond'))
+    saveMap(doc('Lake'))
+    await open()
+  }
+
+  it('asks first, saying where it goes from, and deletes nothing', async () => {
+    mine = [onAccount(['Pond', 'Lake'])]
+    await keptHere()
+    expect(question('Pond')).toBeNull()
+    fireEvent.click(bin('Pond'))
+    await settle()
+    expect(
+      within(question('Pond')!).getByText('Delete “Pond” here and from your account?'),
+    ).toBeTruthy()
+    expect(bin('Pond').getAttribute('aria-expanded')).toBe('true')
+    expect(drops()).toEqual([])
+    expect(await inThisBrowser('Pond')).toBe(true)
+  })
+
+  it('Keep it leaves the map in both places, and hands focus back to the ✕', async () => {
+    mine = [onAccount(['Pond', 'Lake'])]
+    await keptHere()
+    fireEvent.click(bin('Pond'))
+    await settle()
+    fireEvent.click(within(question('Pond')!).getByRole('button', { name: 'Keep it' }))
+    await settle()
+    expect(question('Pond')).toBeNull()
+    expect(drops()).toEqual([])
+    expect(await inThisBrowser('Pond')).toBe(true)
+    expect(document.activeElement).toBe(bin('Pond'))
+  })
+
+  it('Delete takes that map, and only that one, from here and from the account', async () => {
+    mine = [onAccount(['Pond', 'Lake']), onAccount(['Lake'])]
+    await keptHere()
+    fireEvent.click(bin('Pond'))
+    await settle()
+    fireEvent.click(within(question('Pond')!).getByRole('button', { name: 'Delete' }))
+    await settle()
+    expect(drops()).toEqual([{ fn: 'park_map_drop', args: { p_name: 'Pond' } }])
+    expect(await inThisBrowser('Pond')).toBe(false)
+    expect(await inThisBrowser('Lake')).toBe(true)
+    expect(said()).toBe('Deleted "Pond".')
+  })
+
+  it('signed out, it says this browser — which is all the press then touches', async () => {
+    session = null
+    await keptHere()
+    fireEvent.click(bin('Pond'))
+    await settle()
+    expect(within(question('Pond')!).getByText('Delete “Pond” from this browser?')).toBeTruthy()
+    fireEvent.click(within(question('Pond')!).getByRole('button', { name: 'Delete' }))
+    await settle()
+    expect(drops()).toEqual([])
+    expect(await inThisBrowser('Pond')).toBe(false)
+  })
+})
+
+/**
+ * "On your account" and a map this browser has by the same name (decided 4 Dec 2026: show it,
+ * marked, rather than leave it out).
+ *
+ * Leaving it out was also what kept this browser's copy safe: opened from the account, Keep may
+ * replace the board's name there without asking, and writes this browser's copy of the name as
+ * well — which may be a different map. So a marked one asks before it opens.
+ */
+describe('a map on the account that this browser has by the same name', () => {
+  async function bothPlaces() {
+    const { saveMap, packMapDoc } = await import('./maps')
+    saveMap(doc('Pond'))
+    bodies = { Pond: packMapDoc(doc('Pond')), Faraway: packMapDoc(doc('Faraway')) }
+    mine = [onAccount(['Pond', 'Faraway'])]
+    await open()
+  }
+  const gets = () => calls.filter((c) => c.fn === 'park_map_get')
+  const question = () => screen.queryByRole('group', { name: 'Open “Pond” from your account?' })
+
+  it('is listed and marked, and one this browser lacks is not marked', async () => {
+    await bothPlaces()
+    expect(fetchButton('Pond')!.textContent).toMatch(/also in this browser$/)
+    expect(fetchButton('Faraway')!.textContent).not.toMatch(/also in this browser/)
+  })
+
+  it('asks before it opens, saying what keeping it would replace — and Leave it opens nothing', async () => {
+    await bothPlaces()
+    fireEvent.click(fetchButton('Pond')!)
+    await settle()
+    expect(gets()).toEqual([])
+    expect(
+      within(question()!).getByText('Keeping it then replaces the “Pond” in this browser.'),
+    ).toBeTruthy()
+    fireEvent.click(within(question()!).getByRole('button', { name: 'Leave it' }))
+    await settle()
+    expect(question()).toBeNull()
+    expect(gets()).toEqual([])
+    expect(document.activeElement).toBe(fetchButton('Pond'))
+  })
+
+  it('Open it opens the account’s copy, as the list always has', async () => {
+    await bothPlaces()
+    fireEvent.click(fetchButton('Pond')!)
+    await settle()
+    fireEvent.click(within(question()!).getByRole('button', { name: 'Open it' }))
+    await settle()
+    expect(gets()).toEqual([{ fn: 'park_map_get', args: { p_name: 'Pond' } }])
+    expect(said()).toBe('Working on "Pond".')
+  })
+
+  it('asks for a name this browser has in another case, which keeping would replace all the same', async () => {
+    /* the mark is the exact name, but this browser keeps names in either case — so "Garden"
+       opened from the account and kept goes over "garden" here, which may be the only copy */
+    const { saveMap, packMapDoc } = await import('./maps')
+    saveMap(doc('garden'))
+    bodies = { Garden: packMapDoc(doc('Garden')) }
+    mine = [onAccount(['Garden'])]
+    await open()
+    fireEvent.click(fetchButton('Garden')!)
+    await settle()
+    const asked = screen.getByRole('group', { name: 'Open “Garden” from your account?' })
+    expect(
+      within(asked).getByText('Keeping it then replaces the “garden” in this browser.'),
+    ).toBeTruthy()
+    expect(fetchButton('Garden')!.getAttribute('aria-expanded')).toBe('true')
+    expect(gets()).toEqual([])
+    fireEvent.click(within(asked).getByRole('button', { name: 'Open it' }))
+    await settle()
+    expect(gets()).toEqual([{ fn: 'park_map_get', args: { p_name: 'Garden' } }])
+  })
+
+  it('and one this browser lacks opens at the first press, as before', async () => {
+    /* the control: the question is about the copy here, not about the list */
+    await bothPlaces()
+    fireEvent.click(fetchButton('Faraway')!)
+    await settle()
+    expect(screen.queryByRole('group', { name: /from your account\?$/ })).toBeNull()
+    expect(gets()).toEqual([{ fn: 'park_map_get', args: { p_name: 'Faraway' } }])
   })
 })

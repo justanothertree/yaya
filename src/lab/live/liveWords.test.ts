@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import relaySrc from '../../../server/ws-server.js?raw'
+import doorSrc from '../../../server/lib/labDoor.mjs?raw'
 import {
   ADD_COMPUTER,
   BACK_ON,
@@ -55,6 +57,7 @@ import {
   wakingWords,
   waitingWords,
   watchingWords,
+  type Refusal,
   type View,
 } from './liveWords'
 
@@ -270,7 +273,7 @@ describe('step 10: the game server drops', () => {
 })
 
 describe('step 11: the door says no', () => {
-  it('every refusal, in the plan’s words', () => {
+  it('every refusal, in the plan’s words where it gives them', () => {
     expect(REFUSED).toEqual({
       'not-friends': "You can't join this table: somebody at it isn't your friend on the site.",
       'door-unavailable': "Couldn't check who's at this table just now. Trying again…",
@@ -280,9 +283,40 @@ describe('step 11: the door says no', () => {
       'members-only': 'Sign in to play at a table.',
       'rate-limited': 'Too many connections from here. Waiting a minute before trying again.',
       version: 'Somebody at this table is on a newer version of the Lab. Reload to play together.',
+      'too-many-places':
+        "You're connected to the game server in too many places already. Two tables or four tabs at once is the most; close one to play here.",
+      'too-many-rooms': 'The game server is full right now. Try again in a few minutes.',
+      'one-table': 'Something went wrong connecting to this table. Reload to play.',
+      'bad-room': 'Something went wrong connecting to this table. Reload to play.',
     })
     expect(DOOR_GAVE_UP).toBe("Couldn't check who's at this table.")
     expect(RELOAD).toBe('Reload')
+  })
+
+  /**
+   * ⚠️ THE RELAY OWNS THE LIST OF CODES, SO THE TEST ASKS IT. Step 3 added two refusals and the
+   * words were written before them; a list typed in here would have agreed with the words and gone
+   * on agreeing after the next code. So: every sentence the door can say (labDoor.mjs's SAY), and
+   * the relay's two refusals a Lab hello can meet before the door (the connection gate, and a relay
+   * holding all its rooms), read from the relay's own source.
+   */
+  it('words every refusal the relay can give a Lab socket', () => {
+    const block = /export const SAY = Object\.freeze\(\{([\s\S]*?)\n\}\)/.exec(doorSrc)
+    expect(block, 'labDoor.mjs no longer says SAY that way').not.toBeNull()
+    const door = [...block![1].matchAll(/^\s+'([a-z-]+)':/gm)].map((m) => m[1])
+    expect(door).toContain('too-many-places')
+    const before = ['rate-limited', 'too-many-rooms']
+    for (const code of before) expect(relaySrc).toContain(`code: '${code}'`)
+    for (const code of [...door, ...before])
+      expect(REFUSED[code as Refusal], `no words for ${code}`).toMatch(/\S/)
+  })
+
+  it("says the door's own numbers of places, as the door counts them", () => {
+    const count = (name: string) =>
+      Number(new RegExp(`\\n {2}${name}: (\\d+),\\n`).exec(doorSrc)![1])
+    const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six']
+    expect(REFUSED['too-many-places']).toContain(`${WORDS[count('tables')]} tables`)
+    expect(REFUSED['too-many-places']).toContain(`${WORDS[count('tabs')].toLowerCase()} tabs`)
   })
 })
 

@@ -747,11 +747,11 @@ div.lab-bus-face {
   padding: 0.2rem 0.75rem;
   overflow-wrap: anywhere;
 }
-/* while it asks something with a clock (busWords's pins), it stays in view: sticky, so it keeps its
-   slot in the page and floats under the nav only once that slot has scrolled above the screen —
-   in view nothing changes, and turning it off never moves anything. Opaque (the bus's tint over
-   --panel; --surface is a translucent sheen), so a toy scrolling under it never shows through. Sticky works here since overflow-x moved to html
-   (index.css) */
+/* while it asks a rider something with a clock (busWords's pins), it stays in view: sticky, so it
+   keeps its slot in the page and floats under the nav only once that slot has scrolled above the
+   screen — in view nothing changes, and turning it off never moves anything. Opaque (the bus's tint
+   over --panel; --surface is a translucent sheen), so a toy scrolling under it never shows through.
+   Sticky works here since overflow-x moved to html (index.css) */
 .lab-bus-line.is-pinned {
   position: sticky;
   top: calc(var(--nav-h, 54px) + 6px);
@@ -7730,7 +7730,8 @@ html:has(.lab-chat.is-floating) .match-send {
 
 /* ── a match's chat by turns (src/lab/matches/ChatHud.tsx); a live game uses the call's ─────────
    In the page on a phone, under the match bar; floating in the corner from 700px up, like the
-   snake games' chat, and faded there until something happens. */
+   snake games' chat, and faded there until something happens, when only its compose row takes
+   the pointer (below). */
 .lab-chat {
   display: flex;
   flex-direction: column;
@@ -7757,20 +7758,73 @@ html:has(.lab-chat.is-floating) .match-send {
   border-color: transparent;
   background: transparent;
   /* idle: legible but recessive, never invisible — a chat you cannot find is worse than one that
-     is slightly in the way */
+     is slightly in the way; and taps go through it to the toy, all but its compose row's (below) */
   opacity: 0.45;
   transition:
     opacity 0.25s ease,
     background-color 0.25s ease,
     border-color 0.25s ease;
 }
+/* ⚠️ IDLE, ONLY ITS COMPOSE ROW TAKES THE POINTER. Faded to 0.45 over a transparent background,
+   the idle panel was still a hit target over its whole box, and a tap on the toy under it landed in
+   the chat's log, or focused its box, and the toy did nothing. Swept on main (4 Dec, every scroll
+   position 4 px apart, elementFromPoint every 4 px over each control): 16 of Yacht's 18 board
+   controls under it at some position at 700 and 768, 15 at 820 and 12 at 1024 and 1440, the box
+   that scores a yacht at 51-54 of the 78-94 positions it is on screen; 49 of Sea battle's 99 cells,
+   37 of Go's 86 controls and 33 of Chess's 70 at 700. So while nothing is happening (no line in the
+   last 6 s, nothing focused in it, nothing pointing at it) only the row you write in is a target,
+   and the yacht box is under it at 16-18 positions. A mouse moving in that row makes the whole
+   section `is-pointed` (ChatHud), which keeps the log and the padding live under the pointer until
+   it leaves the panel; a tap or Tab into the box makes it :focus-within. A
+   friend's line arriving, or your typing, makes it live for 6 s, opaque and a target: what is drawn
+   solid takes the tap, what is faded lets it through, apart from the quarter-second fade each way.
+   ⚠️ AND HOVER WAKES IT ONLY WHERE A POINTER CAN HOVER. A phone or tablet keeps :hover on what was
+   tapped last, so there a panel woken by hover would stay solid and keep the taps meant for the
+   toy under it until a tap somewhere else: with :hover forced on it at 820 with touch, two taps on
+   a die under the log both landed in the log. On (hover: none) a tap in the box (focus) and a line
+   wake it, and the solid look is split the same way, so it is never solid without taking the tap
+   nor a target while faded, the fade aside. (11 Dec: the mouse's hold is `is-pointed` now, kept
+   to (hover: hover) the same way.)
+   ⚠️ AND NOT BY :hover (11 Dec), WHICH A MOUSE THAT NEVER MOVED CAN BE GIVEN. Chromium hit-tests
+   under a still mouse again at the next layout anywhere in the page (a style change alone does
+   not), so with a mouse resting on the toy under the log, a friend's line made the panel a target
+   and the panel :hover, and :hover kept it a target with no end once the 6 s were out: a press in
+   place went to the chat, at 1440 and at 820 with a mouse. `is-pointed` is set only by a pointer
+   moving in the compose row, which a target appearing under a still mouse never sends (it gets
+   pointerover, no pointermove: measured), and goes when the pointer leaves the panel.
+   ⚠️ AND A LINE YOU SEND PUTS IT TO REST AT ONCE (Evan, 10 Dec). Sent with Enter, or with a touch
+   keyboard's own key, the box keeps the focus, and :focus-within kept the whole panel solid and a
+   target: with ChatHud's 6 s for your own line already gone, the first tap on a die under the log
+   at 820 with touch still went to the chat, there only to take the focus away. So ChatHud sets
+   `is-resting` on a sent line, and the focus stops counting until the next keystroke, a press in
+   the row or a fresh focus, without being taken away (the keyboard stays up for a second line).
+   Taps 0.3, 2 and 4 s after sending now reach the die. A mouse still over the panel that came in
+   through the row keeps it by `is-pointed`, as above. */
 .lab-chat.is-floating.is-live,
-.lab-chat.is-floating:hover,
-.lab-chat.is-floating:focus-within {
+.lab-chat.is-floating:focus-within:not(.is-resting) {
   opacity: 1;
   background: var(--panel);
   border-color: var(--border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+@media (hover: hover) {
+  .lab-chat.is-floating.is-pointed {
+    opacity: 1;
+    background: var(--panel);
+    border-color: var(--border);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .lab-chat.is-floating:not(.is-live, .is-pointed, :focus-within:not(.is-resting)) {
+    pointer-events: none;
+  }
+}
+@media (hover: none) {
+  .lab-chat.is-floating:not(.is-live, :focus-within:not(.is-resting)) {
+    pointer-events: none;
+  }
+}
+.lab-chat.is-floating .lab-chat-form {
+  pointer-events: auto;
 }
 .lab-chat-log {
   /* a fixed height: a box that grew as lines arrived would push the board down mid-game */
@@ -7802,9 +7856,22 @@ html:has(.lab-chat.is-floating) .match-send {
 }
 .lab-chat-form input {
   flex: 1;
-  /* an input's min-width is its size attribute's worth of characters: without this it runs off a
-     narrow panel (CLAUDE.md §6, "flex: 1 does not shrink an input") */
-  min-width: 0;
+  /* ⚠️ width: 0 AS WELL AS A min-width, BECAUSE min-width: 0 ONLY LETS AN INPUT SHRINK IN A BOX
+     THAT ALREADY HAS A WIDTH. An input's min-width is its size attribute's worth of characters
+     (CLAUDE.md §6, "flex: 1 does not shrink an input"), and this rule said `min-width: 0` from the
+     start: enough in the floating panel, whose width is its own. In the page below 700px nothing
+     on the way up has one. The match bar, the toy's wrapper and `.lab` are grids with auto
+     columns, as wide as their widest child at its narrowest, and this row at its narrowest was
+     still the input at twenty characters (215px) beside Send: the chat 306px, the bar 332 and
+     the page at least 356 in every match (11 Dec, measured on main). So a phone at 320 panned
+     36px sideways with the nav and a score of controls past its edge, and at 360 and 375 the bar
+     ran past the room's own box. `width: 0` takes the characters out of that sum and `flex: 1`
+     hands the room back, so at 320 the box is 155px wide and the page is 320. Floored in px, not
+     rem (the root size is fluid), so a still narrower row keeps a box to type in instead of Send
+     taking all of it: low enough never to bind on a phone (a folded phone's 280px cover screen
+     leaves the box 115px), and wide enough for a word or two of what you are typing. */
+  width: 0;
+  min-width: 96px;
 }
 .lab-chat-error {
   margin: 0;

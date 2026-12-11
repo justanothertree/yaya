@@ -631,8 +631,8 @@
   .cz-tabs ~ span .btn-ghost {
     display: none !important;
   }
-  /* the tab strip owns its row and scrolls; the circuit picker (when you're in more than
-     one circuit) wraps below it rather than stealing width */
+  /* the tab strip owns its row and scrolls; anything else in the toolbar wraps below it rather
+     than stealing width (the circuit picker that used to be here lives on the title line now) */
   .cz-toolbar .cz-tabs {
     flex: 1 1 100%;
     min-width: 0;
@@ -1208,6 +1208,32 @@
 .cz-thread-empty {
   margin: auto;
   font-size: 0.85rem;
+  /* a column of doors, not a banner: the pane is most of a wide screen */
+  max-width: 30rem;
+  padding: 0 1rem;
+}
+.cz-thread-empty > p {
+  margin: 0 0 0.8rem;
+}
+/* how to start (OPEN-DECISIONS §30e): one door per line, its sentence beside it, wrapping under
+   it where the pane is narrow — the two-pane layout starts at a 620px box */
+.cz-start {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.cz-start li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+}
+/* ⚠️ A FLOOR IN PIXELS: the root is fluid, so rem alone is not a size a finger can rely on */
+.cz-start .btn {
+  min-height: 28px;
 }
 
 /* a conversation row: icon · name + last message · time · unread badge */
@@ -1477,11 +1503,17 @@
      eventually out-climb a small fixed number here. */
   z-index: 900000;
   display: flex;
+  /* rows, at every width: the dock grows taller, never wider — see the note on the name's basis */
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: var(--sp-2, 0.5rem);
-  max-width: min(92vw, 26rem);
+  row-gap: 0.35rem;
+  /* a fixed box sizes to its content, and wrapped content asks for very little: without a
+     width the dock shrank until the buttons took three rows */
+  width: min(92vw, 26rem);
   padding: 0.4rem 0.6rem;
-  border-radius: var(--r-pill, 999px);
+  border-radius: 18px;
   background: var(--panel, #1a1a28);
   border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.38);
@@ -1554,26 +1586,23 @@
   flex: 0 0 auto;
 }
 /**
- * ⚠️ ON A PHONE THE DOCK IS TWO ROWS. In one, every control kept its size (`flex-shrink: 0`,
+ * ⚠️ THE DOCK IS TWO ROWS, AT EVERY WIDTH. In one, every control kept its size (`flex-shrink: 0`,
  * above) and the call's name took what was left — measured with five buttons and the volume, that
  * was 2px at 390 wide and nothing at all at 320, where the row also ran past the dock's edge. So
- * the name and the volume share the first row and the buttons wrap to the second. The basis
- * reserves the dot, the volume and their gaps in PIXELS — the root size is fluid, so rem is not a
- * length here — and nothing else fits beside them, which is what makes the buttons wrap.
+ * the name and the volume share the first row and the buttons wrap below. The basis reserves the
+ * dot, the volume and their gaps in PIXELS — the root size is fluid, so rem is not a length
+ * here — and nothing else fits beside them, which is what makes the buttons wrap.
+ *
+ * ⚠️ THIS WAS A PHONE'S RULE, AND BY 11 DEC 2026 A DESKTOP HAD THE SAME FAULT. The dock had grown
+ * to seven buttons and a volume, which fill 26rem on their own: the call's name was 0px wide at
+ * 1440 and at 820 with two on the call, and everything more ran out of the dock — twelve on the
+ * call ran it 91px past its edge at 1440 and 97px at 820, and eleven of them sharing (a 👁 each)
+ * 832px, with Leave off the screen (Evan, 10 Dec: "the call dock spilling sideways with 12
+ * people"). Wrapped, that call is 164px tall at 1440 and 161px at 820, and 197px at 375 as it
+ * already was, with 340px for the name at 1440. More controls make the dock taller, never wider.
  */
-@media (max-width: 640px) {
-  .call-dock {
-    flex-wrap: wrap;
-    justify-content: center;
-    row-gap: 0.35rem;
-    border-radius: 18px;
-    /* a fixed box sizes to its content, and wrapped content asks for very little: without a
-       width the dock shrank until the buttons took three rows */
-    width: min(92vw, 26rem);
-  }
-  .call-dock .call-dock-who {
-    flex: 1 1 calc(100% - 120px);
-  }
+.call-dock .call-dock-who {
+  flex: 1 1 calc(100% - 120px);
 }
 @media (max-width: 640px), (pointer: coarse) {
   .call-vol input[type='range'] {
@@ -3548,12 +3577,19 @@ section[id] {
    Anchored like the call dock, and for the same reason: what is playing outlives the page that
    started it, so its handle cannot live on a page. Sits ABOVE the call dock rather than beside
    it — both can be up at once, and a row that reflowed when a call started would move the
-   button you were reaching for. */
+   button you were reaching for.
+   ⚠️ ABOVE IT BY ITS REAL HEIGHT, which the call dock publishes as --dock-h. This said 3.1rem, a
+   one-row dock's height, and a phone's dock has been two rows: the audio dock sat 35px into it at
+   375 and covered the call's name. Since 11 Dec 2026 the call dock is two rows at every width, so
+   it would have at 820 too (31px, measured). With no call --dock-h is 0 and 3.1rem still holds, so
+   the player sits where it always did until a call starts, and then one gap above the dock. */
 .audio-dock {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(var(--bottom-guard) + var(--kb) + var(--pin-gap) + 3.1rem);
+  bottom: calc(
+    var(--bottom-guard) + var(--kb) + var(--pin-gap) + max(3.1rem, var(--dock-h) + var(--pin-gap))
+  );
   z-index: 900000;
   display: flex;
   align-items: center;
@@ -4126,12 +4162,20 @@ section[id] {
    twenty pixels tall on a phone — on the one row in the room built for somebody who does not play
    an instrument, and who is most likely holding a phone. A compact size is right for a dense panel
    of settings you already understand; it is wrong for the first thing anybody presses. */
-.inst-start .btn {
+.inst-start .btn,
+.inst-keep-hint .btn {
   padding: 0.35rem 0.8rem;
   font-size: 0.82rem;
 }
+/* ⚠️ THE KEEP HINT'S 📁 Songs HAS A FLOOR IN PIXELS (OPEN-DECISIONS §30e). The size above is all
+   rem, and the root is fluid: at its smallest (13.6px) that padding and type work out near 23px
+   tall, under the 24px line, on a mouse as much as a thumb. Arithmetic, not a measurement. */
+.inst-keep-hint .btn {
+  min-height: 28px;
+}
 @media (hover: none) and (pointer: coarse) {
   .inst-start .btn,
+  .inst-keep-hint .btn,
   .inst-beats .btn {
     min-height: 2.4rem;
     padding-left: 0.9rem;
@@ -4459,6 +4503,56 @@ section[id] {
   font-size: 0.78rem;
   background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--bg), transparent 35%));
   pointer-events: none;
+}
+/* The ways out of an empty stage: that same line, with the buttons under it (see stageDoors.ts).
+   Along the bottom of the PICTURE for the reason the line is, and placed against .viz-surface
+   rather than the stage, as .viz-float is: against the stage it lands on the tray's own controls
+   wherever the tray sits under the picture.
+   ⚠️ ONLY THE BUTTONS TAKE A PRESS. The strip is as wide as the picture and most of it is still
+   the canvas, where a press belongs to the mode underneath.
+   ⚠️ SMALL, BECAUSE THE PICTURE CAN BE. With the tray open on a phone the picture is whatever the
+   tray leaves, which is far less than the stage — so this is one line and a row of compact
+   buttons, and the row wraps before anything is squeezed. */
+.viz-start {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0.5rem 0.5rem;
+  background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--bg), transparent 35%));
+  pointer-events: none;
+}
+.viz-start-say {
+  margin: 0;
+  font-size: 0.78rem;
+  text-align: center;
+}
+.viz-start-doors {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+}
+/* ⚠️ ONE FONT FOR ALL THREE, AND ONE BOX. Two are buttons and the third is a link to another
+   room: a button takes the browser's own control font and centres its words, a link takes the
+   page's font and does neither, so side by side the door would be a size up from its neighbours
+   and sit high in its box wherever the box has a minimum.
+   ⚠️ THE FLOOR IS IN PIXELS: the root size is fluid, and padding in rem alone comes out under
+   24px at the small end of it. Touch sizing is the block further down (.viz-wrap .btn). */
+.viz-start-doors > * {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0.3rem 0.7rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
 }
 /* floats over the picture, so hiding the panel gives the visuals the whole pane */
 .viz-float {
@@ -7517,15 +7611,25 @@ button.appearance-slider-val:not(:disabled):focus-visible {
 }
 
 /* Call roster — a panel you open to look someone up, not a status strip like the dock. Anchored
-   near the dock so opening it doesn't feel like it came from nowhere. */
+   near the dock so opening it doesn't feel like it came from nowhere.
+   ⚠️ ONE GAP ABOVE THE DOCK'S OWN TOP EDGE, as the panels below are, and for their reason (read
+   their note). It said the screen's bottom, the guard and 3.2rem — a one-row dock's height — which
+   was 23px above the dock at 1440, 46px above a phone's two rows at 375, and 67px down INTO a
+   phone's dock with eleven people sharing. Since 11 Dec 2026 the dock is two rows everywhere. */
 .callroster {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(var(--bottom-guard) + var(--kb) + var(--pin-gap) + 3.2rem);
+  bottom: calc(100% + var(--pin-gap));
   z-index: 900010;
   width: min(90vw, 20rem);
-  max-height: 60vh;
+  /* and never taller than the room above the dock, as theirs: twelve rows over a phone's
+     five-row dock put its head 15px up under the nav */
+  max-height: min(
+    60vh,
+    100dvh - var(--bottom-guard) - var(--kb) - var(--dock-h) - var(--pin-gap) * 3 -
+      var(--nav-h, 52px)
+  );
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
@@ -7537,10 +7641,10 @@ button.appearance-slider-val:not(:disabled):focus-visible {
 /* The anchor's other panels — microphone settings, and the call's chat.
    ⚠️ `position: fixed` HERE IS RELATIVE TO THE DOCK, NOT THE VIEWPORT: .call-dock carries a
    transform (it centres itself with one), and a transformed element is the containing block for
-   its fixed descendants. Written as a viewport offset the way the roster above is, this sat 91px
+   its fixed descendants. Written as a viewport offset the way the roster above was, this sat 91px
    above the dock at 390 wide, the whole guard counted twice. So it says what it means instead:
-   one gap above the dock's own top edge, whatever height the dock turns out to be — which on a
-   phone is two rows, where a panel placed for one covers mute and Leave. */
+   one gap above the dock's own top edge, whatever height the dock turns out to be — which is two
+   rows or more at every width, where a panel placed for one covers mute and Leave. */
 .call-pop {
   position: fixed;
   left: 50%;
@@ -7777,6 +7881,28 @@ button.appearance-slider-val:not(:disabled):focus-visible {
      to land. Sharing the width also stops "Message" and "Friends" being different sizes. */
   .profile-head-actions > .btn {
     flex: 1 1 auto;
+    min-height: 40px;
+  }
+}
+/* ⚠️ THE QUESTION "Remove friend…" OPENS, on a row of its own under the head — the head's buttons
+   are one row that does not wrap. The words come first, so it says who before anything can be
+   pressed, and the row wraps, because at 375 the sentence and both buttons are not one line. A
+   username is one long word, so the sentence may break inside it rather than push the row wide. */
+.profile-unfriend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  margin-top: 0.6rem;
+  font-size: 0.85rem;
+}
+.profile-unfriend > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* the floor the head's own buttons keep under a thumb — and a width query is not a pointer */
+@media (max-width: 700px), (pointer: coarse) {
+  .profile-unfriend > .btn {
     min-height: 40px;
   }
 }
@@ -12240,6 +12366,19 @@ a.cz-msg-author:focus-visible {
 }
 .cz-no-circuit > span {
   flex: 1 1 14rem;
+}
+/**
+ * "Showing The Crew" — which circuit is on screen, under the Circuit's heading. See `viewing`.
+ *
+ * ⚠️ `overflow-wrap: anywhere` BECAUSE A CIRCUIT'S NAME HAS NO LENGTH LIMIT (create_circuit and
+ * rename_circuit only trim it), and this line is where the whole of it has to be readable: the
+ * picker beside the heading is a select, which cannot wrap and is allowed to clip. A name with no
+ * spaces in it would otherwise run straight past the card at 375.
+ */
+.cz-viewing {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
 }
 /**
  * ⬇ Keep, which is the only thing in this row somebody has to find on their own.
@@ -16915,6 +17054,26 @@ a.cz-msg-author:focus-visible {
 }
 .map-kept-bin:hover {
   background: color-mix(in srgb, #e04a4a 30%, transparent);
+}
+/* ⚠️ A QUESTION ON A LINE OF ITS OWN, under the map it is about: a ✕ that deletes from the
+   account as well, and an account map that would replace this browser's copy of its name. Its
+   own line, because inline among the chips it would wrap into the middle of somebody else's
+   maps; and the words come first, so it says which map before anything can be pressed. A map's
+   name is free text, so the sentence may break inside it rather than push the row wide. */
+.map-kept-ask {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  font-size: 0.8rem;
+}
+.map-kept-ask > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.map-kept-ask > .btn {
+  min-height: 36px;
 }
 
 /* ⚠️ THUMB-SIZED ON A PHONE, AND ONLY ON A PHONE. Measured at 375: the visualiser's controls

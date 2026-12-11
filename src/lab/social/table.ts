@@ -5,6 +5,7 @@ import {
   seatOf,
   teamSide,
   waitingFor,
+  waitsForSeat,
   whoseMove,
   type Action,
   type Mode,
@@ -49,14 +50,15 @@ export function tableSeats<G, M>(table: Table<G, M>, rules: Rules<G, M>) {
   const waiting = room && table.live ? waitingFor(room, rules) : null
   /**
    * ⚠️ ONLY A PLAYER LEFT ALONE IS OFFERED TO CARRY ON (Evan, 14 Nov): seated, the game still
-   * going, and either the other player gone or the call's game stopped. A watcher has no game of
-   * theirs to carry on.
+   * going, and either the other player gone, their seat empty in a versus game under way (Evan,
+   * 10 Dec: it waits for somebody to sit, room.ts's waitsForSeat), or the call's game stopped. A
+   * watcher has no game of theirs to carry on.
    */
   const leftAlone =
     !!room &&
     mySeat !== null &&
     rules.turn(room.game) !== null &&
-    (!table.live || (waiting !== null && waiting !== room.me))
+    (!table.live || (waiting !== null && waiting !== room.me) || waitsForSeat(rules, room))
   return { room, who, mySeat, waiting, leftAlone }
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import code from './trials.wgsl?raw'
 import { wgslLayout } from './wgslLayout'
 import { scriptedRider } from './__fixtures__/riders'
+import { CRASHED_HINT } from './trialsHint'
 import {
   ANCHORS,
   GHOST,
@@ -214,6 +215,75 @@ describe('a run of the Quarry', () => {
     expect(again.frames).toBe(1234)
     expect(again.bike.crashed).toBe(false)
     expect(again.bike.x).toBeCloseTo(QUARRY.checkpoints[1], 9)
+  })
+
+  /**
+   * A crash RIDDEN rather than set by hand: Gas with Lean back from the start pulls the bike over
+   * onto the rider's head (measured 11 Dec 2026: in the 57th 60th). Then `down` 60ths lying there
+   * with both still held, ↺ Back to the flag, and `after` 60ths sitting on the bike at the start.
+   */
+  const crashThenWait = (down: number, after: number) => {
+    const run = startRun(QUARRY)
+    const wheelie: Input = { gas: true, brake: false, lean: 1 }
+    let ridden = 0
+    while (!run.bike.crashed && ridden < 60 * 10) {
+      tick(run, QUARRY, wheelie)
+      ridden++
+    }
+    const crashed = run.bike.crashed
+    const crashedAt = run.frames
+    const lay = run.bike.x
+    for (let k = 0; k < down; k++) tick(run, QUARRY, wheelie)
+    const whileDown = run.frames
+    const slid = Math.abs(run.bike.x - lay)
+    const flag = run.checkpoint
+    const back = retry(run, QUARRY)
+    const onRetry = back.frames
+    const backAt = back.bike.x
+    for (let k = 0; k < after; k++) tick(back, QUARRY, IDLE)
+    return {
+      crashed,
+      ridden,
+      crashedAt,
+      whileDown,
+      slid,
+      flag,
+      onRetry,
+      backAt,
+      resumed: back.frames,
+    }
+  }
+
+  it('stops the clock as the head touches, holds it while the bike lies there, and goes on from that reading after ↺', () => {
+    const c = crashThenWait(5 * 60, 2 * 60)
+    /* the fixture did what it says: a crash, and a world that went on while the bike lay in it —
+       it slid on, so the ticks while down were not ticks that did nothing */
+    expect(c.crashed).toBe(true)
+    expect(c.slid).toBeGreaterThan(1)
+    /* every 60th ridden counts, and the one the head touched in does not */
+    expect(c.crashedAt).toBe(c.ridden - 1)
+    /* five seconds down: not one 60th on the clock */
+    expect(c.whileDown).toBe(c.crashedAt)
+    /* ↺ adds no penalty and takes nothing back, and from there every 60th counts again */
+    expect(c.onRetry).toBe(c.crashedAt)
+    expect(c.resumed).toBe(c.crashedAt + 2 * 60)
+    /* down before the first flag, so ↺ has no flag to go back to: the hint's "or at the start" */
+    expect(c.flag).toBe(-1)
+    expect(c.backAt).toBe(QUARRY.start[0])
+  })
+
+  /** what a sentence tells somebody the clock does while they are down. A rewording that says it
+   *  some other way has to be taught here, which is the point: it fails until somebody looks */
+  const STOPS = /\bclock (stops|has stopped|is stopped|waits)\b/i
+  const RUNS =
+    /\bclock (keeps (going|running)|runs on|(is )?(still )?running|does(n't| not) stop)\b/i
+  const claim = (words: string) => ({ stops: STOPS.test(words), runs: RUNS.test(words) })
+
+  it('and the crash hint says what that clock does, never the opposite', () => {
+    const c = crashThenWait(5 * 60, 0)
+    expect(c.crashed).toBe(true)
+    const stops = c.whileDown === c.crashedAt
+    expect(claim(CRASHED_HINT)).toEqual({ stops, runs: !stops })
   })
 })
 
