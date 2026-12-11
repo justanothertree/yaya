@@ -612,9 +612,11 @@ a nil bid, bags at nine, a target of 500, an away seat, a covered seat, a level 
    that the bundle keeps, dealer.ts, spadesTable.ts, and a Vite upgrade that changes the bundle.
    Each goes through 2, 4 and 5, whatever else it is for; the freshness test's message says so.
 
-## 10. Questions for Evan
+## 10. Questions for Evan — ✅ DECIDED 11 Dec 2026: all seven defaults, as written
 
-Each has a default to accept in a word.
+**Evan, 11 Dec 2026:** "accept all seven defaults in §10 as written", and for question 7: "I'll set
+Render's Auto-Deploy to 'After CI Checks Pass' myself before any relay merge." 6a is not started
+the week of his answer (docs/OPEN-DECISIONS.md §32). The questions as they were put:
 
 1. **Hard computers at a live table?** Default: **not in 6a.** Easy and Fair cost nothing
    measurable; Hard measured 4% of a core and 51 ms stalls at the worst case (§5). Revisit with a
