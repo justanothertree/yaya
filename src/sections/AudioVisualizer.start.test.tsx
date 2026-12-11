@@ -97,6 +97,7 @@ afterEach(() => {
     registerTap('music', null)
     registerTap('peers', null)
     registerTap('ring', null)
+    registerTap('instrument', null)
   })
 })
 
@@ -232,6 +233,37 @@ describe('an empty stage', () => {
     render(<AudioVisualizer />)
     expect(stage()).toBeNull()
     expect(document.querySelector('.viz-still')?.textContent).toMatch(/^Paused/)
+  })
+
+  /* With no buttons on the stage there is nothing to put the sentence beside, and these three
+     drop a file all the same: the Instrument room's panel, animations off, and a stage some
+     other source counts as playing on. Each must still say the press was heard. */
+  it.each([
+    ['the Instrument room’s own panel', () => render(<AudioVisualizer embedded />)],
+    [
+      'animations off',
+      () => {
+        reducedMotion = true
+        render(<AudioVisualizer />)
+      },
+    ],
+    [
+      'the instrument counted as playing',
+      () => {
+        act(() => registerTap('instrument', {} as AnalyserNode))
+        render(<AudioVisualizer />)
+      },
+    ],
+  ])('a track the browser refuses says so with no buttons offered: %s', async (_, open) => {
+    playFile.mockResolvedValueOnce('That file would not play.')
+    open()
+    expect(stage()).toBeNull()
+    const file = new File(['x'], 'notes.txt', { type: 'text/plain' })
+    fireEvent.drop(document.querySelector('.viz-stage')!, { dataTransfer: { files: [file] } })
+    await settle()
+    expect(playFile).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('.viz-still')?.textContent).toContain('That file would not play.')
+    expect(document.body.textContent!.match(/That file would not play\./g)).toHaveLength(1)
   })
 })
 

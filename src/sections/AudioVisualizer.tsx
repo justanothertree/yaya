@@ -790,7 +790,8 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
    * first note played anywhere until the Instrument room unmounts, so after a note on the home
    * page this stage reads as playing over silence (see `countsAsPlaying`). And a ring is never
    * seen: with the ringtone chosen, the stage says nothing is playing on it even while it rings,
-   * as its chip in the tray does. That one is the price of the alternative, which was the stage
+   * as its chip in the tray does — and with All chosen, which mixes the ring bus in, the picture
+   * moves with a ring while the stage says nothing is playing and offers its ways out. That one is the price of the alternative, which was the stage
    * changing its mind mid-press: on a cold load the press that registered the ring took Open a
    * track away before its click arrived, with the ringtone chosen as much as with All.
    */
@@ -2209,12 +2210,19 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
   const openTrack = () => filePick.current?.click()
   /**
    * ⚠️ A TRACK THAT WILL NOT PLAY SAYS SO ON THE STAGE TOO, wherever the 🔊 Sound tab's own note
-   * is not on screen. That note was the only place `srcErr` was ever drawn, which was fine while
+   * is not on screen: beside the ways out while they are offered, on the line along the bottom
+   * otherwise (`stillErr`). That note was the only place `srcErr` was ever drawn, which was fine while
    * the Sound tab was the only way to open a track. The stage's Open a track is pressed with the
    * tray on ◉ Modes or put away, so a file the browser refused left the same empty stage and the
    * same buttons, with nothing to say the press had been heard.
    */
   const errOnStage = srcErr && !(showPanel && tab === 'sound') ? srcErr : null
+  /**
+   * …and when the stage is not offering its ways out, the line along the bottom says it instead:
+   * the Instrument room's own panel, animations off, and a stage some other source counts as
+   * playing on all drop a file with no buttons to put the sentence beside.
+   */
+  const stillErr = doors.length === 0 ? errOnStage : null
 
   /**
    * What the stage says while the chosen source is silent — along its bottom edge, or above the
@@ -2447,11 +2455,16 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
         {reduced && (
           <p className="viz-still muted">
             Paused — animations are off. Turn Reduce motion off in the ⚙ menu to watch it move.
+            {stillErr && ` ${stillErr}`}
           </p>
         )}
         {!reduced && nothingOn && doors.length === 0 && (
-          <p className="viz-still muted">{stillSays}</p>
+          <p className="viz-still muted">
+            {stillSays}
+            {stillErr && ` ${stillErr}`}
+          </p>
         )}
+        {!reduced && !nothingOn && stillErr && <p className="viz-still muted">{stillErr}</p>}
 
         {/* Floating over the picture rather than below it, so hiding the panel gives the visuals
             the whole pane instead of leaving a gap where the controls were. */}
