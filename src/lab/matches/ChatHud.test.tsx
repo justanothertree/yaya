@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import labCss from '../../gpu/lab.css?raw'
 import { ChatHud } from './ChatHud'
 
 /**
@@ -249,6 +250,172 @@ describe('a press already under way finishes where it started', () => {
     fireEvent.click(line)
     later(0)
     expect(h.live()).toBe(false)
+  })
+})
+
+/**
+ * ⚠️ THE MOUSE IS ASKED OF THE STYLESHEET, because what keeps the idle panel a target under a mouse
+ * is lab.css's to say: these tests load lab.css's own rules for the chat and read the panel's
+ * `pointer-events` from them, so the answer is the one a browser would hit-test with.
+ *
+ * happy-dom keeps no hover and does no hit test (`:hover` never matches there), so the browser's are
+ * stood in for, from what Chromium does (measured, 11 Dec, at 1440 and at 820 with a mouse):
+ * - the mouse is over whatever the hit test finds at its point: the toy under the log when the
+ *   panel lets the mouse through, the panel's own element when it takes it, the row always;
+ * - hover is that element and every ancestor, and it changes with pointerout/pointerover and
+ *   mouseout/mouseover as the mouse crosses an edge, then a moving mouse sends pointermove;
+ * - a mouse that does NOT move is hit-tested afresh only at the next layout, anywhere in the page
+ *   (a style change alone does not do it): so the idle panel made live under it by a friend's line
+ *   gets the edge's over/out events, and no pointermove or mousemove at all.
+ */
+describe('a mouse over the floating panel', () => {
+  /** every top-level rule or @media block of lab.css that names the chat, hover stood in for */
+  function chatSheet() {
+    const text = labCss.replace(/\/\*[\s\S]*?\*\//g, '')
+    const blocks: string[] = []
+    for (let i = 0, depth = 0, start = 0; i < text.length; i++) {
+      if (text[i] === '{') depth++
+      else if (text[i] === '}' && --depth === 0) {
+        const block = text.slice(start, i + 1)
+        if (block.includes('.lab-chat')) blocks.push(block)
+        start = i + 1
+      }
+    }
+    // `:hover` the pseudo-class, not `(hover: hover)` the media feature
+    return blocks.join('\n').replace(/(?<!\(hover\s*):hover/g, '[data-hover]')
+  }
+  let sheet: HTMLStyleElement
+  beforeEach(() => {
+    sheet = document.head.appendChild(document.createElement('style'))
+    sheet.textContent = chatSheet()
+  })
+  afterEach(() => sheet.remove())
+
+  const takesPointer = (h: ReturnType<typeof hud>) =>
+    getComputedStyle(h.panel()).pointerEvents !== 'none'
+  const logLine = (h: ReturnType<typeof hud>) => h.panel().querySelector('.lab-chat-line')!
+  const AT = { bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'mouse' }
+
+  /** a mouse, as the browser keeps one: `point` is what is drawn at it, `over` what it hits */
+  function mouse(h: ReturnType<typeof hud>) {
+    let point: Element = document.body
+    let over: Element = document.body
+    // the toy is under the log: a point on the panel outside its row hits the toy while the panel
+    // lets the mouse through
+    const hit = () =>
+      h.panel().contains(point) && !h.input().form!.contains(point) && !takesPointer(h)
+        ? toy
+        : point
+    const settle = () => {
+      const to = hit()
+      if (to === over) return
+      const from = over
+      fireEvent(from, new PointerEvent('pointerout', { ...AT, relatedTarget: to }))
+      document.querySelectorAll('[data-hover]').forEach((e) => e.removeAttribute('data-hover'))
+      for (let e: Element | null = to; e; e = e.parentElement) e.setAttribute('data-hover', '')
+      fireEvent(to, new PointerEvent('pointerover', { ...AT, relatedTarget: from }))
+      fireEvent(from, new MouseEvent('mouseout', { bubbles: true, relatedTarget: to }))
+      fireEvent(to, new MouseEvent('mouseover', { bubbles: true, relatedTarget: from }))
+      over = to
+    }
+    return {
+      /** the mouse moves to a point where `el` is drawn */
+      moveTo(el: Element) {
+        point = el
+        settle()
+        fireEvent(over, new PointerEvent('pointermove', AT))
+        fireEvent(over, new MouseEvent('mousemove', { bubbles: true }))
+      },
+      /** the page lays out again, or something appears under the mouse: hit-tested, not moved */
+      layout(el: Element = point) {
+        point = el
+        settle()
+      },
+      over: () => over,
+    }
+  }
+
+  it('the stylesheet is the one asked: idle, the panel lets the mouse through and its row does not', () => {
+    const h = idle()
+    expect(sheet.textContent).toContain('.lab-chat.is-floating')
+    expect(matchMedia('(hover: hover)').matches).toBe(true)
+    expect(takesPointer(h)).toBe(false)
+    expect(getComputedStyle(h.input().form!).pointerEvents).toBe('auto')
+    const m = mouse(h)
+    m.moveTo(logLine(h))
+    expect(m.over()).toBe(toy)
+  })
+
+  it("a mouse parked under the idle log gets the panel for a friend's 6 s, and no longer", () => {
+    // the recheck of 11 Dec, measured at 1440 and at 820 on 7608223e and 8d8069f9: at +7,581 ms
+    // the panel was not live and still a target, by :hover, and a press in place went to the chat
+    const h = idle()
+    const m = mouse(h)
+    m.moveTo(logLine(h))
+    expect(m.over()).toBe(toy)
+    h.lines([...HISTORY, theirs(4)])
+    expect(takesPointer(h)).toBe(true)
+    m.layout() // the page lays out again, and the mouse, unmoved, is over the log
+    expect(m.over()).toBe(logLine(h))
+    later(6001)
+    expect(h.live()).toBe(false)
+    expect(takesPointer(h)).toBe(false)
+  })
+
+  it('a mouse that moved onto the live log from outside, not through the row, does not hold it', () => {
+    const h = idle()
+    const m = mouse(h)
+    m.moveTo(toy)
+    h.lines([...HISTORY, theirs(4)])
+    m.moveTo(logLine(h))
+    expect(m.over()).toBe(logLine(h))
+    later(6001)
+    expect(takesPointer(h)).toBe(false)
+  })
+
+  it('a mouse that came in through the row keeps the panel while it stays over it (default 2)', () => {
+    const h = idle()
+    const m = mouse(h)
+    m.moveTo(toy)
+    m.moveTo(h.input())
+    expect(takesPointer(h)).toBe(true)
+    m.moveTo(logLine(h))
+    expect(m.over()).toBe(logLine(h))
+    h.lines([...HISTORY, theirs(4)])
+    later(6001)
+    expect(h.live()).toBe(false)
+    expect(takesPointer(h)).toBe(true)
+    // one move out lets it go, and back onto the log from outside it stays letting the mouse through
+    m.moveTo(toy)
+    expect(takesPointer(h)).toBe(false)
+    m.moveTo(logLine(h))
+    expect(m.over()).toBe(toy)
+    expect(takesPointer(h)).toBe(false)
+  })
+
+  it('a mouse over the row that has not moved does not hold it; its first move there does', () => {
+    const h = idle()
+    const m = mouse(h)
+    m.layout(h.input()) // the panel came to it: the match opened, or the window widened past 700px
+    h.lines([...HISTORY, theirs(4)])
+    later(6001)
+    expect(takesPointer(h)).toBe(false)
+    m.moveTo(h.input())
+    expect(takesPointer(h)).toBe(true)
+  })
+
+  it('a press begun in the row and dragged out keeps the panel until the press has ended', () => {
+    // nothing changes under a press (useAfterPress), the mouse's hold included
+    const h = idle()
+    const m = mouse(h)
+    m.moveTo(h.input())
+    down(h.input())
+    m.moveTo(toy)
+    expect(takesPointer(h)).toBe(true)
+    up(toy)
+    fireEvent.click(document.body) // a click goes to what the press and its release share
+    later(0)
+    expect(takesPointer(h)).toBe(false)
   })
 })
 

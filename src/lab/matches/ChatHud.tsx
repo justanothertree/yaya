@@ -88,6 +88,17 @@ export function ChatHud({
     [later, wake],
   )
   useEffect(() => () => window.clearTimeout(fade.current), [])
+  /** a pointer that moved in the compose row holds it awake until it leaves the panel */
+  const [pointed, setPointed] = useState(false)
+  const pointing = useRef(false)
+  const point = useCallback(
+    (on: boolean) => {
+      if (pointing.current === on) return
+      pointing.current = on
+      later(() => setPointed(on))
+    },
+    [later],
+  )
 
   // ⚠️ BY KEY, NOT BY COUNT: useMatchChat keeps the last 100 lines, so from the 101st on a new line
   // changes which lines are held and not how many, and a count stopped waking the panel there.
@@ -125,9 +136,11 @@ export function ChatHud({
         'lab-chat' +
         (wide ? ' is-floating' : '') +
         (live ? ' is-live' : '') +
-        (resting ? ' is-resting' : '')
+        (resting ? ' is-resting' : '') +
+        (pointed ? ' is-pointed' : '')
       }
       aria-label={label}
+      onPointerLeave={() => point(false)}
     >
       <div
         className="lab-chat-log"
@@ -151,6 +164,7 @@ export function ChatHud({
       <form
         className="lab-chat-form"
         onPointerDown={() => later(() => setResting(false))}
+        onPointerMove={() => point(true)}
         onSubmit={(e) => {
           e.preventDefault()
           void send()

@@ -7800,13 +7800,13 @@ html:has(.lab-chat.is-floating) .match-send {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 @media (hover: hover) {
-  .lab-chat.is-floating:hover {
+  .lab-chat.is-floating.is-pointed {
     opacity: 1;
     background: var(--panel);
     border-color: var(--border);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   }
-  .lab-chat.is-floating:not(.is-live, :hover, :focus-within:not(.is-resting)) {
+  .lab-chat.is-floating:not(.is-live, .is-pointed, :focus-within:not(.is-resting)) {
     pointer-events: none;
   }
 }
