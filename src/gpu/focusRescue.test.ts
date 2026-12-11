@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hintsOf, nextUsable, rescueFocus } from './focusRescue'
 
 describe('where the focus goes when its control is gone', () => {
@@ -45,6 +45,7 @@ describe('the watcher, alone and in a match', () => {
     <input aria-label="Chat with Bo: your line">
   </div>`
   const toy = (html: string) => {
+    stop()
     document.body.innerHTML = `<button>Elsewhere on the page</button><div class="lab-toy">${html}</div>`
     stop = rescueFocus(document.querySelector<HTMLElement>('.lab-toy')!)
   }
@@ -116,5 +117,66 @@ describe('the watcher, alone and in a match', () => {
     toy(`${BAR}<button data-focus-next=".match-bar button">A1</button><button>Wood</button>`)
     await pressed('A1', ['A1'])
     expect(at()).toBe('Resign…')
+  })
+
+  /**
+   * The turn coming back (Evan, 11 Dec): MatchBar marks its line `data-focus-back` while the board
+   * is the viewer's to play. A rest the rescue made goes to the board's first usable control then;
+   * one the person made, or a line with no mark, stays where it is.
+   */
+  describe('when the board is yours again', () => {
+    const line = () => el('Your move.')
+    /** the answer lands: the board usable again, and the line marked if it is your turn */
+    const comesBack = async (yours = true) => {
+      for (const b of ['A1', 'A2']) (el(b) as HTMLButtonElement).disabled = false
+      if (yours) line().setAttribute('data-focus-back', '')
+      await settle()
+    }
+    const rested = async () => {
+      toy(`${BAR}<button>A1</button><button>A2</button>`)
+      await pressed('A2', ['A1', 'A2'])
+      expect(at()).toBe('Your move.')
+    }
+
+    it('a rest the rescue made goes to the first usable control on the board', async () => {
+      await rested()
+      await comesBack()
+      // the board's first, not the bar's Resign… before it, nor A2, the control that went
+      expect(at()).toBe('A1')
+    })
+
+    it('not while the line is unmarked: their turn, or a screen with no seat', async () => {
+      await rested()
+      await comesBack(false)
+      expect(at()).toBe('Your move.')
+    })
+
+    it('never from where the person put it: the chat, the line again, or the page', async () => {
+      await rested()
+      el('Chat with Bo: your line').focus()
+      await comesBack()
+      expect(at()).toBe('Chat with Bo: your line')
+
+      await rested()
+      el('Chat with Bo: your line').focus()
+      line().focus()
+      await comesBack()
+      expect(at()).toBe('Your move.')
+
+      await rested()
+      line().blur()
+      await comesBack()
+      expect(at()).toBe('the page')
+    })
+
+    it('not while the page has no focus, and then as soon as it has', async () => {
+      await rested()
+      const away = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+      await comesBack()
+      expect(at()).toBe('Your move.')
+      away.mockRestore()
+      window.dispatchEvent(new Event('focus'))
+      expect(at()).toBe('A1')
+    })
   })
 })
