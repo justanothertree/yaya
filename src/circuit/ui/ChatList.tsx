@@ -429,7 +429,7 @@ export function ChatList({
       )}
 
       {groups.others.length > 0 &&
-        section('People in your circles', groups.others.length, groups.others.map(personRow))}
+        section('Others', groups.others.length, groups.others.map(personRow))}
     </div>
   )
 }

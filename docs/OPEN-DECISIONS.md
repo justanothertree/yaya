@@ -1720,7 +1720,15 @@ state (who invited you, what to try) than by landing on a résumé.
 
 **If it keeps waiting:** nothing breaks. Every member's visit starts on the résumé.
 
-### 30b. The top nav: 13 links for a new member — group them?
+### 30b. ✅ DECIDED 4 Dec — The top nav: 13 links for a new member — group them?
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026: group it, as recommended.** Built as `group` on each place in
+`src/nav/places.ts`, drawn by `src/nav/NavStrip.tsx`. A member's strip reads Home, Feed, Chat,
+Trackers ▾, Play ▾, and a visitor's Home, Trackers ▾, Play ▾, Sign in. Account, Admin and Contact are
+on the ⚙ menu, from the same list. A group's header rings when anybody is in one of its rooms.
+`NavStrip.test.tsx` renders every viewer there can be and reaches every offered place. Measured in
+the Browser pane, a member's strip is 425px with nothing hidden at 1440 and 416px with 561px to
+spare at 1280. At 820px with 130% text it is 44px over, and the › arrow reaches Play as before.
 
 **Already built.** One list, `PLACES` (`src/nav/places.ts:58-198`), drives the desktop strip, the
 phone launcher and the arrow keys. A member with no finance access who is not an admin gets 13:
@@ -1755,7 +1763,11 @@ nothing renders a nav and asks whether a place made it into a group.
 
 **If it keeps waiting:** nothing breaks. The strip goes on scrolling.
 
-### 30c. "＋ Add contact & payment details" in Account
+### 30c. ✅ DECIDED 4 Dec — "＋ Add contact & payment details" in Account
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026: reword it, as recommended.** The button reads "＋ More about you
+(optional)" and the opened heading "More about you" (`AccountSettings.tsx`). The line under it and
+the six fields are unchanged; a finance member still sees "Investments details".
 
 **Already built.** Under "Your info", a member without finance who has never filled any of them sees
 one button (`AccountSettings.tsx:418-429`). Behind it: Phone, Birthday, Address, Venmo, Cash App,
@@ -1778,7 +1790,17 @@ is neither contact nor payment. Three ways:
 
 **If it keeps waiting:** nothing breaks.
 
-### 30d. Chronicle, Pool, and Circles vs Circuits are not clear to a newcomer
+### 30d. ✅ DECIDED 4 Dec — Chronicle, Pool, and Circles vs Circuits are not clear to a newcomer
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026: as recommended, all copy.** Chronicle's title line says "Time
+what you do. Aim at what matters." (hidden on a phone, like the Circuit's). Ratings' subtitle is
+"reviews & pool". Chat's is "your friends, your circuits, and everyone you can add", and its last
+section is "Others". "Circle" now means only the friend lists. No route or name changed.
+Found in review and fixed with it: the Circuit's own subtitle, which Chronicle's copies, still said
+"fitness + movies, synced for you and friends" (signed out: "fitness + movies tracker") long after
+films left the room — eb5a6334 on 27 Jul for members, 59c8162c on 12 Sep for the demo — and
+"friends" for circuit co-members. It says "fitness, for you and your circuits" now, and "fitness
+tracker" signed out.
 
 **Already built.**
 

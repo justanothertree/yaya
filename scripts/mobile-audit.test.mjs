@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { needsAName } from './mobile-audit.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { auditRooms, navRooms, needsAName } from './mobile-audit.js'
 
 /**
  * The one rule in the sweep that is for a person rather than for a standard.
@@ -84,5 +84,89 @@ describe('needsAName', () => {
     expect(
       needsAName(control({ text: '⬓', attrs: { title: 'Mirror across' }, siblingText: 'Mirror' })),
     ).toBe(false)
+  })
+})
+
+/**
+ * Which rooms the sweep visits.
+ *
+ * ⚠️ IT SWEPT TWO OR THREE ROOMS AND CALLED THE SITE CLEAN. `navRooms` took a room to be a link
+ * inside the nav, and the strip stopped drawing one per room when it grew groups: a room under a
+ * ▾ is a link only while that panel is open, and the ⚙ menu's places and the launcher's tiles
+ * are buttons. So the list is what the nav SAYS it offers — `data-places`, which
+ * src/nav/NavStrip.test.tsx holds to `navFor` for every viewer — and this holds the script to
+ * reading it.
+ *
+ * The page here is the two questions `navRooms` asks of a document and nothing else, for the
+ * reason given at the top of this file.
+ */
+const page = ({ places = null, links = [] } = {}) => ({
+  querySelector: (sel) =>
+    sel === 'nav [data-places]' && places !== null
+      ? { getAttribute: (k) => (k === 'data-places' ? places : null) }
+      : null,
+  querySelectorAll: (sel) =>
+    sel === 'nav a[href^="#"]' ? links.map((href) => ({ getAttribute: () => href })) : [],
+})
+
+describe('navRooms', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('visits every place the nav says it offers, not only the ones drawn as links', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    /* a strip with groups: Home and Sign in are links, the rest are under a ▾ or on the ⚙ menu */
+    const doc = page({
+      places: 'home circuit ratings games paint signin contact',
+      links: ['#home', '#signin'],
+    })
+    expect(navRooms(doc)).toEqual([
+      '#home',
+      '#circuit',
+      '#ratings',
+      '#games',
+      '#paint',
+      '#signin',
+      '#contact',
+    ])
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the links on a page that does not say, and says that is all they are', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    /* the skip link is not a room, and a room linked twice is one room */
+    expect(navRooms(page({ links: ['#content', '#home', '#games', '#home'] }))).toEqual([
+      '#home',
+      '#games',
+    ])
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][0]).toMatch(/only the rooms it draws as links/)
+  })
+})
+
+describe('auditRooms', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  /**
+   * ⚠️ A SHORT SWEEP AND A FULL ONE LOOK THE SAME AFTERWARDS — a list of clean results — so the
+   * count is said first, where it is the only thing on screen.
+   */
+  it('says how many rooms it is about to sweep, before it opens the first', async () => {
+    vi.useFakeTimers()
+    const at = { hash: '' }
+    vi.stubGlobal('location', at)
+    /* a page with no width, which mobileAudit refuses to measure and asks nothing more of. This
+       is about the sweep, not about what a room holds */
+    vi.stubGlobal('document', { documentElement: { clientWidth: 0 } })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const said = []
+    vi.spyOn(console, 'log').mockImplementation((line) => said.push({ line, at: at.hash }))
+    const sweep = auditRooms(['#home', '#paint'])
+    await vi.runAllTimersAsync()
+    expect((await sweep).map((r) => r.room)).toEqual(['#home', '#paint'])
+    expect(said).toEqual([{ line: 'auditRooms: 2 rooms to sweep — #home #paint', at: '' }])
   })
 })
