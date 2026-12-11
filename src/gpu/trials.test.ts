@@ -236,10 +236,22 @@ describe('a run of the Quarry', () => {
     for (let k = 0; k < down; k++) tick(run, QUARRY, wheelie)
     const whileDown = run.frames
     const slid = Math.abs(run.bike.x - lay)
+    const flag = run.checkpoint
     const back = retry(run, QUARRY)
     const onRetry = back.frames
+    const backAt = back.bike.x
     for (let k = 0; k < after; k++) tick(back, QUARRY, IDLE)
-    return { crashed, ridden, crashedAt, whileDown, slid, onRetry, resumed: back.frames }
+    return {
+      crashed,
+      ridden,
+      crashedAt,
+      whileDown,
+      slid,
+      flag,
+      onRetry,
+      backAt,
+      resumed: back.frames,
+    }
   }
 
   it('stops the clock as the head touches, holds it while the bike lies there, and goes on from that reading after ↺', () => {
@@ -255,6 +267,9 @@ describe('a run of the Quarry', () => {
     /* ↺ adds no penalty and takes nothing back, and from there every 60th counts again */
     expect(c.onRetry).toBe(c.crashedAt)
     expect(c.resumed).toBe(c.crashedAt + 2 * 60)
+    /* down before the first flag, so ↺ has no flag to go back to: the hint's "or at the start" */
+    expect(c.flag).toBe(-1)
+    expect(c.backAt).toBe(QUARRY.start[0])
   })
 
   /** what a sentence tells somebody the clock does while they are down. A rewording that says it

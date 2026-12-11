@@ -303,8 +303,8 @@ export function tick(run: Run, course: Course, input: Input) {
   if (!run.bike.crashed && x >= course.finish) run.finished = true
 }
 
-/** back on the bike at the last checkpoint passed, with the clock as it stands: a crash stopped it
- *  (`tick`), and nothing is added for going back or taken off */
+/** back on the bike at the last checkpoint passed (at the start, before the first), with the clock
+ *  as it stands: a crash stopped it (`tick`), and nothing is added for going back or taken off */
 export function retry(run: Run, course: Course): Run {
   const at = run.checkpoint >= 0 ? course.checkpoints[run.checkpoint] : course.start[0]
   const ground = groundAt(course, at) ?? course.start[1]
