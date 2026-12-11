@@ -577,10 +577,22 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const saved = useSyncExternalStore(subscribeGallery, gallery, gallery)
   /* which of them the account does not have — written by the sync, read here (library/notKept.ts) */
   const offAccount = useSyncExternalStore(subscribeNotKept, notKept, notKept)
+  /**
+   * ⚠️ SIGNED OUT, ONLY "TOO BIG". The lines are kept through a sign-out (notKept.ts noteAccount),
+   * and the line under the paper then says signing in carries what you keep to your account —
+   * which a picture too big for any account is the exception to, so it is named. "Your account
+   * is full" or "paused" is about an account nobody here is signed in as; it comes back if that
+   * account signs in again.
+   */
   const artOff = useMemo(() => {
     const here = new Set(saved.map((a) => slotKey('art', a.name)))
-    return offAccount.filter((i) => i.kind === 'art' && here.has(slotKey('art', i.name)))
-  }, [offAccount, saved])
+    return offAccount.filter(
+      (i) =>
+        i.kind === 'art' &&
+        here.has(slotKey('art', i.name)) &&
+        (viewer.authed || i.why === 'too-big'),
+    )
+  }, [offAccount, saved, viewer.authed])
   const artOffLine = notKeptLine(artOff)
   const call = useVoiceSession()
   const party = useSyncExternalStore(drawParty.subscribe, drawParty.getState, drawParty.getState)

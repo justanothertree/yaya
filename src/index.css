@@ -1408,6 +1408,15 @@
   transition: width 0.2s;
 }
 
+/* What the account does not have, in the Account card, by name. ⚠️ A name can be 60 characters
+   with no space in it, and a sentence that cannot break one runs past the card's edge on a phone,
+   so it breaks anywhere — the same reason as .paint-gallery-off. */
+.backup-off {
+  margin: 0;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
 /* The list behind "Certain friends". Names wrap rather than scroll, for the same reason the
    tiers above them do: a friend hidden off the edge of a phone is somebody you think you have
    shared with. Indented slightly so it reads as belonging to the option that opened it. */
@@ -12854,11 +12863,16 @@ a.cz-msg-author:focus-visible {
   flex: 0 0 auto;
   white-space: nowrap;
 }
-/* which of these the account does not have: a sentence, so it wraps where the rows do not */
+/* which of these the account does not have: a sentence, so it wraps where the rows do not.
+   ⚠️ AND IT BREAKS INSIDE A NAME. The rows ellipsize a long name on purpose; this line repeats
+   names in full, and a name may be 60 characters with no space in it (strokes.ts MAX_NAME) —
+   wider than this popup on a phone, and the one thing in it that cannot shrink, so the whole
+   gallery would scroll sideways for it (found in review, 10 Dec 2026; not measured in a pane). */
 .paint-gallery-off {
   margin: 0 0 0.45rem;
   font-size: 0.78rem;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* the picture, which is the thing you actually recognise a drawing by */
 .art-thumb-box {

@@ -47,6 +47,8 @@ export const whyNot = (said: string): WhyNot =>
 const held = new Map<string, NotKept>()
 let list: NotKept[] = []
 const listeners = new Set<() => void>()
+/** the account every reason but 'too-big' is about — see noteAccount */
+let owner: string | null = null
 
 const tell = () => {
   list = [...held.values()]
@@ -63,8 +65,19 @@ export const subscribeNotKept = (fn: () => void): (() => void) => {
   }
 }
 
-/** The account would not take this one. */
-export function noteNotKept(kind: string, name: string, why: WhyNot) {
+/**
+ * The account `who` would not take this one.
+ *
+ * ⚠️ 'too-big' IS ABOUT THE BODY and every other reason is about ONE ACCOUNT. A full library, a
+ * pause and an unrecognised refusal are what that account said; the next account to sign in may
+ * have room. So an account reason that arrives after somebody else has signed in — a send that
+ * was out when they did — is not news about anything on this screen, and is not noted.
+ */
+export function noteNotKept(kind: string, name: string, why: WhyNot, who: string) {
+  if (why !== 'too-big') {
+    if (owner === null) owner = who
+    else if (who !== owner) return
+  }
   const k = slotKey(kind, name)
   if (held.get(k)?.why === why) return
   held.set(k, { kind, name, why })
@@ -76,11 +89,45 @@ export function noteKept(kind: string, name: string) {
   if (held.delete(slotKey(kind, name))) tell()
 }
 
-/** Nobody is signed in: what one account would not take is nothing to do with the next. */
-export function forgetNotKept() {
-  if (!held.size) return
-  held.clear()
+/**
+ * Its body fits the account now, so "too big" is no longer true of it. A reason about the account
+ * is left alone: that is the account's to take back, by taking the item.
+ */
+export function noteFits(kind: string, name: string) {
+  const k = slotKey(kind, name)
+  if (held.get(k)?.why !== 'too-big') return
+  held.delete(k)
   tell()
+}
+
+/**
+ * Somebody signed in.
+ *
+ * ⚠️ THIS USED TO BE A CLEAR ON SIGN-OUT, AND NOTHING EVER PUT THE LINES BACK. The sync that
+ * writes them runs once per page load (App.tsx `startedSync`), and the watcher holds what it has
+ * already found too big or refused until it changes — so signing out and back in on one tab left
+ * pictures that were still not on the account with no line naming them, under "What you keep
+ * follows your account" (found in review, 10 Dec 2026). A line that vanishes is the dangerous half
+ * (CLAUDE.md §2).
+ *
+ * So nothing is forgotten on the way out, and only what is about an account goes when a
+ * DIFFERENT one comes in. 'too-big' stays for anybody: the body is the same whoever is signed in.
+ * Signing out and back in as the same member keeps every line, because every line is still true.
+ *
+ * ⚠️ A different member signing in on the same tab still gets no sync of their own (that same
+ * `startedSync`), so what THEIR account would refuse is not known until the next load. Until
+ * then the lines say nothing about it, rather than repeating what the last account said.
+ */
+export function noteAccount(uid: string) {
+  if (owner === uid) return
+  owner = uid
+  let gone = false
+  for (const [k, i] of held) {
+    if (i.why === 'too-big') continue
+    held.delete(k)
+    gone = true
+  }
+  if (gone) tell()
 }
 
 const REASON: Record<WhyNot, string> = {

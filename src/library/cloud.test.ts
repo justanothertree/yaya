@@ -55,6 +55,38 @@ const tooBig = {
   data: null,
   error: { message: 'that one is too big to keep', details: null, hint: null, code: 'P0001' },
 }
+const full = {
+  data: null,
+  error: {
+    message: 'your library is full — delete something first',
+    details: null,
+    hint: null,
+    code: 'P0001',
+  },
+}
+
+type Reply = { data: unknown; error: unknown }
+/** an answer the test gives by hand, so a send can be held out while something else happens */
+const later = () => {
+  let give!: (r: Reply) => void
+  const reply = new Promise<Reply>((r) => (give = r))
+  return { reply, give }
+}
+
+/**
+ * The account as what it HOLDS: a put that lands adds the name, a drop that lands takes it away.
+ * Asking it is how a test says "the account kept a deleted picture" without reading the code's
+ * own bookkeeping — the outbox could be wrong in exactly the way the account ends up wrong.
+ */
+const holding = (...names: string[]) => {
+  const has = new Set(names)
+  const keep = (fn: string, args: Record<string, unknown>, r: Reply) => {
+    if (!r.error && fn === 'library_put') has.add(String(args.p_name))
+    if (!r.error && fn === 'library_drop') has.delete(String(args.p_name))
+    return r
+  }
+  return { names: () => [...has].sort(), keep }
+}
 
 const answer = (fn: (name: string) => { data: unknown; error: unknown }) => {
   net.answer = async (name) => fn(name)
@@ -352,6 +384,52 @@ describe('a change made while a send is still out', () => {
     expect(next.gallery.gallery().map((a) => a.name)).toEqual([])
     expect(sent('library_drop').sort()).toEqual(['Dawn', 'Dusk'])
   })
+
+  /**
+   * ⚠️ A PUT BUILT BEFORE THE DELETE WAS SENT AFTER IT, AND ITS "sent" ERASED THE DELETE. One pass
+   * had Dawn's put and Dusk's put to send; Dusk was deleted while Dawn's was out. The loop then
+   * sent Dusk's old body anyway, the account took it, and the check meant to spare a newer entry
+   * read the box AFTER the delete had replaced the put — so it compared the drop with itself and
+   * deleted it. The account held a picture deleted here, with nothing owed to take it away.
+   */
+  it('a put for something deleted while an earlier send was out is not sent, and its delete is', async () => {
+    const { cloud, gallery } = await load()
+    gallery.saveArt(drawing('Dawn', '#111111'))
+    const dusk = gallery.saveArt(drawing('Dusk', '#222222'))!
+    /* both are edits from an earlier visit that never landed: the account has older copies */
+    store.set(
+      'library.outbox.v1:u1',
+      JSON.stringify([
+        { op: 'put', kind: 'art', name: 'Dawn' },
+        { op: 'put', kind: 'art', name: 'Dusk' },
+      ]),
+    )
+    const account = holding('Dawn', 'Dusk')
+    const dawnPut = later()
+    net.answer = async (fn, args) =>
+      account.keep(
+        fn,
+        args,
+        fn === 'library_put' && args.p_name === 'Dawn' ? await dawnPut.reply : ok,
+      )
+    const stop = cloud.watchLibrary(() => 'u1')
+
+    /* any change starts a pass, and that pass owes both edits: Dawn's goes out and waits */
+    gallery.saveArt(drawing('Noon'))
+    await drain()
+    expect(sent('library_put')).toEqual(['Dawn'])
+    gallery.removeArt(dusk.id)
+    await drain()
+    dawnPut.give(ok)
+    await drain()
+
+    expect(sent('library_put')).not.toContain('Dusk')
+    expect(sent('library_drop')).toEqual(['Dusk'])
+    expect(account.names()).toEqual(['Dawn', 'Noon'])
+    /* and nothing is left owed that would put it back */
+    expect(store.get('library.outbox.v1:u1')).toBeUndefined()
+    stop()
+  })
 })
 
 /**
@@ -491,19 +569,97 @@ describe('a picture this browser holds that is bigger than the account takes', (
     expect(off.notKept()).toEqual([{ kind: 'art', name: 'Mural', why: 'too-big' }])
     stop()
   })
+
+  /**
+   * ⚠️ THE SAME STALE PUT, ON THE BRANCH THAT SENDS NOTHING. Found too big from a body that had
+   * been deleted while an earlier send was out, the key went into the watcher's held set — and the
+   * held set is what due() skips, so the delete owed for it was never sent for the rest of the
+   * visit, under a line calling a deleted picture too big.
+   */
+  it('deleted while an earlier send was out, it is neither held nor said, and its delete goes', async () => {
+    const { cloud, gallery, off } = await alreadyHere(drawing('Dawn'), fat('Mural', 300, 200))
+    store.set(
+      'library.outbox.v1:u1',
+      JSON.stringify([
+        { op: 'put', kind: 'art', name: 'Dawn' },
+        { op: 'put', kind: 'art', name: 'Mural' },
+      ]),
+    )
+    /* Mural fitted once, under the old measure, so the account has a copy of it */
+    const account = holding('Dawn', 'Mural')
+    const dawnPut = later()
+    net.answer = async (fn, args) =>
+      account.keep(
+        fn,
+        args,
+        fn === 'library_put' && args.p_name === 'Dawn' ? await dawnPut.reply : ok,
+      )
+    const stop = cloud.watchLibrary(() => 'u1')
+    gallery.saveArt(drawing('Noon'))
+    await drain()
+    gallery.removeArt(gallery.gallery().find((a) => a.name === 'Mural')!.id)
+    await drain()
+    dawnPut.give(ok)
+    await drain()
+
+    expect(sent('library_drop')).toEqual(['Mural'])
+    expect(account.names()).toEqual(['Dawn', 'Noon'])
+    expect(off.notKept()).toEqual([])
+    stop()
+  })
+
+  /**
+   * ⚠️ "TOO BIG" STAYED UNTIL A SEND LANDED. Somebody does what the line asks and makes the picture
+   * smaller; with no network the send never answers, and through all eight retries the gallery went
+   * on calling a picture that now fits too big. It stops being true when the change is made.
+   */
+  it('edited down to fit, it is not called too big from then on — answered or not', async () => {
+    const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { cloud, gallery, off } = await alreadyHere(fat('Mural', 300, 200))
+    await cloud.syncLibrary('u1')
+    expect(off.notKept()).toEqual([{ kind: 'art', name: 'Mural', why: 'too-big' }])
+    const stop = cloud.watchLibrary(() => 'u1')
+
+    answer((fn) => (fn === 'library_put' ? offline : ok))
+    gallery.saveArt(drawing('Mural', '#111111'))
+    await drain()
+    /* it was asked about, and got no answer — which is not a reason, so none is given */
+    expect(sent('library_put')).toEqual(['Mural'])
+    expect(off.notKept()).toEqual([])
+
+    /* and when the account does answer no, it is the account's reason that is said */
+    answer((fn) => (fn === 'library_put' ? full : ok))
+    gallery.saveArt(drawing('Mural', '#222222'))
+    await drain()
+    expect(off.notKept()).toEqual([{ kind: 'art', name: 'Mural', why: 'full' }])
+    stop()
+    quiet.mockRestore()
+  })
+
+  /**
+   * ⚠️ THE LINES OUTLIVE A SIGN-OUT NOW (notKept.ts noteAccount), so the watcher keeps them true
+   * while nobody is signed in — Paint still says "too big" to somebody signed out. It sends
+   * nothing then; it only takes back what is no longer so.
+   */
+  it('signed out, a line still follows its item: gone or small enough, it is not said', async () => {
+    const { cloud, gallery, off } = await alreadyHere(fat('Mural', 300, 200), fat('Vast', 300, 200))
+    await cloud.syncLibrary('u1')
+    expect(off.notKept().map((i) => i.name)).toEqual(['Mural', 'Vast'])
+    let who: string | null = 'u1'
+    const stop = cloud.watchLibrary(() => who)
+    net.calls.length = 0
+
+    who = null
+    gallery.removeArt(gallery.gallery().find((a) => a.name === 'Vast')!.id)
+    gallery.saveArt(drawing('Mural'))
+    await drain()
+    expect(off.notKept()).toEqual([])
+    expect(net.calls).toEqual([])
+    stop()
+  })
 })
 
 describe('what the account would not take is said, by name', () => {
-  const full = {
-    data: null,
-    error: {
-      message: 'your library is full — delete something first',
-      details: null,
-      hint: null,
-      code: 'P0001',
-    },
-  }
-
   it('names a refusal and its reason; a put that got no answer was never refused', async () => {
     const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const first = await load()
@@ -550,6 +706,104 @@ describe('what the account would not take is said, by name', () => {
     gallery.saveArt(drawing('Dawn', '#222222'))
     gallery.removeArt(dusk.id)
     await drain()
+    expect(off.notKept()).toEqual([])
+    stop()
+    quiet.mockRestore()
+  })
+
+  /**
+   * ⚠️ A REFUSAL THAT LANDED AFTER THE DELETE WAS SAID ANYWAY. The put was out, the picture was
+   * deleted, and then "your library is full" came back for it — and was noted, and its key held,
+   * which kept the delete from being sent at all. The Account page then said "In this browser,
+   * not on your account" about a picture that was in neither place.
+   */
+  it('a refusal that lands after the item was deleted says nothing, and the delete still goes', async () => {
+    const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { cloud, gallery } = await load()
+    const off = await import('./notKept')
+    const stop = cloud.watchLibrary(() => 'u1')
+    const putOut = later()
+    const dropOut = later()
+    net.answer = (fn) =>
+      fn === 'library_put'
+        ? putOut.reply
+        : fn === 'library_drop'
+          ? dropOut.reply
+          : Promise.resolve(ok)
+
+    const dawn = gallery.saveArt(drawing('Dawn'))!
+    await drain()
+    gallery.removeArt(dawn.id)
+    await drain()
+    putOut.give(full)
+    await drain()
+    expect(off.notKept()).toEqual([])
+    expect(sent('library_drop')).toEqual(['Dawn'])
+
+    dropOut.give(ok)
+    await drain()
+    expect(off.notKept()).toEqual([])
+    stop()
+    quiet.mockRestore()
+  })
+
+  /* ⚠️ and a delete that lands takes back whatever is still said about the thing, however it got
+     there — the line is about an item, and the account has just confirmed there is none */
+  it('a delete that lands takes back anything still said about it', async () => {
+    const { cloud, gallery } = await load()
+    const off = await import('./notKept')
+    const dawn = gallery.saveArt(drawing('Dawn'))!
+    const stop = cloud.watchLibrary(() => 'u1')
+    const dropOut = later()
+    net.answer = (fn) => (fn === 'library_drop' ? dropOut.reply : Promise.resolve(ok))
+
+    gallery.removeArt(dawn.id)
+    await drain()
+    /* a line arriving while the delete is out — standing in for any answer that came late */
+    off.noteNotKept('art', 'Dawn', 'full', 'u1')
+    dropOut.give(ok)
+    await drain()
+    expect(off.notKept()).toEqual([])
+    stop()
+  })
+
+  /**
+   * ⚠️ "DELETE SOMETHING FIRST", AND DOING SO CHANGED NOTHING. A NEW item the load's sync was
+   * refused was in no outbox, so the watcher had nothing to send when the delete landed and made
+   * room: the picture stayed off the account until the next load, under a line still saying the
+   * account was full. It is owed and held now, the way the watcher's own refusals are.
+   */
+  it('one the account was full for at load is asked again when a delete makes room — not before', async () => {
+    const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { cloud, gallery } = await load()
+    const off = await import('./notKept')
+    gallery.saveArt(drawing('Dawn', '#111111'))
+    const mural = gallery.saveArt(drawing('Mural', '#222222'))!
+    /* the account has Mural already, and no room for Dawn */
+    answer((fn) =>
+      fn === 'library_index'
+        ? { data: [{ kind: 'art', name: 'Mural', at: 1 }], error: null }
+        : fn === 'library_put'
+          ? full
+          : ok,
+    )
+    const sync = await cloud.syncLibrary('u1')
+    expect(sync.refused.map((r) => r.name)).toEqual(['Dawn'])
+    expect(off.notKept()).toEqual([{ kind: 'art', name: 'Dawn', why: 'full' }])
+    const stop = cloud.watchLibrary(() => 'u1', { uid: 'u1', refused: sync.refused })
+
+    /* asked again on any change, it would only hear the same sentence: it waits */
+    net.calls.length = 0
+    gallery.saveArt(drawing('Dusk'))
+    await drain()
+    expect(sent('library_put')).toEqual(['Dusk'])
+
+    /* the sentence said to delete something; somebody does, and the account has room */
+    answer(() => ok)
+    gallery.removeArt(mural.id)
+    await drain()
+    expect(sent('library_drop')).toEqual(['Mural'])
+    expect(sent('library_put').sort()).toEqual(['Dawn', 'Dusk', 'Dusk'])
     expect(off.notKept()).toEqual([])
     stop()
     quiet.mockRestore()

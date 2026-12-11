@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { dropWriters } from './profile/writerRegistry'
-import { forgetNotKept } from './library/notKept'
+import { noteAccount } from './library/notKept'
 import {
   forgetLookIntent,
   keepLookIntent,
@@ -998,14 +998,15 @@ export default function App() {
       if (uid) storeNavFlags(settled.flags)
     }
     const onSignedIn = () => {
+      /* what one account would not take is nothing to do with a DIFFERENT one; both callers set
+         uidRef first. Nothing is forgotten on sign-out — see noteAccount in library/notKept.ts */
+      if (uidRef.current) noteAccount(uidRef.current)
       void check('admin', 'is_admin', setIsAdmin)
       void check('finance', 'my_features', setCanFinance)
       void check('suspended', 'my_account', setSuspended)
     }
     const onSignedOut = () => {
       uidRef.current = null
-      /* what one account would not take is nothing to do with whoever signs in next */
-      forgetNotKept()
       setIsAdmin(false)
       setCanFinance(null)
       setSuspended(false)
@@ -1119,8 +1120,9 @@ export default function App() {
             )
           }
           /* asked on every pass: sign-out does not stop the watcher, and a change is owed to
-             whoever was signed in when it happened (library/outbox.ts) */
-          stopWatch = m.watchLibrary(() => uidRef.current)
+             whoever was signed in when it happened (library/outbox.ts). What the sync was
+             refused waits in it, to be asked again when a delete makes room. */
+          stopWatch = m.watchLibrary(() => uidRef.current, { uid, refused: sync.refused })
         })
         .catch(() => {
           /* the migration is not in yet, or the network is not there: the local stores are

@@ -2,6 +2,13 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { whenFollowed } from '../nav/followHere'
+import { saveToLibrary } from '../audio/library'
+import { saveArt } from '../draw/gallery'
+import { savePreset } from '../audio/vizPresets'
+import { savePet } from '../pets/pets'
+import { recordWin } from '../park/records'
+import { noteNotKept } from '../library/notKept'
+import css from '../index.css?raw'
 
 /**
  * Two Account cards when their read fails — rendered, not reasoned about. Your details used to
@@ -384,5 +391,88 @@ describe('who your page is open to', () => {
     await settle()
     expect(screen.queryByText(/Couldn.t load/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Publish my page' })).toBeTruthy()
+  })
+})
+
+/**
+ * What the account does not have, as the Account page says it.
+ *
+ * ⚠️ A LINE CAN OUTLIVE ITS ITEM. The sync reads the library once and awaits each send, so a
+ * picture deleted while it ran is still answered for — and this page printed every entry it was
+ * given, where Paint had always asked its own gallery first. "In this browser, not on your
+ * account" about something deleted is false twice. The page covers every kind, so every kind is
+ * put here, beside one of each that is gone.
+ *
+ * Last in the file on purpose: the stores are module state, and a park record cannot be deleted.
+ */
+describe('what the account does not have', () => {
+  const pic = (name: string) => ({
+    v: 1 as const,
+    name,
+    ratio: 1,
+    bg: null,
+    strokes: [{ t: 'brush' as const, c: '#7c3f4a', a: 1, w: 0.04, p: [0.1, 0.9, 0.9, 0.1] }],
+  })
+  const tune = (name: string) => ({
+    v: 1,
+    name,
+    bpm: 96,
+    bars: 1,
+    layers: [
+      {
+        instrument: 'pad',
+        muted: false,
+        len: 2,
+        fx: {},
+        events: [
+          { t: 0, midi: 64, on: true },
+          { t: 0.5, midi: 64, on: false },
+        ],
+      },
+    ],
+  })
+  const lines = () => [...document.querySelectorAll('.backup-off')].map((p) => p.textContent)
+
+  it('names what is still in this browser, of every kind — and nothing that has gone', async () => {
+    expect(saveToLibrary('song', tune('Reel') as never)).not.toBeNull()
+    expect(saveToLibrary('loop', tune('Groove') as never)).not.toBeNull()
+    expect(saveArt(pic('Dawn'))).not.toBeNull()
+    savePreset('Neon', { hue: 200, glow: 0.4 })
+    expect(savePet('Rex', pic('Rex'))).not.toBeNull()
+    recordWin('Boss', 30, 1)
+    /* the gone ones first, so a page that does not ask would name them before anything else —
+       and a minion called Dawn, which a drawing called Dawn is not */
+    const gone = [
+      ['song', 'Old song'],
+      ['loop', 'Old loop'],
+      ['art', 'Old drawing'],
+      ['look', 'Old look'],
+      ['pet', 'Old minion'],
+      ['pet', 'Dawn'],
+    ]
+    const here = [
+      ['song', 'Reel'],
+      ['loop', 'Groove'],
+      ['art', 'Dawn'],
+      ['look', 'Neon'],
+      ['pet', 'Rex'],
+      ['wins', 'park'],
+    ]
+    for (const [kind, name] of [...gone, ...here]) noteNotKept(kind, name, 'too-big', 'u1')
+
+    render(<AccountSettings canFinance={false} username="ada1" onRenamed={vi.fn()} />)
+    await settle()
+    expect(lines()).toEqual([
+      'In this browser, not on your account — too big: song “Reel”, loop “Groove”, drawing “Dawn”, look “Neon”, minion “Rex”, park records “park”.',
+    ])
+  })
+
+  /* ⚠️ A NAME MAY BE 60 CHARACTERS WITH NO SPACE, and these lines repeat names in full — so they
+     must break inside one, or they run past the card's edge on a phone. happy-dom lays nothing
+     out: the rule is asked here, and the width is the Browser pane's question at 375px. */
+  it('can break inside a long name, rather than run past the card', () => {
+    const rule = css.match(/(?:^|\n)\.backup-off\s*\{([^}]*)\}/)
+    expect(rule, 'no .backup-off rule in index.css').not.toBeNull()
+    expect(rule![1]).toMatch(/overflow-wrap:\s*anywhere/)
   })
 })
