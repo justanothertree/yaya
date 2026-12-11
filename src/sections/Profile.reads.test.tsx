@@ -58,6 +58,8 @@ let roster: { friends: { username: string; name: string; status: string }[]; cir
 const fake = {
   auth: {
     getSession: async () => ({ data: { session: { user: { id: sessionUid } } }, error: null }),
+    /* the Seen-by row listens for the account changing (useMyCeiling); nothing here changes it */
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
   },
   rpc: (fn: string, args?: Record<string, unknown>) => {
     asked.push({ fn, args })

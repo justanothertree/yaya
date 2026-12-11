@@ -491,7 +491,7 @@ export function Circuit({
               The Circuit
             </h2>
             <span className="muted cz-subtitle" style={{ fontSize: '0.85rem' }}>
-              {authed ? 'fitness + movies, synced for you and friends' : 'fitness + movies tracker'}
+              {authed ? 'fitness, for you and your circuits' : 'fitness tracker'}
             </span>
             {/* the circuit filter rides up here on the title line rather than taking a row of
                 its own below the tabs — and because it lives in the header it now shows on

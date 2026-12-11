@@ -46,7 +46,12 @@ const fake = {
     return Promise.resolve(q.length > 1 ? q.shift()! : q[0])
   },
 }
-vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
+vi.mock('../finance/client', () => ({
+  getSupabaseClient: () => fake,
+  /* who hears the account change (useMyCeiling, under each Seen-by row): nobody here, and nothing
+     in this file changes it */
+  getSupabaseClientOrNull: () => null,
+}))
 vi.mock('../dev/previewMember', () => ({ previewMember: false }))
 /* the friends a Certain list is chosen from — the roster has its own tests (CertainChooser.reads) */
 vi.mock('../components/friendRoster', () => ({

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getSupabaseClient } from '../finance/client'
 import { site } from '../config/site'
+import { errText } from '../ui/errText'
 
 /**
  * ⚠️ THE SENDER IS NAMED, not "your host".
@@ -31,6 +32,8 @@ export function AcceptInvite() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
+  /** the reserved Snake name was asked for and not given — said on the welcome page */
+  const [claimFailed, setClaimFailed] = useState(false)
   const [needsConfirm, setNeedsConfirm] = useState(false)
 
   const [username, setUsername] = useState('')
@@ -100,10 +103,22 @@ export function AcceptInvite() {
         // player_registry). Claim it now so their existing Snake scores are theirs from the
         // first sign-in, rather than sitting under a handle nobody owns. Best-effort: a
         // failure here must never block finishing signup.
+        //
+        // ⚠️ But it is read. A refused call RESOLVES, and so does a dropped connection, so the
+        // catch this sat in saw nothing at all; and its note ("nothing reserved, or it's already
+        // claimed") described two answers that are not failures: both come back as null with no
+        // error. An error here is the claim not happening, and this page is never shown again —
+        // so the welcome says where to claim it by hand, and the console says why.
+        let claimWhy: string | null = null
         try {
-          await sb.rpc('claim_my_reserved_snake_name')
-        } catch {
-          /* nothing reserved, or it's already claimed */
+          const { error: claimErr } = await sb.rpc('claim_my_reserved_snake_name')
+          if (claimErr) claimWhy = errText(claimErr)
+        } catch (e: unknown) {
+          claimWhy = errText(e)
+        }
+        if (claimWhy) {
+          console.warn('[invite] your Snake name was not claimed: ' + claimWhy)
+          setClaimFailed(true)
         }
         setDone(true)
       } else {
@@ -204,6 +219,14 @@ export function AcceptInvite() {
           Your account is set up and you&apos;re signed in — and you and {site.name} are already
           connected, so there is nobody to add before anything works.
         </p>
+        {/* "If", because a failed claim cannot say whether there was a name waiting: most people
+            never played Snake before joining, and the sentence must read right to them too */}
+        {claimFailed && (
+          <p className="muted">
+            If you played Snake before you had an account, those scores didn’t link to you. You can
+            claim them in Account.
+          </p>
+        )}
         {/* ⚠️ NOT "Go to The Circuit", which is where this used to send everybody. The Circuit
             is a fitness board, and a brand-new member's is empty — the first thing the site
             showed someone it had just let in was a blank grid of somebody else's hobby. Home is

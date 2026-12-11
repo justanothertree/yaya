@@ -149,7 +149,7 @@ export function Ratings({ authed = false }: { authed?: boolean }) {
           Ratings
         </h2>
         <span className="muted cz-subtitle" style={{ fontSize: '0.85rem' }}>
-          reviews &amp; watchlist, shared with your circles
+          reviews &amp; pool
         </span>
         {/* filter sits on the title line, matching the Circuit */}
         {/* ⚠️ Reviews only. The pool used to be scoped by this same circuit filter and is now

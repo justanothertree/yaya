@@ -1208,6 +1208,32 @@
 .cz-thread-empty {
   margin: auto;
   font-size: 0.85rem;
+  /* a column of doors, not a banner: the pane is most of a wide screen */
+  max-width: 30rem;
+  padding: 0 1rem;
+}
+.cz-thread-empty > p {
+  margin: 0 0 0.8rem;
+}
+/* how to start (OPEN-DECISIONS §30e): one door per line, its sentence beside it, wrapping under
+   it where the pane is narrow — the two-pane layout starts at a 620px box */
+.cz-start {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.cz-start li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+}
+/* ⚠️ A FLOOR IN PIXELS: the root is fluid, so rem alone is not a size a finger can rely on */
+.cz-start .btn {
+  min-height: 28px;
 }
 
 /* a conversation row: icon · name + last message · time · unread badge */
@@ -4126,12 +4152,20 @@ section[id] {
    twenty pixels tall on a phone — on the one row in the room built for somebody who does not play
    an instrument, and who is most likely holding a phone. A compact size is right for a dense panel
    of settings you already understand; it is wrong for the first thing anybody presses. */
-.inst-start .btn {
+.inst-start .btn,
+.inst-keep-hint .btn {
   padding: 0.35rem 0.8rem;
   font-size: 0.82rem;
 }
+/* ⚠️ THE KEEP HINT'S 📁 Songs HAS A FLOOR IN PIXELS (OPEN-DECISIONS §30e). The size above is all
+   rem, and the root is fluid: at its smallest (13.6px) that padding and type work out near 23px
+   tall, under the 24px line, on a mouse as much as a thumb. Arithmetic, not a measurement. */
+.inst-keep-hint .btn {
+  min-height: 28px;
+}
 @media (hover: none) and (pointer: coarse) {
   .inst-start .btn,
+  .inst-keep-hint .btn,
   .inst-beats .btn {
     min-height: 2.4rem;
     padding-left: 0.9rem;
@@ -4459,6 +4493,56 @@ section[id] {
   font-size: 0.78rem;
   background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--bg), transparent 35%));
   pointer-events: none;
+}
+/* The ways out of an empty stage: that same line, with the buttons under it (see stageDoors.ts).
+   Along the bottom of the PICTURE for the reason the line is, and placed against .viz-surface
+   rather than the stage, as .viz-float is: against the stage it lands on the tray's own controls
+   wherever the tray sits under the picture.
+   ⚠️ ONLY THE BUTTONS TAKE A PRESS. The strip is as wide as the picture and most of it is still
+   the canvas, where a press belongs to the mode underneath.
+   ⚠️ SMALL, BECAUSE THE PICTURE CAN BE. With the tray open on a phone the picture is whatever the
+   tray leaves, which is far less than the stage — so this is one line and a row of compact
+   buttons, and the row wraps before anything is squeezed. */
+.viz-start {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0.5rem 0.5rem;
+  background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--bg), transparent 35%));
+  pointer-events: none;
+}
+.viz-start-say {
+  margin: 0;
+  font-size: 0.78rem;
+  text-align: center;
+}
+.viz-start-doors {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+}
+/* ⚠️ ONE FONT FOR ALL THREE, AND ONE BOX. Two are buttons and the third is a link to another
+   room: a button takes the browser's own control font and centres its words, a link takes the
+   page's font and does neither, so side by side the door would be a size up from its neighbours
+   and sit high in its box wherever the box has a minimum.
+   ⚠️ THE FLOOR IS IN PIXELS: the root size is fluid, and padding in rem alone comes out under
+   24px at the small end of it. Touch sizing is the block further down (.viz-wrap .btn). */
+.viz-start-doors > * {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0.3rem 0.7rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
 }
 /* floats over the picture, so hiding the panel gives the visuals the whole pane */
 .viz-float {
