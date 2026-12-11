@@ -87,6 +87,13 @@ Each can be overturned in a line.
    played, where waiting for an opponent is not having been left.
 5. **No new words**: "Waiting for somebody to take the other seat." for the one left, "Take the
    other seat to play." for anybody watching.
+6. **A Lamps racer whose friend has gone races on alone for the minute the seat is held, then
+   stops** once the host frees it, and is offered Carry on alone: 3 and this rule together. Found by
+   the recheck (11 Dec) from the code, not measured.
+7. **Before anything is played, a lone player gets the opening move, not the opening turn.** In a
+   toy whose turn is several moves (Darts' throws, Bowling's two balls, Mancala's extra turn) that
+   is one move and then the wait, where main let them finish that first turn. It follows from 2's
+   wording; found by the recheck from the code, not measured.
 
 Noticed, not changed: once a versus game is **finished**, somebody standing up turns the winner's
 line from the result into "Waiting for somebody to take the other seat." (`tableLine` asks about
