@@ -148,6 +148,25 @@ describe('sending a line', () => {
     expect([h.live(), h.resting()]).toEqual([true, false])
   })
 
+  it('a press in the row ends the rest even when a 6 s runs out under the press', async () => {
+    // found by the recheck of 10 Dec by reading, measured since: the press queued the end of the
+    // rest, the 6 s ending inside the press queued a sleep, and only the sleep ran, so the box you
+    // had just pressed into stayed at rest (faded, and on touch letting taps through) until your
+    // next keystroke
+    const h = idle()
+    await send(h)
+    h.lines([...HISTORY, mine(4), theirs(5)])
+    expect([h.live(), h.resting()]).toEqual([true, true])
+    later(5500)
+    down(h.input())
+    later(800) // 6,300 ms: the friend's 6 s ran out at 6,000, under the press
+    up(h.input())
+    fireEvent.click(h.input())
+    later(0)
+    expect(h.resting()).toBe(false)
+    expect(document.activeElement).toBe(h.input())
+  })
+
   it("a friend's line after it still wakes the panel for 6 s, and it rests again after", async () => {
     const h = idle()
     await send(h)
@@ -173,6 +192,28 @@ describe('a press already under way finishes where it started', () => {
     expect(h.live()).toBe(true)
     // and the line keeps its 6 s, counted from there
     later(5900)
+    expect(h.live()).toBe(true)
+    later(200)
+    expect(h.live()).toBe(false)
+  })
+
+  it("a friend's line mid-press keeps its 6 s when an earlier line's 6 s runs out under the press", () => {
+    // the recheck of 10 Dec, measured: line A's 6 s ended inside the press and its sleep took the
+    // place of line B's wake, so at the release the panel was live for under one 25 ms sample
+    const h = hud(HISTORY) // its last line is a friend's: live from 0
+    expect(h.live()).toBe(true)
+    later(5500)
+    down(toy)
+    later(100)
+    h.lines([...HISTORY, theirs(4)])
+    later(700) // 6,300 ms: line A's 6 s has run out, and nothing changed under the press
+    expect(h.live()).toBe(true)
+    up(toy)
+    fireEvent.click(toy)
+    later(1)
+    expect(h.live()).toBe(true)
+    // line B's 6 s, counted from the press's end
+    later(5899)
     expect(h.live()).toBe(true)
     later(200)
     expect(h.live()).toBe(false)

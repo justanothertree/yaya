@@ -5,7 +5,8 @@ import { CLICK_WAIT, useAfterPress } from './useAfterPress'
 
 /**
  * useAfterPress, mounted: `later(fn)` runs now, or once every press under way has ended with its
- * click. ChatHud.test.tsx has what that means for the chat; this has the edges of a press itself —
+ * click, with everything else asked for meanwhile, in the order asked. ChatHud.test.tsx has what
+ * that means for the chat; this has the edges of a press itself —
  * the click that comes after `pointerup`, a press cancelled, a press that never clicks, two fingers,
  * a `pointerup` that never arrived, and the window losing focus.
  *
@@ -35,7 +36,7 @@ const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms))
 function mount() {
   const fn = vi.fn()
   const { result, unmount } = renderHook(() => useAfterPress())
-  return { fn, later: (f = fn) => act(() => result.current(f)), unmount }
+  return { fn, later: (f: () => void = fn) => act(() => result.current(f)), unmount }
 }
 
 describe('useAfterPress', () => {
@@ -45,32 +46,44 @@ describe('useAfterPress', () => {
     expect(h.fn).toHaveBeenCalledTimes(1)
   })
 
-  it('waits through a press and its click, then runs once', () => {
+  it('waits through a press and its click, then runs what was asked for, once', () => {
     const h = mount()
+    const between = vi.fn()
     ptr('pointerdown')
     h.later()
     ptr('pointerup')
     expect(h.fn).not.toHaveBeenCalled()
     // asked for between the let-go and the click, it still waits: the click is not hit-tested yet
-    h.later()
-    expect(h.fn).not.toHaveBeenCalled()
+    h.later(between)
+    expect(between).not.toHaveBeenCalled()
     click()
     expect(h.fn).not.toHaveBeenCalled()
     wait(0)
     expect(h.fn).toHaveBeenCalledTimes(1)
+    expect(between).toHaveBeenCalledTimes(1)
   })
 
-  it('only the last thing asked for runs', () => {
+  it('everything asked for runs, once each and in the order asked, so the last word wins', () => {
+    // ChatHud's three: a wake and a sleep, whose order decides whether the panel ends up live, and
+    // the end of a rest, which is about something else and must not be dropped for either (the
+    // recheck of 10 Dec: a sleep asked for after it took its place, and the box stayed at rest)
     const h = mount()
-    const sleep = vi.fn()
+    const did: string[] = []
     ptr('pointerdown')
-    h.later(sleep)
-    h.later()
+    h.later(() => did.push('end the rest'))
+    h.later(() => did.push('wake'))
+    h.later(() => did.push('sleep'))
+    ptr('pointerup')
+    click()
+    expect(did).toEqual([])
+    wait(0)
+    expect(did).toEqual(['end the rest', 'wake', 'sleep'])
+    // and once each: the next press finds nothing left over
+    ptr('pointerdown')
     ptr('pointerup')
     click()
     wait(0)
-    expect(sleep).not.toHaveBeenCalled()
-    expect(h.fn).toHaveBeenCalledTimes(1)
+    expect(did).toHaveLength(3)
   })
 
   it('a press cancelled ends at once: no click follows a cancel', () => {

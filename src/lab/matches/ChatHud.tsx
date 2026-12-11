@@ -41,7 +41,10 @@ const onWide = (fn: () => void) => {
  *
  * ⚠️ AND NOTHING CHANGES UNDER A PRESS (useAfterPress.ts has the measurements). A friend's line
  * arriving mid-press waits for the press to end, its click included, and so does the end of the
- * 6 s: a press finishes where it started.
+ * 6 s: a press finishes where it started. And a friend's line stops the 6 s already counting the
+ * moment it arrives, not when its wake runs: an earlier line's 6 s that ran out under the press
+ * asked for a sleep after the new line's wake, the sleep had the last word at the release, and the
+ * panel was live for under one 25 ms sample (the recheck of 10 Dec, at 1440 and with touch at 820).
  */
 export function ChatHud({
   lines,
@@ -98,7 +101,9 @@ export function ChatHud({
     if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [lastKey])
   useEffect(() => {
-    if (theirs !== undefined) later(wake)
+    if (theirs === undefined) return
+    window.clearTimeout(fade.current)
+    later(wake)
   }, [theirs, later, wake])
 
   const send = async () => {

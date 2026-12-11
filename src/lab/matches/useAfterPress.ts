@@ -10,8 +10,14 @@ export const CLICK_WAIT = 400
 
 /**
  * ⚠️ A PRESS FINISHES WHERE IT STARTED. `later(fn)` runs `fn` now if no press is under way, and
- * otherwise once every press has ended, its click included; only the last `fn` asked for runs, so a
- * wake asked for after a sleep wins, and the other way round.
+ * otherwise once every press has ended, its click included. Then everything asked for runs, once
+ * each and in the order asked: of a wake and a sleep the later has the last word, and nothing is
+ * dropped for coming first. It used to run only the last, which lost what was not a wake or a sleep:
+ * a press in the chat's row asks for the end of its rest, the chat's 6 s running out under that
+ * press asked for a sleep after it, and the box you had pressed into stayed at rest (found by the
+ * recheck of 10 Dec by reading, measured on 11 Dec at 1440 and with touch at 820). A caller that
+ * means a later request to replace an earlier one says so itself: ChatHud stops its 6 s when a
+ * friend's line arrives, before asking for its wake.
  *
  * It exists for the floating match chat (ChatHud.tsx), which changes whether it takes the pointer
  * on a timer and when a friend's line arrives, neither of which waits for a finger. A press on the
@@ -31,15 +37,15 @@ export function useAfterPress(): (fn: () => void) => void {
   const held = useRef(new Set<number>())
   /** set while a press has let go and its click has not come yet */
   const ending = useRef<number | undefined>(undefined)
-  const queued = useRef<(() => void) | null>(null)
+  const queued = useRef<(() => void)[]>([])
 
   const flush = useCallback(() => {
     window.clearTimeout(ending.current)
     ending.current = undefined
     if (held.current.size) return
-    const fn = queued.current
-    queued.current = null
-    fn?.()
+    const fns = queued.current
+    queued.current = []
+    for (const fn of fns) fn()
   }, [])
 
   useEffect(() => {
@@ -82,12 +88,12 @@ export function useAfterPress(): (fn: () => void) => void {
       window.clearTimeout(ending.current)
       ending.current = undefined
       presses.clear()
-      queued.current = null
+      queued.current = []
     }
   }, [flush])
 
   return useCallback((fn: () => void) => {
-    if (held.current.size || ending.current !== undefined) queued.current = fn
+    if (held.current.size || ending.current !== undefined) queued.current.push(fn)
     else fn()
   }, [])
 }
