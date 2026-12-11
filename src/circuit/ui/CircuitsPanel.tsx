@@ -4,11 +4,11 @@
 // my_circuits / leave_circuit / claim_person / my_person_claims / withdraw_person_claim).
 // Members-only; the tab is hidden when signed out, so this assumes an authenticated
 // Supabase session.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { getSupabaseClient } from '../../finance/client'
 import { sessionOf } from '../../lib/read'
 import { CouldNotLoad } from '../../ui/CouldNotLoad'
-import { useCircuit } from '../store'
+import { circuitStore, useCircuit } from '../store'
 import { showToast } from '../toast'
 import { VisibilityPicker } from '../../components/VisibilityPicker'
 import { TIER_LABEL } from '../../components/visibilityLabels'
@@ -16,6 +16,7 @@ import type { VisibilityTier } from '../types'
 import { InviteFriends } from '../../components/InviteFriends'
 import { circuitInviteMessage, takeJoinCode } from '../inviteLink'
 import { addMeToast, readMyClaims, waitingIn, type MyClaim } from '../claims'
+import { BoardLoad } from './BoardLoad'
 import { ClaimableList } from './ClaimableList'
 import { personRow } from './personRow'
 
@@ -29,6 +30,26 @@ type CircuitRow = {
 }
 
 const ADD_PALETTE = ['#7c6af7', '#f46b6b', '#fb923c', '#22c55e', '#38bdf8', '#e879f9', '#facc15']
+
+/**
+ * Changes to your circuits still being read back — ➕ Add me waits for them, see refreshAll.
+ *
+ * ⚠️ COUNTED OUT HERE, NOT IN THE PANEL. The room draws this panel under `key={tab}`, so a look at
+ * the Board and back is a new panel. A count kept in the old one started again at nothing while
+ * the join's board read was still out, and for the rest of that read the card offered Add me
+ * beside the claim the join had just filed (review, 10 Dec 2026).
+ */
+let rereads = 0
+const rereadHeard = new Set<() => void>()
+const reread = (by: 1 | -1) => {
+  rereads += by
+  rereadHeard.forEach((heard) => heard())
+}
+const subscribeRereads = (heard: () => void) => {
+  rereadHeard.add(heard)
+  return () => void rereadHeard.delete(heard)
+}
+const rereadsOut = () => rereads
 
 export function CircuitsPanel() {
   const state = useCircuit()
@@ -47,6 +68,7 @@ export function CircuitsPanel() {
   const [whoFailed, setWhoFailed] = useState(false)
   const [whoAsk, setWhoAsk] = useState(0)
   const [busy, setBusy] = useState(false)
+  const settling = useSyncExternalStore(subscribeRereads, rereadsOut, rereadsOut)
   const [claimOpen, setClaimOpen] = useState(false)
   const [addFor, setAddFor] = useState<string | null>(null)
   const [addName, setAddName] = useState('')
@@ -72,6 +94,36 @@ export function CircuitsPanel() {
     void refresh()
   }, [refresh])
 
+  /**
+   * ⚠️ A CHANGE TO WHICH CIRCUITS YOU ARE ON IS A CHANGE TO THE CIRCUIT'S BOARD, and only this
+   * panel's list was being read again. Each card decides "✓ you're on this board" — and whether
+   * to offer ➕ Add me — from the Circuit STORE, which watches the board's own tables and not
+   * `circuit_person_groups` or `circuit_person_claims`. So somebody who already owned a board, or
+   * whose Add me filed a claim, was offered Add me again for a circuit they were on or waiting on,
+   * until the room was re-entered — and adding under another name beside a pending claim makes the
+   * second board the card hides Add me to prevent (OPEN-DECISIONS §30f, found 1 Dec 2026).
+   *
+   * ⚠️ AND ➕ Add me WAITS UNTIL BOTH HAVE ANSWERED (review, 10 Dec 2026). The list is a couple of
+   * calls and the board is every table it shows, so the list lands first: a circuit just joined
+   * had its card while the board did not know about it yet, and for that gap the card offered
+   * Add me — beside the claim the join had just filed, which is the second board again. `settling`
+   * is how many re-reads are still out; a count, because an invite link's join and a press of
+   * Create can overlap, and kept outside the panel (see `rereads`).
+   *
+   * allSettled, not all: the wait is for the BOARD's answer, and a list read that threw would end
+   * it with the board still out. And `finally`, so nothing going wrong in here leaves Add me held.
+   */
+  const refreshAll = useCallback(async () => {
+    reread(1)
+    try {
+      const done = await Promise.allSettled([refresh(), circuitStore.refresh()])
+      for (const r of done)
+        if (r.status === 'rejected') console.error('[circuits] re-read failed', r.reason)
+    } finally {
+      reread(-1)
+    }
+  }, [refresh])
+
   useEffect(() => {
     void sb.auth.getSession().then((res) => {
       const s = sessionOf(res)
@@ -95,11 +147,16 @@ export function CircuitsPanel() {
       // Already a member is the common "failure" here and is not worth an error: they followed
       // an invite to somewhere they already are, which from their side worked.
       showToast(error ? error.message : 'Joined circuit')
-      if (!error) await refresh()
+      if (!error) await refreshAll()
     })()
-  }, [sb, refresh])
+  }, [sb, refreshAll])
 
-  const run = async (fn: () => PromiseLike<{ error: { message: string } | null }>, ok: string) => {
+  /** `board`: the change was to which circuits you are on, so the Circuit's board is read too */
+  const run = async (
+    fn: () => PromiseLike<{ error: { message: string } | null }>,
+    ok: string,
+    board = false,
+  ) => {
     setBusy(true)
     setErr(null)
     const { error } = await fn()
@@ -108,32 +165,45 @@ export function CircuitsPanel() {
       setErr(error.message)
     } else {
       showToast(ok)
-      await refresh()
+      await (board ? refreshAll() : refresh())
     }
   }
 
   const create = () =>
-    run(async () => {
-      const r = await sb.rpc('create_circuit', { p_name: newName })
-      if (!r.error) setNewName('')
-      return r
-    }, 'Circuit created')
+    run(
+      async () => {
+        const r = await sb.rpc('create_circuit', { p_name: newName })
+        if (!r.error) setNewName('')
+        return r
+      },
+      'Circuit created',
+      true,
+    )
 
   const join = () =>
-    run(async () => {
-      const r = await sb.rpc('join_circuit', { p_code: joinCode.trim() })
-      if (!r.error) setJoinCode('')
-      return r
-    }, 'Joined circuit')
+    run(
+      async () => {
+        const r = await sb.rpc('join_circuit', { p_code: joinCode.trim() })
+        if (!r.error) setJoinCode('')
+        return r
+      },
+      'Joined circuit',
+      true,
+    )
 
-  const leave = (id: string) => run(() => sb.rpc('leave_circuit', { p_group: id }), 'Left circuit')
+  const leave = (id: string) =>
+    run(() => sb.rpc('leave_circuit', { p_group: id }), 'Left circuit', true)
 
   const del = (id: string) =>
-    run(async () => {
-      const r = await sb.rpc('delete_circuit', { p_group: id })
-      if (!r.error) setConfirmDelFor(null)
-      return r
-    }, 'Circuit deleted')
+    run(
+      async () => {
+        const r = await sb.rpc('delete_circuit', { p_group: id })
+        if (!r.error) setConfirmDelFor(null)
+        return r
+      },
+      'Circuit deleted',
+      true,
+    )
 
   /* ⚠️ A REQUEST, NOT A CLAIM (§19e). This used to say "this is now your Circuit", which was true
      at once and was the problem: whoever pressed first got the person's whole log. An admin
@@ -165,18 +235,24 @@ export function CircuitsPanel() {
     setAddName('')
     setAddColor(ADD_PALETTE[0])
     showToast(addMeToast(data, state.people))
-    await refresh()
+    await refreshAll()
   }
 
   const rename = (groupId: string) =>
-    run(async () => {
-      const r = await sb.rpc('rename_circuit', { p_group: groupId, p_name: renameVal })
-      if (!r.error) {
-        setRenameFor(null)
-        setRenameVal('')
-      }
-      return r
-    }, 'Circuit renamed')
+    run(
+      async () => {
+        const r = await sb.rpc('rename_circuit', { p_group: groupId, p_name: renameVal })
+        if (!r.error) {
+          setRenameFor(null)
+          setRenameVal('')
+        }
+        return r
+        /* the 👥 picker and the pool's circuit list take names from the board, and `circuit_groups`
+         is not watched — so a rename re-reads it too, like every other change to your circuits */
+      },
+      'Circuit renamed',
+      true,
+    )
 
   /**
    * ⚠️ THE TOAST NAMED THE TIER THAT WAS ASKED FOR, WHICH IS THE ONE THING IT MUST NOT DO.
@@ -217,6 +293,28 @@ export function CircuitsPanel() {
   const myPeople = state.people.filter((p) => uid && p.ownerUserId === uid)
   const claimable = state.people.filter((p) => !p.ownerUserId)
   const waiting = (groupId: string) => waitingIn(groupId, state.people, mine)
+  const onBoard = (groupId: string) => myPeople.some((p) => p.groupIds?.includes(groupId))
+  /**
+   * Whether a circuit's card offers ➕ Add me. ⚠️ ASKED BY THE BUTTON AND BY THE FORM UNDER IT, so
+   * the form cannot outlive the offer. The form used to be keyed on `addFor` alone: opened while
+   * the card offered, it stayed when the card changed to "Waiting for an admin…", with Add still
+   * live and its ✕ Cancel gone with the button (review, 10 Dec 2026).
+   *
+   * ⚠️ AND NOT ON A BOARD THAT DID NOT LOAD, for the reason `whoFailed` gives: "you are not on this
+   * board" is read off the board, and a board nobody got cannot say it. <BoardLoad /> below says
+   * so, and its Retry is the way back.
+   *
+   * ⚠️ NOR BEFORE THE BOARD HAS ANSWERED AT ALL. On a device with no kept board the list of
+   * circuits lands before the first board does, and until it did every card read "nobody of yours
+   * is on this" off a board with nobody on it. `groupsLoaded` is the board saying the server has
+   * answered, and a kept board carries it.
+   */
+  const offersAddMe = (groupId: string) =>
+    !whoFailed &&
+    !!state.groupsLoaded &&
+    !state.loadFailed?.length &&
+    !onBoard(groupId) &&
+    !waiting(groupId)
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.4rem', maxWidth: 620 }}>
@@ -272,7 +370,7 @@ export function CircuitsPanel() {
                         Offering it when you're already on the board invited a second, empty
                         board for yourself — which is the duplicate-person bug we closed at
                         the database level. Don't offer the action that causes it. */}
-                    {whoFailed ? null : myPeople.some((p) => p.groupIds?.includes(c.id)) ? (
+                    {whoFailed ? null : onBoard(c.id) ? (
                       <span className="muted" style={{ fontSize: '0.76rem' }}>
                         ✓ you’re on this board
                       </span>
@@ -281,7 +379,7 @@ export function CircuitsPanel() {
                       <span className="muted" style={{ fontSize: '0.76rem' }}>
                         Waiting for an admin to confirm you are {waiting(c.id)?.personName}
                       </span>
-                    ) : (
+                    ) : offersAddMe(c.id) ? (
                       <button
                         className="btn btn-ghost"
                         onClick={() => {
@@ -289,13 +387,16 @@ export function CircuitsPanel() {
                           setAddName('')
                           setAddColor(ADD_PALETTE[0])
                         }}
+                        /* not while a change to your circuits is still being read back: the board
+                           that decides this offer has not answered yet — see refreshAll */
+                        disabled={settling > 0}
                         style={{ fontSize: '0.78rem' }}
                         title="Put your data into this circuit so its members can see it"
                         aria-expanded={addFor === c.id}
                       >
                         {addFor === c.id ? '✕ Cancel' : '➕ Add me'}
                       </button>
-                    )}
+                    ) : null}
                     {c.is_owner && (
                       <button
                         className="btn btn-ghost"
@@ -410,7 +511,7 @@ export function CircuitsPanel() {
                     </button>
                   </div>
                 )}
-                {addFor === c.id && (
+                {addFor === c.id && offersAddMe(c.id) && (
                   <div
                     style={{
                       display: 'flex',
@@ -426,7 +527,7 @@ export function CircuitsPanel() {
                       style={{ ...input, flex: '1 1 160px' }}
                       autoFocus
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' && addName.trim() && !busy) addMe(c.id)
+                        if (e.key === 'Enter' && addName.trim() && !busy && !settling) addMe(c.id)
                       }}
                     />
                     <div style={{ display: 'flex', gap: '0.3rem' }}>
@@ -456,7 +557,7 @@ export function CircuitsPanel() {
                     <button
                       className="btn"
                       onClick={() => addMe(c.id)}
-                      disabled={busy || !addName.trim()}
+                      disabled={busy || settling > 0 || !addName.trim()}
                       style={{
                         background: 'var(--accent,#7c6af7)',
                         color: 'var(--btn-text)',
@@ -521,6 +622,9 @@ export function CircuitsPanel() {
       {whoFailed && (
         <CouldNotLoad what="which circuits are yours" onRetry={() => setWhoAsk((n) => n + 1)} />
       )}
+      {/* this tab sits outside the room's own notice, and the cards above stop offering ➕ Add me
+          on a board that did not load — so it is said here, with the Retry that brings it back */}
+      <BoardLoad />
       {/* your own Circuit(s): just yours, with the public-board opt-in */}
       {myPeople.length > 0 && (
         <section>

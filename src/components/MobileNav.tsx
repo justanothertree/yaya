@@ -148,12 +148,15 @@ export function MobileNav({
    * knows about, which is a different thing from a room only this file knows about.
    */
   const shared = navFor(viewer)
+  /* ⚠️ BOTH AFTER THE CIRCUIT, since Chat moved up beside Feed (§30b). "Circuits" used to follow
+     Chat, which put it straight before 🏆 Circuit once the order changed, reading as the same tile
+     twice. Both are doors into the Circuit, so they sit behind it. */
   const extras: Record<string, Dest[]> = {
     circuit: member
-      ? [{ key: 'log', label: 'Quick log', icon: '✏️', section: 'circuit', tab: 'log' }]
-      : [],
-    chat: member
-      ? [{ key: 'circuits', label: 'Circuits', icon: '👥', section: 'circuit', tab: 'circuits' }]
+      ? [
+          { key: 'log', label: 'Quick log', icon: '✏️', section: 'circuit', tab: 'log' },
+          { key: 'circuits', label: 'Circuits', icon: '👥', section: 'circuit', tab: 'circuits' },
+        ]
       : [],
   }
   const all: Dest[] = shared.flatMap((place) => [
