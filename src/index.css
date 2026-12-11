@@ -7864,6 +7864,28 @@ button.appearance-slider-val:not(:disabled):focus-visible {
     min-height: 40px;
   }
 }
+/* ⚠️ THE QUESTION "Remove friend…" OPENS, on a row of its own under the head — the head's buttons
+   are one row that does not wrap. The words come first, so it says who before anything can be
+   pressed, and the row wraps, because at 375 the sentence and both buttons are not one line. A
+   username is one long word, so the sentence may break inside it rather than push the row wide. */
+.profile-unfriend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  margin-top: 0.6rem;
+  font-size: 0.85rem;
+}
+.profile-unfriend > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* the floor the head's own buttons keep under a thumb — and a width query is not a pointer */
+@media (max-width: 700px), (pointer: coarse) {
+  .profile-unfriend > .btn {
+    min-height: 40px;
+  }
+}
 
 /* Profile blocks -- optional customization. Sizes are relative spans in a fluid grid, not fixed
    pixel boxes, so the page still reflows sensibly on a phone regardless of what anyone picked. */
@@ -17012,6 +17034,26 @@ a.cz-msg-author:focus-visible {
 }
 .map-kept-bin:hover {
   background: color-mix(in srgb, #e04a4a 30%, transparent);
+}
+/* ⚠️ A QUESTION ON A LINE OF ITS OWN, under the map it is about: a ✕ that deletes from the
+   account as well, and an account map that would replace this browser's copy of its name. Its
+   own line, because inline among the chips it would wrap into the middle of somebody else's
+   maps; and the words come first, so it says which map before anything can be pressed. A map's
+   name is free text, so the sentence may break inside it rather than push the row wide. */
+.map-kept-ask {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  font-size: 0.8rem;
+}
+.map-kept-ask > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.map-kept-ask > .btn {
+  min-height: 36px;
 }
 
 /* ⚠️ THUMB-SIZED ON A PHONE, AND ONLY ON A PHONE. Measured at 375: the visualiser's controls
