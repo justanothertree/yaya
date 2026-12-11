@@ -74,8 +74,16 @@ export function MatchBar({ lm, sides }: { lm: LabMatch; sides: [string, string] 
       {/* focusable, never in the Tab order: a control that goes with the game it was about can
           hand the focus here, to the sentence saying what happened (Go's ending-pass answers),
           and it is where any press in the toy that goes away rests it when nothing else in the
-          toy is left to press (`data-focus-rest`, focusRescue.ts) */}
-      <p className="mc-line" aria-live="polite" tabIndex={-1} data-focus-rest>
+          toy is left to press (`data-focus-rest`, focusRescue.ts). Marked `data-focus-back` while
+          the board is yours to play, so a rest the rescue made goes back to the board when the
+          turn comes back */}
+      <p
+        className="mc-line"
+        aria-live="polite"
+        tabIndex={-1}
+        data-focus-rest
+        data-focus-back={lm.canPlay || undefined}
+      >
         {matchLine(
           v,
           lm.sending ? 'sending' : lm.hasPending ? (lm.canUndo ? 'chosen' : 'kept') : 'none',

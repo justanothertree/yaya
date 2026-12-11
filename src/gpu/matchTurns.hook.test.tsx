@@ -51,6 +51,7 @@ import { draughtsRules } from './draughtsRoom'
 import { rescueFocus } from './focusRescue'
 import { HOLES } from './halma'
 import { at, emptyBuild } from './shadowbox'
+import { CATS } from './yacht'
 import { PASS } from './goboard'
 import { goRules, type GoGame } from './goRoom'
 import { fourRowRules } from './fourrowRoom'
@@ -2897,6 +2898,126 @@ describe('a press that goes away under the focus leaves it in the match', () => 
         sends: net.sends.length,
         bar: !!document.querySelector('.match-bar'),
       }).toEqual({ first: goesTo, hash, sends: 1, bar: true })
+    })
+  })
+
+  /**
+   * ⚠️ AND WHEN THE TURN COMES BACK, THE FOCUS GOES BACK TO THE BOARD (Evan, 11 Dec, overturning
+   * #541's default 2). The rest on the line is a wait. The answer to Yacht's Roll again gives the
+   * turn straight back, a friend's move gives it back later, and the focus stayed on the line,
+   * where the next Enter does nothing. Now a rest the rescue made goes to the board's first usable
+   * control then; one the person made stays, and so does any rest on the other player's turn.
+   */
+  describe.each([
+    ['at 1440, the chat floating', false],
+    ['at 375, the chat in the bar', true],
+  ] as const)('when the turn comes back, %s', (_, phone) => {
+    /** the match one move on, as lab-move makes it: the move, then the dice for whoever is next */
+    const next = (move: unknown, by: Seat) => {
+      const v = net.view as MatchView
+      const rules = MATCH_TOYS[v.demo].rulesFor(v.settings)!
+      let k = 0
+      const rand = () => [0.05, 0.25, 0.45, 0.65, 0.85][k++ % 5]
+      const g = rules.roll!(rules.apply(rules.decode(v.state), move, by), rand)
+      net.view = { ...v, seq: v.seq + 1, turn: rules.turn(g), state: rules.encode(g) }
+      return structuredClone(net.view)
+    }
+    /** lab-move holds its answer to the next send until the case lets it land */
+    const server = () => {
+      let land = () => {}
+      net.answer = () =>
+        new Promise((ok) => {
+          const v = net.view as MatchView
+          const move = MATCH_TOYS[v.demo].rulesFor(v.settings)!.readMove(net.sends.at(-1)![2])
+          land = () => ok(next(move, v.you))
+        })
+      return async () => {
+        land()
+        await settle()
+      }
+    }
+    /** Bo's move, arriving by a look as the nudge or the watch brings it: an open box scored */
+    const boScores = async () => {
+      const v = net.view as MatchView
+      const rules = MATCH_TOYS.yacht.rulesFor({})!
+      const g = rules.decode(v.state)
+      next({ box: CATS.find((k) => rules.legal(g, { box: k }, 1)) }, 1)
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      await settle()
+    }
+    /** Yacht a few turns in, the first die kept, and Roll again pressed by the keys */
+    const rollAgain = async () => {
+      net.chat = true
+      if (phone) narrow()
+      const land = server()
+      await open(inLab(YachtDemo), 'yacht', {}, sixes())
+      await press(button('Die 1 showing 6'))
+      const roll = button(/Roll again/)
+      roll.focus()
+      await press(roll)
+      await settle()
+      expect(where()).toBe('the line: Sending your move…')
+      return land
+    }
+    const chatField = () => document.querySelector<HTMLElement>('.lab-chat input')!
+
+    it('the answer to Roll again gives it back, and the next Enter presses the board', async () => {
+      const land = await rollAgain()
+      await land()
+      expect(screen.getByText('Your move.')).toBeTruthy()
+      // the board's first usable control: the die kept, its fellows rolled again
+      expect(where()).toBe('the toy: Die 1 showing 6, kept')
+      await press(document.activeElement!)
+      await settle()
+      expect({ at: where(), sends: net.sends.length }).toEqual({
+        at: 'the toy: Die 1 showing 6',
+        sends: 1,
+      })
+    })
+
+    it('a friend’s move gives it back; their turn before it leaves the rest alone', async () => {
+      net.chat = true
+      if (phone) narrow()
+      const land = server()
+      await open(inLab(YachtDemo), 'yacht', {}, sixes())
+      const box = button('Score 12 in sixes')
+      box.focus()
+      await press(box)
+      await settle()
+      await land()
+      // Bo's turn now, and the board is not Ann's to press: the rest stays
+      expect(where()).toMatch(/^the line: Bo’s move/)
+      await boScores()
+      expect(where()).toMatch(/^the toy: Die 1 showing \d/)
+    })
+
+    it('not from the chat, when the person went there while the move was on its way', async () => {
+      const land = await rollAgain()
+      chatField().focus()
+      await land()
+      expect(where()).toBe('the chat: Chat with Bo: your line')
+    })
+
+    it('not from the line, when the person put the focus back on it themselves', async () => {
+      const land = await rollAgain()
+      chatField().focus()
+      document.querySelector<HTMLElement>('.match-bar .mc-line')!.focus()
+      await land()
+      expect(where()).toBe('the line: Your move.')
+    })
+
+    it('not from the line, when the person clicked it after a click on nothing', async () => {
+      const land = await rollAgain()
+      const line = document.querySelector<HTMLElement>('.match-bar .mc-line')!
+      // the click on nothing: the focus on the page, and no focusin to say so
+      line.blur()
+      await settle()
+      line.focus()
+      await land()
+      expect(where()).toBe('the line: Your move.')
     })
   })
 })

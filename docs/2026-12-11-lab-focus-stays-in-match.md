@@ -33,7 +33,7 @@ toy files that draw `<MatchBar>`), and the next new toy would have had the bug a
 
 ## 2. The rule
 
-Two attributes, read by the rescue alone:
+Two attributes, read by the rescue alone (a third, `data-focus-back`, came the same afternoon: §7):
 
 - **`data-focus-aside`**: a part of the toy the rescue never carries the focus into by its own
   choice. The match bar has it. A press inside the bar still hands on inside it (Resign… taken
@@ -176,6 +176,170 @@ attributes in a match (80 on 40 toys), and no toy alone did (§5).
   two attributes would answer it, once somebody has measured where its focus goes.
 - **Firefox and Safari** were not checked; Chromium only.
 
+## 7. When the turn comes back (11 Dec 2026, afternoon)
+
+**Evan, 11 Dec:** "#541: overturn default 2. When the turn comes back to you, focus returns to the
+board's first usable control; otherwise keep the status-line rest."
+
+Measured on main (`e55e057b`, §7.4): press Yacht's 🎲 Roll again by Enter, the dice come back and
+the line says "Your move.", and the focus is still on the line, where the next Enter does nothing.
+A tap at 375 leaves it in the same place. A friend's move handing the turn back left it there too
+(§7.3).
+
+### 7.1 What "comes back" means
+
+- **MatchBar marks its line `data-focus-back` while `lm.canPlay` is true**: the match is active,
+  the turn is the viewer's (`view.turn === view.you`), the toy's rules give their side the move,
+  and no move is on its way or waiting on Send. It is the flag the match toys read to make their
+  boards pressable (Yacht's `canDecide`), so the mark and a usable board arrive in one render. The
+  other player's turn, a finished match, a move in flight and a move waiting on Send never carry
+  it. A screen with no seat never carries it either: in a match every viewer has one
+  (`lab_match_get` answers its two players alone), and a call's table (`CallTable.tsx`) has no
+  `data-focus-rest`, so nothing there changes.
+- **The rescue moves the focus only from a rest it made itself**: its own choice, or a toy's
+  `data-focus-next` that names the line (Sea battle's Fire, Go's answers). It does so only while
+  the focus is still on that line, and only while the page has the focus (`document.hasFocus()`).
+  Any focus that goes anywhere else ends the rest: the chat, a Tab into the bar, a click on
+  nothing, which puts the focus on the page and is not taken back either, and so a click on the
+  line from any of those (§7.6).
+- **A turn that comes back while the page has no focus** moves it when the window gets the focus
+  back (a `focus` listener on `window`), rather than at whatever changes in the toy next. The
+  window going away is not the focus going elsewhere: Chromium keeps the line the active element
+  (§7.6). Checked in happy-dom with that replayed; the whole return not driven in a browser.
+- **Where to**: the first usable control in the toy outside any part set aside, in page order.
+  That is the rescue's own notion (`usable`, its selector), with the bar left out. For Yacht that
+  is Die 1, after the answer to Roll again and after a friend's move alike, since the server rolls
+  at the start of a turn. The pressed control's `data-focus-next` is not followed here
+  (For Evan, below).
+
+### 7.2 What a screen reader hears
+
+The line is `aria-live="polite"` as before, so its change to "Your move." is still announced, and
+the focus moving to the die exposes the die: its name ("Die 1 showing 3") and a toggle button,
+pressed or not (`aria-pressed`). A polite region waits for speech in progress and a focus change
+is spoken at once, so which comes first is the screen reader's to decide. Not measured with a
+screen reader: Chromium only, no assistive technology here.
+
+### 7.3 Tests, red first
+
+`src/gpu/matchTurns.hook.test.tsx` gains "when the turn comes back", at 1440 (the chat floating)
+and at 375 (the chat in the bar). lab-move's double holds its answer until the case lets it land,
+and the answer is made as the server makes it: the move applied, then `rules.roll` for whoever is
+next. Four cases each:
+
+- the answer to Roll again gives the turn back: the focus on "Die 1 showing 6, kept", and the next
+  press keeps it no longer ("Die 1 showing 6"), with nothing more sent;
+- a box scored gives Bo the turn, and the focus stays on "Bo's move" (the other player's turn);
+  Bo's move, arriving by a look, gives it back, and the focus is on the first die;
+- the person moved the focus to the chat while the move was on its way: it stays there;
+- the person moved it to the chat and then back onto the line: it stays on the line.
+
+Against main's rescue and bar (3:26:04 PM EST): **4 red** of the 8, the first two at both widths,
+each on "the line: Your move." where the die was expected. The two controls pass on both.
+
+`src/gpu/focusRescue.test.ts` asks the watcher, with no toy: a rest the rescue made goes to A1, the
+board's first control, rather than Resign… before it in the bar or A2, the control that went; not
+while the line is unmarked; never from the chat, from the line the person went back to, or from
+the page after a blur; and not while the page has no focus, then as soon as the window has it.
+Against main's rescue (3:25:18 PM EST): **2 red** of the 4 new, the first and the last, on
+"Your move.". All green here: both files, 171 cases (3:26:40 PM EST).
+
+**Mutations (3:27:03–3:28:14 PM EST)**, each run against both files and the source written back
+and md5-checked:
+
+| Mutation                                                 | Red |
+| -------------------------------------------------------- | --- |
+| M1: the mark not asked (moves on any turn)               | 1   |
+| M2: the focus not asked to be still on the rest          | 1   |
+| M3: a focus elsewhere does not end the rest              | 3   |
+| M4: the page's focus not asked                           | 1   |
+| M5: no look when the window gets the focus back          | 1   |
+| M6: MatchBar never marks the line                        | 4   |
+| M7: the rescue never records the rest it made            | 6   |
+| M8: back to the first control anywhere, the bar included | 6   |
+
+M1 goes red in the watcher's own test only: in Yacht nothing in the toy becomes usable on Bo's
+turn, so in the hook test the mark and the board agree. The mark is what keeps that true of any toy
+that enables something on the other player's turn.
+
+### 7.4 In a browser (3:31:09–3:31:46 PM EST)
+
+The harness of §4, two dev servers (main `e55e057b` and this branch), a Yacht match staged through
+`core.ts`'s own `decide`, nothing leaving the machine. Roll again was pressed by Enter at 1440 and
+at 820 (5,501 characters of `(pointer: coarse)` rules injected), and by a tap at 375 (mobile preset,
+touch). The double answers at once with the dice rolled again and the turn still yours; then Enter.
+
+- **Main, 1440 and 375**: the focus on "Your move.", and the next Enter changed nothing: the same
+  five dice, no second post.
+- **Here, 1440, 820 and 375**: the focus on "Die 1 showing N" (the ring after a key, none after a
+  tap), and the next Enter kept the die ("Die 1 showing N, kept"). One post in each, the hash still
+  the match's, and the line marked `data-focus-back`.
+- **`mobileAudit`** in that state: a planted 16×16 button and a 600 px child in a 120 px box beside
+  Roll again gave `tooSmall` 1, named by size, and `spills` 3 to 5, the chain ending in the planted
+  box, at every width; removed, 0 of everything, examining 164 to 166 controls in the room. The
+  change adds an attribute and no element or style.
+
+The friend's move and the window coming back were not driven in a browser here; the hook test and
+the watcher's test are the proof of those. §7.6 drives the friend's move.
+
+### 7.5 For Evan
+
+1. **The focus goes to the board's first usable control, not to where the pressed control's
+   `data-focus-next` points.** Yacht's Roll again names the open boxes, which is right after the
+   last roll alone. Followed when the turn comes back, it would put the focus on a box with rolls
+   still left, and the next Enter would score it, a move that goes on the press and cannot be
+   taken back. Die 1, where it goes now, Enter only keeps. Following the hint is one line.
+2. **A turn that comes back while the window has no focus moves the focus when the window gets it
+   back**, not before and not never. Never would keep the old rest for anybody who switched to
+   another window to wait.
+3. **On a phone the move scrolls the page to the board.** `focus()` brings what it focuses into
+   view, so at 375, scrolled to the top while the friend played, the page jumped from `scrollY` 0
+   to 2467 to show Die 1 when the turn came back (§7.6), and stayed at 0 on main (the recheck's
+   run). After a tap there is no focus ring, so to a touch player it is a jump nobody asked for,
+   and it is what default 2 was written against. Kept because it is where the next press goes.
+   The alternatives are one argument, `{ preventScroll: true }`, or a move that follows only a
+   press made by the keys.
+
+### 7.6 A click on nothing, then on the line (11 Dec 2026, recheck)
+
+The independent recheck found a rest the person chose being taken back to the board. The rest
+ended only at a focusin somewhere else, and a click on nothing (Chromium: a real click at (3, 120),
+a gutter with no focusable ancestor) puts the focus on the page with no focusin at all. So a click
+on the line after it was a focusin on the very line the rescue had rested on, the rest still
+stood, and when the friend's move gave the turn back the focus went to "Die 1 showing 5" and the
+next Enter kept the die. A click on the bar's names does not do it: that focuses `main#content`
+(tabindex -1), which ends the rest.
+
+**The fix**: a focusout from the rest ends it, once the focus has settled (a microtask), unless
+the rest is still the active element. That is what the window going away looks like, measured in
+headed Chromium under Xvfb (focus emulation off, a second window brought to the front): a
+focusout on the line, the line still `document.activeElement` both then and in the microtask,
+`document.hasFocus()` false, then on return `focus` on the window and a focusin on the line again.
+So the window going away keeps the rest, and the return in §7.1 still moves the focus.
+
+**Red first (3:57:34–3:57:42 PM EST)**: in `focusRescue.test.ts` a blur to the page, a task, the
+line focused, the turn back: `A1` where "Your move." was expected (1 red of 15). In
+`matchTurns.hook.test.tsx` the same with Yacht's Roll again: "the toy: Die 1 showing 6, kept" where
+"the line: Your move." was expected, at 1440 and 375 (2 red of 10). With the fix both files are
+green, 173 cases (3:57:50 PM EST). The watcher's window case now replays Chromium's sequence (the
+focusout with the line still active), and the guard mutated to end the rest at any focusout turns
+it red, "Your move." where `A1` was expected (3:58:11 PM EST); source restored and md5-checked.
+
+**In a browser (3:58:32–3:59:06 PM EST)**, §7.4's harness on this branch, a box scored, Friend
+scoring through lab-move's own `decide`:
+
+- 1440 by keys, gutter then line: the focus on the page, then on the line; when the turn came back
+  it stayed on "Your move.", and Enter sent nothing and changed no die. The recheck's run of the
+  same on `70d2fba2` had it on "Die 1 showing 5".
+- 820 by keys, 5,501 characters of `(pointer: coarse)` rules injected: the same.
+- 1440 by keys, no click: the focus on "Die 1 showing 4", Enter kept it. The friend's move still
+  gives the board back.
+- 375 by tap (mobile preset, touch): the room has no point free of a focusable ancestor at that
+  width, so the click on nothing could not be made; the focus never left the line and went to the
+  die (the jump of §7.5.3). `mobileAudit` there named a planted 16×16 button and a 600 px child in
+  a 120 px box (`tooSmall` 1, "16x16"; `spills` 4); removed, 0 of everything over 165 controls in
+  the room. The fix adds no element or style.
+
 ## For Evan — defaults
 
 Each can be overturned in a line.
@@ -184,10 +348,10 @@ Each can be overturned in a line.
    line**, which says whose turn it is and where Enter does nothing and Space only scrolls the
    page, rather than on the page. Tab from there goes on through the bar (Resign…, 🔗 Copy link,
    ← Back to playing alone, and the chat at 375) before the board.
-2. **It stays there when the answer gives the turn back** (Ten thousand's Keep and roll, Yacht's
+2. ~~**It stays there when the answer gives the turn back** (Ten thousand's Keep and roll, Yacht's
    Roll again, Shut's tiles): the line reads "Your move." and the new dice are a Tab or two away,
    as after Sea battle's Fire (3 Dec). Moving it onto the board as the board comes back would be
-   a focus jumping while somebody reads.
+   a focus jumping while somebody reads.~~ **Overturned by Evan, 11 Dec: §7.**
 3. **Shadow box's round rests on its own grid**, the wrapper that takes its arrow keys, because
    that is still in the toy; Enter does nothing there.
 4. **A press inside the bar still hands on inside it**, and a toy's own `data-focus-next` may
