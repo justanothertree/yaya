@@ -7856,9 +7856,22 @@ html:has(.lab-chat.is-floating) .match-send {
 }
 .lab-chat-form input {
   flex: 1;
-  /* an input's min-width is its size attribute's worth of characters: without this it runs off a
-     narrow panel (CLAUDE.md §6, "flex: 1 does not shrink an input") */
-  min-width: 0;
+  /* ⚠️ width: 0 AS WELL AS A min-width, BECAUSE min-width: 0 ONLY LETS AN INPUT SHRINK IN A BOX
+     THAT ALREADY HAS A WIDTH. An input's min-width is its size attribute's worth of characters
+     (CLAUDE.md §6, "flex: 1 does not shrink an input"), and this rule said `min-width: 0` from the
+     start: enough in the floating panel, whose width is its own. In the page below 700px nothing
+     on the way up has one. The match bar, the toy's wrapper and `.lab` are grids with auto
+     columns, as wide as their widest child at its narrowest, and this row at its narrowest was
+     still the input at twenty characters (215px) beside Send: the chat 306px, the bar 332 and
+     the page at least 356 in every match (11 Dec, measured on main). So a phone at 320 panned
+     36px sideways with the nav and a score of controls past its edge, and at 360 and 375 the bar
+     ran past the room's own box. `width: 0` takes the characters out of that sum and `flex: 1`
+     hands the room back, so at 320 the box is 155px wide and the page is 320. Floored in px, not
+     rem (the root size is fluid), so a still narrower row keeps a box to type in instead of Send
+     taking all of it: low enough never to bind on a phone (a folded phone's 280px cover screen
+     leaves the box 115px), and wide enough for a word or two of what you are typing. */
+  width: 0;
+  min-width: 96px;
 }
 .lab-chat-error {
   margin: 0;
