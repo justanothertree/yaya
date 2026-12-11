@@ -289,7 +289,8 @@ under way has ended with its click: at `pointercancel` (a scroll; no click follo
 plus a tick, after 400 ms if no click comes (a drag, a long press, a right button; Chromium's
 `touchend`-to-click gap measured 2–4 ms, and a browser that holds a tap for a double tap holds it
 300), and when the window loses focus. A new first press forgets one whose end was never seen, so
-a lost `pointerup` cannot keep the panel waiting.
+a lost `pointerup` cannot keep the panel waiting. Then it runs every one, in the order asked (11
+Dec: it ran only the last until the recheck, below, found what that dropped).
 
 ### Before and after
 
@@ -323,12 +324,12 @@ still focused, and the next keystroke brings the panel back.
 
 ### Tests and mutations
 
-`src/lab/matches/ChatHud.test.tsx` (12, happy-dom, the component mounted) was written first and
-failed 9 on the round-1 code, each at the assertion it is named for: your own line woke it; after a
-send it was live; a friend's line mid-press woke it at once (three cases); the 6 s ended mid-press;
-the 101st line did not wake it; and the rest did not exist. `useAfterPress.hook.test.ts` (11,
-renderHook) pins a press's edges. Each rule was then put back and the tests or probe watched go red,
-and restored (md5 checked):
+`src/lab/matches/ChatHud.test.tsx` (12 then, 14 with the recheck's two below; happy-dom, the
+component mounted) was written first and failed 9 on the round-1 code, each at the assertion it is
+named for: your own line woke it; after a send it was live; a friend's line mid-press woke it at
+once (three cases); the 6 s ended mid-press; the 101st line did not wake it; and the rest did not
+exist. `useAfterPress.hook.test.ts` (11, renderHook) pins a press's edges. Each rule was then put
+back and the tests or probe watched go red, and restored (md5 checked):
 
 - your own line waking it again: 2 tests red, and the 820 Send-tap probe lost at 0.3, 2 and 4 s;
 - no rest on a send: 3 red, the same probe lost ×3;
@@ -375,6 +376,77 @@ and restored (md5 checked):
 - **The build** keeps both new selectors as written, in `dist/`:
   `:not(.is-live,:hover,:focus-within:not(.is-resting))`.
 
+### The recheck, and what it found (10–11 Dec)
+
+An independent recheck of `c0e5e1a6` (11:58 PM 10 Dec to 12:08 AM 11 Dec EST) found (a) and (b)
+holding, each red with the old behaviour put back, and one defect of this round's own, with a
+second of the same root by reading:
+
+- **A friend's line arriving mid-press lost its 6 s when the press spanned the end of an earlier
+  line's 6 s.** `useAfterPress` ran only the last thing asked for, and ChatHud cleared the earlier
+  wake's 6 s timer only when a new wake ran, not when one was asked for. So that timer fired inside
+  the press, asked for a sleep after the new line's wake, and the sleep was all that ran at the
+  release. Line A at 0, a press on the page margin from 5,500 to about 6,300 ms, line B in the log
+  at about 5,660 ms: live for under one 25 ms sample after the release, at 1440 and with touch at
+  820, where the same press at 2,000 ms gave about 6,000. Round 1 woke on every line, so this was a
+  regression of round 2, and it made "For Evan"'s line about a mid-press line untrue in that window.
+- **A press in the compose row lost the end of its rest the same way.** The press asks for it, a
+  6 s running out under the press asked for a sleep after it, only the sleep ran, and the box you
+  had pressed into stayed at rest (faded, and with touch letting taps through) until your next
+  keystroke. Found by reading; measured here before the fix: sent with Enter, line A, a press on
+  the box from 5,500 to about 6,300 ms left `is-resting` set, `pointer-events: none`, the log not a
+  target and the box focused, at 1440 and with touch at 820; the same press at 2,000 ms ended the
+  rest.
+
+**The change.** `useAfterPress` runs everything asked for during a press, once each and in the
+order asked, so of a wake and a sleep the later still has the last word and nothing else is dropped
+for them. ChatHud's friend-line effect stops the running 6 s when the line arrives, before asking
+for its wake, so an earlier 6 s cannot end under the press. Each closes one of the two on its own
+(the mutations below).
+
+**Tests, red first** (12:14 AM 11 Dec, on `c0e5e1a6`'s code): two new ChatHud tests, and a hook
+test in place of "only the last thing asked for runs"; 3 of 25 failed at the assertion named —
+live `false` at 6,301 ms where line B's wake should have run, `is-resting` still `true` after the
+row press, and `['sleep']` where `['end the rest', 'wake', 'sleep']` had been asked for. One older
+hook test, "waits through a press and its click, then runs once", asked twice with the same
+function and counted one call, which was the last-only rule itself; it now asks with two and counts
+each once. All 25 pass with the fix.
+
+**Mutations**, each restored (md5 checked): the 6 s not stopped on a friend's line, 1 red (the
+mid-press 6 s), and in the browser the straddling press lit the panel for 0 ms again at 1440 and
+with touch at 820; only the last run, 3 red, and in the browser the row press left it resting at
+both widths while the straddling press still had its 6 s (5,997 ms); run in reverse, 1 red; the
+queue not emptied when it runs, 1 red.
+
+**After**, 12:17–12:26 AM 11 Dec, own dev server and the staging of §2:
+
+| Probe (Yacht)                                              | `c0e5e1a6`                            | Now                                                               |
+| ---------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------- |
+| Line A at 0, a press 5,500–6,300 ms, line B mid-press      | live from the release for 0 ms (both) | 6,002 ms (1440), 6,009 (820 tap); a target at 222 and 227 samples |
+| The same, the press at 2,000–2,800 ms                      | 6,008 and 6,003 ms (the recheck's)    | 6,008 and 6,012 ms                                                |
+| Sent with Enter, line A, a press on the box 5,500–6,300 ms | still resting, `pointer-events: none` | rest ended; the focused panel solid and a target (both)           |
+| The same, the press at 2,000–2,800 ms                      | rest ended, a target (both)           | the same                                                          |
+
+Re-run on the fix and as round 2 left them: a friend's line mid-press on "Score 1 in ones" sent
+every event to the box and one move, live 5,984 ms (1440) and 5,997 (820 tap) from the release,
+and with no line one move and never live; a friend's line with no press, live 74–6,052 and
+62–6,049 ms; a press begun on the live log at 5.78 s and let go at about 6.35 s stayed on the
+chat, nothing scored or kept, at both widths; a cancelled touch, live at `pointercancel` and 5,652
+ms after the lift; a drag off the board, live from 93 to 6,060 ms after the release, 0 moves; taps
+after a send, 16 of 16 reached (Send and Enter, at 0.3, 2, 4 and 7 s, on a die with touch at 820 and
+on "Score 1 in ones" at 1440, a fresh match per delay there); 172 Tabs into the box, "abc" moved
+nothing, Escape cleared and blurred; at 375, in the match bar, static and a target; mobileAudit
+named the planted fault in all 9 runs (Yacht, Chess and Backgammon at 375 mobile, at 820 coarse
+and at 1440) and then read clean but for Backgammon's 24 points at 375 (known); and the idle
+Yacht sweep at 700 reads 277 of 3,252, every one of its 33,204 (control, position) pairs equal to
+the recheck's sweep of `c0e5e1a6`.
+
+**Left as it was:** Escape does not rest the panel (under "For Evan"; after Escape it stayed awake
+5,663 ms at 1440 and 5,661 with touch at 820); the compose row's residual (§7); and a mouse left
+over the log keeps the panel by `:hover` (default 2). Typing during a press is not given the same
+stop of the 6 s: the focus that typing needs holds the panel by `:focus-within` anyway. Firefox,
+Safari and a real tablet were not checked.
+
 ## For Evan — defaults
 
 Decided by Evan, 10 Dec: keep, as amended by his answers (a) and (b) (§10).
@@ -398,4 +470,5 @@ New in round 2, each overturnable in a line:
 - **Escape does not rest it**: it clears and leaves the box, and the panel stays awake for the rest
   of the typing's 6 s, as before. Resting it on Escape too is one line.
 - **A friend's line that arrives mid-press lights the panel once the press has ended**, and its 6 s
-  count from there; a press with no click is waited for 400 ms.
+  count from there, even when an earlier line's 6 s runs out under the press (on 10 Dec's code it
+  did not: §10, "The recheck"); a press with no click is waited for 400 ms.
