@@ -71,11 +71,12 @@
    host-only settings and Force start at the 0.7 they had when they worked — and the chosen one's
    old `opacity: 1` kept it at full strength — while the shared fade never arrived. A disabled
    button here takes that fade like any other (scripts/pressed-state.test.mjs). */
-.snake-toolbar .btn:not([data-active]):not(:disabled),
+/* ⚠️ `:not(.snake-act)` — see the rule after the next: an action is not an unchosen option */
+.snake-toolbar .btn:not([data-active]):not(.snake-act):not(:disabled),
 .snake-side-settings .btn:not([data-active]):not(:disabled) {
   opacity: 0.7;
 }
-.snake-toolbar .btn:not([data-active]),
+.snake-toolbar .btn:not([data-active]):not(.snake-act),
 .snake-side-settings .btn:not([data-active]) {
   background: var(--control-bg);
   color: var(--text);
@@ -83,6 +84,16 @@
   /* one edge: the shared off look (index.css, below `.btn.is-on`) draws an inset one for a
      `.btn` that has no border, and this one has — together every unchosen Apples, Edges and
      Mode read as a 2px edge beside the 1px Restart */
+  box-shadow: none;
+}
+/* ⚠️ PLAY / PAUSE AND RESTART ARE ACTIONS, AND AN ACTION ON THIS SITE IS FILLED (decided 4 Dec
+   2026). The two rules above drew every button in the toolbar without `[data-active]` hollow at
+   0.7 — the look of an option nobody chose — so the two things you press to play sat in the row
+   looking like the Mode you had not picked. An action carries no pressed state (index.css, the
+   note above the shared off look), so it keeps `.btn`'s own accent fill and the shared disabled
+   fade, and only borrows the 1px edge its neighbours have so the row does not jump by 2px. */
+.snake-toolbar .btn.snake-act {
+  border: 1px solid var(--border);
   box-shadow: none;
 }
 .snake-toolbar .btn--stable {
@@ -352,6 +363,13 @@
 }
 .snake-beat-x:hover {
   opacity: 1;
+}
+/* Why "Tell them" did not go. A whole line of its own under the banner's row, at the banner's own
+   size: the row is already full on a phone, and a sentence put into it would send the ✕ down to
+   a line by itself. */
+.snake-beat-err {
+  flex: 1 1 100%;
+  color: var(--red, #ff5566);
 }
 
 /* ── in-match chat, as a HUD ────────────────────────────────────────────────

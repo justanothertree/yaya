@@ -23,6 +23,66 @@ const bareRead = (message) => [
   },
 ]
 
+/**
+ * A Supabase call whose answer nobody reads. supabase-js RESOLVES a refusal as
+ * `{ data: null, error }`, and a dropped connection the same way, so the `error` goes wherever
+ * the result goes — and in each of these the result goes nowhere:
+ *
+ *   await sb.rpc(…)     awaited and thrown away. A try/catch round it sees nothing at all.
+ *   sb.rpc(…)           not even sent: an rpc or a table write is a builder, and the request
+ *   void sb.rpc(…)      leaves in its `.then`, so with nobody awaiting it there is no request.
+ *                       (`functions.invoke` is a plain promise — sent, and its failure unread.)
+ *
+ * ⚠️ THE FIRST VERSION OF THIS SAW ONE SPELLING OF THE FIRST LINE AND NOTHING ELSE (found in
+ * PR 521's review). `await sb?.rpc(…)` puts a ChainExpression between the await and the call, so
+ * the call was no longer the await's child and the rule said nothing; the other two lines have no
+ * await at all; and a table write was never named. So it is built from two parts now — WHAT the
+ * call is, and WHERE a statement can leave one unread — and every pair is asked.
+ *
+ * ⚠️ WHAT: `.rpc(` or `.invoke(`, or a write — insert, update, upsert, delete — with `.from(`
+ * directly under it. It is looked for along the builder chain and never as a descendant, because
+ * the statement's own call is usually a filter (`.from('t').delete().eq('id', id)` is one link
+ * along from its write) and because a descendant is also an ARGUMENT:
+ * `await must(sb.from('t').upsert(row))` hands the answer to `must`, which reads it. The
+ * descendant form flagged every write in src/circuit/supabaseAdapter.ts, each one read.
+ *
+ * ⚠️ AND A CHAIN WITH `.then(…)` ALONG IT IS NOT ONE OF THESE: somebody was handed the answer.
+ * That is how a call that is fire-and-forget on purpose is written here
+ * (`void sb.rpc('mark_room_read', …).then(() => notificationsChanged())`), and it also sends it.
+ * `.catch(…)` and `.finally(…)` are NOT that, though they look like it: neither is handed what the
+ * call resolved with, and a failure resolves — so `void sb.functions.invoke(…).catch(() => {})`
+ * swallows nothing, because there is never anything to catch. The first version let both through.
+ *
+ * Left out, because nothing in a statement's own shape can tell them apart from sound code: a
+ * call inside `Promise.all([…])`, whose answer is wherever the array's is; one returned from an
+ * arrow to a caller that drops it; and a `.then(() => …)` that takes no argument — which here is
+ * `mark_room_read` re-counting the bell, right whether the write landed or not. A result bound to
+ * a name nobody uses is no-unused-vars' already. Nor a chain longer than LINKS, nor
+ * `.throwOnError()`, which nothing here uses: it makes a refusal throw, and this rule would call
+ * that thrown away.
+ */
+const LINKS = [0, 1, 2, 3, 4]
+/* `.then` at any link between the statement and the call hands the answer on */
+const notThen = (k) => `:not([${'callee.object.'.repeat(k)}callee.property.name='then'])`
+const supabaseCall = `:matches(${LINKS.flatMap((n) => {
+  const at = 'callee.object.'.repeat(n)
+  const unread = LINKS.slice(0, n).map(notThen).join('')
+  return [
+    `CallExpression${unread}[${at}callee.property.name=/^(rpc|invoke)$/]`,
+    `CallExpression${unread}[${at}callee.property.name=/^(insert|update|upsert|delete)$/][${at}callee.object.callee.property.name='from']`,
+  ]
+}).join(', ')})`
+const AWAITED =
+  'Awaited and thrown away: a supabase-js call RESOLVES on failure, so a try/catch never sees it. Read `error`.'
+const UNREAD =
+  'Neither awaited nor read: an rpc or a table write is not sent until it is awaited, and an invoke that fails resolves with nobody looking. Await it and read `error`.'
+/* `sb?.rpc(…)` wraps the whole chain in a ChainExpression, so each place is asked with and without */
+const discarded = ['', 'ChainExpression > '].flatMap((chain) => [
+  { selector: `ExpressionStatement > AwaitExpression > ${chain}${supabaseCall}`, message: AWAITED },
+  { selector: `ExpressionStatement > ${chain}${supabaseCall}`, message: UNREAD },
+  { selector: `UnaryExpression[operator='void'] > ${chain}${supabaseCall}`, message: UNREAD },
+])
+
 export default defineConfig([
   /**
    * ⚠️ `.claude` IS IGNORED FOR THE REASON vite.config.ts IGNORES IT, and this config had not
@@ -151,14 +211,28 @@ export default defineConfig([
    * and counted by a per-file ratchet (scripts/read-sites.mjs, removed when it had nothing left to
    * count). scripts/read-rule.test.mjs asks ESLint, with this config, that a bare read is an error.
    * Tests are left out: they use these shapes on purpose.
+   *
+   * ⚠️ AND THE CALL NOBODY READS AT ALL (`discarded`, above), which was a rule for the edge
+   * functions only until 10 Dec 2026. Here it found a banner saying "told them ✓" after a
+   * `send_chat_message` the server may have refused, and a signup's best-effort claim inside a
+   * try/catch that could never see a refusal.
+   *
+   * ⚠️ ONE LIST, BECAUSE A SECOND BLOCK WOULD REPLACE THIS ONE. Flat config does not merge a
+   * rule's options: the last block matching a file sets them whole. A `no-restricted-syntax` for
+   * src written further down would have switched the bare-read rule off for every file it
+   * matched, and the lint would have gone on passing. scripts/read-rule.test.mjs puts both shapes
+   * in one file, in each place, and asks for both errors.
    */
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}'],
     rules: {
-      'no-restricted-syntax': bareRead(
-        'Takes `data` and never looks at `error`, so a failed call reads as an answer. Use read() from src/lib/read.ts.',
-      ),
+      'no-restricted-syntax': [
+        ...bareRead(
+          'Takes `data` and never looks at `error`, so a failed call reads as an answer. Use read() from src/lib/read.ts.',
+        ),
+        ...discarded,
+      ],
     },
   },
 
@@ -176,6 +250,7 @@ export default defineConfig([
    * "could not let a failed song go" — and a refused call RESOLVES, so that catch could only ever
    * see a thrown network error. `picture_orphan_log` was the same, and its comment promised the
    * function log would hold what the call did not. Both read `error` now (found in review, 4 Dec).
+   * That selector is `discarded` now, with the spellings it missed.
    */
   {
     files: ['supabase/functions/**/*.ts'],
@@ -185,12 +260,7 @@ export default defineConfig([
         ...bareRead(
           'Takes `data` and never looks at `error`, so a failed call reads as an answer. Check `error`, and refuse when the answer is a gate.',
         ),
-        {
-          selector:
-            'ExpressionStatement > AwaitExpression > CallExpression[callee.property.name=/^(rpc|invoke)$/]',
-          message:
-            'Awaited and thrown away: a supabase-js call RESOLVES on failure, so a try/catch never sees it. Read `error`.',
-        },
+        ...discarded,
       ],
     },
   },

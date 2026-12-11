@@ -2082,7 +2082,7 @@ function TradesLedger({ accounts }: { accounts: AccountPortfolio[] | null }) {
           </div>
           <p className="muted" style={{ margin: 0, fontSize: '0.76rem' }}>
             Your synced portfolio, grouped by broker — the same ticker can be Family on one and
-            Personal on another. Mark a holding <strong>👨‍👩‍👧 Family</strong> to split it across the
+            Personal on another. <strong>Mark family</strong> on a holding splits it across the
             fund; wrong count after a split the export missed? Use ✏️ to set the true units.
           </p>
           {[...byPlatform.entries()].map(([platform, list]) => {
@@ -2239,23 +2239,37 @@ function TradesLedger({ accounts }: { accounts: AccountPortfolio[] | null }) {
                         className="btn btn-ghost"
                         onClick={() => askOrFlip(p)}
                         disabled={busySym !== null || !canWrite}
-                        /* no aria-pressed: the label names the side it is on ("Family" /
-                           "Personal"), and "Personal, not pressed" said nothing true */
+                        /* no aria-pressed: "Personal, not pressed" said nothing true */
                         aria-expanded={askFor === key}
-                        title={
-                          p.isFamily
-                            ? 'In the family fund — click to make personal'
-                            : 'Yours — click to add to the family fund'
-                        }
                         style={{
                           marginLeft: 'auto',
                           fontSize: '0.74rem',
                           padding: '0.18rem 0.6rem',
-                          color: p.isFamily ? 'var(--gain)' : 'inherit',
+                          /* the 24px floor, in pixels: 0.74rem text with this padding comes to
+                             about 19px on the smallest root (13.6px), by arithmetic, not a pane */
+                          minHeight: 24,
                           borderColor: p.isFamily ? 'rgba(34,204,120,0.5)' : undefined,
                         }}
                       >
-                        {busySym === key ? '…' : p.isFamily ? '👨‍👩‍👧 Family' : '🔒 Personal'}
+                        {/**
+                         * ⚠️ THE SIDE IT IS ON, AND THEN WHAT PRESSING DOES. It said only
+                         * "👨‍👩‍👧 Family" or "🔒 Personal", which reads as a label, and what a
+                         * press did — the side it moves the symbol to — was in a `title`, which
+                         * a phone never shows. The press may delete thousands of allocations
+                         * (it asks first; see designationPlan), so its face says which way it
+                         * goes in the words "mark … Family or Personal" this tab already uses.
+                         * The colour belongs to the side, not to the verb beside it.
+                         */}
+                        {busySym === key ? (
+                          '…'
+                        ) : (
+                          <>
+                            <span style={{ color: p.isFamily ? 'var(--gain)' : undefined }}>
+                              {p.isFamily ? '👨‍👩‍👧 Family' : '🔒 Personal'}
+                            </span>
+                            {p.isFamily ? ' · Mark personal' : ' · Mark family'}
+                          </>
+                        )}
                       </button>
                       {/**
                        * ⚠️ THE QUESTION IS IN THE ROW, NOT IN `window.confirm`. A native confirm

@@ -178,6 +178,8 @@ export function Chat({
   /** the friend whose conversation is being opened (or created) right now */
   const [opening, setOpening] = useState<string | null>(null)
   const [challenging, setChallenging] = useState(false)
+  /** the list's search box, which the empty pane's Find a friend puts you in */
+  const search = useRef<HTMLInputElement>(null)
   // Live occupancy for every conversation you can see, so a call in progress is visible from
   // the list without opening it. ⚠️ Handed down rather than subscribed here: the bell needs
   // the same presence to notify you about a call while you're on another page, and two
@@ -543,6 +545,8 @@ export function Chat({
       ? (ppl.people.find((p) => p.user_id === room.peer_user_id) ?? null)
       : null
   const peerSeen = peer?.user_id ? ppl.online[peer.user_id] : undefined
+  /* the Lounge, when it is one of your rooms — what the empty pane's Open the Lounge opens */
+  const loungeRoom = rooms.find((r) => r.kind === 'lounge') ?? null
 
   return (
     /* ⚠️ THE OUTER BOX IS A SIZE CONTAINER, and that is what decides one pane or two. The rule
@@ -565,6 +569,7 @@ export function Chat({
             busy: loungeBusy,
             join: () => void joinTheLounge(),
           }}
+          searchRef={search}
           notice={
             <>
               {roomsRead === 'failed' && (
@@ -753,7 +758,53 @@ export function Chat({
               />
             </>
           ) : (
-            <p className="muted cz-thread-empty">Pick a friend or a room to start reading.</p>
+            /**
+             * How to start, where the conversation will be — OPEN-DECISIONS §30e, Evan, 4 Dec 2026.
+             * Only ever seen on a wide screen: a phone shows the list alone until something is
+             * opened (see `data-view` in index.css). It said only "Pick a friend or a room", which
+             * is no help to somebody with neither.
+             *
+             * ⚠️ DOORS, AND THE LIST'S OWN ONES. Open the Lounge is `openRoom`, the press its row
+             * in the list makes; Join is `joinTheLounge`, the invitation card's; Find a friend puts
+             * you in the list's search, where an @handle is looked up and ＋ Add is offered.
+             *
+             * ⚠️ NOTHING HERE OPENS ITSELF. Opening a conversation marks it read and changes the
+             * bell, so it happens on a press and never because this pane was empty.
+             *
+             * ⚠️ AND NOT WHO INVITED YOU, which §30e also suggested. Nothing on this page holds it:
+             * get_invite_by_token answers with the invitee's own name and never the sender's, and
+             * it is read on the invite page alone. Saying it would be a new read, so it is left out.
+             */
+            <div className="cz-thread-empty">
+              <p className="muted">Pick a friend or a room to start reading.</p>
+              <ul className="cz-start">
+                {(loungeRoom || loungeIn === false) && (
+                  <li>
+                    {loungeRoom ? (
+                      <button className="btn" onClick={() => openRoom(loungeRoom)}>
+                        <span aria-hidden>{roomIcon('lounge')}</span> Open the Lounge
+                      </button>
+                    ) : (
+                      <button
+                        className="btn"
+                        onClick={() => void joinTheLounge()}
+                        disabled={loungeBusy}
+                      >
+                        <span aria-hidden>{roomIcon('lounge')}</span>{' '}
+                        {loungeBusy ? 'Joining…' : 'Join the Lounge'}
+                      </button>
+                    )}
+                    <span className="muted">One open room for everyone with an account.</span>
+                  </li>
+                )}
+                <li>
+                  <button className="btn btn-ghost" onClick={() => search.current?.focus()}>
+                    <span aria-hidden>🔍</span> Find a friend
+                  </button>
+                  <span className="muted">Search their @handle, then press ＋ Add.</span>
+                </li>
+              </ul>
+            </div>
           )}
         </div>
       </div>

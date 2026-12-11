@@ -10,6 +10,7 @@ import {
 } from '../sections/ProfileBlocks'
 import { avatarStyle, BANNER_STYLES, type BannerStyle, type Tier } from '../profile/look'
 import { derivePalette, type PaletteSeed } from '../theme/customTheme'
+import { errText } from '../ui/errText'
 
 /**
  * DEV-only workbench for how a profile LOOKS.
@@ -140,7 +141,15 @@ export function ProfileLookPreview() {
     if (!editing) return setSeed(null)
     let live = true
     void (async () => {
-      await bench.srv.rpc('save_my_profile_blocks', { p_blocks: payloadOf(blocks) }, bench.token)
+      /* ⚠️ the double refuses the way the server does, by resolving. Unread, a page it would not
+         take left the editor open on whatever the double held before, with nothing said */
+      const seeded = await bench.srv.rpc(
+        'save_my_profile_blocks',
+        { p_blocks: payloadOf(blocks) },
+        bench.token,
+      )
+      if (seeded.error)
+        console.warn('[look bench] the double refused this page: ' + errText(seeded.error))
       const r = await bench.writer.load('bench')
       if (live && !('failed' in r)) setSeed({ page: r.page, rev: r.rev })
     })()

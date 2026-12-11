@@ -10,7 +10,7 @@
 // Grouped rather than flat, because the groups are what you act on: requests waiting on you come
 // first (they are the only rows with a decision attached), then your friends, then the rooms that
 // are not one person, then everyone else.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode, type Ref } from 'react'
 import { cursorMark } from '../../ui/cursorSkin'
 import type { Seen } from '../../hooks/usePresence'
 import {
@@ -133,6 +133,7 @@ export function ChatList({
   opening,
   lounge,
   notice,
+  searchRef,
 }: {
   ppl: PeopleState
   rooms: Overview[]
@@ -149,6 +150,8 @@ export function ChatList({
   lounge: { offer: boolean; busy: boolean; join: () => void }
   /** what the list could not load, said above it — see Chat */
   notice?: ReactNode
+  /** the search box, which the empty conversation pane's Find a friend puts you in — see Chat */
+  searchRef?: Ref<HTMLInputElement>
 }) {
   const { groups, online, q, busy } = ppl
   const seenOf = (p: Person) => (p.user_id ? online[p.user_id] : undefined)
@@ -352,6 +355,7 @@ export function ChatList({
     <div className="cz-chat-list">
       <MyPresence />
       <input
+        ref={searchRef}
         className="cz-list-search"
         value={q}
         onChange={(e) => ppl.setQ(e.target.value)}
@@ -425,7 +429,7 @@ export function ChatList({
       )}
 
       {groups.others.length > 0 &&
-        section('People in your circles', groups.others.length, groups.others.map(personRow))}
+        section('Others', groups.others.length, groups.others.map(personRow))}
     </div>
   )
 }
