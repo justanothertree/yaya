@@ -386,8 +386,8 @@ export function HeroPlay() {
       <HomeSequencer onNote={pluck} />
       <p className="hero-play-hint muted">
         Press a key — there are no wrong notes. Then tap the grid to put one in the line, and it
-        plays as the bar comes round. The whole studio is behind the{' '}
-        <a href="#instrument">Instrument</a> tab.
+        plays as the bar comes round. The whole studio is in the{' '}
+        <a href="#instrument">Instrument</a> room.
       </p>
     </div>
   )

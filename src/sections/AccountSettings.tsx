@@ -437,14 +437,14 @@ export function MemberProfileCard({
              row and a quiet opt-in ends up looking like the primary action on the page */
           style={{ marginTop: '1rem', opacity: 0.75, justifySelf: 'start' }}
         >
-          ＋ Add contact &amp; payment details
+          ＋ More about you (optional)
         </button>
       )}
 
       {(canFinance || hasSerious || opened) && (
         <>
           <div className="muted" style={sectionLabel}>
-            {canFinance ? 'Investments details' : 'Contact & payment details'}
+            {canFinance ? 'Investments details' : 'More about you'}
           </div>
           <p className="muted" style={{ margin: '0 0 0.5rem', fontSize: '0.78rem' }}>
             {/* ⚠️ "nobody else sees these" would be a lie, and it is the exact lie you must not

@@ -182,10 +182,16 @@ export function YachtDemo() {
   /** the box asking whether to cross it out, after one press on it would have scored 0 */
   const [asking, setAsking] = useState<Cat | null>(null)
   const rollKey = mg ? `${mg.log.length}|${lm.hasPending}` : ''
-  useEffect(() => {
+  /* A new roll, or a move going out or coming back: the dice kept go back to the server's, and
+     the question goes. Set while rendering, which is how React asks for state that follows a
+     value. It was an effect keyed on `rollKey` alone with the lint rule switched off, because the
+     effect read `mg` and listing `mg` would have thrown the player's picks away on every look. */
+  const [rollSeen, setRollSeen] = useState<string | null>(null)
+  if (rollSeen !== rollKey) {
+    setRollSeen(rollKey)
     setMHeld(mg ? [...mg.g.held] : [false, false, false, false, false])
     setAsking(null)
-  }, [rollKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }
   const wasInMatch = useRef(inMatch)
   useEffect(() => {
     if (wasInMatch.current && !inMatch) fresh('bot')
