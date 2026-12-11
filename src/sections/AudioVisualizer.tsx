@@ -21,10 +21,12 @@ import {
   readWaveformAll,
   binCountAll,
   fftSizeAll,
+  countsAsPlaying,
   subscribeTaps,
   type TapId,
 } from '../audio/audioTap'
 import { localMicOn, monitorOn, setMonitor, startLocalMic, stopLocalMic } from '../audio/localMic'
+import { stageDoors } from '../audio/stageDoors'
 import { playCallSound } from '../voice/ringtone'
 import {
   VISUALS,
@@ -778,16 +780,36 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
     useCallback(() => '', []),
   )
   const liveSet = live ? live.split(',') : []
+  /**
+   * ⚠️ THE LIVE SOURCES TAKEN TO MEAN SOMETHING IS PLAYING: every one but the ringtone's. Its bus
+   * is registered by the visit's first press and stays (ringtone.ts `audio()`; see
+   * `countsAsPlaying`), so counting it made the stage full from the first click onwards. Every
+   * "is anything on" in this room asks this list, the chosen source's included.
+   *
+   * ⚠️ NOT A LEVEL, so two things it gets wrong are known. The instrument's tap stays from the
+   * first note played anywhere until the Instrument room unmounts, so after a note on the home
+   * page this stage reads as playing over silence (see `countsAsPlaying`). And a ring is never
+   * seen: with the ringtone chosen, the stage says nothing is playing on it even while it rings,
+   * as its chip in the tray does — and with All chosen, which mixes the ring bus in, the picture
+   * moves with a ring while the stage says nothing is playing and offers its ways out. That one is the price of the alternative, which was the stage
+   * changing its mind mid-press: on a cold load the press that registered the ring took Open a
+   * track away before its click arrived, with the ringtone chosen as much as with All.
+   */
+  const playing = liveSet.filter(countsAsPlaying)
   const micLive = liveSet.includes('mic') || liveSet.includes('local')
   /**
-   * Is the chosen source silent? Read twice: once by the hint that says so, and once by the
-   * idle watcher below, which must not tidy the controls away over a canvas with nothing on it.
+   * Is the chosen source silent? Read twice: once by the hint that says so, and once by the idle
+   * watcher below, which must not tidy the controls away over a canvas with nothing on it. The
+   * ways out below never need to ask: they are offered only while `playing` is empty, and then
+   * every chosen source is silent.
    */
   const nothingOn =
-    src === ALL ? liveSet.length === 0 : isMic(src) ? !micLive : !liveSet.includes(src)
+    src === ALL ? playing.length === 0 : isMic(src) ? !micLive : !playing.includes(src)
 
   const [reduced, setReduced] = useState(motionReduced)
   useEffect(() => onMotionChange(() => setReduced(motionReduced())), [])
+  /* the ways out an empty stage offers, drawn over the picture — which, and when, is stageDoors' */
+  const doors = stageDoors({ live: playing.length, src, reduced, embedded })
 
   useEffect(() => {
     try {
@@ -2042,7 +2064,9 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
        * exactly that way.
        */
       if (!(t instanceof Node) || !box.contains(t)) return
-      if (t instanceof Element && t.closest('.viz-controls, .viz-anchor, .viz-float')) return
+      /* nor on the empty stage's buttons: two quick presses of My mic are two presses of a button */
+      if (t instanceof Element && t.closest('.viz-controls, .viz-anchor, .viz-float, .viz-start'))
+        return
       /* ⚠️ A DRAG IS NOT HALF A DOUBLE-CLICK. Comparing only where the two presses ENDED let
          a mode being worked — two strokes finishing near each other — read as the gesture. Both
          have to be a press and a release in the same spot, which is what a click is. */
@@ -2171,6 +2195,64 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
     setMicOn(ok)
     setMicDenied(!ok)
   }
+
+  /**
+   * ⚠️ ONE PRESS EACH FOR THE 🔊 SOUND TAB AND THE EMPTY STAGE, never a copy. The stage's buttons
+   * (see stageDoors.ts) are the Sound tab's own controls offered where a first visit is looking,
+   * so the browser's permission prompt, "Asking…", the refusal and the file picker's one hidden
+   * input are the same ones whichever of the two was pressed.
+   */
+  const pickMic = () => {
+    setSrc('mic')
+    // picking the microphone is what turns the microphone on
+    if (!micLive) void askForMic()
+  }
+  const openTrack = () => filePick.current?.click()
+  /**
+   * ⚠️ A TRACK THAT WILL NOT PLAY SAYS SO ON THE STAGE TOO, wherever the 🔊 Sound tab's own note
+   * is not on screen: beside the ways out while they are offered, on the line along the bottom
+   * otherwise (`stillErr`). That note was the only place `srcErr` was ever drawn, which was fine while
+   * the Sound tab was the only way to open a track. The stage's Open a track is pressed with the
+   * tray on ◉ Modes or put away, so a file the browser refused left the same empty stage and the
+   * same buttons, with nothing to say the press had been heard.
+   */
+  const errOnStage = srcErr && !(showPanel && tab === 'sound') ? srcErr : null
+  /**
+   * …and when the stage is not offering its ways out, the line along the bottom says it instead:
+   * the Instrument room's own panel, animations off, and a stage some other source counts as
+   * playing on all drop a file with no buttons to put the sentence beside.
+   */
+  const stillErr = doors.length === 0 ? errOnStage : null
+
+  /**
+   * What the stage says while the chosen source is silent — along its bottom edge, or above the
+   * ways out when those are offered, and never both: on the visualiser's own page the two would
+   * sit on top of each other.
+   *
+   * ⚠️ WITH THE BUTTONS UNDER IT THE FIRST SENTENCE IS THE WHOLE LINE. "Drop a track, use your
+   * mic, or play the instrument" is those three buttons read aloud, and the second line it costs
+   * at 375 is a row of the picture on the one screen where the picture is smallest.
+   */
+  const stillSays = (
+    <>
+      Nothing playing on <strong>{srcLabel}</strong> yet.
+      {src === ALL
+        ? doors.length
+          ? null
+          : ' Drop a track on this page, use your mic, or play the instrument.'
+        : isMic(src)
+          ? micDenied
+            ? ' The browser said no to the microphone.'
+            : ' Press My mic again to turn it on.'
+          : src === 'ring'
+            ? ' Try the ringtone below.'
+            : src === 'music'
+              ? ' Drop a track anywhere on this page.'
+              : src === 'instrument'
+                ? ' Open the Instrument page and play something.'
+                : ' Join a call and it will appear here.'}
+    </>
+  )
 
   return (
     /**
@@ -2310,31 +2392,79 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               {full ? '⤡' : '⛶'}
             </button>
           </div>
+
+          {/**
+           * The ways out of an empty stage — OPEN-DECISIONS §30e, 4 Dec 2026. A first visit had
+           * one muted line here and every source behind the 🔊 Sound tab; see stageDoors.ts for
+           * which are offered and when.
+           *
+           * ⚠️ GONE FROM THE PAGE WHEN SOMETHING PLAYS, not faded: the stage is a canvas that
+           * answers the pointer, and a button nobody can see must not be what a press lands on.
+           *
+           * ⚠️ INSIDE THE SURFACE, for the reason the corner pair above is: against the stage it
+           * would sit on the tray's own controls wherever the tray is under the picture.
+           *
+           * ⚠️ AND PRESSING ONE STOPS YOU FOLLOWING A SHARED VISUALISER, exactly as the tray does
+           * (see the note on .viz-controls below): two of these choose a source, and a source
+           * that springs back to somebody else's a moment later reads as a broken button.
+           */}
+          {doors.length > 0 && (
+            <div
+              className="viz-start"
+              onPointerDownCapture={() => party.following && party.stopFollowing()}
+              onKeyDownCapture={() => party.following && party.stopFollowing()}
+            >
+              <p className="viz-start-say muted">
+                {stillSays}
+                {errOnStage && ` ${errOnStage}`}
+              </p>
+              <div className="viz-start-doors">
+                <button className="btn" onClick={openTrack}>
+                  🎵 Open a track
+                </button>
+                <button className="btn" disabled={micBusy} onClick={pickMic}>
+                  {micBusy ? 'Asking…' : '🎤 My mic'}
+                </button>
+                {/* a link, like every other door between rooms: it goes where its words say */}
+                {doors.includes('instrument') && (
+                  <a className="btn" href="#instrument">
+                    🎹 Play the instrument
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
         </div>
+
+        {/* ⚠️ OUT HERE, NOT IN THE 🔊 SOUND TAB WHERE ITS BUTTON IS. The picker is opened by
+            clicking this input, and the empty stage's Open a track clicks it too — with the tray
+            on ◉ Modes, or put away, an input that lived in the Sound tab's row was not on the
+            page to be clicked. */}
+        <input
+          ref={filePick}
+          type="file"
+          accept="audio/*"
+          hidden
+          onChange={(e) => {
+            void openFile(e.target.files?.[0])
+            // cleared so choosing the SAME file twice still fires a change event
+            e.target.value = ''
+          }}
+        />
 
         {reduced && (
           <p className="viz-still muted">
             Paused — animations are off. Turn Reduce motion off in the ⚙ menu to watch it move.
+            {stillErr && ` ${stillErr}`}
           </p>
         )}
-        {!reduced && nothingOn && (
+        {!reduced && nothingOn && doors.length === 0 && (
           <p className="viz-still muted">
-            Nothing playing on <strong>{srcLabel}</strong> yet.
-            {src === ALL
-              ? ' Drop a track on this page, use your mic, or play the instrument.'
-              : isMic(src)
-                ? micDenied
-                  ? ' The browser said no to the microphone.'
-                  : ' Press My mic again to turn it on.'
-                : src === 'ring'
-                  ? ' Try the ringtone below.'
-                  : src === 'music'
-                    ? ' Drop a track anywhere on this page.'
-                    : src === 'instrument'
-                      ? ' Open the Instrument page and play something.'
-                      : ' Join a call and it will appear here.'}
+            {stillSays}
+            {stillErr && ` ${stillErr}`}
           </p>
         )}
+        {!reduced && !nothingOn && stillErr && <p className="viz-still muted">{stillErr}</p>}
 
         {/* Floating over the picture rather than below it, so hiding the panel gives the visuals
             the whole pane instead of leaving a gap where the controls were. */}
@@ -2569,20 +2699,24 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                     className={'fx-style-btn viz-src' + (src === ALL ? ' is-on' : '')}
                     aria-pressed={src === ALL}
                     onClick={() => setSrc(ALL)}
+                    /* `playing`, as the stage asks: with liveSet this read "Mixing 1 live
+                       source" under a stage saying nothing was playing, after any first click */
                     title={
-                      liveSet.length
-                        ? `Mixing ${liveSet.length} live source${liveSet.length > 1 ? 's' : ''}`
+                      playing.length
+                        ? `Mixing ${playing.length} live source${playing.length > 1 ? 's' : ''}`
                         : 'Nothing playing yet'
                     }
                   >
-                    <span className={'viz-dot' + (liveSet.length ? ' is-live' : '')} aria-hidden />
+                    <span className={'viz-dot' + (playing.length ? ' is-live' : '')} aria-hidden />
                     <span className="fx-style-label">
-                      All{liveSet.length > 1 ? ` (${liveSet.length})` : ''}
+                      All{playing.length > 1 ? ` (${playing.length})` : ''}
                     </span>
                   </button>
                   {PICK_TAPS.map((t) => {
                     const mic = t.id === 'mic'
-                    const on = mic ? micLive : liveSet.includes(t.id)
+                    /* so the Ringtone's dot no longer lights for a whole visit after one click;
+                       it does not light during a ring either, which the registry cannot see */
+                    const on = mic ? micLive : playing.includes(t.id)
                     const chosen = mic ? isMic(src) : src === t.id
                     return (
                       <button
@@ -2590,11 +2724,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                         className={'fx-style-btn viz-src' + (chosen ? ' is-on' : '')}
                         aria-pressed={chosen}
                         disabled={mic && micBusy}
-                        onClick={() => {
-                          setSrc(t.id)
-                          // picking the microphone is what turns the microphone on
-                          if (mic && !on) void askForMic()
-                        }}
+                        onClick={() => (mic ? pickMic() : setSrc(t.id))}
                         title={
                           mic
                             ? on
@@ -2618,18 +2748,8 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               tool works on music with no further plumbing. */}
               {tab === 'sound' && (
                 <div className="viz-row viz-row-wide">
-                  <input
-                    ref={filePick}
-                    type="file"
-                    accept="audio/*"
-                    hidden
-                    onChange={(e) => {
-                      void openFile(e.target.files?.[0])
-                      // cleared so choosing the SAME file twice still fires a change event
-                      e.target.value = ''
-                    }}
-                  />
-                  <button className="btn" onClick={() => filePick.current?.click()}>
+                  {/* the input it opens is on the stage, shared with the empty stage's button */}
+                  <button className="btn" onClick={openTrack}>
                     🎵 Open a track
                   </button>
                   {track && (

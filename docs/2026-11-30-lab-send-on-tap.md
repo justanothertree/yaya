@@ -502,7 +502,8 @@ characters of `(pointer: coarse)` rules injected by hand; 1440 is a mouse.
   Choice did not move, and the sentence appeared under the card. A press on Choice posted nothing
   and put the 0 back; Yacht pressed twice then sent `{box: 'yacht'}`, once. At 820 and 1440 the
   same presses did the same, but only after Playwright had scrolled the box out from under the
-  floating chat (below, "Found in passing").
+  floating chat (below, "Found in passing"). (4 Dec: an idle floating chat now lets a press through
+  to the box except under its compose row; `2026-12-04-lab-chat-taps-through.md`.)
 - **Sea battle's first shot**: one shot at C3 posted nothing and showed "Fire and keep this fleet"
   (170–173×44) and "Move my ships" (123–126×44), sticky at 375, with Shuffle gone; "Fire and keep
   this fleet" then sent the shot with all five ships, once.
@@ -544,7 +545,12 @@ Screenshots of every state are in the scratch folder the probes ran from, not in
   under it when the page is scrolled down: `elementFromPoint` at the Yacht box's centre found
   `.lab-chat-empty`, and swept over every scroll position 8 px apart, the Yacht box was clear at 9
   of 147 at 820 and 10 of 129 at 1440. 3A's head measures the same (9 of 142, 10 of 122), so it
-  predates 3B; it matters more now that a zero in that box asks in place. Not changed here.
+  predates 3B; it matters more now that a zero in that box asks in place. Not changed here. (4 Dec:
+  changed since. An idle floating chat takes no taps but its compose row's, which has the Yacht box
+  under it at 16–18 of the 78–94 positions it is on screen; a live, focused or pointed-at chat
+  still takes them all. `2026-12-04-lab-chat-taps-through.md` has the sweep. 10 Dec: a focused one
+  no longer does once you have sent a line, your own line no longer wakes it, and nothing changes
+  under a press already under way; that file's §10.)
 - The match line for a chosen move still said "Send your move, or undo it and choose again." where
   the buttons say "Play this turn" (Backgammon) or "Fire and keep this fleet" (Sea battle's first
   shot), as it already did for Pool's "Take the shot". Not changed on 1 Dec; it was 3B's to fix,
@@ -700,7 +706,12 @@ Left, with the verifiers' evidence, because each is on main and not 3B's:
 
 - **The floating match chat takes the clicks it is drawn over** ("Found in passing" above). Swept
   on main from 700 to 1440 px: up to 16 of Yacht's 20 controls, and Sea battle's cells, Go,
-  Chess, Draughts and Backgammon's points, are covered at some scroll position.
+  Chess, Draughts and Backgammon's points, are covered at some scroll position. (4 Dec: fixed for
+  an idle chat, all but under its compose row, which is left as the residual with a proposal;
+  `2026-12-04-lab-chat-taps-through.md`. 10 Dec: the two counts are of different sets. That file
+  counts Yacht's 18 enabled board controls, with the match bar's three buttons apart, and has 16
+  of the 18 under the chat at 700, re-measured since; the "20" came from a sweep of 3 Dec whose
+  build was lost before it said what it counted, so the 4 Dec figures are the ones to use.)
 - **A press that removes or disables itself hands the focus to the chat field at 375 and to "←
   Back to playing alone" from 700 px**, where the next Enter leaves the match: measured for Ten
   thousand, Yacht, Shut, Rock paper scissors, Codebreaker, later Sea battle shots and Shadow box,
