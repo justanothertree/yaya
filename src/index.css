@@ -631,8 +631,8 @@
   .cz-tabs ~ span .btn-ghost {
     display: none !important;
   }
-  /* the tab strip owns its row and scrolls; the circuit picker (when you're in more than
-     one circuit) wraps below it rather than stealing width */
+  /* the tab strip owns its row and scrolls; anything else in the toolbar wraps below it rather
+     than stealing width (the circuit picker that used to be here lives on the title line now) */
   .cz-toolbar .cz-tabs {
     flex: 1 1 100%;
     min-width: 0;
@@ -12324,6 +12324,19 @@ a.cz-msg-author:focus-visible {
 }
 .cz-no-circuit > span {
   flex: 1 1 14rem;
+}
+/**
+ * "Showing The Crew" — which circuit is on screen, under the Circuit's heading. See `viewing`.
+ *
+ * ⚠️ `overflow-wrap: anywhere` BECAUSE A CIRCUIT'S NAME HAS NO LENGTH LIMIT (create_circuit and
+ * rename_circuit only trim it), and this line is where the whole of it has to be readable: the
+ * picker beside the heading is a select, which cannot wrap and is allowed to clip. A name with no
+ * spaces in it would otherwise run straight past the card at 375.
+ */
+.cz-viewing {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
 }
 /**
  * ⬇ Keep, which is the only thing in this row somebody has to find on their own.
