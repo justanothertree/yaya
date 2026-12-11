@@ -1830,6 +1830,16 @@ the stage's three buttons, the news under the song, the empty Chat pane's doors 
 invited you: nothing the page holds says it, see the note in `Chat.tsx`), and the Keep hint. What
 follows is the state they were asked against.
 
+⚠️ **Still open, found while building the stage's buttons: "something is playing" is asked of the
+tap registry, which knows what is REGISTERED, not what is sounding.** The ringtone's tap is
+registered by every visit's first click and is left out by name (`countsAsPlaying` in
+`audioTap.ts`). The instrument's is not: one note played anywhere outside the Instrument room (the
+home page's keys, its sequencer, the demos) registers it, and only that room unmounting takes it
+away, so a Visualiser opened afterwards has no buttons, no "nothing playing" line, and controls
+that duck away over silence. Leaving it out the same way would put "nothing playing" under a real
+instrument. Telling the two apart needs a level reading (MusicDemo does one) or the synth's own
+voices. Not decided.
+
 **Already built.**
 
 - **Visualiser**: with nothing live, the stage shows one muted line along its bottom edge ("Nothing

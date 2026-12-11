@@ -21,6 +21,7 @@ import {
   readWaveformAll,
   binCountAll,
   fftSizeAll,
+  countsAsPlaying,
   subscribeTaps,
   type TapId,
 } from '../audio/audioTap'
@@ -779,18 +780,35 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
     useCallback(() => '', []),
   )
   const liveSet = live ? live.split(',') : []
+  /**
+   * ⚠️ THE LIVE SOURCES TAKEN TO MEAN SOMETHING IS PLAYING: every one but the ringtone's. Its bus
+   * is registered by the visit's first press and stays (ringtone.ts `audio()`; see
+   * `countsAsPlaying`), so counting it made the stage full from the first click onwards. Every
+   * "is anything on" in this room asks this list, the chosen source's included.
+   *
+   * ⚠️ NOT A LEVEL, so two things it gets wrong are known. The instrument's tap stays from the
+   * first note played anywhere until the Instrument room unmounts, so after a note on the home
+   * page this stage reads as playing over silence (see `countsAsPlaying`). And a ring is never
+   * seen: with the ringtone chosen, the stage says nothing is playing on it even while it rings,
+   * as its chip in the tray does. That one is the price of the alternative, which was the stage
+   * changing its mind mid-press: on a cold load the press that registered the ring took Open a
+   * track away before its click arrived, with the ringtone chosen as much as with All.
+   */
+  const playing = liveSet.filter(countsAsPlaying)
   const micLive = liveSet.includes('mic') || liveSet.includes('local')
   /**
-   * Is the chosen source silent? Read twice: once by the hint that says so, and once by the
-   * idle watcher below, which must not tidy the controls away over a canvas with nothing on it.
+   * Is the chosen source silent? Read twice: once by the hint that says so, and once by the idle
+   * watcher below, which must not tidy the controls away over a canvas with nothing on it. The
+   * ways out below never need to ask: they are offered only while `playing` is empty, and then
+   * every chosen source is silent.
    */
   const nothingOn =
-    src === ALL ? liveSet.length === 0 : isMic(src) ? !micLive : !liveSet.includes(src)
+    src === ALL ? playing.length === 0 : isMic(src) ? !micLive : !playing.includes(src)
 
   const [reduced, setReduced] = useState(motionReduced)
   useEffect(() => onMotionChange(() => setReduced(motionReduced())), [])
   /* the ways out an empty stage offers, drawn over the picture — which, and when, is stageDoors' */
-  const doors = stageDoors({ live: liveSet.length, src, reduced, embedded })
+  const doors = stageDoors({ live: playing.length, src, reduced, embedded })
 
   useEffect(() => {
     try {
@@ -2668,20 +2686,24 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                     className={'fx-style-btn viz-src' + (src === ALL ? ' is-on' : '')}
                     aria-pressed={src === ALL}
                     onClick={() => setSrc(ALL)}
+                    /* `playing`, as the stage asks: with liveSet this read "Mixing 1 live
+                       source" under a stage saying nothing was playing, after any first click */
                     title={
-                      liveSet.length
-                        ? `Mixing ${liveSet.length} live source${liveSet.length > 1 ? 's' : ''}`
+                      playing.length
+                        ? `Mixing ${playing.length} live source${playing.length > 1 ? 's' : ''}`
                         : 'Nothing playing yet'
                     }
                   >
-                    <span className={'viz-dot' + (liveSet.length ? ' is-live' : '')} aria-hidden />
+                    <span className={'viz-dot' + (playing.length ? ' is-live' : '')} aria-hidden />
                     <span className="fx-style-label">
-                      All{liveSet.length > 1 ? ` (${liveSet.length})` : ''}
+                      All{playing.length > 1 ? ` (${playing.length})` : ''}
                     </span>
                   </button>
                   {PICK_TAPS.map((t) => {
                     const mic = t.id === 'mic'
-                    const on = mic ? micLive : liveSet.includes(t.id)
+                    /* so the Ringtone's dot no longer lights for a whole visit after one click;
+                       it does not light during a ring either, which the registry cannot see */
+                    const on = mic ? micLive : playing.includes(t.id)
                     const chosen = mic ? isMic(src) : src === t.id
                     return (
                       <button

@@ -26,7 +26,11 @@
 export type StageDoor = 'track' | 'mic' | 'instrument'
 
 export function stageDoors(now: {
-  /** how many sources are live, on any tap */
+  /**
+   * how many live sources count as playing, on any tap (audioTap's `countsAsPlaying`). NOT
+   * `liveTaps().length`: the ringtone's bus is registered from a visit's first press on, so that
+   * count is never 0 after it (AudioVisualizer.start.test.tsx arms the real thing)
+   */
   live: number
   /** what is being watched: 'all', or one source's id */
   src: string

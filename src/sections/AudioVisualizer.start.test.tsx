@@ -60,7 +60,7 @@ vi.mock('../party/useSharedWindow', () => ({
   }),
 }))
 
-const { registerTap } = await import('../audio/audioTap')
+const { hasTap, registerTap } = await import('../audio/audioTap')
 const { AudioVisualizer } = await import('./AudioVisualizer')
 
 /** the buttons drawn over the picture, by the words on them */
@@ -96,6 +96,7 @@ afterEach(() => {
   act(() => {
     registerTap('music', null)
     registerTap('peers', null)
+    registerTap('ring', null)
   })
 })
 
@@ -231,5 +232,180 @@ describe('an empty stage', () => {
     render(<AudioVisualizer />)
     expect(stage()).toBeNull()
     expect(document.querySelector('.viz-still')?.textContent).toMatch(/^Paused/)
+  })
+})
+
+/**
+ * ⚠️ EVERY VISIT ARMS THE RINGTONE AT ITS FIRST PRESS, AND THE RING'S TAP NEVER GOES. App runs
+ * `armRingtone()` for everybody; its window listener on pointerdown and keydown builds the ring's
+ * bus and registers it as 'ring' (ringtone.ts `audio()`), and nothing takes it away. The block
+ * above mocks the ringtone whole, so that tap was never there — while on the site it is there
+ * from the first click on, and the stage counted it as something playing: no ways out after a
+ * click in the nav, and on a cold load the first press took its own button away before the click.
+ */
+describe('with the ringtone armed, as every visit has it after one press', () => {
+  /** enough of an analyser for the registry and the draw loop; it never sounds */
+  const silentBus = () =>
+    ({
+      fftSize: 1024,
+      frequencyBinCount: 512,
+      connect: () => {},
+      getByteFrequencyData: () => {},
+      getByteTimeDomainData: () => {},
+    }) as unknown as AnalyserNode
+  const allThree = ['🎵 Open a track', '🎤 My mic', '🎹 Play the instrument']
+  const ringSays = 'Nothing playing on Ringtone yet. Try the ringtone below.'
+  const say = () => document.querySelector('.viz-start-say')?.textContent
+
+  /**
+   * The real ringtone module over a stand-in AudioContext, armed as App arms it, so the
+   * registration is the module's own and arrives where it does on the site: in the window's
+   * pointerdown or keydown, mid-press.
+   *
+   * ⚠️ A FRESH COPY EACH TIME. The module builds its bus once and keeps it, so a second
+   * armRingtone from one copy never registers again after afterEach has taken the tap away, and
+   * every test but the first would be about nothing. The query copies ringtone.ts alone; what it
+   * imports carries no query, so it registers in the very registry the room reads.
+   */
+  let copies = 0
+  async function armForReal(): Promise<() => void> {
+    const had = Object.getOwnPropertyDescriptor(window, 'AudioContext')
+    class SuspendedContext {
+      state = 'suspended'
+      destination = {}
+      createAnalyser = silentBus
+      resume() {
+        this.state = 'running'
+        return Promise.resolve()
+      }
+    }
+    Object.defineProperty(window, 'AudioContext', { configurable: true, value: SuspendedContext })
+    const { armRingtone } = await vi.importActual<typeof import('../voice/ringtone')>(
+      `../voice/ringtone?copy=${++copies}`,
+    )
+    const disarm = armRingtone()
+    return () => {
+      disarm()
+      if (had) Object.defineProperty(window, 'AudioContext', had)
+      else delete (window as { AudioContext?: unknown }).AudioContext
+    }
+  }
+
+  it('on a cold load, the press that arms it still lands: Open a track opens the picker', async () => {
+    const restore = await armForReal()
+    try {
+      render(<AudioVisualizer />)
+      expect(hasTap('ring')).toBe(false)
+      const open = within(stage()!).getByRole('button', { name: '🎵 Open a track' })
+      fireEvent.pointerDown(open)
+      /* the press armed it, the way it does on the site — or this test is about nothing */
+      expect(hasTap('ring')).toBe(true)
+      expect(open.isConnected).toBe(true)
+      fireEvent.click(open)
+      expect(opened).toEqual([picker()])
+      expect(onStage()).toEqual(allThree)
+    } finally {
+      restore()
+    }
+  })
+
+  it('on a cold load from the keyboard, the Tab that arms it leaves the ways out to land on', async () => {
+    const restore = await armForReal()
+    try {
+      render(<AudioVisualizer />)
+      expect(hasTap('ring')).toBe(false)
+      const open = within(stage()!).getByRole('button', { name: '🎵 Open a track' })
+      /* Tab onto them is a keydown first, on the page itself on a cold load */
+      fireEvent.keyDown(document.body, { key: 'Tab' })
+      expect(hasTap('ring')).toBe(true)
+      expect(open.isConnected).toBe(true)
+      expect(onStage()).toEqual(allThree)
+      expect(say()).toBe('Nothing playing on anything yet.')
+    } finally {
+      restore()
+    }
+  })
+
+  it('chosen as the source on a cold load, its ways out survive the press that arms it', async () => {
+    localStorage.setItem('viz_src_v1', 'ring')
+    const restore = await armForReal()
+    try {
+      render(<AudioVisualizer />)
+      expect(hasTap('ring')).toBe(false)
+      expect(onStage()).toEqual(['🎵 Open a track', '🎤 My mic'])
+      expect(say()).toBe(ringSays)
+      const open = within(stage()!).getByRole('button', { name: '🎵 Open a track' })
+      fireEvent.pointerDown(open)
+      expect(hasTap('ring')).toBe(true)
+      expect(open.isConnected).toBe(true)
+      fireEvent.click(open)
+      expect(opened).toEqual([picker()])
+      expect(say()).toBe(ringSays)
+    } finally {
+      restore()
+    }
+  })
+
+  it('armed before the room opens, the ways out are still offered and still work', () => {
+    /* a click in the nav on the way here: registered as the module above leaves it */
+    act(() => registerTap('ring', silentBus()))
+    render(<AudioVisualizer />)
+    expect(onStage()).toEqual(allThree)
+    expect(say()).toBe('Nothing playing on anything yet.')
+    fireEvent.click(within(stage()!).getByRole('button', { name: '🎵 Open a track' }))
+    expect(opened).toEqual([picker()])
+    /* and the tray agrees with the stage: All is not lit, and says nothing is playing */
+    fireEvent.click(screen.getByRole('tab', { name: /Sound/ }))
+    const all = screen.getByRole('button', { name: /^All/ })
+    expect(all.getAttribute('title')).toBe('Nothing playing yet')
+    expect(document.querySelectorAll('[aria-label="Sound source"] .viz-dot.is-live')).toHaveLength(
+      0,
+    )
+  })
+
+  it('the empty stage still says so: the Instrument room’s line, and a tray that stays put', () => {
+    act(() => registerTap('ring', silentBus()))
+    render(<AudioVisualizer embedded />)
+    expect(document.querySelector('.viz-still')?.textContent).toBe(
+      'Nothing playing on anything yet. Drop a track on this page, use your mic, or play the instrument.',
+    )
+    cleanup()
+    /* the controls duck away only over something worth watching (IDLE_MS is 2.6s) */
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      render(<AudioVisualizer />)
+      act(() => vi.advanceTimersByTime(4000))
+      expect(document.querySelector('.viz-wrap')!.classList.contains('is-bare')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  /**
+   * Its tap is there all visit, sounding or not, so the registry cannot say whether it rings: the
+   * stage says what its chip in the tray says, and that is "nothing playing". Answering from the
+   * registry instead is what took the ways out away mid-press in the cold-load test above.
+   */
+  it('chosen as the source and armed, the ringtone reads silent on the stage as on its chip', () => {
+    localStorage.setItem('viz_src_v1', 'ring')
+    act(() => registerTap('ring', silentBus()))
+    render(<AudioVisualizer />)
+    expect(onStage()).toEqual(['🎵 Open a track', '🎤 My mic'])
+    expect(say()).toBe(ringSays)
+    fireEvent.click(screen.getByRole('tab', { name: /Sound/ }))
+    const chip = within(screen.getByRole('group', { name: 'Sound source' })).getByRole('button', {
+      name: 'Ringtone',
+    })
+    expect(chip.getAttribute('title')).toBe('Nothing playing')
+    cleanup()
+    /* nor do the controls duck away over it */
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      render(<AudioVisualizer />)
+      act(() => vi.advanceTimersByTime(4000))
+      expect(document.querySelector('.viz-wrap')!.classList.contains('is-bare')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
