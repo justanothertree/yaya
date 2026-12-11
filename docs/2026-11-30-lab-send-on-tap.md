@@ -610,7 +610,9 @@ pressing Shadow box's "✔ Play round 1" leaves the focus in the chat's "Say som
 because the press goes away and `focusRescue.ts` hands its focus to the nearest usable control,
 which there is the field. Measured the same on this merge, on 3B's head and on main (where the
 press proposes); at 1440 all three hand it to "← Back to playing alone". Whether a phone opens its
-keyboard for that focus is not something Chromium's emulation can show. Not changed here.
+keyboard for that focus is not something Chromium's emulation can show. Not changed here. (11 Dec:
+fixed with the rest of the bullet below; Shadow box's round now leaves the focus on its own grid,
+at every width, `2026-12-11-lab-focus-stays-in-match.md`.)
 
 ### The verifiers' findings, fixed (3 Dec 2026, 9:01–9:24 AM EST)
 
@@ -723,7 +725,12 @@ Left, with the verifiers' evidence, because each is on main and not 3B's:
   `data-focus-next` naming the next control on each such press, as Shut's already does; it is
   every self-disabling press in the Lab rather than this step's. (Sea battle's **first** shot was
   missing from this list because it is not main's: main kept the focus in the toy, and 3B lost it
-  there twice. Fixed in the next section.)
+  there twice. Fixed in the next section.) (11 Dec: fixed, and not by a hint on each press. The
+  rescue went back up from the board into the match bar, which every match toy draws above it, and
+  took its last control: Back, or at 375 the chat's field, which sits in the bar there. The bar is
+  now set aside from the rescue's own choice (`data-focus-aside`) and its status line is where the
+  focus rests when nothing in the toy is left to press (`data-focus-rest`): 72 of 72 presses stayed
+  in the match in Chromium where main kept 0 of 72; `2026-12-11-lab-focus-stays-in-match.md`.)
 - **Backgammon's points are 23.95 px wide at 375**, under the 24 px floor (§2, and above).
 - **Preview fixture strings ship in the index chunk** (`preview-me`), on main's build as on this
   one; `src/dev` is untouched here.
@@ -753,7 +760,8 @@ With nothing usable left in the toy, `focusRescue.ts` went on past it.
   "Send move" handed it to "↕ Down" in the dock, which main still showed. MatchSend takes
   `sendFocus` beside `undoFocus`, and Sea battle's first shot names the status line, which reads
   "Sending your move…" and does nothing with Enter or Space. Later shots and every other toy's
-  Send keep the rescue's own choice, which is main's (below).
+  Send keep the rescue's own choice, which is main's (below). (11 Dec: that choice is the status
+  line too now, whenever nothing in the toy is left to press; `2026-12-11-lab-focus-stays-in-match.md`.)
 
 Three cases in `matchTurns.hook.test.tsx`, run with the rescue mounted, were written first and
 failed: the shot's at 10:37:06 with the focus on "← Back to playing alone" where Move my ships
@@ -904,7 +912,8 @@ Four cases in `matchTurns.hook.test.tsx` close them:
   `data-focus-next`, whether chosen, sending, lost, or in a toy's own words. When it names `.a`
   and `.b`, they carry those.
 - **A later Sea battle shot.** Neither sea carries the attribute. C3 by the keys sends once, and
-  the rescue makes its own choice: in the Tab order, not the line.
+  the rescue makes its own choice: in the Tab order, not the line. (11 Dec: its own choice is the
+  line now, so the case asserts the line, and only the attribute check tells a hint apart.)
 - **A later shot's lost send.** Send again and Undo name nothing.
 - **Backgammon's Play this turn by the keys.** It carries no attribute, sends once, and leaves the
   focus to the rescue's choice, not the line.
@@ -925,7 +934,9 @@ test file alone changed:
 | X6c: Move my ships' hint (the ship) on every shot's Undo | 1 red    |
 
 With the attribute checks taken out of the two focus cases, their behavioural halves alone went
-red under X4 and X6: the focus landed on the line (1:07 PM).
+red under X4 and X6: the focus landed on the line (1:07 PM). (11 Dec: X6's no longer would,
+because the line is where the rescue now rests a later shot's focus by itself; Backgammon's case,
+whose focus goes to Walnut, still catches X4 by behaviour.)
 
 **Gates (1:41–1:47 PM EST), on the tree committed here.** `npm run typecheck` passed
 (1:41:00–1:41:47). `npm run lint` reported 0 problems (1:41:47–1:42:18). `npm run test` passed 489

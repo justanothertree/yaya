@@ -2067,6 +2067,20 @@ record); these six are the PR's own "For Evan" list:
 - `lab-full` still says "eight people" while the door counts sockets (one person's two tabs are two
   of the eight).
 
+**The focus after a press in a match (11 Dec)** — new, and Evan's to answer: his bug (a) of 10 Dec,
+fixed by docs/2026-12-11-lab-focus-stays-in-match.md, whose "For Evan" list these four are. With
+it, the send-on-tap line above ("Keyboard focus never lands on "← Back to playing alone" after a
+press") holds for every press in a match rather than for Sea battle's two.
+
+- When a press in a match leaves nothing in the toy to press, the focus rests on the status line,
+  where Enter does nothing and Space only scrolls the page; Tab from there passes the bar's buttons
+  before the board.
+- It stays there when the answer gives the turn back (Ten thousand, Yacht's Roll again, Shut), as
+  after Sea battle's Fire, rather than following the board as it comes back.
+- Shadow box's round rests on its own grid, which is still in the toy.
+- A press inside the bar still hands on inside it, and a toy's own `data-focus-next` may still name
+  the bar.
+
 **On the same records, not named in the answer above**, so not recorded as decided here; each is
 shipped as built:
 
