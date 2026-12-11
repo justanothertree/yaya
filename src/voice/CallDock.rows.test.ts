@@ -23,8 +23,10 @@ import siteCss from '../index.css?raw'
  */
 
 type HappyWindow = { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }
-const at = (width: number) =>
-  (window as unknown as HappyWindow).happyDOM.setViewport({ width, height: 900 })
+const at = (width: number, height = 900) =>
+  (window as unknown as HappyWindow).happyDOM.setViewport({ width, height })
+/** the stack's gap, --pin-gap: 0.75rem, 12 px at a phone's root size */
+const GAP = 12
 
 const made: Element[] = []
 function el(tag: string, className: string, parent: Element = document.body) {
@@ -37,7 +39,8 @@ function el(tag: string, className: string, parent: Element = document.body) {
 
 /**
  * A length happy-dom resolves only as far as an expression, e.g.
- * `calc(0px + 0px + 12px + max(49.6px, 85px + 12px))`, summed here: px, +, -, calc, max and min.
+ * `calc(0px + 0px + 12px + max(49.6px, 85px + 12px))`, summed here: px, +, -, calc, max and min,
+ * a number times a length, and dvh, which it leaves as written (vh it resolves itself).
  */
 function px(v: string): number {
   const s = v.replace(/\s+/g, ' ').trim()
@@ -60,21 +63,30 @@ function px(v: string): number {
       if (s[i++] !== ')') throw new Error(`unclosed bracket in ${v}`)
       return fn[1] === 'max' ? Math.max(...args) : fn[1] === 'min' ? Math.min(...args) : args[0]
     }
-    const n = /^-?\d*\.?\d+px/.exec(s.slice(i))
+    const n = /^(-?\d*\.?\d+)(px|dvh)?/.exec(s.slice(i))
     if (!n) throw new Error(`not a length at ${i} in ${v}`)
     i += n[0].length
-    return parseFloat(n[0])
+    return n[2] === 'dvh' ? (parseFloat(n[1]) * innerHeight) / 100 : parseFloat(n[1])
+  }
+  const product = (): number => {
+    let n = term()
+    for (;;) {
+      gap()
+      if (s[i] !== '*') return n
+      i++
+      n *= term()
+    }
   }
   const sum = (): number => {
-    let n = term()
+    let n = product()
     for (;;) {
       gap()
       if (s[i] === '+') {
         i++
-        n += term()
+        n += product()
       } else if (s[i] === '-' && s[i + 1] === ' ') {
         i++
-        n -= term()
+        n -= product()
       } else return n
     }
   }
@@ -96,7 +108,7 @@ beforeEach(() => {
   root.fontSize = '16px'
   root.setProperty('--bottom-guard', '0px')
   root.setProperty('--kb', '0px')
-  root.setProperty('--pin-gap', '12px')
+  root.setProperty('--pin-gap', `${GAP}px`)
   root.setProperty('--dock-h', '0px')
 })
 afterEach(() => {
@@ -168,6 +180,32 @@ describe('what rises from above the dock', () => {
         px(getComputedStyle(audio).bottom),
         `with the call dock ${h} px tall`,
       ).toBeGreaterThanOrEqual(callTop)
+    }
+  })
+
+  /**
+   * ⚠️ AND NEVER TALLER THAN THE ROOM ABOVE THE DOCK, as the other panels are not. With the roster
+   * one gap above the dock, twelve rows of names over a phone's five-row dock (eleven sharing) put
+   * its head, and its ✕, 10 px up under the nav at 375×812. A phone's tokens there, measured in a
+   * call: a 66 px guard (its bottom bar) and a 48 px nav; and the dock's heights measured at 375:
+   * two rows, eleven sharing, then the share refused, then a 39-character name on top of that.
+   */
+  it('keeps the roster’s head below the nav however tall the dock grows', () => {
+    const NAV = 48
+    at(375, 812)
+    const root = document.documentElement.style
+    root.setProperty('--bottom-guard', '66px')
+    root.setProperty('--nav-h', `${NAV}px`)
+    for (const h of [84, 197, 235, 272]) {
+      root.setProperty('--dock-h', `${h}px`)
+      const dock = el('div', 'call-dock')
+      const roster = el('div', 'callroster', dock)
+      /* from the nav's bottom edge down to the roster's own, one gap above the dock's top */
+      const room = innerHeight - NAV - (px(getComputedStyle(dock).bottom) + h + GAP)
+      expect(
+        px(getComputedStyle(roster).maxHeight),
+        `with the dock ${h} px tall`,
+      ).toBeLessThanOrEqual(room)
     }
   })
 })
