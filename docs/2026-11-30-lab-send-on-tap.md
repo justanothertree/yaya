@@ -887,6 +887,41 @@ everywhere, examining 164 to 369 controls, and two things that are not this chan
   first sweep's taps at 320 went 92 px low wherever the phone had panned that far, so 320 was swept
   again with the offset, 1:26–1:29 PM, and those are the figures above.
 
+  **Fixed 11 Dec 2026** (`claude/lab-match-page-320`, measured 7:31–7:50 AM EST on main
+  `5e113733`, after the floating chat of #526 and #539). The 356 was the chat's input.
+  `.lab-chat-form input` had `min-width: 0` from the start, which lets it shrink in a box with a
+  width of its own, the floating panel, but leaves its narrowest at its `size` attribute's twenty
+  characters, 215 px. Below 700 px the chat sits in the match bar, and the bar, the toy's wrapper
+  and `.lab` are grids with auto columns, as wide as that narrowest: chat 306, bar 332, page at
+  least 356 at every width under it. Where nothing panned it still ran the bar past its own room,
+  20 px at 360 and 5 at 375. `width: 0`, with a 96 px floor, takes the characters out (`lab.css`
+  has why). Playwright at the mobile preset's geometry with touch, against a dev server each, main
+  then the fix:
+  - Sea battle, Yacht, Backgammon and Pool at 320, 340, 360 and 375. Main lays out 356 at 320
+    and 340: 36 and 16 px sideways, 36 to 45 and 30 to 35 off the edge in `mobileAudit` (the nav
+    first), 22 to 41 and 7 to 27 controls past the phone's edge, and at the four widths the bar
+    60, 40, 20 and 5 px past `.lab`. The fix: the page is the phone's width at all four, the bar
+    inside its room, `mobileAudit` 0 sideways, off the edge, spilling and clipped after naming a
+    planted 16×16 button and a 600 px child. The chat's box is 155, 175, 195 and 210 px wide, a
+    tap focuses it, and a 23-character line typed into it is there with its end in view.
+  - Every match toy at 320. Main: all 38 the harness could stage lay out at 356 or wider
+    (Hearts 377, Spades 358). The fix: 34 are 320 exactly. Ultimate (332), Hearts (358) and
+    Spades (358) are as wide played alone, on main as well: their own boards, not this. Poker's
+    room runs 11 px past its box, inside the card, with the page at 320. Code breaker and Shadow
+    box were not staged (accepting needs a secret).
+  - Unchanged, main against the fix: at 700, 820 with the coarse rules injected, and 1440, the
+    floating chat's box, its idle pointer-events (none but the compose row's), what a press at the
+    box, Send and the log reaches, and a typed line, all identical. Sea battle's first shot at 320
+    to 390: Fire and keep this fleet 170×44 over Move my ships 123×44, none of either under the
+    arrow, and a tap on Move my ships' right end landed on it. The other six states were not run.
+  - Mutations: the old rule put back, red at 320 and 340 in all four (8 of 8); the floor kept
+    without `width: 0`, red. Without the floor, green at 320, and the box went on shrinking: 75 px
+    at 240, where the floor holds it at 96. It binds only below about 261 px (115 px of box at a
+    folded phone's 280).
+  - Why `mobileAudit`'s `spills` never named it: the chat's log scrolls on y, and a box that
+    scrolls on one axis computes `overflow-x: auto` too, so `.lab`, 60 px past its own box at 320,
+    held "a sideways scroller" and was excused. Not changed here.
+
 Sea battle's focus flows ran again on the fixed CSS at 360, 375, 390 and 820, 1:34–1:36 PM, with
 round 2's script: C3 by Enter put the focus on Move my ships with its ring, in view and on top at
 its centre, now on a second row at 414 and below; the key again put it on "Carrier · 5" with Shuffle
