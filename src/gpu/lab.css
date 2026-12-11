@@ -7730,7 +7730,8 @@ html:has(.lab-chat.is-floating) .match-send {
 
 /* ── a match's chat by turns (src/lab/matches/ChatHud.tsx); a live game uses the call's ─────────
    In the page on a phone, under the match bar; floating in the corner from 700px up, like the
-   snake games' chat, and faded there until something happens. */
+   snake games' chat, and faded there until something happens, when only its compose row takes
+   the pointer (below). */
 .lab-chat {
   display: flex;
   flex-direction: column;
@@ -7757,20 +7758,65 @@ html:has(.lab-chat.is-floating) .match-send {
   border-color: transparent;
   background: transparent;
   /* idle: legible but recessive, never invisible — a chat you cannot find is worse than one that
-     is slightly in the way */
+     is slightly in the way; and taps go through it to the toy, all but its compose row's (below) */
   opacity: 0.45;
   transition:
     opacity 0.25s ease,
     background-color 0.25s ease,
     border-color 0.25s ease;
 }
+/* ⚠️ IDLE, ONLY ITS COMPOSE ROW TAKES THE POINTER. Faded to 0.45 over a transparent background,
+   the idle panel was still a hit target over its whole box, and a tap on the toy under it landed in
+   the chat's log, or focused its box, and the toy did nothing. Swept on main (4 Dec, every scroll
+   position 4 px apart, elementFromPoint every 4 px over each control): 16 of Yacht's 18 board
+   controls under it at some position at 700 and 768, 15 at 820 and 12 at 1024 and 1440, the box
+   that scores a yacht at 51-54 of the 78-94 positions it is on screen; 49 of Sea battle's 99 cells,
+   37 of Go's 86 controls and 33 of Chess's 70 at 700. So while nothing is happening (no line in the
+   last 6 s, nothing focused in it, nothing pointing at it) only the row you write in is a target,
+   and the yacht box is under it at 16-18 positions. Pointing at that row makes the whole section
+   :hover (hover belongs to the element hit and every ancestor), which keeps the log and the padding
+   live under the pointer until it leaves; a tap or Tab into the box makes it :focus-within. A
+   friend's line arriving, or your typing, makes it live for 6 s, opaque and a target: what is drawn
+   solid takes the tap, what is faded lets it through, apart from the quarter-second fade each way.
+   ⚠️ AND HOVER WAKES IT ONLY WHERE A POINTER CAN HOVER. A phone or tablet keeps :hover on what was
+   tapped last, so there a panel woken by hover would stay solid and keep the taps meant for the
+   toy under it until a tap somewhere else: with :hover forced on it at 820 with touch, two taps on
+   a die under the log both landed in the log. On (hover: none) a tap in the box (focus) and a line
+   wake it, and the solid look is split the same way, so it is never solid without taking the tap
+   nor a target while faded, the fade aside.
+   ⚠️ AND A LINE YOU SEND PUTS IT TO REST AT ONCE (Evan, 10 Dec). Sent with Enter, or with a touch
+   keyboard's own key, the box keeps the focus, and :focus-within kept the whole panel solid and a
+   target: with ChatHud's 6 s for your own line already gone, the first tap on a die under the log
+   at 820 with touch still went to the chat, there only to take the focus away. So ChatHud sets
+   `is-resting` on a sent line, and the focus stops counting until the next keystroke, a press in
+   the row or a fresh focus, without being taken away (the keyboard stays up for a second line).
+   Taps 0.3, 2 and 4 s after sending now reach the die. A mouse still over the panel keeps it by
+   :hover, as above. */
 .lab-chat.is-floating.is-live,
-.lab-chat.is-floating:hover,
-.lab-chat.is-floating:focus-within {
+.lab-chat.is-floating:focus-within:not(.is-resting) {
   opacity: 1;
   background: var(--panel);
   border-color: var(--border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+@media (hover: hover) {
+  .lab-chat.is-floating:hover {
+    opacity: 1;
+    background: var(--panel);
+    border-color: var(--border);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .lab-chat.is-floating:not(.is-live, :hover, :focus-within:not(.is-resting)) {
+    pointer-events: none;
+  }
+}
+@media (hover: none) {
+  .lab-chat.is-floating:not(.is-live, :focus-within:not(.is-resting)) {
+    pointer-events: none;
+  }
+}
+.lab-chat.is-floating .lab-chat-form {
+  pointer-events: auto;
 }
 .lab-chat-log {
   /* a fixed height: a box that grew as lines arrived would push the board down mid-game */
