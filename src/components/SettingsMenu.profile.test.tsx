@@ -29,7 +29,8 @@ function menu(over: Partial<Parameters<typeof SettingsMenu>[0]> = {}) {
       isAdmin={false}
       name="Ada L"
       email="ada@example.test"
-      onAccount={() => {}}
+      elsewhere={[]}
+      onGo={() => {}}
       onAppearance={() => {}}
       onReportBug={() => {}}
       open
