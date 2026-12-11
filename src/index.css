@@ -1434,6 +1434,15 @@
   transition: width 0.2s;
 }
 
+/* What the account does not have, in the Account card, by name. ⚠️ A name can be 60 characters
+   with no space in it, and a sentence that cannot break one runs past the card's edge on a phone,
+   so it breaks anywhere — the same reason as .paint-gallery-off. */
+.backup-off {
+  margin: 0;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
 /* The list behind "Certain friends". Names wrap rather than scroll, for the same reason the
    tiers above them do: a friend hidden off the edge of a phone is somebody you think you have
    shared with. Indented slightly so it reads as belonging to the option that opened it. */
@@ -12993,6 +13002,17 @@ a.cz-msg-author:focus-visible {
   flex: 0 0 auto;
   white-space: nowrap;
 }
+/* which of these the account does not have: a sentence, so it wraps where the rows do not.
+   ⚠️ AND IT BREAKS INSIDE A NAME. The rows ellipsize a long name on purpose; this line repeats
+   names in full, and a name may be 60 characters with no space in it (strokes.ts MAX_NAME) —
+   wider than this popup on a phone, and the one thing in it that cannot shrink, so the whole
+   gallery would scroll sideways for it (found in review, 10 Dec 2026; not measured in a pane). */
+.paint-gallery-off {
+  margin: 0 0 0.45rem;
+  font-size: 0.78rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* the picture, which is the thing you actually recognise a drawing by */
 .art-thumb-box {
   flex: 0 0 auto;
@@ -14679,29 +14699,6 @@ a.cz-msg-author:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
   filter: brightness(1.25);
-}
-
-/* ── the octave slider, down the side of the keys ─────────────────────────────
-   ⚠️ A VERTICAL RANGE, the standard way: `writing-mode: vertical-rl` with `direction: rtl` so
-   the high notes are at the top, matching the rows it scrolls. The old `-webkit-appearance:
-   slider-vertical` is kept after it for WebKit builds that predate the standard property — it is
-   ignored where the modern one works, and it is the difference between a usable control and a
-   1-pixel-wide line on an older iPad. */
-.roll-octslide {
-  display: flex;
-  flex-direction: column;
-  flex: 0 0 auto;
-  align-items: center;
-}
-.roll-oct-range {
-  writing-mode: vertical-rl;
-  direction: rtl;
-  -webkit-appearance: slider-vertical;
-  width: 1.1rem;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: ns-resize;
-  touch-action: none;
 }
 
 /* the bar ruler above the layer rows — same cell width as .inst-bar-cell so the columns line up */
