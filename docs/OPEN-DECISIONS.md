@@ -1720,7 +1720,15 @@ state (who invited you, what to try) than by landing on a résumé.
 
 **If it keeps waiting:** nothing breaks. Every member's visit starts on the résumé.
 
-### 30b. The top nav: 13 links for a new member — group them?
+### 30b. ✅ DECIDED 4 Dec — The top nav: 13 links for a new member — group them?
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026: group it, as recommended.** Built as `group` on each place in
+`src/nav/places.ts`, drawn by `src/nav/NavStrip.tsx`. A member's strip reads Home, Feed, Chat,
+Trackers ▾, Play ▾, and a visitor's Home, Trackers ▾, Play ▾, Sign in. Account, Admin and Contact are
+on the ⚙ menu, from the same list. A group's header rings when anybody is in one of its rooms.
+`NavStrip.test.tsx` renders every viewer there can be and reaches every offered place. Measured in
+the Browser pane, a member's strip is 425px with nothing hidden at 1440 and 416px with 561px to
+spare at 1280. At 820px with 130% text it is 44px over, and the › arrow reaches Play as before.
 
 **Already built.** One list, `PLACES` (`src/nav/places.ts:58-198`), drives the desktop strip, the
 phone launcher and the arrow keys. A member with no finance access who is not an admin gets 13:
