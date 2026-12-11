@@ -154,6 +154,23 @@ describe('an empty stage', () => {
     expect(playFile.mock.calls[0][0]).toBe(file)
   })
 
+  it('a track the browser refuses says so on the stage, and once with the Sound tab open', async () => {
+    playFile.mockResolvedValueOnce('That file would not play.')
+    render(<AudioVisualizer />)
+    fireEvent.click(within(stage()!).getByRole('button', { name: '🎵 Open a track' }))
+    const file = new File(['x'], 'notes.txt', { type: 'text/plain' })
+    Object.defineProperty(picker(), 'files', { configurable: true, value: [file] })
+    fireEvent.change(picker())
+    await settle()
+    /* the tray is on ◉ Modes, so the stage is the only place left to say it */
+    expect(stage()!.textContent).toContain('That file would not play.')
+    expect(onStage()).toEqual(['🎵 Open a track', '🎤 My mic', '🎹 Play the instrument'])
+    /* the Sound tab's own note says it there, and the stage stops repeating it */
+    fireEvent.click(screen.getByRole('tab', { name: /Sound/ }))
+    expect(document.body.textContent!.match(/That file would not play\./g)).toHaveLength(1)
+    expect(stage()!.textContent).not.toContain('That file would not play.')
+  })
+
   it('My mic asks the browser once, says Asking…, and a refusal keeps the other ways out', async () => {
     render(<AudioVisualizer />)
     fireEvent.click(within(stage()!).getByRole('button', { name: '🎤 My mic' }))

@@ -1824,6 +1824,12 @@ becomes "your friends, your circuits, and everyone you can add"; Chat's section 
 
 ### 30e. First-run guidance in four rooms
 
+✅ **ANSWERED BY EVAN, 4 Dec 2026:** _"Yes on §30a–f as written. Keep 30e's hints small (a welcome
+wizard will build on them later)."_ The four recommendations are built on `feat/first-run-hints`:
+the stage's three buttons, the news under the song, the empty Chat pane's doors (without who
+invited you: nothing the page holds says it, see the note in `Chat.tsx`), and the Keep hint. What
+follows is the state they were asked against.
+
 **Already built.**
 
 - **Visualiser**: with nothing live, the stage shows one muted line along its bottom edge ("Nothing

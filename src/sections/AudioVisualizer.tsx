@@ -2189,6 +2189,14 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
     if (!micLive) void askForMic()
   }
   const openTrack = () => filePick.current?.click()
+  /**
+   * ⚠️ A TRACK THAT WILL NOT PLAY SAYS SO ON THE STAGE TOO, wherever the 🔊 Sound tab's own note
+   * is not on screen. That note was the only place `srcErr` was ever drawn, which was fine while
+   * the Sound tab was the only way to open a track. The stage's Open a track is pressed with the
+   * tray on ◉ Modes or put away, so a file the browser refused left the same empty stage and the
+   * same buttons, with nothing to say the press had been heard.
+   */
+  const errOnStage = srcErr && !(showPanel && tab === 'sound') ? srcErr : null
 
   /**
    * What the stage says while the chosen source is silent — along its bottom edge, or above the
@@ -2380,7 +2388,10 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               onPointerDownCapture={() => party.following && party.stopFollowing()}
               onKeyDownCapture={() => party.following && party.stopFollowing()}
             >
-              <p className="viz-start-say muted">{stillSays}</p>
+              <p className="viz-start-say muted">
+                {stillSays}
+                {errOnStage && ` ${errOnStage}`}
+              </p>
               <div className="viz-start-doors">
                 <button className="btn" onClick={openTrack}>
                   🎵 Open a track
