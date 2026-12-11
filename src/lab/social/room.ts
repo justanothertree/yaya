@@ -49,7 +49,9 @@
  * A seated player who is no longer present pauses the game — the room says who it is waiting for.
  * Back within a minute, it carries on. Gone longer, the host frees the seat, and anybody watching
  * can take it; a teammate left alone takes every move of the side. A game where anybody may move
- * at any time never waits. Nothing is lost: every client holds the room, and the toy can always be
+ * at any time never waits for somebody gone. An EMPTY seat — freed so, or stood up from — stops a
+ * versus game under way until somebody sits (waitsForSeat, 10 Dec 2026), or the one left would
+ * end it against nobody. Nothing is lost: every client holds the room, and the toy can always be
  * played alone from where it stands (step 7's "carry on against the computer").
  */
 
@@ -327,7 +329,7 @@ export function whoseMove<G, M>(rules: Rules<G, M>, room: Room<G>): string | nul
 /**
  * Who the game is waiting for: a seated player who is not here, or null. In versus, either player
  * gone stops the game; together, only the one whose move it is; and a game anybody may move in at
- * any time never waits, nor does a finished one.
+ * any time never waits, nor does a finished one. A seat with nobody in it is waitsForSeat's.
  */
 export function waitingFor<G, M>(room: Room<G>, rules: Rules<G, M>): string | null {
   // a finished game waits for nobody: the loser leaving afterwards must not take the result away
@@ -341,11 +343,34 @@ export function waitingFor<G, M>(room: Room<G>, rules: Rules<G, M>): string | nu
   return room.seats.find((s) => s !== null && !here.has(s)) ?? null
 }
 
-/** may `id` move: seated, and the move theirs — by side in versus, by `next` together */
+/**
+ * Whether a versus game under way has a seat nobody is in, and so waits for somebody to sit.
+ *
+ * ⚠️ AN EMPTY SEAT STOPS A VERSUS GAME, AS A PLAYER WHO HAS GONE DOES (Evan, 10 Dec 2026: "Go at
+ * a call table allows pass-and-count with the other seat empty"). waitingFor waits for a seated
+ * player who is not here; once they stand up, or the host frees their seat a minute after they
+ * went, nobody was waited for, and the one left took their own turns against nobody — in Go the
+ * pass that, after the other side's, ends the game and counts the board, and in the Lamps race
+ * every press to the finish, the win kept as theirs (online.ts). So no move until somebody sits;
+ * the board stays, anybody watching can take the seat and carry on, and the one left is offered
+ * to carry on against the computer (table.ts's leftAlone).
+ *
+ * Under way, not merely going: a game nobody has played yet may be opened by one seated player,
+ * as before, and a finished one waits for nobody. Together is not this: a teammate left alone
+ * takes every move of the side.
+ */
+export function waitsForSeat<G, M>(rules: Rules<G, M>, room: Room<G>): boolean {
+  return room.mode === 'versus' && !both(room) && !idle(rules, room)
+}
+
+/**
+ * may `id` move: seated, and the move theirs — by side in versus, by `next` together — and in
+ * versus a game under way has somebody in each seat (waitsForSeat)
+ */
 export function canMove<G, M>(rules: Rules<G, M>, room: Room<G>, id: string): boolean {
   const seat = seatOf(room, id)
   const t = rules.turn(room.game)
-  if (seat === null || t === null) return false
+  if (seat === null || t === null || waitsForSeat(rules, room)) return false
   if (t === 'any') return true
   if (computerTurn(rules, room)) return false
   return whoseMove(rules, room) === id

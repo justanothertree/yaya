@@ -25,7 +25,7 @@ import { useKept } from './kept'
 import { fourRowRules, type FourGame } from './fourrowRoom'
 import { useLabRoom } from '../lab/social/useLabRoom'
 import { CallChatButton } from '../lab/social/CallChatButton'
-import { myTurn, seatOf, waitingFor } from '../lab/social/room'
+import { myTurn, seatOf, waitingFor, waitsForSeat } from '../lab/social/room'
 import { useLabMatch } from '../lab/matches/useLabMatch'
 import { MatchBar, MatchSend } from '../lab/matches/MatchBar'
 import { MatchChallenge } from '../lab/matches/MatchChallenge'
@@ -384,14 +384,15 @@ export function FourRowDemo() {
   }
   /**
    * ⚠️ ONLY A PLAYER LEFT ALONE IS OFFERED IT (Evan, 14 Nov): seated, the game still going, and
-   * either the other player gone or the call's game stopped. Somebody who was watching has no game
-   * of theirs to carry on — the opponents above are still there for them to choose.
+   * either the other player gone, their seat empty in a game under way (10 Dec: it waits for
+   * somebody to sit, room.ts's waitsForSeat), or the call's game stopped. Somebody who was
+   * watching has no game of theirs to carry on — the opponents above are still there for them.
    */
   const leftAlone =
     !!room &&
     mySeat !== null &&
     room.game.turn !== null &&
-    (!lab.live || (waiting !== null && waiting !== room.me))
+    (!lab.live || (waiting !== null && waiting !== room.me) || waitsForSeat(roomRules, room))
   /** what the line under the board says in the call, from the room alone */
   const callLine = (): string => {
     if (!room) return 'Joining the call’s game…'

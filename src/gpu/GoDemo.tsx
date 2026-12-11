@@ -348,7 +348,9 @@ export function GoDemo() {
              Pass… (Keep playing pressed, or a guest's yes still on its way to the host), where a
              key only asks again; else the status line, MatchBar's or CallTable's, which takes the
              focus for this, and where Enter and Space do nothing (Go's keys are its board's). The
-             friend standing up does not take the question away: the move is still yours. */
+             friend standing up takes it away too (Evan, 10 Dec): a versus game under way waits
+             for somebody to sit (room.ts's waitsForSeat), so the move is nobody's, and the line
+             says "Waiting for somebody to take the other seat." beside the carry-on. */
           <>
             <button className="btn" data-focus-next={ANSWERED} onClick={pass} disabled={!myMove}>
               Yes, pass and count
