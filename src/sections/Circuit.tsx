@@ -18,6 +18,7 @@ import { onLogIntent, requestLog, requestLogToday, takePendingLog } from '../cir
 import { useScrollFade } from '../hooks/useScrollFade'
 import { previewMember, PREVIEW_GROUPS } from '../dev/previewMember'
 import { hasJoinCodeInUrl, hasPendingJoinCode, parkJoinCode } from '../circuit/inviteLink'
+import { useViewGroup } from '../circuit/useViewGroup'
 
 type Tab = 'board' | 'log' | 'feed' | 'charts' | 'chat' | 'circuits'
 
@@ -181,21 +182,8 @@ export function Circuit({
     () => (state.groups?.length ? state.groups : previewMember ? PREVIEW_GROUPS : []),
     [state.groups],
   )
-  const [viewGroup, setViewGroup] = useState<string>(() => {
-    try {
-      return localStorage.getItem('circuit_view_group') ?? ''
-    } catch {
-      return ''
-    }
-  })
-  const pickGroup = (g: string) => {
-    setViewGroup(g)
-    try {
-      localStorage.setItem('circuit_view_group', g)
-    } catch {
-      /* ignore */
-    }
-  }
+  // shared with Ratings, and kept in step with it while both are mounted (see useViewGroup)
+  const [viewGroup, pickGroup] = useViewGroup()
   /**
    * ⚠️ Apply the saved filter only when it names a circuit we can actually see.
    *
@@ -218,7 +206,7 @@ export function Circuit({
     if (viewGroup && authed && groups.length && !groups.some((g) => g.id === viewGroup)) {
       pickGroup('')
     }
-  }, [groups, viewGroup, authed])
+  }, [groups, viewGroup, authed, pickGroup])
 
   const doUndo = () => {
     if (!circuitStore.getHistoryState().canUndo) return
@@ -371,18 +359,38 @@ export function Circuit({
     ...(authed ? [{ id: 'chat', title: '💬 Chat', node: <Chat authed voiceIn={voiceIn} /> }] : []),
   ]
 
-  // shared circuit picker — shown in the toolbar and above the canvas when you're in 2+
-  const groupPicker = groups.length > 1 && (
+  /**
+   * Shared circuit picker — on the title line, and in the canvas's toolbar — from ONE circuit up.
+   *
+   * ⚠️ IT USED TO WAIT FOR TWO (OPEN-DECISIONS §30f). With one circuit the view is still "All
+   * circuits", which for a new member includes Evan's public board beside their own, and with no
+   * picker there was no way to narrow it to theirs and nothing on screen saying which it was. The
+   * default is deliberately unchanged: Ratings shares this choice through `circuit_view_group`,
+   * and defaulting to your own circuit was the option not taken.
+   *
+   * The width rules are for a long name. A select is as wide as its longest option and cannot
+   * wrap, so a long-named circuit would push the picker past the card at 375; `minWidth: 0` here
+   * and on the span holding it are so it shrinks to the card and clips instead. The full name is
+   * in `viewing` under the heading, which wraps.
+   */
+  const groupPicker = groups.length > 0 && (
     <label
       className="muted"
-      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem' }}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '0.35rem',
+        fontSize: '0.8rem',
+        maxWidth: '100%',
+      }}
       title="Show just one of your circuits, across every tab"
     >
       👥
       <select
         value={activeGroup}
         onChange={(e) => pickGroup(e.target.value)}
-        style={{ padding: '0.25rem 0.4rem' }}
+        aria-label="Which circuit to show"
+        style={{ padding: '0.25rem 0.4rem', minWidth: 0 }}
       >
         <option value="">All circuits</option>
         {groups.map((g) => (
@@ -393,6 +401,21 @@ export function Circuit({
       </select>
     </label>
   )
+  /**
+   * Which circuit is on screen, said in words under the heading on every tab (OPEN-DECISIONS
+   * §30f). The heading is always "The Circuit", so before this nothing said whether the board
+   * below was your circuit or everybody's.
+   *
+   * Read from `activeGroup` — what the picker shows and every pane is handed — and never from the
+   * stored choice, which can name a circuit you have since left; the panes then show everything,
+   * and so must this.
+   *
+   * ⚠️ NOTHING WITH NO CIRCUITS, on purpose, and that is the same condition as the picker. Signed
+   * out, the demo banner already says whose board this is; signed in with none, "You're not in a
+   * circuit yet…" says it is somebody else's and read-only. "All circuits" would be the wrong name
+   * for both, from somebody who is in none.
+   */
+  const viewing = groups.find((g) => g.id === activeGroup)?.name ?? 'All circuits'
 
   /**
    * Hand the shared canvas fresh copies of every sub-tab pane, and the toolbar to show
@@ -409,11 +432,18 @@ export function Circuit({
    * Runs whenever what the panes would render changes, same inputs the old refresh-only
    * version used -- not on every render, so App's setState here can't bounce into another
    * publish.
+   *
+   * ⚠️ AND WHENEVER THE CIRCUITS DO, because the toolbar is drawn from them. Without it the
+   * picker handed over on mount was the one for a board that had not loaded yet — none — and
+   * nothing re-sent it when the circuits arrived unless the view changed with them, which with
+   * "All circuits" it never does. Keyed on ids and names rather than on `groups` itself, since
+   * every refresh of the board makes a new array of the same circuits.
    */
+  const circuitsKey = groups.map((g) => `${g.id}:${g.name}`).join('\n')
   useEffect(() => {
     onCanvasPanesChange?.(canvasPanes, groupPicker || null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeGroup, authed, logTarget])
+  }, [activeGroup, authed, logTarget, circuitsKey])
 
   // Becoming the active tab while the shared canvas is on is Circuit's version of nav's
   // open-or-focus effect in App.tsx -- App can't do this one itself, because it needs Circuit's
@@ -466,8 +496,20 @@ export function Circuit({
             {/* the circuit filter rides up here on the title line rather than taking a row of
                 its own below the tabs — and because it lives in the header it now shows on
                 every tab, including the Log, instead of appearing and vanishing */}
-            {groupPicker && <span className="cz-head-filter">{groupPicker}</span>}
+            {/* minWidth 0 so the span can be narrower than a long-named select (see groupPicker) */}
+            {groupPicker && (
+              <span className="cz-head-filter" style={{ minWidth: 0 }}>
+                {groupPicker}
+              </span>
+            )}
           </div>
+          {/* its own line rather than the subtitle's, which a phone hides — and the Log hides the
+              title too, and this has to be on every tab */}
+          {groups.length > 0 && (
+            <p className="cz-viewing">
+              <span className="muted">Showing</span> <strong>{viewing}</strong>
+            </p>
+          )}
 
           {!authed && <DemoBanner />}
 
