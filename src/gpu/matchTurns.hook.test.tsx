@@ -8,10 +8,10 @@
  * ⚠️ ONLY THE EDGES ARE FAKED. The toy, its rules, useLabMatch, MatchBar and MatchSend are the real
  * ones; `getMatch` answers the view a case gives it and `sendMove` records the move and never
  * answers, so the move stays on its way and the board is the one a player sees mid-flight. The
- * call's party channel is a wire to nowhere, and the few Go cases that sit at a call's table get
- * the table from a double of useLabRoom (`net.call`, below) whose rooms are made and moved by
- * room.ts's own openRoom, present, act and receive, Ann's tab and Bo's: what the toy is handed is
- * what useLabRoom's take() would hand it, and nothing is sent anywhere.
+ * call's party channel is a wire to nowhere, and the few Go and Four in a row cases that sit at a
+ * call's table get the table from a double of useLabRoom (`net.call`, below) whose rooms are made
+ * and moved by room.ts's own openRoom, present, act and receive, Ann's tab and Bo's: what the toy
+ * is handed is what useLabRoom's take() would hand it, and nothing is sent anywhere.
  *
  * ⚠️ NO BOARD IS FRESH. Each view is a few moves in, made by the toy's own rules from the first
  * legal move each side has, so "the move that went" cannot be read off an opening position, and a
