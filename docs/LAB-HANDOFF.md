@@ -1432,9 +1432,11 @@ are in the checklist at the end of this section as questions.
 
 - **Bike trials** — a trials bike in a quarry. Gas and Brake drive the back wheel; Lean back lifts
   the front (over the block, onto the log, for landing a jump), Lean forward keeps the nose down on
-  a climb. Hit your head and it is a crash: ↺ Back to the flag puts you on the bike at the last
-  checkpoint passed (the clock keeps going), ⏮ Start again starts the run over. One course, the
-  Quarry: bumps, a block, a log, a gap to jump, a long hill, a staircase, a pit, a run to the
+  a climb. Hit your head and it is a crash, and the clock stops while you are down: ↺ Back to the
+  flag puts you on the bike at the last checkpoint passed and the clock goes on from where it
+  stopped, nothing added (P stops everything; a crash stops only the clock, and the bike still
+  falls and slides), ⏮ Start again starts the run over. One course, the Quarry: bumps, a block,
+  a log, a gap to jump, a long hill, a staircase, a pit, a run to the
   chequered flag; four checkpoint flags that turn green as you pass. The clock counts whole 60ths;
   the best time is kept in this browser (`lab_trials_best_v1`, read back only if it is a whole
   number of frames between a second and an hour). On screen: four hold buttons (two leans, Brake,
