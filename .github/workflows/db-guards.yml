@@ -351,6 +351,39 @@ jobs:
             echo "RED as it should be: $wrong"; grep -h -A3 "cases failed" /tmp/lp.out | head -4
           done
 
+      # How big a library item is to the ACCOUNT. `library_put` refuses on the bytes of jsonb's own
+      # text, and the browser's measure (bodyBytes, src/library/kept.ts) has to count what that
+      # counts, or it says "Kept" about something the account then refuses: three pictures, on
+      # every load, found live on 9 Dec 2026. One file of bodies and their sizes is put to this
+      # database here and to bodyBytes in vitest, so neither can drift alone; and the line itself
+      # is asked of the real function as a seeded member. No migration: it asks the schema as it
+      # stands. THEN MADE TO FAIL, every run: a file with one size wrong in it, and a library_put
+      # whose line has moved by a byte, must each turn the same test RED.
+      - name: Run the library body size checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          T=supabase/tests/library-body-bytes.sql
+          cases="$(tr -d '\n' < supabase/tests/library-body-bytes.json)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -v cases="$cases" -f "$T"
+
+          wrong="$(printf '%s' "$cases" | sed 's/"bytes": 21\([^0-9]\)/"bytes": 22\1/')"
+          if [ "$wrong" = "$cases" ]; then echo "::error::a perturbation changed nothing"; exit 1; fi
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -v cases="$wrong" -f "$T" > /tmp/lb.out 2>&1; then
+            echo "::error::the library body size test passed a file with a wrong size in it"; exit 1
+          fi
+          echo "RED as it should be: a wrong size in the file"; grep -h -A2 "cases failed" /tmp/lb.out | head -3
+
+          fn="$(sed -n '/^CREATE OR REPLACE FUNCTION "public"."library_put"/,/^\$\$;/p' supabase/migrations/00000000000000_baseline.sql)"
+          moved="${fn/> 131072 then/> 131073 then}"
+          if [ -z "$fn" ] || [ "$moved" = "$fn" ]; then echo "::error::a perturbation changed nothing"; exit 1; fi
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -v cases="$cases" -c "begin" -c "$moved" -f "$T" > /tmp/lb.out 2>&1; then
+            echo "::error::the library body size test passed a library_put whose line had moved"; exit 1
+          fi
+          echo "RED as it should be: the line moved by a byte"; grep -h -A3 "cases failed" /tmp/lb.out | head -4
+
       # ✅ APPLIED 26 Nov 2026 as 20261126161949_db_speed_tidy: the database speed tidy-up — an index
       # under each foreign key the advisors listed as unindexed, and `auth.uid()` made once per query
       # in the 54 policies they listed as slow (docs/applied/2026-11-25-db-speed-tidy.DRAFT.sql).

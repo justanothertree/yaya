@@ -1,11 +1,12 @@
 import { getSupabaseClient } from '../finance/client'
-import { bodiesWanted, slotKey } from './kept'
+import { bodiesWanted, fitsAccount, slotKey } from './kept'
+import { noteKept, noteNotKept, whyNot } from './notKept'
 import { library, saveToLibrary, subscribeLibrary } from '../audio/library'
 import { packSong, readSong } from '../audio/songFile'
 import { gallery, saveArt, subscribeGallery } from '../draw/gallery'
-import { packDrawing, readDrawing } from '../draw/strokes'
+import { packForAccount, readDrawing } from '../draw/strokes'
 import { readPresets, savePreset, subscribePresets } from '../audio/vizPresets'
-import { packPet, pets, readPet, savePet, subscribePets } from '../pets/pets'
+import { packPetForAccount, pets, readPet, savePet, subscribePets } from '../pets/pets'
 import { mergeFought, mergeWins, packFought, packWins, subscribeWins } from '../park/records'
 import {
   due,
@@ -83,11 +84,16 @@ const WINS_SLOT = 'park'
 function localRows(): Row[] {
   const out: Row[] = []
   for (const i of library()) out.push({ kind: i.kind, name: i.name, body: packSong(i.song) })
-  for (const a of gallery()) out.push({ kind: 'art', name: a.name, body: packDrawing(a.art) })
+  /* ⚠️ THE ACCOUNT'S OWN FORM OF A DRAWING, here and for a minion below — the same picture at
+     about a third of the size, because the account counts a number at five bytes and a string at
+     one a character (draw/dense.ts). Only what is SENT changes: the stores, a backup file and a
+     profile block still hold packDrawing's rows, and a row already on the account is left as it
+     is — the name says it is there, and readDrawing reads both. */
+  for (const a of gallery()) out.push({ kind: 'art', name: a.name, body: packForAccount(a.art) })
   for (const p of readPresets()) out.push({ kind: 'look', name: p.name, body: p.s })
   /* ⚠️ A pet is a drawing with a name, so it costs the library one more kind and no new
      anything — see pets.ts. The name is the slot, which is also why savePet refuses duplicates. */
-  for (const p of pets()) out.push({ kind: 'pet', name: p.name, body: packPet(p) })
+  for (const p of pets()) out.push({ kind: 'pet', name: p.name, body: packPetForAccount(p) })
   /* ⚠️ Only when there are any. An empty list is not a document worth a row, and emitting one
      would have watchLibrary push an empty array over a server copy that had records in it. */
   /**
@@ -210,14 +216,23 @@ const snapshot = () => new Map(localRows().map((r) => [slot(r.kind, r.name), r])
 
 /**
  * ⚠️ `refused` NAMES THE ITEMS, which is the half this used to drop. A count of failures tells
- * you something is wrong and not which thing, and the things that fail here fail PERMANENTLY —
- * an item over the ceiling is refused on this sync and on every sync after it.
+ * you something is wrong and not which thing.
+ *
+ * ⚠️ AND IT IS ONLY WHAT THE ACCOUNT SAID NO TO. It used to take every put that did not land,
+ * so one load with no network listed a whole library as "the account would not take these".
+ * A put that got no answer is counted in `failed` and is asked again; it was never refused.
+ *
+ * ⚠️ `tooBig` WAS NEVER SENT. An item over the ceiling got the same sentence on every sync for
+ * ever, body and all — three pictures did, on every load, on the live site. The answer is known
+ * before asking (kept.ts measures what the account measures), so it is not asked: the item
+ * stays here, untouched, and library/notKept.ts is told so a room can say where it is.
  */
 export type SyncResult = {
   pulled: number
   pushed: number
   failed: number
   refused: Array<{ kind: Kind; name: string; why: string }>
+  tooBig: Array<{ kind: Kind; name: string }>
   /** set when the LIST failed, in which case nothing below it ran */
   why?: string
 }
@@ -261,6 +276,7 @@ export async function syncLibrary(uid: string): Promise<SyncResult> {
       pushed: 0,
       failed: 0,
       refused: [],
+      tooBig: [],
       why: error.message || 'could not read the account library',
     }
 
@@ -290,6 +306,7 @@ export async function syncLibrary(uid: string): Promise<SyncResult> {
         pushed: 0,
         failed: 0,
         refused: [],
+        tooBig: [],
         why: got.error.message || 'could not read the account library',
       }
     bodies = got.data
@@ -308,7 +325,7 @@ export async function syncLibrary(uid: string): Promise<SyncResult> {
    */
   const theirKeys = new Set(named.map((r) => slot(r.kind, r.name)))
 
-  const out: SyncResult = { pulled: 0, pushed: 0, failed: 0, refused: [] }
+  const out: SyncResult = { pulled: 0, pushed: 0, failed: 0, refused: [], tooBig: [] }
 
   /* the owed deletes first: a delete makes room, and the account refuses an add when it is full */
   for (const s of owedNow) {
@@ -350,13 +367,24 @@ export async function syncLibrary(uid: string): Promise<SyncResult> {
       if (owedEdit) owed.delete(k)
       continue
     }
+    /* ⚠️ MEASURED, NOT ASKED — see SyncResult. Only what is about to be sent is measured: a row
+       the account already holds fitted, or it would not be there. */
+    if (!fitsAccount(r.body)) {
+      out.tooBig.push({ kind: r.kind, name: r.name })
+      noteNotKept(r.kind, r.name, 'too-big')
+      continue
+    }
     const res = await put(r)
     if (res.outcome === 'sent') {
       out.pushed++
       owed.delete(k)
+      noteKept(r.kind, r.name)
     } else {
       out.failed++
-      out.refused.push({ kind: r.kind, name: r.name, why: res.why })
+      if (res.outcome === 'refused') {
+        out.refused.push({ kind: r.kind, name: r.name, why: res.why })
+        noteNotKept(r.kind, r.name, whyNot(res.why))
+      }
     }
   }
   keepOwed(uid, owed)
@@ -434,7 +462,13 @@ export function watchLibrary(signedInAs: () => string | null): () => void {
     for (const k of noted.touched) box.set(k, noted.box.get(k)!)
     const refused = held.get(who) ?? new Set<string>()
     held.set(who, refused)
-    for (const k of noted.touched) refused.delete(k)
+    for (const k of noted.touched) {
+      refused.delete(k)
+      /* gone from here: there is no longer an item to say anything about. One that CHANGED keeps
+         its line until the pass below has asked again — it may well still be too big. */
+      const o = noted.box.get(k)
+      if (o?.op === 'drop') noteKept(o.kind, o.name)
+    }
     /* ⚠️ written down BEFORE anything is sent, so a tab closed mid-send still owes it */
     keepOwed(who, box)
     return who
@@ -455,16 +489,26 @@ export function watchLibrary(signedInAs: () => string | null): () => void {
       /* ⚠️ owed to THIS account: if somebody else signed in mid-pass, the rest waits for it */
       if (signedInAs() !== who) break
       const owed = box.get(s.key)
+      /* ⚠️ TOO BIG IS KNOWN WITHOUT ASKING (see SyncResult): held like a refusal, so it waits
+         for the item to change, and said where the item is drawn. Nothing is sent. */
+      if (s.op === 'put' && !fitsAccount(s.item.body)) {
+        refused.add(s.key)
+        noteNotKept(s.item.kind, s.item.name, 'too-big')
+        continue
+      }
       const r = s.op === 'drop' ? await drop(s.kind, s.name) : await put(s.item)
       const what = s.op === 'drop' ? `${s.kind} "${s.name}"` : `${s.item.kind} "${s.item.name}"`
       if (r.outcome === 'sent') {
         /* ⚠️ only the entry that was sent: one recorded while it was out is newer, and still owed */
         if (box.get(s.key) === owed) box.delete(s.key)
         if (s.op === 'drop') roomMade = true
+        else noteKept(s.item.kind, s.item.name)
       } else if (r.outcome === 'refused') {
-        /* ⚠️ the watcher cannot show anything — it fires long after any button was pressed —
-           but it can say so where the refusal is at least findable */
+        /* ⚠️ the watcher cannot show anything itself — it fires long after any button was
+           pressed — so it says it where the item is drawn (library/notKept.ts), and in the
+           console where the account's own sentence is findable */
         refused.add(s.key)
+        if (s.op === 'put') noteNotKept(s.item.kind, s.item.name, whyNot(r.why))
         console.warn(`[library] ${what} was not kept: ${r.why}`)
       } else {
         failed = true

@@ -847,6 +847,18 @@ Assume real users and sensitive data, because there are and it is.
   `JSON.stringify(x).length` counts UTF-16 code units, so a name with an emoji in it measures
   smaller here than it does there — a ceiling set to exactly the right number still leaks if it
   is measured in the wrong one.
+  ⚠️ **AND THAT PARAGRAPH WAS STILL MEASURING THE WRONG TEXT, for ten weeks after it was
+  written.** `body` is jsonb, and `body::text` is the database's own rendering of it, not the JSON
+  the browser sent: a space after every comma and every colon outside a string, and `1e-7` written
+  out as `0.0000001`. A packed drawing is thousands of comma-separated numbers, so the account
+  counted about a quarter more than the fixed, byte-correct `bodyBytes` did, and three pictures
+  the Paint room had called "Kept" were refused on every load (found in Evan's console, 9 Dec
+  2026). **A client-side copy of a server-side measure is a claim about the server, and only the
+  server can check it**: `supabase/tests/library-body-bytes.json` is bodies with the sizes a real
+  Postgres gave them, asked of `bodyBytes` by vitest and of CI's database by
+  `supabase/tests/library-body-bytes.sql`, with the line itself put to the real `library_put` one
+  byte either side. When a limit lives on the server, find the expression that enforces it
+  (`pg_get_functiondef`, `pg_get_constraintdef`) and test the client against what THAT returns.
 - Do not make unrelated changes to working Supabase functionality.
 
 ## 5 · Cost and third-party services

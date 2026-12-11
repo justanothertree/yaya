@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { dropWriters } from './profile/writerRegistry'
+import { forgetNotKept } from './library/notKept'
 import {
   forgetLookIntent,
   keepLookIntent,
@@ -996,6 +997,8 @@ export default function App() {
     }
     const onSignedOut = () => {
       uidRef.current = null
+      /* what one account would not take is nothing to do with whoever signs in next */
+      forgetNotKept()
       setIsAdmin(false)
       setCanFinance(null)
       setSuspended(false)
@@ -1086,9 +1089,13 @@ export default function App() {
           /**
            * ⚠️ THE RESULT IS READ NOW. This was a bare `await m.syncLibrary()`, and the function
            * returned null on failure, so a library that would not sync did so in total silence —
-           * a 500 in the network tab with nothing anywhere saying what had not happened. The
-           * console is the honest place for it: this runs once per sign-in, long after any button
-           * was pressed, so there is no screen it belongs on and no action to offer.
+           * a 500 in the network tab with nothing anywhere saying what had not happened.
+           *
+           * ⚠️ AND THE CONSOLE IS NO LONGER THE ONLY PLACE. This note said a refusal had "no
+           * screen it belongs on", and three pictures were refused on every load for weeks with
+           * nobody told. An item the account does not have is said beside the item now — the
+           * sync writes library/notKept.ts, Paint's gallery and the Account page read it — and
+           * the account's own sentence is kept here for whoever is looking for the reason.
            */
           const sync = await m.syncLibrary(uid)
           if (sync.why) console.warn('[library] nothing synced: ' + sync.why)
@@ -1096,6 +1103,12 @@ export default function App() {
             console.warn(
               '[library] the account would not take ' + sync.refused.length + ' of your items:',
               sync.refused.map((r) => `${r.kind} "${r.name}" — ${r.why}`),
+            )
+          }
+          if (sync.tooBig.length) {
+            console.warn(
+              '[library] too big for the account, so not sent — still in this browser:',
+              sync.tooBig.map((r) => `${r.kind} "${r.name}"`),
             )
           }
           /* asked on every pass: sign-out does not stop the watcher, and a change is owed to
