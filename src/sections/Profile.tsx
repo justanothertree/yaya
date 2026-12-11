@@ -464,6 +464,15 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
   const acting = actingOn.has(u)
   /** a friend action the server refused, and a refresh after one that did not answer */
   const [actErr, setActErr] = useState<string | null>(null)
+  /**
+   * Whether "Remove friend…" is asking first. ⚠️ ONE TAP ENDED A FRIENDSHIP: the button acted
+   * the moment it was pressed, on a phone where it sits under the thumb beside 💬 Message, and
+   * putting somebody back takes a request and their yes. So it opens a question under the head
+   * naming who, and only the Remove inside it acts. Cleared on every walk — see the walk effect.
+   */
+  const [unfriending, setUnfriending] = useState(false)
+  /* Stay friends hands focus back to the button that asked, rather than to the page */
+  const unfriendOpener = useRef<HTMLButtonElement>(null)
   const [standingFailed, setStandingFailed] = useState(false)
   const [standingRetrying, setStandingRetrying] = useState(false)
   /**
@@ -728,6 +737,8 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     setStandingRetrying(false)
     setActErr(null)
     setStandingFailed(false)
+    /* a question asked on Bo's page is not one Cy's page has asked */
+    setUnfriending(false)
   }, [u, demo, authed])
   /**
    * The reads themselves, again on Retry. ⚠️ A FAILURE IS SAID, NOT DRAWN AS NONE — see Unread.
@@ -1747,14 +1758,20 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
                   onToggle={() => setChallenging((c) => !c)}
                 />
                 {/* ⚠️ THE PRESS, NOT THE STATE: this read "✓ Friends", looked like a badge, and one
-                    tap ended the friendship — "Remove friend" was a title a phone never shows */}
+                    tap ended the friendship — "Remove friend" was a title a phone never shows.
+                    ⚠️ AND IT ASKS FIRST: it opens the question under the head (`unfriending`),
+                    which says who and holds the Remove that acts. The "…" is the site's word for
+                    a press that asks before it does anything, as a chat song's "Remove…" is. */}
                 <button
+                  ref={unfriendOpener}
                   className="btn"
-                  onClick={() => void act('remove_friend')}
+                  onClick={() => setUnfriending((open) => !open)}
+                  aria-expanded={unfriending}
+                  aria-controls="profile-unfriend"
                   disabled={acting}
                   style={acting ? undefined : { opacity: 0.7 }}
                 >
-                  Remove friend
+                  Remove friend…
                 </button>
               </>
             )}
@@ -1790,6 +1807,41 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
           </span>
         )}
       </div>
+      {/* the question "Remove friend…" opens, UNDER the head and not in it — the head's buttons
+          are one row that does not wrap (see ProfileChallenge). Gated as that button is, so a
+          standing that changes underneath it takes the question away with the button. */}
+      {unfriending && !p.is_me && authed && !!u && p.friend_status === 'friends' && (
+        <div
+          id="profile-unfriend"
+          className="profile-unfriend"
+          role="group"
+          aria-label={`Remove ${display} as a friend?`}
+        >
+          <span>
+            <strong>Remove {display} as a friend?</strong>{' '}
+            <span className="muted">Becoming friends again takes a new request.</span>
+          </span>
+          <button
+            className="btn btn-ghost is-danger"
+            disabled={acting}
+            onClick={() => {
+              setUnfriending(false)
+              void act('remove_friend')
+            }}
+          >
+            Remove
+          </button>
+          <button
+            className="btn btn-ghost"
+            onClick={() => {
+              setUnfriending(false)
+              unfriendOpener.current?.focus()
+            }}
+          >
+            Stay friends
+          </button>
+        </div>
+      )}
       {!p.is_me && actErr && (
         <p className="muted" role="alert">
           {actErr}

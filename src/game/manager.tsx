@@ -2883,8 +2883,10 @@ export function GameManager({
                 </button>
               ))}
 
+              {/* `snake-act`: filled as an action rather than hollow as an unchosen option —
+                  see game.css. Restart below is the other one. */}
               <button
-                className="btn btn--stable"
+                className="btn btn--stable snake-act"
                 onPointerDownCapture={() => {
                   suppressBlurPauseRef.current = true
                 }}
@@ -2981,7 +2983,7 @@ export function GameManager({
               )}
 
               <button
-                className="btn"
+                className="btn snake-act"
                 onClick={() => {
                   if (import.meta.env.DEV) {
                     console.log('[MP DEBUG] force-start click', {
