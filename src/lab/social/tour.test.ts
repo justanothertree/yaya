@@ -247,7 +247,8 @@ describe('following somebody (followStep)', () => {
     lastPlay: -1_000_000,
     offered: null as string | null,
   }
-  const step = (over: Partial<typeof base> = {}) => followStep({ ...base, ...over })
+  const step = (over: Partial<typeof base> & { atPress?: string } = {}) =>
+    followStep({ ...base, ...over })
 
   it('goes where the leader is once their toy has settled', () => {
     expect(step()).toEqual({ do: 'go', toy: 'yacht' })
@@ -318,6 +319,33 @@ describe('following somebody (followStep)', () => {
     expect(step({ offered: 'yacht' })).toEqual({ do: 'offer', toy: 'yacht', why: 'offered' })
     /* the leader's next move is judged afresh */
     expect(step({ offered: 'hearts' })).toEqual({ do: 'go', toy: 'yacht' })
+  })
+  it('an offer on the toy the leader was on at the press is about where they are, on every ask', () => {
+    /* Evan, 10 Dec 2026: "Follow says 'Amy went to Yacht' when Amy never moved." `atPress` is the
+       toy the leader was on when you pressed Follow, for as long as they name no other: an offer
+       there is about where they ARE, and says so (`already`) — however many times it is asked,
+       because a seat, a play or an earlier offer can hold you on a later ask too */
+    const there = { atPress: 'yacht' }
+    const already = (why: string) => ({ do: 'offer', toy: 'yacht', why, already: true })
+    expect(step({ ...there, seated: true, first: true })).toEqual(already('seat'))
+    expect(step({ ...there, seated: true })).toEqual(already('seat'))
+    expect(step({ ...there, inMatch: true, first: true })).toEqual(already('match'))
+    expect(step({ ...there, inMatch: true })).toEqual(already('match'))
+    expect(step({ ...there, offered: 'yacht' })).toEqual(already('offered'))
+    expect(step({ ...there, lastPlay: base.now - 100 })).toEqual(already('playing'))
+    /* once the leader has named another toy the hook drops `atPress`: a move, as it always was */
+    expect(step({ seated: true })).toEqual({ do: 'offer', toy: 'yacht', why: 'seat' })
+    expect(step({ lastPlay: base.now - 100 })).toEqual({
+      do: 'offer',
+      toy: 'yacht',
+      why: 'playing',
+    })
+    /* a go is a go — and nothing settles on a toy nobody moved to, as the press does not: the
+       row would say "Amy is moving" about somebody standing still. The play rule still holds */
+    expect(step(there)).toEqual({ do: 'go', toy: 'yacht' })
+    expect(step({ ...there, now: base.since + 1 })).toEqual({ do: 'go', toy: 'yacht' })
+    expect(step({ ...there, now: base.since + 1, seated: true })).toEqual(already('seat'))
+    expect(step({ now: base.since + 1 })).toMatchObject({ do: 'wait', why: 'settling' })
   })
   it('a leader hopping through five toys moves a follower once, to the last', () => {
     const hops = ['hearts', 'yacht', 'hearts', 'swarm', 'yacht']
@@ -1214,6 +1242,27 @@ describe('the invite above the toy (inviteOf)', () => {
       label: 'Leave my game and join Evan',
       leaves: 'seat',
       pin: false,
+    })
+  })
+  it('an offer about where the leader already is says where they are, not that they went', () => {
+    /* bug d (Evan, 10 Dec 2026): followStep's `already`, an offer on the toy the leader was on
+       when you pressed Follow. The label and what it leaves are the same press as any offer's */
+    expect(
+      inviteOf({ do: 'offer', toy: 'chess', why: 'seat', already: true }, { ...a, seated: true }),
+    ).toEqual({
+      toy: 'chess',
+      text: '👣 Evan is on Chess',
+      label: 'Leave my game and join Evan',
+      leaves: 'seat',
+      pin: false,
+      said: "Evan is on Chess. You're in a game here, so you stayed: Leave my game and join Evan is above the toy.",
+    })
+    expect(inviteOf({ ...playing, already: true }, a)).toEqual({
+      toy: 'chess',
+      text: '👣 Evan is on Chess',
+      label: 'Join Evan in Chess',
+      pin: true,
+      said: 'Evan is on Chess. You stayed: Join Evan in Chess is above the toy.',
     })
   })
   it('floats for INVITE_PIN_MS from when it was made: a millisecond before floats, the edge does not', () => {
