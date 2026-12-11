@@ -2589,6 +2589,10 @@ li {
   gap: 10px;
 }
 .mtile {
+  /* ⚠️ the Chat tile's unread pip is positioned against this. Without it, only the entrance
+     animation's transform held the pip on its tile — so with motion reduced, which drops the
+     animation, the pip sat at the top of the sheet, nowhere near Chat */
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2924,6 +2928,69 @@ section[id] {
 }
 .nav a[aria-current='page'] {
   background: var(--nav-current-bg);
+}
+/* ── a group's ▾ and its rooms (OPEN-DECISIONS §30b) ──
+   The button reads as one of the strip's links, because to somebody scanning the bar it is one.
+   Its panel is positioned against .nav-scroll rather than the button, so the scrolling strip does
+   not clip it — see NavStrip.tsx. */
+.nav-group-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: var(--sp-3);
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  opacity: 0.9;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  scroll-snap-align: center;
+}
+/* the room you are in is inside it, and an open one is the thing you are looking at */
+.nav-group-btn.is-current,
+.nav-group.is-open .nav-group-btn {
+  background: var(--nav-current-bg);
+}
+.nav-group-caret {
+  font-size: 0.7em;
+  opacity: 0.75;
+  transition: transform 0.12s ease;
+}
+.nav-group.is-open .nav-group-caret {
+  transform: rotate(180deg);
+}
+.nav-drop {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  z-index: 3;
+  min-width: 11rem;
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 10px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+  animation: nav-menu-in 0.12s ease-out;
+}
+.nav .nav-drop a {
+  margin-left: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.6rem;
+  scroll-snap-align: none;
+}
+.nav .nav-drop a:hover {
+  background: var(--control-bg, rgba(127, 127, 127, 0.12));
+}
+.nav-drop-ic {
+  width: 1.3em;
+  text-align: center;
 }
 .brand {
   font-weight: 700;
