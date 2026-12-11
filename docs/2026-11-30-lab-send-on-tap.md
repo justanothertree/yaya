@@ -224,9 +224,13 @@ runs are on the merged branch.
   call's game has stopped — carry on from here." after Bo closed his tab. After: the sentence is
   drawn from `asking`, so it is on screen exactly while the question is; gone in all of those, and
   still there when a look changes nothing (the control) and when Bo stands up (the move is still
-  Ann's, so the question rightly stays: measured for both seats). A rule's note from before the
-  question ("That point is taken.") is cleared by the press that asks, so it cannot come back when
-  the question goes.
+  Ann's, so the question rightly stays: measured for both seats). _Superseded 11 Dec 2026: Bo
+  standing up now takes the question away like the rest. Evan called the move it left Ann a bug —
+  with the other seat empty, "Yes, pass and count" ended and counted the game against nobody — so
+  an empty seat stops a versus game under way, and the focus goes to the line, "Waiting for
+  somebody to take the other seat." (`2026-12-11-lab-call-table-empty-seat.md`)._ A rule's note
+  from before the question ("That point is taken.") is cleared by the press that asks, so it
+  cannot come back when the question goes.
 - **Where the focus went when the question was taken away, and what the next key did.** Before,
   with Pass… pressed by Enter or by Space (the focus on Keep playing), at 375, 820 and 1440 alike:
   a resign or a time claim put it on ↻ Rematch, and the same key again sent
