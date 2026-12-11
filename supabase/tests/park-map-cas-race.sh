@@ -7,7 +7,7 @@
 # Needs a THROWAWAY database holding park_map_put_expecting
 # (supabase/migrations/20261211201305_park_map_put_expecting.sql), because a race needs committed
 # rows and a function both sessions can see. db-guards.yml runs it on the stack it builds and
-# throws away, after `supabase db reset` has made the function. The script deletes seedowner's maps named "Race …" at the end, pass or fail.
+# throws away, after loading the migration in one transaction. The script deletes seedowner's maps named "Race …" at the end, pass or fail.
 #
 # ⚠️ NOT A HOPE THAT TWO CALLS COLLIDE. The first session holds its transaction open for two seconds
 # after writing, and the second does not start until the first is seen asleep in it
