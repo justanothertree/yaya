@@ -55,7 +55,8 @@ describe('telling them you beat it', () => {
     expect(sb.sent.map((c) => c.fn)).toEqual(['open_dm'])
   })
 
-  it('is not told when the network dropped either call', async () => {
+  /* not the network: supabase-js resolves a dropped connection as an error, which is the case above */
+  it('is not told when either call throws instead of answering', async () => {
     expect(await tellBeat(server({ open_dm: 'throws' }), WON)).toBe('Couldn’t send that.')
     expect(await tellBeat(server({ open_dm: ok(ROOM), send_chat_message: 'throws' }), WON)).toBe(
       'Couldn’t send that.',

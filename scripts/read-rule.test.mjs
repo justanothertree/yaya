@@ -223,9 +223,9 @@ describe('the read rule, in the gate', () => {
     }
   })
 
-  /* ⚠️ a chain ending `.then(…)` hands the answer to somebody, and it SENDS — which is how a call
-     that is fire-and-forget on purpose is written here (the five `mark_room_read` calls in chat) */
-  it('says nothing about a chain that ends in .then', async () => {
+  /* ⚠️ a chain with `.then(…)` along it hands the answer to somebody, and it SENDS — which is how
+     a call that is fire-and-forget on purpose is written here (the `mark_room_read` calls in chat) */
+  it('says nothing about a chain with .then along it', async () => {
     for (const file of [SRC, EDGE]) {
       for (const body of [
         "await sb.rpc('x').then(({ error }) => { if (error) console.warn(error.message) })",
@@ -235,6 +235,27 @@ describe('the read rule, in the gate', () => {
         "void sb.functions.invoke('push', { body: {} }).then(({ error }) => changed(error)).catch(() => {})",
       ]) {
         expect(await discards(inFn(body), file)).toHaveLength(0)
+      }
+    }
+  })
+
+  /* ⚠️ .catch and .finally look like handling it and are not: neither is given what the call
+     resolved with, and a failure resolves, so there is never anything for the catch to see. Only
+     an invoke can carry them — an rpc or a table write is PromiseLike, with `then` and nothing
+     else */
+  it('sees one whose chain ends in .catch or .finally with no .then before it', async () => {
+    for (const file of [SRC, EDGE]) {
+      for (const body of [
+        "void sb.functions.invoke('push', { body: { to: row.id } }).catch(() => {})",
+        "sb.functions.invoke('push', { body: { to: row.id } }).finally(() => changed())",
+      ]) {
+        expect(await neverRead(inFn(body), file)).toHaveLength(1)
+      }
+      for (const body of [
+        "await sb.functions.invoke('pictures', { body: { op: 'ready' } }).catch(() => null)",
+        "await sb.functions.invoke('pictures', { body: { op: 'ready' } }).finally(() => changed())",
+      ]) {
+        expect(await thrownAway(inFn(body), file)).toHaveLength(1)
       }
     }
   })

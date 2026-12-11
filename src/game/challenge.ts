@@ -94,7 +94,7 @@ export async function tellBeat(
     })
     return post.error ? 'Couldn’t send that.' : null
   } catch {
-    /* the network itself, which is the one failure that does throw */
+    /* supabase-js resolves even a dropped connection, so this is for whatever throws anyway */
     return 'Couldn’t send that.'
   }
 }

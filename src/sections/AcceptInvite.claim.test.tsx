@@ -9,10 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * try/catch whose note said "nothing reserved, or it's already claimed" — but those two come back
  * as null with no error, and a refusal RESOLVES, so the catch saw neither. A claim the server
  * refused left a new member's old scores under a handle nobody owns, with nothing anywhere saying
- * so (found by the discarded-call lint rule, 10 Dec 2026). Signup must finish either way; that is
- * the half pinned here that was already true.
+ * so (found by the discarded-call lint rule, 10 Dec 2026). Signup must finish either way, which was
+ * already true; what is new is that the welcome says where to claim it by hand, because this page
+ * is never shown again.
  */
-type Answer = { data: unknown; error: unknown }
+type Answer = { data: unknown; error: unknown; status?: number }
 const ok = (data: unknown): Answer => ({ data, error: null })
 
 let claim: Answer | 'throws' = ok(null)
@@ -34,7 +35,7 @@ vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
 
 const { AcceptInvite } = await import('./AcceptInvite')
 
-/* what the console was told, which is the only place this failure has to be said */
+/* what the console was told: the reason, which the page does not show */
 let said: string[] = []
 beforeEach(() => {
   claim = ok(null)
@@ -63,28 +64,44 @@ async function signUp() {
   fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!)
 }
 
+/* the welcome's line about it, or null */
+const unlinked = () => screen.queryByText(/those scores didn’t link to you/)
+
 describe('claiming a reserved Snake name at the end of signup', () => {
   it('says nothing when there was no name to claim, or one was', async () => {
     await signUp()
     expect(await screen.findByText('Welcome, Sam!')).toBeTruthy()
+    expect(unlinked()).toBeNull()
     cleanup()
     claim = ok('SamTheSnake')
     await signUp()
     expect(await screen.findByText('Welcome, Sam!')).toBeTruthy()
+    expect(unlinked()).toBeNull()
     expect(said).toEqual([])
   })
 
-  it('finishes signup when the server refused the claim, and the console says so', async () => {
-    claim = { data: null, error: { message: 'upstream timeout' } }
+  it('finishes signup when the server refused the claim, and says where to claim it', async () => {
+    claim = { data: null, error: { message: 'your account is suspended' } }
     await signUp()
     expect(await screen.findByText('Welcome, Sam!')).toBeTruthy()
-    expect(said).toEqual(['[invite] your Snake name was not claimed: upstream timeout'])
+    expect(unlinked()!.textContent).toMatch(/You can claim them in Account\.$/)
+    expect(said).toEqual(['[invite] your Snake name was not claimed: your account is suspended'])
   })
 
-  it('finishes signup when the claim never reached the server, and the console says so', async () => {
+  /* supabase-js resolves a dropped connection too, as an error with status 0 */
+  it('says the same when the connection dropped', async () => {
+    claim = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
+    await signUp()
+    expect(await screen.findByText('Welcome, Sam!')).toBeTruthy()
+    expect(unlinked()).toBeTruthy()
+    expect(said).toEqual(['[invite] your Snake name was not claimed: TypeError: Failed to fetch'])
+  })
+
+  it('says the same when the call throws instead of answering', async () => {
     claim = 'throws'
     await signUp()
     expect(await screen.findByText('Welcome, Sam!')).toBeTruthy()
+    expect(unlinked()).toBeTruthy()
     expect(said).toEqual(['[invite] your Snake name was not claimed: Failed to fetch'])
   })
 })

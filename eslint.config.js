@@ -25,10 +25,10 @@ const bareRead = (message) => [
 
 /**
  * A Supabase call whose answer nobody reads. supabase-js RESOLVES a refusal as
- * `{ data: null, error }`, so the `error` goes wherever the result goes — and in each of these
- * the result goes nowhere:
+ * `{ data: null, error }`, and a dropped connection the same way, so the `error` goes wherever
+ * the result goes — and in each of these the result goes nowhere:
  *
- *   await sb.rpc(…)     awaited and thrown away. A try/catch round it only ever sees the network.
+ *   await sb.rpc(…)     awaited and thrown away. A try/catch round it sees nothing at all.
  *   sb.rpc(…)           not even sent: an rpc or a table write is a builder, and the request
  *   void sb.rpc(…)      leaves in its `.then`, so with nobody awaiting it there is no request.
  *                       (`functions.invoke` is a plain promise — sent, and its failure unread.)
@@ -46,19 +46,27 @@ const bareRead = (message) => [
  * `await must(sb.from('t').upsert(row))` hands the answer to `must`, which reads it. The
  * descendant form flagged every write in src/circuit/supabaseAdapter.ts, each one read.
  *
- * ⚠️ AND A CHAIN THAT ENDS `.then(…)` IS NOT ONE OF THESE: somebody was handed the answer. That
- * is how a call that is fire-and-forget on purpose is written here
+ * ⚠️ AND A CHAIN WITH `.then(…)` ALONG IT IS NOT ONE OF THESE: somebody was handed the answer.
+ * That is how a call that is fire-and-forget on purpose is written here
  * (`void sb.rpc('mark_room_read', …).then(() => notificationsChanged())`), and it also sends it.
+ * `.catch(…)` and `.finally(…)` are NOT that, though they look like it: neither is handed what the
+ * call resolved with, and a failure resolves — so `void sb.functions.invoke(…).catch(() => {})`
+ * swallows nothing, because there is never anything to catch. The first version let both through.
  *
  * Left out, because nothing in a statement's own shape can tell them apart from sound code: a
- * call inside `Promise.all([…])`, one returned from an arrow to a caller that drops it, and a
- * `.then(() => …)` that takes no argument. A result bound to a name nobody uses is
- * no-unused-vars' already.
+ * call inside `Promise.all([…])`, whose answer is wherever the array's is; one returned from an
+ * arrow to a caller that drops it; and a `.then(() => …)` that takes no argument — which here is
+ * `mark_room_read` re-counting the bell, right whether the write landed or not. A result bound to
+ * a name nobody uses is no-unused-vars' already. Nor a chain longer than LINKS, nor
+ * `.throwOnError()`, which nothing here uses: it makes a refusal throw, and this rule would call
+ * that thrown away.
  */
 const LINKS = [0, 1, 2, 3, 4]
+/* `.then` at any link between the statement and the call hands the answer on */
+const notThen = (k) => `:not([${'callee.object.'.repeat(k)}callee.property.name='then'])`
 const supabaseCall = `:matches(${LINKS.flatMap((n) => {
   const at = 'callee.object.'.repeat(n)
-  const unread = ':not([callee.property.name=/^(then|catch|finally)$/])'
+  const unread = LINKS.slice(0, n).map(notThen).join('')
   return [
     `CallExpression${unread}[${at}callee.property.name=/^(rpc|invoke)$/]`,
     `CallExpression${unread}[${at}callee.property.name=/^(insert|update|upsert|delete)$/][${at}callee.object.callee.property.name='from']`,
