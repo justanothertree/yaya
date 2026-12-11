@@ -548,7 +548,9 @@ Screenshots of every state are in the scratch folder the probes ran from, not in
   predates 3B; it matters more now that a zero in that box asks in place. Not changed here. (4 Dec:
   changed since. An idle floating chat takes no taps but its compose row's, which has the Yacht box
   under it at 16–18 of the 78–94 positions it is on screen; a live, focused or pointed-at chat
-  still takes them all. `2026-12-04-lab-chat-taps-through.md` has the sweep.)
+  still takes them all. `2026-12-04-lab-chat-taps-through.md` has the sweep. 10 Dec: a focused one
+  no longer does once you have sent a line, your own line no longer wakes it, and nothing changes
+  under a press already under way; that file's §10.)
 - The match line for a chosen move still said "Send your move, or undo it and choose again." where
   the buttons say "Play this turn" (Backgammon) or "Fire and keep this fleet" (Sea battle's first
   shot), as it already did for Pool's "Take the shot". Not changed on 1 Dec; it was 3B's to fix,
@@ -706,7 +708,10 @@ Left, with the verifiers' evidence, because each is on main and not 3B's:
   on main from 700 to 1440 px: up to 16 of Yacht's 20 controls, and Sea battle's cells, Go,
   Chess, Draughts and Backgammon's points, are covered at some scroll position. (4 Dec: fixed for
   an idle chat, all but under its compose row, which is left as the residual with a proposal;
-  `2026-12-04-lab-chat-taps-through.md`.)
+  `2026-12-04-lab-chat-taps-through.md`. 10 Dec: the two counts are of different sets. That file
+  counts Yacht's 18 enabled board controls, with the match bar's three buttons apart, and has 16
+  of the 18 under the chat at 700, re-measured since; the "20" came from a sweep of 3 Dec whose
+  build was lost before it said what it counted, so the 4 Dec figures are the ones to use.)
 - **A press that removes or disables itself hands the focus to the chat field at 375 and to "←
   Back to playing alone" from 700 px**, where the next Enter leaves the match: measured for Ten
   thousand, Yacht, Shut, Rock paper scissors, Codebreaker, later Sea battle shots and Shadow box,

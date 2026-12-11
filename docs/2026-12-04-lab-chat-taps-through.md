@@ -6,7 +6,8 @@ bottom-right corner, 22rem wide, z-index 55, faded to 0.45 over a transparent ba
 nothing is happening, and fully shown while `.is-live` (6 s after a line arrives or you type),
 `:hover` or `:focus-within`. This file is the record of making an idle one stop taking the taps
 meant for the toy under it. Nothing here touches the server, the SQL, `lab-move`, the realtime
-messages or what leaves the machine; it is CSS and two comments.
+messages or what leaves the machine. Round 1 (§1–§9) is CSS and two comments; round 2 (§10, on
+Evan's answers of 10 Dec) changes `ChatHud.tsx`, adds `useAfterPress.ts` and one CSS condition.
 
 ## 1. The defect
 
@@ -72,11 +73,15 @@ While the floating chat is idle, only its compose row takes the pointer:
 ```
 
 and the solid look that `:hover` gives moved into `@media (hover: hover)` beside it, so the panel
-is never drawn solid without taking the tap, nor a target while faded.
+is never drawn solid without taking the tap, nor a target while faded, apart from the
+quarter-second fade each way (opacity is transitioned and `pointer-events` is not: a panel woken by
+a line is a target at once while still at 0.45, and one going back to sleep lets taps through at
+once while still opaque).
 
 - A mouse on the compose row makes the whole section `:hover` (hover belongs to the element hit and
   every ancestor), which keeps the log and the padding live under the pointer until it leaves.
-- Tab or a tap into the box makes it `:focus-within`; a line arriving makes it `.is-live` for 6 s.
+- Tab or a tap into the box makes it `:focus-within`; a line arriving makes it `.is-live` for 6 s
+  (10 Dec: a friend's line only, and a line you send now rests it; §10).
   Either way the whole panel is solid and a target, as before.
 - **Hover wakes it only where a pointer can hover.** A phone or tablet keeps `:hover` on what was
   tapped last, so a panel woken by hover there would stay solid and keep the taps meant for the toy
@@ -84,7 +89,8 @@ is never drawn solid without taking the tap, nor a target while faded.
   with touch (Playwright's own touch drops `:hover` within 500 ms, so it cannot show this), this
   change's first version (one rule, hover counted everywhere) took two taps on a die under the log,
   both in the log, the die unchanged; this one let both through to the die.
-- `ChatHud.tsx` is unchanged apart from its header comment. Below 700 px the chat is in the page and
+- `ChatHud.tsx` is unchanged apart from its header comment (in round 1; round 2 changes it, §10).
+  Below 700 px the chat is in the page and
   none of this applies.
 
 ## 4. Before and after
@@ -176,13 +182,17 @@ and now it reaches "Show which pieces can move".
   `pointerdown` was on the box, `pointerup` on the log, `click` on `<body>`, and nothing was sent.
   With touch at 820 (184 ms) the die got `pointerdown`, `pointerup` and `touchend`, since a touch's
   events stay with where it started, but the `click` went to the log and the die did not change.
-  The press is lost, never misplaced.
+  The press is lost, never misplaced. (10 Dec: the press is no longer lost, §10. And "never
+  misplaced" was untrue the other way round, which round 1 did not try: a touch begun on the live
+  log at 5.78 s and let go at 6.31 s, after the 6 s ran out, sent its click to the die under it and
+  kept the die. That is fixed with it.)
 - **A touch tablet** (820, touch, coarse, no hover): a tap on a die under the idle log toggled it.
   A tap on the box focused it and woke the panel; a swipe on the log then scrolled it (387 → 289)
   and not the page; "Good game so far" typed and Send tapped sent one `lab_match_say`, the line
   showed, the box cleared. Escape blurred it, and once the 6 s were out two taps on the die under
-  the log both reached it. A tap on the empty, disabled Send gives `:hover` for under 500 ms and
-  now neither wakes the panel nor takes the next tap.
+  the log both reached it. (10 Dec: after a send they reach it at once, §10.) A tap on the empty,
+  disabled Send gives `:hover` for under 500 ms and now neither wakes the panel nor takes the next
+  tap.
 - **375, the mobile preset**: the chat is in the page, `position: static`, `pointer-events: auto`,
   opacity 1, and a point on its log hits the log; identical on main.
 - **`mobileAudit`** at 375 (mobile preset), 820 (coarse rules injected) and 1440, on all six toys
@@ -230,16 +240,162 @@ filters at 62. Nothing there was changed; the same rules would apply if Evan wan
   only hovers were not exercised.
 - **The live site**: a match by turns needs two signed-in friends; nothing here was tried on
   evancook.dev.
+- **(10 Dec) A real touch device's click timing**: iOS Safari's own click after `touchend` was not
+  exercised; the 400 ms `useAfterPress` waits is above the 300 ms a double-tap delay would add.
+- **(10 Dec) A touchscreen laptop**, where `(hover: hover)` is true and a tap leaves `:hover`
+  behind, so the hover half of default 2 would hold the panel for a finger too.
+
+## 10. Round 2 — Evan's answers (10 Dec)
+
+Evan's answers on the two touch cases the round-1 recheck raised, both binding: **(a)** after you
+send a line, taps go through to the game right away, instead of the chat being held active for
+6 s; **(b)** a press that an arriving line interrupts must not be lost. The five defaults below are
+kept as amended by those two. Measured on 10 Dec, before on the round-1 head (`7608223e`'s chat,
+merged with main at `3d2a0e99`) 7:25–7:28 PM EST and after on this round's code 7:31–7:41 PM,
+with the staging of §2 (my own dev server; nothing left the machine) and every event recorded at
+the window in the capture phase. A "tap" at 820 is Playwright's touch with `hasTouch` and the
+`(pointer: coarse)` rules injected; "820 hover" is the same width with a mouse.
+
+### What held the chat, and what holds it now
+
+- **(a), the 6 s after a send.** `is-live` was set by your typing and by ANY line arriving, your own
+  included, so a sent line kept the panel live for 6 s from its last keystroke or from its own
+  echo. And a line sent with Enter, or with a touch keyboard's own key, left the box focused, so
+  `:focus-within` kept the whole panel solid and a target for as long as the focus stayed — past
+  the 6 s. Tapping Send instead left the focus on `<body>` (Send disables itself as the box
+  empties), so there only `is-live` held it.
+- **(b), the interrupted press.** A friend's line turned the panel into a target mid-press. With a
+  mouse, `pointerup` and `mouseup` were hit-tested against the woken panel and the click went to
+  `<body>`; with touch, the pointer and touch events stayed with the box (a touch's own capture),
+  but the compat `mousedown`, `mouseup` and the `click`, hit-tested after `touchend`, went to the
+  chat.
+- **And the mirror, found here:** the end of the 6 s also landed mid-press. A touch begun on the
+  live log at 5,785 ms and let go at 6,307 ms had its click hit-tested after the panel had gone
+  pass-through, so it reached the die under it and kept the die — a press begun on the chat acting
+  on the toy. With a mouse the same press stays on the chat, because the pointer over the panel
+  keeps it `:hover`.
+- **Found with it:** the wake was keyed on how many lines there were, and `useMatchChat` keeps the
+  last 100 (`mergeLines`), so from a match's 101st line on, a new line changed which lines were
+  held and not how many: nothing woke the panel and the log stopped following new lines down.
+
+**The change.** `ChatHud.tsx` wakes only on a friend's line (keyed by the last friend's line,
+which also mends the 100), and a sent line puts it to rest at once: `is-live` off, `is-resting` on.
+In `lab.css`, `:focus-within` counts toward the solid look and toward taking the pointer only
+`:not(.is-resting)`, so the focus stays in the box, and the touch keyboard stays up for a second
+line, but stops holding the panel. The next keystroke, a press in the compose row, or a fresh
+focus ends the rest; a friend's line still wakes it for 6 s and it rests again after.
+`useAfterPress.ts` holds every one of those changes, and the end of the 6 s, until every press
+under way has ended with its click: at `pointercancel` (a scroll; no click follows), at the click
+plus a tick, after 400 ms if no click comes (a drag, a long press, a right button; Chromium's
+`touchend`-to-click gap measured 2–4 ms, and a browser that holds a tap for a double tap holds it
+300), and when the window loses focus. A new first press forgets one whose end was never seen, so
+a lost `pointerup` cannot keep the panel waiting.
+
+### Before and after
+
+| Probe (Yacht)                                                                      | Before                                                                              | After                                                               |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| 820 tap: box, "Good game", Send tapped; taps on a die under the log at 0.3/2/4/7 s | lost, lost, lost, reached (all to `b` in the chat line)                             | reached ×4 (die's own `span`, every event)                          |
+| 820 tap: the same, sent with the keyboard's Enter (focus stays in the box)         | lost, lost, lost, reached                                                           | reached ×4, the box still focused until the tap                     |
+| 820 hover: Enter, mouse off the panel, focus kept, then onto the die: 0.3/2/4 s    | lost ×3                                                                             | reached ×3                                                          |
+| 1440 mouse: the same onto "Score 1 in ones" at 0.3 s                               | lost on a chat line, 0 moves                                                        | reached, one `lab-move` `{box:'ones'}`                              |
+| 1440 mouse: a friend's line mid-press on "Score 1 in ones"                         | `pointerdown` box, `pointerup` chat line, `click` `<body>`, 0 moves                 | every event on the box, 1 move; live from the press's end, 6,023 ms |
+| 820 tap: the same                                                                  | pointer/touch on the box, compat `mousedown`/`mouseup`/`click` on the chat, 0 moves | every event on the box, 1 move; live 6,029 ms from the end          |
+| 820 tap: a press begun on the live log at 5.78 s, let go at 6.31 s                 | compat click on the die: kept (misplaced)                                           | every event on the chat, the die unchanged                          |
+| 820 tap: a friend's line mid-press, then the touch scrolls (`pointercancel`)       | live at once, mid-press                                                             | live at the `pointercancel`                                         |
+| 1440 mouse: a friend's line mid-press, dragged 300 px off and let go               | live at once, mid-press                                                             | live within 100 ms of the click (on the common ancestor)            |
+
+**Kept, by default 2.** A mouse still over the panel when you send (on the box, or on Send) keeps it
+awake by `:hover`, as round 1's walk measured: moving from there up through the log to a die and
+clicking is lost before and after, and a click after one jump from the box onto the log is too,
+because the hit test at the new point meets a panel still hovered. Leaving the panel and coming
+straight back now reaches the die (before, it was lost for the rest of the 6 s).
+
+### Focus after a send: kept, and the panel rested
+
+Decided rather than assumed. Taking the focus away (blurring the box on a send) closes a touch
+keyboard and makes somebody writing several lines tap the box again for each one, and on a desktop
+Enter would need a click back into the box every time. Making `:focus-within` stop making the LOG a
+target, but keep the solid look, would draw a focused panel solid over a log that lets taps
+through, which is the one thing every default here avoids. Resting the panel takes the look and the
+target together and leaves the focus where it was: the probes above reached the die with the box
+still focused, and the next keystroke brings the panel back.
+
+### Tests and mutations
+
+`src/lab/matches/ChatHud.test.tsx` (12, happy-dom, the component mounted) was written first and
+failed 9 on the round-1 code, each at the assertion it is named for: your own line woke it; after a
+send it was live; a friend's line mid-press woke it at once (three cases); the 6 s ended mid-press;
+the 101st line did not wake it; and the rest did not exist. `useAfterPress.hook.test.ts` (11,
+renderHook) pins a press's edges. Each rule was then put back and the tests or probe watched go red,
+and restored (md5 checked):
+
+- your own line waking it again: 2 tests red, and the 820 Send-tap probe lost at 0.3, 2 and 4 s;
+- no rest on a send: 3 red, the same probe lost ×3;
+- `:focus-within` counted while resting (CSS; no unit test can see it): the Enter probe at 820 tap
+  lost its first tap, and at 820 hover every click was lost once the mouse came back over the log;
+- `later` running at once: 9 red, and both mid-press probes back to 0 moves;
+- a press ending at `pointerup` rather than at its click: 4 red, the 820 tap mid-press probe 0
+  moves — and the 1440 one still 1, since a mouse's click target is fixed at `pointerup`, which is
+  why the click is waited for at all;
+- the 6 s ending under a press: 1 red, and the probe's die kept again;
+- waking by count: 3 red; no rest-ending press in the row: 1; a new first press not forgetting a
+  lost one: 1 (only once the test used a new touch id per touch, as Chromium does; with the same id
+  it stayed green); no window blur: 1; a cancel not ending the press: 2; a click wait under 300 ms:
+  1.
+
+### Controls (after)
+
+7:47–7:52 PM EST, on the pushed code (`45fbc064`):
+
+- **A friend's line** still makes the panel live, opaque and a target: a click on the yacht card
+  under the log went to the log with nothing sent, the panel went back to letting taps through
+  6,077 ms after the line at 1440 (6,059 with touch at 820), and the same click then scored the box.
+- **Typing keeps it live and Escape still clears and blurs**: Tab from the last stop before it
+  reached the box, "hi r1 2" typed there moved nothing, Escape emptied the box and left the focus
+  on `<body>`, and the panel stayed awake for the rest of the typing's 6 s (6,011 ms at 1440,
+  6,015 at 820). Shift+Tab then Tab came back into the box.
+- **The mouse path** (default 2): the walk through the log and round the padding stayed hovered
+  and a target at all 341 steps at 1440 and 318 at 820 (one `pointerenter`, no leave); one move out
+  and it let taps through at once; the yacht box under the log asked "Cross out?" and the second
+  click sent `{box:'yacht'}`. The wheel over the idle log scrolled the page (600 → 400), and woken
+  through the box it scrolled the log (618 → 418 → 538).
+- **The tablet sequence** of §6, re-run: after Send was tapped, taps on the die under the log
+  reached it at 323, 2,099, 3,873, 6,000 and 6,338 ms (round 1: lost at 399, 2,166 and 3,933).
+  Forced `:hover` neither wakes it nor takes a tap, and a tap on the disabled Send leaves it
+  letting taps through.
+- **Idle, nothing moved**: the Yacht sweep at 700 reads 277 of 3,252 control-positions, 16 of 18
+  controls, some control under the row at 172 of 431 positions (most 4) — every one of its 33,204
+  (control, scroll position) pairs equal to round 1's sweep — and with touch at 820, 269 of 3,132.
+  The residual of §7 is unchanged.
+- **375**: in the match bar, static, `pointer-events: auto`, opacity 1, its log hit; as round 1.
+- **mobileAudit** at 375 (mobile preset), 820 (coarse rules) and 1440 on Yacht, Chess and
+  Backgammon: each of the 9 runs named a planted 16 × 16 button and a spilling child first, then
+  read clean but for Backgammon's 24 points at 375, already recorded.
+- **The build** keeps both new selectors as written, in `dist/`:
+  `:not(.is-live,:hover,:focus-within:not(.is-resting))`.
 
 ## For Evan — defaults
 
-- **An idle floating chat lets taps through everywhere but its compose row.** Faded means "not a
-  target"; the row you write in always is one, so the chat can be reached.
-- **A mouse wakes it from the compose row, not from anywhere over it.** On main the pointer anywhere
-  over the faded panel woke it; now hovering the faded log reaches the toy under it.
-- **On a touch screen only a tap in the box or a line wakes it, never `:hover`**, and the solid look
-  follows the same rule, so it never looks solid while letting taps through.
-- **A line arriving makes the whole panel solid and a target for 6 s**: what is drawn solid takes
-  the tap, so a press under it in that window does nothing rather than acting on a toy you cannot
-  see. A press a line interrupts is lost, not sent.
-- **The residual is the compose row** (§7), with a collapsed idle chat proposed and not built.
+Decided by Evan, 10 Dec: keep, as amended by his answers (a) and (b) (§10).
+
+1. **An idle floating chat lets taps through everywhere but its compose row.** Faded means "not a
+   target"; the row you write in always is one, so the chat can be reached. Decided: keep.
+2. **A mouse wakes it from the compose row, not from anywhere over it**, and keeps it awake while it
+   stays over the panel. Decided: keep.
+3. **On a touch screen only a tap in the box or a line arriving wakes it, never `:hover`**, and the
+   solid look follows the same rule. Decided: keep.
+4. **A friend's line arriving makes the whole panel solid and a target for 6 s, but your own line
+   does not, and a press already under way finishes where it started.** A sent line rests the
+   panel at once, so taps go through right away. Decided: keep, amended by (a) and (b).
+5. **The compose row is the residual** (§7), with a collapsed idle chat proposed and not built.
+   Decided: keep.
+
+New in round 2, each overturnable in a line:
+
+- **After a send the box keeps the focus** (a touch keyboard stays up for a second line) and the
+  panel rests until the next keystroke, a press in the row or a fresh focus (§10).
+- **Escape does not rest it**: it clears and leaves the box, and the panel stays awake for the rest
+  of the typing's 6 s, as before. Resting it on Escape too is one line.
+- **A friend's line that arrives mid-press lights the panel once the press has ended**, and its 6 s
+  count from there; a press with no click is waited for 400 ms.
