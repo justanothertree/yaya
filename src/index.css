@@ -1609,6 +1609,8 @@
  * 832px, with Leave off the screen (Evan, 10 Dec: "the call dock spilling sideways with 12
  * people"). Wrapped, that call is 164px tall at 1440 and 161px at 820, and 197px at 375 as it
  * already was, with 340px for the name at 1440. More controls make the dock taller, never wider.
+ * And since the Follow menu (CallDock's OWN_FOLLOW_BUTTONS, 11 Dec 2026) eleven sharing is one
+ * button, not eleven: 125px at 1440, 123px at 820 and 122px at 375, the height of one sharer.
  */
 .call-dock .call-dock-who {
   flex: 1 1 calc(100% - 120px);
@@ -7647,7 +7649,7 @@ button.appearance-slider-val:not(:disabled):focus-visible {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   overflow: hidden;
 }
-/* The anchor's other panels — microphone settings, and the call's chat.
+/* The anchor's other panels — microphone settings, the call's chat, and the Follow menu.
    ⚠️ `position: fixed` HERE IS RELATIVE TO THE DOCK, NOT THE VIEWPORT: .call-dock carries a
    transform (it centres itself with one), and a transformed element is the containing block for
    its fixed descendants. Written as a viewport offset the way the roster above was, this sat 91px
@@ -7788,6 +7790,16 @@ button.appearance-slider-val:not(:disabled):focus-visible {
 }
 .callroster-actions .btn {
   padding: 0.15rem 0.4rem;
+}
+/* a sharer's row in the dock's Follow menu (CallDock.tsx): their 👁 gives way before the words
+   beside it do, down to a floor in px (the root size is fluid), so a forty-letter name ellipses
+   rather than pushing "1 window open" out of the panel — 58px past its edge at 375 without this */
+.call-follow-row .btn {
+  flex: 0 1 auto;
+  min-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* the admin's Realtime meter under the roster (src/party/meter.ts) */
 .callroster-meter {

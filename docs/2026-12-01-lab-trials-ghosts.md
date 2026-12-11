@@ -429,6 +429,13 @@ ones. Each defect below had a test (or, for the CSS, a pixel reading) that was r
     already sat in a phone's (67 px with eleven sharing, 35 px over the call's name); both now sit
     above its real height. `CallDock.rows.test.ts` holds the cascade. The other two items, `id()`
     and "Preview You", are untouched.
+  - **11 Dec 2026, three or more sharing is one "👁 Follow" on the dock** (Evan's call, §32 of
+    OPEN-DECISIONS.md). Each sharer's 👁 now sits in a panel behind it, with their windows counted
+    in words; two or fewer keep their own. Eleven sharing is 125 px at 1440, 123 at 820 and 122 at
+    375, the height of one sharer in that call, where it was 164, 161 and 197. Three or five
+    sharing is two rows at 1440 and 820 (87, 85 px); a phone's is three, as it is with one sharer,
+    since the dock's seven controls fill its second row to 302 of 324 px. `CallDock.follow.test.tsx`
+    holds the menu.
 
 The gap-fall fix was checked through the recorder TrialsDemo records with, in vitest, and not by
 riding into the gap in a browser.
