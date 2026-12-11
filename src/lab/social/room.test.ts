@@ -370,6 +370,121 @@ describe('when somebody goes', () => {
   })
 })
 
+/*
+ * Evan, 10 Dec 2026: "Go at a call table allows pass-and-count with the other seat empty". A
+ * versus game is between two people, so once it is under way an empty seat stops it, as a seated
+ * player who has gone does: the one left cannot take their own turns against nobody, and so cannot
+ * make the move that ends the game and keep a result that nobody played against.
+ */
+describe('a seat left empty in a game under way', () => {
+  /** bo in seat 0 and cy in seat 1, at 8 with bo to move: a 2 from bo reaches 10 and ends it */
+  const nearTheEnd = () => {
+    const n = party(['ann', 'bo', 'cy'])
+    n.see()
+    n.flush()
+    n.do('bo', { t: 'sit', seat: 0 })
+    n.do('cy', { t: 'sit', seat: 1 })
+    n.flush()
+    for (const who of ['bo', 'cy', 'bo', 'cy']) {
+      n.do(who, { t: 'move', move: 2 })
+      n.flush()
+    }
+    expect(n.get('ann').game).toEqual({ total: 8, turn: 0 })
+    return n
+  }
+  /** bo tries the move that ends it: by his own client, and straight onto the host's wire */
+  const boTriesToFinish = (n: ReturnType<typeof party>, alive?: string[]) => {
+    n.do('bo', { t: 'move', move: 2 })
+    n.flush(alive)
+    n.wire.push({
+      from: 'bo',
+      body: { sub: 'race', t: 'move', at: n.get('ann').seq, move: 2 },
+    })
+    n.flush(alive)
+  }
+
+  it('the friend standing up: the one left cannot move, the move that would end it included', () => {
+    const n = nearTheEnd()
+    n.do('cy', { t: 'stand' })
+    n.flush()
+    expect(n.get('bo').seats).toEqual(['bo', null])
+    // nobody seated is gone, so nobody is waited for by name; the empty seat stops it all the same
+    expect(waitingFor(n.get('bo'), race)).toBeNull()
+    expect(myTurn(race, n.get('bo'))).toBe(false)
+    boTriesToFinish(n)
+    expect(n.get('ann').game).toEqual({ total: 8, turn: 0 })
+    expect(n.agree()).toBe(true)
+  })
+
+  it('the host left alone is refused by its own rule as well', () => {
+    // ann hosts and plays: nobody else decides for her, so only decide() can stop her
+    const n = party(['ann', 'bo'])
+    n.see()
+    n.flush()
+    n.do('ann', { t: 'sit', seat: 0 })
+    n.do('bo', { t: 'sit', seat: 1 })
+    n.flush()
+    for (const who of ['ann', 'bo', 'ann', 'bo']) {
+      n.do(who, { t: 'move', move: 2 })
+      n.flush()
+    }
+    n.do('bo', { t: 'stand' })
+    n.flush()
+    expect(myTurn(race, n.get('ann'))).toBe(false)
+    n.do('ann', { t: 'move', move: 2 })
+    n.flush()
+    expect(n.get('bo').game).toEqual({ total: 8, turn: 0 })
+  })
+
+  it('a seat freed a minute on: the one left waits for somebody to sit, who then carries on', () => {
+    const n = nearTheEnd()
+    n.at(0)
+    n.see(['ann', 'bo']) // cy's tab is gone: held for a minute, waited for by name
+    expect(waitingFor(n.get('bo'), race)).toBe('cy')
+    n.at(HOLD_MS)
+    n.see(['ann', 'bo'])
+    n.flush(['ann', 'bo'])
+    expect(n.get('bo').seats).toEqual(['bo', null])
+    expect(waitingFor(n.get('bo'), race)).toBeNull()
+    expect(myTurn(race, n.get('bo'))).toBe(false)
+    boTriesToFinish(n, ['ann', 'bo'])
+    expect(n.get('ann').game).toEqual({ total: 8, turn: 0 })
+    // ann was watching: she takes the empty seat, and the game goes on from where it stood
+    n.do('ann', { t: 'sit', seat: 1 })
+    n.flush(['ann', 'bo'])
+    expect(myTurn(race, n.get('bo'))).toBe(true)
+    n.do('bo', { t: 'move', move: 2 })
+    n.flush(['ann', 'bo'])
+    expect(n.get('ann').game).toEqual({ total: 10, turn: 1 })
+    expect(race.turn(n.get('ann').game)).toBeNull()
+  })
+
+  it('kept as it was: one seated player may open a game nobody has played, then waits', () => {
+    const n = party(['ann', 'bo'])
+    n.see()
+    n.flush()
+    n.do('bo', { t: 'sit', seat: 0 })
+    n.flush()
+    expect(myTurn(race, n.get('bo'))).toBe(true)
+    n.do('bo', { t: 'move', move: 1 })
+    n.flush()
+    expect(n.get('ann').game).toEqual({ total: 1, turn: 1 })
+    // the other seat's turn now, and nobody is in it
+    expect(myTurn(race, n.get('bo'))).toBe(false)
+  })
+
+  it('kept as it was: a finished game is not taken back by somebody standing up after it', () => {
+    const n = nearTheEnd()
+    n.do('bo', { t: 'move', move: 2 })
+    n.flush()
+    n.do('cy', { t: 'stand' })
+    n.flush()
+    expect(n.get('ann').seats).toEqual(['bo', null])
+    expect(n.get('ann').game).toEqual({ total: 10, turn: 1 })
+    expect(waitingFor(n.get('bo'), race)).toBeNull()
+  })
+})
+
 describe('somebody else’s message', () => {
   it('nothing malformed is believed', () => {
     const n = party(['ann', 'bo'])

@@ -336,6 +336,50 @@ describe('a game anybody may move in', () => {
 })
 
 /*
+ * The Lamps race is versus with an 'any' turn: each seat presses its own copy of the day's board
+ * whenever it likes. A racer who has gone never stops the other — that is still a race against
+ * somebody — but an empty seat does (Evan, 10 Dec 2026), or the one left wins against nobody.
+ */
+describe('the Lamps race with a seat empty', () => {
+  const racing = () => {
+    const n = party(lamps, ['ann', 'bo', 'cy'])
+    n.see()
+    n.flush()
+    n.do('bo', { t: 'sit', seat: 0 })
+    n.do('cy', { t: 'sit', seat: 1 })
+    n.flush()
+    n.do('cy', { t: 'move', move: par[0] })
+    n.flush()
+    return n
+  }
+  /** bo presses the day's par on his board: the race is his, if the room takes the presses */
+  const boSolves = (n: ReturnType<typeof racing>, alive?: string[]) => {
+    for (const i of par) {
+      n.do('bo', { t: 'move', move: i })
+      n.flush(alive)
+    }
+  }
+
+  it('kept as it was: a racer gone does not stop the other, who can win', () => {
+    const n = racing()
+    n.see(['ann', 'bo'])
+    expect(waitingFor(n.get('bo'), lamps)).toBeNull()
+    boSolves(n, ['ann', 'bo'])
+    expect(winnersOf(lamps, n.get('ann'))).toEqual({ how: 'win', won: ['bo'] })
+  })
+
+  it('a racer standing up stops it: the one left cannot win against an empty seat', () => {
+    const n = racing()
+    n.do('cy', { t: 'stand' })
+    n.flush()
+    expect(myTurn(lamps, n.get('bo'))).toBe(false)
+    boSolves(n)
+    expect(n.get('ann').game.boards).toEqual([[], [par[0]]])
+    expect(winnersOf(lamps, n.get('ann'))).toBeNull()
+  })
+})
+
+/*
  * Who won, for the party tour (bus.ts): the same finished game as online.ts's record, said for the
  * table rather than for one player. Every room below is built with its seats in an order that is
  * NOT the ids' order, a watcher as `me`, and a sub of its own, so nothing here can pass by sorting

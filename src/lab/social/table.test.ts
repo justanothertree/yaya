@@ -154,6 +154,27 @@ describe('who is who at a table', () => {
     expect(tableSeats(table({ game: at(4), me: 'cy' }, false), race).leftAlone).toBe(false)
     expect(tableSeats(table({ game: at(10, 1) }, false), race).leftAlone).toBe(false)
   })
+  /* Evan, 10 Dec 2026: the friend stood up, or the host freed their seat a minute after they went.
+     The game waits for somebody to sit, so the one left is offered what anybody left is offered */
+  it('left alone by an empty seat in a versus game under way, waiting for somebody to sit', () => {
+    const alone = table({ game: at(4), seats: ['ann', null] })
+    expect([tableSeats(alone, race).waiting, tableSeats(alone, race).leftAlone]).toEqual([
+      null,
+      true,
+    ])
+    expect(tableLine(alone, race)).toBe('Waiting for somebody to take the other seat.')
+    expect(tableSeats(table({ game: at(4), seats: [null, 'ann'] }), race).leftAlone).toBe(true)
+    // a game nobody has played yet: waiting for an opponent is not having been left
+    expect(tableSeats(table({ game: at(0), seats: ['ann', null] }), race).leftAlone).toBe(false)
+    // together, a teammate left alone takes every move of the side, so has nothing to carry on
+    const team = table({ game: at(4), seats: ['ann', null], mode: 'together' })
+    expect(tableSeats(team, race).leftAlone).toBe(false)
+    // a watcher, and a game that is over
+    const watching = table({ game: at(4), seats: [null, 'bo'], me: 'cy', present: ['ann', 'bo'] })
+    expect(tableSeats(watching, race).leftAlone).toBe(false)
+    expect(tableLine(watching, race)).toBe('Take the other seat to play.')
+    expect(tableSeats(table({ game: at(10, 1), seats: ['ann', null] }), race).leftAlone).toBe(false)
+  })
 })
 
 describe('a rematch by turns, from a finished call game', () => {

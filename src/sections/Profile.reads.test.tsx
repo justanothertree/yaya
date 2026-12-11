@@ -58,6 +58,8 @@ let roster: { friends: { username: string; name: string; status: string }[]; cir
 const fake = {
   auth: {
     getSession: async () => ({ data: { session: { user: { id: sessionUid } } }, error: null }),
+    /* the Seen-by row listens for the account changing (useMyCeiling); nothing here changes it */
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
   },
   rpc: (fn: string, args?: Record<string, unknown>) => {
     asked.push({ fn, args })
@@ -277,6 +279,76 @@ describe('a friend action', () => {
     fireEvent.click(screen.getByRole('button', { name: /Add friend/ }))
     await settle()
     expect(screen.getByText('You cannot add yourself.')).toBeTruthy()
+  })
+})
+
+/**
+ * "Remove friend" ended a friendship in one tap, beside 💬 Message under a thumb, and putting it
+ * back takes a request and their yes (decided 4 Dec 2026: it asks first). What is asked here is
+ * what the server is sent: nothing until the Remove inside the question, and then the person it
+ * named.
+ */
+describe('Remove friend', () => {
+  const FRIEND = { ...BO_FIELDS(), friend_status: 'friends' }
+  const opener = () => screen.getByRole('button', { name: 'Remove friend…' })
+  const question = () => screen.queryByRole('group', { name: 'Remove Bo as a friend?' })
+  /** every friendship write the page has sent, of any kind */
+  const friendWrites = () =>
+    asked.filter((a) => /^(remove_friend|request_friend|respond_friend)$/.test(a.fn))
+
+  it('asks first, naming who, and sends nothing', async () => {
+    answers.get_member_profile = [ok(FRIEND)]
+    render(<Profile authed />)
+    await settle()
+    expect(question()).toBeNull()
+    fireEvent.click(opener())
+    await settle()
+    expect(friendWrites()).toEqual([])
+    expect(within(question()!).getByText('Remove Bo as a friend?')).toBeTruthy()
+    expect(opener().getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('Stay friends leaves everything as it was, and hands focus back', async () => {
+    answers.get_member_profile = [ok(FRIEND)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(opener())
+    await settle()
+    fireEvent.click(within(question()!).getByRole('button', { name: 'Stay friends' }))
+    await settle()
+    expect(question()).toBeNull()
+    expect(friendWrites()).toEqual([])
+    /* still friends: the same buttons, the question shut, and the keyboard where it was */
+    expect(screen.getByRole('button', { name: '💬 Message' })).toBeTruthy()
+    expect(opener().getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(opener())
+  })
+
+  it('Remove sends it for the person it named, and the page shows where that left you', async () => {
+    answers.get_member_profile = [ok(FRIEND), ok({ ...FRIEND, friend_status: null })]
+    answers.remove_friend = [ok(null)]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(opener())
+    await settle()
+    fireEvent.click(within(question()!).getByRole('button', { name: 'Remove' }))
+    await settle()
+    expect(friendWrites()).toEqual([{ fn: 'remove_friend', args: { p_username: 'bo' } }])
+    expect(question()).toBeNull()
+    expect(screen.getByRole('button', { name: /Add friend/ })).toBeTruthy()
+  })
+
+  it('a question opened on one friend’s page is not open on the next', async () => {
+    answers.get_member_profile = [ok(FRIEND), ok({ ...CY, friend_status: 'friends' })]
+    render(<Profile authed />)
+    await settle()
+    fireEvent.click(opener())
+    await settle()
+    walkTo('cy')
+    await settle()
+    expect(screen.getAllByText('Cy').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('group', { name: /as a friend\?$/ })).toBeNull()
+    expect(opener().getAttribute('aria-expanded')).toBe('false')
   })
 })
 

@@ -10,7 +10,7 @@
  * sends or draws anything: the call's `live` messages are step 6's to wire.
  *
  * The call carries only who sits where and the round. Play itself goes over the relay, in the
- * friends-only Lab room `code` names, and a seated friend's browser referees it (step 5).
+ * friends-only Lab room `code` names, and a seated friend's browser referees it (referee.ts).
  *
  *
  * THREE ROLES, NEVER ONE ELECTION
@@ -28,7 +28,9 @@
  * leave, the next person to sit takes over. So there is a captain whenever anybody is seated, and
  * a captain who goes is replaced the moment they are gone, with nobody voting on it.
  *
- * The REFEREE runs a round's play on the relay, and is step 5's.
+ * The REFEREE runs a round's play on the relay: a starter, never a watcher, who claims the role
+ * when it is free (the lowest id among the starters linked to it and not away) and keeps it until
+ * they go. referee.ts has the rule, and how every tab comes to hold the same claim.
  *
  *
  * ⚠️ `since` IS A SEQ, NOT A CLOCK. The captain is decided by who sat first, and the host who
@@ -364,7 +366,7 @@ const progress = (r: Round) => r.n * PHASES.length + PHASES.indexOf(r.phase)
  * caught up with Bo, still hosted; she took Cy's start, Bo took Dee's sit, both at one seq. By
  * publisher alone Bo's won, so Cy and Dee watched round 1 begin and end without a move, and begin
  * again when the start reached Bo; a start Ann held for the pace was simply lost. A lost sit costs
- * a press; a lost start costs a round its referee may already be playing (step 5).
+ * a press; a lost start costs a round its referee may already be playing (referee.ts).
  *
  * ⚠️ NOR BY A HIGHER SEQ FROM A TABLE THAT NEVER HAD IT (verification of 27 Nov 2026). The start
  * Ann sent as she hung up reached Dee, and Cy, who never had it, hosted on: Dee owed it her, a

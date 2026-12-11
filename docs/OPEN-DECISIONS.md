@@ -1586,7 +1586,18 @@ for a board the person did finish.
 
 ---
 
-## 28. The bus's floating line, for somebody not on the bus: no way to stop it (28 Nov 2026)
+## 28. The bus's floating line, for somebody not on the bus: no way to stop it (28 Nov 2026) — ✅ DECIDED 10 Dec: float it only for riders
+
+**Evan, 10 Dec 2026:** "my answer is keep on all of them, including §28 (the floating line floats
+only for riders)." **Built in this PR** (`claude/lab-bus-line-riders`): `pins` (src/lab/social/
+busWords.ts) asks first whether you are on the bus — in its riders and not hopped off — so somebody
+who is not sees the line in its place above the toy and scrolls to it. Their first Take me there
+boards them, and from the host's next state on it floats for them as for any rider, the rest of
+that stop included (Stay here is then their way back, and belongs under the finger). Measured on
+the dev call at 375 (touch), 11 Dec 2026, 3:57–3:58 AM EST: Eve, never on the bus, read "Take me
+there" and "Come too" in place, off the top of the screen (its top at −76 px), through stop 1's
+window and departure and stop 2's window; at stop 3, a rider, both floated under the nav. The
+question as it was put:
 
 **Already built** (docs/2026-11-22-lab-tour.md, step 6 and its review). The line above the toy
 floats under the nav while it asks something with a clock — Take me there, Stay here, Come too — so
@@ -1763,7 +1774,11 @@ nothing renders a nav and asks whether a place made it into a group.
 
 **If it keeps waiting:** nothing breaks. The strip goes on scrolling.
 
-### 30c. "＋ Add contact & payment details" in Account
+### 30c. ✅ DECIDED 4 Dec — "＋ Add contact & payment details" in Account
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026: reword it, as recommended.** The button reads "＋ More about you
+(optional)" and the opened heading "More about you" (`AccountSettings.tsx`). The line under it and
+the six fields are unchanged; a finance member still sees "Investments details".
 
 **Already built.** Under "Your info", a member without finance who has never filled any of them sees
 one button (`AccountSettings.tsx:418-429`). Behind it: Phone, Birthday, Address, Venmo, Cash App,
@@ -1786,7 +1801,17 @@ is neither contact nor payment. Three ways:
 
 **If it keeps waiting:** nothing breaks.
 
-### 30d. Chronicle, Pool, and Circles vs Circuits are not clear to a newcomer
+### 30d. ✅ DECIDED 4 Dec — Chronicle, Pool, and Circles vs Circuits are not clear to a newcomer
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026: as recommended, all copy.** Chronicle's title line says "Time
+what you do. Aim at what matters." (hidden on a phone, like the Circuit's). Ratings' subtitle is
+"reviews & pool". Chat's is "your friends, your circuits, and everyone you can add", and its last
+section is "Others". "Circle" now means only the friend lists. No route or name changed.
+Found in review and fixed with it: the Circuit's own subtitle, which Chronicle's copies, still said
+"fitness + movies, synced for you and friends" (signed out: "fitness + movies tracker") long after
+films left the room — eb5a6334 on 27 Jul for members, 59c8162c on 12 Sep for the demo — and
+"friends" for circuit co-members. It says "fitness, for you and your circuits" now, and "fitness
+tracker" signed out.
 
 **Already built.**
 
@@ -1831,6 +1856,22 @@ becomes "your friends, your circuits, and everyone you can add"; Chat's section 
 **If it keeps waiting:** nothing breaks; newcomers keep guessing.
 
 ### 30e. First-run guidance in four rooms
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026:** _"Yes on §30a–f as written. Keep 30e's hints small (a welcome
+wizard will build on them later)."_ The four recommendations are built on `feat/first-run-hints`:
+the stage's three buttons, the news under the song, the empty Chat pane's doors (without who
+invited you: nothing the page holds says it, see the note in `Chat.tsx`), and the Keep hint. What
+follows is the state they were asked against.
+
+⚠️ **Still open, found while building the stage's buttons: "something is playing" is asked of the
+tap registry, which knows what is REGISTERED, not what is sounding.** The ringtone's tap is
+registered by every visit's first click and is left out by name (`countsAsPlaying` in
+`audioTap.ts`). The instrument's is not: one note played anywhere outside the Instrument room (the
+home page's keys, its sequencer, the demos) registers it, and only that room unmounting takes it
+away, so a Visualiser opened afterwards has no buttons, no "nothing playing" line, and controls
+that duck away over silence. Leaving it out the same way would put "nothing playing" under a real
+instrument. Telling the two apart needs a level reading (MusicDemo does one) or the synth's own
+voices. Not decided.
 
 **Already built.**
 
@@ -1902,3 +1943,151 @@ public board; and no tab prints which circuit you are looking at.
 
 **If it keeps waiting:** nothing breaks. A new circuit's card is wrong until you leave and come back,
 and a newcomer cannot tell their circuit from Evan's public board.
+
+---
+
+## 31. The call-multiplayer, send-on-tap and floating-chat defaults — ✅ DECIDED 10 Dec: keep
+
+**Evan, 10 Dec 2026:** "Defaults: my answer is keep on all of them, including §28 (the floating
+line floats only for riders). Record them as decided in docs/OPEN-DECISIONS.md."
+
+Every default in the five groups below is kept as built, so nothing changes for anybody but §28's,
+which is built in this PR. Each group names the record that introduced it, and each item was
+checked against that record; where the wording put to Evan and what was built differ, what was
+built is recorded, and the difference is said beside it. "Still open", at the end, is not decided.
+
+### The Lab tour and the bus: the earlier four
+
+docs/2026-11-22-lab-tour.md, "For Evan — shipped on their defaults, 28 Nov 2026".
+
+1. **The line above the toy floats under the nav while it asks something on a clock, only for
+   riders** (§28, built in this PR). Never over a game you are seated in or a match you are
+   watching; after your no it floats for the rest of that phase, and stops once the bus has moved
+   on.
+2. **The two screen-reader sentences**, at most one each a stop, through the strip's one status
+   region: "Ann picked … for the next stop." and "Your turn to roll."
+3. **The leader hears "Bo is following you."** once per follow starting, and never a stop; a Stop
+   and a Follow again inside six seconds (`LEAD_SETTLE_MS`) is one follow to the screen reader.
+4. **When a follower learns the leader can see them**, as built: sighted, right after pressing (the
+   follow row says so); with a screen reader, before (every Follow is described by it). Stop undoes
+   it at once.
+
+### Bring friends (PR #501)
+
+docs/2026-11-22-lab-tour.md, Bring friends' "For Evan — defaults".
+
+1. **Idle followers move by themselves**, as before; Go without asking only removes the play hold.
+2. **The invite floats for 20 s** (`INVITE_PIN_MS`), then sits in its own place above the toy.
+3. **One invite after a lapse**, then quiet.
+4. **The invite floats again when your game ends**, for another 20 s, said once.
+5. **Go without asking is off until ticked**, and kept per browser.
+
+### Send on tap (PRs #499 and #504)
+
+docs/2026-11-30-lab-send-on-tap.md, "For Evan — defaults"; the numbers in brackets are that list's.
+
+- **Pool keeps its confirm**, "Take the shot / Aim again" (1).
+- **Backgammon keeps "Play this turn"** unless the roll is forced, which goes on one tap (2).
+- **Go's ending pass asks once**: "Pass…", then "Yes, pass and count" or "Keep playing" (3).
+- **Putt and Bowling send as you let go, and neither has an Undo**; a lost send keeps the throw for
+  Send again (4, 9).
+- **Sea battle's first shot keeps its confirm**, because it fixes your fleet: "Fire and keep this
+  fleet" / "Move my ships". Every later shot goes on the tap (10).
+- **A Yacht box that would score 0 asks "Cross out?" once**, in place; a second press crosses it
+  out, any other press only takes the question away (8).
+- **A forced move is pre-selected and played only on your own tap**, alone and at a call's table as
+  well as in a match (11).
+- **Keyboard focus never lands on "← Back to playing alone"** after a press: "Move my ships" hands
+  it to the ship being moved, and Sea battle's first shot by the keys to Move my ships (12, 14).
+- **The match corner's buttons stay clear of Back to top and of the floating chat** (15). Put to
+  Evan as "on phones"; as built, every corner stops 56 px short of its room's right edge below
+  820 px, and short of the chat while the chat floats, which is from 700 px up.
+
+### Trials ghost (PR #517)
+
+docs/2026-12-01-lab-trials-ghosts.md, "For Evan — defaults, 1 Dec 2026".
+
+1. **Ghosts run on your own clock**: a friend's ghost starts when you start, and waits while you
+   are paused or crashed.
+2. **It races each friend's best run this call**; a new call, or leaving Bike trials, starts from
+   nothing.
+3. **Runs over 2:30 aren't sent**, and the finish says so.
+4. **Up to 11 ghosts** (`MAX_CALL_GHOSTS`), in six colours, fastest first in the legend.
+5. **Trials counts as a shared toy**, so tours, 🎲 Surprise us, the bus's dice and Follow can go
+   there.
+
+### Floating chat (PRs #526 and #539)
+
+docs/2026-12-04-lab-chat-taps-through.md, "For Evan — defaults".
+
+1. **An idle floating chat lets taps through everywhere but its compose row.**
+2. **A mouse wakes it from the compose row**, not from anywhere over it. Since #539 (11 Dec), only a
+   mouse that came in through the row holds it, by its movement there rather than `:hover`.
+3. **On a touch screen only a tap in the box or a line arriving wakes it, never hover**, and the
+   solid look follows the same rule.
+4. **A friend's line makes the whole panel solid and a target for 6 s; your own line does not** (a
+   sent line rests the panel at once), and a press already under way finishes where it started.
+5. **The compose row is the residual**, and a collapsed idle chat is proposed, not built.
+
+Round 2's three (#526, 10 Dec):
+
+- **After a send the box keeps the focus** (a touch keyboard stays up for a second line), and the
+  panel rests until the next keystroke, a press in the row or a fresh focus.
+- **Escape does not rest it**: it clears and leaves the box, and the panel stays awake for the rest
+  of the typing's 6 s.
+- **A friend's line that arrives mid-press lights the panel once the press has ended**, and its 6 s
+  count from there; a press with no click is waited for 400 ms.
+
+#539's three (11 Dec). ⚠️ Proposed on 11 Dec at 3:17 AM EST, after the answer above; they say how
+default 2, which it kept, is held, and are recorded with it. Each is one line to overturn.
+
+- **A mouse holds the panel only if it came in through the compose row.** One that moves onto the
+  live log from outside, or rests where the panel appears, gets it for the friend's 6 s and no
+  longer.
+- **A mouse over the row that has not moved holds nothing until it moves there.**
+- **A press begun in the row and dragged out keeps the panel until the press ends**, as every other
+  change does (`useAfterPress`).
+
+### Still open
+
+**Live tables, step 5 (PR #529)** — new, and Evan's to answer; not decided by the answer above.
+docs/2026-11-23-lab-live-tables.md has no For Evan list for step 5 ("Step 5" and its "Left" are the
+record); these six are the PR's own "For Evan" list:
+
+- A starter whose link comes back after the role moved to a higher id takes it back at the same
+  epoch: one handover more, the same on every tab. Step 6 could wait a reply's round trip before
+  claiming instead.
+- A claim is never answered, only a tell is: answering claims too repaired nothing in any test and
+  costs frames.
+- The link waits 70 s for a cold relay, retries at 1, 2, 4, 8, 15 and 15 s, and calls the round
+  lost at 60 s.
+- Over a toy I am playing live, nothing of my pointer goes to the call, not even the page position.
+- `one-table` and `bad-room` both say "Something went wrong connecting to this table. Reload to
+  play." `too-many-places` says two tables or four tabs, read from the door.
+- `lab-full` still says "eight people" while the door counts sockets (one person's two tabs are two
+  of the eight).
+
+**The focus after a press in a match (11 Dec)** — new, and Evan's to answer: his bug (a) of 10 Dec,
+fixed by docs/2026-12-11-lab-focus-stays-in-match.md, whose "For Evan" list these four are. With
+it, the send-on-tap line above ("Keyboard focus never lands on "← Back to playing alone" after a
+press") holds for every press in a match rather than for Sea battle's two.
+
+- When a press in a match leaves nothing in the toy to press, the focus rests on the status line,
+  where Enter does nothing and Space only scrolls the page; Tab from there passes the bar's buttons
+  before the board.
+- It stays there when the answer gives the turn back (Ten thousand, Yacht's Roll again, Shut), as
+  after Sea battle's Fire, rather than following the board as it comes back.
+- Shadow box's round rests on its own grid, which is still in the toy.
+- A press inside the bar still hands on inside it, and a toy's own `data-focus-next` may still name
+  the bar.
+
+**On the same records, not named in the answer above**, so not recorded as decided here; each is
+shipped as built:
+
+- Send on tap (docs/2026-11-30-lab-send-on-tap.md): 5, when the match or the table takes Go's
+  question away the focus goes to the status line; 6, a "Pass…" that a new game turns into a plain
+  Pass keeps the focus; 7, a click on a match's status line gives the toy its keys; 13, a chosen
+  move's line names no button ("Your move is chosen and not sent yet.").
+- The tour (docs/2026-11-22-lab-tour.md, "For Evan — defaults, 30 Nov 2026"): a toy whose only
+  sharing is a beat-my-board link is not a stop; the games played only by turns are stops; a
+  follower waits on a toy you would each play alone, with no Go in the follow row.

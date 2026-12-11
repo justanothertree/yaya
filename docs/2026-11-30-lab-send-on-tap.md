@@ -224,9 +224,13 @@ runs are on the merged branch.
   call's game has stopped — carry on from here." after Bo closed his tab. After: the sentence is
   drawn from `asking`, so it is on screen exactly while the question is; gone in all of those, and
   still there when a look changes nothing (the control) and when Bo stands up (the move is still
-  Ann's, so the question rightly stays: measured for both seats). A rule's note from before the
-  question ("That point is taken.") is cleared by the press that asks, so it cannot come back when
-  the question goes.
+  Ann's, so the question rightly stays: measured for both seats). _Superseded 11 Dec 2026: Bo
+  standing up now takes the question away like the rest. Evan called the move it left Ann a bug —
+  with the other seat empty, "Yes, pass and count" ended and counted the game against nobody — so
+  an empty seat stops a versus game under way, and the focus goes to the line, "Waiting for
+  somebody to take the other seat." (`2026-12-11-lab-call-table-empty-seat.md`)._ A rule's note
+  from before the question ("That point is taken.") is cleared by the press that asks, so it
+  cannot come back when the question goes.
 - **Where the focus went when the question was taken away, and what the next key did.** Before,
   with Pass… pressed by Enter or by Space (the focus on Keep playing), at 375, 820 and 1440 alike:
   a resign or a time claim put it on ↻ Rematch, and the same key again sent
@@ -502,7 +506,8 @@ characters of `(pointer: coarse)` rules injected by hand; 1440 is a mouse.
   Choice did not move, and the sentence appeared under the card. A press on Choice posted nothing
   and put the 0 back; Yacht pressed twice then sent `{box: 'yacht'}`, once. At 820 and 1440 the
   same presses did the same, but only after Playwright had scrolled the box out from under the
-  floating chat (below, "Found in passing").
+  floating chat (below, "Found in passing"). (4 Dec: an idle floating chat now lets a press through
+  to the box except under its compose row; `2026-12-04-lab-chat-taps-through.md`.)
 - **Sea battle's first shot**: one shot at C3 posted nothing and showed "Fire and keep this fleet"
   (170–173×44) and "Move my ships" (123–126×44), sticky at 375, with Shuffle gone; "Fire and keep
   this fleet" then sent the shot with all five ships, once.
@@ -544,7 +549,12 @@ Screenshots of every state are in the scratch folder the probes ran from, not in
   under it when the page is scrolled down: `elementFromPoint` at the Yacht box's centre found
   `.lab-chat-empty`, and swept over every scroll position 8 px apart, the Yacht box was clear at 9
   of 147 at 820 and 10 of 129 at 1440. 3A's head measures the same (9 of 142, 10 of 122), so it
-  predates 3B; it matters more now that a zero in that box asks in place. Not changed here.
+  predates 3B; it matters more now that a zero in that box asks in place. Not changed here. (4 Dec:
+  changed since. An idle floating chat takes no taps but its compose row's, which has the Yacht box
+  under it at 16–18 of the 78–94 positions it is on screen; a live, focused or pointed-at chat
+  still takes them all. `2026-12-04-lab-chat-taps-through.md` has the sweep. 10 Dec: a focused one
+  no longer does once you have sent a line, your own line no longer wakes it, and nothing changes
+  under a press already under way; that file's §10.)
 - The match line for a chosen move still said "Send your move, or undo it and choose again." where
   the buttons say "Play this turn" (Backgammon) or "Fire and keep this fleet" (Sea battle's first
   shot), as it already did for Pool's "Take the shot". Not changed on 1 Dec; it was 3B's to fix,
@@ -600,7 +610,9 @@ pressing Shadow box's "✔ Play round 1" leaves the focus in the chat's "Say som
 because the press goes away and `focusRescue.ts` hands its focus to the nearest usable control,
 which there is the field. Measured the same on this merge, on 3B's head and on main (where the
 press proposes); at 1440 all three hand it to "← Back to playing alone". Whether a phone opens its
-keyboard for that focus is not something Chromium's emulation can show. Not changed here.
+keyboard for that focus is not something Chromium's emulation can show. Not changed here. (11 Dec:
+fixed with the rest of the bullet below; Shadow box's round now leaves the focus on its own grid,
+at every width, `2026-12-11-lab-focus-stays-in-match.md`.)
 
 ### The verifiers' findings, fixed (3 Dec 2026, 9:01–9:24 AM EST)
 
@@ -700,7 +712,12 @@ Left, with the verifiers' evidence, because each is on main and not 3B's:
 
 - **The floating match chat takes the clicks it is drawn over** ("Found in passing" above). Swept
   on main from 700 to 1440 px: up to 16 of Yacht's 20 controls, and Sea battle's cells, Go,
-  Chess, Draughts and Backgammon's points, are covered at some scroll position.
+  Chess, Draughts and Backgammon's points, are covered at some scroll position. (4 Dec: fixed for
+  an idle chat, all but under its compose row, which is left as the residual with a proposal;
+  `2026-12-04-lab-chat-taps-through.md`. 10 Dec: the two counts are of different sets. That file
+  counts Yacht's 18 enabled board controls, with the match bar's three buttons apart, and has 16
+  of the 18 under the chat at 700, re-measured since; the "20" came from a sweep of 3 Dec whose
+  build was lost before it said what it counted, so the 4 Dec figures are the ones to use.)
 - **A press that removes or disables itself hands the focus to the chat field at 375 and to "←
   Back to playing alone" from 700 px**, where the next Enter leaves the match: measured for Ten
   thousand, Yacht, Shut, Rock paper scissors, Codebreaker, later Sea battle shots and Shadow box,
@@ -708,7 +725,12 @@ Left, with the verifiers' evidence, because each is on main and not 3B's:
   `data-focus-next` naming the next control on each such press, as Shut's already does; it is
   every self-disabling press in the Lab rather than this step's. (Sea battle's **first** shot was
   missing from this list because it is not main's: main kept the focus in the toy, and 3B lost it
-  there twice. Fixed in the next section.)
+  there twice. Fixed in the next section.) (11 Dec: fixed, and not by a hint on each press. The
+  rescue went back up from the board into the match bar, which every match toy draws above it, and
+  took its last control: Back, or at 375 the chat's field, which sits in the bar there. The bar is
+  now set aside from the rescue's own choice (`data-focus-aside`) and its status line is where the
+  focus rests when nothing in the toy is left to press (`data-focus-rest`): 72 of 72 presses stayed
+  in the match in Chromium where main kept 0 of 72; `2026-12-11-lab-focus-stays-in-match.md`.)
 - **Backgammon's points are 23.95 px wide at 375**, under the 24 px floor (§2, and above).
 - **Preview fixture strings ship in the index chunk** (`preview-me`), on main's build as on this
   one; `src/dev` is untouched here.
@@ -738,7 +760,8 @@ With nothing usable left in the toy, `focusRescue.ts` went on past it.
   "Send move" handed it to "↕ Down" in the dock, which main still showed. MatchSend takes
   `sendFocus` beside `undoFocus`, and Sea battle's first shot names the status line, which reads
   "Sending your move…" and does nothing with Enter or Space. Later shots and every other toy's
-  Send keep the rescue's own choice, which is main's (below).
+  Send keep the rescue's own choice, which is main's (below). (11 Dec: that choice is the status
+  line too now, whenever nothing in the toy is left to press; `2026-12-11-lab-focus-stays-in-match.md`.)
 
 Three cases in `matchTurns.hook.test.tsx`, run with the rescue mounted, were written first and
 failed: the shot's at 10:37:06 with the focus on "← Back to playing alone" where Move my ships
@@ -868,6 +891,41 @@ everywhere, examining 164 to 369 controls, and two things that are not this chan
   first sweep's taps at 320 went 92 px low wherever the phone had panned that far, so 320 was swept
   again with the offset, 1:26–1:29 PM, and those are the figures above.
 
+  **Fixed 11 Dec 2026** (`claude/lab-match-page-320`, measured 7:31–7:50 AM EST on main
+  `5e113733`, after the floating chat of #526 and #539). The 356 was the chat's input.
+  `.lab-chat-form input` had `min-width: 0` from the start, which lets it shrink in a box with a
+  width of its own, the floating panel, but leaves its narrowest at its `size` attribute's twenty
+  characters, 215 px. Below 700 px the chat sits in the match bar, and the bar, the toy's wrapper
+  and `.lab` are grids with auto columns, as wide as that narrowest: chat 306, bar 332, page at
+  least 356 at every width under it. Where nothing panned it still ran the bar past its own room,
+  20 px at 360 and 5 at 375. `width: 0`, with a 96 px floor, takes the characters out (`lab.css`
+  has why). Playwright at the mobile preset's geometry with touch, against a dev server each, main
+  then the fix:
+  - Sea battle, Yacht, Backgammon and Pool at 320, 340, 360 and 375. Main lays out 356 at 320
+    and 340: 36 and 16 px sideways, 36 to 45 and 30 to 35 off the edge in `mobileAudit` (the nav
+    first), 22 to 41 and 7 to 27 controls past the phone's edge, and at the four widths the bar
+    60, 40, 20 and 5 px past `.lab`. The fix: the page is the phone's width at all four, the bar
+    inside its room, `mobileAudit` 0 sideways, off the edge, spilling and clipped after naming a
+    planted 16×16 button and a 600 px child. The chat's box is 155, 175, 195 and 210 px wide, a
+    tap focuses it, and a 23-character line typed into it is there with its end in view.
+  - Every match toy at 320. Main: all 38 the harness could stage lay out at 356 or wider
+    (Hearts 377, Spades 358). The fix: 34 are 320 exactly. Ultimate (332), Hearts (358) and
+    Spades (358) are as wide played alone, on main as well: their own boards, not this. Poker's
+    room runs 11 px past its box, inside the card, with the page at 320. Code breaker and Shadow
+    box were not staged (accepting needs a secret).
+  - Unchanged, main against the fix: at 700, 820 with the coarse rules injected, and 1440, the
+    floating chat's box, its idle pointer-events (none but the compose row's), what a press at the
+    box, Send and the log reaches, and a typed line, all identical. Sea battle's first shot at 320
+    to 390: Fire and keep this fleet 170×44 over Move my ships 123×44, none of either under the
+    arrow, and a tap on Move my ships' right end landed on it. The other six states were not run.
+  - Mutations: the old rule put back, red at 320 and 340 in all four (8 of 8); the floor kept
+    without `width: 0`, red. Without the floor, green at 320, and the box went on shrinking: 75 px
+    at 240, where the floor holds it at 96. It binds only below about 261 px (115 px of box at a
+    folded phone's 280).
+  - Why `mobileAudit`'s `spills` never named it: the chat's log scrolls on y, and a box that
+    scrolls on one axis computes `overflow-x: auto` too, so `.lab`, 60 px past its own box at 320,
+    held "a sideways scroller" and was excused. Not changed here.
+
 Sea battle's focus flows ran again on the fixed CSS at 360, 375, 390 and 820, 1:34–1:36 PM, with
 round 2's script: C3 by Enter put the focus on Move my ships with its ring, in view and on top at
 its centre, now on a second row at 414 and below; the key again put it on "Carrier · 5" with Shuffle
@@ -889,7 +947,8 @@ Four cases in `matchTurns.hook.test.tsx` close them:
   `data-focus-next`, whether chosen, sending, lost, or in a toy's own words. When it names `.a`
   and `.b`, they carry those.
 - **A later Sea battle shot.** Neither sea carries the attribute. C3 by the keys sends once, and
-  the rescue makes its own choice: in the Tab order, not the line.
+  the rescue makes its own choice: in the Tab order, not the line. (11 Dec: its own choice is the
+  line now, so the case asserts the line, and only the attribute check tells a hint apart.)
 - **A later shot's lost send.** Send again and Undo name nothing.
 - **Backgammon's Play this turn by the keys.** It carries no attribute, sends once, and leaves the
   focus to the rescue's choice, not the line.
@@ -910,7 +969,9 @@ test file alone changed:
 | X6c: Move my ships' hint (the ship) on every shot's Undo | 1 red    |
 
 With the attribute checks taken out of the two focus cases, their behavioural halves alone went
-red under X4 and X6: the focus landed on the line (1:07 PM).
+red under X4 and X6: the focus landed on the line (1:07 PM). (11 Dec: X6's no longer would,
+because the line is where the rescue now rests a later shot's focus by itself; Backgammon's case,
+whose focus goes to Walnut, still catches X4 by behaviour.)
 
 **Gates (1:41–1:47 PM EST), on the tree committed here.** `npm run typecheck` passed
 (1:41:00–1:41:47). `npm run lint` reported 0 problems (1:41:47–1:42:18). `npm run test` passed 489

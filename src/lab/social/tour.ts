@@ -457,8 +457,17 @@ export type FollowStep =
   | { do: 'wait'; why: 'settling'; at: number; stays?: 'seat' | 'match' }
   /** the leader is on a toy you would each play alone (routable): you stay, and the follow holds */
   | { do: 'wait'; why: 'solo'; toy: string; at?: undefined }
-  /** the leader moved and you stay, with a Go that keeps the follow */
-  | { do: 'offer'; toy: string; why: 'seat' | 'match' | 'playing' | 'offered' }
+  /**
+   * the leader moved and you stay, with a Go that keeps the follow. `already`: they did NOT move —
+   * the toy is the one they were on when you pressed Follow (followStep's `atPress`), so the words
+   * say where they are, never that they went there (bug d, Evan 10 Dec 2026)
+   */
+  | {
+      do: 'offer'
+      toy: string
+      why: 'seat' | 'match' | 'playing' | 'offered'
+      already?: true
+    }
   /** move to the leader's toy, keeping the follow */
   | { do: 'go'; toy: string }
 
@@ -483,6 +492,8 @@ export type FollowStep =
  * 3. WAIT while the leader's toy settles (settleMs, scaled by what a move there costs) — saying
  *    what will hold you after it (`stays`: the seat before the match, as the invite's label does),
  *    so the row never promises "You'll follow" to somebody step 4 will keep (review, 1 Dec 2026).
+ *    Never on the toy the leader was on at the press (`atPress`, below): nothing has moved there to
+ *    settle, and the row would say "Amy is moving" about somebody standing still.
  * 4. OFFER, never move, when you are in something a move would throw away: a seat in an unfinished
  *    call-table game, or a match you are viewing (the address would be rebuilt without it).
  *    ⚠️ AFTER THE SETTLE (Bring friends, 30 Nov 2026), so a leader clicking through four toys is one
@@ -504,6 +515,15 @@ export type FollowStep =
  * or a match. It is spent on the first ask, whatever that answers — a press made while the leader is
  * away, or on a toy you would each play alone, is not a standing pass for their next toy minutes
  * later (useFollow): that one settles like any other move.
+ *
+ * ⚠️ AN OFFER ON THE TOY THE LEADER WAS ON AT THE PRESS IS NOT ABOUT A MOVE (bug d, Evan 10 Dec
+ * 2026: "Follow says 'Amy went to Yacht' when Amy never moved"). Pressing Follow from a seat or a
+ * match offers the leader's toy at once, and every offer read "Amy went to Yacht" — about somebody
+ * who had been there all along. `atPress` is that toy, for as long as the leader names no other
+ * (useFollow keeps it; going quiet and coming back is not naming another), and an offer on it says
+ * so (`already`) on every ask, not only the first: a seat, a play or the offer itself can hold you
+ * on a later ask too, and a flag spent with `first` would turn "is on" into "went to" the next time
+ * anything was asked.
  */
 export function followStep(a: {
   onRoster: boolean
@@ -525,8 +545,16 @@ export function followStep(a: {
   lastPlay: number
   /** the toy already offered for this leader move */
   offered: string | null
-  /** the toy your last follow move took you away from, and when */
+  /**
+   * the toy your last move IN THIS FOLLOW took you away from, and when. ⚠️ NEVER ONE MADE WHILE
+   * FOLLOWING SOMEBODY ELSE (useFollow drops it when you press Follow): kept across a switch, a
+   * friend who had stood on that toy all along read as "you swapped places", and then as having
+   * "went to" it (bug d, Evan 10 Dec 2026)
+   */
   left?: { toy: string; at: number } | null
+  /** the leader's toy when you pressed Follow, while they have named no other since: an offer on
+      it is `already` (above) */
+  atPress?: string
   /** whether your id sorts before the leader's: on a crossing, the first one goes */
   goesFirst?: boolean
   /** Go without asking (following.ts's followAuto): playing and an earlier offer do not hold you */
@@ -545,22 +573,23 @@ export function followStep(a: {
   if (!routable(toy)) return { do: 'wait', why: 'solo', toy }
   if (a.hidden) return { do: 'wait', why: 'hidden' }
   const settle = settleMs(a.people, sendsFor(toy))
-  if (!a.first) {
+  if (!a.first && toy !== a.atPress) {
     const ready = a.since + settle
     if (a.now < ready) {
       const stays = leavesNow(a.seated, a.inMatch)
       return { do: 'wait', why: 'settling', at: ready, ...(stays ? { stays } : {}) }
     }
   }
-  if (a.seated) return { do: 'offer', toy, why: 'seat' }
-  if (a.inMatch) return { do: 'offer', toy, why: 'match' }
-  if (a.offered === toy && !a.auto) return { do: 'offer', toy, why: 'offered' }
+  const offer = (why: Extract<FollowStep, { do: 'offer' }>['why']): FollowStep =>
+    toy === a.atPress ? { do: 'offer', toy, why, already: true } : { do: 'offer', toy, why }
+  if (a.seated) return offer('seat')
+  if (a.inMatch) return offer('match')
+  if (a.offered === toy && !a.auto) return offer('offered')
   if (a.left && a.left.toy === toy && !a.goesFirst) {
     const until = a.left.at + 2 * settle
     if (a.now < until) return { do: 'wait', why: 'crossed', at: until }
   }
-  if (!a.first && !a.auto && a.now - a.lastPlay < PLAY_HOLD_MS)
-    return { do: 'offer', toy, why: 'playing' }
+  if (!a.first && !a.auto && a.now - a.lastPlay < PLAY_HOLD_MS) return offer('playing')
   return { do: 'go', toy }
 }
 
@@ -577,7 +606,7 @@ export const INVITE_PIN_MS = 20_000
  */
 export type Invite = {
   toy: string
-  /** the line's words: "👣 Evan went to Chess" */
+  /** the line's words: "👣 Evan went to Chess", or "👣 Evan is on Chess" when Evan did not move */
   text: string
   /** the button's: "Join Evan in Chess", or what pressing it leaves */
   label: string
@@ -627,6 +656,8 @@ export function inviteOf(
 ): Invite | null {
   if (!s || s.do !== 'offer' || !routable(s.toy)) return null
   const t = a.toyName(s.toy)
+  /* where the leader is, when they did not move (followStep's `already`) */
+  const news = `${a.name} ${s.already ? 'is on' : 'went to'} ${t}`
   const leaves = leavesNow(a.seated, a.inMatch)
   const label = joinLabel(a.name, t, leaves)
   const why =
@@ -637,11 +668,11 @@ export function inviteOf(
         : 'You stayed'
   return {
     toy: s.toy,
-    text: `👣 ${a.name} went to ${t}`,
+    text: `👣 ${news}`,
     label,
     ...(leaves ? { leaves } : {}),
     pin: !leaves && a.now < a.madeAt + INVITE_PIN_MS,
-    said: `${a.name} went to ${t}. ${why}: ${label} is above the toy.`,
+    said: `${news}. ${why}: ${label} is above the toy.`,
   }
 }
 

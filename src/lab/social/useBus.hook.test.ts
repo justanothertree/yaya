@@ -114,7 +114,7 @@ const TOYS = new Map(
     id[0].toUpperCase() + id.slice(1),
   ]),
 )
-const NAMES: Record<string, string> = { ann: 'Ann', bo: 'Bo', cy: 'Cy' }
+const NAMES: Record<string, string> = { ann: 'Ann', bo: 'Bo', cy: 'Cy', dee: 'Dee' }
 
 /** a friend's page: the same rules, its own consent and hops, as bus.test.ts's party() keeps */
 type Friend = {
@@ -725,6 +725,56 @@ describe('useBus: Catch up goes to the stop the bus is at (catchUpToy)', () => {
     expect(catchUp).toBeDefined()
     act(() => net.hook.result.current.act(catchUp!))
     expect(net.goes).toEqual(['tides'])
+  })
+})
+
+describe('useBus: the line above the toy floats only for a rider (§28)', () => {
+  /*
+   * docs/OPEN-DECISIONS.md §28: Evan chose "Float it only for riders", 10 Dec 2026. Bo is on the
+   * call and has never boarded, so the window offers him Take me there and the departure Come too,
+   * and nothing he can press is a no. Asked of the hook itself, every 100 ms of a whole stop: what
+   * the line above his toy asks him, and whether it floats.
+   */
+  it('Bo, never on the bus, sees it in place all stop; his first yes boards him, and it floats', () => {
+    const net = call(['ann', 'cy', 'dee'])
+    const above = () => net.hook.result.current.model?.above ?? null
+    const seen = new Set<string>()
+    const look = () => {
+      const a = above()
+      if (a?.buttons.length) seen.add(`${a.buttons[0].act} ${a.pin ? 'floats' : 'in place'}`)
+    }
+    net.run(KNOBS.START_MS + 200)
+    net.start('ann')
+    net.rollAndPick(['fourrow', 'swarm', 'aurora'], 'swarm')
+    net.answer('cy', true)
+    net.answer('dee', true)
+    /* stop 1: from the window to the last rider landing, Bo pressing nothing */
+    net.runUntil(() => {
+      const landed = net.host().stops.length === 1 && now() >= landedAt(net.host(), 4)
+      if (!landed) look()
+      return landed
+    })
+    expect([...seen].sort()).toEqual(['come in place', 'take in place'])
+    expect(net.host().went.length).toBe(3)
+    expect(net.hook.result.current.model?.view.myToy).toBe(HOME)
+
+    /* stop 2's window, still not on the bus: in place; then his first Take me there */
+    seen.clear()
+    net.rollAndPick(['tides', 'boids', 'orbit'], 'tides')
+    look()
+    expect([...seen]).toEqual(['take in place'])
+    press(net, take(net))
+    net.runUntil(() => net.hook.result.current.model?.riding === true)
+    /* the host's state has him on the bus, so his way back — Stay here — floats like anybody's */
+    expect(above()).toMatchObject({ buttons: [{ act: 'stay' }], pin: true })
+    net.runUntil(() => net.host().stops.length === 2 && now() >= landedAt(net.host(), 4) + 500)
+    expect(net.hook.result.current.model?.view.myToy).toBe('tides')
+
+    /* stop 3's window: a rider's, floating */
+    seen.clear()
+    net.rollAndPick(['orbit', 'boids', 'aurora'], 'orbit')
+    look()
+    expect([...seen]).toEqual(['take floats'])
   })
 })
 

@@ -18,13 +18,23 @@
 
 export type TapId = 'mic' | 'peers' | 'ring' | 'local' | 'music' | 'shared' | 'instrument'
 
-export type TapInfo = { id: TapId; label: string }
+export type TapInfo = {
+  id: TapId
+  label: string
+  /**
+   * In the registry for the rest of the visit once it exists, sounding or not — so for this one
+   * "live" cannot answer "is anything playing". See `countsAsPlaying`.
+   */
+  standing?: true
+}
 
 /** Every source a consumer could offer, whether or not it is live right now. */
 export const TAPS: TapInfo[] = [
   { id: 'mic', label: 'Your mic' },
   { id: 'peers', label: 'Everyone else' },
-  { id: 'ring', label: 'Ringtone' },
+  // Standing: ringtone.ts `audio()` registers this bus at the visit's first pointerdown or keydown
+  // (App arms it for everybody) and never takes it away, because it is the ring's only way out.
+  { id: 'ring', label: 'Ringtone', standing: true },
   // Separate from 'mic' on purpose: that one is the call's own analyser and disappears when the
   // call ends. This is a mic opened by whoever wanted to watch it, and it must not be torn down
   // by somebody else hanging up.
@@ -33,7 +43,8 @@ export const TAPS: TapInfo[] = [
   { id: 'music', label: 'Music' },
   // Whatever another tab or window is playing, via screen share with audio ticked.
   { id: 'shared', label: 'Tab audio' },
-  // The instrument room's synth — registers itself the moment a note is played.
+  // The instrument room's synth — registers itself the moment a note is played, in that room or
+  // any other, and goes only when the Instrument room unmounts (see `countsAsPlaying`).
   { id: 'instrument', label: 'Instrument' },
 ]
 
@@ -58,6 +69,30 @@ export function hasTap(id: TapId): boolean {
 /** Which sources are live, so a picker can say so rather than offering a dead option. */
 export function liveTaps(): TapId[] {
   return TAPS.map((t) => t.id).filter((id) => sources.has(id))
+}
+
+/**
+ * Whether a source being registered is taken to mean something is PLAYING: false for a standing
+ * tap, true for the rest.
+ *
+ * ⚠️ REGISTERED IS NOT PLAYING FOR THE RINGTONE. The ring's bus is registered by the first click
+ * or key press of every visit and stays. Counted as something playing, it made every visualiser
+ * stage after that first press a stage with something on it: no ways out, no "nothing playing"
+ * line, controls ducking away over an empty picture. On a cold load the press on Open a track
+ * took its own button away before the click arrived. A picker may still list it, because it can
+ * be chosen and read, but "is anything on" must not count it.
+ *
+ * ⚠️ AND "TRUE" IS ONLY AS GOOD AS THE PRODUCER'S UNREGISTER, which is not good for the
+ * instrument. A call, a mic and a track are taken away when they are stopped (a PAUSED track is
+ * not, the same question in miniature). The synth registers at its first note anywhere — the
+ * home page's keys, its sequencer, the demos — and only `closeSynth`, when the Instrument room
+ * unmounts, takes it away, so after a note played outside that room this answers true over
+ * silence. It is not standing, because it may really be sounding while somebody watches; telling
+ * the two apart needs a level or the synth's own voices, and that is an open decision
+ * (OPEN-DECISIONS §30e).
+ */
+export function countsAsPlaying(id: string): boolean {
+  return !TAPS.some((t) => t.id === id && t.standing)
 }
 
 export function subscribeTaps(fn: () => void): () => void {

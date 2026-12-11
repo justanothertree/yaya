@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { hintsOf, nextUsable } from './focusRescue'
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it } from 'vitest'
+import { hintsOf, nextUsable, rescueFocus } from './focusRescue'
 
 describe('where the focus goes when its control is gone', () => {
   const still = (gone: string[]) => (x: string) => !gone.includes(x)
@@ -23,5 +24,97 @@ describe('where the focus goes when its control is gone', () => {
     expect(hintsOf('.a:not(:disabled) || .b ||  .c ')).toEqual(['.a:not(:disabled)', '.b', '.c'])
     expect(hintsOf(null)).toEqual([])
     expect(hintsOf('  ')).toEqual([])
+  })
+})
+
+/**
+ * The watcher itself, on a page shaped like the Lab's: a toy alone, and a toy in a match, whose bar
+ * comes first and is set aside (`data-focus-aside`) with its status line as the resting place
+ * (`data-focus-rest`), as MatchBar draws them. A press is the focus on a control and then that
+ * control disabled or removed, which is what a press that goes away does.
+ */
+describe('the watcher, alone and in a match', () => {
+  let stop = () => {}
+  afterEach(() => {
+    stop()
+    document.body.innerHTML = ''
+  })
+  const BAR = `<div class="match-bar" data-focus-aside>
+    <p class="mc-line" tabindex="-1" data-focus-rest>Your move.</p>
+    <button>Resign…</button><button>🔗 Copy link</button><button>← Back to playing alone</button>
+    <input aria-label="Chat with Bo: your line">
+  </div>`
+  const toy = (html: string) => {
+    document.body.innerHTML = `<button>Elsewhere on the page</button><div class="lab-toy">${html}</div>`
+    stop = rescueFocus(document.querySelector<HTMLElement>('.lab-toy')!)
+  }
+  const el = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>('button, input, p')].find(
+      (x) => (x.getAttribute('aria-label') ?? x.textContent) === name,
+    )!
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+  /** focus `name`, then take the listed controls away (disabled, or `removed`) as its press does */
+  const pressed = async (name: string, disabled: string[], removed: string[] = []) => {
+    el(name).focus()
+    for (const d of disabled) (el(d) as HTMLButtonElement).disabled = true
+    for (const r of removed) el(r).remove()
+    await settle()
+  }
+  const at = () => {
+    const a = document.activeElement as HTMLElement | null
+    return !a || a === document.body ? 'the page' : (a.getAttribute('aria-label') ?? a.textContent)
+  }
+
+  it('alone, a press that goes away hands on forward, then back, as on 12 Nov', async () => {
+    toy('<button>A</button><button>B</button><button>C</button>')
+    await pressed('B', ['B'])
+    expect(at()).toBe('C')
+    await pressed('C', ['C'])
+    expect(at()).toBe('A')
+  })
+
+  it('alone, with nothing left it waits on the page, and takes the first control that comes', async () => {
+    toy('<button>Start</button><div class="later"></div>')
+    await pressed('Start', [], ['Start'])
+    expect(at()).toBe('the page')
+    document.querySelector('.later')!.innerHTML = '<button>Again</button>'
+    await settle()
+    expect(at()).toBe('Again')
+  })
+
+  it('in a match, a move that leaves nothing on the board rests on the status line', async () => {
+    toy(`${BAR}<button>A1</button><button>A2</button>`)
+    await pressed('A2', ['A1', 'A2'])
+    // not the chat's field (the bar's last control at 375), nor Back, nor the page
+    expect(at()).toBe('Your move.')
+  })
+
+  it('in a match, a move that leaves something on the board goes to it, and never back into the bar', async () => {
+    toy(`${BAR}<button>A1</button><button>A2</button><button>Wood</button>`)
+    await pressed('A2', ['A1', 'A2'])
+    expect(at()).toBe('Wood')
+    // and back, past the bar: the last thing still usable before it on the board
+    document.querySelector('.lab-toy')!.insertAdjacentHTML('beforeend', '<button>Shot</button>')
+    ;(el('A1') as HTMLButtonElement).disabled = false
+    await pressed('Shot', ['Shot', 'Wood'])
+    expect(at()).toBe('A1')
+  })
+
+  it('in a match, a press in the bar still hands on in the bar, as before', async () => {
+    toy(`${BAR}<button>A1</button>`)
+    await pressed('Resign…', [], ['Resign…'])
+    expect(at()).toBe('🔗 Copy link')
+  })
+
+  it('in a match, a hint that names nothing there rests on the line rather than the page', async () => {
+    toy(`${BAR}<button data-focus-next=".gone">A1</button>`)
+    await pressed('A1', ['A1'])
+    expect(at()).toBe('Your move.')
+  })
+
+  it('a hint may still name anything, the bar included', async () => {
+    toy(`${BAR}<button data-focus-next=".match-bar button">A1</button><button>Wood</button>`)
+    await pressed('A1', ['A1'])
+    expect(at()).toBe('Resign…')
   })
 })

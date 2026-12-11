@@ -39,12 +39,14 @@ import { applyCursorSkin, isCursorSkin, type CursorSkin } from './ui/cursorSkin'
 import {
   SECTION_ALIASES,
   SECTION_TITLES,
+  landingOf,
   menuFor,
   navFor,
   sectionOf,
   type Section,
 } from './nav/places'
 import { NavStrip, STRIP_HERE } from './nav/NavStrip'
+import { useLanding } from './nav/useLanding'
 import { whenFollowed } from './nav/followHere'
 import { isTypingTarget } from './nav/typing'
 import {
@@ -331,8 +333,6 @@ if (import.meta.env.DEV) {
 }
 
 export default function App() {
-  const initialSection: Section = sectionOf(window.location.hash)
-  const [active, setActive] = useState<Section>(initialSection)
   // boot from the persisted session + last-confirmed flags (verified in the background)
   const [boot] = useState(() => {
     const uid = hasFinanceSupabaseEnv() ? peekPersistedUserId() : null
@@ -341,16 +341,6 @@ export default function App() {
   const uidRef = useRef<string | null>(boot.uid)
   // DEV member preview (previewMember): render the signed-in UI with fake data, no login
   const [isFinanceAuthed, setIsFinanceAuthed] = useState(!!boot.uid || previewMember)
-  /**
-   * ⚠️ TIME ON THE SITE, RECORDED HERE BECAUSE THIS IS WHERE THE ROOM IS KNOWN. Asked for as the
-   * online time and which module, which are one thing — see chronicle/useVisits. It writes
-   * finished spans a heartbeat extends, so it never touches the single open-entry slot the
-   * hand-started timer owns, and it stops counting the moment the tab is not being looked at.
-   *
-   * ⚠️ AND ONLY FOR A SIGNED-IN MEMBER. A visitor has no account to write to and nothing here
-   * leaves the browser for one — the hook returns before any call when authed is false.
-   */
-  useVisits(SECTION_TITLES[active] ?? null, isFinanceAuthed)
   const [isAdmin, setIsAdmin] = useState(boot.flags?.admin ?? false)
   /**
    * May this viewer edit the home page — used by BOTH the normal page and the canvas window, so
@@ -387,6 +377,27 @@ export default function App() {
     }),
     [isFinanceAuthed, suspended, isAdmin, canFinance],
   )
+  /**
+   * The room on screen. A member opening the bare address starts on Feed and everybody else on
+   * the room the hash names (landingOf, §30a); nav/useLanding.ts puts that right if the stored
+   * session turns out not to be what this first paint assumed, and `land` is the same choice
+   * made straight after signing in.
+   *
+   * ⚠️ BELOW `viewer` BECAUSE IT IS DECIDED BY IT. It used to be the first state in App, read
+   * from the hash alone, when who was looking made no difference to where a visit began.
+   */
+  const [active, setActive] = useState<Section>(() => landingOf(window.location.hash, viewer))
+  const land = useLanding(viewer, active, setActive)
+  /**
+   * ⚠️ TIME ON THE SITE, RECORDED HERE BECAUSE THIS IS WHERE THE ROOM IS KNOWN. Asked for as the
+   * online time and which module, which are one thing — see chronicle/useVisits. It writes
+   * finished spans a heartbeat extends, so it never touches the single open-entry slot the
+   * hand-started timer owns, and it stops counting the moment the tab is not being looked at.
+   *
+   * ⚠️ AND ONLY FOR A SIGNED-IN MEMBER. A visitor has no account to write to and nothing here
+   * leaves the browser for one — the hook returns before any call when authed is false.
+   */
+  useVisits(SECTION_TITLES[active] ?? null, isFinanceAuthed)
   const [theme, setTheme] = useState<'light' | 'dark' | 'alt'>(() => {
     const saved = localStorage.getItem('theme') as 'light' | 'dark' | 'alt' | null
     if (saved) return saved
@@ -1270,6 +1281,10 @@ export default function App() {
   }, [active])
 
   // Read hash when it changes (deep links + back/forward)
+  /* ⚠️ sectionOf, NOT landingOf, and it has to be. A bare address only arrives here by Back to
+     the entry a visit began on, or from supabase-js clearing a sign-in link's tokens. Back is
+     somebody asking for the page they were on, not for a fresh landing; and the sign-in link is
+     useLanding's to put right, once the session it carried has actually arrived. */
   useEffect(() => {
     const onHash = () => setActive(sectionOf(window.location.hash))
     window.addEventListener('hashchange', onHash)
@@ -1333,10 +1348,16 @@ export default function App() {
       return
     }
 
+    /* ⚠️ THE ONE "AFTER SIGNING IN" THERE IS, and it is a landing rather than a step (§30a): a
+       member goes where the bare address would take them, Feed, and `#signin` is REPLACED. It
+       used to push `#home`, so Back from home went to `#signin` and this sent you forward again —
+       a Back button that could never get past the sign-in page. The other doors into an account
+       keep their own rooms: a reset link lands on Account (landReset above), and a new member's
+       invite page offers its own two. */
     if (financeConfigured && active === 'signin' && isFinanceAuthed) {
-      setActive('home')
+      land()
     }
-  }, [active, isFinanceAuthed, canFinance, suspended])
+  }, [active, isFinanceAuthed, canFinance, suspended, land])
 
   /**
    * Arrow keys move between sections.

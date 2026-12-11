@@ -413,6 +413,22 @@ ones. Each defect below had a test (or, for the CSS, a pixel reading) that was r
   clock stops when you go down (`d65870ea`), which a waiting ghost now makes visible; the call dock
   spills its box with twelve on the call; `mobile-audit.js`'s `id()` gives two planted elements one
   id at 375; "Preview You" in `dist`.
+  - **11 Dec 2026, the crash hint is fixed** (#545). It now reads "Crashed! The clock stops while
+    you are down. ↺ Back to the flag puts you on the bike at the last flag you passed, or at the
+    start." and lives in `trialsHint.ts`, where `trials.test.ts` holds it against a crash ridden in
+    the engine: the clock stops in the 60th the head touches, stands for five seconds of lying there
+    while the bike slides on, and goes on from the same reading after ↺, nothing added. "Or at the
+    start" is new too: before the first flag, ↺ puts the bike at the start, where no flag stands.
+    The other three items here are untouched.
+  - **11 Dec 2026, the call dock no longer spills its box** (#546). Only a phone's dock wrapped;
+    from 641 px up it was one row of seven buttons and a volume, which fill its 26rem alone, so the
+    call's name was 0 px wide at 1440 and 820 and anything more ran out: the 91 px and 97 px above,
+    and 832 px with eleven of the twelve sharing, Leave off the screen. It wraps at every width
+    now: 87 px tall at 1440 with two or twelve on the call, 164 px with eleven sharing, nothing
+    past it at 1440, 820 or 375. The roster and the audio dock were placed for a one-row dock and
+    already sat in a phone's (67 px with eleven sharing, 35 px over the call's name); both now sit
+    above its real height. `CallDock.rows.test.ts` holds the cascade. The other two items, `id()`
+    and "Preview You", are untouched.
 
 The gap-fall fix was checked through the recorder TrialsDemo records with, in vitest, and not by
 riding into the gap in a browser.

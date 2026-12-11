@@ -216,7 +216,15 @@ export const LOST_ROUND =
 
 /* ── step 11: the door says no ─────────────────────────────────────────────────────────────── */
 
-/** the relay door's refusals (step 3's codes), the connection gate's, and a game body's version */
+/**
+ * Every refusal the relay can give a Lab socket — the door's (step 3's codes, labDoor.mjs's SAY),
+ * the connection gate's, and a relay holding all its rooms — and a game body's version.
+ * liveWords.test.ts reads the relay's own list, so a code added there and not here goes red.
+ *
+ * `one-table` and `bad-room` are this browser's mistake, never the person's: a link per table
+ * visit never meets the first, and a code chairs.ts accepted never meets the second. They still
+ * have words, so a link that met one would say something true rather than nothing.
+ */
 export type Refusal =
   | 'not-friends'
   | 'door-unavailable'
@@ -225,6 +233,11 @@ export type Refusal =
   | 'members-only'
   | 'rate-limited'
   | 'version'
+  | 'too-many-places'
+  | 'too-many-rooms'
+  | 'one-table'
+  | 'bad-room'
+const OUR_MISTAKE = 'Something went wrong connecting to this table. Reload to play.'
 export const REFUSED: Record<Refusal, string> = {
   'not-friends': "You can't join this table: somebody at it isn't your friend on the site.",
   'door-unavailable': "Couldn't check who's at this table just now. Trying again…",
@@ -234,6 +247,12 @@ export const REFUSED: Record<Refusal, string> = {
   'members-only': 'Sign in to play at a table.',
   'rate-limited': 'Too many connections from here. Waiting a minute before trying again.',
   version: 'Somebody at this table is on a newer version of the Lab. Reload to play together.',
+  /* one account's places across the relay, as labDoor.mjs's LAB counts them (tables, tabs) */
+  'too-many-places':
+    "You're connected to the game server in too many places already. Two tables or four tabs at once is the most; close one to play here.",
+  'too-many-rooms': 'The game server is full right now. Try again in a few minutes.',
+  'one-table': OUR_MISTAKE,
+  'bad-room': OUR_MISTAKE,
 }
 /** `door-unavailable` after its three tries, with TRY_AGAIN */
 export const DOOR_GAVE_UP = "Couldn't check who's at this table."

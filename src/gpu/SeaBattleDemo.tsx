@@ -566,9 +566,11 @@ export function SeaBattleDemo() {
           )}
         </div>
         {/* ⚠️ Move my ships brings back the fleet's controls, which were hidden while the shot
-            waited, so the rescue alone would send the focus back up the page to the match bar,
-            where the next Enter left the match: it names the ship being moved instead. Fire
-            leaves nothing usable in the toy while the shot flies, so it names the status line */}
+            waited, so the rescue alone sent the focus back up the page to the match bar, where the
+            next Enter left the match (3 Dec; since 11 Dec it never chooses the bar, and alone it
+            chooses 🎲 Shuffle my fleet): it names the ship being moved instead. Fire leaves
+            nothing usable in the toy while the shot flies, so it names the status line, where the
+            rescue alone now rests it too */}
         <MatchSend
           lm={lm}
           send={placed ? undefined : 'Fire and keep this fleet'}
