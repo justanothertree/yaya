@@ -10,6 +10,7 @@ import { Toast } from '../circuit/ui/Toast'
 import { BoardLoad } from '../circuit/ui/BoardLoad'
 import { useScrollFade } from '../hooks/useScrollFade'
 import { previewMember, PREVIEW_GROUPS } from '../dev/previewMember'
+import { useViewGroup } from '../circuit/useViewGroup'
 
 type RTab = 'reviews' | 'watchlist'
 const TAB_KEY = 'ratings_tab'
@@ -81,22 +82,8 @@ export function Ratings({ authed = false }: { authed?: boolean }) {
     return () => window.removeEventListener('hashchange', onHash)
   }, [setTab])
 
-  // one shared circuit filter across the whole app (same key the Circuit uses)
-  const [viewGroup, setViewGroup] = useState<string>(() => {
-    try {
-      return localStorage.getItem('circuit_view_group') ?? ''
-    } catch {
-      return ''
-    }
-  })
-  const pickGroup = (g: string) => {
-    setViewGroup(g)
-    try {
-      localStorage.setItem('circuit_view_group', g)
-    } catch {
-      /* ignore */
-    }
-  }
+  // one shared circuit filter across the whole app, kept in step with the Circuit (see useViewGroup)
+  const [viewGroup, pickGroup] = useViewGroup()
   // Same rule as the Circuit — both screens share the circuit_view_group key. Apply the
   // saved filter only when it names a circuit we can see, rather than erasing it, so a
   // member's choice survives a signed-out visit. Full reasoning in Circuit.tsx.
@@ -106,19 +93,34 @@ export function Ratings({ authed = false }: { authed?: boolean }) {
     if (viewGroup && authed && groups.length && !groups.some((g) => g.id === viewGroup)) {
       pickGroup('')
     }
-  }, [groups, viewGroup, authed])
+  }, [groups, viewGroup, authed, pickGroup])
 
-  const groupPicker = groups.length > 1 && (
+  /**
+   * The Circuit's picker and its "Showing …" line, under the Circuit's rule: from ONE circuit up.
+   *
+   * ⚠️ THIS WAITED FOR TWO AFTER THE CIRCUIT STOPPED DOING SO (OPEN-DECISIONS §30f), and the two
+   * share one choice. A member with one circuit could pick it in the Circuit and then find Reviews
+   * here narrowed to it, with no picker to undo it and nothing saying it was on. Width rules as in
+   * Circuit.tsx: a select cannot wrap, so a long name clips in it and is read in full on the line.
+   */
+  const groupPicker = groups.length > 0 && (
     <label
       className="muted"
-      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem' }}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '0.35rem',
+        fontSize: '0.8rem',
+        maxWidth: '100%',
+      }}
       title="Show just one of your circuits"
     >
       👥
       <select
         value={activeGroup}
         onChange={(e) => pickGroup(e.target.value)}
-        style={{ padding: '0.25rem 0.4rem' }}
+        aria-label="Which circuit to show"
+        style={{ padding: '0.25rem 0.4rem', minWidth: 0 }}
       >
         <option value="">All circuits</option>
         {groups.map((g) => (
@@ -129,6 +131,8 @@ export function Ratings({ authed = false }: { authed?: boolean }) {
       </select>
     </label>
   )
+  // read from `activeGroup`, never the stored choice, exactly as the Circuit's line is
+  const viewing = groups.find((g) => g.id === activeGroup)?.name ?? 'All circuits'
 
   const tabs: { id: RTab; label: string }[] = [
     { id: 'reviews', label: '📝 Reviews' },
@@ -145,18 +149,26 @@ export function Ratings({ authed = false }: { authed?: boolean }) {
           Ratings
         </h2>
         <span className="muted cz-subtitle" style={{ fontSize: '0.85rem' }}>
-          reviews &amp; watchlist, shared with your circles
+          reviews &amp; pool
         </span>
         {/* filter sits on the title line, matching the Circuit */}
         {/* ⚠️ Reviews only. The pool used to be scoped by this same circuit filter and is now
             scoped by its own audience (see Watchlist.tsx), so leaving the picker up on that tab
             would be a control that visibly does nothing. */}
+        {/* no inline margin: the class pushes it right on a desktop and a phone rule packs it
+            left, which an inline `marginLeft: 'auto'` here used to overrule (see .cz-head-filter) */}
         {tab === 'reviews' && groupPicker && (
-          <span className="cz-head-filter" style={{ marginLeft: 'auto' }}>
+          <span className="cz-head-filter" style={{ minWidth: 0 }}>
             {groupPicker}
           </span>
         )}
       </div>
+      {/* Reviews only, for the picker's reason: the pool has its own audience and ignores this */}
+      {tab === 'reviews' && groups.length > 0 && (
+        <p className="cz-viewing">
+          <span className="muted">Showing</span> <strong>{viewing}</strong>
+        </p>
+      )}
 
       <div
         className="cz-toolbar"

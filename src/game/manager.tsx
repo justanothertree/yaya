@@ -26,7 +26,7 @@ import {
 } from './leaderboard'
 import type { LeaderboardEntry, Mode, Point, Settings, TrophyCounts } from './types'
 import { ChallengeFriend } from './ChallengeFriend'
-import { beatMessage, beatTargetOf } from './challenge'
+import { beatTargetOf, tellBeat } from './challenge'
 import { autoPlayerName } from './playerId'
 import { getSupabaseClient } from '../finance/client'
 import { SpectatorView } from './SpectatorView'
@@ -2297,6 +2297,8 @@ export function GameManager({
   /** set when a run actually beats it, so the celebration can offer to tell them */
   const [beatWon, setBeatWon] = useState<{ mine: number; theirs: number; who: string } | null>(null)
   const [beatTold, setBeatTold] = useState(false)
+  /** why the last Tell them did not go, said beside the button */
+  const [beatTellErr, setBeatTellErr] = useState<string | null>(null)
   useEffect(() => {
     const t = beatTargetOf(window.location.hash || '')
     if (t) {
@@ -2315,13 +2317,10 @@ export function GameManager({
    */
   const tellThem = useCallback(async () => {
     if (!beatWon) return
-    const sb = getSupabaseClient()
-    const dm = await sb.rpc('open_dm', { p_username: beatWon.who })
-    if (dm.error || !dm.data) return
-    await sb.rpc('send_chat_message', {
-      p_room: dm.data as string,
-      p_body: beatMessage(beatWon.theirs, beatWon.mine),
-    })
+    setBeatTellErr(null)
+    /* ⚠️ the tick is for a message the server took — see tellBeat */
+    const why = await tellBeat(getSupabaseClient(), beatWon)
+    if (why) return setBeatTellErr(why)
     setBeatTold(true)
   }, [beatWon])
 
@@ -2855,6 +2854,13 @@ export function GameManager({
           >
             ✕
           </button>
+          {/* a message that did not go says so, on its own line, and Tell them is still there to
+              press. After the ✕ so the row above it keeps its shape. */}
+          {beatTellErr && !beatTold && (
+            <span className="snake-beat-err" role="alert">
+              {beatTellErr}
+            </span>
+          )}
         </div>
       )}
       {/* Settings & Mode */}

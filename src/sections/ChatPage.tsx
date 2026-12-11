@@ -25,7 +25,7 @@ export function ChatPage({
           Friends &amp; chat
         </h2>
         <span className="muted cz-subtitle" style={{ fontSize: '0.85rem' }}>
-          your friends, your circles, and everyone you can add
+          your friends, your circuits, and everyone you can add
         </span>
       </div>
       <Chat authed={authed} voiceIn={voiceIn} />
