@@ -11,6 +11,8 @@ import type { PartyEnvelope } from './voiceSession'
  * onto a third row, a fourth and a fifth: 197 px tall at 375 with eleven of twelve sharing.
  * Evan, 11 Dec 2026 (docs/OPEN-DECISIONS.md §32): with more than two sharing, the per-person
  * buttons collapse into one "Follow…" menu so the dock stays two rows; two or fewer keep their own.
+ * Two rows is what it gets at 820 and 1440; a phone's dock is three rows from the first sharer, so
+ * there it stays at three however many share. The opener reads "👁 Follow" (see CallDock.tsx).
  *
  * The real shared.ts store is fed the call's own `win` offers, as voiceSession hands them over;
  * the session, its chat and the other two panels' contents are stand-ins.
@@ -105,7 +107,7 @@ describe('two sharing or fewer', () => {
 })
 
 describe('three sharing or more', () => {
-  it('puts one Follow… on the dock in place of a 👁 each', () => {
+  it('puts one Follow opener on the dock in place of a 👁 each', () => {
     sharing(3)
     render(<CallDock />)
     expect(onDock(/^Follow /).map((b) => b.getAttribute('aria-label'))).toEqual([

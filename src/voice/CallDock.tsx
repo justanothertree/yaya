@@ -69,9 +69,13 @@ function PeerAudio({
 }
 
 /**
- * ⚠️ UP TO TWO SHARING, A 👁 EACH; FROM THREE, ONE "Follow…" (Evan, 11 Dec 2026, OPEN-DECISIONS.md
+ * ⚠️ UP TO TWO SHARING, A 👁 EACH; FROM THREE, ONE MENU (Evan, 11 Dec 2026, OPEN-DECISIONS.md
  * §32). A button a person was a row of the dock every few people: eleven sharing made a phone's
- * dock five rows, 197 px. The menu holds the same buttons, so following works the same either way.
+ * dock five rows, 197 px. Folded, it is two rows at 820 and 1440 with three or five sharing, and
+ * three on a phone (122 px) however many share — the same as one sharer, because a phone's second
+ * row is full before anybody shares. Evan's word was "Follow…"; the opener reads "👁 Follow"
+ * because the ellipsis was the 1 px that took it onto a third row at 1440 and 820. The menu holds
+ * the same buttons, so following works the same either way.
  */
 const OWN_FOLLOW_BUTTONS = 2
 
@@ -180,7 +184,7 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
   useEffect(() => {
     if (!inCall) setPanel(null)
   }, [inCall])
-  /* and the Follow… menu to a crowd: down to two sharing, they have their own buttons again and
+  /* and the Follow menu to a crowd: down to two sharing, they have their own buttons again and
      the menu's opener is gone, so it closes rather than waiting to reopen on its own at three */
   useEffect(() => {
     if (!folded) setPanel((was) => (was === 'follow' ? null : was))
@@ -204,7 +208,7 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
 
   if (!inCall) return null
 
-  /* one person's 👁, on the dock or in the Follow… menu: the same switch in either place */
+  /* one person's 👁, on the dock or in the Follow menu: the same switch in either place */
   const followButton = (p: (typeof sharers)[number]) => {
     const on = sharedState.followingAll.includes(p.by)
     return (
