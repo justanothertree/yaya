@@ -53,9 +53,11 @@ export function keptAt(key: string): Kept {
  * `check (octet_length(body::text) <= 131072)` as a table constraint, and library_put checks it
  * too so the caller is told which limit it hit. A local store that allows more than this is a
  * store that says "Kept" for something the account will never take — and a refusal in cloud.ts
- * is not a crash on purpose: it goes to the console and stays owed (outbox.ts), and nothing on
- * screen ever hears of it. So the only place that can prevent the lie is the local ceiling, and
- * it has to be this number.
+ * is not a crash on purpose: the item stays where it was, in this browser. For a long time it
+ * was said only to the console; it is noted now (notKept.ts) and the Paint gallery and the
+ * Account page say which items the account does not have. That is the net under this, not a
+ * replacement for it: the place to prevent the lie is still the local ceiling, and it has to be
+ * this number, measured the way the account measures (bodyBytes below).
  *
  * ⚠️ THREE OF THE FOUR SYNCED KINDS DID NOT HAVE ONE. The gallery's was 200KB — mine, copied
  * from the maps store's reasoning without checking what the account takes, which opened a
@@ -76,9 +78,58 @@ export const ACCOUNT_ITEM_BYTES = 131072
  * name carries an emoji, or a layer named in a language that is not Latin-1, measures smaller
  * locally than it does on the server. Measuring in the wrong unit is how a ceiling set to
  * exactly the server's number still lets something through.
+ *
+ * ⚠️ AND OF THE TEXT THE DATABASE WRITES, NOT THE TEXT THIS BROWSER SENDS, which is the half
+ * this note did not know for ten weeks. `body` is a jsonb column, and jsonb's text has a space
+ * after every comma between values and after every key's colon. JSON.stringify has neither. A
+ * packed drawing is thousands of comma-separated numbers, so the account counted about a
+ * quarter more than this did: a picture that measured under the ceiling here arrived over it
+ * and was refused, after the room had said "Kept" — on that keep and on every load after it.
+ * Three pictures were found that way on the live site on 9 Dec 2026.
+ *
+ * So: the bytes of the compact text, plus one for each separator OUTSIDE a string (a comma in a
+ * name is not spaced), plus what a number in exponent form grows by, because the database
+ * writes 1e-7 out as 0.0000001. The sizes in supabase/tests/library-body-bytes.json are a real
+ * Postgres's answers: kept.test.ts asks this function about each body in that file, and
+ * library-body-bytes.sql puts the same file to CI's database on every run, so this is checked
+ * against the database and not against its own arithmetic.
  */
-export const bodyBytes = (body: unknown): number =>
-  new TextEncoder().encode(JSON.stringify(body)).length
+export const bodyBytes = (body: unknown): number => {
+  const text = JSON.stringify(body)
+  if (text === undefined) return 0
+  let n = new TextEncoder().encode(text).length
+  let quoted = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    if (quoted) {
+      if (c === 92) i++
+      else if (c === 34) quoted = false
+    } else if (c === 34) quoted = true
+    else if (c === 44 || c === 58) n++
+    else if (c === 101 && isDigit(text.charCodeAt(i - 1))) n += writtenOut(text, i)
+  }
+  return n
+}
+
+const isDigit = (c: number) => c >= 48 && c <= 57
+
+/**
+ * How many bytes longer a number in exponent form is once the database writes it in full.
+ * `at` is its `e`. JSON.stringify only uses the form past 1e21 and under 1e-6, with one digit
+ * before the point — so a positive exponent is always a whole number of `exp + 1` digits, and a
+ * negative one is `0.`, the zeros, then every digit it had.
+ */
+const writtenOut = (text: string, at: number): number => {
+  let from = at
+  while (from > 0 && (isDigit(text.charCodeAt(from - 1)) || text[from - 1] === '.')) from--
+  let to = at + 1
+  if (text[to] === '+' || text[to] === '-') to++
+  while (to < text.length && isDigit(text.charCodeAt(to))) to++
+  const digits = at - from - (text.slice(from, at).includes('.') ? 1 : 0)
+  const exp = Number(text.slice(at + 1, to))
+  const full = exp < 0 ? 1 - exp + digits : exp + 1
+  return full - (to - from)
+}
 
 /** Will the account take this? Ask before keeping, so a room can say which wall it hit. */
 export const fitsAccount = (body: unknown): boolean => bodyBytes(body) <= ACCOUNT_ITEM_BYTES

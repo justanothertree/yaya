@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { paintNote } from '../draw/paintNote'
+import { gallery, removeArt, saveArt } from '../draw/gallery'
+import { noteKept, noteNotKept, notKept } from '../library/notKept'
+import css from '../index.css?raw'
 
 /**
  * The line under Paint's paper, asked of the ROOM rather than of the sentence.
@@ -129,5 +132,81 @@ describe('with the map maker open', () => {
     if (!close) throw new Error('no way out of the map maker')
     fireEvent.click(close)
     expect(note(container)).toBe(paintNote(VISITOR))
+  })
+})
+
+/**
+ * The gallery's line about the account, as the room draws it.
+ *
+ * ⚠️ IT OUTLIVES A SIGN-OUT NOW (library/notKept.ts noteAccount), and signed out the line under
+ * the paper says signing in carries what you keep to your account. A picture too big for ANY
+ * account is the exception to that, so it is still named; "your account is full" is about an
+ * account nobody here is signed in as, so it is not.
+ */
+describe('the gallery says which pictures are not on the account', () => {
+  const sq = (name: string) => ({
+    v: 1 as const,
+    name,
+    ratio: 1,
+    bg: null,
+    strokes: [{ t: 'brush' as const, c: '#4a7c3f', a: 1, w: 0.03, p: [0.2, 0.2, 0.8, 0.8] }],
+  })
+  const keep = (...names: string[]) => names.forEach((n) => saveArt(sq(n)))
+  const open = (c: HTMLElement) => {
+    const door = c.querySelector<HTMLButtonElement>('button[title="Drawings you have kept"]')
+    if (!door) throw new Error('no gallery button in the room')
+    fireEvent.click(door)
+    return c.querySelector('.paint-gallery-off')?.textContent ?? ''
+  }
+  /* the gallery and the list are module state shared with the rest of this file: emptied after */
+  afterEach(() => {
+    cleanup()
+    act(() => {
+      for (const a of gallery()) removeArt(a.id)
+      for (const i of notKept()) noteKept(i.kind, i.name)
+    })
+  })
+
+  /* one long unspaced name, the shape that has to wrap */
+  const LONG = 'eyepatchheadhitthatnorowcouldevershowfromendtoend'
+
+  it('signed out: names the one too big for any account, and not one the account was full for', () => {
+    keep(LONG, 'Dawn')
+    noteNotKept('art', LONG, 'too-big', 'u1')
+    noteNotKept('art', 'Dawn', 'full', 'u1')
+    const { container } = render(<PaintRoom viewer={VISITOR} />)
+    expect(open(container)).toBe(
+      `1 of these is in this browser, not on your account — too big: ${LONG}.`,
+    )
+  })
+
+  it('signed in: names both, with no one reason for the pair', () => {
+    keep('Mural', 'Dawn')
+    noteNotKept('art', 'Mural', 'too-big', 'u1')
+    noteNotKept('art', 'Dawn', 'full', 'u1')
+    const { container } = render(<PaintRoom viewer={MEMBER} />)
+    expect(open(container)).toBe(
+      '2 of these are in this browser, not on your account: Mural, Dawn.',
+    )
+  })
+
+  it('names only pictures still in the gallery', () => {
+    keep('Mural')
+    noteNotKept('art', 'Mural', 'too-big', 'u1')
+    noteNotKept('art', 'Gone', 'too-big', 'u1')
+    const { container } = render(<PaintRoom viewer={MEMBER} />)
+    expect(open(container)).toBe(
+      '1 of these is in this browser, not on your account — too big: Mural.',
+    )
+  })
+
+  /* ⚠️ A NAME MAY BE 60 CHARACTERS WITH NO SPACE (strokes.ts MAX_NAME), and this line repeats
+     names in full where the rows ellipsize them — so it must break inside one, or the popup
+     scrolls sideways on a phone. happy-dom lays nothing out; the rule it needs is asked here, and
+     the width is the Browser pane's question at 375px. */
+  it('can break inside a long name, rather than push the popup sideways', () => {
+    const rule = css.match(/(?:^|\n)\.paint-gallery-off\s*\{([^}]*)\}/)
+    expect(rule, 'no .paint-gallery-off rule in index.css').not.toBeNull()
+    expect(rule![1]).toMatch(/overflow-wrap:\s*anywhere/)
   })
 })
