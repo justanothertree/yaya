@@ -413,6 +413,13 @@ ones. Each defect below had a test (or, for the CSS, a pixel reading) that was r
   clock stops when you go down (`d65870ea`), which a waiting ghost now makes visible; the call dock
   spills its box with twelve on the call; `mobile-audit.js`'s `id()` gives two planted elements one
   id at 375; "Preview You" in `dist`.
+  - **11 Dec 2026, the crash hint is fixed** (#545). It now reads "Crashed! The clock stops while
+    you are down. ↺ Back to the flag puts you on the bike at the last flag you passed, or at the
+    start." and lives in `trialsHint.ts`, where `trials.test.ts` holds it against a crash ridden in
+    the engine: the clock stops in the 60th the head touches, stands for five seconds of lying there
+    while the bike slides on, and goes on from the same reading after ↺, nothing added. "Or at the
+    start" is new too: before the first flag, ↺ puts the bike at the start, where no flag stands.
+    The other three items here are untouched.
 
 The gap-fall fix was checked through the recorder TrialsDemo records with, in vitest, and not by
 riding into the gap in a browser.
