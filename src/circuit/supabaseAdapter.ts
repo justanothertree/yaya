@@ -306,10 +306,52 @@ export function createSupabaseAdapter(
   /** whether a load has come back whole in this adapter — before one has, the kept board stands in */
   let loadedOnce = false
   /**
-   * The reads the LAST load could not get; empty when it came back whole. The writes made from the
-   * board wait while this is not empty — see mayWrite.
+   * The reads the last load that COUNTED could not get; empty when it came back whole. One that
+   * comes back behind a later whole board does not count (see `landed`): it neither sets this nor
+   * clears it. The writes made from the board wait while this is not empty — see mayWrite.
    */
   let unloaded: BoardRead[] = []
+  /**
+   * ⚠️ A BOARD ASKED FOR EARLIER NEVER REPLACES ONE ASKED FOR LATER. Four things fetch the board —
+   * the first load, the refresh behind a kept board, a friend's edit coming in, and `reload` — and
+   * each used to land whenever it landed. On an invite link they overlap by construction: the room
+   * opens on Circuits, the join is sent and the first load starts in the same beat, and the join's
+   * own reload follows one round trip later. When the first load came back last it put back the
+   * board from before the join, `circuit_person_groups` is not watched, and the card offered
+   * ➕ Add me for a circuit you were on (found in review, 4 Dec 2026).
+   *
+   * So every fetch is numbered as it starts, and one that comes back behind a later one answers
+   * with that later board. Its own rows reach nothing — not the screen, not the cache, and not
+   * `unloaded`, so its own failure holds no write. Only a WHOLE board counts as landed: a later
+   * load that failed says nothing about the newer state, and an earlier whole one is still better
+   * than none.
+   *
+   * ⚠️ THAT ANSWER GOES TO THE SCREEN, SO THE TWO THINGS TIED TO THE SCREEN GO WITH IT. Handing the
+   * later board back bare got both wrong (review, 10 Dec 2026):
+   *   - A load asked AFTER that board may have failed since, and the bare board carried no mark. So
+   *     "Couldn't load the board. Retry" came off the screen while `unloaded` still refused the
+   *     write — "Retry first", with no Retry to press. It goes back marked while `unloaded` is not
+   *     empty.
+   *   - `lastLogs` holds this session's saves, and that board is from before them. So the screen
+   *     went back and `lastLogs` did not, and a linked person's next autosave of that day sent the
+   *     saved cell back to its old value as if it had been typed. The answer carries `lastLogs`'
+   *     days instead of the board's own: they are that board's days with each save since made on
+   *     them, so nothing saved leaves the screen and the two cannot part.
+   *
+   * ⚠️ NOT `remember(landed.board)`, WHICH LOOKS LIKE THE SAME FIX AND MOVES THE FAULT. It takes
+   * `lastLogs` back to before the save, which is right only where the screen goes back too. The
+   * store puts its last few seconds of writes back on top of a board that arrives by refresh or
+   * from a friend's edit, so there the screen kept the saved cell while `lastLogs` lost it — and
+   * the next cell typed on that day re-sent the saved one against figures the server had already
+   * moved past, which it refuses: the new cell rolled back with "that day changed while you were
+   * typing". A refusal rather than a wrong write, and still somebody's entry lost.
+   *
+   * ⚠️ ONLY A LINKED PERSON'S SAVES ARE IN `lastLogs`. Anybody else's day is written as the whole
+   * row the screen shows and is not kept here, so for them this answer is the later board as it
+   * landed — as it was before any of this, and as an older board landing has always been.
+   */
+  let asked = 0
+  let landed: { at: number; board: CircuitState } | null = null
 
   /** what the write path compares against: the board on screen, by log id, and who is linked */
   function remember(s: CircuitState) {
@@ -326,6 +368,7 @@ export function createSupabaseAdapter(
   }
 
   async function loadAll(): Promise<CircuitState> {
+    const at = ++asked
     /**
      * ⚠️ CHRONICLE'S SESSIONS, ADDED INTO THE CELLS THEY BELONG TO. Four hundred days, the session
      * reader's own limit. ⚠️ A REFUSAL OF IT IS A FAILED LOAD, not "no sessions": it once was, for a
@@ -379,6 +422,16 @@ export function createSupabaseAdapter(
       circuit_session_sums: sessionRes,
       circuit_manual_sums: manualRes,
     })
+    /* behind a later whole board, and ABOVE `unloaded = failed` so this fetch's own failure is not
+       kept — see `landed` */
+    if (landed && landed.at > at) {
+      /* that board as this session has saved it since: `lastLogs` is its days with each save made
+         from them, so the days on screen are the days the next save is compared against */
+      const later: CircuitState = { ...landed.board, logs: [...lastLogs.values()] }
+      /* a load asked after that board has failed: the mark stays, so the screen and mustBeLoaded
+         go on agreeing */
+      return unloaded.length ? { ...later, loadFailed: unloaded } : later
+    }
     unloaded = failed
     if (!mayCache(failed)) {
       console.error('[circuit] the board did not load:', failed.join(', '))
@@ -431,6 +484,7 @@ export function createSupabaseAdapter(
       votes: ((votes.data as VoteRow[] | null) ?? []).map(rowToVote),
       ratings: ((ratings.data as RatingRow[] | null) ?? []).map(rowToRating),
     }
+    landed = { at, board: s }
     remember(s)
     loadedOnce = true
     /* the one place the board is kept for next visit, so the question above is asked of every copy */

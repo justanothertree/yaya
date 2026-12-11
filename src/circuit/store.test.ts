@@ -107,6 +107,47 @@ describe('the Circuit opening again', () => {
     expect(t.loads).toEqual(['load'])
   })
 
+  /* ⚠️ A REFRESH ASKED FOR WHILE ONE IS OUT WAS DROPPED, and a circuit joined in that moment was
+     not on the board: the one in flight was asked before the join, and the second call returned at
+     once without fetching (found 4 Dec 2026, refreshing after create, join and Add me) */
+  it('runs again once the one in flight lands, so a write made in between is on the board', async () => {
+    const s = createCircuitStore()
+    const t = stand()
+    await s.init(t.a)
+    let land!: () => void
+    const before = structuredClone(board([day(15)]))
+    t.a.reload = () => {
+      t.loads.push('reload')
+      return new Promise((r) => (land = () => r(before)))
+    }
+    const first = s.refresh()
+    /* the join lands, and its own refresh is asked for while the first is still out */
+    t.elsewhere([day(4)])
+    t.a.reload = async () => {
+      t.loads.push('reload')
+      return board([day(4)])
+    }
+    const second = s.refresh()
+    land()
+    await Promise.all([first, second])
+    expect(s.getState().logs[0].entries[0].val).toBe(4)
+    expect(t.loads).toEqual(['load', 'reload', 'reload'])
+  })
+
+  it('runs again once, however many asked while it was out', async () => {
+    const s = createCircuitStore()
+    const t = stand()
+    await s.init(t.a)
+    let land!: () => void
+    const slow = t.a.reload!
+    t.a.reload = () => new Promise((r) => (land = () => void slow().then(r)))
+    const first = s.refresh()
+    t.a.reload = slow
+    await Promise.all([first, s.refresh(), s.refresh(), s.refresh(), (land(), Promise.resolve())])
+    await s.refresh()
+    expect(t.loads.filter((l) => l === 'reload')).toHaveLength(3)
+  })
+
   it('leaves the board as it was when the fetch fails', async () => {
     const s = createCircuitStore()
     const t = stand()
