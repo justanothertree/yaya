@@ -353,6 +353,13 @@
 .snake-beat-x:hover {
   opacity: 1;
 }
+/* Why "Tell them" did not go. A whole line of its own under the banner's row, at the banner's own
+   size: the row is already full on a phone, and a sentence put into it would send the ✕ down to
+   a line by itself. */
+.snake-beat-err {
+  flex: 1 1 100%;
+  color: var(--red, #ff5566);
+}
 
 /* ── in-match chat, as a HUD ────────────────────────────────────────────────
    Anchored to the bottom of the screen and faded while you play, coming back to full strength
