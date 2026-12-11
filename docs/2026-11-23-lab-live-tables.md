@@ -2218,3 +2218,7 @@ on the wire and draws the table.
     told `lab-full`, and the link must not try that again at nextTry's pace.
 - **`lab-full` says "eight people"**, and the door counts sockets: one account's two tabs are two of
   the eight. A nit in the words, left as the plan wrote them.
+- **11 Dec 2026, step 6a planned, not built:** the relay as dealer and computer player for a live
+  Spades table (Evan's answer B) is planned in `docs/2026-12-11-lab-live-spades-dealer-plan.md`,
+  with six questions for Evan at its end. That plan holds 6a's merge until step 6's client has
+  played a whole game against it locally, so step 6 is built against 6a's branch.
