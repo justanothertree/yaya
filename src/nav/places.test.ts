@@ -4,12 +4,16 @@ import {
   gameFromHash,
   gamesEntrance,
   MINIONS_AT,
+  menuFor,
+  NAV_GROUPS,
   navFor,
   PLACES,
   SECTION_ALIASES,
   SECTION_TITLES,
   sectionOf,
+  stripOf,
   type Section,
+  type StripItem,
   type Viewer,
 } from './places'
 
@@ -365,5 +369,74 @@ describe('the way into the Minions room', () => {
   it('opens the Minions room from any tab', () => {
     for (const landed of ['', '#home', '#games', '#paint?make=minion', '#snake?room=abc'])
       expect([landed, gameFromHash(landed, MINIONS_AT)]).toEqual([landed, 'minions'])
+  })
+})
+
+/**
+ * The desktop strip's groups (OPEN-DECISIONS §30b). Thirteen links did not fit at 1440px, so the
+ * rooms that are one activity each sit under Trackers ▾ and Play ▾, and Account, Admin and Contact
+ * moved to the ⚙ menu. Every assertion is over every viewer there can be, because a group is a
+ * field on a place and a mistake in one would show for somebody, not for everybody.
+ */
+describe('the desktop strip', () => {
+  const FLAGS = ['financeOn', 'authed', 'suspended', 'isAdmin', 'canFinance'] as const
+  const everyViewer: Viewer[] = Array.from(
+    { length: 1 << FLAGS.length },
+    (_, n) => Object.fromEntries(FLAGS.map((k, i) => [k, (n & (1 << i)) !== 0])) as Viewer,
+  )
+  const drawn = (items: StripItem[]) =>
+    items.flatMap((i) => (i.kind === 'place' ? [i.place.id] : i.places.map((p) => p.id)))
+
+  it('draws every offered place exactly once, on the strip or on the ⚙ menu', () => {
+    for (const v of everyViewer) {
+      const reached = [...drawn(stripOf(navFor(v))), ...menuFor(v).map((p) => p.id)]
+      expect([...reached].sort(), JSON.stringify(v)).toEqual(offered(v).sort())
+      expect(new Set(reached).size).toBe(reached.length)
+    }
+  })
+
+  /* the strip draws a group where its first room falls, so a room parted from the rest of its
+     group would be visited out of turn by the arrow keys and listed out of turn by the launcher */
+  it("keeps a group's rooms next to each other in the one order", () => {
+    for (const v of everyViewer) {
+      const order = navFor(v)
+      for (const g of NAV_GROUPS) {
+        const at = order.flatMap((p, i) => (p.group === g.id ? [i] : []))
+        if (at.length) expect(at[at.length - 1] - at[0], g.id).toBe(at.length - 1)
+      }
+      expect(drawn(stripOf(order))).toEqual(
+        order.filter((p) => p.group !== 'menu').map((p) => p.id),
+      )
+    }
+  })
+
+  it('never draws a group with nothing in it', () => {
+    for (const v of everyViewer)
+      for (const item of stripOf(navFor(v)))
+        if (item.kind === 'group') expect(item.places.length).toBeGreaterThan(0)
+  })
+
+  /* the whole point: a member's strip is five words, not thirteen */
+  it('reads Home, Feed, Chat, Trackers, Play for a member', () => {
+    const words = stripOf(navFor(memberV)).map((i) =>
+      i.kind === 'place' ? i.place.label : i.label,
+    )
+    expect(words).toEqual(['Home', 'Feed', 'Chat', 'Trackers', 'Play'])
+  })
+
+  /* a visitor still has a way in and a way to the rooms, and Sign in stays an action after them */
+  it('reads Home, Trackers, Play, Sign in for a visitor', () => {
+    const words = stripOf(navFor(visitor)).map((i) =>
+      i.kind === 'place' ? i.place.label : i.label,
+    )
+    expect(words).toEqual(['Home', 'Trackers', 'Play', 'Sign in'])
+  })
+
+  /* Account was on the strip AND on the ⚙ menu; Admin is one person's tool; Contact has the home
+     page's own two buttons as well — none of them needed a slot on a bar that ran out of room */
+  it('puts Account, Admin and Contact on the ⚙ menu, for whoever is offered them', () => {
+    const admin = viewer({ authed: true, isAdmin: true })
+    expect(menuFor(admin).map((p) => p.id)).toEqual(['account-settings', 'admin', 'contact'])
+    expect(menuFor(visitor).map((p) => p.id)).toEqual(['contact'])
   })
 })
