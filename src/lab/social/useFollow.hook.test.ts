@@ -365,7 +365,13 @@ describe('useFollow: the press itself (followStep’s `first`)', () => {
     s.follow('ann')
     s.wait(5_000)
     expect(s.leads).toEqual([])
-    expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'spades', why: 'seat' })
+    /* `already`: Ann was on Spades when Bo pressed, so the offer is about where she is (bug d) */
+    expect(s.hook.result.current.step).toEqual({
+      do: 'offer',
+      toy: 'spades',
+      why: 'seat',
+      already: true,
+    })
   })
 
   it('is spent on its first ask: a leader away at the press is waited for, then settled', () => {
@@ -1075,64 +1081,28 @@ describe('Bring friends, from its review (1 Dec 2026)', () => {
     }
   })
 
-  it('a standing invite goes with a crossed wait too: the follow switched to a friend behind you', () => {
-    /* the one wait the list above cannot reach, because it needs a second leader: Bo follows Ann
-       off Yacht, an invite to Spades stands, and he switches his follow to Amy, who is on the
-       Yacht his follow move just left. That is a crossing ('amy' sorts before 'bo', so Bo is the
-       one who waits), and a crossing does not always come after a settle: kept through it, the
-       Join would take Bo to Ann, whom he has stopped following (the step 2 recheck, 2 Dec 2026:
-       reached in the browser at 1440, the invite up at 1685 ms and the crossing at 1922 ms) */
-    const where: Record<string, string> = { ann: 'hearts', amy: 'yacht' }
-    const leads: string[] = []
-    let current = 'yacht'
-    const hook = renderHook(
-      (p: { current: string; tick: number }) => {
-        const [following, setFollowing] = useState<string | null>(null)
-        const f = useFollow({
-          inCall: true,
-          onLabPage: true,
-          following,
-          onFollow: setFollowing,
-          onLead: (toy) => {
-            leads.push(toy)
-          },
-          leader: following
-            ? { id: following, name: following, at: 0, route: 'lab', sub: where[following] }
-            : undefined,
-          onRoster: true,
-          gateOpen: true,
-          sharing: true,
-          current: p.current,
-          toys: TOYS,
-          people: 2,
-          leaderName: following === 'amy' ? 'Amy' : 'Ann',
-          statusRef: { current: null },
-          say: () => {},
-        })
-        return { ...f, following }
-      },
-      { initialProps: { current, tick: 0 } },
-    )
-    let tick = 0
-    const render = () => hook.rerender({ current, tick: ++tick })
+  it('a standing invite goes when the follow switches to a friend behind you: the press moves you', () => {
+    /* Bo follows Ann off Yacht, an invite to Spades stands, and he switches his follow to Amy, who
+       is on the Yacht his follow move just left. Kept through the switch, the Join would take Bo to
+       Ann, whom he has stopped following (the step 2 recheck, 2 Dec 2026, reached in the browser at
+       1440). ⚠️ That recheck called the switch a crossing, and this case asserted one, until bug d
+       (Evan, 10 Dec 2026): the crossing was judged by the LAST follow's move, and Amy had never
+       moved. The press drops that move now, so the switch is a press like any other — it goes at
+       once, and the invite goes with it */
     const { knob } = toyOnPage()
-
-    act(() => hook.result.current.follow('ann'))
-    current = leads[leads.length - 1]
-    render()
-    expect(current).toBe('hearts')
-    where.ann = 'spades'
-    render()
+    const s = friends({ ann: 'hearts', amy: 'yacht' })
+    s.follow('ann')
+    expect(s.current).toBe('hearts')
+    s.move('ann', 'spades')
     act(() => vi.advanceTimersByTime(300))
     press(knob, 'pointerdown')
-    act(() => vi.advanceTimersByTime(800))
-    expect(hook.result.current.invite?.label).toBe('Join Ann in Spades')
+    s.watch(1_000)
+    expect(s.hook.result.current.invite?.label).toBe('Join Ann in Spades')
 
-    act(() => hook.result.current.follow('amy'))
-    render()
-    expect(hook.result.current.following).toBe('amy')
-    expect(hook.result.current.step).toMatchObject({ do: 'wait', why: 'crossed' })
-    expect(hook.result.current.invite).toBeNull()
+    s.follow('amy')
+    expect(s.hook.result.current.following).toBe('amy')
+    expect(s.hook.result.current.invite).toBeNull()
+    expect(s.leads).toEqual(['hearts', 'yacht'])
   })
 
   it('following again after a lapse, then Stop: nothing comes of the old lapse', () => {
@@ -1189,6 +1159,226 @@ describe('Bring friends, from its review (1 Dec 2026)', () => {
     s.wait(800)
     expect(s.leads).toEqual(['hearts'])
     expect(s.hook.result.current.step).toEqual({ do: 'offer', toy: 'spades', why: 'playing' })
+  })
+})
+
+/**
+ * Bo with friends on the call, each on the toy `where` names (undefined: quiet), and on the toy he
+ * starts on: he follows whom he presses, and a move puts its toy on screen at the next render (a NEW
+ * move only, as strip's `settle`). The call is Bo and everybody named, so the settle is the call's.
+ */
+function friends(where: Record<string, string | undefined>, start = 'yacht') {
+  const NAMES: Record<string, string> = { ann: 'Ann', amy: 'Amy', cy: 'Cy' }
+  const name = (t: string) => TOYS.get(t) ?? t
+  const leads: string[] = []
+  const said: string[] = []
+  let current = start
+  const hook = renderHook(
+    (p: { current: string; tick: number }) => {
+      const [following, setFollowing] = useState<string | null>(null)
+      const sub = following ? where[following] : undefined
+      const f = useFollow({
+        inCall: true,
+        onLabPage: true,
+        following,
+        onFollow: setFollowing,
+        onLead: (toy) => {
+          leads.push(toy)
+        },
+        leader:
+          following && sub !== undefined
+            ? { id: following, name: NAMES[following], at: 0, route: 'lab', sub }
+            : undefined,
+        onRoster: true,
+        gateOpen: true,
+        sharing: true,
+        current: p.current,
+        toys: TOYS,
+        people: 1 + Object.keys(where).length,
+        leaderName: following ? NAMES[following] : '',
+        statusRef: { current: null },
+        say: (text) => {
+          said.push(text)
+        },
+      })
+      return { ...f, following }
+    },
+    { initialProps: { current, tick: 0 } },
+  )
+  let tick = 0
+  let shown = 0
+  const render = () => {
+    if (leads.length !== shown) {
+      shown = leads.length
+      current = leads[leads.length - 1]
+    }
+    hook.rerender({ current, tick: ++tick })
+  }
+  /** the follow row's words now, as FollowRow draws them */
+  const row = () => {
+    const st = hook.result.current.step
+    const who = hook.result.current.following
+    return st && who ? rowWords(st, leaderSees(st), NAMES[who], name) : null
+  }
+  return {
+    hook,
+    leads,
+    said,
+    get current() {
+      return current
+    },
+    row,
+    follow(id: string | null) {
+      act(() => hook.result.current.follow(id))
+      render()
+    },
+    move(who: string, toy: string | undefined) {
+      where[who] = toy
+      render()
+    },
+    /** `ms` in tenths of a second, and every row drawn from now on, in order, each once */
+    watch(ms: number) {
+      const rows: string[] = []
+      const now = row()
+      if (now) rows.push(now)
+      for (let t = 0; t < ms; t += 100) {
+        act(() => vi.advanceTimersByTime(100))
+        render()
+        const r = row()
+        if (r && rows.at(-1) !== r) rows.push(r)
+      }
+      return rows
+    },
+  }
+}
+
+describe('a follow switched to a friend who never moved (bug d, Evan 10 Dec 2026)', () => {
+  /* "Follow says "Amy went to Yacht" when Amy never moved." Bo follows Ann off Yacht to Hearts and
+     switches his follow to Amy, who has been on Yacht the whole time. Nothing Amy did is a move, so
+     nothing drawn or said may claim she went anywhere or is moving — or that she and Bo swapped
+     places, which takes two people moving. Main said all three, on the dev call too: "swapped
+     places" at once, "Amy is moving" when the crossing ran out, then "Amy went to Yacht. You were
+     playing, so you stayed." ('amy' sorts before 'bo': on a real crossing Bo is the one who waits) */
+  const falseOfAmy = (lines: string[]) =>
+    lines.filter((t) => /Amy went to|Amy is moving|swapped places/.test(t))
+
+  it('playing when he switches: the press takes him to Amy at once, as any press does', () => {
+    const { knob } = toyOnPage()
+    const s = friends({ ann: 'hearts', amy: 'yacht' })
+    s.follow('ann')
+    expect(s.current).toBe('hearts')
+    act(() => vi.advanceTimersByTime(200))
+    press(knob, 'pointerdown')
+    act(() => vi.advanceTimersByTime(100))
+    s.follow('amy')
+    const rows = s.watch(5_000)
+    expect(falseOfAmy([...rows, ...s.said])).toEqual([])
+    expect(s.leads).toEqual(['hearts', 'yacht'])
+    expect(s.said.at(-1)).toBe("Following Amy to Yacht. Amy can see that you're following.")
+  })
+
+  it('in a game when he switches: the offer says where Amy is, and that she went once she goes', () => {
+    const s = friends({ ann: 'hearts', amy: 'yacht' })
+    s.follow('ann')
+    act(() => heldSeat.set('hearts'))
+    s.watch(300)
+    s.follow('amy')
+    const rows = s.watch(5_000)
+    expect(falseOfAmy([...rows, ...s.said])).toEqual([])
+    expect(s.leads).toEqual(['hearts'])
+    expect(rows).toEqual(["Amy is on Yacht. You're in a game here, so you stayed."])
+    expect(s.said.at(-1)).toBe(
+      "Amy is on Yacht. You're in a game here, so you stayed: Leave my game and join Amy is above the toy.",
+    )
+    expect(s.hook.result.current.invite).toMatchObject({
+      text: '👣 Amy is on Yacht',
+      label: 'Leave my game and join Amy',
+    })
+    /* the control: Amy really goes, and the row says so — after her settle, as any move */
+    s.move('amy', 'gin')
+    expect(s.watch(3_000).at(-1)).toBe("Amy went to Gin. You're in a game here, so you stayed.")
+    expect(s.said.at(-1)).toBe(
+      "Amy went to Gin. You're in a game here, so you stayed: Leave my game and join Amy is above the toy.",
+    )
+  })
+
+  it('a real crossing still waits and says so, whichever of the two goes first', () => {
+    /* Bo follows Amy off Yacht to Hearts and Amy, following him, arrives on Yacht: both moved. Bo
+       sorts after Amy, so he waits twice the settle (1.2 s for three); Cy sorts after Bo, so on
+       the same crossing with Cy, Bo is the one who goes, after one settle */
+    const waits = friends({ amy: 'hearts', ann: 'gin' })
+    waits.follow('amy')
+    expect(waits.current).toBe('hearts')
+    waits.move('amy', 'yacht')
+    const rows = waits.watch(2_300)
+    expect(rows).toContain(
+      'You and Amy swapped places. One of you will join the other in a moment.',
+    )
+    expect(waits.leads).toEqual(['hearts'])
+    waits.watch(200)
+    expect(waits.leads).toEqual(['hearts', 'yacht'])
+    cleanup()
+    const goes = friends({ cy: 'hearts', ann: 'gin' })
+    goes.follow('cy')
+    goes.move('cy', 'yacht')
+    expect(goes.watch(1_100)).toEqual(["Cy is moving. You'll follow when they settle."])
+    goes.watch(200)
+    expect(goes.leads).toEqual(['hearts', 'yacht'])
+  })
+})
+
+describe('the press, in a seat or a match: the leader is somewhere, they did not just go there', () => {
+  it('pressed in a game: "Ann is on Hearts" — and still, asked again, until she moves', () => {
+    act(() => heldSeat.set('yacht'))
+    const s = strip()
+    s.follow('ann')
+    const name = (t: string) => TOYS.get(t) ?? t
+    const row = () => {
+      const st = s.hook.result.current.step!
+      return rowWords(st, leaderSees(st), 'Ann', name)
+    }
+    expect(row()).toBe("Ann is on Hearts. You're in a game here, so you stayed.")
+    expect(s.said.at(-1)).toBe(
+      "Ann is on Hearts. You're in a game here, so you stayed: Leave my game and join Ann is above the toy.",
+    )
+    expect(s.invite?.text).toBe('👣 Ann is on Hearts')
+    /* asked again: Bo's tab hidden and back, and Ann quiet and back on the same toy — neither
+       is a move, so neither may turn where she is into somewhere she went */
+    tab('hidden')
+    tab('visible')
+    s.wait(0)
+    expect(row()).toBe("Ann is on Hearts. You're in a game here, so you stayed.")
+    s.set({ ann: undefined })
+    s.wait(2_000)
+    s.set({ ann: { route: 'lab', sub: 'hearts' } })
+    s.wait(2_000)
+    expect(row()).toBe("Ann is on Hearts. You're in a game here, so you stayed.")
+    expect(s.invite?.text).toBe('👣 Ann is on Hearts')
+    expect(s.said.filter((t) => /Ann went to/.test(t))).toEqual([])
+    /* she moves: now she went */
+    s.set({ ann: { route: 'lab', sub: 'spades' } })
+    s.wait(1_100)
+    expect(row()).toBe("Ann went to Spades. You're in a game here, so you stayed.")
+    expect(s.invite?.text).toBe('👣 Ann went to Spades')
+    /* and back to Hearts is a move too, settled like any: where she was at the press is forgotten
+       the moment she names another toy */
+    s.set({ ann: { route: 'lab', sub: 'hearts' } })
+    expect(row()).toBe("Ann is moving. You're in a game here, so you'll stay.")
+    s.wait(1_100)
+    expect(row()).toBe("Ann went to Hearts. You're in a game here, so you stayed.")
+  })
+
+  it('pressed in a match: "Ann is on Hearts. You\'re watching a match here"', () => {
+    openMatch('yacht')
+    const s = strip()
+    s.follow('ann')
+    const st = s.hook.result.current.step!
+    expect(rowWords(st, leaderSees(st), 'Ann', (t) => TOYS.get(t) ?? t)).toBe(
+      "Ann is on Hearts. You're watching a match here, so you stayed.",
+    )
+    expect(s.said.at(-1)).toBe(
+      "Ann is on Hearts. You're watching a match here, so you stayed: Leave this match and join Ann is above the toy.",
+    )
   })
 })
 

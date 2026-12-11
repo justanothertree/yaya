@@ -118,7 +118,9 @@ export function rowWords(
           : step.why === 'playing'
             ? 'You were playing, so you stayed.'
             : 'You stayed.'
-    return `${name} went to ${toyName(step.toy)}. ${why}`
+    /* ⚠️ "went to" ONLY ABOUT A MOVE: an offer on the toy the leader was on when you pressed
+       Follow says where they are (tour.ts's `already`, bug d) */
+    return `${name} ${step.already ? 'is on' : 'went to'} ${toyName(step.toy)}. ${why}`
   }
   if (step.do === 'wait')
     switch (step.why) {
@@ -208,7 +210,8 @@ export function useFollow(a: {
   const [tick, setTick] = useState(0)
   /* kept between asks, never rendered: the press itself; the last press inside the toy; the toy
      already offered this move, and the offer as first made (so its reason stays on screen); the
-     leader's toy when it last changed, and the last toy they actually named; and the toy your
+     leader's toy when it last changed, and the last toy they actually named — and the one they
+     were on at the press, until they name another (followStep's `atPress`); and the toy your
      last follow move took you away from */
   const first = useRef(false)
   const lastPlay = useRef(-Infinity)
@@ -220,6 +223,7 @@ export function useFollow(a: {
     at: 0,
   })
   const lastNamed = useRef<string | undefined>(undefined)
+  const atPress = useRef<string | undefined>(undefined)
   const left = useRef<{ toy: string; at: number } | null>(null)
   /* whom the last ask was about, and whether the follow it ended was ended here — so a follow
      ended by a toy you picked yourself (GpuLab's pick, or a link) can say so */
@@ -315,6 +319,7 @@ export function useFollow(a: {
       setStep(null)
       seen.current = { who: null, sub: undefined, at: 0 }
       lastNamed.current = undefined
+      atPress.current = undefined
       left.current = null
       lastOffer.current = null
       /* the one invite after a lapse: on the Lab, in the call, about the one it lapsed from */
@@ -396,6 +401,10 @@ export function useFollow(a: {
       offered.current = null
       lastOffer.current = null
     }
+    /* where the leader was when you pressed, for as long as they name nothing else: quiet and back
+       on the same toy is not a move, as above */
+    if (started) atPress.current = leaderSub
+    else if (leaderSub !== undefined && leaderSub !== atPress.current) atPress.current = undefined
     if (leaderSub !== undefined) lastNamed.current = leaderSub
     const seated = held === current
     const s = followStep({
@@ -414,6 +423,7 @@ export function useFollow(a: {
       people,
       lastPlay: lastPlay.current,
       offered: offered.current,
+      atPress: atPress.current,
       left: left.current,
       goesFirst: (myPeerId() ?? '') < following,
       auto,
@@ -455,7 +465,11 @@ export function useFollow(a: {
         offered.current = s.toy
         lastOffer.current = s
         /* once per invite, through the strip's one status region: what happened and where Join is */
-        setSaid(firstWords ?? inv?.said ?? `${name} went to ${toyName(s.toy)}. You stayed.`)
+        setSaid(
+          firstWords ??
+            inv?.said ??
+            `${name} ${s.already ? 'is on' : 'went to'} ${toyName(s.toy)}. You stayed.`,
+        )
       } else if (gameOver && inv) setSaid(`Your game is over. ${inv.label} is above the toy.`)
       if (!inv?.pin) return
       const t = window.setTimeout(
@@ -530,6 +544,13 @@ export function useFollow(a: {
     first.current = id !== null
     offered.current = null
     lastOffer.current = null
+    /* ⚠️ AND THE LAST FOLLOW'S MOVE GOES WITH IT (bug d, Evan 10 Dec 2026). `left` is what a
+       crossing is judged by, and a press used to keep it: following Ann off Yacht, then
+       pressing Follow on Amy — who had stood on Yacht all along — read as a crossing ("You and Amy
+       swapped places"), held the press for up to twice the settle, and then offered "Amy went to
+       Yacht. You were playing, so you stayed." A crossing is two people in one follow moving onto
+       each other's toys; this follow has moved nobody yet */
+    left.current = null
     opening.current = id ? (words ?? null) : null
     /* Follow, Stop and the bus are each a choice of their own: none leaves an invite behind */
     setLapse(null)
