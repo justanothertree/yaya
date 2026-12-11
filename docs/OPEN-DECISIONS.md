@@ -1788,6 +1788,11 @@ is neither contact nor payment. Three ways:
 what you do. Aim at what matters." (hidden on a phone, like the Circuit's). Ratings' subtitle is
 "reviews & pool". Chat's is "your friends, your circuits, and everyone you can add", and its last
 section is "Others". "Circle" now means only the friend lists. No route or name changed.
+Found in review and fixed with it: the Circuit's own subtitle, which Chronicle's copies, still said
+"fitness + movies, synced for you and friends" (signed out: "fitness + movies tracker") long after
+films left the room — eb5a6334 on 27 Jul for members, 59c8162c on 12 Sep for the demo — and
+"friends" for circuit co-members. It says "fitness, for you and your circuits" now, and "fitness
+tracker" signed out.
 
 **Already built.**
 
