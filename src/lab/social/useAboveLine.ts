@@ -20,7 +20,8 @@ import { inviteNow, type InviteNow } from './inviteNow'
 export type AboveLine = {
   from: 'bus' | 'invite'
   text: string
-  /** floating under the nav, while it asks something with a clock */
+  /** floating under the nav: the bus's while it asks a rider something with a clock (busWords's
+      pins), an invite's for its first 20 s */
   pin: boolean
   /** at most one; `key` keeps its element when its words change (busWords's SLOT) */
   button: { key: string; label: string; press: () => void } | null

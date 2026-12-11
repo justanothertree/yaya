@@ -924,8 +924,8 @@ function modelOf(
     : (lineWith(v, L.offer) ?? { text: '', buttons: [] })
   /* above the toy: the hop itself while it shows, else what the bus wants of you (busLine) */
   const top = L.flash ? { text: L.flash.text, buttons: [] } : busLine(v, L.offer)
-  /* it floats in view while it asks something with a clock, never over your game, never after a
-     no (busWords's pins); the hop's own words never float */
+  /* it floats in view while it asks a rider something with a clock, never over your game, never
+     after a no (busWords's pins); the hop's own words never float */
   const above = top && { ...top, pin: !L.flash && pins(v, top, L.declined) }
   /* the phone's row says the opening in a line, not a paragraph */
   const row =

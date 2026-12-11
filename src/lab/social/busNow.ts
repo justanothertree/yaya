@@ -53,7 +53,8 @@ export type BusModel = {
   row: string
   /**
    * The line above the toy (BusPanel's BusLine): always led by 🚌, at most one button, null for
-   * none (busWords's busLine). `pin`: it stays in view while it asks something with a clock.
+   * none (busWords's busLine). `pin`: it stays in view while it asks a rider something with a
+   * clock (busWords's pins).
    */
   above: (Line & { pin: boolean }) | null
   faces: FaceEntry[] | null
