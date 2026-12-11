@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   cameFromPasswordReset,
   getSessionUser,
@@ -38,6 +38,9 @@ import {
   myBackupCounts,
   restoreBackup,
 } from '../backup'
+import { notKept, notKeptLines, subscribeNotKept } from '../library/notKept'
+import { slotKey } from '../library/kept'
+import { localSlots } from '../library/cloud'
 
 function normalizeError(err: unknown): string {
   if (!err) return 'Unknown error'
@@ -1109,6 +1112,12 @@ function PicturesCard() {
 function BackupCard() {
   const [busy, setBusy] = useState(false)
   const file = useRef<HTMLInputElement>(null)
+  /* what the account would not take, as the sync was told — see library/notKept.ts. ⚠️ Only what
+     is still HERE: "in this browser, not on your account" about a deleted picture is false twice.
+     Paint asks its gallery; this page covers every kind, so it asks every store (localSlots). */
+  const off = useSyncExternalStore(subscribeNotKept, notKept, notKept)
+  const here = localSlots()
+  const offLines = notKeptLines(off.filter((i) => here.has(slotKey(i.kind, i.name))))
   const mine = makeBackup()
   /* ⚠️ one function answers both — see backupSays: a list of kinds typed into the JSX cannot be
      kept level with a list of kinds summed here, and for minions and park records it was not */
@@ -1167,6 +1176,14 @@ function BackupCard() {
         These follow your account now — sign in anywhere and they come with you. A file is the copy
         that survives losing the account.
       </p>
+      {/* ⚠️ THE EXCEPTIONS TO THE SENTENCE ABOVE, by name. "These follow your account" is untrue
+          of anything the account would not take, and this card is the one place that covers
+          every kind — and has, two lines down, the button that makes a copy of exactly these. */}
+      {offLines.map((line) => (
+        <p key={line} className="muted backup-off" role="status">
+          {line}
+        </p>
+      ))}
       {/**
        * ⚠️ WHAT THIS FILE DOES NOT HOLD, said here rather than nowhere. "The copy that survives
        * losing the account" was true of everything on the account when it was written. Chronicle

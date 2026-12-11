@@ -1704,6 +1704,10 @@ code; the file references are to main at cd06a2a.
 
 ### 30a. Where does a signed-in member land?
 
+✅ **BUILT, live 11 Dec 2026 (#533).** Members land on Feed at the bare address and straight after
+signing in; a typed `#home` still opens the portfolio. Evan's answers of 11 Dec on what the PR
+asked are in §33. What follows is the state it was asked against.
+
 **Already built.** An empty or unknown hash resolves to Home for everybody (`sectionOf`,
 `src/nav/places.ts:297-305`), signing in sends you to Home (`src/App.tsx:1343-1345`), and the PWA's
 `start_url` is `/`. Home is the public portfolio (`EvanCook`); being signed in adds exactly one tile
@@ -1863,6 +1867,8 @@ the stage's three buttons, the news under the song, the empty Chat pane's doors 
 invited you: nothing the page holds says it, see the note in `Chat.tsx`), and the Keep hint. What
 follows is the state they were asked against.
 
+➡️ **Answered 11 Dec (§33): queue a fix for this one.**
+
 ⚠️ **Still open, found while building the stage's buttons: "something is playing" is asked of the
 tap registry, which knows what is REGISTERED, not what is sounding.** The ringtone's tap is
 registered by every visit's first click and is left out by name (`countsAsPlaying` in
@@ -1909,6 +1915,11 @@ voices. Not decided.
 **If it keeps waiting:** nothing breaks; first visits stay harder than they need to be.
 
 ### 30f. Circuit: "Add me" on a circuit you are already on, and which circuit you are viewing
+
+✅ **BUILT, both halves, live 11 Dec 2026.** The second half, naming the circuit you are viewing and
+offering the picker from one circuit up, in Ratings too, is #532. Evan, 11 Dec: mark it built; a pick
+reaching another browser tab only after a reload is fine. What follows is the state it was asked
+against.
 
 **Already built — and the first half is a bug, found while tracing this.** A circuit's card decides
 "✓ you're on this board" from the Circuit store, but creating or joining a circuit refreshes only the
@@ -2067,7 +2078,8 @@ record); these six are the PR's own "For Evan" list:
 - `lab-full` still says "eight people" while the door counts sockets (one person's two tabs are two
   of the eight).
 
-**The focus after a press in a match (11 Dec)** — new, and Evan's to answer: his bug (a) of 10 Dec,
+**The focus after a press in a match (11 Dec)** — ✅ DECIDED 11 Dec, in §32: the second overturned,
+the rest kept. As it was put: his bug (a) of 10 Dec,
 fixed by docs/2026-12-11-lab-focus-stays-in-match.md, whose "For Evan" list these four are. With
 it, the send-on-tap line above ("Keyboard focus never lands on "← Back to playing alone" after a
 press") holds for every press in a match rather than for Sea battle's two.
@@ -2091,3 +2103,126 @@ shipped as built:
 - The tour (docs/2026-11-22-lab-tour.md, "For Evan — defaults, 30 Nov 2026"): a toy whose only
   sharing is a beat-my-board link is not a stop; the games played only by turns are stops; a
   follower waits on a toy you would each play alone, with no Go in the follow row.
+
+## 32. Evan's answers of 11 Dec 2026 — step 6a's plan, and the bug fixes of 11 Dec
+
+**Evan, 11 Dec 2026**, after the step 6a plan (PR #547) and the six bug fixes of that day (PRs
+#541–#546). Recorded here as he gave them; §31's "Still open" items not named below stay open.
+
+### Step 6a's plan (PR #547): ✅ DECIDED, all seven defaults as written
+
+docs/2026-12-11-lab-live-spades-dealer-plan.md §10, accepted whole: no Hard computers at a live
+table in 6a; an away friend's turn waits a minute, then a Fair computer plays their seat until they
+are back; after a relay restart the score comes from the first seated friend's screen that offers
+it, within the minute every live toy waits; the next hand is dealt 5 s after the score line; any
+seated friend let in may start, the first start for a round winning; step 6's generic half ships
+first, 6a merges dark only after Spades' client half has played a whole game against it on the
+stub; and the relay deploys only after CI passes. On that last one, Evan sets Render's Auto-Deploy
+to "After CI Checks Pass" himself before any relay merge. **6a is not started the week of the
+answer.**
+
+### The focus after a press in a match (PR #541): ✅ DECIDED, default 2 overturned
+
+- **Overturned (2):** when the answer gives the turn back to you (Ten thousand's Keep and roll,
+  Yacht's Roll again, Shut's tiles, Twenty-one's Hit), the focus returns to the board's first usable
+  control, rather than staying on the status line.
+- **Kept (1, 3, 4):** otherwise the focus rests on the status line; Shadow box's round rests on its
+  own grid; a press inside the bar still hands on inside it, and a toy's own `data-focus-next` may
+  still name the bar.
+
+### The call dock with many sharing (PR #546): ✅ DECIDED, overturned
+
+- **Overturned:** with more than two people sharing, the per-person 👁 Follow buttons collapse into
+  one "Follow…" menu, so the dock stays two rows. Two or fewer keep their own buttons.
+- The dock's other defaults are not named in the answer, so they stand as built: two rows on
+  desktop too, the audio dock one gap above the call dock in a call, and the roster rising from the
+  dock like the chat and microphone panels.
+
+### PRs #542, #543, #544 and #545: ✅ DECIDED, kept
+
+- **#542, an empty seat at a call table:** the rule is every versus toy's; "under way" means begun;
+  a Lamps racer who has gone never stops the other, and one whose friend has gone races on for the
+  held minute and then stops; the one left is offered "Carry on against the computer"; no new
+  sentence; before anything is played a lone player gets the opening move, not the opening turn.
+- **#543, the match page at 320 px:** the chat box's floor is 96 px; the chat box is 210 px at 375;
+  "Say something…" is cut at 280.
+- **#544, Follow's words:** "Ann is on Hearts. You're in a game here, so you stayed."; a switch
+  moves you at once; no settle on the toy the leader was on at the press.
+- **#545, the Trials crash hint:** "Crashed! The clock stops while you are down. ↺ Back to the flag
+  puts you on the bike at the last flag you passed, or at the start."; the clock rule is unchanged.
+
+### Left open
+
+PR #529's six step-5 defaults, send on tap's 5, 6, 7 and 13, and the tour's three of 30 Nov, all in
+§31's "Still open", stay open.
+
+### Queued by Evan for the week of 14 Dec, not built yet
+
+- The call dock covering the bottom of the page, and the Lab's floating said-line sitting under the
+  dock in a call (`.match-send.is-said` ignores `--dock-h`).
+- Wider than 320 px: Ultimate (332), Hearts and Spades (358) played alone; Gin's hand 8 px past its
+  box; Poker's room 11 px past its box in a match.
+- The dock's tooltip-only labels: 👥 N, and the ⚠ crowded chip's reason.
+- A sharer's 👁 Follow outliving them on the call by up to 20 s (`STALE_MS`).
+- After a finished versus game, somebody standing up turns the winner's line into "Waiting for
+  somebody to take the other seat." (`tableLine`).
+
+The two relay tests that flake under load (`scripts/relay-park-owner.test.mjs`,
+`server/lib/parkHost.test.mjs`) are the Main thread's.
+
+## 33. Evan's answers of 11 Dec 2026 to #531–#538, and what they queue
+
+Given on 11 Dec, after #525 and #528–#537 were live. Nothing below was started that week: usage
+was low until the Wednesday reset, so every build here waits for the week after.
+
+### Queued for the week after
+
+**First, before anything else:**
+
+1. **`complete_member_signup` does not run for a member who joins by email confirmation.** It is
+   called only in AcceptInvite's immediate-session branch, so somebody who confirms by email never
+   completes signup, whatever room they land on. It predates this work; it was found while building
+   §30a (#533).
+
+**Then, in no particular order:**
+
+2. **The suspended redirect does not cover Feed, Chat or Chronicle** (§30a, item (e) of #533). It
+   should.
+3. **The Visualiser stays connected to the Instrument after you leave it** (§30e, #537). The
+   instrument's tap is registered by the first note played anywhere and stays until the Instrument
+   room unmounts, so after a note on another page the Visualiser reads as playing over silence and
+   offers no buttons. Queue a fix.
+4. **Snake's "Tell them" can post twice** if pressed again while the first send is out (#535). It
+   predates the branch, and a failure now invites the second press. Queue a guard; the PR notes that
+   testing it needs the win banner lifted out of `manager.tsx`.
+5. **Snake's selected mode is drawn the same filled green as Play and Restart** (#531). Minor.
+6. **"· also in this browser" should match names case-insensitively**, as the confirm question
+   already does (#531). Today the mark matches exact names only.
+7. **Park: repro tests for the two suspected bugs, before any fix** (#534). Both were found by
+   reading, and neither has been reproduced:
+   - a creature's 3rd, 8th, 15th, 24th or 35th win probably reconnects the relay mid-walk;
+   - changing the boss picker while walking restarts the loop clock.
+8. **Low priority: the relay deletes a room by name after an await** (#536), around
+   `server/ws-server.js:3351`: `tryFinalize(...).finally(() => rooms.delete(joinedRoomId))`, unlike
+   `leaveLab`'s same-room guard. A room made again under that name in the meantime could be deleted
+   under its occupants. Not shown to happen.
+
+### Decided, nothing to build
+
+- **§30a, members land on Feed (#533).** Accepted as built: (a) a signed-in member opening
+  `#signin` ends on Feed; (b) signing out while on Feed goes to the portfolio; (c) an expired stored
+  session paints Feed briefly, then the portfolio. (d) §30a is marked built.
+- **§30e, first-run hints (#537).** The Keep hint coming back after everything kept is deleted is
+  fine: it follows the library, not a flag of its own. The empty Chat naming who invited you is
+  skipped for now.
+- **§30f, which circuit you are viewing (#532).** The second half is marked built.
+- **The welcome sentence (#535) is approved as written:** "If you played Snake before you had an
+  account, those scores didn't link to you. You can claim them in Account."
+- **The ParkRoom split plan (#534, docs/2026-12-10-parkroom-split-plan.md).** Evan left the module
+  names to me, and they are the plan's own suggestions as written: `keys.ts`, `lunge.ts`, `spar.ts`,
+  `crowd.ts` and `said.ts`, the boss constants in `boss.ts`, and step 2's components under their
+  own names. `FIELD_ASPECT` moves into `crowd.ts` as an export rather than becoming `strike.ts`'s
+  `ASPECT`. The optional steps 6–8 are skipped for now. Still open from the plan: the orphaned
+  comment it names in step 1.
+- **The map compare-and-swap (#538)** was answered yes. `park_map_put_expecting` went to production
+  on 11 Dec as migration version 20261211201305; the client that calls it is #538.

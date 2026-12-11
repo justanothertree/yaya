@@ -67,6 +67,14 @@ export function parkFromHash(): string | null {
   }
 }
 
+/**
+ * One map on my account, as park_map_mine lists it.
+ *
+ * ⚠️ `updated_at` IS THE SERVER'S OWN STRING AND NEVER GOES THROUGH `new Date()`. It names the copy:
+ * a write sends it back as the copy it expects to replace (saveMapToAccount), and the server holds
+ * it to the microsecond while a Date holds milliseconds, so a stamp that took that trip would name
+ * no copy at all and every press would be refused.
+ */
 export type PublishedMap = { id: string; name: string; bytes: number; updated_at: string }
 export type OpenPark = { host: string; map_name: string; audience: string; open_since: string }
 export type FoundPark = {
@@ -91,7 +99,29 @@ const said = (error: { message?: string } | null): Said =>
   error ? { ok: false, why: error.message || 'That did not go through.' } : { ok: true }
 
 /**
- * Put a map on the account, or replace the one of that name already there.
+ * What keeping a map on the account answers.
+ *   - written, with the stamp of the copy it wrote: the server's own string, kept exactly, so the
+ *     page can tell its own copy from a phone's in the next read of the list;
+ *   - refused in words a person can act on (sign in, sixteen maps already…), `lost: false`;
+ *   - LOST: the account no longer holds the copy this write named, because somebody kept or
+ *     deleted that name since it was read. Nothing was written, and `held` is what the account holds
+ *     now: its stamp, `null` for no map of that name, or `''` when the server did not say.
+ */
+export type Kept =
+  | { ok: true; at: string }
+  | { ok: false; why: string; lost: false }
+  | { ok: false; why: string; lost: true; held: string | null }
+
+/**
+ * The account's stamp for a map of exactly this name, or `null` when it holds none: the copy a
+ * write may replace. Exact and trimmed, because that is how the server finds the row — never the
+ * case-blind match the map maker's button uses, which can see "garden" and "Garden" as one name.
+ */
+export const heldAs = (list: readonly PublishedMap[], name: string): string | null =>
+  list.find((m) => m.name === name.trim())?.updated_at ?? null
+
+/**
+ * Put a map on the account, over the copy the caller read and no other.
  *
  * ⚠️ THIS IS WHERE A MAP LIVES NOW, not a published copy of one. It was opt-in because each row
  * was a thing other people could fetch; it is the source of truth because the browser cannot be
@@ -102,15 +132,35 @@ const said = (error: { message?: string } | null): Said =>
  * ⚠️ SHARING IS A DIFFERENT QUESTION AND STAYS SEPARATE. Being on your account is storage; being
  * walkable by somebody else is open_park_room. Rolling them together is what made "share" a
  * prerequisite nobody could see.
+ *
+ * ⚠️ `over` NAMES THE COPY THIS MAY REPLACE, AND THE SERVER HOLDS IT TO THAT. park_map_put replaced
+ * by name and checked nothing, so a phone's Keep landing between the press's read and this write
+ * was gone over, and one landing between this write and the read after it was taken for this page's
+ * own. park_map_put_expecting writes only over the copy whose stamp is `over` — or, with `null`,
+ * only where the account holds no map of this name — and answers with the stamp it wrote
+ * (supabase/migrations/20261211201305_park_map_put_expecting.sql). Pass the list's own string
+ * from heldAs, untouched.
+ *
+ * ⚠️ A LOST RACE IS TOLD APART BY ITS CODE, NOT ITS WORDS: PT409 (HTTP 409) is the server's one
+ * answer for "that is not the copy you named", and every rule it keeps raises something else.
  */
-export async function saveMapToAccount(doc: MapDoc): Promise<Said> {
+export async function saveMapToAccount(doc: MapDoc, over: string | null): Promise<Kept> {
   const name = doc.name.trim()
-  if (!name) return { ok: false, why: 'Give the map a name first.' }
-  const { error } = await getSupabaseClient().rpc('park_map_put', {
+  if (!name) return { ok: false, why: 'Give the map a name first.', lost: false }
+  const { data, error } = await getSupabaseClient().rpc('park_map_put_expecting', {
     p_name: name,
     p_body: packMapDoc(doc),
+    p_expected: over,
   })
-  return said(error)
+  if (error) {
+    const why = error.message || 'That did not go through.'
+    if (error.code !== 'PT409') return { ok: false, why, lost: false }
+    const held = typeof error.details === 'string' ? error.details : ''
+    return { ok: false, why, lost: true, held: held === 'none' ? null : held }
+  }
+  /* written. An answer that is not a stamp names no copy, so the page's record of it matches
+     nothing and its next press asks once — never a write over something it cannot name */
+  return { ok: true, at: typeof data === 'string' ? data : '' }
 }
 
 export async function unpublishMap(name: string): Promise<Said> {
@@ -143,7 +193,7 @@ export async function fetchMyMap(name: string): Promise<MapDoc | null> {
  * ⚠️ A FAILURE IS NOT AN EMPTY LIST, AND HERE AN EMPTY LIST IS AN OFFER TO OVERWRITE (the Supabase
  * failure audit, mapsCloud.ts:132). It was `[]`, so a blip told the park "nothing of yours is on
  * the account": the door said a map was not there, and '⇪ Share this map' was offered beside every
- * map this browser held. park_map_put replaces by name, so one press put this browser's copy over
+ * map this browser held. park_map_put replaced by name, so one press put this browser's copy over
  * a newer one the account was holding. `park_map_mine` returns a table, so nobody's maps is `[]`
  * and a null is a read that did not happen.
  */

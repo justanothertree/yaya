@@ -1,3 +1,4 @@
+import { packDense, unpackDense } from './dense'
 import { dripsFrom } from './drip'
 import { furFrom } from './fur'
 /**
@@ -359,6 +360,12 @@ const num = (v: unknown, lo: number, hi: number, d: number) =>
 export function readDrawing(v: unknown): Drawing | null {
   if (!v || typeof v !== 'object') return null
   const o = v as Record<string, unknown>
+  // ⚠️ the account's own form (dense.ts): the same rows written as one string. Anything in it
+  // that does not add up is nothing at all, never half a picture.
+  if (o.v === 6 && typeof o.z === 'string') {
+    const rows = unpackDense(o)
+    return rows ? unpack(rows) : null
+  }
   // ⚠️ both forms, forever — drawings kept before the compact one existed are in people's
   // galleries, and a reader that dropped them would quietly delete work
   if (o.v === 2 || Array.isArray(o.s)) return unpack(o)
@@ -1524,6 +1531,8 @@ export type PackedDrawing = {
   ac?: Record<string, string>
   /** what each FRAME is a pose of, by frame index — see Drawing.poses. Named key, no bump. */
   po?: Record<string, string>
+  /** what each LAYER casts, by layer index — see Drawing.spells. Named key, no bump. */
+  sp?: Record<string, string>
   /**
    * [tool, colour, alpha%, width‰, segments, echoes, ...points‰] — colour 0 none, 1 rainbow.
    * v5 inserts [layer, frame] after echoes, frame -1 meaning every frame.
@@ -1814,6 +1823,12 @@ export function packDrawing(d: Drawing): PackedDrawing {
     ]) as PackedDrawing['s'],
   }
 }
+
+/**
+ * A drawing as the ACCOUNT keeps it — and only the account. See dense.ts for why it is a
+ * different shape from packDrawing and why nothing another person's browser reads may use it.
+ */
+export const packForAccount = (d: Drawing) => packDense(packDrawing(d))
 
 function unpack(v: Record<string, unknown>): Drawing | null {
   if (!Array.isArray(v.s)) return null

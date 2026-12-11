@@ -8,7 +8,7 @@ import type { MapDoc } from './mapDoc'
  * '⇪ Share this map' is a WRITE OVER the account's copy, and it was offered on the strength of a
  * read that failed.
  *
- * `park_map_put` replaces by name, so pressing Share puts this browser's copy of a map over the
+ * `park_map_put` replaced by name, so pressing Share put this browser's copy of a map over the
  * account's copy of the same name. The park decided whether to offer it from `park_map_mine`, and a
  * failed `park_map_mine` came back as `[]` — "nothing on your account" — so a blip offered Share
  * beside every map this browser held, including one the account held a newer copy of. One ordinary
@@ -22,12 +22,28 @@ const PENDING = (): Promise<Answer> => new Promise<Answer>(() => {})
 
 let mine: Array<Answer | Promise<Answer>> = []
 const calls: Array<{ fn: string; args: unknown }> = []
+/**
+ * a phone's Keep of the name, landed after the press asked and before it wrote: the stamp the
+ * account then holds, which park_map_put_expecting refuses a write expecting no copy over
+ */
+let phone: string | null = null
 vi.mock('../finance/client', () => ({
   getSupabaseClient: () => ({
     rpc: async (fn: string, args: unknown) => {
       calls.push({ fn, args })
       if (fn === 'park_map_mine') return mine.shift() ?? FAILED
-      if (fn === 'park_map_put') return { data: null, error: null, status: 204 }
+      if (fn === 'park_map_put_expecting')
+        return phone
+          ? {
+              data: null,
+              error: {
+                code: 'PT409',
+                message: 'that map changed on your account since it was read',
+                details: phone,
+              },
+              status: 409,
+            }
+          : { data: '2026-12-05T10:00:00.000001+00:00', error: null, status: 200 }
       /* nothing open, which is a real answer and keeps the guest list out of it */
       if (fn === 'my_park_room') return { data: [], error: null, status: 200 }
       return { data: null, error: { message: fn }, status: 500 }
@@ -82,13 +98,14 @@ function pick(name: string) {
 }
 
 const share = () => screen.queryByRole('button', { name: /Share this map/ })
-const puts = () => calls.filter((c) => c.fn === 'park_map_put')
+const puts = () => calls.filter((c) => c.fn === 'park_map_put_expecting')
 
 beforeEach(() => {
   vi.resetModules()
   localStorage.clear()
   calls.length = 0
   mine = []
+  phone = null
 })
 afterEach(() => cleanup())
 
@@ -169,9 +186,27 @@ describe('⇪ Share this map', () => {
     fireEvent.click(share()!)
     await settle()
     expect(puts()).toHaveLength(1)
-    expect(puts()[0].args).toMatchObject({ p_name: 'Meadow' })
+    /* and the write itself expects no copy: Share is only ever offered where there is none */
+    expect(puts()[0].args).toMatchObject({ p_name: 'Meadow', p_expected: null })
     const before = calls.slice(0, calls.indexOf(puts()[0]))
     expect(before.at(-1)?.fn).toBe('park_map_mine')
+    expect(screen.getByText('Shared — now open it to let people in.')).toBeTruthy()
+  })
+
+  it('opens rather than writes over a map a phone kept between the ask and the write', async () => {
+    /* ⚠️ the ask at the press said no Meadow, and the phone's landed inside the round trip after
+       it. park_map_put put this browser's copy over the phone's; the server refuses that now, and
+       the refusal is the same answer as the ask finding it */
+    phone = '2026-12-04T18:30:00.700001+00:00'
+    mine = [ok([]), ok([]), ok(['Meadow'])]
+    await openOn(['Meadow'], 'Meadow')
+    fireEvent.click(share()!)
+    await settle()
+    expect(puts()).toHaveLength(1)
+    expect(share()).toBeNull()
+    expect(screen.getByRole('button', { name: /Open this park/ })).toBeTruthy()
+    expect(screen.getByText('"Meadow" is already on your account.')).toBeTruthy()
+    expect(screen.queryByText(/^Shared/)).toBeNull()
   })
 
   it('does not forget the account after a share whose re-read failed', async () => {
