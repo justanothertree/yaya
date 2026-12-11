@@ -3,6 +3,7 @@ import {
   ALL_SECTIONS,
   gameFromHash,
   gamesEntrance,
+  landingOf,
   MINIONS_AT,
   menuFor,
   NAV_GROUPS,
@@ -204,6 +205,66 @@ describe('old links still land', () => {
 
   it('routes every section it lists', () => {
     for (const id of ALL_SECTIONS) expect(sectionOf('#' + id), id).toBe(id as Section)
+  })
+})
+
+/**
+ * Where a visit starts (OPEN-DECISIONS §30a): "Members land on Feed, only when there is no hash or
+ * straight after signing in; a typed #home still opens the portfolio, and visitors are unchanged."
+ *
+ * ⚠️ "NOT KNOWN YET" IS NOT A VIEWER App EVER HANDS THIS. App boots from the session stored in the
+ * browser, so the first paint always has an answer, right or wrong; correcting a wrong one is
+ * useLanding's job and is tested there. The one visit that truly starts unknown — a sign-in link,
+ * its session still in the address — starts at an address that is not bare, so it is in the
+ * table below as a hash, read as a visitor.
+ */
+describe('where a visit starts', () => {
+  const adminV = viewer({ authed: true, isAdmin: true, canFinance: true })
+  /** everybody who has a Feed of their own, and everybody who does not */
+  const withFeed = { member: memberV, 'an admin with Investments': adminV }
+  const withoutFeed = {
+    visitor,
+    'a suspended member': suspendedV,
+    'a member on a build with no members side': noFinanceV,
+  }
+  const everybody = { ...withFeed, ...withoutFeed }
+
+  it('takes a member who opens the bare address to Feed', () => {
+    for (const [who, v] of Object.entries(withFeed)) {
+      expect(landingOf('', v), who).toBe('feed')
+      expect(landingOf('#', v), who).toBe('feed')
+    }
+  })
+
+  /** a visitor exactly as before, and nobody is landed on a Feed that has nothing for them */
+  it('leaves everybody without a Feed on the portfolio at the bare address', () => {
+    for (const [who, v] of Object.entries(withoutFeed)) {
+      expect(landingOf('', v), who).toBe('home')
+      expect(landingOf('#', v), who).toBe('home')
+    }
+  })
+
+  it('opens a typed #home on the portfolio, for a member too', () => {
+    for (const [who, v] of Object.entries(everybody))
+      expect(landingOf('#home', v), who).toBe('home')
+  })
+
+  /**
+   * ⚠️ ANY HASH IS SOMEBODY ASKING FOR A ROOM, and who is reading must not change which. Asked of
+   * every routable id, every old word, and the links that only work by their query, for everybody.
+   */
+  it('opens the room any hash names, whoever is reading', () => {
+    for (const [who, v] of Object.entries(everybody)) {
+      for (const id of ALL_SECTIONS) expect(landingOf('#' + id, v), `${who} #${id}`).toBe(id)
+      for (const [word, room] of Object.entries(SECTION_ALIASES))
+        expect(landingOf('#' + word, v), `${who} #${word}`).toBe(room)
+      expect(landingOf('#circuit?tab=chat', v), who).toBe('chat')
+      expect(landingOf('#snake?room=abc', v), who).toBe('games')
+      expect(landingOf('#invite?token=abc', v), who).toBe('invite')
+      expect(landingOf('#nothing-by-this-name', v), who).toBe('home')
+      /* a sign-in link before supabase-js has read it: not bare, so not answered by who you are */
+      expect(landingOf('#access_token=a&refresh_token=b&type=signup', v), who).toBe('home')
+    }
   })
 })
 

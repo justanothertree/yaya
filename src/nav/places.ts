@@ -445,7 +445,9 @@ export const SECTION_ALIASES: Record<string, Section> = {
 export const LANDED_AT = typeof window === 'undefined' ? '' : window.location.hash
 
 /**
- * The section a hash names. One answer, for the first load and for every hashchange after it.
+ * The section a hash names. One answer, for the first load and for every hashchange after it —
+ * whoever is reading. Where a visit STARTS is landingOf's question, and for every hash that names
+ * anything it asks this one.
  *
  * ⚠️ THIS WAS TWO FUNCTIONS AND THEY DISAGREED. Only the hashchange parser knew that
  * `#circuit?tab=chat` means Chat (chat used to be a Circuit tab), so the rule applied when you
@@ -461,6 +463,29 @@ export function sectionOf(hash: string): Section {
   const alias = SECTION_ALIASES[id]
   if (alias) return alias
   return (ALL_SECTIONS as string[]).includes(id) ? (id as Section) : 'home'
+}
+
+/** An address with nothing after the `/`: the bare domain, the PWA's start_url, a fresh tab. */
+export const isBareHash = (hash: string) => hash === '' || hash === '#'
+
+/**
+ * Where a visit starts, from the address it opened on and who is looking (OPEN-DECISIONS §30a,
+ * decided 4 Dec 2026: "Members land on Feed, only when there is no hash or straight after signing
+ * in; a typed #home still opens the portfolio, and visitors are unchanged").
+ *
+ * ⚠️ ONLY A BARE ADDRESS IS ANSWERED BY WHO YOU ARE. Home is the portfolio, which a member has
+ * read; what they come back for is what everybody has been up to. But any hash at all, `#home`
+ * included, is somebody asking for a room — a link that was sent, a bookmark, a name typed from
+ * memory — and who is reading it must not change which room that is. So everything but a bare
+ * address goes to sectionOf, for members exactly as for visitors.
+ *
+ * ⚠️ FEED IS ASKED ITS OWN QUESTION — whether it is offered to this viewer — rather than this
+ * restating "signed in". A suspended member and a build with no members' side are not offered
+ * Feed, so they land where a visitor does instead of on a room that has nothing for them.
+ */
+export function landingOf(hash: string, viewer: Viewer): Section {
+  if (isBareHash(hash) && navFor(viewer).some((p) => p.id === 'feed')) return 'feed'
+  return sectionOf(hash)
 }
 
 /** The games inside the Games room — see GamesRoom. */
