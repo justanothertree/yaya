@@ -8,10 +8,10 @@
  * ⚠️ ONLY THE EDGES ARE FAKED. The toy, its rules, useLabMatch, MatchBar and MatchSend are the real
  * ones; `getMatch` answers the view a case gives it and `sendMove` records the move and never
  * answers, so the move stays on its way and the board is the one a player sees mid-flight. The
- * call's party channel is a wire to nowhere, and the few Go cases that sit at a call's table get
- * the table from a double of useLabRoom (`net.call`, below) whose rooms are made and moved by
- * room.ts's own openRoom, present, act and receive, Ann's tab and Bo's: what the toy is handed is
- * what useLabRoom's take() would hand it, and nothing is sent anywhere.
+ * call's party channel is a wire to nowhere, and the few Go and Four in a row cases that sit at a
+ * call's table get the table from a double of useLabRoom (`net.call`, below) whose rooms are made
+ * and moved by room.ts's own openRoom, present, act and receive, Ann's tab and Bo's: what the toy
+ * is handed is what useLabRoom's take() would hand it, and nothing is sent anywhere.
  *
  * ⚠️ NO BOARD IS FRESH. Each view is a few moves in, made by the toy's own rules from the first
  * legal move each side has, so "the move that went" cannot be read off an opening position, and a
@@ -53,6 +53,7 @@ import { HOLES } from './halma'
 import { at, emptyBuild } from './shadowbox'
 import { PASS } from './goboard'
 import { goRules, type GoGame } from './goRoom'
+import { fourRowRules } from './fourrowRoom'
 import { SWAP } from './hexRoom'
 import { clueOf, randomBox, standIn, type BoxGame } from './shadowboxRoom'
 import { ArtilleryDemo } from './ArtilleryDemo'
@@ -482,10 +483,11 @@ const askedAtTable = async (seat: 'black' | 'white', byKeys: boolean, annHosts =
   expect(net.acted).toEqual([])
   return {
     table: t,
-    /** Bo starts a new game, or leaves the call */
-    bo: async (how: 'new' | 'leaves') => {
+    /** Bo starts a new game, stands up, or leaves the call */
+    bo: async (how: 'new' | 'stands' | 'leaves') => {
       await act(async () => {
         if (how === 'new') t.by('bo', { t: 'new' })
+        else if (how === 'stands') t.by('bo', { t: 'stand' })
         else t.leave()
         await new Promise((r) => setTimeout(r, 0))
       })
@@ -657,6 +659,9 @@ describe('one-tap boards send on the tap', () => {
       ['Ann black, Bo starts a new game', 'black', 'new'],
       ['Ann white, Bo starts a new game', 'white', 'new'],
       ['Bo leaves the call', 'black', 'leaves'],
+      /* Evan, 10 Dec: an empty seat stops a game under way, so it takes the question with it */
+      ['Ann black, Bo stands up', 'black', 'stands'],
+      ['Ann white, Bo stands up', 'white', 'stands'],
     ] as const)('at a call’s table, %s', async (_, seat, how) => {
       const t = await askedAtTable(seat, false)
       expect(screen.getByText(SAID)).toBeTruthy()
@@ -667,6 +672,97 @@ describe('one-tap boards send on the tap', () => {
       if (how === 'new' && seat === 'black')
         expect(screen.getByRole('button', { name: 'Pass' }).hasAttribute('disabled')).toBe(false)
     })
+  })
+
+  /**
+   * Evan, 10 Dec 2026: "Go at a call table allows pass-and-count with the other seat empty". Bo
+   * passes and then stands up, and Ann's next pass would end the game and count the board: a
+   * shared game decided with nobody in the other chair, its win kept as hers. Each case presses
+   * what a person can press — Pass, and Yes if it asks — and then asks the room, not the buttons.
+   */
+  describe('Go at a call’s table with the other seat empty', () => {
+    /** Ann black, Bo white: E5, Bo passes, and then Bo stands up (or not, the control) */
+    const boPassesThen = async (stands: boolean) => {
+      const t = goTable()
+      t.by('ann', { t: 'sit', seat: 0 })
+      t.by('bo', { t: 'sit', seat: 1 })
+      t.by('ann', { t: 'move', move: 40 })
+      t.by('bo', { t: 'move', move: PASS })
+      if (stands) t.by('bo', { t: 'stand' })
+      location.hash = '#lab?demo=go'
+      render(<GoDemo />)
+      await press(screen.getByRole('button', { name: '👥 With the call' }))
+      return t
+    }
+    /** Ann passes and, if it asks, says yes: what the room holds afterwards */
+    const annPassesAndCounts = async () => {
+      await press(screen.getByRole('button', { name: /^Pass/ }))
+      const yes = screen.queryByRole('button', { name: 'Yes, pass and count' })
+      if (yes) await press(yes)
+      const room = net.call!.room as Room<GoGame>
+      return { acted: net.acted, over: room.game.g.over, passes: room.game.g.passes }
+    }
+
+    it('Bo passes and stands up: Ann’s pass cannot end and count the game', async () => {
+      await boPassesThen(true)
+      expect(await annPassesAndCounts()).toEqual({ acted: [], over: false, passes: 1 })
+      expect(screen.queryByRole('button', { name: 'Yes, pass and count' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Pass' }).hasAttribute('disabled')).toBe(true)
+      // nor can a point be played against nobody
+      await press(square('C7'))
+      expect(net.acted).toEqual([])
+      expect(screen.getByText('Waiting for somebody to take the other seat.')).toBeTruthy()
+    })
+
+    it('left alone, Ann keeps the board: carry on against the computer from it', async () => {
+      await boPassesThen(true)
+      await press(screen.getByRole('button', { name: 'Carry on against the computer' }))
+      expect(
+        screen.getByRole('button', { name: 'Against the computer' }).getAttribute('aria-pressed'),
+      ).toBe('true')
+      expect(square('E5').getAttribute('aria-label')).toBe('E5: black stone')
+      expect(screen.getByText('Carrying on against the computer. Your move.')).toBeTruthy()
+    })
+
+    it('somebody watching who sits down carries on the same game, and passing then counts it', async () => {
+      const t = await boPassesThen(true)
+      // Bo sits back down: it could as well be anybody watching
+      await act(async () => {
+        t.by('bo', { t: 'sit', seat: 1 })
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(await annPassesAndCounts()).toEqual({
+        acted: [{ t: 'move', move: PASS }],
+        over: true,
+        passes: 2,
+      })
+    })
+
+    it('the control: with Bo still seated, the same presses end and count the game', async () => {
+      await boPassesThen(false)
+      expect(await annPassesAndCounts()).toEqual({
+        acted: [{ t: 'move', move: PASS }],
+        over: true,
+        passes: 2,
+      })
+    })
+  })
+
+  /* Four in a row draws its own table rather than CallTable's, so its carry-on is its own too */
+  it('Four in a row at a call’s table: Bo standing up stops the game there too, with the carry-on', async () => {
+    const t = callTable(fourRowRules('classic', 4), 'fourrow')
+    t.by('ann', { t: 'sit', seat: 0 })
+    t.by('bo', { t: 'sit', seat: 1 })
+    t.by('ann', { t: 'move', move: 3 })
+    t.by('bo', { t: 'move', move: 3 })
+    t.by('bo', { t: 'stand' })
+    location.hash = '#lab?demo=fourrow'
+    render(<FourRowDemo />)
+    await press(screen.getByRole('button', { name: '👥 With the call' }))
+    await key(screen.getByLabelText(/^The grid\./), '4')
+    expect(net.acted).toEqual([])
+    expect(screen.getByText('Waiting for somebody to take the other seat.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Carry on against the computer' })).toBeTruthy()
   })
 
   /**
@@ -780,6 +876,7 @@ describe('one-tap boards send on the tap', () => {
         ],
         ['Ann white, Bo starts a new game: his turn', 'white', 'new', /Bo’s turn/],
         ['Bo leaves the call', 'black', 'leaves', /carry on from here/],
+        ['Bo stands up', 'black', 'stands', /Waiting for somebody to take the other seat/],
       ] as const)('at a call’s table, %s', async (_, seat, how, says) => {
         const t = await askedAtTable(seat, true)
         expect(focusedName()).toBe('Keep playing')
@@ -789,9 +886,9 @@ describe('one-tap boards send on the tap', () => {
         // still at the call's table: not carried on alone, not started afresh, still seated
         const withCall = screen.getByRole('button', { name: '👥 With the call' })
         expect(withCall.getAttribute('aria-pressed')).toBe('true')
-        if (how === 'leaves')
+        if (how !== 'new')
           expect(screen.getByRole('button', { name: 'Carry on against the computer' })).toBeTruthy()
-        else expect(screen.getByRole('button', { name: 'Stand up' })).toBeTruthy()
+        if (how !== 'leaves') expect(screen.getByRole('button', { name: 'Stand up' })).toBeTruthy()
       })
 
       it('at a call’s table, Yes focused by hand when Bo starts a new game', async () => {
