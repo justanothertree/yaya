@@ -1,0 +1,218 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+/**
+ * The empty stage's ways out, rendered (OPEN-DECISIONS §30e, 4 Dec 2026). stageDoors.test.ts asks
+ * WHICH are offered; this asks what pressing one does, and the claim is that each is the 🔊 Sound
+ * tab's own control and not a second one: the same hidden file input, the same microphone ask
+ * with its "Asking…" and its refusal. The sources are stand-ins; the tap registry is the real one,
+ * so "something is playing" is said the way a producer says it.
+ */
+
+/** what the microphone ask answers, released by the test */
+let micAnswer: (ok: boolean) => void = () => {}
+const startLocalMic = vi.fn(() => new Promise<boolean>((r) => (micAnswer = r)))
+const playFile = vi.fn<(file: File) => Promise<string | null>>(async () => null)
+let reducedMotion = false
+/** following somebody else's shared visualiser, and the call that lets go of it */
+let following = false
+const stopFollowing = vi.fn()
+
+vi.mock('../audio/localMic', () => ({
+  localMicOn: () => false,
+  monitorOn: () => false,
+  setMonitor: () => {},
+  startLocalMic: () => startLocalMic(),
+  stopLocalMic: () => {},
+}))
+vi.mock('../audio/musicSource', () => ({
+  musicName: () => 'tune.mp3',
+  playFile: (f: File) => playFile(f),
+  sharedOn: () => false,
+  shareTabAudio: async () => null,
+  stopMusic: () => {},
+  stopShared: () => {},
+}))
+vi.mock('../audio/mixer', () => ({
+  onMixerChange: () => () => {},
+  setVolume: () => {},
+  volume: () => 1,
+}))
+vi.mock('../voice/ringtone', () => ({ playCallSound: () => {} }))
+vi.mock('../profile/audioBackdrop', () => ({ announceVizPrefs: () => {} }))
+vi.mock('../ui/motion', () => ({
+  motionReduced: () => reducedMotion,
+  onMotionChange: () => () => {},
+}))
+vi.mock('../party/useSharedWindow', () => ({
+  useSharedWindow: () => ({
+    available: following,
+    sharing: false,
+    following,
+    followingName: following ? 'Robin' : '',
+    offers: [],
+    push: () => {},
+    share: () => {},
+    stopSharing: () => {},
+    follow: () => {},
+    stopFollowing: () => stopFollowing(),
+  }),
+}))
+
+const { registerTap } = await import('../audio/audioTap')
+const { AudioVisualizer } = await import('./AudioVisualizer')
+
+/** the buttons drawn over the picture, by the words on them */
+const stage = () => document.querySelector<HTMLElement>('.viz-start')
+const onStage = () =>
+  [...(stage()?.querySelectorAll<HTMLElement>('button, a') ?? [])].map((el) => el.textContent)
+const picker = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 6; i++) await Promise.resolve()
+  })
+
+/** every press of a file input opens the browser's picker: which input, in order */
+let opened: HTMLInputElement[] = []
+const realClick = HTMLInputElement.prototype.click
+
+beforeEach(() => {
+  localStorage.clear()
+  reducedMotion = false
+  following = false
+  stopFollowing.mockClear()
+  startLocalMic.mockClear()
+  playFile.mockClear()
+  opened = []
+  HTMLInputElement.prototype.click = function (this: HTMLInputElement) {
+    if (this.type === 'file') opened.push(this)
+    else realClick.call(this)
+  }
+})
+afterEach(() => {
+  cleanup()
+  HTMLInputElement.prototype.click = realClick
+  act(() => {
+    registerTap('music', null)
+    registerTap('peers', null)
+  })
+})
+
+describe('an empty stage', () => {
+  it('a first visit is offered a track, the mic and the instrument, with the tray on Modes', () => {
+    render(<AudioVisualizer />)
+    expect(onStage()).toEqual(['🎵 Open a track', '🎤 My mic', '🎹 Play the instrument'])
+    /* the tray opens on ◉ Modes, so none of these is on screen anywhere else */
+    expect(screen.getByRole('tab', { name: /Modes/ }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getAllByRole('button', { name: '🎵 Open a track' })).toHaveLength(1)
+    /* one short line above them: the three buttons are the rest of the old sentence */
+    expect(document.querySelector('.viz-start-say')!.textContent).toBe(
+      'Nothing playing on anything yet.',
+    )
+  })
+
+  it('pressing one lets go of a shared visualiser, as touching the tray does', () => {
+    following = true
+    render(<AudioVisualizer />)
+    expect(stopFollowing).not.toHaveBeenCalled()
+    fireEvent.pointerDown(within(stage()!).getByRole('button', { name: '🎵 Open a track' }))
+    expect(stopFollowing).toHaveBeenCalledTimes(1)
+    /* and from the keyboard, which never sends a pointer event */
+    fireEvent.keyDown(within(stage()!).getByRole('link', { name: '🎹 Play the instrument' }), {
+      key: 'Enter',
+    })
+    expect(stopFollowing).toHaveBeenCalledTimes(2)
+  })
+
+  it('the instrument is a door to the Instrument room', () => {
+    render(<AudioVisualizer />)
+    const door = within(stage()!).getByRole('link', { name: '🎹 Play the instrument' })
+    expect(door.getAttribute('href')).toBe('#instrument')
+  })
+
+  it('Open a track opens the picker the Sound tab opens, and a chosen file is played', async () => {
+    render(<AudioVisualizer />)
+    fireEvent.click(within(stage()!).getByRole('button', { name: '🎵 Open a track' }))
+    expect(opened).toEqual([picker()])
+    expect(picker().accept).toBe('audio/*')
+
+    /* the Sound tab's own button, pressed next, opens that very input — one picker, not two */
+    fireEvent.click(screen.getByRole('tab', { name: /Sound/ }))
+    const inTray = screen
+      .getAllByRole('button', { name: '🎵 Open a track' })
+      .find((b) => !stage()!.contains(b))!
+    fireEvent.click(inTray)
+    expect(opened).toEqual([picker(), picker()])
+    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1)
+
+    const file = new File(['x'], 'tune.mp3', { type: 'audio/mpeg' })
+    Object.defineProperty(picker(), 'files', { configurable: true, value: [file] })
+    fireEvent.change(picker())
+    await settle()
+    expect(playFile).toHaveBeenCalledTimes(1)
+    expect(playFile.mock.calls[0][0]).toBe(file)
+  })
+
+  it('My mic asks the browser once, says Asking…, and a refusal keeps the other ways out', async () => {
+    render(<AudioVisualizer />)
+    fireEvent.click(within(stage()!).getByRole('button', { name: '🎤 My mic' }))
+    expect(startLocalMic).toHaveBeenCalledTimes(1)
+    const asking = within(stage()!).getByRole('button', { name: 'Asking…' })
+    expect((asking as HTMLButtonElement).disabled).toBe(true)
+
+    await act(async () => {
+      micAnswer(false)
+      await Promise.resolve()
+    })
+    /* refused: nothing is live and the source is the mic now — still a stage with buttons on it */
+    expect(onStage()).toEqual(['🎵 Open a track', '🎤 My mic'])
+    expect(stage()!.textContent).toContain('The browser said no to the microphone.')
+    /* and it is the Sound tab's own choice that was made: its My mic chip is the pressed one */
+    fireEvent.click(screen.getByRole('tab', { name: /Sound/ }))
+    expect(screen.getByRole('button', { name: 'My mic' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('the buttons go as soon as anything plays, and are not left on the page to be pressed', () => {
+    render(<AudioVisualizer />)
+    expect(stage()).not.toBeNull()
+    act(() => registerTap('music', {} as AnalyserNode))
+    expect(stage()).toBeNull()
+    expect(screen.queryByRole('button', { name: '🎵 Open a track' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '🎹 Play the instrument' })).toBeNull()
+    /* and they come back when it stops, since the stage is empty again */
+    act(() => registerTap('music', null))
+    expect(onStage()).toEqual(['🎵 Open a track', '🎤 My mic', '🎹 Play the instrument'])
+  })
+
+  it('a source live somewhere else is something playing: the line stays, the buttons do not', () => {
+    localStorage.setItem('viz_src_v1', 'music')
+    act(() => registerTap('peers', {} as AnalyserNode))
+    render(<AudioVisualizer />)
+    expect(stage()).toBeNull()
+    expect(document.querySelector('.viz-still')?.textContent).toBe(
+      'Nothing playing on Music yet. Drop a track anywhere on this page.',
+    )
+  })
+
+  it('says it once: the line along the bottom is not drawn under the buttons as well', () => {
+    render(<AudioVisualizer />)
+    expect(document.querySelector('.viz-still')).toBeNull()
+    expect(document.body.textContent!.match(/Nothing playing/g)).toHaveLength(1)
+  })
+
+  it('the Instrument room’s own panel keeps its one line and gets no buttons', () => {
+    render(<AudioVisualizer embedded />)
+    expect(stage()).toBeNull()
+    expect(document.querySelector('.viz-still')?.textContent).toBe(
+      'Nothing playing on anything yet. Drop a track on this page, use your mic, or play the instrument.',
+    )
+  })
+
+  it('with animations off the stage says it is paused, and offers nothing to start', () => {
+    reducedMotion = true
+    render(<AudioVisualizer />)
+    expect(stage()).toBeNull()
+    expect(document.querySelector('.viz-still')?.textContent).toMatch(/^Paused/)
+  })
+})
