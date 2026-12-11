@@ -125,6 +125,10 @@ export function Pictures({ authed = false }: { authed?: boolean } = {}) {
       setBusy(false)
     }
     if (bad) return moan(bad.why)
+    /* ⚠️ GONE FROM HERE BEFORE THE RELOAD ASKS. `load()` leaves the grid alone when it fails, and
+       after a delete that succeeded the grid is not right any more: the picture stayed drawn,
+       with a ✕ that asks to remove an id the account no longer has. */
+    setKept((k) => k && k.filter((x) => x.id !== p.id))
     await load()
   }
 
@@ -176,7 +180,13 @@ export function Pictures({ authed = false }: { authed?: boolean } = {}) {
           </p>
         )
       ) : kept.length === 0 ? (
-        <p className="muted">Nothing kept yet. Choose a picture and it appears here.</p>
+        /* ⚠️ AND NOT "NOTHING KEPT" WHILE THE LIST IS STALE. An empty list beside a failed load is
+           reached by keeping a first picture into an empty room, where the keep succeeding is
+           what made the list wrong, and by deleting the last one, which `drop` has already taken
+           out. Retry draws whichever is true. */
+        failed ? null : (
+          <p className="muted">Nothing kept yet. Choose a picture and it appears here.</p>
+        )
       ) : (
         <>
           <ul className="pics-grid">

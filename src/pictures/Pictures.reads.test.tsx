@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Kept, Used } from './cloud'
 
@@ -45,11 +45,15 @@ const USED: Used = { count: 3, ready: 2, bytes: 5_000_000 }
 
 /* what `view` answers, in order; the last one goes on answering */
 let views: Answer[] = []
+/* ⚠️ BY OP, because a `remove` answered out of `views` would eat the reload's answer: this is
+   what the function's own `remove` branch sends back when the row is gone */
+const removed: Answer = { data: { ok: true, orphaned: false }, error: null }
 const asked: string[] = []
 const fake = {
   functions: {
     invoke: (_fn: string, opts: { body: { op: string } }) => {
       asked.push(opts.body.op)
+      if (opts.body.op === 'remove') return Promise.resolve(removed)
       return Promise.resolve(views.length > 1 ? views.shift()! : views[0])
     },
   },
@@ -123,5 +127,60 @@ describe('the gallery, when its list did not come back', () => {
     expect(screen.getByRole('button', { name: 'Look at Dawn over the lake' })).toBeTruthy()
     expect(notice()).toBeNull()
     expect(document.querySelector('.pics-used')!.textContent).toMatch(/^4 of 500 · /)
+  })
+
+  /* the one case where keeping the stale list is wrong: it was empty, and the keep that just
+     went up is the proof that it is not any more */
+  it('does not say nothing is kept when the reload after a first keep fails', async () => {
+    views = [listOf([], { count: 0, ready: 0, bytes: 0 }), refused, listOf([DAWN], USED)]
+    render(<Pictures authed />)
+    await screen.findByText(/Nothing kept yet/)
+
+    fireEvent.click(screen.getByRole('button', { name: 'a picture was kept' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Couldn’t load your pictures/)
+    expect(emptyRoom()).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('button', { name: 'Look at Dawn over the lake' })).toBeTruthy()
+    expect(notice()).toBeNull()
+    expect(emptyRoom()).toBeNull()
+  })
+
+  /* the mirror of the keep: the delete went through, so the stale list is wrong the other way,
+     and a ✕ left on it would ask to remove an id the account no longer has */
+  it('does not draw a picture the account just deleted when the reload after it fails', async () => {
+    views = [
+      listOf([DUSK, DAWN], USED),
+      refused,
+      listOf([DAWN], { count: 1, ready: 1, bytes: 412_000 }),
+    ]
+    render(<Pictures authed />)
+    await screen.findByRole('button', { name: 'Look at Dusk from the pier' })
+
+    /* DUSK is in nothing, so one press deletes it with no confirm step */
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Dusk from the pier' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Couldn’t load your pictures/)
+    expect(screen.queryByRole('button', { name: 'Look at Dusk from the pier' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Delete Dusk from the pier' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Look at Dawn over the lake' })).toBeTruthy()
+    expect(asked).toEqual(['view', 'remove', 'view'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(notice()).toBeNull())
+    expect(document.querySelector('.pics-used')!.textContent).toMatch(/^1 of 500 · /)
+    expect(screen.queryByRole('button', { name: 'Look at Dusk from the pier' })).toBeNull()
+  })
+
+  it('does not draw the last picture, nor an empty room, when the reload after deleting it fails', async () => {
+    views = [listOf([DUSK], { count: 1, ready: 1, bytes: 412_000 }), refused]
+    render(<Pictures authed />)
+    await screen.findByRole('button', { name: 'Look at Dusk from the pier' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Dusk from the pier' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Couldn’t load your pictures/)
+    expect(screen.queryByRole('button', { name: 'Look at Dusk from the pier' })).toBeNull()
+    expect(emptyRoom()).toBeNull()
+    expect(document.querySelector('.pics-used')).toBeNull()
+    expect(asked).toEqual(['view', 'remove', 'view'])
   })
 })
