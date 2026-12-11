@@ -32,6 +32,36 @@ export type Viewer = {
   canFinance: boolean
 }
 
+/**
+ * The desktop strip's shelves (OPEN-DECISIONS §30b, decided 4 Dec 2026).
+ *
+ * ⚠️ THIRTEEN LINKS DID NOT FIT. A member was offered thirteen places, and at 1440px the strip was
+ * 38px short with Contact off the end; at 1280px it was 165px short with Paint, Lab and Contact
+ * gone. It scrolled and said so, which is a way of admitting the list is too long. So the rooms
+ * that are each one activity seen in depth sit under two words, and the strip reads Home, Feed,
+ * Chat, Trackers ▾, Play ▾.
+ *
+ * ⚠️ A GROUP IS A FIELD ON A PLACE, NEVER A SECOND LIST, for the reason this file exists at all.
+ * The phone launcher, the arrow keys and "What's here" go on reading PLACES in its one order, and
+ * that order keeps a group's rooms together, so the launcher reads the way the strip does.
+ */
+export const NAV_GROUPS = [
+  { id: 'trackers', label: 'Trackers' },
+  { id: 'play', label: 'Play' },
+] as const
+
+/**
+ * Where a place sits in the desktop strip:
+ * - `null`: its own link.
+ * - A group: under that group's ▾.
+ * - `'menu'`: not on the strip at all. It is reached from the ⚙ menu instead. Account is already
+ *   on that menu, so listing it on the strip too named it twice. Admin is one person's tool.
+ *   Contact has the home page's own buttons as well.
+ *
+ * Places nobody is offered (`nav` false for everyone) answer `null`; they are never drawn.
+ */
+export type NavGroup = (typeof NAV_GROUPS)[number]['id'] | 'menu' | null
+
 /** the shape each entry must have; the exported `Place` below is the narrowed real thing */
 type PlaceShape = {
   id: string
@@ -43,6 +73,8 @@ type PlaceShape = {
   title: string
   /** whether this place is offered to this viewer */
   nav: (v: Viewer) => boolean
+  /** where the desktop strip puts it — see NavGroup */
+  group: NavGroup
 }
 
 /** signed in, in good standing, on a build that has the members' side at all */
@@ -54,9 +86,14 @@ const member = (v: Viewer) => v.financeOn && v.authed && !v.suspended
  * things anybody can play with on their own, then how to reach me. (The group rooms are not all
  * members-only any more — see the Circuit — but they are still the ones that are ABOUT a group,
  * which is what the grouping was ever for.)
+ *
+ * ⚠️ AND A GROUP'S PLACES ARE NEXT TO EACH OTHER, which places.test.ts holds. The strip draws a
+ * group where its first room falls, so a room separated from the rest of its group would be
+ * visited out of turn by the arrow keys and listed out of turn by the launcher. That is why Chat
+ * moved up beside Feed when the Trackers grew round the Circuit (§30b).
  */
 export const PLACES = [
-  { id: 'home', label: 'Home', icon: '🏠', title: 'Home', nav: () => true },
+  { id: 'home', label: 'Home', icon: '🏠', title: 'Home', nav: () => true, group: null },
   /**
    * ⚠️ FIRST AMONG THE GROUP ROOMS, because it is the only one that is ABOUT all of them. Every
    * other members' room is one activity seen in depth — a workout board, a planner, a ratings
@@ -69,7 +106,23 @@ export const PLACES = [
    * page of invented people doing invented things, which teaches a visitor nothing true. Home is
    * what a visitor gets, and it is the better page for them anyway.
    */
-  { id: 'feed', label: 'Feed', icon: '📡', title: 'Feed', nav: member },
+  { id: 'feed', label: 'Feed', icon: '📡', title: 'Feed', nav: member, group: null },
+  /**
+   * ⚠️ `people` WAS A PLACE BESIDE THIS ONE AND IS AN ALIAS NOW — see SECTION_ALIASES below. It
+   * listed everybody and its Message button navigated here; this listed conversations and could
+   * not start one. Asked for as "your friends list with each person's conversation right there",
+   * so the directory became this room's left-hand side: a friend is a row, the row is the
+   * thread, and the thread is where you call or challenge them. The id stays `chat` because
+   * `#chat?room=…` is in the bell, in the call anchor and in every Message button on the site.
+   */
+  {
+    id: 'chat',
+    label: 'Chat',
+    icon: '💬',
+    title: 'Friends & chat',
+    nav: member,
+    group: null,
+  },
   /**
    * ⚠️ OPEN TO EVERYBODY, because they always were — the nav was the only thing pretending
    * otherwise. Both rooms already rendered for a signed-out visitor who typed the hash: Circuit
@@ -83,17 +136,22 @@ export const PLACES = [
    * only what a member has chosen to make public. People and Chat stay members-only, because
    * those are other people's names and other people's messages.
    */
-  { id: 'circuit', label: 'Circuit', icon: '🏆', title: 'The Circuit', nav: () => true },
-  { id: 'ratings', label: 'Ratings', icon: '⭐', title: 'Ratings', nav: () => true },
-  /**
-   * ⚠️ `people` WAS A PLACE BESIDE THIS ONE AND IS AN ALIAS NOW — see SECTION_ALIASES below. It
-   * listed everybody and its Message button navigated here; this listed conversations and could
-   * not start one. Asked for as "your friends list with each person's conversation right there",
-   * so the directory became this room's left-hand side: a friend is a row, the row is the
-   * thread, and the thread is where you call or challenge them. The id stays `chat` because
-   * `#chat?room=…` is in the bell, in the call anchor and in every Message button on the site.
-   */
-  { id: 'chat', label: 'Chat', icon: '💬', title: 'Friends & chat', nav: member },
+  {
+    id: 'circuit',
+    label: 'Circuit',
+    icon: '🏆',
+    title: 'The Circuit',
+    nav: () => true,
+    group: 'trackers',
+  },
+  {
+    id: 'ratings',
+    label: 'Ratings',
+    icon: '⭐',
+    title: 'Ratings',
+    nav: () => true,
+    group: 'trackers',
+  },
   /**
    * ⚠️ MEMBERS ONLY, AND WITH NO DEMO, which is the difference between this and Circuit or
    * Investments. Those two have something honest to show a visitor — a public board, a sample
@@ -110,7 +168,14 @@ export const PLACES = [
    * in `!running`, so switching while running works where it is; and Chronicle's Day half is
    * now 38 controls rather than 73, which is the phone problem it was answering.
    */
-  { id: 'chronicle', label: 'Chronicle', icon: '🗓️', title: 'Chronicle', nav: member },
+  {
+    id: 'chronicle',
+    label: 'Chronicle',
+    icon: '🗓️',
+    title: 'Chronicle',
+    nav: member,
+    group: 'trackers',
+  },
   /**
    * ⚠️ ROUTABLE AND UNLISTED, WHICH IS WHAT "NOT ITS OWN MODULE" MEANS HERE. The room shipped as
    * a proof that the pipe worked — browser encode, presigned PUT, R2 — and the reading of it
@@ -128,7 +193,14 @@ export const PLACES = [
    * anybody who bookmarked it — a label must be a door, and taking the label away must not take
    * the door with it.
    */
-  { id: 'pictures', label: 'Pictures', icon: '🖼️', title: 'Pictures', nav: () => false },
+  {
+    id: 'pictures',
+    label: 'Pictures',
+    icon: '🖼️',
+    title: 'Pictures',
+    nav: () => false,
+    group: null,
+  },
   {
     id: 'investments',
     label: 'Investments',
@@ -146,17 +218,48 @@ export const PLACES = [
      * cost of being wrong here is not a layout bug.
      *
      * ⚠️ It sits with the other rooms that are ABOUT people rather than after Sign in, which
-     * is an action rather than a place. Signed out the strip now reads Home, Circuit, Ratings,
-     * Investments, Sign in — rooms first, then what to do about them.
+     * is an action rather than a place. Signed out the strip now reads Home, Trackers ▾ (Circuit,
+     * Ratings, Investments), Play ▾, Sign in — rooms first, then what to do about them.
      */
     nav: (v) => (v.authed ? member(v) && v.canFinance : true),
+    group: 'trackers',
   },
+  /* ⚠️ Snake is one of the things in here now, not the whole of it — see GamesRoom, and see
+     SECTION_ALIASES below for why `#snake` did not stop meaning anything when this was renamed. */
+  { id: 'games', label: 'Games', icon: '🎮', title: 'Games', nav: () => true, group: 'play' },
+  /* not the level slider: Windows 10 draws that as a grey box at this size */
+  {
+    id: 'visualizer',
+    label: 'Visualiser',
+    icon: '🌈',
+    title: 'Visualiser',
+    nav: () => true,
+    group: 'play',
+  },
+  {
+    id: 'instrument',
+    label: 'Instrument',
+    icon: '🎹',
+    title: 'Instrument',
+    nav: () => true,
+    group: 'play',
+  },
+  { id: 'paint', label: 'Paint', icon: '🎨', title: 'Paint', nav: () => true, group: 'play' },
+  /**
+   * ⚠️ A ROOM FOR EXPERIMENTS, NOT FOR ONE. It is WebGPU work — compute and render straight on the
+   * graphics card — and it opens on a particle swarm because that is the thing a CPU plainly
+   * cannot do at this size. Anything else built on the same device belongs here beside it rather
+   * than as a room of its own. Open to everybody: it reads nothing and keeps nothing.
+   */
+  { id: 'lab', label: 'Lab', icon: '🧪', title: 'Lab', nav: () => true, group: 'play' },
+  /* an action rather than a place, so after the rooms — see Investments above */
   {
     id: 'signin',
     label: 'Sign in',
     icon: '🔑',
     title: 'Sign in',
     nav: (v) => v.financeOn && !v.authed,
+    group: null,
   },
   {
     id: 'account-settings',
@@ -164,29 +267,30 @@ export const PLACES = [
     icon: '👤',
     title: 'Account settings',
     nav: member,
+    group: 'menu',
   },
-  { id: 'admin', label: 'Admin', icon: '🛠️', title: 'Admin', nav: (v) => v.isAdmin },
-  /* ⚠️ Snake is one of the things in here now, not the whole of it — see GamesRoom, and see
-     SECTION_ALIASES below for why `#snake` did not stop meaning anything when this was renamed. */
-  { id: 'games', label: 'Games', icon: '🎮', title: 'Games', nav: () => true },
-  /* not the level slider: Windows 10 draws that as a grey box at this size */
-  { id: 'visualizer', label: 'Visualiser', icon: '🌈', title: 'Visualiser', nav: () => true },
-  { id: 'instrument', label: 'Instrument', icon: '🎹', title: 'Instrument', nav: () => true },
-  { id: 'paint', label: 'Paint', icon: '🎨', title: 'Paint', nav: () => true },
-  /**
-   * ⚠️ A ROOM FOR EXPERIMENTS, NOT FOR ONE. It is WebGPU work — compute and render straight on the
-   * graphics card — and it opens on a particle swarm because that is the thing a CPU plainly
-   * cannot do at this size. Anything else built on the same device belongs here beside it rather
-   * than as a room of its own. Open to everybody: it reads nothing and keeps nothing.
-   */
-  { id: 'lab', label: 'Lab', icon: '🧪', title: 'Lab', nav: () => true },
+  {
+    id: 'admin',
+    label: 'Admin',
+    icon: '🛠️',
+    title: 'Admin',
+    nav: (v) => v.isAdmin,
+    group: 'menu',
+  },
   /* ⚠️ MINIONS IS NOT A PLACE ANY MORE — it is the room inside Games, and `#minions` is aliased
      below. Making one creature and playing it used to touch three tabs: Paint to draw it and to
      reach the map maker, Minions to see it, Games to play it — and the map you had just drawn was
      the hardest thing in the site to get back to. Said plainly: "having to go between all three
      tabs and then navigate into a map that you made is not easy". Everything about a creature now
      hangs off one door. */
-  { id: 'contact', label: 'Contact', icon: '✉️', title: 'Contact', nav: () => true },
+  {
+    id: 'contact',
+    label: 'Contact',
+    icon: '✉️',
+    title: 'Contact',
+    nav: () => true,
+    group: 'menu',
+  },
 
   /**
    * ⚠️ Routable, never listed. You arrive at these from a link somebody sent you or from a name
@@ -194,9 +298,23 @@ export const PLACES = [
    * it. They are HERE rather than in a separate list because hash validation must know them, and
    * a second list of sections is exactly what this file exists to prevent.
    */
-  { id: 'invite', label: 'Accept invite', icon: '📨', title: 'Accept invite', nav: () => false },
+  {
+    id: 'invite',
+    label: 'Accept invite',
+    icon: '📨',
+    title: 'Accept invite',
+    nav: () => false,
+    group: null,
+  },
   /* not the identification card: Windows 10 draws it as a box (tryThese.ts, src/site/glyphs.test.ts) */
-  { id: 'profile', label: 'Profile', icon: '🧑', title: 'Profile', nav: () => false },
+  {
+    id: 'profile',
+    label: 'Profile',
+    icon: '🧑',
+    title: 'Profile',
+    nav: () => false,
+    group: null,
+  },
 ] as const satisfies readonly PlaceShape[]
 
 /**
@@ -217,6 +335,45 @@ export const SECTION_TITLES: Record<Section, string> = Object.fromEntries(
 
 /** The places this viewer is offered, in order. Drives both navs and the arrow keys. */
 export const navFor = (v: Viewer): readonly Place[] => PLACES.filter((p) => p.nav(v))
+
+/** The places the desktop strip leaves to the ⚙ menu, for this viewer — see NavGroup. */
+export const menuFor = (v: Viewer): readonly Place[] => navFor(v).filter((p) => p.group === 'menu')
+
+export type GroupId = (typeof NAV_GROUPS)[number]['id']
+
+/** One thing on the desktop strip: a link, or a group's ▾ with the rooms under it. */
+export type StripItem =
+  | { kind: 'place'; place: Place }
+  | { kind: 'group'; id: GroupId; label: string; places: readonly Place[] }
+
+/**
+ * The desktop strip, from the places a viewer is offered: a link for each place of its own, one
+ * ▾ per group where the group's first room falls, and nothing for the ⚙ menu's places.
+ *
+ * ⚠️ A GROUP NOBODY IS OFFERED A ROOM IN IS NOT DRAWN, because it is built from what is offered
+ * rather than from NAV_GROUPS. An empty ▾ would be a door onto nothing.
+ */
+export function stripOf(offered: readonly Place[]): StripItem[] {
+  const out: StripItem[] = []
+  const groups = new Map<GroupId, Place[]>()
+  for (const place of offered) {
+    if (place.group === 'menu') continue
+    if (place.group === null) {
+      out.push({ kind: 'place', place })
+      continue
+    }
+    const into = groups.get(place.group)
+    if (into) {
+      into.push(place)
+      continue
+    }
+    const rooms = [place]
+    groups.set(place.group, rooms)
+    const g = NAV_GROUPS.find((x) => x.id === place.group)!
+    out.push({ kind: 'group', id: g.id, label: g.label, places: rooms })
+  }
+  return out
+}
 
 /**
  * Routes that are no longer places, and what they mean now.
