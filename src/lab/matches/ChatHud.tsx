@@ -24,10 +24,10 @@ const onWide = (fn: () => void) => {
 /**
  * The chat for a match by turns, the same on every toy that has them: the lines so far and a box
  * to write in. It is faded until something happens — a friend's line arriving, you typing, a mouse
- * on the row you write in — and never fully invisible, as the snake games' is. Floating and faded,
- * it lets taps and clicks through to the toy under it, all but that row's (lab.css has why, and the
- * figures). What travels, who may read it and what is kept is the caller's business (MatchBar,
- * with useMatchChat). A live game in a call has no chat of its own and uses the call's
+ * moving in the row you write in — and never fully invisible, as the snake games' is. Floating and
+ * faded, it lets taps and clicks through to the toy under it, all but that row's (lab.css has why,
+ * and the figures). What travels, who may read it and what is kept is the caller's business
+ * (MatchBar, with useMatchChat). A live game in a call has no chat of its own and uses the call's
  * (src/lab/social/CallChatButton.tsx).
  *
  * ⚠️ A LINE YOU SEND PUTS IT TO REST AT ONCE (Evan, 10 Dec). It used to stay awake, opaque and
@@ -37,7 +37,19 @@ const onWide = (fn: () => void) => {
  * after sending all went to the chat, by Send or by Enter alike. So your own line wakes nothing,
  * and a sent line sets `is-resting`, which stops the focus counting (lab.css) without taking it
  * away: the keyboard stays up, and the next keystroke, a press in the row or a fresh focus wakes
- * it. A friend's line still wakes it for 6 s, and it rests again after.
+ * it. A friend's line still wakes it for 6 s, and it rests again after (11 Dec: not under a mouse
+ * resting on the panel until the change below).
+ *
+ * ⚠️ A MOUSE HOLDS IT ONLY IF IT CAME IN THROUGH THE ROW (11 Dec). `:hover` used to hold it, and
+ * Chromium gives :hover to a mouse that has not moved: a style change does not hit-test under it
+ * again, but the next layout anywhere in the page does. So a mouse resting on the toy under the
+ * log got the panel when a friend's line made it live, and kept it with no end once the 6 s were
+ * out: a press in place went to the chat, at 1440 and at 820 with a mouse, until the mouse moved
+ * out and back. Now `is-pointed` holds it: set by a pointer moving in the compose row, cleared when
+ * it leaves the panel, both through `later`. A target appearing under a still mouse gets
+ * pointerover, and pointerenter where something listens, but never pointermove (measured), so it
+ * holds nothing; and a mouse that comes onto the live log from outside holds nothing either
+ * (default 2). lab.css honours it only where a pointer can hover, as it did :hover.
  *
  * ⚠️ AND NOTHING CHANGES UNDER A PRESS (useAfterPress.ts has the measurements). A friend's line
  * arriving mid-press waits for the press to end, its click included, and so does the end of the
@@ -88,6 +100,17 @@ export function ChatHud({
     [later, wake],
   )
   useEffect(() => () => window.clearTimeout(fade.current), [])
+  /** a pointer that moved in the compose row holds it awake until it leaves the panel */
+  const [pointed, setPointed] = useState(false)
+  const pointing = useRef(false)
+  const point = useCallback(
+    (on: boolean) => {
+      if (pointing.current === on) return
+      pointing.current = on
+      later(() => setPointed(on))
+    },
+    [later],
+  )
 
   // ⚠️ BY KEY, NOT BY COUNT: useMatchChat keeps the last 100 lines, so from the 101st on a new line
   // changes which lines are held and not how many, and a count stopped waking the panel there.
@@ -125,9 +148,11 @@ export function ChatHud({
         'lab-chat' +
         (wide ? ' is-floating' : '') +
         (live ? ' is-live' : '') +
-        (resting ? ' is-resting' : '')
+        (resting ? ' is-resting' : '') +
+        (pointed ? ' is-pointed' : '')
       }
       aria-label={label}
+      onPointerLeave={() => point(false)}
     >
       <div
         className="lab-chat-log"
@@ -151,6 +176,7 @@ export function ChatHud({
       <form
         className="lab-chat-form"
         onPointerDown={() => later(() => setResting(false))}
+        onPointerMove={() => point(true)}
         onSubmit={(e) => {
           e.preventDefault()
           void send()
