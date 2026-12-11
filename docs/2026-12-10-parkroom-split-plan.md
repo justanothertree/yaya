@@ -765,7 +765,7 @@ becomes `ASPECT` or moves to crowd.ts (step 1 needs the answer before anything m
 steps 6–8 are worth it, the third-win reconnect as a fix of its own,
 and what happens to the orphaned comment at 727–745.
 
-✅ **Answered 11 Dec 2026** (docs/OPEN-DECISIONS.md §32): the names above stand as written;
+✅ **Answered 11 Dec 2026** (docs/OPEN-DECISIONS.md §33): the names above stand as written;
 `FIELD_ASPECT` moves to crowd.ts as an export; steps 6–8 are skipped for now; the third-win reconnect
 and the boss picker restarting the loop clock each get a repro test before any fix. The orphaned
 comment is still open.

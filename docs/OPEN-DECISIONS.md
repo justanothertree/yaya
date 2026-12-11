@@ -1706,7 +1706,7 @@ code; the file references are to main at cd06a2a.
 
 ✅ **BUILT, live 11 Dec 2026 (#533).** Members land on Feed at the bare address and straight after
 signing in; a typed `#home` still opens the portfolio. Evan's answers of 11 Dec on what the PR
-asked are in §32. What follows is the state it was asked against.
+asked are in §33. What follows is the state it was asked against.
 
 **Already built.** An empty or unknown hash resolves to Home for everybody (`sectionOf`,
 `src/nav/places.ts:297-305`), signing in sends you to Home (`src/App.tsx:1343-1345`), and the PWA's
@@ -1867,7 +1867,7 @@ the stage's three buttons, the news under the song, the empty Chat pane's doors 
 invited you: nothing the page holds says it, see the note in `Chat.tsx`), and the Keep hint. What
 follows is the state they were asked against.
 
-➡️ **Answered 11 Dec (§32): queue a fix for this one.**
+➡️ **Answered 11 Dec (§33): queue a fix for this one.**
 
 ⚠️ **Still open, found while building the stage's buttons: "something is playing" is asked of the
 tap registry, which knows what is REGISTERED, not what is sounding.** The ringtone's tap is
@@ -2078,7 +2078,8 @@ record); these six are the PR's own "For Evan" list:
 - `lab-full` still says "eight people" while the door counts sockets (one person's two tabs are two
   of the eight).
 
-**The focus after a press in a match (11 Dec)** — new, and Evan's to answer: his bug (a) of 10 Dec,
+**The focus after a press in a match (11 Dec)** — ✅ DECIDED 11 Dec, in §32: the second overturned,
+the rest kept. As it was put: his bug (a) of 10 Dec,
 fixed by docs/2026-12-11-lab-focus-stays-in-match.md, whose "For Evan" list these four are. With
 it, the send-on-tap line above ("Keyboard focus never lands on "← Back to playing alone" after a
 press") holds for every press in a match rather than for Sea battle's two.
@@ -2103,7 +2104,73 @@ shipped as built:
   sharing is a beat-my-board link is not a stop; the games played only by turns are stops; a
   follower waits on a toy you would each play alone, with no Go in the follow row.
 
-## 32. Evan's answers of 11 Dec 2026, and what they queue
+## 32. Evan's answers of 11 Dec 2026 — step 6a's plan, and the bug fixes of 11 Dec
+
+**Evan, 11 Dec 2026**, after the step 6a plan (PR #547) and the six bug fixes of that day (PRs
+#541–#546). Recorded here as he gave them; §31's "Still open" items not named below stay open.
+
+### Step 6a's plan (PR #547): ✅ DECIDED, all seven defaults as written
+
+docs/2026-12-11-lab-live-spades-dealer-plan.md §10, accepted whole: no Hard computers at a live
+table in 6a; an away friend's turn waits a minute, then a Fair computer plays their seat until they
+are back; after a relay restart the score comes from the first seated friend's screen that offers
+it, within the minute every live toy waits; the next hand is dealt 5 s after the score line; any
+seated friend let in may start, the first start for a round winning; step 6's generic half ships
+first, 6a merges dark only after Spades' client half has played a whole game against it on the
+stub; and the relay deploys only after CI passes. On that last one, Evan sets Render's Auto-Deploy
+to "After CI Checks Pass" himself before any relay merge. **6a is not started the week of the
+answer.**
+
+### The focus after a press in a match (PR #541): ✅ DECIDED, default 2 overturned
+
+- **Overturned (2):** when the answer gives the turn back to you (Ten thousand's Keep and roll,
+  Yacht's Roll again, Shut's tiles, Twenty-one's Hit), the focus returns to the board's first usable
+  control, rather than staying on the status line.
+- **Kept (1, 3, 4):** otherwise the focus rests on the status line; Shadow box's round rests on its
+  own grid; a press inside the bar still hands on inside it, and a toy's own `data-focus-next` may
+  still name the bar.
+
+### The call dock with many sharing (PR #546): ✅ DECIDED, overturned
+
+- **Overturned:** with more than two people sharing, the per-person 👁 Follow buttons collapse into
+  one "Follow…" menu, so the dock stays two rows. Two or fewer keep their own buttons.
+- The dock's other defaults are not named in the answer, so they stand as built: two rows on
+  desktop too, the audio dock one gap above the call dock in a call, and the roster rising from the
+  dock like the chat and microphone panels.
+
+### PRs #542, #543, #544 and #545: ✅ DECIDED, kept
+
+- **#542, an empty seat at a call table:** the rule is every versus toy's; "under way" means begun;
+  a Lamps racer who has gone never stops the other, and one whose friend has gone races on for the
+  held minute and then stops; the one left is offered "Carry on against the computer"; no new
+  sentence; before anything is played a lone player gets the opening move, not the opening turn.
+- **#543, the match page at 320 px:** the chat box's floor is 96 px; the chat box is 210 px at 375;
+  "Say something…" is cut at 280.
+- **#544, Follow's words:** "Ann is on Hearts. You're in a game here, so you stayed."; a switch
+  moves you at once; no settle on the toy the leader was on at the press.
+- **#545, the Trials crash hint:** "Crashed! The clock stops while you are down. ↺ Back to the flag
+  puts you on the bike at the last flag you passed, or at the start."; the clock rule is unchanged.
+
+### Left open
+
+PR #529's six step-5 defaults, send on tap's 5, 6, 7 and 13, and the tour's three of 30 Nov, all in
+§31's "Still open", stay open.
+
+### Queued by Evan for the week of 14 Dec, not built yet
+
+- The call dock covering the bottom of the page, and the Lab's floating said-line sitting under the
+  dock in a call (`.match-send.is-said` ignores `--dock-h`).
+- Wider than 320 px: Ultimate (332), Hearts and Spades (358) played alone; Gin's hand 8 px past its
+  box; Poker's room 11 px past its box in a match.
+- The dock's tooltip-only labels: 👥 N, and the ⚠ crowded chip's reason.
+- A sharer's 👁 Follow outliving them on the call by up to 20 s (`STALE_MS`).
+- After a finished versus game, somebody standing up turns the winner's line into "Waiting for
+  somebody to take the other seat." (`tableLine`).
+
+The two relay tests that flake under load (`scripts/relay-park-owner.test.mjs`,
+`server/lib/parkHost.test.mjs`) are the Main thread's.
+
+## 33. Evan's answers of 11 Dec 2026 to #531–#538, and what they queue
 
 Given on 11 Dec, after #525 and #528–#537 were live. Nothing below was started that week: usage
 was low until the Wednesday reset, so every build here waits for the week after.
