@@ -268,6 +268,14 @@ function stageSpot(clientX: number, clientY: number) {
 const labSpot = (clientX: number, clientY: number) =>
   labSocial.allowed() ? stageSpot(clientX, clientY) : null
 
+/** whether an event's target is on the stage of the toy I am playing live (livePlay.ts) */
+function onLiveStage(target: EventTarget | null) {
+  const sub = livePlay.get()
+  if (sub === null || currentToy() !== sub) return false
+  const stage = labStage()
+  return !!stage && target instanceof Node && stage.contains(target)
+}
+
 let raf = 0
 let lastSent = 0
 let lastX = -1
@@ -283,7 +291,10 @@ function flush() {
   /* ⚠️ NOTHING OVER A TOY I AM PLAYING LIVE (livePlay.ts): there the pointer is the paddle or the
      piece, and the game itself shows every friend where it is. Not the toy's position, and not the
      page's either, which at SEND_HZ would cost more than the toy's. Asked before the gate, so a
-     gate shut by a stranger does not turn the paddle into a page pointer sent to them */
+     gate shut by a stranger does not turn the paddle into a page pointer sent to them. Asked of
+     the point, whatever holds the pointer; a press that began on the stage and left it is
+     onMove's, asked of the target. And quiet is not gone: a friend's copy of my cursor stays
+     where it was until it is stale (STALE_MS) */
   if (on && livePlay.get() === on.sub) {
     pending = null
     return
@@ -319,6 +330,15 @@ function onMove(e: PointerEvent) {
      stage is playing it, and as a stream it would be the most expensive and least readable
      thing the party could send; the tap says where, which is what a watcher wants. */
   if (e.pointerType !== 'mouse' && labSpot(e.clientX, e.clientY)) return
+  /* ⚠️ AND A PRESS ON THE STAGE OF A TOY I AM PLAYING LIVE IS THE GAME'S UNTIL IT ENDS, WHEREVER
+     THE POINT GOES. The stage's canvas captures the pointer (CanvasStage.tsx), as a finger's
+     first target does anyway, so every move of the press comes to it and the game reads it: a
+     paddle dragged past the edge is still the paddle. flush has only the point, which is off the
+     stage, and would send it as the page pointer at the page rate. So asked of the target here */
+  if (onLiveStage(e.target)) {
+    pending = null
+    return
+  }
   pending = { x: e.clientX, y: e.clientY }
   if (!raf) raf = requestAnimationFrame(flush)
 }

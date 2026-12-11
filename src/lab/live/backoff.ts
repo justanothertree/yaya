@@ -18,7 +18,9 @@
  * ⚠️ AND A LOST LINK TRIES AGAIN AT 1, 2, 4, 8, 15 AND 15 S, AND THEN THE ROUND IS LOST AT 60 S.
  * A blip is over in a moment, so the first try is soon; a relay that is not back by 15 s is not
  * coming back quickly, and a round paused for a minute is a round nobody is still waiting for.
- * Six tries in that minute.
+ * Six tries in that minute, for a link that was up at least 15 s: the socket that was lost is one
+ * of the minute's six (below), so a link up for less waits 30 s less its time up for its sixth,
+ * and one lost the moment it opened tries five times (backoff.test.ts).
  *
  * ⚠️ AND NEVER MORE THAN SIX SOCKETS IN ANY MINUTE, COUNTING EVERY SOCKET THE LINK EVER OPENED.
  * The relay lets one address open 30 a minute (its connection gate), and past that refuses the
@@ -51,7 +53,9 @@ export const WAKING_MS = 3000
  * this loss included; only the last minute of it matters.
  */
 export function nextTry(tries: readonly number[], lostAt: number, now: number): number | null {
-  const since = tries.filter((t) => t >= lostAt).length
+  /* ⚠️ AFTER the loss, strictly: a try always opens at least a second after it, so a socket at
+     the loss's own clock reading is the one that was lost, and counting it cost the first try */
+  const since = tries.filter((t) => t > lostAt).length
   let at = now + DELAYS[Math.min(since, DELAYS.length - 1)]
   // the sixth most recent socket: until it is a minute old, another would be a seventh
   const recent = tries.filter((t) => t > at - MINUTE).sort((a, b) => b - a)

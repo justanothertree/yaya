@@ -92,6 +92,7 @@ type Frame = LinkFrame | { type: 'lab'; from: string; uid: string; d: string }
 type Tab = {
   me: string
   sock: string | null
+  /** what its own link knows of the room: null from the socket opening until its labin is read */
   links: Links
   held: Epoch
   away: Set<string>
@@ -108,14 +109,22 @@ function relay(starters: (string | null)[]) {
   const spoken: Spoken[] = []
   /** tells a back taught: a claim that reached one tab alone, passed on to the room */
   let taught = 0
+  /** starts that landed on a tab let in whose labin it had not read, and claims made there */
+  let doorStarts = 0
+  let doorClaims = 0
   let next = 0
   const to = (sock: string, f: Frame) => sockets.get(sock)?.inbox.push(f)
+  /** let in by the relay, its labin still unread: the room has said nothing to it yet */
+  const atDoor = (t: Tab) => t.sock !== null && sockets.get(t.sock)?.inbox[0]?.type === 'labin'
   /** a `lab` frame from `t`'s socket, to the room or (`uid`) to one account's sockets */
   const say = (t: Tab, said: Said, d: Epoch, uid?: string) => {
+    // a closed socket sends nothing: a rule that speaks with no link is wrong, never delivered
+    if (t.sock === null) throw new Error(`${t.me.slice(-1)} spoke with no link`)
+    if (said === 'claim' && atDoor(t)) doorClaims++
     spoken.push({ by: t.me, said, to: uid ?? 'room', d })
     for (const [other, s] of sockets)
       if (other !== t.sock && (uid === undefined || s.uid === uid))
-        to(other, { type: 'lab', from: t.sock!, uid: t.me, d: JSON.stringify({ ...d, said }) })
+        to(other, { type: 'lab', from: t.sock, uid: t.me, d: JSON.stringify({ ...d, said }) })
   }
 
   const r = {
@@ -124,6 +133,8 @@ function relay(starters: (string | null)[]) {
     /** every claim to the role, in order: who made it and what it was */
     claims: () => spoken.filter((s) => s.said === 'claim').map(({ by, d }) => ({ by, d })),
     taught: () => taught,
+    doorStarts: () => doorStarts,
+    doorClaims: () => doorClaims,
     /** whose link is up now, as the relay sees it */
     linkedNow: () => new Set([...sockets.values()].map((s) => s.uid)),
     /** some tabs read a few frames each, in a random order: links that lag one another */
@@ -145,12 +156,12 @@ function relay(starters: (string | null)[]) {
       const t = tabs.get(uid)
       if (t) {
         t.sock = sock
-        t.links = new Map()
+        t.links = null
       } else
         tabs.set(uid, {
           me: uid,
           sock,
-          links: new Map(),
+          links: null,
           held: UNCLAIMED,
           away: set(),
           started: false,
@@ -163,7 +174,7 @@ function relay(starters: (string | null)[]) {
       sockets.delete(t.sock)
       for (const [other] of sockets) to(other, { type: 'lab-gone', from: t.sock })
       t.sock = null
-      t.links = new Map()
+      t.links = null
     },
     /**
      * The round's start lands on a tab (`uid`), or on every tab not yet started: each works out
@@ -173,8 +184,8 @@ function relay(starters: (string | null)[]) {
       for (const t of tabs.values()) {
         if (t.started || (uid !== undefined && t.me !== uid)) continue
         t.started = true
-        const linked = linkedOf(t.links, t.sock ? t.me : null)
-        const s = startRound(t.me, t.held, starters, linked, t.away)
+        if (atDoor(t)) doorStarts++
+        const s = startRound(t.me, t.held, starters, linkedOf(t.links, t.me), t.away)
         t.held = s.held
         if (s.claim) say(t, 'claim', s.claim)
       }
@@ -223,7 +234,8 @@ function relay(starters: (string | null)[]) {
 /* ── the link's roster ───────────────────────────────────────────────────────────────────────── */
 
 describe("who is linked: the relay's frames, by socket", () => {
-  const two: Links = linksAfter(new Map(), {
+  /* Cy's link, in a room where Bo and Ann already are */
+  const two: Links = linksAfter(null, {
     type: 'labin',
     who: [
       { from: 's1', uid: BO },
@@ -231,16 +243,23 @@ describe("who is linked: the relay's frames, by socket", () => {
     ],
   })
 
-  it('is everybody labin names, and me only while my own link is up', () => {
+  it('is everybody labin names, and me, from my own labin on', () => {
     expect(linkedOf(two, CY)).toEqual(set(BO, ANN, CY))
-    expect(linkedOf(two, null)).toEqual(set(BO, ANN))
+  })
+
+  it('is nobody, me included, before my labin: a socket let in knows nothing of the room', () => {
+    expect(linkedOf(null, CY)).toEqual(NOBODY)
+    // and the room says nothing else to a link before its labin: whatever came would be news
+    // about a room it is not in, so it stays out
+    expect(linksAfter(null, { type: 'lab-here', from: 's3', uid: DEE })).toBeNull()
+    expect(linksAfter(null, { type: 'lab-gone', from: 's1' })).toBeNull()
   })
 
   it('adds an arrival and takes away only the socket that went', () => {
     const three = linksAfter(two, { type: 'lab-here', from: 's3', uid: DEE })
-    expect(linkedOf(three, null)).toEqual(set(BO, ANN, DEE))
-    expect(linkedOf(linksAfter(three, { type: 'lab-gone', from: 's2' }), null)).toEqual(
-      set(BO, DEE),
+    expect(linkedOf(three, CY)).toEqual(set(BO, ANN, DEE, CY))
+    expect(linkedOf(linksAfter(three, { type: 'lab-gone', from: 's2' }), CY)).toEqual(
+      set(BO, DEE, CY),
     )
   })
 
@@ -248,23 +267,23 @@ describe("who is linked: the relay's frames, by socket", () => {
     // Bo reloads: the relay lets his new socket in before his old one's close lands
     const both = linksAfter(two, { type: 'lab-here', from: 's9', uid: BO })
     const after = linksAfter(both, { type: 'lab-gone', from: 's1' })
-    expect(linkedOf(after, null)).toEqual(set(BO, ANN))
+    expect(linkedOf(after, CY)).toEqual(set(BO, ANN, CY))
     // the other way round he really was gone for a moment, and is back
     const gone = linksAfter(two, { type: 'lab-gone', from: 's1' })
-    expect(linkedOf(gone, null)).toEqual(set(ANN))
-    expect(linkedOf(linksAfter(gone, { type: 'lab-here', from: 's9', uid: BO }), null)).toEqual(
-      set(BO, ANN),
+    expect(linkedOf(gone, CY)).toEqual(set(ANN, CY))
+    expect(linkedOf(linksAfter(gone, { type: 'lab-here', from: 's9', uid: BO }), CY)).toEqual(
+      set(BO, ANN, CY),
     )
   })
 
   it('starts again from what labin says when a link opens anew', () => {
     const fresh = linksAfter(two, { type: 'labin', who: [{ from: 's7', uid: DEE }] })
-    expect(linkedOf(fresh, null)).toEqual(set(DEE))
+    expect(linkedOf(fresh, CY)).toEqual(set(DEE, CY))
   })
 
   it('changes nothing for a socket it never heard of', () => {
-    expect(linkedOf(linksAfter(two, { type: 'lab-gone', from: 'nobody' }), null)).toEqual(
-      set(BO, ANN),
+    expect(linkedOf(linksAfter(two, { type: 'lab-gone', from: 'nobody' }), CY)).toEqual(
+      set(BO, ANN, CY),
     )
   })
 })
@@ -558,6 +577,40 @@ describe("a round's first referee is a claim, so links that disagree at the star
     r.settle()
     for (const uid of [AL, ANN, CY]) expect(r.tab(uid).held).toEqual({ e: 1, by: BO })
     for (const uid of [CY, ANN, AL]) r.start(uid)
+    r.settle()
+    expect(r.claims()).toEqual([{ by: BO, d: { e: 1, by: BO } }])
+    expect(r.helds()).toEqual(set(JSON.stringify({ e: 1, by: BO })))
+  })
+
+  /*
+   * ⚠️ A SOCKET THE RELAY HAS LET IN KNOWS NOBODY UNTIL ITS LABIN COMES, ITSELF INCLUDED. Counted
+   * as linked there, a tab is the only starter linked by its own link, finds whoever holds the
+   * role gone, and claims it: the relay double did exactly that for a start that landed between
+   * a socket opening and its labin, and the role left a referee who never went.
+   */
+  it("Cy's link reopens and the start lands before its labin: Bo, who never left, keeps it", () => {
+    const r = relay([CY, ANN, BO, null])
+    for (const uid of [CY, AL, BO, ANN]) r.join(uid)
+    r.settle()
+    r.start(BO)
+    r.settle()
+    for (const uid of [AL, ANN, CY]) expect(r.tab(uid).held).toEqual({ e: 1, by: BO })
+    r.leave(CY)
+    r.join(CY) // let in again, and its labin is still on its way
+    r.start(CY)
+    r.settle()
+    for (const uid of [ANN, AL]) r.start(uid)
+    r.settle()
+    expect(r.claims()).toEqual([{ by: BO, d: { e: 1, by: BO } }])
+    expect(r.helds()).toEqual(set(JSON.stringify({ e: 1, by: BO })))
+  })
+
+  it("Cy's first link is let in as the round starts: only Bo claims, and Cy follows him", () => {
+    const r = relay([CY, ANN, BO, null])
+    for (const uid of [AL, BO, ANN]) r.join(uid)
+    r.settle()
+    r.join(CY) // its labin unread when the start lands on every tab
+    r.start()
     r.settle()
     expect(r.claims()).toEqual([{ by: BO, d: { e: 1, by: BO } }])
     expect(r.helds()).toEqual(set(JSON.stringify({ e: 1, by: BO })))
@@ -862,7 +915,7 @@ describe('the referee, swept over a relay where links come and go mid-round', ()
 
   function sweep(seed: number, cast: string[], histories: number) {
     const rnd = rng(seed)
-    const n = { judged: 0, lagged: 0, early: 0, backs: 0, taught: 0, claims: 0 }
+    const n = { judged: 0, lagged: 0, early: 0, backs: 0, taught: 0, claims: 0, door: 0, blind: 0 }
     const split: string[] = []
     for (let k = 0; k < histories; k++) {
       const people = shuffle(rnd, cast)
@@ -905,6 +958,8 @@ describe('the referee, swept over a relay where links come and go mid-round', ()
       n.backs += r.spoken.filter((x) => x.said === 'back').length
       n.claims += r.claims().length
       n.taught += r.taught()
+      n.door += r.doorStarts()
+      n.blind += r.doorClaims()
       const linked = r.linkedNow()
       const can = starters.filter((id): id is string => id !== null && linked.has(id))
       if (can.length === 0) continue
@@ -919,6 +974,9 @@ describe('the referee, swept over a relay where links come and go mid-round', ()
   it('five people, any four seated, over 3000 histories', () => {
     const { n, split } = sweep(29, [AL, BO, ANN, CY, DEE], 3000)
     expect(split.length, split[0]).toBe(0)
+    // and nobody claimed from a link the room had not yet spoken to, though starts landed there
+    expect(n.blind).toBe(0)
+    expect(n.door).toBeGreaterThan(3000 / 4)
     // the sweep reached what it is for: starts on lagging links, claims read before a tab's own
     // start, backs, tells a back taught, and most histories left somebody seated to referee
     expect(n.judged).toBeGreaterThan(3000 / 2)
@@ -933,6 +991,8 @@ describe('the referee, swept over a relay where links come and go mid-round', ()
     const eight = Array.from({ length: 8 }, (_, i) => `00000000-0000-0000-0000-00000000002${i}`)
     const { n, split } = sweep(31, eight, 1500)
     expect(split.length, split[0]).toBe(0)
+    expect(n.blind).toBe(0)
+    expect(n.door).toBeGreaterThan(1500 / 4)
     expect(n.judged).toBeGreaterThan(1500 / 2)
     expect(n.early).toBeGreaterThan(1500 / 4)
     expect(n.taught).toBeGreaterThan(1500 / 20)

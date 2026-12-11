@@ -75,6 +75,14 @@
  * {from}` (labDoor.mjs). A tab that reloads opens a new socket, and the relay may let it in before
  * the old one's close lands; read by account, that close would make a referee who never left look
  * gone, and hand the round over from under them.
+ *
+ * ⚠️ AND MY OWN LINK IS IN THE ROOM FROM ITS LABIN UNTIL IT CLOSES, NOT FROM WHEN IT OPENS. Until
+ * the relay says who is in the room, a link knows nobody in it, and counting myself linked there
+ * makes me the only starter linked: whoever holds the role looks gone, and I claim it. The relay
+ * double did exactly that for a round whose start landed between a socket opening and its labin,
+ * and took the role from a referee who never left (the doc's step 5, Round 1). So the room before
+ * my labin, and after my socket closes, is null (`linksAfter`), and nobody is linked in it, me
+ * included (`linkedOf`): there is no way to ask about a link the room has not spoken to.
  */
 import { lowest, newer } from '../social/room'
 import type { Round } from './chairs'
@@ -163,21 +171,29 @@ export type LinkFrame =
   | { type: 'lab-here'; from: string; uid: string }
   | { type: 'lab-gone'; from: string }
 
-/** every other socket let into the room, as its account: socket → uid */
-export type Links = ReadonlyMap<string, string>
+/**
+ * Every other socket let into the room, as its account: socket → uid. Null while my own link is
+ * not in the room: no socket, or one whose labin has not come yet
+ */
+export type Links = ReadonlyMap<string, string> | null
 
-/** the room after a frame: labin starts it afresh (a new link); the others add or take a socket */
+/**
+ * The room after a frame: labin starts it afresh (my link is in); the others add or take a
+ * socket. A link that is not in the room hears nothing else before its labin, and stays out.
+ * When my socket closes, the room is null again: the caller's, since no frame says so.
+ */
 export function linksAfter(links: Links, f: LinkFrame): Links {
   if (f.type === 'labin') return new Map(f.who.map((w) => [w.from, w.uid]))
+  if (links === null) return null
   const next = new Map(links)
   if (f.type === 'lab-here') next.set(f.from, f.uid)
   else next.delete(f.from)
   return next
 }
 
-/** who is linked: everybody with a socket in the room, and me while my own link is up */
-export const linkedOf = (links: Links, me: string | null): Set<string> =>
-  new Set(me === null ? links.values() : [me, ...links.values()])
+/** who is linked: nobody while my link is out of the room; in it, everybody in it and me */
+export const linkedOf = (links: Links, me: string): Set<string> =>
+  new Set(links === null ? [] : [me, ...links.values()])
 
 /**
  * What to `tell` the room after a link frame: when my own link opens (`labin`), the claim I hold,

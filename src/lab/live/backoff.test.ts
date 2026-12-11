@@ -104,6 +104,33 @@ describe('5.1 nextTry: when to try the game server again', () => {
     expect(nextTry([0], 100_000, 100_000 + LOST_MS + 5000)).toBeNull()
   })
 
+  it('counts the socket that was lost as the link, never as a try, at any clock reading', () => {
+    // the link's socket refused the moment it opened, both at one reading of the clock (a coarse
+    // clock, or a relay turning the socket away at once): it is the loss, not a try after it,
+    // so the first try is still 1 s on
+    expect(nextTry([0], 0, 0)).toBe(1000)
+    expect(nextTry([500], 500, 500)).toBe(1500)
+    // and a try 1 ms after the loss is a try
+    expect(nextTry([500, 501], 500, 501)).toBe(2501)
+  })
+
+  it('a link up for less than 15 s waits longer for its sixth try: its own socket is in the minute', () => {
+    // every try refused at once, for links up 60, 15, 10 and 0.1 s and for none at all: the sixth
+    // wait is 30 s less the time up, never under 15, and a link lost the moment it opened has
+    // only five, its own socket being the minute's sixth
+    const waits = (upMs: number) => {
+      const lostAt = 1_000_000
+      const tries = [lostAt - upMs]
+      playLoss(tries, lostAt, 0)
+      return tries.slice(1).map((t, i) => (t - (i === 0 ? lostAt : tries[i])) / 1000)
+    }
+    expect(waits(60_000)).toEqual([1, 2, 4, 8, 15, 15])
+    expect(waits(15_000)).toEqual([1, 2, 4, 8, 15, 15])
+    expect(waits(10_000)).toEqual([1, 2, 4, 8, 15, 20])
+    expect(waits(100)).toEqual([1, 2, 4, 8, 15, 29.9])
+    expect(waits(0)).toEqual([1, 2, 4, 8, 15])
+  })
+
   it("holds a try back until the minute's sixth has aged out, after a link that flapped", () => {
     // five sockets in the last 40 s, the link back each time and lost again: the next is the
     // sixth of the minute and may go; the one after it waits for the first to be a minute old

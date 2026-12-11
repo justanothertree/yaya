@@ -55,6 +55,15 @@ describe('livePlay', () => {
     off()
   })
 
+  it("is one name per toy: a late clear from the same toy's old mount clears its new one's", () => {
+    // what step 6 has to keep in mind: the store tells toys apart, not mounts of one toy, so the
+    // table clears it in its own cleanup and sets it again when it mounts with the round still on
+    livePlay.set('stack') // Stackfall's round, on the toy's first mount
+    livePlay.set('stack') // the toy mounted again, the round still on
+    livePlay.clear('stack') // the first mount's clear, landing late
+    expect(livePlay.get()).toBeNull()
+  })
+
   it('stops telling a listener that has gone', () => {
     const { told, off } = heard()
     off()
