@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from 'react'
+import { library, subscribeLibrary } from '../audio/library'
 import { SnapPicker } from '../audio/SnapPicker'
 import { songToLayers } from '../audio/songFile'
 import { jam } from '../party/jam'
@@ -39,21 +40,24 @@ const TEMPOS: Array<[number, string]> = [
 
 /**
  * The song's controls: the transport (play, record, capture), the click and the button for speed,
- * length and snap, the first-run starter, the playhead and a song somebody offered in a jam.
+ * length and snap, the first-run starter and the Keep hint after it, the playhead and a song
+ * somebody offered in a jam.
  * Moved out of InstrumentRoom.tsx unchanged on 11 Nov 2026, and regrouped by the #311 layout on
  * 14 Nov 2026: undo and redo went to the bar ruler with the bar ruler itself (see LayerList), the
  * mic takes to 🎤 Voice, and Beats, the library, Keep song and Stems to the tools under the parts
  * (see SongTools). ✎ New part sits under the parts.
  *
  * ⚠️ WHAT STAYS IN THE ROOM is what other parts of the room also change: which tool is open (the
- * first-visit step opens Beats, and keeping a song opens Songs), the capture message (Shift-C and
- * keeping set it too), and which layer's notes are open.
+ * first-visit step opens Beats, and keeping a song and the Keep hint open Songs), the capture
+ * message (Shift-C and keeping set it too), and which layer's notes are open.
  */
 export function SongControls({
   loop,
   setEditing,
   beatsOpen,
   toggleBeats,
+  songsOpen,
+  toggleSongs,
   capMsg,
   setCapMsg,
 }: {
@@ -62,11 +66,16 @@ export function SongControls({
   /** whether the 🥁 Beats tool is open, which the first-visit step opens and closes */
   beatsOpen: boolean
   toggleBeats: () => void
+  /** whether the 📁 Songs tool is open, which the Keep hint opens and closes */
+  songsOpen: boolean
+  toggleSongs: () => void
   capMsg: string | null
   setCapMsg: Dispatch<SetStateAction<string | null>>
 }) {
   const jamming = useSyncExternalStore(jam.subscribe, jam.getState, jam.getState)
   const [tempoOpen, setTempoOpen] = useState(false)
+  /* what this browser has kept — songs and loops, from here or brought back from the account */
+  const kept = useSyncExternalStore(subscribeLibrary, library, library)
   return (
     <>
       {capMsg && (
@@ -271,6 +280,35 @@ export function SongControls({
               press ⧉ Capture — it keeps the last bit, no recording needed
             </span>
           </span>
+        </div>
+      )}
+
+      {/**
+       * ⚠️ WHERE KEEP IS, FROM THE FIRST LAYER TO THE FIRST KEEP — OPEN-DECISIONS §30e, Evan,
+       * 4 Dec 2026. The steps above go the moment the song has a layer, which is exactly when there
+       * is first something to keep, and ⬇ Keep this song is inside 📁 Songs, closed, by his
+       * 14 Nov call. This points there; it does not move it.
+       *
+       * ⚠️ "HAS KEPT SOMETHING" IS THE LIBRARY ITSELF, not a flag of this hint's own. A member
+       * with songs on their account gets them back through saveToLibrary, which this hears, so the
+       * hint never shows to somebody who already keeps songs and goes the moment a Keep lands. A
+       * refused Keep (too long, library full) lands nothing, and the hint rightly stays.
+       *
+       * ⚠️ THE SAME OPEN AND CLOSE AS THE TOOLS ROW'S 📁 Songs, as step 2 above is the same as
+       * Beats' own door — one pane and one state, so the two buttons can never disagree.
+       */}
+      {loop.layers.length > 0 && !kept.length && (
+        <div className="inst-start-step inst-keep-hint">
+          <span className="muted inst-start-or">To keep this song, open</span>
+          <button
+            className={'btn' + (songsOpen ? ' is-on' : ' btn-ghost')}
+            aria-expanded={songsOpen}
+            aria-controls="inst-tool-songs"
+            onClick={toggleSongs}
+          >
+            <span aria-hidden>📁</span> Songs
+          </button>
+          <span className="muted inst-start-or">and press ⬇ Keep this song.</span>
         </div>
       )}
 

@@ -501,8 +501,9 @@ export function InstrumentRoom({
   useEffect(() => forgetWhenEmptied(), [])
   /**
    * Which of the four tools under the song is open — 🥁 Beats, 🎚 Mix, 🎤 Voice or 📁 Songs, one
-   * at a time (the #311 layout, 14 Nov 2026). Here rather than in SongTools because two things
-   * outside it open one: the first-visit step opens Beats, and keeping a song opens Songs.
+   * at a time (the #311 layout, 14 Nov 2026). Here rather than in SongTools because things
+   * outside it open one: the first-visit step opens Beats, and keeping a song and the Keep hint
+   * under the transport open Songs.
    */
   const [tool, setTool] = useState<Tool | null>(null)
 
@@ -1548,15 +1549,14 @@ export function InstrumentRoom({
        * one line each, then four tools under them. On a phone the whole of a three-part song now
        * fits on one screen with the keys; it took two, and the first part started 1,415px down.
        */}
-      {/* what is new, until it is closed: under the keys and the play bar, never above the
-          keyboard, which is the first thing in the room on purpose (see the note at the top) */}
-      <WhatsNew />
       <div className="inst-song">
         <SongControls
           loop={loop}
           setEditing={setEditing}
           beatsOpen={tool === 'beats'}
           toggleBeats={() => setTool((t) => (t === 'beats' ? null : 'beats'))}
+          songsOpen={tool === 'songs'}
+          toggleSongs={() => setTool((t) => (t === 'songs' ? null : 'songs'))}
           capMsg={capMsg}
           setCapMsg={setCapMsg}
         />
@@ -1593,6 +1593,12 @@ export function InstrumentRoom({
           showLyrics={() => showLyrics()}
         />
       </div>
+      {/* what is new, until it is closed: under the keys, never above the keyboard, which is the
+          first thing in the room on purpose (see the note on .inst-keys) — and under the song
+          too since OPEN-DECISIONS §30e (Evan, 4 Dec 2026). Between the play bar and the song it
+          was the first thing a newcomer read after the keys: a list of changes to features they
+          had never used, standing in front of the 1-2-3 steps that are written for them. */}
+      <WhatsNew />
 
       {/* ⚠️ THREE JOBS, THREE HOMES, AND THEY USED TO BE INTERLEAVED. Reported as the room being
           "a little fractured and almost more difficult to smoothly work on making a song", and
