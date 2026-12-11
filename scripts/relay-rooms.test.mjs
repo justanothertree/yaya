@@ -22,7 +22,7 @@ import { openSocket, sleep, startRelay, until } from './relay-harness.mjs'
  *    a close, a close with a round still on, a socket walking out to another room, and a Lab
  *    table's own leave — and the third was once missing altogether: 60,000 hellos down one
  *    socket left 59,999 rooms (the note in the hello handler). Each place has a case below.
- *  - WHAT A LAB TABLE'S HOST NEEDS FROM THE RELAY — see the last describe. The relay names no
+ *  - WHAT THE RELAY SHOWS EVERYBODY AT A LAB TABLE — see the last describe. The relay names no
  *    host there at all.
  *
  * ⚠️ NOT A DOUBLE, AND NOTHING UNDER server/ CHANGED FOR IT. scripts/relay-harness.mjs starts the
@@ -183,6 +183,8 @@ const settings = (s) => ({ type: 'settings', settings: s })
 const over = (from) => ({ type: 'over', from, reason: 'quit' })
 const refused = (code) => ({ type: 'error', code, message: SAY[code] })
 
+const art = (n) => ({ v: 1, n, strokes: [[n, n + 1, n + 2]] })
+
 const heard = (s, type) => s.inbox.filter((f) => f.type === type)
 const has = (s, type, ms = 5000) => until(() => heard(s, type).length > 0, ms)
 const closed = (s, ms = 5000) => until(() => s.ws.readyState === WebSocket.CLOSED, ms)
@@ -250,7 +252,22 @@ async function knock(room) {
   return first?.type === 'error' ? first.code : first?.type
 }
 
-/* two boards with no field in common, and neither with a field at its default */
+/**
+ * A socket the park's door has let in as the account `who`: being handed the roster is being let
+ * in, so `park` arriving is the proof (the auth handler in ws-server.js).
+ */
+async function member(room, who) {
+  const s = await arrive(room, { create: true })
+  s.send({ type: 'auth', token: `tok-${who}` })
+  expect(await has(s, 'park'), `${who} let in`).toBe(true)
+  return s
+}
+const roster = (s) => heard(s, 'park')[0]
+
+/* Two boards with no field in common. FIRST has none at its default (server/lib/settings.mjs);
+   SECOND cannot say the same, because differing from FIRST in a boolean puts it at the default —
+   so a creator's edges dropped is FIRST's to catch, and every room made on SECOND here follows
+   one made on FIRST. */
 const FIRST = { grid: 20, apples: 2, passThroughEdges: false, canvasSize: 'small' }
 const SECOND = { grid: 44, apples: 9, passThroughEdges: true, canvasSize: 'large' }
 
@@ -283,6 +300,26 @@ describe('joining a room', () => {
     expect(ann.inbox).toEqual([{ type: 'name', name: 'Bo', from: bo.id }])
     expect(bo.inbox).toEqual([{ type: 'name', name: 'Ann', from: ann.id }])
   })
+
+  /* a park does have a roster, and it is how a member is SHOWN somebody: by the creature they
+     drew, under the socket id the relay wrote on it — never before the door has let both in */
+  it('a park: the newcomer is handed everybody here by the creature each drew; whoever was here is told of the newcomer by theirs', async () => {
+    const room = `park:${name('join')}`
+    const ann = await member(room, 'rooms-ann')
+    await say(ann, { type: 'look', name: 'Ann', art: art(1) })
+    ann.inbox.length = 0
+    const bo = await member(room, 'rooms-bo')
+    expect(roster(bo)).toEqual({
+      type: 'park',
+      who: [{ from: ann.id, name: 'Ann', art: art(1) }],
+      boss: null,
+      scene: null,
+    })
+    await say(bo, { type: 'look', name: 'Bo', art: art(2) })
+    await caughtUp(ann)
+    /* the count when Bo arrived, then Bo: his being let in is told to nobody but him */
+    expect(ann.inbox).toEqual([presence(2), { type: 'look', from: bo.id, name: 'Bo', art: art(2) }])
+  })
 })
 
 describe('leaving a room', () => {
@@ -314,60 +351,121 @@ describe('leaving a room', () => {
 /**
  * ⚠️ THE RELAY'S HOST IS WHOEVER HAS BEEN IN THE ROOM LONGEST, AND AN ID NEVER COMES INTO IT.
  * That is `pickHost`: the host stays while it is connected, and when it goes the room passes to
- * the first of those left to have arrived. A Snake room, a park and a bout all run on it. It is
- * the opposite of the Lab's rule (the last describe), where the lowest id hosts and a newcomer
- * can take over: here no newcomer ever does.
+ * the first of those left to have arrived. It is the opposite of the Lab's rule (the last
+ * describe), where the lowest id hosts and a newcomer can take over: here no newcomer ever does.
+ *
+ * A Snake room, a park and a bout reach it through the same hello and the same close, and neither
+ * asks what kind of room it is in when it chooses a host: the kinds part only on who may come in
+ * (a park's cap, a bout's two). That is a reading of ws-server.js, and a change to it would not
+ * announce itself, so each kind is asked here — Snake and a park with four people, a bout with
+ * the two it holds. A park and a bout are walked into as a member the door has let in, as the
+ * shipped client is.
  *
  * ⚠️ A SOCKET'S ID IS RANDOM AND ONLY ITS OWN WELCOME SAYS IT, so each socket says hello to a
  * room of its own first. The four are then sorted, and sent into the room under test in an order
  * chosen so that every other rule names somebody else: with a < b < c < d arriving as b, c, d, a,
- * the first handover is c's — where "lowest" and "newest" both say a, and "highest" says d.
+ * the first handover is c's — where "lowest" and "newest" both say a, and "highest" says d. A
+ * bout cannot hold four, so it takes two bouts in opposite orders: b then a, where "lowest" and
+ * "newest" say a; and c then d, where "highest" and "newest" say d.
  */
 describe('who hosts a Snake room, a park or a bout', () => {
-  it('whoever has been there longest: no arrival takes over, whichever way its id sorts, and a host who goes hands on to the next to have arrived', async () => {
+  /** four sockets, each in a room of its own, sorted by id: a < b < c < d */
+  async function fourSorted() {
     const four = []
     for (let i = 0; i < 4; i++) four.push(await arrive(name('own'), { create: true }))
-    const [a, b, c, d] = four.sort((x, y) => (x.id < y.id ? -1 : 1))
+    four.sort((x, y) => (x.id < y.id ? -1 : 1))
+    const [a, b, c, d] = four
     expect(a.id < b.id && b.id < c.id && c.id < d.id, 'four different ids, in order').toBe(true)
-    const fresh = () => four.forEach((s) => (s.inbox.length = 0))
-    const room = name('host')
+    return four
+  }
+  /* every member is an account of their own: the relay remembers a token's answer for a minute */
+  let accounts = 0
+  /** `s` walks into `room` and has heard the answer — into a park or a bout, let in by its door */
+  async function walkIn(s, room, create = false) {
+    await say(s, { type: 'hello', room, create })
+    if (!/^(park|fight):/.test(room)) return
+    s.send({ type: 'auth', token: `tok-rooms-host-${++accounts}` })
+    expect(await has(s, 'park'), 'let in').toBe(true)
+  }
 
-    fresh()
-    await say(b, { type: 'hello', room, create: true })
-    expect(told(b, 'host')).toEqual([host(b.id)])
+  for (const [what, kind, idOf] of [
+    ['a Snake room', 'snake', (n) => n],
+    ['a park', 'park', (n) => `park:${n}`],
+  ])
+    it(`${what}: whoever has been there longest — no arrival takes over, whichever way its id sorts, and a host who goes hands on to the next to have arrived`, async () => {
+      const four = await fourSorted()
+      const [a, b, c, d] = four
+      const fresh = () => four.forEach((s) => (s.inbox.length = 0))
+      const room = idOf(name('host'))
 
-    /* two with a higher id than the host's, then one with a lower: nobody takes over */
-    const inside = [b]
-    for (const arrival of [c, d, a]) {
       fresh()
-      await say(arrival, { type: 'hello', room })
-      await caughtUp(...inside)
-      expect(told(arrival, 'host')).toEqual([host(b.id)])
-      /* told the count and nothing else: no `host` frame is how a client knows nothing changed */
-      for (const s of inside) expect(s.inbox).toEqual([presence(inside.length + 1)])
-      inside.push(arrival)
+      await walkIn(b, room, true)
+      expect(told(b, 'host')).toEqual([host(b.id)])
+
+      /* two with a higher id than the host's, then one with a lower: nobody takes over */
+      const inside = [b]
+      for (const arrival of [c, d, a]) {
+        fresh()
+        await walkIn(arrival, room)
+        await caughtUp(...inside)
+        expect(told(arrival, 'host')).toEqual([host(b.id)])
+        /* told the count and nothing else: no `host` frame is how a client knows nothing changed */
+        for (const s of inside) expect(s.inbox).toEqual([presence(inside.length + 1)])
+        inside.push(arrival)
+      }
+      /* each left its own room by walking out of it, and those are gone too */
+      expect(await held()).toEqual({ ...NONE, [kind]: 1 })
+
+      fresh()
+      await leave(b)
+      await caughtUp(c, d, a)
+      for (const s of [c, d, a]) expect(s.inbox).toEqual([host(c.id), over(b.id), presence(3)])
+
+      fresh()
+      await leave(c)
+      await caughtUp(d, a)
+      for (const s of [d, a]) expect(s.inbox).toEqual([host(d.id), over(c.id), presence(2)])
+
+      /* and whoever arrives now is told the host there is, not one who has gone */
+      const late = await socket()
+      await walkIn(late, room)
+      expect(told(late, 'host')).toEqual([host(d.id)])
+      expect(told(late, 'presence')).toEqual([presence(3)])
+    })
+
+  it('a bout: the first of its two to arrive hosts, whichever way the ids sort, and the one left hosts when the host goes', async () => {
+    const four = await fourSorted()
+    const [a, b, c, d] = four
+    /* what each was told about the room of its own it came from */
+    four.forEach((s) => (s.inbox.length = 0))
+    const bouts = [
+      ['b then a', b, a, `fight:${name('host')}`],
+      ['c then d', c, d, `fight:${name('host')}`],
+    ]
+    for (const [order, first, second, bout] of bouts) {
+      await walkIn(first, bout, true)
+      first.inbox.length = 0
+      await walkIn(second, bout)
+      await caughtUp(first)
+      expect(told(second, 'host'), order).toEqual([host(first.id)])
+      expect(first.inbox, order).toEqual([presence(2)])
     }
-    /* each left its own room by walking out of it, and those are gone too */
-    expect(await held()).toEqual({ ...NONE, snake: 1 })
+    expect(await held()).toEqual({ ...NONE, bout: 2 })
 
-    fresh()
-    await leave(b)
-    await caughtUp(c, d, a)
-    for (const s of [c, d, a]) expect(s.inbox).toEqual([host(c.id), over(b.id), presence(3)])
+    for (const [order, first, second] of bouts) {
+      second.inbox.length = 0
+      await leave(first)
+      await caughtUp(second)
+      expect(second.inbox, order).toEqual([host(second.id), over(first.id), presence(1)])
+    }
 
-    fresh()
-    await leave(c)
-    await caughtUp(d, a)
-    for (const s of [d, a]) expect(s.inbox).toEqual([host(d.id), over(c.id), presence(2)])
-
-    /* and whoever arrives now is told the host there is, not one who has gone */
-    const late = await arrive(room)
-    expect(told(late, 'host')).toEqual([host(d.id)])
-    expect(told(late, 'presence')).toEqual([presence(3)])
+    /* and whoever takes the empty seat is told the host there is, not one who has gone */
+    const late = await socket()
+    await walkIn(late, bouts[0][3])
+    expect(told(late, 'host')).toEqual([host(a.id)])
+    expect(told(late, 'presence')).toEqual([presence(2)])
   })
 })
-
-const art = (n) => ({ v: 1, n, strokes: [[n, n + 1, n + 2]] })
 
 describe('an empty room', () => {
   for (const [what, kind, idOf] of [
@@ -451,15 +549,8 @@ describe('an empty room', () => {
    * the room being removed takes them — so that is how this park is emptied.
    */
   it('a park: whoever has gone is off the roster, and once everybody has, the next arrival is told of no boss, no scene and nobody', async () => {
-    const member = async (who) => {
-      const s = await arrive(PARK, { create: true })
-      s.send({ type: 'auth', token: `tok-${who}` })
-      expect(await has(s, 'park'), `${who} let in`).toBe(true)
-      return s
-    }
-    const roster = (s) => heard(s, 'park')[0]
-    const ann = await member(PARK_OWNER)
-    const bo = await member('rooms-bo')
+    const ann = await member(PARK, PARK_OWNER)
+    const bo = await member(PARK, 'rooms-bo')
     await say(ann, { type: 'look', name: 'Ann', art: art(1) })
     await say(bo, { type: 'look', name: 'Bo', art: art(2) })
     await say(
@@ -471,7 +562,7 @@ describe('an empty room', () => {
     expect(await has(bo, 'scene')).toBe(true)
 
     /* the control: all of it is there to be handed to whoever arrives while the park is in use */
-    const dee = await member('rooms-dee')
+    const dee = await member(PARK, 'rooms-dee')
     expect(roster(dee)).toEqual({
       type: 'park',
       who: [
@@ -487,14 +578,14 @@ describe('an empty room', () => {
     await leave(bo)
     await caughtUp(ann)
     expect(ann.inbox).toEqual([over(bo.id), presence(2)])
-    const eve = await member('rooms-eve')
+    const eve = await member(PARK, 'rooms-eve')
     expect(roster(eve).who).toEqual([{ from: ann.id, name: 'Ann', art: art(1) }])
 
     await leave(dee, eve)
     await say(ann, { type: 'hello', room: name('elsewhere'), create: true })
     expect(await held()).toEqual({ ...NONE, snake: 1 })
 
-    const cy = await member('rooms-cy')
+    const cy = await member(PARK, 'rooms-cy')
     expect(heard(cy, 'welcome').map((f) => f.visitor)).toEqual([0])
     expect(told(cy, 'host')).toEqual([host(cy.id)])
     expect(roster(cy)).toEqual({ type: 'park', who: [], boss: null, scene: null })
@@ -502,25 +593,36 @@ describe('an empty room', () => {
 })
 
 /**
- * ⚠️ THE RELAY NAMES NO HOST AT A LAB TABLE. The handover a Lab table has — a friend with a lower
- * id arrives and hosts at once — is `lowest` in src/lab/social/room.ts: the lowest ACCOUNT id
- * among the people present, worked out by every tab for itself, with no election. ws-server.js
- * holds no such rule, and sends a Lab room no `host`, `presence` or `over` at all. In the shipped
- * client "present" is who is on the call's toy (useLabRoom); roomLowest.test.ts and room.test.ts
- * ask the rule itself, a lower id joining included.
+ * ⚠️ THE RELAY NAMES NO HOST AT A LAB TABLE, AND A LIVE TABLE DOES NOT TAKE ITS HOST FROM THE
+ * RELAY EITHER. The handover a table has — a friend with a lower id arrives and hosts at once — is
+ * `lowest` in src/lab/social/room.ts: the lowest ACCOUNT id among the people present, worked out
+ * by every tab for itself, with no election. "Present" is who is on the call's toy, for a
+ * two-seat room (useLabRoom) and for the four-chair table alike: src/lab/live/chairs.ts's
+ * `hostOf` is `lowest(me, present)` over the toy, seated or not. roomLowest.test.ts and
+ * room.test.ts ask the rule itself, a lower id joining included. ws-server.js holds no such rule,
+ * and sends a Lab room no `host`, `presence` or `over` at all.
  *
- * What the relay owes that rule is its inputs. Everybody it lets in is told the account id of
- * everybody else let in (`labin`), told when one arrives (`lab-here`) and when a SOCKET goes
- * (`lab-gone`) — and every id is the one Supabase gave for a token, never one a client typed. So
- * each case keeps, per socket, nothing but what the relay sent it, and asks the client's own
- * `lowest` who hosts. Had the relay told two sockets different things they would name different
- * hosts, which is the one failure that rule is built to make impossible.
+ * What a table will read from the relay is who is LINKED to it. chairs.ts's `startable` checks
+ * every seated person against a set of who is here — the host asks it of the toy, the table of
+ * who is linked to the relay, which is what "Waiting for Bo to connect…" is about. No client
+ * reads the relay's Lab frames yet (none opens a Lab table before step 5 of
+ * docs/2026-11-23-lab-live-tables.md), so this asks the relay's half: everybody it lets in is told
+ * the account id of everybody else let in (`labin`), told when one arrives (`lab-here`) and when
+ * a SOCKET goes (`lab-gone`) — and every id is the one Supabase gave for a token, never one a
+ * client typed. Each case keeps, per socket, nothing but what the relay sent it, and checks that
+ * every socket holds exactly the others.
  *
- * ⚠️ THE EXPECTED HOST COMES FROM NUMBERS, NOT FROM A SORT. An account id is a uuid spelt from a
- * BigInt, as roomLowest.test.ts makes them, and the expected host is the smallest BigInt at the
- * table — which shares nothing with the string comparison `lowest` makes.
+ * That "who is here" check is what proves every socket was told the same people. It then asks
+ * the client's own `lowest` of each socket's set as a cross-check on the ids' FORM, not on who
+ * is present (two different sets can share a lowest member): the string comparison every table
+ * runs on, made over the ids exactly as the relay passed them on, must pick the person whose
+ * NUMBER is smallest.
+ *
+ * ⚠️ THE EXPECTED ANSWER COMES FROM NUMBERS, NOT FROM A SORT. An account id is a uuid spelt from
+ * a BigInt, as roomLowest.test.ts makes them, and the expected answer is the smallest BigInt at
+ * the table — which shares nothing with the string comparison `lowest` makes.
  */
-describe('a Lab table: no host from the relay, and the same ids on every socket to work one out from', () => {
+describe('a Lab table: no host from the relay, and the same vouched ids on every socket', () => {
   /* a case's people are its own: the relay remembers a token, a standing and a friendship for a
      minute, and a case that reused somebody would be asking that memory, not the door */
   let cases = 0n
@@ -558,11 +660,11 @@ describe('a Lab table: no host from the relay, and the same ids on every socket 
     return here
   }
   /**
-   * Who hosts the table these sockets are at — after checking that every one of them knows
-   * exactly the others, by the account the relay vouches for; has been sent no frame that names
-   * a host; and works out, with the client's own rule, the person whose NUMBER is smallest.
+   * Who `lowest` names at the table these sockets are at — after checking that every one of them
+   * knows exactly the others, by the account the relay vouches for; has been sent no frame that
+   * names a host; and works out, with the client's own rule, the person whose NUMBER is smallest.
    */
-  async function hostAt(socks) {
+  async function lowestAt(socks) {
     await caughtUp(...socks)
     const smallest = least(...socks.map((s) => s.as))
     for (const s of socks) {
@@ -576,14 +678,14 @@ describe('a Lab table: no host from the relay, and the same ids on every socket 
           .filter((t) => !/^(welcome|labin|lab-here|lab-gone|lab)$/.test(t)),
         `${s.as.who}: only a Lab table's own frames`,
       ).toEqual([])
-      expect(lowest(s.as.uid, [...tableOf(s).values()]), `${s.as.who}: who hosts`).toBe(
+      expect(lowest(s.as.uid, [...tableOf(s).values()]), `${s.as.who}: who lowest names`).toBe(
         smallest.uid,
       )
     }
     return smallest.who
   }
 
-  it('a higher id joining changes nothing; a lower id joining is host at once, on every socket; a host who goes leaves it to the next lowest', async () => {
+  it('every socket is told the same people: a higher id joining changes nothing `lowest` names, a lower one is named at once on every socket, and when that one goes the next lowest is', async () => {
     const bo = person('Bo', 0x1b00_0000_0000_0000_0000_00ffn)
     const cy = person('Cy', 0x5c00_0000_0000_0000_0000_0001n)
     const dee = person('Dee', 0xde00_0000_0000_0000_0000_0000n)
@@ -591,14 +693,14 @@ describe('a Lab table: no host from the relay, and the same ids on every socket 
     const code = table()
 
     const c = await seat(code, cy)
-    expect(await hostAt([c])).toBe('Cy')
+    expect(await lowestAt([c])).toBe('Cy')
     const d = await seat(code, dee)
-    expect(await hostAt([c, d])).toBe('Cy')
+    expect(await lowestAt([c, d])).toBe('Cy')
     const b = await seat(code, bo)
-    expect(await hostAt([c, d, b])).toBe('Bo')
+    expect(await lowestAt([c, d, b])).toBe('Bo')
 
-    /* and the table can tell whose word is the host's: the relay writes who sent a frame, so the
-       host before cannot go on speaking as the host there is now */
+    /* and every frame says truly whose it is: the relay writes `from` and `uid` itself, so Dee
+       cannot speak as Bo however she labels what she sends */
     await say(b, { type: 'lab', d: 'hello' })
     await say(d, { type: 'lab', d: 'still mine', from: b.id, uid: bo.uid })
     await caughtUp(c)
@@ -608,13 +710,13 @@ describe('a Lab table: no host from the relay, and the same ids on every socket 
     ])
 
     await leave(b)
-    expect(await hostAt([c, d])).toBe('Cy')
+    expect(await lowestAt([c, d])).toBe('Cy')
     expect(c.inbox.at(-1)).toEqual({ type: 'lab-gone', from: b.id })
     await leave(c)
-    expect(await hostAt([d])).toBe('Dee')
+    expect(await lowestAt([d])).toBe('Dee')
   })
 
-  it('a host with two tabs has not left when one closes: `lab-gone` names a socket, never a person', async () => {
+  it('somebody with two tabs is still at the table when one closes: `lab-gone` names a socket, never a person', async () => {
     const bo = person('Bo', 0x0b00_0000_0000_0000_0000_0002n)
     const cy = person('Cy', 0xc000_0000_0000_0000_0000_0001n)
     befriend(bo, cy)
@@ -622,12 +724,12 @@ describe('a Lab table: no host from the relay, and the same ids on every socket 
     const c = await seat(code, cy)
     const b1 = await seat(code, bo)
     const b2 = await seat(code, bo)
-    expect(await hostAt([c, b1, b2])).toBe('Bo')
+    expect(await lowestAt([c, b1, b2])).toBe('Bo')
     await leave(b1)
-    expect(await hostAt([c, b2])).toBe('Bo')
+    expect(await lowestAt([c, b2])).toBe('Bo')
     expect(heard(c, 'lab-gone')).toEqual([{ type: 'lab-gone', from: b1.id }])
     await leave(b2)
-    expect(await hostAt([c])).toBe('Cy')
+    expect(await lowestAt([c])).toBe('Cy')
   })
 
   it('somebody the door turns away is shown to nobody, however low their id, and nor is a socket that never says who it is', async () => {
@@ -637,12 +739,12 @@ describe('a Lab table: no host from the relay, and the same ids on every socket 
     befriend(cy, dee)
     /* a friend of one of them is not a friend of everybody here */
     befriend(zed, cy)
-    /* the premise: had Zed been shown to the table, every tab there would have made him host */
+    /* the premise: had Zed been shown to the table, `lowest` would name him on every socket there */
     expect(least(zed, cy, dee)).toBe(zed)
     const code = table()
     const c = await seat(code, cy)
     const d = await seat(code, dee)
-    expect(await hostAt([c, d])).toBe('Cy')
+    expect(await lowestAt([c, d])).toBe('Cy')
     const before = [c.inbox.length, d.inbox.length]
 
     const z = await arrive(code)
@@ -652,7 +754,7 @@ describe('a Lab table: no host from the relay, and the same ids on every socket 
     const silent = await arrive(code)
     await leave(silent)
 
-    expect(await hostAt([c, d])).toBe('Cy')
+    expect(await lowestAt([c, d])).toBe('Cy')
     expect([c.inbox.length, d.inbox.length]).toEqual(before)
   })
 
@@ -674,7 +776,7 @@ describe('a Lab table: no host from the relay, and the same ids on every socket 
     await leave(b)
     const a = await seat(code, ann)
     expect(heard(a, 'labin')).toEqual([{ type: 'labin', who: [{ from: c.id, uid: cy.uid }] }])
-    expect(await hostAt([c, a])).toBe('Ann')
+    expect(await lowestAt([c, a])).toBe('Ann')
   })
 
   it('a table goes with the last socket at it — let in, turned away, or never heard from — and its code is a new table to whoever knocks next', async () => {
