@@ -1767,11 +1767,12 @@ sends my pointer or a tap over a toy. Nothing sets livePlay yet, so in productio
 and the party sends exactly what it did. Nothing under `server/` or `supabase/` changes, so the
 relay's code and the database are as they were, and `src/gpu` is untouched.
 
-It is three commits. e35c643d carried the rules over from an earlier session's notes, and this
-section with them. The commit after it replaced how a round's first referee is chosen and added
-the arrival's tell, because the rules as first written leave two browsers running one round
-(below). The third rewrote this section from what was measured on 10 Dec 2026, and corrected the
-comments in referee.ts and chairs.ts that said more than the rules do.
+It is three commits, and a fourth from review. e35c643d carried the rules over from an earlier
+session's notes, and this section with them. The commit after it replaced how a round's first
+referee is chosen and added the arrival's tell, because the rules as first written leave two
+browsers running one round (below). The third rewrote this section from what was measured on 10
+Dec 2026, and corrected the comments in referee.ts and chairs.ts that said more than the rules do.
+The fourth fixed what two verifications of the third found (Round 1, below).
 
 ### The rules, and why
 
@@ -1809,6 +1810,11 @@ comments in referee.ts and chairs.ts that said more than the rules do.
   reloads opens a new socket, and the relay may let it in before the old one's close lands. Read by
   account, that close would make a referee who never left look gone, and hand the round over from
   under them.
+- **And my own link is in the room from its `labin` until it closes, not from when it opens.**
+  Until the relay says who is there, a link knows nobody in the room, and counting myself linked
+  there makes me the only starter linked: the holder looks gone, and I claim the role from a
+  referee who never left (Round 1). So the room is null outside those bounds, and `linkedOf` of it
+  is nobody, me included.
 - **A cold start is survived: the first socket may take 70 s** (`CONNECT_MS`). The relay sleeps on
   Render's free plan and takes 30–50 s to wake, by voiceSession.ts's account, and the table says
   "up to a minute" while it counts. The line says "Connecting…" for 3 s and then counts the wake
@@ -1816,7 +1822,10 @@ comments in referee.ts and chairs.ts that said more than the rules do.
   first game of the day.
 - **A lost link tries again at 1, 2, 4, 8, 15 and 15 s, and the round is lost at 60 s** (`nextTry`).
   A blip is over in a moment, so the first try is soon; a relay not back by 15 s is not coming back
-  soon, and a round paused for a minute is one nobody is still waiting for.
+  soon, and a round paused for a minute is one nobody is still waiting for. That is for a link that
+  was up at least 15 s. The socket that was lost is one of the minute's six (next), so a link up
+  for less waits 30 s less its time up for its sixth try, and one lost the moment it opened tries
+  five times (Round 1's table).
 - **And never more than six sockets in any minute, counting every socket the link opened.** The
   relay's connection gate lets one address open 30 a minute and then refuses the whole address for
   the rest of it, a household's other tabs, Snake and the park included. A link that came back and
@@ -1830,11 +1839,16 @@ comments in referee.ts and chairs.ts that said more than the rules do.
   for, drawn over the game on their screens. Not the toy position and not the page position either,
   which at the page rate would cost more than the toy's. It is asked before the friends-only gate,
   so a gate shut by a stranger arriving does not turn the paddle into a page pointer sent to them.
-  Off the stage, the page pointer goes out as it always has.
+  Nor does anything go out for a press that began on that stage, wherever it is dragged until it
+  ends: the stage holds the pointer, and the game reads every move (Round 1). Otherwise, off the
+  stage, the page pointer goes out as it always has. Quiet is not gone: the cursor a friend already
+  has of me stays where it last was until it is stale, about 6 s (party.ts's `STALE_MS`).
 - **livePlay is held.ts's shape, and apart from heldSeat.** heldSeat is "a seat in an unfinished
   game", which the tour's Follow reads and a round between two starts still has. livePlay is
   "playing right now", which a watcher never is and a player stops being when the round ends. Two
-  lifetimes, two stores. As with heldSeat, only the toy that set it can clear it.
+  lifetimes, two stores. As with heldSeat, only the toy that set it can clear it. It tells toys
+  apart, not mounts of one toy: a late clear from a toy's old mount clears its new mount's round
+  (livePlay.test.ts), so step 6 clears it in the unmounting effect's own cleanup.
 
 ### Two browsers running one round, on the rules as first written (10 Dec 2026)
 
@@ -1896,18 +1910,20 @@ the start and the round. The same tests, with e35c643d's three rules put back in
 - **Sweeps:** `refereeOf` over 20,000 random tables, the expectation the smallest eligible id
   compared as a BigInt; `takes` over 5,000 rounds of 2 to 5 tabs hearing the same claims in
   shuffled orders, repeats included; the relay over 3,000 histories of five people and 1,500 of the
-  door's eight, any four seated, a chair sometimes a computer. In those: 2,845 and 1,447 judged,
-  2,983 and 1,500 where a tab's link disagreed with the relay's as the round began, 2,476 and 1,147
-  tabs already holding a claim when their own start landed, 8,018 and 7,651 backs, and 920 and 275
-  tells a back taught. `nextTry` over
+  door's eight, any four seated, a chair sometimes a computer. In those, re-measured on 11 Dec
+  over the corrected double (Round 1): 2,845 and 1,447 judged, 2,983 and 1,500 where a tab's link
+  disagreed with the relay's as the round began, 1,156 and 822 starts landing on a link let in
+  before its labin was read, 2,130 and 1,056 tabs already holding a claim when their own start
+  landed, 7,665 and 7,458 backs, and 927 and 268 tells a back taught. `nextTry` over
   4,000 lives of twelve losses each: 136,921 sockets, 745 tries held back by the minute's cap,
   14,912 losses given up, and no minute busier than 6, with 6 reached; and 500 lives of four places
   at once, under the address's gate. Every sweep asserts its own reach.
-- **What the tells and backs cost there:** 26,563 frames for 18,753 links opened over the five, and
-  20,685 for 13,450 over the eight, 1.4 and 1.5 a link; the most in one history 28 and 39, the most
-  per link opened in one history 4 and 4.75, and never more than 5 claims in a round. In a room the
-  door's size that agrees, an arrival costs at most 1 + 7 + 1 frames and a blip of a tab holding
-  the round costs 1 (tests). With the door's eight changed to twelve, the same test still holds at
+- **What the tells and backs cost there:** 26,217 frames for 18,753 links opened over the five, and
+  20,485 for 13,450 over the eight, 1.4 and 1.5 a link; the most in one history 27 and 39, the most
+  per link opened in one history 3.67 and 4.75, and never more than 5 claims in a round (11 Dec;
+  10 Dec's double also counted the claims made from links at the door, and read 26,563, 20,685, 28
+  and 4). In a room the door's size that agrees, an arrival costs at most 1 + 7 + 1 frames and a
+  blip of a tab holding the round costs 1 (tests). With the door's eight changed to twelve, the same test still holds at
   1 + 11 + 1; only its guard that the room is eight goes red.
 - **Mutations, 46, each made once and put back,** with every file's md5 checked after each, red
   counted over `src/lab/live` and `party.pointer.test.ts` (286 tests). Every one went red, and so
@@ -1963,7 +1979,9 @@ the start and the round. The same tests, with e35c643d's three rules put back in
   on 1; `onTap` without livePlay 2; `livePlay.set` holding nothing 8, or telling nobody 1; a
   listener never let go 1; no words for `too-many-rooms` 2; three tables in the `too-many-places`
   sentence 2. The record of each, with every red test's failure line, is the builders' scratch
-  (`s5b/muts*.out.json`, `s5c/muts3.out.json`), not this file.
+  (`s5b/muts*.out.json`, `s5c/muts3.out.json`), not this file. All 46 were run again in Round 1,
+  over the corrected double and its new tests, and every one is still red; the counts that moved
+  are there.
 
 - **On a dev call, 10 Dec 2026**, my own dev server (`npx vite --port 5397 --strictPort`, with
   `VITE_SUPABASE_URL` and `VITE_WS_URL` pointing at local ports where nothing listens, and every
@@ -2002,6 +2020,139 @@ the start and the round. The same tests, with e35c643d's three rules put back in
   3 again once cleared (12:14:56), and no pointer of either kind from a finger, as before step 5.
   No layout or control changes in this step, so there was no viewport sweep to run.
 
+### Round 1: what two verifications found, each with a test that failed first (11 Dec 2026)
+
+One verification read the rules and one drove the wiring, both against 4ff16c7e. They found three
+defects of step 5's own. Each was written as a test first and run against 4ff16c7e's code
+(01:29:05–01:29:07 EST: 7 red of 292, each for the reason below), then fixed in 310b5073.
+
+1. **A link let in by the relay but not yet told who is in the room counted me as linked, and the
+   role left a referee who never went.** `linkedOf(links, me)` took `me` from its caller, and the
+   relay double passed it whenever the tab had a socket. So a tab whose start landed between its
+   socket opening and its `labin` saw an empty room with itself in it. It was the only starter
+   linked, found the holder gone, and claimed. Bo referees and never leaves; Cy's link drops and
+   reopens, and the call's start lands on Cy before its `labin`. Cy claimed `{2, Cy}`, and every
+   tab ended on it. The sweeps passed it, because their judge asks only that the tabs agree on a
+   linked starter: 549 claims over the five and 134 over the eight were made from a link at the
+   door.
+
+   The fix is in the rule, not only in the double. `Links` is null until my own `labin` and again
+   once my socket closes, `linksAfter` keeps it null until a labin comes, and `linkedOf(null, me)`
+   is nobody, me included. The caller no longer chooses whether to count itself, which step 6's
+   client would otherwise have had to get right. The double also refuses to send from a tab with no
+   socket. Tests: the roster before a labin; a start on a reopened link, and one on a first link
+   at the door; and a judge in both sweeps that no claim comes from a link at the door, with 1,156
+   and 822 starts landing on one.
+
+2. **A socket lost at the clock reading it opened counted as a try after the loss.** The count was
+   `t >= lostAt`, so the first wait was 2 s and the 1 s try was lost: `nextTry([0], 0, 0)` gave
+   2,000 ms. A try always opens at least a second after the loss, so a socket at the loss's own
+   reading is the one that was lost: `t > lostAt`. The 4,000-life sweep never reaches a tie
+   (136,921, 745 and 14,912 either way), which is why its mutation stayed green on 10 Dec.
+
+3. **A press that began on the stage of the toy I play live, dragged off it, went out as the page
+   pointer**, 10 for one drag, at the page rate. The stage's canvas captures the pointer when it is
+   pressed (CanvasStage.tsx), as a finger's first target does anyway, so the game reads every move
+   of the press wherever it goes. `flush` had only the point, which was off the stage. `onMove`
+   now asks the target too (`onLiveStage`), and drops a page pointer still waiting for its frame.
+   `flush` still asks the point, for a press that began off the stage and crosses it. With the
+   target asked, the hover tests no longer needed `flush`'s check, and 10 Dec's 5.11 mutation went
+   green, so that crossing has a test of its own now.
+
+**What a lost link's tries look like, by how long it was up** (backoff.test.ts), every try refused
+at once:
+
+| Up before the loss | Waits (s), 310b5073  | On 4ff16c7e     |
+| ------------------ | -------------------- | --------------- |
+| 60 s or 15 s       | 1, 2, 4, 8, 15, 15   | the same        |
+| 10 s               | 1, 2, 4, 8, 15, 20   | the same        |
+| 0.1 s              | 1, 2, 4, 8, 15, 29.9 | the same        |
+| 0, one reading     | 1, 2, 4, 8, 15       | 2, 4, 8, 15, 15 |
+
+The sixth wait is 30 s less the time up, and never under 15 s, because the socket that was lost is
+one of the minute's six. A link lost the moment it opened tries five times. That is the cap doing
+its job; the sentence that promised six tries now says when.
+
+**In a browser.** I used the wiring verification's own Playwright probes on my dev server
+(`npx vite --port 5471 --strictPort`, with `VITE_SUPABASE_URL` and `VITE_WS_URL` at
+`127.0.0.1:9`). Bo and Ann were on the dev call, and messages were counted on its
+BroadcastChannel. livePlay was set through the URL the page loaded.
+
+| Phase                                                   | 4ff16c7e (verifier) | 310b5073          |
+| ------------------------------------------------------- | ------------------- | ----------------- |
+| 1440, mouse dragged from the Air hockey stage out, set  | 10 page             | nothing           |
+| 1440, the same drag, unset (control)                    | 1 hockey, 10 page   | 1 hockey, 10 page |
+| 375 touch, a finger from the stage out, set             | 10 page             | nothing           |
+| 375 touch, the same, unset (control)                    | 1 tap, 10 page      | 1 tap, 10 page    |
+| 820, coarse rules injected (5,433 bytes), the drag, set | 10 page             | nothing           |
+
+The runs were at 01:40:15–01:41:25 (1440), 01:41:35–01:42:02 (375, `(pointer: coarse)` true,
+`maxTouchPoints` 1) and 01:42:10–01:43:07 EST (820). The canvas logged the capture each time: one
+move inside, ten outside, one `gotpointercapture`. Every other phase of the three runs matched
+4ff16c7e's within one message: over the stage, off it, another toy's round, a clear from the wrong
+toy, `#home`, and a reload. Nothing in this round changes a layout or a control, so there was no
+viewport sweep to run.
+
+**Mutations, run again.** 55 mutations ran at 01:45:22–01:47:15 EST over `src/lab/live` and
+`party.pointer.test.ts` (296 tests), with every file's md5 checked after each, and every one went
+red. They are 10 Dec's 46, three of them adapted to the new signatures (`linkedOf` without me,
+`labin` merged, delays counted from every try), and nine new ones:
+
+| #   | Mutation                                               | Red | First red                                                        |
+| --- | ------------------------------------------------------ | --- | ---------------------------------------------------------------- |
+| N1  | `linkedOf` counts me before my labin (4ff16c7e's rule) | 6   | "is nobody, me included, before my labin": a Set of me           |
+| N2  | a frame before my labin starts the room from empty     | 1   | the same test: a Map, wanted null                                |
+| N3  | `t >= lostAt` (4ff16c7e's)                             | 2   | "counts the socket that was lost as the link": 2000, wanted 1000 |
+| N4  | the minute's cap counting only tries since the loss    | 4   | "a link up for less than 15 s waits longer": 15, wanted 20       |
+| N5  | `onMove` not asking the target (4ff16c7e's)            | 1   | "a press that began on the stage is the game": 3 page pointers   |
+| N6  | `onLiveStage` over any toy's stage in any round        | 1   | "a round on another toy quiets only that toy": 0 of 5            |
+| N7  | `onLiveStage` true anywhere while the toy is on screen | 3   | "off the stage the page pointer still goes out": 0 of 3          |
+| N8  | `onMove`'s check keeping a page pointer waiting        | 1   | "a page pointer still waiting … is dropped": 2, wanted 1         |
+| N9  | livePlay's clear never clearing                        | 6   | "both come back the moment the round is over for me": 0 of 5     |
+
+Of 10 Dec's, these counts moved, all because of the new tests: 5.1 from 2 to 4, 5.4 22 to 24, 5.6
+17 to 19, 5.8 23 to 25, 5.9 22 to 24, 5.11 4 to 1, R1 21 to 23, R2 10 to 11, R3 3 to 4, no minute
+cap 3 to 4, the cap counted since the loss 3 to 4, never gives up 4 to 5, the round lost at 30 s 2
+to 3, delays from every try 4 to 6, `linkedOf` without me 19 to 25, chair order 20 to 22, ids
+before epochs 11 to 12, `flush` quieting only the toy position 3 to 1, `flush` quiet over every
+stage 4 to 5, `livePlay.set` holding nothing 8 to 11, `lab-gone` taking every socket 12 to 13, and
+a higher epoch never winning 21 to 23. Over the corrected double, the R rows split the sweeps 1,264
+/ 709 (R1), 501 / 309 (R2), 381 / 141 (R3), 578 / 186 (R4) and 468 / 184 (R7). R5 splits 1 / 0
+and goes red on the eight's reach, R6 splits none, and R8 goes red on the reach of both.
+
+**Tests now:** `referee.test.ts` 43, `backoff.test.ts` 11, `livePlay.test.ts` 6,
+`party.pointer.test.ts` 10, and `liveWords.test.ts` 28.
+
+**Sentences corrected:** backoff.ts's header and the bullet above, which said six tries with no
+condition. livePlay.ts and the bullets above now say that the cursor lingers about 6 s, that step
+6 clears on unmount in the cleanup itself, and that the store tells toys apart, not mounts.
+party.ts's `flush` comment and party.pointer.test.ts's header now cover a press that began on the
+stage. referee.ts's header now says the room starts at my labin. The sweep figures above were
+measured again.
+
+**Judged, and left to step 6.** Both were measured by the wiring verification and again here.
+
+- **The cursor a friend already has of me lingers.** After livePlay was set, Ann's
+  `.party-cursor` for Bo stayed up 5.1 s at 1440 and 5.0 s at 820 while Bo kept playing, and was
+  gone from 5.5 and 5.4 s: `STALE_MS` (6 s) and the sweep. Bo cannot send it away without
+  withdrawing his presence until the next beat as well (`announceGone`), so it is Ann's table that
+  should stop drawing it at once, for whoever is seated in a live round on that toy.
+- **livePlay stays set off the toy.** After `#home` and back on Air hockey, the stage stayed quiet
+  until a reload (one bus message and no pointer, at 1440 and 820). That is the store doing what it
+  says, since nothing sets it in step 5. It makes step 6's clear on unmount a requirement, not a
+  nicety.
+
+**Older, on main, and left as they are:**
+
+- `supabase/functions/lab-move/core.test.ts`, "bowling by turns … plays versus to the end", ran
+  75,263 ms against its 60,000 ms limit in the verification's full-suite run of 10 Dec, and passed
+  186 of 186 in 91 s on its own. It wants a longer timeout or fewer seeds. Step 5 touches nothing
+  under `supabase/`.
+- `src/lab/social/held.ts:18` says a toy unmounting late "cannot clear its successor's" seat. That
+  holds only when the successor is a different toy: the store tells toys apart, not mounts, as
+  livePlay's corrected header now says. `useLabRoom.ts` sets it and clears it in one effect's
+  cleanup, which is the shape that keeps it safe, so only the sentence overstates.
+
 ### Left
 
 Each item the earlier steps left for this one or for "the client", and where it now belongs. Step 5
@@ -2011,9 +2162,9 @@ on the wire and draws the table.
 - **Done here:** the words for `too-many-places` and `one-table` (step 3), with `too-many-rooms` and
   `bad-room`; the connect timeout and the waking line (graft J1-G10); the relay's per-address gate,
   kept by the minute's cap (step 3's "no per-address cap" stays the relay's decision, and the client
-  now keeps inside the gate); linked counted per socket; and "a seq is never a clock" (step 4):
-  epochs are their own count and every time in backoff.ts is the caller's. That last one stays a
-  rule for step 6.
+  now keeps inside the gate); linked counted per socket, and my own link counted only from its
+  labin (Round 1); and "a seq is never a clock" (step 4): epochs are their own count and every time
+  in backoff.ts is the caller's. That last one stays a rule for step 6.
 - **Step 6, from steps 3 and 4, unchanged:** `LAB.globalHz`'s revisit (Evan's answer of 27 Nov),
   which needs the first thing that sends at real rates, and nothing here sends; the
   `door-unavailable` retry (step 3), which is the link's, though nextTry already counts its socket;
@@ -2024,11 +2175,22 @@ on the wire and draws the table.
   the first checks on a call, which need the table wired. The rest of step 3's Left is the relay's
   and Evan's, and step 4's other items are chairs.ts behaviour accepted at step 4: neither is the
   client's to do.
-- **Step 6, new:** setting and clearing livePlay, and heldSeat, which this step does not touch. The
-  link that keeps `tries` and opens the sockets, where every socket counts, a `door-unavailable`
-  retry and a reload included, and that waits the minute after `rate-limited`. Saying when you go
-  away. The round's play inside a try that ends it with `ROUND_BROKE` rather than freezing every
-  screen, and handing the round's state to a new referee, which nothing here carries.
+- **Step 6, new:** setting and clearing livePlay, and heldSeat, which this step does not touch.
+  livePlay is cleared when the toy unmounts, in the effect's own cleanup and never after an await
+  or a timer, and set again when the toy mounts with the round still on: otherwise a round that
+  ends while I am off the toy leaves it silent until a reload (Round 1). `livePlay.subscribe` has no
+  reader yet. On the receiving side, a friend's table stops drawing the party cursor of whoever is
+  seated in a live round on that toy, which otherwise lingers about 6 s after they go quiet. And
+  whether a seated phone player's presses on a toy's own pad, inside `.lab-toy` but outside its
+  stage (Stackfall's ◀), stay quiet too: today they go out as the page pointer, as on main (13 and
+  12 for a finger rocking on ◀, set and unset). The link that keeps `tries` and opens the sockets,
+  where every socket counts, a `door-unavailable` retry and a reload included, and that waits the
+  minute after `rate-limited`. Saying when you go away. The round's play inside a try that ends it
+  with `ROUND_BROKE` rather than freezing every screen, and handing the round's state to a new
+  referee, which nothing here carries.
+- **Step 6, new, for the link:** a socket may wait `CONNECT_MS`, 70 s, to open, and a round is lost
+  `LOST_MS`, 60 s, after the loss, so a try made late in a loss can outlast the round. The link
+  says which ends it, for instance by giving a try only what is left of the 60 s.
 - **Step 6, new, for the claims on the wire:**
   - A claim carries its round, so a tab holds claims for the round it is in and starts the next at
     `UNCLAIMED`, keeping only a claim to that next round heard before its start (`startRound`'s
