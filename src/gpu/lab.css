@@ -747,11 +747,11 @@ div.lab-bus-face {
   padding: 0.2rem 0.75rem;
   overflow-wrap: anywhere;
 }
-/* while it asks something with a clock (busWords's pins), it stays in view: sticky, so it keeps its
-   slot in the page and floats under the nav only once that slot has scrolled above the screen —
-   in view nothing changes, and turning it off never moves anything. Opaque (the bus's tint over
-   --panel; --surface is a translucent sheen), so a toy scrolling under it never shows through. Sticky works here since overflow-x moved to html
-   (index.css) */
+/* while it asks a rider something with a clock (busWords's pins), it stays in view: sticky, so it
+   keeps its slot in the page and floats under the nav only once that slot has scrolled above the
+   screen — in view nothing changes, and turning it off never moves anything. Opaque (the bus's tint
+   over --panel; --surface is a translucent sheen), so a toy scrolling under it never shows through.
+   Sticky works here since overflow-x moved to html (index.css) */
 .lab-bus-line.is-pinned {
   position: sticky;
   top: calc(var(--nav-h, 54px) + 6px);

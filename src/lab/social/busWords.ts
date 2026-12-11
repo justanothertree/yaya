@@ -835,6 +835,15 @@ export function answerOf(
  * Whether the line above the toy stays in view while it is up (BusLine's `is-pinned`): while it
  * asks you something with a clock on it — Take me there, Stay here, Come too — and only then.
  *
+ * ⚠️ ONLY FOR SOMEBODY ON THE BUS (docs/OPEN-DECISIONS.md §28: Evan chose "Float it only for
+ * riders", 10 Dec 2026). Somebody on the call who never boarded, or who hopped off, has no no to
+ * give: the window offers them Take me there and nothing else (readyLine), the departure Come too,
+ * so a line floating over their toy for every stop was one nothing they could press would stop
+ * (measured on the dev call, 28 Nov 2026: Eve, never on the bus, had it for the window's 15 s and
+ * the landing).
+ * They see it in its place above the toy and scroll to it. Their first yes boards them (bus.ts's
+ * decide), and from the host's next state on it floats for them as for any rider — the rest of
+ * that stop included, since Stay here is then their way back and belongs under the finger.
  * ⚠️ NEVER OVER A GAME YOU ARE IN, OR A MATCH YOU ARE WATCHING: the line floating over your board
  * would be the bus pulling at you; it is in its place above the toy if you scroll up to it. ⚠️ AND
  * NOT AFTER YOUR NO, ONCE THE BUS HAS MOVED ON FROM WHERE YOU SAID IT: a no in the window is a no
@@ -848,7 +857,7 @@ export function answerOf(
  */
 export function pins(v: View, line: Line, declined: Declined): boolean {
   const b = v.bus
-  if (v.seated || v.inMatch) return false
+  if (!onRider(b) || v.seated || v.inMatch) return false
   if (!line.buttons.some((x) => x.act === 'take' || x.act === 'stay' || x.act === 'come'))
     return false
   const stop = lastStop(b)
