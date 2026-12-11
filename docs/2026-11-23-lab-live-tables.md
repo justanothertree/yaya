@@ -2220,5 +2220,8 @@ on the wire and draws the table.
   the eight. A nit in the words, left as the plan wrote them.
 - **11 Dec 2026, step 6a planned, not built:** the relay as dealer and computer player for a live
   Spades table (Evan's answer B) is planned in `docs/2026-12-11-lab-live-spades-dealer-plan.md`,
-  with six questions for Evan at its end. That plan holds 6a's merge until step 6's client has
-  played a whole game against it locally, so step 6 is built against 6a's branch.
+  corrected the same day after an independent check, with seven questions for Evan at its end. It
+  holds 6a's merge until step 6's Spades half has played a whole game against it on the stub, and
+  lets step 6's generic half ship first (its question 6). It also gives step 6 rules of its own
+  (when a client sends `start` and when `sync`; saying `away` when a tab hides) and leaves it one
+  open case: a single friend's link lost past `LOST_MS` while the relay still deals to the rest.
