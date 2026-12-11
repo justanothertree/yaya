@@ -105,8 +105,9 @@ function alertOf(payload) {
  * `//elsewhere.example` and `/\elsewhere.example` through, which a URL parser reads as another
  * host (and it drops tabs and newlines first, so `/<tab>/elsewhere.example` is the same thing in
  * disguise). The origin check alone would accept an absolute URL, which nothing on the server has
- * reason to send. Anything that fails either goes to the home page, never to an error: the alert
- * was real even if its link was not.
+ * reason to send. Anything that fails either goes to the site's bare address, never to an error:
+ * the alert was real even if its link was not. (`home` below is that address, not the Home room:
+ * the page decides where it opens — a member's Feed, or the portfolio for anybody without one.)
  */
 function alertUrl(raw, origin) {
   const home = origin + '/'
