@@ -167,11 +167,24 @@ describe('the watcher, alone and in a match', () => {
       line().blur()
       await comesBack()
       expect(at()).toBe('the page')
+
+      // a click on nothing puts the focus on the page with no focusin to say so; a click on the
+      // line after it is the person's choice like any other
+      await rested()
+      line().blur()
+      await settle()
+      line().focus()
+      await comesBack()
+      expect(at()).toBe('Your move.')
     })
 
     it('not while the page has no focus, and then as soon as it has', async () => {
       await rested()
+      // the window going away as Chromium does it (measured 11 Dec, headed): a focusout on the
+      // line while it is still the active element, and the page without the focus
       const away = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+      line().dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+      await settle()
       await comesBack()
       expect(at()).toBe('Your move.')
       away.mockRestore()

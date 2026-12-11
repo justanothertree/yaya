@@ -199,12 +199,13 @@ A tap at 375 leaves it in the same place. A friend's move handing the turn back 
 - **The rescue moves the focus only from a rest it made itself**: its own choice, or a toy's
   `data-focus-next` that names the line (Sea battle's Fire, Go's answers). It does so only while
   the focus is still on that line, and only while the page has the focus (`document.hasFocus()`).
-  Any focus that lands anywhere else ends the rest: the chat, a Tab into the bar, a click on the
-  line from somewhere else. A click on nothing, which puts the focus on the page, is not taken back
-  either.
+  Any focus that goes anywhere else ends the rest: the chat, a Tab into the bar, a click on
+  nothing, which puts the focus on the page and is not taken back either, and so a click on the
+  line from any of those (§7.6).
 - **A turn that comes back while the page has no focus** moves it when the window gets the focus
-  back (a `focus` listener on `window`), rather than at whatever changes in the toy next. Checked
-  in happy-dom with `document.hasFocus` stubbed; not driven in a browser.
+  back (a `focus` listener on `window`), rather than at whatever changes in the toy next. The
+  window going away is not the focus going elsewhere: Chromium keeps the line the active element
+  (§7.6). Checked in happy-dom with that replayed; the whole return not driven in a browser.
 - **Where to**: the first usable control in the toy outside any part set aside, in page order.
   That is the rescue's own notion (`usable`, its selector), with the bar left out. For Yacht that
   is Die 1, after the answer to Roll again and after a friend's move alike, since the server rolls
@@ -278,8 +279,8 @@ touch). The double answers at once with the dice rolled again and the turn still
   box, at every width; removed, 0 of everything, examining 164 to 166 controls in the room. The
   change adds an attribute and no element or style.
 
-The friend's move and the window coming back were not driven in a browser; the hook test and the
-watcher's test are the proof of those.
+The friend's move and the window coming back were not driven in a browser here; the hook test and
+the watcher's test are the proof of those. §7.6 drives the friend's move.
 
 ### 7.5 For Evan
 
@@ -291,6 +292,53 @@ watcher's test are the proof of those.
 2. **A turn that comes back while the window has no focus moves the focus when the window gets it
    back**, not before and not never. Never would keep the old rest for anybody who switched to
    another window to wait.
+3. **On a phone the move scrolls the page to the board.** `focus()` brings what it focuses into
+   view, so at 375, scrolled to the top while the friend played, the page jumped from `scrollY` 0
+   to 2467 to show Die 1 when the turn came back (§7.6), and stayed at 0 on main (the recheck's
+   run). After a tap there is no focus ring, so to a touch player it is a jump nobody asked for,
+   and it is what default 2 was written against. Kept because it is where the next press goes.
+   The alternatives are one argument, `{ preventScroll: true }`, or a move that follows only a
+   press made by the keys.
+
+### 7.6 A click on nothing, then on the line (11 Dec 2026, recheck)
+
+The independent recheck found a rest the person chose being taken back to the board. The rest
+ended only at a focusin somewhere else, and a click on nothing (Chromium: a real click at (3, 120),
+a gutter with no focusable ancestor) puts the focus on the page with no focusin at all. So a click
+on the line after it was a focusin on the very line the rescue had rested on, the rest still
+stood, and when the friend's move gave the turn back the focus went to "Die 1 showing 5" and the
+next Enter kept the die. A click on the bar's names does not do it: that focuses `main#content`
+(tabindex -1), which ends the rest.
+
+**The fix**: a focusout from the rest ends it, once the focus has settled (a microtask), unless
+the rest is still the active element. That is what the window going away looks like, measured in
+headed Chromium under Xvfb (focus emulation off, a second window brought to the front): a
+focusout on the line, the line still `document.activeElement` both then and in the microtask,
+`document.hasFocus()` false, then on return `focus` on the window and a focusin on the line again.
+So the window going away keeps the rest, and the return in §7.1 still moves the focus.
+
+**Red first (3:57:34–3:57:42 PM EST)**: in `focusRescue.test.ts` a blur to the page, a task, the
+line focused, the turn back: `A1` where "Your move." was expected (1 red of 15). In
+`matchTurns.hook.test.tsx` the same with Yacht's Roll again: "the toy: Die 1 showing 6, kept" where
+"the line: Your move." was expected, at 1440 and 375 (2 red of 10). With the fix both files are
+green, 173 cases (3:57:50 PM EST). The watcher's window case now replays Chromium's sequence (the
+focusout with the line still active), and the guard mutated to end the rest at any focusout turns
+it red, "Your move." where `A1` was expected (3:58:11 PM EST); source restored and md5-checked.
+
+**In a browser (3:58:32–3:59:06 PM EST)**, §7.4's harness on this branch, a box scored, Friend
+scoring through lab-move's own `decide`:
+
+- 1440 by keys, gutter then line: the focus on the page, then on the line; when the turn came back
+  it stayed on "Your move.", and Enter sent nothing and changed no die. The recheck's run of the
+  same on `70d2fba2` had it on "Die 1 showing 5".
+- 820 by keys, 5,501 characters of `(pointer: coarse)` rules injected: the same.
+- 1440 by keys, no click: the focus on "Die 1 showing 4", Enter kept it. The friend's move still
+  gives the board back.
+- 375 by tap (mobile preset, touch): the room has no point free of a focusable ancestor at that
+  width, so the click on nothing could not be made; the focus never left the line and went to the
+  die (the jump of §7.5.3). `mobileAudit` there named a planted 16×16 button and a 600 px child in
+  a 120 px box (`tooSmall` 1, "16x16"; `spills` 4); removed, 0 of everything over 165 controls in
+  the room. The fix adds no element or style.
 
 ## For Evan — defaults
 

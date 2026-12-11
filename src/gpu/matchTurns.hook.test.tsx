@@ -3008,5 +3008,16 @@ describe('a press that goes away under the focus leaves it in the match', () => 
       await land()
       expect(where()).toBe('the line: Your move.')
     })
+
+    it('not from the line, when the person clicked it after a click on nothing', async () => {
+      const land = await rollAgain()
+      const line = document.querySelector<HTMLElement>('.match-bar .mc-line')!
+      // the click on nothing: the focus on the page, and no focusin to say so
+      line.blur()
+      await settle()
+      line.focus()
+      await land()
+      expect(where()).toBe('the line: Your move.')
+    })
   })
 })

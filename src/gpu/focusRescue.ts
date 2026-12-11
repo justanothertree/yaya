@@ -115,6 +115,13 @@ export function rescueFocus(region: HTMLElement): () => void {
   }
   // the focus taken away on purpose — a click on the page, or Tab out of the window — is not lost
   const onOut = (e: FocusEvent) => {
+    // and a rest left for the page ends like one left for anything else: a click on nothing gives
+    // no focusin, so a click on the line after it would read as the rest still standing. The
+    // window going away keeps the line the active element (Chromium, measured), so that does not
+    if (e.target === rested)
+      queueMicrotask(() => {
+        if (document.activeElement !== rested) rested = null
+      })
     if (e.target !== last) return
     queueMicrotask(() => {
       if (last && usable(last) && document.activeElement !== last) last = null
