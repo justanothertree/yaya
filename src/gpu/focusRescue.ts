@@ -17,11 +17,23 @@
  *   `||` — for a toy that knows where the next move is (Yacht's open boxes after the last roll);
  * - else to the next control still usable, forward first so a played card hands on to the next
  *   card, then back;
- * - else to the first control in the toy.
+ * - else to the first control in the toy;
+ * - else to the toy's resting place, `data-focus-rest`, if it has one (a match's status line).
  *
  * And if there is nothing to move to yet — the computer is taking its turn, or the GPU is being
  * asked again — it waits, and moves the focus the moment something usable appears, unless the
  * player has put the focus somewhere themselves by then.
+ *
+ * ⚠️ BY ITS OWN CHOICE IT NEVER CARRIES THE FOCUS INTO A PART SET ASIDE (`data-focus-aside`): a
+ * match's bar. Every match toy draws MatchBar above its board, and once a move has gone the board
+ * is no longer yours to press, so "forward, then back" went back up into the bar and took its last
+ * control — "← Back to playing alone" from 700 px, and at 375, where the chat sits in the bar, the
+ * chat's field. The next Enter left the match, or a move's key was typed into the chat (Evan,
+ * 10 Dec; docs/2026-11-30-lab-send-on-tap.md has it measured for seven toys and Send). So the
+ * rescue takes only what is outside the bar, and with nothing there it rests on the bar's status
+ * line, which says whose turn it is and where Enter and Space do nothing, rather than waiting with
+ * the focus on the page: in a match the wait is the other player's, for as long as they like. A
+ * press inside the bar still hands on inside it, and a hint may still name anything.
  */
 
 /** The first usable thing after `i` in a list taken earlier, else the last usable one before it */
@@ -38,6 +50,7 @@ export const hintsOf = (hint: string | null) =>
     .filter(Boolean)
 
 const SELECTOR = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+const ASIDE = '[data-focus-aside]'
 const usable = (el: HTMLElement) =>
   el.isConnected &&
   !(el as HTMLButtonElement).disabled &&
@@ -49,9 +62,16 @@ export function rescueFocus(region: HTMLElement): () => void {
   let last: HTMLElement | null = null
   let around: HTMLElement[] = []
   let hints: string[] = []
+  /** the part set aside that the last control is in, taken while it is still on the page */
+  let aside: Element | null = null
   /** the focus was lost and there was nowhere to put it yet */
   let waiting = false
-  const controls = () => [...region.querySelectorAll<HTMLElement>(SELECTOR)].filter(usable)
+  /** usable, and not in a part set aside unless the lost control was in that very part */
+  const mayTake = (el: HTMLElement) => {
+    const part = el.closest(ASIDE)
+    return usable(el) && (!part || part === aside)
+  }
+  const controls = () => [...region.querySelectorAll<HTMLElement>(SELECTOR)].filter(mayTake)
   const hinted = () => {
     for (const h of hints) {
       const el = [...region.querySelectorAll<HTMLElement>(h)].find(usable)
@@ -59,6 +79,8 @@ export function rescueFocus(region: HTMLElement): () => void {
     }
     return null
   }
+  const resting = () =>
+    [...region.querySelectorAll<HTMLElement>('[data-focus-rest]')].find(usable) ?? null
 
   const onIn = (e: FocusEvent) => {
     const t = e.target as HTMLElement
@@ -68,6 +90,7 @@ export function rescueFocus(region: HTMLElement): () => void {
       return
     }
     last = t
+    aside = t.closest(ASIDE)
     around = controls()
     hints = hintsOf(t.getAttribute('data-focus-next'))
   }
@@ -99,7 +122,10 @@ export function rescueFocus(region: HTMLElement): () => void {
     last = null
     const next =
       hinted() ??
-      (hints.length ? null : (nextUsable(around, around.indexOf(from), usable) ?? controls()[0]))
+      (hints.length
+        ? null
+        : (nextUsable(around, around.indexOf(from), mayTake) ?? controls()[0])) ??
+      resting()
     if (next) next.focus()
     else waiting = true
   }

@@ -56,7 +56,15 @@ export function MatchBar({ lm, sides }: { lm: LabMatch; sides: [string, string] 
   const over = v.status === 'finished' || v.status === 'declined' || v.status === 'expired'
 
   return (
-    <div className="match-bar" aria-label={`${toyName(v.demo)} with ${them}, by turns`}>
+    /* set aside from the Lab's focus rescue (focusRescue.ts): a press on the board that goes away
+       never hands the focus up into the bar, where the next Enter left the match ("← Back to
+       playing alone") or a move's key went into the chat (at 375 the chat is in here). It rests
+       on the status line instead */
+    <div
+      className="match-bar"
+      aria-label={`${toyName(v.demo)} with ${them}, by turns`}
+      data-focus-aside
+    >
       <p className="match-who">
         <strong>
           {toyName(v.demo)} with {them}
@@ -64,8 +72,10 @@ export function MatchBar({ lm, sides }: { lm: LabMatch; sides: [string, string] 
         <span className="muted">· by turns · {seats}</span>
       </p>
       {/* focusable, never in the Tab order: a control that goes with the game it was about can
-          hand the focus here, to the sentence saying what happened (Go's ending-pass answers) */}
-      <p className="mc-line" aria-live="polite" tabIndex={-1}>
+          hand the focus here, to the sentence saying what happened (Go's ending-pass answers),
+          and it is where any press in the toy that goes away rests it when nothing else in the
+          toy is left to press (`data-focus-rest`, focusRescue.ts) */}
+      <p className="mc-line" aria-live="polite" tabIndex={-1} data-focus-rest>
         {matchLine(
           v,
           lm.sending ? 'sending' : lm.hasPending ? (lm.canUndo ? 'chosen' : 'kept') : 'none',
