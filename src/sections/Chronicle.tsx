@@ -1189,7 +1189,27 @@ export function Chronicle({
 
   return (
     <section className="card chron">
-      <h2 className="section-title">Chronicle</h2>
+      {/* ⚠️ ONE LINE, THE CIRCUIT'S SHAPE, and it is not the blurb coming back (see below). A
+          newcomer could not tell from the name what the room is for (OPEN-DECISIONS §30d,
+          decided 4 Dec); the Circuit says it in a subtitle on the title line, and so does this.
+          `.cz-subtitle` hides it on a phone, where the title line is chrome before content.
+          The heading's own bottom margin moves to the row, so the room below does not shift. */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'baseline',
+          gap: '0.75rem',
+          flexWrap: 'wrap',
+          marginBottom: 'var(--sp-2)',
+        }}
+      >
+        <h2 className="section-title" style={{ margin: 0 }}>
+          Chronicle
+        </h2>
+        <span className="muted cz-subtitle" style={{ fontSize: '0.85rem' }}>
+          Time what you do. Aim at what matters.
+        </span>
+      </div>
 
       {/**
        * ⚠️ THE ROOM HAS TO SAY WHAT IT IS, and it did not. Reported plainly by the person who

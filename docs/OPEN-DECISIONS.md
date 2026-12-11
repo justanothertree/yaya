@@ -1763,7 +1763,11 @@ nothing renders a nav and asks whether a place made it into a group.
 
 **If it keeps waiting:** nothing breaks. The strip goes on scrolling.
 
-### 30c. "＋ Add contact & payment details" in Account
+### 30c. ✅ DECIDED 4 Dec — "＋ Add contact & payment details" in Account
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026: reword it, as recommended.** The button reads "＋ More about you
+(optional)" and the opened heading "More about you" (`AccountSettings.tsx`). The line under it and
+the six fields are unchanged; a finance member still sees "Investments details".
 
 **Already built.** Under "Your info", a member without finance who has never filled any of them sees
 one button (`AccountSettings.tsx:418-429`). Behind it: Phone, Birthday, Address, Venmo, Cash App,
@@ -1786,7 +1790,17 @@ is neither contact nor payment. Three ways:
 
 **If it keeps waiting:** nothing breaks.
 
-### 30d. Chronicle, Pool, and Circles vs Circuits are not clear to a newcomer
+### 30d. ✅ DECIDED 4 Dec — Chronicle, Pool, and Circles vs Circuits are not clear to a newcomer
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026: as recommended, all copy.** Chronicle's title line says "Time
+what you do. Aim at what matters." (hidden on a phone, like the Circuit's). Ratings' subtitle is
+"reviews & pool". Chat's is "your friends, your circuits, and everyone you can add", and its last
+section is "Others". "Circle" now means only the friend lists. No route or name changed.
+Found in review and fixed with it: the Circuit's own subtitle, which Chronicle's copies, still said
+"fitness + movies, synced for you and friends" (signed out: "fitness + movies tracker") long after
+films left the room — eb5a6334 on 27 Jul for members, 59c8162c on 12 Sep for the demo — and
+"friends" for circuit co-members. It says "fitness, for you and your circuits" now, and "fitness
+tracker" signed out.
 
 **Already built.**
 
