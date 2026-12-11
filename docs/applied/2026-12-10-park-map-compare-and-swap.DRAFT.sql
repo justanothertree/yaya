@@ -1,9 +1,7 @@
--- ⛔ DRAFT — WAITING ON EVAN'S YES. NOT APPLIED, AND NOT TO BE APPLIED TO PRODUCTION WITHOUT IT.
--- Evan, 10 Dec 2026: "Map compare-and-swap: write the migration and tests in your worktree, and
--- show me the SQL. Don't apply it to production without my explicit yes." Nothing in this file is
--- to run anywhere but the `db guards` CI job's throwaway database, which loads it inside the test's
--- own transaction and rolls it back with the test (supabase/tests/park-map-cas.sql), then commits it
--- there for the race alone and drops it again (supabase/tests/park-map-cas-race.sh).
+-- ✅ APPLIED to production 11 Dec 2026 as migration `park_map_put_expecting`, version
+-- 20261211201305: md5(statements[1]) = 1d42770c9b70cb8eaed9b43955207c90, the body below. The record
+-- is supabase/migrations/20261211201305_park_map_put_expecting.sql. Asked on 10 Dec 2026: "show me
+-- the SQL. Don't apply it to production without my explicit yes"; Evan said yes on 11 Dec.
 --
 -- A write of a map to the account that names the copy it expects to replace, and answers with the
 -- copy it wrote.
@@ -84,9 +82,9 @@
 -- nothing. After it, an old bundle still calls park_map_put and still writes blind, as it does
 -- today, until it reloads.
 --
--- TESTED, in CI only: supabase/tests/park-map-cas.sql and supabase/tests/park-map-cas-race.sh, run
--- by .github/workflows/db-guards.yml with this file loaded, then against wrong versions of it, each
--- of which must go red.
+-- TESTED: supabase/tests/park-map-cas.sql and supabase/tests/park-map-cas-race.sh, run by
+-- .github/workflows/db-guards.yml against the migration's function, then against wrong versions of
+-- it, each of which must go red.
 -- ROLLBACK: drop function public.park_map_put_expecting(text, jsonb, timestamptz); and only while no
 -- deployed bundle calls it.
 

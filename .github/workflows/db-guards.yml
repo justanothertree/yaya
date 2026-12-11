@@ -352,22 +352,23 @@ jobs:
             echo "RED as it should be: $wrong"; grep -h -A3 "cases failed" /tmp/lp.out | head -4
           done
 
-      # ⏳ A DRAFT, NOT YET APPLIED TO PRODUCTION: a map written to the account only over the copy it
-      # names (docs/2026-12-10-park-map-compare-and-swap.DRAFT.sql), waiting on Evan's yes. ⚠️ IT IS
-      # LOADED INSIDE THE TEST'S OWN TRANSACTION AND ROLLED BACK WITH IT, so supabase/migrations/ and
-      # applied.md5 do not change until it is applied. Production's default grants go back first, so a
-      # draft that forgot `revoke … from anon` fails here as it would there. THEN MADE TO FAIL, every
-      # run: four wrong versions are loaded the same way, and the same file must go red on each for
-      # its own reason — the compare dropped from the write, a write expecting no copy going over one,
-      # the stamp taken from the transaction's clock, and anon left holding EXECUTE. A sed that matched
-      # nothing is the right draft and passes, which fails this step; so does a wrong version that
-      # went red only because it no longer loads.
+      # ✅ APPLIED 11 Dec 2026 as 20261211201305_park_map_put_expecting: a map written to the account
+      # only over the copy it names (docs/applied/2026-12-10-park-map-compare-and-swap.DRAFT.sql).
+      # `supabase db reset` has made the function from the migration, so the test asks THAT, inside a
+      # transaction the test file rolls back. THEN MADE TO FAIL, every run: four wrong versions are
+      # swapped in the same way, the real one dropped inside the transaction and a wrong one made in
+      # its place, and the same file must go red on each for its own reason — the compare dropped
+      # from the write, a write expecting no copy going over one, the stamp taken from the
+      # transaction's clock, and anon left holding EXECUTE. Production's default grants go back
+      # first, so the anon version meets the world it would meet there. A sed that matched nothing is
+      # the right function and passes, which fails this step; so does a wrong version that went red
+      # only because it no longer loads.
       #
-      # The race needs the function and its rows committed, so the draft is then loaded on its own,
-      # raced with two real sessions, raced again with the compare dropped (which must fail: the
-      # harness has to be able to see two writes win), and dropped. That is the only check of the
-      # one thing the transaction cannot ask: whether the compare and the write are one statement.
-      - name: Run the map compare-and-swap checks (draft)
+      # The race needs committed rows, so it runs against the migrated function, then again with the
+      # compare dropped (which must fail: the harness has to be able to see two writes win), and the
+      # migration's own text is made again at the end. That is the only check of the one thing the
+      # transaction cannot ask: whether the compare and the write are one statement.
+      - name: Run the map compare-and-swap checks
         run: |
           DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
           if [ -z "$DB_URL" ]; then
@@ -379,13 +380,14 @@ jobs:
             -c "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" \
             -c "alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role" \
             -c "alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role"
-          D=docs/2026-12-10-park-map-compare-and-swap.DRAFT.sql
+          D=supabase/migrations/20261211201305_park_map_put_expecting.sql
           T=supabase/tests/park-map-cas.sql
+          DROP_IT="drop function public.park_map_put_expecting(text, jsonb, timestamptz)"
           # a new function only: nothing that already exists is dropped, altered or replaced
           if grep -inE '^[[:space:]]*(drop|alter|create[[:space:]]+or[[:space:]]+replace)[[:space:]]' "$D"; then
-            echo "::error::the map compare-and-swap draft changes something that already exists"; exit 1
+            echo "::error::the map compare-and-swap migration changes something that already exists"; exit 1
           fi
-          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f "$D" -f "$T"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f "$T"
           for wrong in compare-dropped null-overwrites transaction-clock anon; do
             case "$wrong" in
               compare-dropped)   sql="$(sed 's/ and m\.updated_at = p_expected$//' "$D")" ;;
@@ -394,17 +396,16 @@ jobs:
               anon)              sql="$(sed 's/ from public, anon;$/ from public;/' "$D")" ;;
             esac
             if [ "$sql" = "$(cat "$D")" ]; then echo "::error::a perturbation changed nothing: $wrong"; exit 1; fi
-            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f "$T" > /tmp/pm.out 2>&1; then
-              echo "::error::the map compare-and-swap test passed a wrong draft: $wrong"; exit 1
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$DROP_IT" -c "$sql" -f "$T" > /tmp/pm.out 2>&1; then
+              echo "::error::the map compare-and-swap test passed a wrong version: $wrong"; exit 1
             fi
             if ! grep -q 'PARK MAP CAS FAILED' /tmp/pm.out; then
-              echo "::error::the wrong draft '$wrong' went red for some other reason:"; cat /tmp/pm.out; exit 1
+              echo "::error::the wrong version '$wrong' went red for some other reason:"; cat /tmp/pm.out; exit 1
             fi
             echo "RED as it should be: $wrong"; grep -h -A4 'PARK MAP CAS FAILED' /tmp/pm.out | head -6
           done
-          # the race: committed, raced, raced again wrong, and gone
-          DROP_IT="drop function public.park_map_put_expecting(text, jsonb, timestamptz)"
-          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          # the race: the migrated function raced, a wrong one raced, and the migration's made again
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c "select 'public.park_map_put_expecting(text,jsonb,timestamptz)'::regprocedure"
           bash supabase/tests/park-map-cas-race.sh "$DB_URL"
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c "$DROP_IT"
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -c "$(sed 's/ and m\.updated_at = p_expected$//' "$D")"
@@ -418,6 +419,7 @@ jobs:
           fi
           echo "RED as it should be: the race, compare dropped"; grep -h 'FAIL:' /tmp/pmr.out | head -3
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c "$DROP_IT"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
 
       # ✅ APPLIED 26 Nov 2026 as 20261126161949_db_speed_tidy: the database speed tidy-up — an index
       # under each foreign key the advisors listed as unindexed, and `auth.uid()` made once per query

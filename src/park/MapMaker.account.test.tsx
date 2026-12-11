@@ -27,8 +27,8 @@ const calls: Array<{ fn: string; args: unknown }> = []
 /**
  * THE ACCOUNT, as park_map_put_expecting holds it: each name's row id and stamp. Every list served
  * says what the account holds at that moment, so it is taken as the truth from then on, and every
- * write the double lets through changes it — the server's rule (docs/2026-12-10-park-map-compare-
- * and-swap.DRAFT.sql) in its own terms: a write naming no copy goes in only where the account holds
+ * write the double lets through changes it — the server's rule (supabase/migrations/
+ * 20261211201305_park_map_put_expecting.sql) in its own terms: a write naming no copy goes in only where the account holds
  * none, a write naming a copy only over that copy, and anything else is refused PT409 with the
  * account's stamp, or 'none', as the detail.
  */

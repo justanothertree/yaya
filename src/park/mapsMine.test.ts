@@ -64,7 +64,7 @@ describe('whether one map is on the account', () => {
 
 /**
  * Keeping a map on the account names the copy it may replace (park_map_put_expecting,
- * docs/2026-12-10-park-map-compare-and-swap.DRAFT.sql). park_map_put replaced by name, so a phone's
+ * supabase/migrations/20261211201305_park_map_put_expecting.sql). park_map_put replaced by name, so a phone's
  * Keep landing between a press's read and its write was gone over, and nothing in the browser could
  * tell which copy a write had made.
  */

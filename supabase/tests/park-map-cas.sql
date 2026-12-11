@@ -1,14 +1,14 @@
 -- A map written to the account only over the copy it names
--- (docs/2026-12-10-park-map-compare-and-swap.DRAFT.sql), asked as every kind of caller: who may
+-- (supabase/migrations/20261211201305_park_map_put_expecting.sql), asked as every kind of caller: who may
 -- call it, what it writes and what it refuses, the stamp it answers with, to the microsecond, and
 -- that every rule park_map_put keeps it keeps in the same words. Each case is a real call under a
 -- real role with real claims.
 --
--- HOW TO RUN: db-guards.yml opens a transaction, loads the draft into it and then runs this file,
--- which rolls the lot back, so the draft is applied nowhere, the throwaway database included. It
--- raises, listing every failed check, if anything is wrong, and says how many it asked otherwise.
--- The same step then loads wrong versions of the draft the same way and requires this file to go
--- red on each, for its own reason.
+-- HOW TO RUN: db-guards.yml opens a transaction and runs this file against the function the
+-- migration made, and the file rolls the lot back. It raises, listing every failed check, if
+-- anything is wrong, and says how many it asked otherwise. The same step then swaps wrong versions
+-- in, the real one dropped inside the transaction and a wrong one made in its place, and requires
+-- this file to go red on each, for its own reason.
 --
 -- ⚠️ ONE TRANSACTION CANNOT RACE ITSELF. Everything here is sequential, so it cannot tell a single
 -- statement that compares and writes from a check followed by a write: both pass every case below.
@@ -121,7 +121,7 @@ declare
 begin
   /* ================================================================ 0. the fixtures are real */
   if to_regprocedure('public.park_map_put_expecting(text,jsonb,timestamptz)') is null then
-    raise exception 'FIXTURE: park_map_put_expecting does not exist; is the draft loaded in this transaction?';
+    raise exception 'FIXTURE: park_map_put_expecting does not exist; did the migration run?';
   end if;
   if to_regprocedure('public.park_map_put(text,jsonb)') is null then
     raise exception 'FIXTURE: park_map_put does not exist, so there are no rules to compare with';

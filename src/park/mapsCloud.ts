@@ -138,8 +138,8 @@ export const heldAs = (list: readonly PublishedMap[], name: string): string | nu
  * was gone over, and one landing between this write and the read after it was taken for this page's
  * own. park_map_put_expecting writes only over the copy whose stamp is `over` — or, with `null`,
  * only where the account holds no map of this name — and answers with the stamp it wrote
- * (docs/2026-12-10-park-map-compare-and-swap.DRAFT.sql). Pass the list's own string from heldAs,
- * untouched.
+ * (supabase/migrations/20261211201305_park_map_put_expecting.sql). Pass the list's own string
+ * from heldAs, untouched.
  *
  * ⚠️ A LOST RACE IS TOLD APART BY ITS CODE, NOT ITS WORDS: PT409 (HTTP 409) is the server's one
  * answer for "that is not the copy you named", and every rule it keeps raises something else.

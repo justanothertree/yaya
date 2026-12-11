@@ -4,10 +4,10 @@
 #
 #   supabase/tests/park-map-cas-race.sh "$DB_URL"
 #
-# Needs a THROWAWAY database with docs/2026-12-10-park-map-compare-and-swap.DRAFT.sql loaded and
-# COMMITTED, because a race needs committed rows and a function both sessions can see. db-guards.yml
-# loads it for this script alone, on the stack it builds and throws away, and drops it again
-# straight after. The script deletes seedowner's maps named "Race …" at the end, pass or fail.
+# Needs a THROWAWAY database holding park_map_put_expecting
+# (supabase/migrations/20261211201305_park_map_put_expecting.sql), because a race needs committed
+# rows and a function both sessions can see. db-guards.yml runs it on the stack it builds and
+# throws away, after `supabase db reset` has made the function. The script deletes seedowner's maps named "Race …" at the end, pass or fail.
 #
 # ⚠️ NOT A HOPE THAT TWO CALLS COLLIDE. The first session holds its transaction open for two seconds
 # after writing, and the second does not start until the first is seen asleep in it
