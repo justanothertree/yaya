@@ -10,6 +10,7 @@ import {
 } from './cloud'
 import { sayBytes } from './shrink'
 import { AddPicture } from './AddPicture'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 
 /**
  * Pictures: choose one, decide how hard to squeeze it, keep it.
@@ -26,6 +27,9 @@ import { AddPicture } from './AddPicture'
 export function Pictures({ authed = false }: { authed?: boolean } = {}) {
   const [kept, setKept] = useState<Kept[] | null>(null)
   const [used, setUsed] = useState<Used | null>(null)
+  /* the last load did not come back, and whether Retry is out asking again */
+  const [failed, setFailed] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   /* which picture is open full size, if any */
   const [open, setOpen] = useState<Kept | null>(null)
   const [busy, setBusy] = useState(false)
@@ -45,9 +49,17 @@ export function Pictures({ authed = false }: { authed?: boolean } = {}) {
     window.setTimeout(() => setSay(null), 6000)
   }
 
+  /**
+   * ⚠️ A LOAD THAT FAILED IS NOT AN EMPTY ROOM. `myPictures` answered a failure with an empty
+   * list and this drew it: "Nothing kept yet" over an account full of pictures. And it leaves
+   * what is drawn alone, because `load()` also runs after every keep and every delete — a blip
+   * there must not blank a grid that was right a moment ago.
+   */
   const load = useCallback(async () => {
     if (!authed) return
     const got = await myPictures()
+    setFailed(got.failed)
+    if (got.failed) return
     setKept(got.pictures)
     setUsed(got.used)
   }, [authed])
@@ -146,10 +158,23 @@ export function Pictures({ authed = false }: { authed?: boolean } = {}) {
         </p>
       ) : null}
 
+      {failed ? (
+        <CouldNotLoad
+          what="your pictures"
+          retrying={retrying}
+          onRetry={() => {
+            setRetrying(true)
+            void load().finally(() => setRetrying(false))
+          }}
+        />
+      ) : null}
+
       {kept === null ? (
-        <p className="muted" aria-busy>
-          Loading…
-        </p>
+        failed ? null : (
+          <p className="muted" aria-busy>
+            Loading…
+          </p>
+        )
       ) : kept.length === 0 ? (
         <p className="muted">Nothing kept yet. Choose a picture and it appears here.</p>
       ) : (

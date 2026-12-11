@@ -1,5 +1,6 @@
 import { getSupabaseClient } from '../finance/client'
 import { previewMember } from '../dev/previewMember'
+import { errText } from '../ui/errText'
 import { createPageWriter, type Answer, type Deps, type PageWriter } from './pageWriter'
 import { writers } from './writerRegistry'
 
@@ -54,7 +55,11 @@ function previewDeps(uid: string): Pick<Deps, 'rpc' | 'session'> {
     ])
     const srv = profileServerDouble()
     const token = srv.member(uid, 'preview')
-    await srv.rpc('save_my_profile_blocks', { p_blocks: previewMyBlocks() }, token)
+    /* ⚠️ the double refuses the way the server does, by resolving. Unread, a preview page it would
+       not take was an empty profile in the harness with nothing said about why */
+    const seeded = await srv.rpc('save_my_profile_blocks', { p_blocks: previewMyBlocks() }, token)
+    if (seeded.error)
+      console.warn('[preview] the double refused the preview page: ' + errText(seeded.error))
     return { srv, token }
   })()
   return {

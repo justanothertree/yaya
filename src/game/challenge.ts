@@ -68,6 +68,37 @@ export function beatMessage(theirScore: number, myScore: number): string {
   return `🐍 Beat your ${theirScore} — I got ${myScore}.`
 }
 
+type Answer = { data: unknown; error: unknown }
+type Rpc = { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<Answer> }
+
+/**
+ * Tell them, through the two calls a challenge already takes. Null when the message went;
+ * otherwise the sentence to show beside the button, which stays there to be pressed again.
+ *
+ * ⚠️ BOTH ANSWERS ARE READ, SO "TOLD THEM ✓" IS ONLY EVER SAID ABOUT A MESSAGE THE SERVER TOOK. A
+ * supabase-js call RESOLVES on a refusal. The send was awaited and thrown away, so the banner
+ * drew its tick over a message that had not been posted; and a conversation that would not open
+ * returned early with nothing said, which is a button that does nothing. Here rather than in the
+ * component so it can be asked with no game running.
+ */
+export async function tellBeat(
+  sb: Rpc,
+  won: { mine: number; theirs: number; who: string },
+): Promise<string | null> {
+  try {
+    const dm = await sb.rpc('open_dm', { p_username: won.who })
+    if (dm.error || !dm.data) return 'Couldn’t open that conversation.'
+    const post = await sb.rpc('send_chat_message', {
+      p_room: dm.data,
+      p_body: beatMessage(won.theirs, won.mine),
+    })
+    return post.error ? 'Couldn’t send that.' : null
+  } catch {
+    /* the network itself, which is the one failure that does throw */
+    return 'Couldn’t send that.'
+  }
+}
+
 /** The room id inside a message, or null if this isn't a challenge. */
 export function challengeRoomOf(body: string): string | null {
   const m = ROOM_RE.exec(body)

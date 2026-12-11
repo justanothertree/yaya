@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getSupabaseClient } from '../finance/client'
 import { site } from '../config/site'
+import { errText } from '../ui/errText'
 
 /**
  * ⚠️ THE SENDER IS NAMED, not "your host".
@@ -100,10 +101,17 @@ export function AcceptInvite() {
         // player_registry). Claim it now so their existing Snake scores are theirs from the
         // first sign-in, rather than sitting under a handle nobody owns. Best-effort: a
         // failure here must never block finishing signup.
+        //
+        // ⚠️ But it is read. A refused call RESOLVES, so the catch this sat in only ever saw the
+        // network, and its note ("nothing reserved, or it's already claimed") described two
+        // answers that are not failures at all: both come back as null with no error. An error
+        // here is the claim not happening, and the console is the only place there is to say so.
         try {
-          await sb.rpc('claim_my_reserved_snake_name')
-        } catch {
-          /* nothing reserved, or it's already claimed */
+          const { error: claimErr } = await sb.rpc('claim_my_reserved_snake_name')
+          if (claimErr)
+            console.warn('[invite] your Snake name was not claimed: ' + errText(claimErr))
+        } catch (e: unknown) {
+          console.warn('[invite] your Snake name was not claimed: ' + errText(e))
         }
         setDone(true)
       } else {
