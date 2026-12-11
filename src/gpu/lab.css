@@ -7773,9 +7773,9 @@ html:has(.lab-chat.is-floating) .match-send {
    that scores a yacht at 51-54 of the 78-94 positions it is on screen; 49 of Sea battle's 99 cells,
    37 of Go's 86 controls and 33 of Chess's 70 at 700. So while nothing is happening (no line in the
    last 6 s, nothing focused in it, nothing pointing at it) only the row you write in is a target,
-   and the yacht box is under it at 16-18 positions. Pointing at that row makes the whole section
-   :hover (hover belongs to the element hit and every ancestor), which keeps the log and the padding
-   live under the pointer until it leaves; a tap or Tab into the box makes it :focus-within. A
+   and the yacht box is under it at 16-18 positions. A mouse moving in that row makes the whole
+   section `is-pointed` (ChatHud), which keeps the log and the padding live under the pointer until
+   it leaves the panel; a tap or Tab into the box makes it :focus-within. A
    friend's line arriving, or your typing, makes it live for 6 s, opaque and a target: what is drawn
    solid takes the tap, what is faded lets it through, apart from the quarter-second fade each way.
    ⚠️ AND HOVER WAKES IT ONLY WHERE A POINTER CAN HOVER. A phone or tablet keeps :hover on what was
@@ -7783,15 +7783,23 @@ html:has(.lab-chat.is-floating) .match-send {
    toy under it until a tap somewhere else: with :hover forced on it at 820 with touch, two taps on
    a die under the log both landed in the log. On (hover: none) a tap in the box (focus) and a line
    wake it, and the solid look is split the same way, so it is never solid without taking the tap
-   nor a target while faded, the fade aside.
+   nor a target while faded, the fade aside. (11 Dec: the mouse's hold is `is-pointed` now, kept
+   to (hover: hover) the same way.)
+   ⚠️ AND NOT BY :hover (11 Dec), WHICH A MOUSE THAT NEVER MOVED CAN BE GIVEN. Chromium hit-tests
+   under a still mouse again at the next layout anywhere in the page (a style change alone does
+   not), so with a mouse resting on the toy under the log, a friend's line made the panel a target
+   and the panel :hover, and :hover kept it a target with no end once the 6 s were out: a press in
+   place went to the chat, at 1440 and at 820 with a mouse. `is-pointed` is set only by a pointer
+   moving in the compose row, which a target appearing under a still mouse never sends (it gets
+   pointerover, no pointermove: measured), and goes when the pointer leaves the panel.
    ⚠️ AND A LINE YOU SEND PUTS IT TO REST AT ONCE (Evan, 10 Dec). Sent with Enter, or with a touch
    keyboard's own key, the box keeps the focus, and :focus-within kept the whole panel solid and a
    target: with ChatHud's 6 s for your own line already gone, the first tap on a die under the log
    at 820 with touch still went to the chat, there only to take the focus away. So ChatHud sets
    `is-resting` on a sent line, and the focus stops counting until the next keystroke, a press in
    the row or a fresh focus, without being taken away (the keyboard stays up for a second line).
-   Taps 0.3, 2 and 4 s after sending now reach the die. A mouse still over the panel keeps it by
-   :hover, as above. */
+   Taps 0.3, 2 and 4 s after sending now reach the die. A mouse still over the panel that came in
+   through the row keeps it by `is-pointed`, as above. */
 .lab-chat.is-floating.is-live,
 .lab-chat.is-floating:focus-within:not(.is-resting) {
   opacity: 1;

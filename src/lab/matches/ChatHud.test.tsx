@@ -8,7 +8,8 @@ import { ChatHud } from './ChatHud'
  * The floating match chat, mounted: when it is awake (`is-live`), when it has been put to rest by
  * a line you sent (`is-resting`), and when a change to either waits for a press to end. lab.css
  * turns those classes into what takes the pointer, and docs/2026-12-04-lab-chat-taps-through.md
- * has that measured in a browser; this file pins the half that is React's.
+ * has that measured in a browser; this file pins the half that is React's, and for a mouse
+ * (`is-pointed`, 11 Dec) asks lab.css's own rules what takes the pointer.
  *
  * ⚠️ WIDE, AS IN THE CORNER. happy-dom's window is 1024 px, so `(min-width: 700px)` matches and
  * the panel is portalled and floating — the case every rule here is about. The first test says so
@@ -347,8 +348,9 @@ describe('a mouse over the floating panel', () => {
   })
 
   it("a mouse parked under the idle log gets the panel for a friend's 6 s, and no longer", () => {
-    // the recheck of 11 Dec, measured at 1440 and at 820 on 7608223e and 8d8069f9: at +7,581 ms
-    // the panel was not live and still a target, by :hover, and a press in place went to the chat
+    // the recheck of 11 Dec, at 1440 on 7608223e and 8d8069f9, and on main at 820 with a mouse too:
+    // at +7,581 ms the panel was not live and still a target, by :hover, and a press in place went
+    // to the chat
     const h = idle()
     const m = mouse(h)
     m.moveTo(logLine(h))

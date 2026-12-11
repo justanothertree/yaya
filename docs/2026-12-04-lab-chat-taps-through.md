@@ -8,6 +8,8 @@ nothing is happening, and fully shown while `.is-live` (6 s after a line arrives
 meant for the toy under it. Nothing here touches the server, the SQL, `lab-move`, the realtime
 messages or what leaves the machine. Round 1 (§1–§9) is CSS and two comments; round 2 (§10, on
 Evan's answers of 10 Dec) changes `ChatHud.tsx`, adds `useAfterPress.ts` and one CSS condition.
+(11 Dec, §11: a mouse no longer holds it by `:hover`, which a mouse that never moved can be given,
+but by `.is-pointed`, set by a mouse moving in the compose row.)
 
 ## 1. The defect
 
@@ -80,6 +82,8 @@ once while still opaque).
 
 - A mouse on the compose row makes the whole section `:hover` (hover belongs to the element hit and
   every ancestor), which keeps the log and the padding live under the pointer until it leaves.
+  (11 Dec: `.is-pointed` in place of `:hover`, because Chromium gave `:hover` to a mouse that had
+  not moved and it kept the panel a target with no end; §11.)
 - Tab or a tap into the box makes it `:focus-within`; a line arriving makes it `.is-live` for 6 s
   (10 Dec: a friend's line only, and a line you send now rests it; §10).
   Either way the whole panel is solid and a target, as before.
@@ -243,7 +247,10 @@ filters at 62. Nothing there was changed; the same rules would apply if Evan wan
 - **(10 Dec) A real touch device's click timing**: iOS Safari's own click after `touchend` was not
   exercised; the 400 ms `useAfterPress` waits is above the 300 ms a double-tap delay would add.
 - **(10 Dec) A touchscreen laptop**, where `(hover: hover)` is true and a tap leaves `:hover`
-  behind, so the hover half of default 2 would hold the panel for a finger too.
+  behind, so the hover half of default 2 would hold the panel for a finger too. (11 Dec: the hold
+  is `.is-pointed` now, and a finger's pointer leaves the panel when it lifts — measured with touch
+  at 820, where nothing is held after a tap or a slide along the box; such a device was still not
+  checked, §11.)
 
 ## 10. Round 2 — Evan's answers (10 Dec)
 
@@ -273,7 +280,8 @@ the window in the capture phase. A "tap" at 820 is Playwright's touch with `hasT
   live log at 5,785 ms and let go at 6,307 ms had its click hit-tested after the panel had gone
   pass-through, so it reached the die under it and kept the die — a press begun on the chat acting
   on the toy. With a mouse the same press stays on the chat, because the pointer over the panel
-  keeps it `:hover`.
+  keeps it `:hover`. (11 Dec: it stays on the chat because nothing changes under a press; `:hover`
+  no longer holds the panel, and after that press it rests, where it used to stay a target, §11.)
 - **Found with it:** the wake was keyed on how many lines there were, and `useMatchChat` keeps the
   last 100 (`mergeLines`), so from a match's 101st line on, a new line changed which lines were
   held and not how many: nothing woke the panel and the log stopped following new lines down.
@@ -283,7 +291,8 @@ which also mends the 100), and a sent line puts it to rest at once: `is-live` of
 In `lab.css`, `:focus-within` counts toward the solid look and toward taking the pointer only
 `:not(.is-resting)`, so the focus stays in the box, and the touch keyboard stays up for a second
 line, but stops holding the panel. The next keystroke, a press in the compose row, or a fresh
-focus ends the rest; a friend's line still wakes it for 6 s and it rests again after.
+focus ends the rest; a friend's line still wakes it for 6 s and it rests again after (11 Dec: not
+under a mouse resting on it, which `:hover` kept it a target for with no end; §11).
 `useAfterPress.ts` holds every one of those changes, and the end of the 6 s, until every press
 under way has ended with its click: at `pointercancel` (a scroll; no click follows), at the click
 plus a tick, after 400 ms if no click comes (a drag, a long press, a right button; Chromium's
@@ -307,7 +316,8 @@ Dec: it ran only the last until the recheck, below, found what that dropped).
 | 1440 mouse: a friend's line mid-press, dragged 300 px off and let go               | live at once, mid-press                                                             | live within 100 ms of the click (on the common ancestor)            |
 
 **Kept, by default 2.** A mouse still over the panel when you send (on the box, or on Send) keeps it
-awake by `:hover`, as round 1's walk measured: moving from there up through the log to a die and
+awake by `:hover` (11 Dec: by `.is-pointed`, the mouse having come in through the row; §11), as
+round 1's walk measured: moving from there up through the log to a die and
 clicking is lost before and after, and a click after one jump from the box onto the log is too,
 because the hit test at the new point meets a panel still hovered. Leaving the panel and coming
 straight back now reaches the die (before, it was lost for the rest of the 6 s).
@@ -443,9 +453,100 @@ the recheck's sweep of `c0e5e1a6`.
 
 **Left as it was:** Escape does not rest the panel (under "For Evan"; after Escape it stayed awake
 5,663 ms at 1440 and 5,661 with touch at 820); the compose row's residual (§7); and a mouse left
-over the log keeps the panel by `:hover` (default 2). Typing during a press is not given the same
+over the log keeps the panel by `:hover` (default 2; 11 Dec: only a mouse that came in through the
+row, by `.is-pointed`, §11). Typing during a press is not given the same
 stop of the 6 s: the focus that typing needs holds the panel by `:focus-within` anyway. Firefox,
 Safari and a real tablet were not checked.
+
+## 11. A mouse parked under it (11 Dec)
+
+PR #526's second round-2 recheck found it, the same on `7608223e` and `8d8069f9`: with a mouse
+resting still on a scoring box under the idle log at 1440, a friend's line made the panel live,
+Chromium then gave the panel `:hover` without the mouse moving, and once the 6 s were out `:hover`
+kept it a target with no end (at +7,581 ms: live false, hover true, `pointer-events: auto`). A
+press in place went to the chat, 0 moves; a 1 px move inside kept it; only moving out and back
+freed it. So "it rests again after" (§10) was untrue under a mouse, and default 2's "keeps it awake
+while it stays over the panel" held for a mouse that had never been near the compose row.
+
+### What Chromium does under a mouse that does not move
+
+Measured on main (`1331c6b6`), 11 Dec 2:20–2:35 AM EST, with the staging of §2 on my own dev
+server, at 1440 and at 820 with a mouse:
+
+- **It hit-tests again at a layout, not at a style change.** Making the idle panel a target by
+  adding `is-live` to it (pointer-events, opacity, background) left `:hover` where it was, false in
+  6 of 6 trials at each width; then a 1 px block appended to the end of `<body>`, far from the chat,
+  put it on the panel, 6 of 6. So a parked mouse takes the panel whenever anything lays the page out
+  while it is live: the friend's line itself when its insertion lands after `is-live` (a race: the
+  panel was still a target after the 6 s in 22 of 28 one-line runs), a second line (every run),
+  the board taking the friend's move.
+- **What it dispatches then**, recorded at the window in the capture phase: `pointerout` on the box
+  and `pointerover` on the chat line, `mouseout` and `mouseover`, all with movement 0,0; and
+  `pointerenter`/`mouseenter` on the panel and the log only where a listener is on them (none seen
+  without one); and no `pointermove`, `mousemove` or `pointerrawupdate`. A real 1 px move sends all
+  three.
+- Polling `getComputedStyle` every 25 ms during the line, as §10's probes sampled, does not hide it
+  (4 of 4 lost with the poll, 4 of 4 without). Two early one-line runs that passed with the poll
+  were the race above, which I first took for the poll.
+
+### The change
+
+`ChatHud.tsx` holds the panel with a class, `is-pointed`, set by `pointermove` in the compose row
+and cleared on `pointerleave` of the panel, both through `useAfterPress` so the hold does not change
+under a press either. `lab.css` uses it where it used `:hover`: in the solid look and in the
+pass-through rule, still inside `@media (hover: hover)`. A target appearing under a still mouse
+sends no `pointermove`, so it holds nothing; a mouse that moves onto the live log from outside holds
+nothing, as default 2 says; and a mouse that came in through the row keeps the panel while it stays,
+as before. `:hover` still happens and now decides nothing: after the fix the parked mouse reads
+`:hover` true with the panel letting it through.
+
+### Tests, red first
+
+`ChatHud.test.tsx` gained six tests that load `lab.css`'s own rules for the chat (`?raw`) and read
+the panel's `pointer-events` from them, with the browser's hover and hit test stood in for from the
+measurements above (happy-dom keeps no hover: `:hover` never matches there). On main's code (2:38
+AM), 3 of the 5 then written failed at the assertion named: the parked mouse, the mouse in by the
+log, and a mouse over the row that never moved, each still a target after the 6 s; the default-2
+control and the sheet check passed. All 20 pass with the fix, and `useAfterPress.hook.test.ts`'s 11
+with it. A sixth, a press begun in the row and dragged out keeps the panel until the press ends, is
+new behaviour (`:hover` let go mid-drag). Its first version of the mouse double put hover on the log
+even when the panel let the mouse through, which a browser never does, and failed the default-2
+control on main for that reason alone; the double hit-tests now.
+
+**Mutations**, each restored (md5 checked), 2:45–2:48 AM: `:hover` back in the CSS, 4 red, and the
+probe's parked press lost again at 1440 and 820; the hold set on the panel's `pointerover`, 3 red,
+and the parked press lost at 1440; set by `pointermove` anywhere in the panel, 1 red (the mouse in
+by the log), and the probe's log case kept with no end; no `pointerleave`, 2 red, and in the browser
+the panel stayed a target after the mouse moved out; the hold not through `later`, 1 red.
+
+### Before and after
+
+The probe is `park.cjs` (Yacht, the staging of §2), which reads the panel only at checkpoints and
+times the classes with a MutationObserver. Before on main 2:32–2:35 AM, after 2:39–2:45 AM.
+
+| Probe (Yacht)                                                               | Main (`1331c6b6`)                          | Now                                      |
+| --------------------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------- |
+| Mouse parked on "Score 1 in ones" under the log, a line, a second 1 s later | 1.65 s after the 6 s: a target, press lost | lets it through, the press scores (both) |
+| The same with one line                                                      | kept in 22 of 28 (25 at 1440, 3 at 820)    | scored in 6 of 6 (1440)                  |
+| Mouse moved onto the live log from outside, the 6 s out, a press there      | a target, press lost (1440 and 820)        | lets it through, the press scores (both) |
+| Mouse in through the box and up onto the log, a line, the 6 s out           | a target throughout; one move out frees it | the same (both)                          |
+
+"Both" is 1440 and 820 with a mouse and the `(pointer: coarse)` rules injected.
+
+**Controls**, 2:48–3:00 AM, each run on the fix and on main's chat code: PR #526's round-2 probes
+(Send and Enter with touch at 820 and with a mouse at 820 and 1440, the walk after Send, a line
+mid-press at 1440 and with touch, the press past the 6 s, a cancelled touch, a drag) and round 1's
+(the mouse walk, the wheel, the keys, a line, the tablet, the phone at 375) gave the same results,
+times aside, but one: a press begun on the live log at 1440 and let go past its 6 s stayed on the
+chat on both, and after it main stayed a target by `:hover` while the fix let taps through. The
+mouse walk through the log and round the padding stayed a target at all 341 steps at 1440 and 318 at
+820; one move out let taps through at once. With touch at 820 a tap and a 30 px slide along the box
+left nothing held (the pointer leaves the panel when the finger lifts). mobileAudit named the
+planted fault in all 9 runs (Yacht, Chess and Backgammon at 375 mobile, 820 coarse and 1440) and
+then read clean but for Backgammon's 24 points at 375, known.
+
+**Not covered:** Firefox and Safari (whether either re-hit-tests a still mouse, and when); a
+touchscreen laptop and a pen; the live site.
 
 ## For Evan — defaults
 
@@ -454,7 +555,8 @@ Decided by Evan, 10 Dec: keep, as amended by his answers (a) and (b) (§10).
 1. **An idle floating chat lets taps through everywhere but its compose row.** Faded means "not a
    target"; the row you write in always is one, so the chat can be reached. Decided: keep.
 2. **A mouse wakes it from the compose row, not from anywhere over it**, and keeps it awake while it
-   stays over the panel. Decided: keep.
+   stays over the panel. Decided: keep. (11 Dec: held by the mouse's movement in the row, not by
+   `:hover`, which a mouse that never moved can be given; §11.)
 3. **On a touch screen only a tap in the box or a line arriving wakes it, never `:hover`**, and the
    solid look follows the same rule. Decided: keep.
 4. **A friend's line arriving makes the whole panel solid and a target for 6 s, but your own line
@@ -472,3 +574,12 @@ New in round 2, each overturnable in a line:
 - **A friend's line that arrives mid-press lights the panel once the press has ended**, and its 6 s
   count from there, even when an earlier line's 6 s runs out under the press (on 10 Dec's code it
   did not: §10, "The recheck"); a press with no click is waited for 400 ms.
+
+New on 11 Dec (§11), each overturnable in a line:
+
+- **A mouse holds the panel only if it came in through the compose row.** One that moves onto the
+  live log from outside, or rests where the panel appears, gets it for the friend's 6 s and no
+  longer.
+- **A mouse over the row that has not moved holds nothing until it moves there.**
+- **A press begun in the row and dragged out keeps the panel until the press ends**, as every other
+  change does (`useAfterPress`); `:hover` let it go mid-drag.
