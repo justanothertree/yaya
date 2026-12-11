@@ -35,7 +35,15 @@ import { AmbientBackdrop } from './components/AmbientBackdrop'
 import { installClickFx, setClickFxEnabled, setClickFxStyle, type FxStyle } from './ui/clickFx'
 import { FX_STYLES } from './ui/fxStyles'
 import { applyCursorSkin, isCursorSkin, type CursorSkin } from './ui/cursorSkin'
-import { SECTION_ALIASES, SECTION_TITLES, navFor, sectionOf, type Section } from './nav/places'
+import {
+  SECTION_ALIASES,
+  SECTION_TITLES,
+  menuFor,
+  navFor,
+  sectionOf,
+  type Section,
+} from './nav/places'
+import { NavStrip, STRIP_HERE } from './nav/NavStrip'
 import { whenFollowed } from './nav/followHere'
 import { isTypingTarget } from './nav/typing'
 import {
@@ -45,7 +53,7 @@ import {
   storeNavFlags,
   type FlagKey,
 } from './nav/flags'
-import { occupancy, usePartyHere } from './party/whereEveryone'
+import { usePartyHere } from './party/whereEveryone'
 import { AppearanceDialog } from './components/AppearanceDialog'
 import { BugReport } from './components/BugReport'
 import { installMouseTrail, isTrailStyle, setTrailStyle, type TrailStyle } from './ui/mouseTrail'
@@ -934,7 +942,6 @@ export default function App() {
     else setTimeout(warm, 1500)
   }, [desktop, isFinanceAuthed, isAdmin, canFinance])
   const liveRef = useRef<HTMLDivElement>(null)
-  const navLinksRef = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLElement>(null)
   /**
    * Whether a game currently owns the keyboard.
@@ -1356,7 +1363,9 @@ export default function App() {
       // room out from under the creature being steered.
       const allowPageNav = !gameHasControl
       if (allowPageNav) {
-        /* the same list the nav strip draws, so the arrows visit exactly what you can see */
+        /* the same list the nav strip and the launcher draw, in their order — a group's rooms
+           are next to each other in it, so the arrows walk into Trackers and out the other side,
+           then on to the ⚙ menu's places at the end (§30b) */
         const order = navFor(viewer).map((p) => p.id)
         const idx = order.indexOf(active)
         if (key === 'ArrowLeft' && idx > 0) {
@@ -1480,48 +1489,17 @@ export default function App() {
   // Swipe still works where it's asked for and scoped to an element: Snake's controls, the
   // nav link strip, the sub-tab strips.
 
-  // Keep active nav link visible in the top bar on section change
+  // Keep where you are visible in the top bar on section change: the room's own link, or the ▾
+  // of the group it is under. The selector lives beside the strip's markup — see STRIP_HERE for
+  // what happened while it lived here. A ⚙ menu place has nothing on the strip to show.
   useEffect(() => {
-    const el = document.querySelector('.nav-links a[aria-current="page"]') as HTMLElement | null
+    const el = document.querySelector<HTMLElement>(STRIP_HERE)
     el?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
   }, [active])
 
-  // Which way is there more nav to see? Drives the edge fade AND the arrows: a phone can
-  // swipe the strip, but on a mouse there was nothing to tell you links existed off the
-  // edge, let alone a way to reach them. Directional on purpose — fading the left edge
-  // while you're scrolled hard-left dims a link that isn't cut off.
-  const [navMore, setNavMore] = useState({ l: false, r: false })
   /* co-presence: empty unless you are sharing your own pointer, which is the whole
      reciprocity rule — you do not get to watch where people go without being seen */
   const whoIsWhere = usePartyHere()
-  useEffect(() => {
-    const el = navLinksRef.current
-    if (!el) return
-    const check = () => {
-      const l = el.scrollLeft > 2
-      const r = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
-      setNavMore((p) => (p.l === l && p.r === r ? p : { l, r }))
-    }
-    check()
-    const ro = new ResizeObserver(check)
-    ro.observe(el)
-    // the link set itself changes on sign-in / admin, not just on resize
-    const mo = new MutationObserver(check)
-    mo.observe(el, { childList: true, subtree: true })
-    el.addEventListener('scroll', check, { passive: true })
-    window.addEventListener('resize', check)
-    return () => {
-      ro.disconnect()
-      mo.disconnect()
-      el.removeEventListener('scroll', check)
-      window.removeEventListener('resize', check)
-    }
-  }, [])
-  const nudgeNav = (dir: 1 | -1) =>
-    navLinksRef.current?.scrollBy({
-      left: dir * navLinksRef.current.clientWidth * 0.75,
-      behavior: 'smooth',
-    })
 
   // Back-to-top visibility on scroll
   useEffect(() => {
@@ -2022,59 +2000,16 @@ export default function App() {
           <a className="brand" href="#home" aria-label="Home">
             {site.name}
           </a>
-          {/* the arrows are a pointer affordance: touch already swipes this strip, and the
-              keyboard reaches the links by tabbing (which scrolls them into view), so they
-              stay out of the tab order rather than adding two dead stops to it */}
           <div className="nav-right">
-            <div
-              className={'nav-scroll' + (navMore.l ? ' can-l' : '') + (navMore.r ? ' can-r' : '')}
-            >
-              <button
-                className="nav-arrow nav-arrow-l"
-                onClick={() => nudgeNav(-1)}
-                tabIndex={-1}
-                aria-hidden
-                title="More"
-              >
-                ‹
-              </button>
-              {/**
-               * ⚠️ ONE LIST, not a run of hand-written links. There were twelve of these, each
-               * carrying its own copy of "who may see this" — and the phone's launcher carried a
-               * thirteenth list of its own, which is how Paint ended up on the desktop and
-               * nowhere else. Both navs now render whatever nav/places.ts says this viewer gets,
-               * so a room cannot exist in one and not the other.
-               */}
-              <div className="nav-links" ref={navLinksRef}>
-                {navFor(viewer).map((place) => {
-                  /* who from your call is standing in this room — a ring in their own colour,
-                     drawn inside the link because this strip clips anything that leaves it */
-                  const mark = occupancy(whoIsWhere[place.id])
-                  return (
-                    <a
-                      key={place.id}
-                      href={`#${place.id}`}
-                      onClick={() => goTo(place.id)}
-                      aria-current={active === place.id ? 'page' : undefined}
-                      style={mark?.style}
-                      title={mark?.title}
-                    >
-                      {place.label}
-                      {mark && <span className="sr-only"> — {mark.label}</span>}
-                    </a>
-                  )
-                })}
-              </div>
-              <button
-                className="nav-arrow nav-arrow-r"
-                onClick={() => nudgeNav(1)}
-                tabIndex={-1}
-                aria-hidden
-                title="More"
-              >
-                ›
-              </button>
-            </div>
+            {/**
+             * ⚠️ ONE LIST, not a run of hand-written links. There were twelve of these, each
+             * carrying its own copy of "who may see this" — and the phone's launcher carried a
+             * thirteenth list of its own, which is how Paint ended up on the desktop and
+             * nowhere else. Both navs now render whatever nav/places.ts says this viewer gets,
+             * so a room cannot exist in one and not the other. The strip groups them (§30b);
+             * the places it leaves out are on the ⚙ menu below, from the same list.
+             */}
+            <NavStrip places={navFor(viewer)} active={active} onGo={goTo} whoIsWhere={whoIsWhere} />
             {(isFinanceAuthed || previewMember) && !suspended && (
               <NotificationBell notifications={withCalls} />
             )}
@@ -2104,7 +2039,8 @@ export default function App() {
               email={me.email}
               onAppearance={() => setAppearanceOpen(true)}
               onReportBug={() => setBugOpen(true)}
-              onAccount={() => goTo('account-settings')}
+              elsewhere={menuFor(viewer)}
+              onGo={goTo}
               onProfile={
                 me.username
                   ? () => {
