@@ -18,10 +18,53 @@ const FAILED: Answer = { data: null, error: { message: 'TypeError: Failed to fet
 /** a read that has been asked and not answered — the window between mount and the first answer */
 const PENDING = (): Promise<Answer> => new Promise<Answer>(() => {})
 
-let mine: Array<Answer | Promise<Answer>> = []
+/** what park_map_mine answers, in turn — or, as a function, the account as it stands when asked */
+let mine: Array<Answer | Promise<Answer> | (() => Answer)> = []
 /** what park_map_get answers, by name — the account's own copy of a map, packed */
 let bodies: Record<string, unknown> = {}
 const calls: Array<{ fn: string; args: unknown }> = []
+
+/**
+ * THE ACCOUNT, as park_map_put_expecting holds it: each name's row id and stamp. Every list served
+ * says what the account holds at that moment, so it is taken as the truth from then on, and every
+ * write the double lets through changes it — the server's rule (supabase/migrations/
+ * 20261211201305_park_map_put_expecting.sql) in its own terms: a write naming no copy goes in only where the account holds
+ * none, a write naming a copy only over that copy, and anything else is refused PT409 with the
+ * account's stamp, or 'none', as the detail.
+ */
+let account = new Map<string, { id: string; at: string }>()
+/** another device, keeping or deleting a name after the press read the list and before it wrote */
+let elsewhere: (() => void) | null = null
+/** the stamps a write is answered with: six digits after the second, and always later */
+let ticks = 0
+const stamp = () => `2026-12-05T10:00:00.${String(++ticks).padStart(6, '0')}+00:00`
+const PHONE = '2026-12-04T18:30:00.700001+00:00'
+/** the account as the next read of the list will find it */
+const theAccount = (): Answer => ({
+  data: [...account].map(([name, r]) => ({ id: r.id, name, bytes: 4096, updated_at: r.at })),
+  error: null,
+  status: 200,
+})
+function putExpecting(args: unknown): Answer {
+  const { p_name, p_expected } = args as { p_name: string; p_expected: string | null }
+  elsewhere?.()
+  elsewhere = null
+  const held = account.get(p_name)
+  if (p_expected === null ? held : held?.at !== p_expected)
+    return {
+      data: null,
+      error: {
+        code: 'PT409',
+        message: 'that map changed on your account since it was read',
+        details: held?.at ?? 'none',
+        hint: 'read your maps again',
+      },
+      status: 409,
+    }
+  const at = stamp()
+  account.set(p_name, { id: held?.id ?? `m-new-${ticks}`, at })
+  return { data: at, error: null, status: 200 }
+}
 /** who the auth library says is signed in now — a test signs out elsewhere by clearing it */
 let session: { user: { id: string } } | null = { user: { id: 'u1' } }
 /**
@@ -33,8 +76,19 @@ vi.mock('../finance/client', () => ({
   getSupabaseClient: () => ({
     rpc: async (fn: string, args: unknown) => {
       calls.push({ fn, args })
-      if (fn === 'park_map_mine') return mine.shift() ?? FAILED
-      if (fn === 'park_map_put') return { data: 'm-new', error: null, status: 200 }
+      if (fn === 'park_map_mine') {
+        const next = mine.shift() ?? FAILED
+        const answer = await (typeof next === 'function' ? next() : next)
+        if (Array.isArray(answer.data))
+          account = new Map(
+            (answer.data as Array<{ id: string; name: string; updated_at: string }>).map((r) => [
+              r.name,
+              { id: r.id, at: r.updated_at },
+            ]),
+          )
+        return answer
+      }
+      if (fn === 'park_map_put_expecting') return putExpecting(args)
       if (fn === 'park_map_get') {
         const body = bodies[(args as { p_name: string }).p_name]
         return body ? { data: body, error: null, status: 200 } : FAILED
@@ -58,8 +112,8 @@ vi.mock('../drafts/device', async () => {
 })
 
 /**
- * The account's list. `at` is when every row in it was last written — park_map_put stamps
- * `updated_at = now()` on each write, so a different `at` under the same name is a different copy.
+ * The account's list. `at` is when every row in it was last written — every write stamps
+ * `updated_at` afresh, so a different `at` under the same name is a different copy.
  */
 const onAccount = (names: string[], at = '2026-12-01T09:00:00Z'): Answer => ({
   data: names.map((name, i) => ({ id: `m${i}`, name, bytes: 4096, updated_at: at })),
@@ -90,6 +144,9 @@ beforeEach(() => {
   bodies = {}
   session = { user: { id: 'u1' } }
   sessionSays = null
+  account = new Map()
+  elsewhere = null
+  ticks = 0
 })
 afterEach(() => cleanup())
 
@@ -142,8 +199,9 @@ describe('the maps on your account, in the map maker', () => {
 })
 
 /**
- * ⬇ Keep, signed in, is `park_map_put` — and that REPLACES BY NAME on the account, with no check of
- * which copy it replaces.
+ * ⬇ Keep, signed in, was `park_map_put` — and that REPLACES BY NAME on the account, with no check of
+ * which copy it replaces. (It is park_map_put_expecting now, which names the copy; the last tests
+ * here are about the two round trips only that could close.)
  *
  * The button said "Replace that map" only when THIS BROWSER held the name, so a map kept on a phone
  * — on the account, not here — was written over by a Keep on a laptop, which then said `Kept "Map".`
@@ -186,7 +244,7 @@ async function pressKeep() {
   fireEvent.click(keepButton())
   await settle()
 }
-const puts = () => calls.filter((c) => c.fn === 'park_map_put')
+const puts = () => calls.filter((c) => c.fn === 'park_map_put_expecting')
 const reads = () => calls.filter((c) => c.fn === 'park_map_mine')
 const said = () => screen.getByRole('status').textContent
 const inThisBrowser = async (name: string) =>
@@ -343,14 +401,47 @@ describe('⬇ Keep, signed in', () => {
 
   it('replaces what this page itself put on the account without asking again', async () => {
     /* keep, carry on, keep: the account's "Faraway" is the one this page just wrote, and the
-       read after that write says which copy that is — so the second press is no surprise */
-    mine = [onAccount([]), onAccount([]), onAccount(['Faraway']), onAccount(['Faraway'])]
+       read after that write shows the stamp the write answered with — so the second press is no
+       surprise, and it names that copy */
+    mine = [onAccount([]), onAccount([]), theAccount, theAccount]
     await onBoard('Faraway')
     await pressKeep()
     expect(puts()).toHaveLength(1)
+    expect(puts()[0].args).toMatchObject({ p_name: 'Faraway', p_expected: null })
     expect(keepButton().textContent).toMatch(/Replace it on your account too/)
     await pressKeep()
     expect(puts()).toHaveLength(2)
+    expect(puts()[1].args).toMatchObject({
+      p_name: 'Faraway',
+      p_expected: '2026-12-05T10:00:00.000001+00:00',
+    })
+    expect(said()).toBe('Kept "Faraway".')
+  })
+
+  /**
+   * ⚠️ A DOUBLE PRESS IS ONE KEEP (found in review). With nothing holding the button, the second
+   * press read the same list as the first, wrote expecting no copy, was refused as lost over the
+   * first press's own write, and finished last: "Not kept — changed just now" about a map that was
+   * on the account and in this browser both.
+   */
+  it('takes a second press while the first is still out as nothing, not as a lost race', async () => {
+    mine = [onAccount([]), theAccount, theAccount, theAccount, theAccount]
+    await onBoard('Faraway')
+    fireEvent.click(keepButton())
+    const downWhileOut = (keepButton() as HTMLButtonElement).disabled
+    fireEvent.click(keepButton())
+    await settle()
+    expect([puts().length, said()]).toEqual([1, 'Kept "Faraway".'])
+    expect(downWhileOut).toBe(true)
+    /* and it comes back up once answered: the next press is the page's own copy, named */
+    expect((keepButton() as HTMLButtonElement).disabled).toBe(false)
+    await pressKeep()
+    expect(puts()).toHaveLength(2)
+    expect(puts()[1].args).toMatchObject({
+      p_name: 'Faraway',
+      p_expected: '2026-12-05T10:00:00.000001+00:00',
+    })
+    expect(said()).toBe('Kept "Faraway".')
   })
 
   it('does not write by name while the account’s list is still being read', async () => {
@@ -457,6 +548,83 @@ describe('⬇ Keep, signed in', () => {
     expect(said()).toMatch(
       /Your account already has a map called "Faraway". Press again to replace it/,
     )
+  })
+})
+
+/**
+ * Another device keeping the same name INSIDE a press — the two round trips no check in the page can
+ * close, because each is a moment the page is not looking. park_map_put replaced by name and answered
+ * with nothing; park_map_put_expecting writes only over the copy the press read, and answers with the
+ * stamp it wrote.
+ */
+describe('⬇ Keep, while another device keeps the same name', () => {
+  it('writes nothing anywhere when a phone keeps the name between the ask and the write', async () => {
+    /* the press read no "Faraway", and the phone's landed before the write did */
+    mine = [onAccount([]), onAccount([]), theAccount, theAccount]
+    await onBoard('Faraway')
+    elsewhere = () => account.set('Faraway', { id: 'm-phone', at: PHONE })
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(puts()[0].args).toMatchObject({ p_name: 'Faraway', p_expected: null })
+    /* the phone's copy is the account's, and this browser has no copy to hide it behind */
+    expect(account.get('Faraway')).toEqual({ id: 'm-phone', at: PHONE })
+    expect(await inThisBrowser('Faraway')).toBe(false)
+    expect(said()).toBe(
+      'Not kept — "Faraway" on your account changed just now. It is still on this board, and a reload offers it back. Press again to replace it.',
+    )
+    /* and the next press has been told: it replaces the phone's copy, naming it */
+    await pressKeep()
+    expect(puts()).toHaveLength(2)
+    expect(puts()[1].args).toMatchObject({ p_name: 'Faraway', p_expected: PHONE })
+    expect(said()).toBe('Kept "Faraway".')
+    expect(await inThisBrowser('Faraway')).toBe(true)
+  })
+
+  it('says the account’s copy went, when it was deleted between the ask and the write', async () => {
+    /* opened from the account, and deleted there from a phone while the press was out */
+    const { packMapDoc } = await import('./maps')
+    bodies = { Faraway: packMapDoc(doc('Faraway')) }
+    mine = [onAccount(['Faraway'], PHONE), onAccount(['Faraway'], PHONE), theAccount, theAccount]
+    await open()
+    fireEvent.click(fetchButton('Faraway')!)
+    await settle()
+    elsewhere = () => account.delete('Faraway')
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(puts()[0].args).toMatchObject({ p_name: 'Faraway', p_expected: PHONE })
+    expect(account.has('Faraway')).toBe(false)
+    expect(await inThisBrowser('Faraway')).toBe(false)
+    /* opened and unchanged, so there is no draft to promise */
+    expect(said()).toBe(
+      'Not kept — "Faraway" was deleted from your account just now. Press again to keep it there.',
+    )
+    await pressKeep()
+    expect(puts()).toHaveLength(2)
+    expect(puts()[1].args).toMatchObject({ p_name: 'Faraway', p_expected: null })
+    expect(account.has('Faraway')).toBe(true)
+  })
+
+  it('asks before the next press when a phone keeps the name between the write and the read after it', async () => {
+    /* this page's write landed; the phone's landed on top before the list was read again, so the
+       list shows a copy this page did not write — and it must not be taken for this page's own */
+    mine = [
+      onAccount([]),
+      onAccount([]),
+      /* a write over a row keeps its id, so only the stamp tells the phone's copy from this page's */
+      () => {
+        account.set('Faraway', { id: account.get('Faraway')!.id, at: PHONE })
+        return theAccount()
+      },
+      theAccount,
+    ]
+    await onBoard('Faraway')
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(said()).toBe('Kept "Faraway".')
+    await pressKeep()
+    expect(puts()).toHaveLength(1)
+    expect(account.get('Faraway')).toEqual({ id: 'm-new-1', at: PHONE })
+    expect(said()).toMatch(/Your account has a map called "Faraway" too, which may not be this one/)
   })
 })
 
