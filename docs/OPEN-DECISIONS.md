@@ -2073,7 +2073,8 @@ it, the send-on-tap line above ("Keyboard focus never lands on "← Back to play
 press") holds for every press in a match rather than for Sea battle's two.
 
 - When a press in a match leaves nothing in the toy to press, the focus rests on the status line,
-  where Enter and Space do nothing; Tab from there passes the bar's buttons before the board.
+  where Enter does nothing and Space only scrolls the page; Tab from there passes the bar's buttons
+  before the board.
 - It stays there when the answer gives the turn back (Ten thousand, Yacht's Roll again, Shut), as
   after Sea battle's Fire, rather than following the board as it comes back.
 - Shadow box's round rests on its own grid, which is still in the toy.

@@ -41,10 +41,10 @@ Two attributes, read by the rescue alone:
   the bar included (Sea battle's Fire and Go's answers name the status line).
 - **`data-focus-rest`**: where the focus rests when nothing else in the toy is left to take,
   instead of waiting on the page. The bar's status line has it: it says whose turn it is, Enter
-  and Space do nothing there, and it is already focusable and out of the Tab order (`tabIndex
--1`, since 3 Dec). In a match the wait is the other player's, for as long as they like, so
-  waiting with the focus on the page would have left the next Tab to start from the top of the
-  site.
+  does nothing there and Space only scrolls the page, and it is already focusable and out of the
+  Tab order (`tabIndex -1`, since 3 Dec). In a match the wait is the other player's, for as long
+  as they like, so waiting with the focus on the page would have left the next Tab to start from
+  the top of the site.
 
 A toy alone has neither attribute, so the rescue takes the same path it took before for all 133
 toys: `mayTake` is `usable` when nothing is set aside, and `resting()` is null.
@@ -181,9 +181,9 @@ attributes in a match (80 on 40 toys), and no toy alone did (§5).
 Each can be overturned in a line.
 
 1. **When a press in a match leaves nothing in the toy to press, the focus rests on the status
-   line**, which says whose turn it is and where Enter and Space do nothing, rather than on the
-   page. Tab from there goes on through the bar (Resign…, 🔗 Copy link, ← Back to playing alone, and
-   the chat at 375) before the board.
+   line**, which says whose turn it is and where Enter does nothing and Space only scrolls the
+   page, rather than on the page. Tab from there goes on through the bar (Resign…, 🔗 Copy link,
+   ← Back to playing alone, and the chat at 375) before the board.
 2. **It stays there when the answer gives the turn back** (Ten thousand's Keep and roll, Yacht's
    Roll again, Shut's tiles): the line reads "Your move." and the new dice are a Tab or two away,
    as after Sea battle's Fire (3 Dec). Moving it onto the board as the board comes back would be

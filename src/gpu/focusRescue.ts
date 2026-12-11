@@ -31,9 +31,10 @@
  * chat's field. The next Enter left the match, or a move's key was typed into the chat (Evan,
  * 10 Dec; docs/2026-11-30-lab-send-on-tap.md has it measured for seven toys and Send). So the
  * rescue takes only what is outside the bar, and with nothing there it rests on the bar's status
- * line, which says whose turn it is and where Enter and Space do nothing, rather than waiting with
- * the focus on the page: in a match the wait is the other player's, for as long as they like. A
- * press inside the bar still hands on inside it, and a hint may still name anything.
+ * line, which says whose turn it is and where Enter does nothing and Space only scrolls the page,
+ * rather than waiting with the focus on the page: in a match the wait is the other player's, for
+ * as long as they like. A press inside the bar still hands on inside it, and a hint may still name
+ * anything.
  */
 
 /** The first usable thing after `i` in a list taken earlier, else the last usable one before it */
