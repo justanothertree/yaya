@@ -98,3 +98,18 @@ Each can be overturned in a line.
 Noticed, not changed: once a versus game is **finished**, somebody standing up turns the winner's
 line from the result into "Waiting for somebody to take the other seat." (`tableLine` asks about
 seats before it asks whether the game is over). The result itself is kept; only the line moves on.
+
+_Fixed 16 Dec 2026 (Evan queued it on 11 Dec, OPEN-DECISIONS §32): a finished game's result is the
+line until the next game, whoever stands up or sits down afterwards; a game still going keeps this
+change's words exactly. Measured on `7b7b9f50` with two `#dev-call` tabs at Go, Ann black beating
+Bo: Bo standing up gave Ann "Waiting for somebody to take the other seat." and Bo "Take the other
+seat to play."; both standing gave both "Take a seat, then pick ⚔️ Versus or 🤝 Together (…)". In
+the tests, the loser merely going did the same a minute later, when the host freed his seat. Asking
+for the result first was not enough on its own, because the line named whoever sits in a seat
+**now**: with only the order changed, the winner standing up read "🏆 Empty seat wins, 10 to 8!" in
+the tests, and in the browser Bo, who had lost, read "🏆 You win" once he sat in the winner's seat.
+So each tab keeps who sat as the game finished (`Room.playedBy` in `room.ts`, never
+sent) and the line names them; a tab that opened the toy after the winner had gone has nobody to
+name and says "Game over" with the toy's score words. Four in a row's own line, which asked in the
+same order, does the same. Tests in `table.test.ts`, `room.test.ts` and
+`matchTurns.hook.test.tsx`._
