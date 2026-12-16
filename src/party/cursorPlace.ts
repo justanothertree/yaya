@@ -36,8 +36,19 @@ export function cursorPlace(a: {
   stage: boolean
   /** the document top of your `.lab-line`, when there is one to ask; null otherwise */
   lineTop: number | null
+  /** they are seated in the live round on the toy their `where` names (liveSeats) */
+  seatedLive: boolean
 }): CursorPlace {
-  const { peer, knownSub, myRoute, myToy, labOk, stage, lineTop } = a
+  const { peer, knownSub, myRoute, myToy, labOk, stage, lineTop, seatedLive } = a
+  /**
+   * ⚠️ A FRIEND SEATED IN A LIVE ROUND ON YOUR TOY IS NOT DRAWN AT ALL, on the stage or the page.
+   * Their pointer is playing (a paddle, a falling piece), the game already shows where it is, and
+   * their tab stopped sending it (livePlay); the copy you hold would otherwise linger over the
+   * game for about 5 s (docs/2026-11-23-lab-live-tables.md, step 5's measurement). Your table
+   * knows who is seated (liveSeats), so it is your screen that stops drawing it, at once. Nothing
+   * sets liveSeats while no toy is listed live, so this is false on every page today.
+   */
+  if (seatedLive && myToy !== null && knownSub === myToy) return 'hidden'
   if (labOk && myToy && peer.sub !== undefined && peer.tx !== undefined && peer.ty !== undefined) {
     /* their pointer is over a picture you do not have */
     if (peer.sub !== myToy) return 'hidden'

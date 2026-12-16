@@ -22,7 +22,8 @@
  * And what a test can do to it that a real relay does by accident: `lag` on every frame, `hold` a
  * socket's inbox (a slow link) and let it go, `drop` the next frame matching a rule, `down` (every
  * new socket refused at once, a relay not there), `kill` (every socket closed, a deploy), and
- * `eatClose` (the close after an error never arrives, Render's proxy).
+ * `eatClose` (the close after an error never arrives, Render's proxy), and `cut` (one socket
+ * closed without a word, a dropped connection).
  */
 import {
   LAB,
@@ -386,14 +387,27 @@ export function labRelay(opts: RelayOpts = {}) {
       const s = r.sock(id)
       if (s) refuse(s, code)
     },
+    /** the relay closes one socket without a word, as a dropped connection does */
+    cut(id: string) {
+      const s = r.sock(id)
+      if (s) closeFromRelay(s)
+    },
+    /** the id the next socket will get, and skip ids, so a test can choose one below another */
+    nextId: () => idFor(made),
+    skipIds(k: number) {
+      made += k
+    },
     /** a relay that is not there: every new socket fails at once */
     down(on: boolean) {
       isDown = on
     },
-    /** the relay goes away: every socket closed */
+    /**
+     * The relay goes away: every socket closed, and nobody told that anybody left — a relay that
+     * stops says nothing more, so the rooms go before the sockets do
+     */
     kill() {
-      for (const s of [...socks.values()]) closeFromRelay(s)
       rooms.clear()
+      for (const s of [...socks.values()]) closeFromRelay(s)
     },
     /** Render's proxy eating the relay's close frame after an error */
     eatClose(on: boolean) {

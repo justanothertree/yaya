@@ -85,6 +85,11 @@ export type RelayLink = {
   retry(): void
   /** the call's round is over: a link that gave up during it comes back by itself */
   roundOver(): void
+  /**
+   * The room as the link holds it NOW, not as of the last render: what a body or a room frame's
+   * handler must read, since it runs before the render the frame causes
+   */
+  peek(): { sock: string | null; links: Links; before: ReadonlySet<string> }
 }
 
 /** the relay's address, or null when this build has none: a page over https needs wss */
@@ -94,6 +99,7 @@ function relayUrl(): string | null {
   return location.protocol === 'https:' && raw.startsWith('ws://') ? 'wss://' + raw.slice(5) : raw
 }
 
+const NOBODY: ReadonlySet<string> = new Set<string>()
 const UNSET: LinkState = Object.freeze({ k: 'gave-up' as const, why: 'unset' as const })
 
 type Engine = {
@@ -307,6 +313,12 @@ export function useRelayLink(code: string | null, g: string): RelayLink {
       },
       roundOver: () => {
         if (!e.unset) step(e, { e: 'roundOver' })
+      },
+      peek: () => {
+        const now = e.link.s
+        return now.k === 'in'
+          ? { sock: now.sock, links: now.links, before: now.before }
+          : { sock: null, links: null, before: NOBODY }
       },
     }),
     [e, s, said],
