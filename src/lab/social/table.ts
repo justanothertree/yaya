@@ -90,8 +90,8 @@ export function tableLine<G, M>(
     if (r === 'draw') return `A draw${tail}.`
     if (r === null) return 'Game over.'
     const played = room.playedBy ?? room.seats
-    const team = played.filter((s) => s !== null)
     if (room.mode === 'together') {
+      const team = played.filter((s) => s !== null)
       const mine = played.includes(room.me)
       if (rules.computer && r !== teamSide(rules)) return `The computer wins${tail}.`
       // a tab that arrived after everybody had stood up has nobody to name
@@ -102,6 +102,7 @@ export function tableLine<G, M>(
       return `🏆 ${mine ? 'You did it together' : `${names} did it`}${tail}!`
     }
     const winner = played[r]
+    // a tab that arrived after the winner had stood up has nobody to name
     if (winner === null) return `Game over${tail}.`
     return `🏆 ${who(winner)} ${winner === room.me ? 'win' : 'wins'}${tail}!`
   }
