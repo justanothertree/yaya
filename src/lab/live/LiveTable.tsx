@@ -1,4 +1,12 @@
-import { useEffect, useId, useReducer, useRef, useState } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  type FocusEvent,
+} from 'react'
 import { captainOf, chairOf, startable, type LiveRules } from './chairs'
 import { lineOf, type LinkButton } from './link'
 import {
@@ -63,6 +71,16 @@ import type { LiveTableView } from './useLiveTable'
  * ⚠️ ▶ START, LOCKED, IS aria-disabled AND NEVER `disabled`: a disabled button drops keyboard
  * focus to the body, and focus staying where it was is recent work here (#541, #549).
  *
+ * ⚠️ AND A CONTROL THAT GOES AWAY UNDER THE KEYBOARD HANDS THE FOCUS TO THE TABLE ITSELF (the
+ * section, `tabIndex={-1}`). The lock kept the focus for two seconds, and then the round landed,
+ * the captain's whole row unmounted, and the focus fell to the page; so did choosing who to move
+ * (that chair's button goes), Move X here and a computer's level (measured on the stub, every
+ * keyboard start). It is done in a layout effect, before the Lab's focus rescue (focusRescue.ts)
+ * looks, so in a toy and out of one the focus ends in the same place. Inside a toy the rescue
+ * also takes an aria-disabled control as gone and would move the focus at the lock, to Move…,
+ * where the next Enter opens the chooser; ▶ Start names the table as where it goes instead
+ * (`data-focus-next`). A focus the person moved elsewhere is theirs, and left alone.
+ *
  * ⚠️ THE COMPUTER'S LEVELS ARE BUTTONS, NEVER A <select>: a select takes its touch size from the
  * width query alone, so it is 21 px on a tablet held in the hand (CLAUDE.md §6). And nothing here
  * is explained only by a `title`; a tooltip does not exist on a phone.
@@ -117,6 +135,40 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
   const [picking, setPicking] = useState(false)
   const [said, setSaid] = useState<{ words: string; n: number } | null>(null)
   const seen = useRef<Seen | null>(null)
+  const sectionRef = useRef<HTMLElement>(null)
+  /** the control inside the table that last had the focus, until the person moves it elsewhere */
+  const focused = useRef<HTMLElement | null>(null)
+  // a control that went away holding the focus: the table takes it, rather than the page
+  useLayoutEffect(() => {
+    const el = focused.current
+    const active = document.activeElement
+    if (!el || el.isConnected || (active !== null && active !== document.body)) return
+    focused.current = null
+    sectionRef.current?.focus()
+  })
+  const section = {
+    ref: sectionRef,
+    className: 'live-table',
+    'aria-labelledby': headId,
+    tabIndex: -1,
+    'data-live-table': headId,
+    onFocus: (e: FocusEvent<HTMLElement>) => {
+      focused.current = e.target
+    },
+    onBlur: (e: FocusEvent<HTMLElement>) => {
+      const was = e.target
+      const to = e.relatedTarget as Node | null
+      if (to !== null) {
+        if (!sectionRef.current?.contains(to)) focused.current = null
+        return
+      }
+      /* nowhere: the person clicked the page, or the control is going away under the focus */
+      queueMicrotask(() => {
+        if (focused.current === was && was.isConnected && document.activeElement !== was)
+          focused.current = null
+      })
+    },
+  }
 
   const table = t.table
   const v = t.view
@@ -240,7 +292,7 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
      it, and the sentence saying so lands where a screen reader is already listening */
   if (t.gateShut || !table)
     return (
-      <section className="live-table" aria-labelledby={headId}>
+      <section {...section}>
         <Region said={said} />
         <div className="live-top">
           <h3 id={headId} className="live-head">
@@ -390,7 +442,7 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
   const count = counting ? startingLine(shownLeft) : null
 
   return (
-    <section className="live-table" aria-labelledby={headId}>
+    <section {...section}>
       <Region said={said} />
       <div className="live-top">
         <h3 id={headId} className="live-head">
@@ -484,6 +536,7 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
               type="button"
               className="btn live-btn live-start"
               aria-disabled={t.startLocked ? 'true' : undefined}
+              data-focus-next={`[data-live-table="${headId}"]`}
               onClick={() => {
                 if (!t.startLocked) act({ t: 'start', n: table.round.n + 1 })
               }}

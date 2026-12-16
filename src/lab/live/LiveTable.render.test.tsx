@@ -16,6 +16,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import labCss from '../../gpu/lab.css?raw'
+import { rescueFocus } from '../../gpu/focusRescue'
 import { openChairs, type Chairs, type LiveRules, type Round } from './chairs'
 import type { LinkState } from './link'
 import {
@@ -483,6 +484,104 @@ describe('▶ Start, locked after a press', () => {
     expect(document.activeElement).toBe(same)
     fireEvent.click(same)
     expect(locked.act).not.toHaveBeenCalled()
+  })
+})
+
+/** press a control as a keyboard does: it takes the focus, then Enter clicks it */
+const press = (b: HTMLButtonElement) => {
+  b.focus()
+  fireEvent.click(b)
+}
+const onBody = () => document.activeElement === document.body || document.activeElement === null
+
+describe('the keyboard’s place, when the control it pressed goes away', () => {
+  it('▶ Start: the round landing takes the controls away, and the focus goes to the table, never the page', () => {
+    const t = viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO]))
+    const m = mount(t)
+    press(button(START)!)
+    m.again({ ...t, startLocked: true })
+    expect(document.activeElement?.textContent).toBe('Starting…')
+    m.again(viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO], { phase: 'on', n: 4 })))
+    expect(button(START)).toBeNull()
+    expect(onBody()).toBe(false)
+    expect(document.activeElement).toBe(root())
+    /* a section takes the focus only with a tabindex, and -1 keeps it out of the Tab order */
+    expect(root()!.getAttribute('tabindex')).toBe('-1')
+  })
+
+  it('choosing who to move, where to, and a computer’s level: the focus stays in the table', () => {
+    const t = viewOf(ANN, tableOf(ANN, [ANN, null, BO, null], [BO]))
+    mount(t)
+    press(button(MOVE)!)
+    press(button(NAMES[BO])!)
+    expect(onBody()).toBe(false)
+    expect(root()!.contains(document.activeElement)).toBe(true)
+    press(buttons().filter((b) => b.textContent === `Move ${NAMES[BO]} here`)[1])
+    expect(onBody()).toBe(false)
+    expect(root()!.contains(document.activeElement)).toBe(true)
+    press(button(ADD_COMPUTER)!)
+    press(button('Fair')!)
+    expect(onBody()).toBe(false)
+    expect(root()!.contains(document.activeElement)).toBe(true)
+  })
+
+  it('a focus the person moved out of the table is left where they put it', async () => {
+    const t = viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO]))
+    const m = mount(t)
+    const outside = document.body.appendChild(document.createElement('button'))
+    try {
+      button(START)!.focus()
+      outside.focus()
+      m.again(viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO], { phase: 'on', n: 4 })))
+      expect(document.activeElement).toBe(outside)
+      /* and when what they moved to goes away, that is not the table's to answer */
+      m.again(t)
+      button(START)!.focus()
+      outside.focus()
+      outside.remove()
+      await flush()
+      m.again(viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO], { phase: 'on', n: 5 })))
+      expect(onBody()).toBe(true)
+    } finally {
+      outside.remove()
+    }
+    /* and one the person dropped on the page (a click on nothing) stays there */
+    cleanup()
+    const m2 = mount(t)
+    const start = button(START)!
+    start.focus()
+    start.blur()
+    await flush()
+    m2.again(viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO], { phase: 'on', n: 4 })))
+    expect(onBody()).toBe(true)
+  })
+
+  it('inside a toy, under the Lab’s focus rescue: Start locked and the round landing never leave the focus on the page or on another control', async () => {
+    const t = viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO]))
+    const toy = document.body.appendChild(document.createElement('div'))
+    const stop = rescueFocus(toy)
+    const props = { rules, levelNames: LEVELS, onAlone: vi.fn() }
+    const view = render(<LiveTable t={t} {...props} />, { container: toy })
+    try {
+      const start = button(START)!
+      press(start)
+      view.rerender(<LiveTable t={{ ...t, startLocked: true }} {...props} />)
+      await flush()
+      /* the rescue takes an aria-disabled control as gone; Move… would open the chooser */
+      expect([start, root()]).toContain(document.activeElement)
+      view.rerender(
+        <LiveTable
+          t={viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO], { phase: 'on', n: 4 }))}
+          {...props}
+        />,
+      )
+      await flush()
+      expect(document.activeElement).toBe(root())
+    } finally {
+      stop()
+      view.unmount()
+      toy.remove()
+    }
   })
 })
 
