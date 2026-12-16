@@ -26,6 +26,9 @@ import { devFriends } from '../lab/social/friends'
  *                                    does (GpuLab's devAdmin). Only the listing: no owner tools, no
  *                                    catalog call, no session. Which toys are hidden is the
  *                                    catalog's answer, as in production
+ *   live=1                           a probe live table under the toy on screen (src/dev/LiveProbe
+ *                                    .tsx, GpuLab's devLive), to play one end to end on
+ *                                    scripts/park-stub-relay.mjs while no toy is in LIVE_TOYS
  * The tab remembers its identity in sessionStorage and goes on to the Lab; a reload keeps it.
  * Close the tab, or open `#dev-call?off=1`, to leave.
  *
@@ -56,6 +59,8 @@ type Cfg = {
   pace?: number
   /** this tab lists hidden toys as an admin's Lab does (GpuLab's devAdmin) */
   admin?: boolean
+  /** a probe live table under the toy (GpuLab's devLive) */
+  live?: boolean
 }
 type Msg =
   | { t: 'here'; id: string; name: string; stranger: boolean; unfriend?: string[] }
@@ -91,6 +96,7 @@ function readCfg(asked: string): Cfg | null {
     const pace = Number(q.get('pace'))
     if (q.has('pace') && pace > 0 && pace <= 1) cfg.pace = pace
     if (q.get('admin') === '1') cfg.admin = true
+    if (q.get('live') === '1') cfg.live = true
     sessionStorage.setItem(KEY, JSON.stringify(cfg))
     location.hash = '#lab'
     return cfg
