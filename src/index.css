@@ -2766,6 +2766,15 @@ li {
      there's no bar, the safe area still has to be cleared on its own. */
   --bottom-guard: max(var(--mnav-h), env(safe-area-inset-bottom, 0px));
 }
+/* ⚠️ AND IN A CALL THE PAGE ENDS ABOVE THE DOCK. The footer carries its own clearance for the
+   bottom bar (App), and nothing made room for the dock stacked on top of it, so the last 64 px
+   of every page sat under the dock at 1440 and 820 and the last 78 px at 375 in a call of two,
+   measured scrolled as far down as the page goes, with no way to scroll them clear. Its own
+   height and one gap, so the last line clears the dock by what it clears the bar by without a
+   call. Only in a call: with none, nothing here applies and no page moves. */
+:root[data-in-call='1'] body {
+  padding-bottom: calc(var(--dock-h) + var(--pin-gap));
+}
 /* Removed 100dvh-based min-height on main to prevent snap/jitter at high zoom */
 /* Keep content below fixed nav (fallback; see enhanced version near end) */
 body {
