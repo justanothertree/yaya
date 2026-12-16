@@ -133,6 +133,7 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
   const counting = left !== null && left > -250
   const k = t.link.state.k
   const ticking = counting || k === 'opening' || k === 'door' || k === 'due'
+  const lostGaveUp = t.link.state.k === 'gave-up' && t.link.state.why === 'lost'
 
   // the clock the waking count and the countdown read, while either shows
   useEffect(() => {
@@ -153,7 +154,12 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
     const words: string[] = []
     const failures = new Set<string>()
     if (t.gateShut) failures.add(GATE_CLOSED)
-    if (line && FAILURES.has(line.words)) failures.add(line.words)
+    /* ⚠️ NOT A ROUND'S END UNDER A LINK THAT GAVE UP MID-LOSS: for that one render the line is
+       UNREACHABLE, and then useLiveTable's roundOver opens the link again. Said, it was "Couldn't
+       reach the game server." followed by "Connected…" (measured on the stub). If the link stays
+       given up, the next render says it. */
+    const comingBack = !on && !!seen.current?.on && lostGaveUp
+    if (line && FAILURES.has(line.words) && !comingBack) failures.add(line.words)
     if (stoppedWords) failures.add(stoppedWords)
     const seated = new Map<string, number>()
     table?.chairs.forEach((ch, i) => ch.id !== null && seated.set(ch.id, i))
@@ -213,6 +219,7 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
     t.said,
     t.linked,
     line,
+    lostGaveUp,
     stoppedWords,
     me,
     on,

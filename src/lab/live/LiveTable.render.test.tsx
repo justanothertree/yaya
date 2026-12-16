@@ -489,6 +489,37 @@ describe('nothing is explained only by a title', () => {
 })
 
 describe('the one status region', () => {
+  it('a round ending under my lost link says nothing about reaching the server: the link comes back by itself', async () => {
+    /* measured on the stub (check 6): the round ended while my link had given up mid-loss, the
+       line went from LOST_ROUND to UNREACHABLE for one render before useLiveTable's roundOver
+       opened it again, and a screen reader heard "Couldn't reach the game server." and then
+       "Connected to the game server." */
+    const on = { phase: 'on' as const, starters: [ANN, null, BO, null] }
+    const lost = linkOf({ k: 'gave-up', why: 'lost' })
+    const v = mount(viewOf(ANN, tableOf(ANN, [ANN, null, BO, null], [BO], on), { link: lost }))
+    const r = listen()
+    const over = tableOf(ANN, [ANN, null, BO, null], [BO], { ...on, phase: 'over' })
+    v.again(viewOf(ANN, over, { link: lost }))
+    await flush()
+    v.again(viewOf(ANN, over, { link: linkOf({ k: 'due', at: 1e12, since: null }) }))
+    await flush()
+    expect(r.times(UNREACHABLE)).toBe(0)
+    expect(r.times(REFUSED['rate-limited'])).toBe(1)
+    /* and a link that gave up out of a round, and stays so, is still said */
+    v.again(viewOf(ANN, over, { link: linkOf({ k: 'gave-up', why: 'unreachable' }) }))
+    await flush()
+    expect(r.times(UNREACHABLE)).toBe(1)
+    r.off()
+    cleanup()
+    /* and a loss given up with no round on, after one, is said: only the round's end is quiet */
+    const w = mount(viewOf(ANN, over))
+    const r2 = listen()
+    w.again(viewOf(ANN, over, { link: lost }))
+    await flush()
+    expect(r2.times(UNREACHABLE)).toBe(1)
+    r2.off()
+  })
+
   it('there is exactly one, and it is polite', () => {
     mount(viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO])))
     expect(regions()).toHaveLength(1)
