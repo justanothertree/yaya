@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { LAB } from '../../../server/lib/labDoor.mjs'
 import linkSrc from './link.ts?raw'
 import relayLinkSrc from './useRelayLink.ts?raw'
-import { CONNECT_MS, DELAYS, LOST_MS, nextTry } from './backoff'
+import { CONNECT_MS, DELAYS, LOST_MS, capAt, nextTry } from './backoff'
 import {
   BACK_ON,
   CONNECTED,
@@ -541,9 +541,10 @@ const CODES: Refusal[] = Object.keys(REFUSED) as Refusal[]
 
 /**
  * A life of `events` things a person or the relay does: sockets that hang, fail fast, are let in
- * and lost, refused with every code, silent at the door; Try again pressed, the table's code
- * changing, the round ending, and the page reloaded, with the times carried through sessionStorage
- * as useRelayLink carries them. Every socket opened is recorded on one absolute clock.
+ * and lost, refused with every code, silent at the door; the game server down for a while; Try
+ * again pressed, the table's code changing, the round ending, and the page reloaded, with the
+ * times carried through sessionStorage as useRelayLink carries them. Every socket opened is
+ * recorded on one absolute clock.
  */
 function life(seed: number, events: number) {
   const r = rng(seed)
@@ -556,9 +557,24 @@ function life(seed: number, events: number) {
   /** what the relay will do to the socket now opening, and when */
   let fate: { at: number; gen: number; f: (d: Drive) => void } | null = null
   let opened = d.opens.length
-  const seen = { retry: 0, code: 0, reload: 0, roundOver: 0 }
+  const seen = {
+    retry: 0,
+    code: 0,
+    reload: 0,
+    roundOver: 0,
+    roundOverLost: 0,
+    roundOverHeld: 0,
+    down: 0,
+  }
+  /* the game server down until then: every socket fails fast, which is what makes a link give
+     up mid-loss with the minute's six full */
+  let downUntil = -Infinity
   const plan = () => {
     const gen = genOf(d.l.s)!
+    if (d.now < downUntil) {
+      fate = { at: d.now + Math.floor(r() * 500), gen, f: (d) => d.close() }
+      return
+    }
     const x = r()
     const soon = d.now + Math.floor(r() * 2000)
     if (x < 0.2)
@@ -586,6 +602,22 @@ function life(seed: number, events: number) {
     else fate = { at: soon, gen, f: (d) => d.welcome() } // silent at the door
   }
   if (d.opens.length) plan()
+  const lostMid = () => d.l.s.k === 'gave-up' && d.l.s.why === 'lost'
+  /* ⚠️ AND THE ROUND'S END IS DRAWN WHERE IT DOES SOMETHING. It opens only a link given up
+     mid-loss, and it was drawn after Try again's half (x < 0.15 lies inside x < 0.5), so it could
+     never land there: every roundOver this sweep made was a no-op, and a path through it skipping
+     the cap stayed green. So a round may end within 3 s of the link giving up mid-loss (the moment
+     the minute's six is most likely full: the link gives up when no try can land in time), and
+     the person's own draw offers it first there too */
+  let roundEnds: number | null = null
+  let wasLost = false
+  /** the round ends on a link given up mid-loss: counted, and whether the minute's six was full */
+  const roundOverLost = () => {
+    if (capAt(d.l.tries, d.now) > d.now) seen.roundOverHeld++
+    d.do({ e: 'roundOver' })
+    seen.roundOver++
+    seen.roundOverLost++
+  }
   for (let i = 0; i < events; i++) {
     /* the person: mostly waiting, sometimes pressing or moving or reloading */
     const wait = r() < 0.7 ? Math.floor(r() * 4000) : Math.floor(r() * 40_000)
@@ -593,13 +625,20 @@ function life(seed: number, events: number) {
     for (;;) {
       const w = wakeAt(d.l.s)
       const f = fate as { at: number; gen: number; f: (d: Drive) => void } | null
-      const next = Math.min(w ?? Infinity, f && f.gen === genOf(d.l.s) ? f.at : Infinity)
+      const fAt = f && f.gen === genOf(d.l.s) ? f.at : Infinity
+      const next = Math.min(w ?? Infinity, fAt, roundEnds ?? Infinity)
       if (next > until) break
-      if (f && f.gen === genOf(d.l.s) && f.at <= (w ?? Infinity)) {
+      if (roundEnds !== null && roundEnds <= Math.min(w ?? Infinity, fAt)) {
+        d.now = Math.max(d.now, roundEnds)
+        roundEnds = null
+        if (lostMid()) roundOverLost()
+      } else if (f && f.gen === genOf(d.l.s) && f.at <= (w ?? Infinity)) {
         d.now = Math.max(d.now, f.at)
         fate = null
         f.f(d)
       } else d.to(Math.max(d.now, w!))
+      if (lostMid() && !wasLost && r() < 0.5) roundEnds = d.now + Math.floor(r() * 3000)
+      wasLost = lostMid()
       if (d.opens.length > opened) {
         for (const t of d.opens.slice(opened)) opens.push(origin + t)
         opened = d.opens.length
@@ -609,7 +648,8 @@ function life(seed: number, events: number) {
     d.now = until
     const x = r()
     const stuck = d.k === 'gave-up' || d.k === 'refused'
-    if (stuck && x < 0.5) {
+    if (lostMid() && x < 0.25) roundOverLost()
+    else if (stuck && x < 0.5) {
       d.do({ e: 'retry' })
       seen.retry++
     } else if (x < 0.1) {
@@ -627,8 +667,16 @@ function life(seed: number, events: number) {
       d = new Drive({ ...LINK_OFF, tries: readTries(raw, origin, 0) }, 0)
       opened = 0
       fate = null
+      roundEnds = null
+      wasLost = false
+      downUntil = -Infinity
       d.do({ e: 'want', code: codeOf() })
       seen.reload++
+    } else if (x < 0.32) {
+      /* the game server goes down for a while, taking a socket that was in with it */
+      downUntil = d.now + 30_000 + Math.floor(r() * 60_000)
+      if (d.k === 'in') d.close()
+      seen.down++
     }
     if (d.opens.length > opened) {
       for (const t of d.opens.slice(opened)) opens.push(origin + t)
@@ -643,7 +691,15 @@ describe('a link’s whole life, swept', () => {
   it('never opens a seventh socket in any minute, through presses, new codes and reloads', () => {
     let most = 0
     let sockets = 0
-    const seen = { retry: 0, code: 0, reload: 0, roundOver: 0 }
+    const seen = {
+      retry: 0,
+      code: 0,
+      reload: 0,
+      roundOver: 0,
+      roundOverLost: 0,
+      roundOverHeld: 0,
+      down: 0,
+    }
     for (let seed = 1; seed <= 60; seed++) {
       const l = life(seed, 400)
       const b = busiest(l.opens)
@@ -656,6 +712,12 @@ describe('a link’s whole life, swept', () => {
       expect(l.seen.code, `seed ${seed}`).toBeGreaterThanOrEqual(10)
       expect(l.seen.reload, `seed ${seed}`).toBeGreaterThanOrEqual(10)
     }
+    /* and the round's end landed where it does something, on a link given up mid-loss: 83 times
+       over the sixty lives, 12 of them with the minute's six full, where only the cap stands
+       between it and a seventh socket. Asked of the total, since most lives give up mid-loss once
+       or not at all */
+    expect(seen.roundOverLost).toBeGreaterThanOrEqual(60)
+    expect(seen.roundOverHeld).toBeGreaterThanOrEqual(8)
     /* and the sweep reached the cap, rather than a pace nothing ever needed to hold back */
     expect(most).toBe(6)
     expect(sockets).toBeGreaterThan(60 * 50)
