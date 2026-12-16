@@ -10,6 +10,7 @@ import {
   CONNECTING,
   DOOR_GAVE_UP,
   EMPTY_CHAIR,
+  END_ROUND,
   GATE_CLOSED,
   HEADING,
   LOST,
@@ -22,6 +23,7 @@ import {
   ROUND_BROKE,
   SERVER_DEALING,
   SIT,
+  STAND,
   START,
   TAKE_OVER,
   TOGETHER,
@@ -125,6 +127,9 @@ describe('step 2: sitting down', () => {
     )
     expect(captainWords(bo, ANN)).toBe('Ann set this table.')
     expect(captainWords(bo, ZED)).toBe('A friend set this table.')
+  })
+  it('a seated person stands up (step 6’s)', () => {
+    expect(STAND).toBe('Stand up')
   })
   it("the captain's controls", () => {
     expect([VERSUS, TOGETHER, ADD_COMPUTER, MOVE, START]).toEqual([
@@ -269,6 +274,9 @@ describe('step 10: the game server drops', () => {
     expect(LOST_ROUND).toBe(
       "The game server didn't come back, so this round was lost. The table is still here.",
     )
+  })
+  it("the captain's way out of a round nobody can end (step 6's)", () => {
+    expect(END_ROUND).toBe('End this round for everyone')
   })
 })
 

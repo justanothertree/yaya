@@ -1,0 +1,634 @@
+// @vitest-environment happy-dom
+/**
+ * LiveTable, rendered from a view the test writes: what each state lays out, and the one status
+ * region. useLiveTable's hook test plays whole tables over an in-memory call and relay; this file
+ * asks what the TABLE does with what the hook hands it — which sentence shows, which buttons, and
+ * what a screen reader is told — since the table decides nothing and only lays out liveWords.
+ *
+ * ⚠️ THE NAMES ARE FORTY CHARACTERS, liveWords' cut, so the band's own end is what every sentence
+ * here carries (CLAUDE.md §2: sweep the band's ends, not two fixtures near the bottom).
+ *
+ * ⚠️ A FAILURE IS COUNTED AS THE REGION'S NODES ADDED, NOT READ AS ITS TEXT. A region whose text
+ * stays the same across renders says nothing new to a screen reader, and one that says a failure
+ * on every render would read the same as one that said it once; a MutationObserver counting the
+ * sentence nodes inserted tells them apart.
+ */
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import labCss from '../../gpu/lab.css?raw'
+import { openChairs, type Chairs, type LiveRules, type Round } from './chairs'
+import type { LinkState } from './link'
+import {
+  ADD_COMPUTER,
+  CHOOSE_WHO,
+  DOOR_GAVE_UP,
+  END_ROUND,
+  GATE_CLOSED,
+  LOST,
+  LOST_ROUND,
+  MOVE,
+  ON_YOUR_OWN,
+  OPEN_LINE,
+  REFUSED,
+  RELOAD,
+  ROUND_BROKE,
+  SIT,
+  STAND,
+  START,
+  TOGETHER,
+  TRY_AGAIN,
+  UNREACHABLE,
+  VERSUS,
+  WATCHING_LINE,
+  captainWords,
+  movedWords,
+  offCallWords,
+  refereeFooter,
+  refereeWords,
+  waitingWords,
+  wakingWords,
+  type Refusal,
+} from './liveWords'
+import { LiveTable } from './LiveTable'
+import type { RelayLink } from './useRelayLink'
+import type { LiveTableView } from './useLiveTable'
+import { ANN, BO, CY, DEE, cards, type Opts } from './__fixtures__/liveCall'
+
+/* forty characters each, the cut; and different in the first, middle and last */
+const NAMES: Record<string, string> = {
+  [BO]: 'Bartholomew Annalise Featherstonehaugh-W',
+  [ANN]: 'Annabel Persephone Montgomery-Fairweathr',
+  [CY]: 'Cyprian Leopold Wolfeschlegelsteinhausen',
+  [DEE]: 'Delphine Marguerite Ashby-Cholmondeley-X',
+}
+for (const n of Object.values(NAMES)) if (n.length !== 40) throw new Error(`${n} is ${n.length}`)
+
+const rules: LiveRules<Opts> = { ...cards, takeMidRound: false }
+const LEVELS = ['Easy does it', 'Fair', 'Hard']
+
+const linkOf = (state: LinkState, over: Partial<RelayLink> = {}): RelayLink => ({
+  state,
+  sock: state.k === 'in' || state.k === 'door' ? state.sock : null,
+  links: state.k === 'in' ? state.links : null,
+  before: new Set(),
+  said: null,
+  send: vi.fn(),
+  onBody: () => () => {},
+  onRoom: () => () => {},
+  retry: vi.fn(),
+  roundOver: vi.fn(),
+  peek: () => ({ sock: null, links: null, before: new Set() }),
+  ...over,
+})
+const IN: LinkState = { k: 'in', gen: 1, sock: 'p1', links: new Map(), before: new Set() }
+
+type Seat = string | { cpu: number } | null
+/** a table as `me` holds it: who sits where, who else is on the toy, and the round */
+function tableOf(me: string, seats: Seat[], present: string[], round: Partial<Round> = {}) {
+  const base = openChairs(rules, me).table
+  const c: Chairs<Opts> = {
+    ...base,
+    seq: 7,
+    code: 'abcdefghijklmnopqrstuv',
+    present,
+    chairs: seats.map((s, i) =>
+      s === null
+        ? { id: null, since: 0, cpu: null }
+        : typeof s === 'string'
+          ? { id: s, since: 10 + i, cpu: null }
+          : { id: null, since: 10 + i, cpu: s.cpu },
+    ),
+    round: { ...base.round, n: 3, ...round },
+  }
+  return c
+}
+
+function viewOf(
+  me: string,
+  table: Chairs<Opts> | null,
+  over: Partial<LiveTableView<Opts>> = {},
+): LiveTableView<Opts> {
+  return {
+    live: true,
+    gateShut: false,
+    table,
+    act: vi.fn(),
+    names: NAMES,
+    view: { me, name: (id) => NAMES[id] ?? null },
+    link: linkOf(IN),
+    line: null,
+    linked: new Set([me, BO, ANN, CY, DEE]),
+    away: new Set(),
+    referee: null,
+    runsHere: false,
+    begun: false,
+    starting: null,
+    startLocked: false,
+    said: null,
+    offCall: [],
+    stopped: null,
+    send: vi.fn(),
+    runStep: vi.fn(),
+    endRound: vi.fn(),
+    ...over,
+  }
+}
+
+const mount = (t: LiveTableView<Opts>, onAlone = vi.fn()) => {
+  const view = render(<LiveTable t={t} rules={rules} levelNames={LEVELS} onAlone={onAlone} />)
+  return {
+    ...view,
+    onAlone,
+    again: (next: LiveTableView<Opts>) =>
+      view.rerender(<LiveTable t={next} rules={rules} levelNames={LEVELS} onAlone={onAlone} />),
+  }
+}
+const root = () => document.querySelector<HTMLElement>('section.live-table')
+const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('section.live-table button')]
+const button = (words: string) => buttons().find((b) => b.textContent === words) ?? null
+const regions = () => [...document.querySelectorAll('[role="status"], [aria-live]')]
+/** the visible words: everything but the region and the screen-reader-only text */
+const shown = () => {
+  const r = root()
+  if (!r) return ''
+  const copy = r.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('.sr-only').forEach((n) => n.remove())
+  return copy.textContent ?? ''
+}
+
+/** every sentence node the region gains, from now on */
+function listen() {
+  const said: string[] = []
+  const region = regions()[0]
+  const mo = new MutationObserver((ms) => {
+    for (const m of ms) for (const n of m.addedNodes) said.push(n.textContent ?? '')
+  })
+  mo.observe(region, { childList: true, subtree: true, characterData: true })
+  return {
+    said,
+    times: (w: string) => said.filter((s) => s.includes(w)).length,
+    off: () => mo.disconnect(),
+  }
+}
+const flush = () => act(async () => {})
+
+afterEach(() => cleanup())
+
+describe('the table, by state', () => {
+  it('open: nobody seated, the open line, a Sit on every chair, and who is watching', () => {
+    mount(viewOf(ANN, tableOf(ANN, [null, null, null, null], [BO, CY])))
+    expect(shown()).toContain(OPEN_LINE)
+    expect(buttons().filter((b) => b.textContent === SIT)).toHaveLength(4)
+    expect(shown()).toContain('3 watching')
+    // nobody sits, so nobody captains: no ▶ Start, no mode
+    expect(button(START)).toBeNull()
+    expect(button(VERSUS)).toBeNull()
+  })
+
+  it("the captain: their line, every control, the computer's levels as buttons", () => {
+    mount(viewOf(ANN, tableOf(ANN, [ANN, null, BO, null], [BO, CY])))
+    expect(shown()).toContain(captainWords({ me: ANN, name: () => null }, ANN))
+    for (const w of [VERSUS, TOGETHER, ADD_COMPUTER, MOVE, START]) expect(button(w)).not.toBeNull()
+    expect(button(STAND)).not.toBeNull()
+    // sitting, Ann is offered no Sit
+    expect(button(SIT)).toBeNull()
+    expect(button(VERSUS)!.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(button(ADD_COMPUTER)!)
+    expect(button(ADD_COMPUTER)!.getAttribute('aria-expanded')).toBe('true')
+    for (const l of LEVELS) expect(button(l)).not.toBeNull()
+    expect(document.querySelector('section.live-table select')).toBeNull()
+  })
+
+  it('a computer level pressed sits a computer in the first empty chair', () => {
+    const t = viewOf(ANN, tableOf(ANN, [ANN, null, BO, null], [BO]))
+    mount(t)
+    fireEvent.click(button(ADD_COMPUTER)!)
+    fireEvent.click(button('Fair')!)
+    expect(t.act).toHaveBeenCalledWith({ t: 'cpu', chair: 1, level: 1 })
+  })
+
+  it('a seated friend reads who set the table; a watcher reads the watching line', () => {
+    mount(viewOf(BO, tableOf(BO, [ANN, null, BO, null], [ANN])))
+    expect(shown()).toContain(`${NAMES[ANN]} set this table.`)
+    expect(button(START)).toBeNull()
+    cleanup()
+    mount(viewOf(CY, tableOf(CY, [ANN, null, BO, null], [ANN, BO])))
+    expect(shown()).toContain(WATCHING_LINE)
+    expect(shown()).toContain('1 watching')
+    expect(buttons().filter((b) => b.textContent === SIT)).toHaveLength(2)
+  })
+
+  it('waiting: somebody seated is not in the game server’s room yet, ◌ beside them', () => {
+    mount(viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO]), { linked: new Set([ANN]) }))
+    const v = { me: ANN, name: (id: string) => NAMES[id] ?? null }
+    expect(shown()).toContain(waitingWords(v, BO))
+    expect(button(START)).toBeNull()
+    expect(shown()).toContain('◌')
+  })
+
+  it('the ● and ◌ marks are hidden from a screen reader, with their words beside them', () => {
+    mount(viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO]), { linked: new Set([ANN]) }))
+    const marks = [...document.querySelectorAll('.live-mark')]
+    expect(marks.map((m) => m.textContent)).toEqual(['●', '◌'])
+    for (const m of marks) expect(m.getAttribute('aria-hidden')).toBe('true')
+    const sr = [...document.querySelectorAll('.live-chair .sr-only')].map((n) => n.textContent)
+    expect(sr).toEqual(['connecting'])
+  })
+
+  it('a computer mid-round says it plays from the next round, and offers no Sit', () => {
+    mount(
+      viewOf(
+        CY,
+        tableOf(CY, [ANN, { cpu: 2 }, BO, null], [ANN, BO], {
+          phase: 'on',
+          starters: [ANN, null, BO, null],
+        }),
+      ),
+    )
+    expect(shown()).toContain('🤖 Computer · next round')
+    expect(button(SIT)).toBeNull()
+  })
+
+  it('moving: the captain chooses who, then where, with the move named on the button', () => {
+    const t = viewOf(ANN, tableOf(ANN, [ANN, null, BO, null], [BO]))
+    mount(t)
+    fireEvent.click(button(MOVE)!)
+    expect(shown()).toContain(CHOOSE_WHO)
+    fireEvent.click(button(NAMES[BO])!)
+    const to = buttons().filter((b) => b.textContent === `Move ${NAMES[BO]} here`)
+    expect(to).toHaveLength(3)
+    fireEvent.click(to[0])
+    expect(t.act).toHaveBeenCalledWith({ t: 'swap', a: 2, b: 0, id: BO })
+  })
+
+  it('waking at 0:07, counted on the line', () => {
+    const since = performance.now() - 7400
+    mount(
+      viewOf(ANN, tableOf(ANN, [ANN, null, null, null], []), {
+        link: linkOf({
+          k: 'opening',
+          gen: 1,
+          since,
+          until: since + 70_000,
+          first: true,
+          lostAt: null,
+          run: null,
+        }),
+      }),
+    )
+    expect(shown()).toContain(wakingWords(7400))
+    expect(shown()).toContain('0:07')
+  })
+
+  it('unreachable, with Try again and Play on your own', () => {
+    const t = viewOf(ANN, tableOf(ANN, [ANN, null, null, null], []), {
+      link: linkOf({ k: 'gave-up', why: 'unreachable' }),
+    })
+    const m = mount(t)
+    expect(shown()).toContain(UNREACHABLE)
+    fireEvent.click(button(TRY_AGAIN)!)
+    expect(t.link.retry).toHaveBeenCalledTimes(1)
+    fireEvent.click(button(ON_YOUR_OWN)!)
+    expect(m.onAlone).toHaveBeenCalledTimes(1)
+  })
+
+  it('every refusal, in its words, with the button its policy names', () => {
+    const want: Record<Refusal, string | null> = {
+      'not-friends': ON_YOUR_OWN,
+      'members-only': ON_YOUR_OWN,
+      'too-many-places': TRY_AGAIN,
+      'one-table': RELOAD,
+      'bad-room': RELOAD,
+      version: RELOAD,
+      'door-unavailable': null,
+      'rate-limited': null,
+      'lab-busy': null,
+      'too-many-rooms': null,
+      'lab-full': null,
+    }
+    for (const code of Object.keys(REFUSED) as Refusal[]) {
+      const run = { code, n: 1, start: 0 }
+      mount(
+        viewOf(ANN, tableOf(ANN, [ANN, null, null, null], []), {
+          link: linkOf({ k: 'refused', code, at: 0, retryAt: null, run }),
+        }),
+      )
+      expect(shown(), code).toContain(REFUSED[code])
+      const offered = buttons()
+        .map((b) => b.textContent)
+        .filter((w) => w === TRY_AGAIN || w === ON_YOUR_OWN || w === RELOAD)
+      expect(offered, code).toEqual(want[code] ? [want[code]] : [])
+      cleanup()
+    }
+  })
+
+  it("the minute's six holding the next socket: the cap's own line", () => {
+    mount(
+      viewOf(ANN, tableOf(ANN, [ANN, null, null, null], []), {
+        link: linkOf({ k: 'due', at: performance.now() + 30_000, since: null }),
+      }),
+    )
+    expect(shown()).toContain(REFUSED['rate-limited'])
+  })
+
+  it('lost, and lost for the round: Try again for every starter, End this round for the captain only', () => {
+    const on = { phase: 'on' as const, starters: [ANN, null, BO, null] }
+    mount(
+      viewOf(ANN, tableOf(ANN, [ANN, null, BO, null], [BO], on), {
+        link: linkOf({ k: 'lost', lostAt: 0, at: 1e12 }),
+      }),
+    )
+    expect(shown()).toContain(LOST)
+    cleanup()
+    const ann = viewOf(ANN, tableOf(ANN, [ANN, null, BO, null], [BO], on), {
+      link: linkOf({ k: 'gave-up', why: 'lost' }),
+    })
+    mount(ann)
+    expect(shown()).toContain(LOST_ROUND)
+    expect(button(TRY_AGAIN)).not.toBeNull()
+    fireEvent.click(button(END_ROUND)!)
+    expect(ann.endRound).toHaveBeenCalledTimes(1)
+    cleanup()
+    // Bo is seated and a starter, and not the captain: Try again, and no way to end it for all
+    mount(
+      viewOf(BO, tableOf(BO, [ANN, null, BO, null], [ANN], on), {
+        link: linkOf({ k: 'gave-up', why: 'lost' }),
+      }),
+    )
+    expect(shown()).toContain(LOST_ROUND)
+    expect(button(TRY_AGAIN)).not.toBeNull()
+    expect(button(END_ROUND)).toBeNull()
+  })
+
+  it('a round reported stopped says why on every tab, a watcher included', () => {
+    const over = (stopped: 'broke' | 'lost') =>
+      viewOf(CY, tableOf(CY, [ANN, null, BO, null], [ANN, BO], { phase: 'over' }), { stopped })
+    mount(over('broke'))
+    expect(shown()).toContain(ROUND_BROKE)
+    cleanup()
+    mount(over('lost'))
+    expect(shown()).toContain(LOST_ROUND)
+    expect(button(END_ROUND)).toBeNull()
+  })
+
+  it('the countdown: its digits hidden from a screen reader', () => {
+    mount(
+      viewOf(
+        ANN,
+        tableOf(ANN, [ANN, null, BO, null], [BO], { phase: 'on', starters: [ANN, null, BO, null] }),
+        {
+          starting: { at: performance.now() - 200, ms: 3000 },
+        },
+      ),
+    )
+    const line = document.querySelector('.live-count')!
+    expect(line.textContent).toBe('Starting in 3…')
+    const digits = line.querySelector('[aria-hidden="true"]')
+    expect(digits?.textContent).toBe('3')
+  })
+
+  it('the referee footer, from the claim this tab holds', () => {
+    const v = { me: BO, name: (id: string) => NAMES[id] ?? null }
+    mount(
+      viewOf(
+        BO,
+        tableOf(BO, [ANN, null, BO, null], [ANN], { phase: 'on', starters: [ANN, null, BO, null] }),
+        {
+          referee: { e: 2, by: ANN },
+        },
+      ),
+    )
+    expect(shown()).toContain(refereeFooter(v, ANN))
+  })
+
+  it('somebody in the game server’s room who is not on the call is named', () => {
+    const v = { me: BO, name: (id: string) => NAMES[id] ?? null }
+    mount(viewOf(BO, tableOf(BO, [ANN, null, BO, null], [ANN]), { offCall: [DEE] }))
+    expect(shown()).toContain(offCallWords(v, DEE))
+  })
+
+  it('the gate shut: the table closed, with Play on your own', () => {
+    const m = mount(viewOf(ANN, null, { live: false, gateShut: true }))
+    expect(shown()).toContain(GATE_CLOSED)
+    fireEvent.click(button(ON_YOUR_OWN)!)
+    expect(m.onAlone).toHaveBeenCalledTimes(1)
+  })
+
+  it('no table at all off a call', () => {
+    mount(viewOf(ANN, null, { live: false }))
+    expect(root()).toBeNull()
+  })
+})
+
+describe('counts at zero say something', () => {
+  it('nobody watching, and a countdown at 0', () => {
+    mount(
+      viewOf(
+        ANN,
+        tableOf(ANN, [ANN, BO, null, null], [BO], { phase: 'on', starters: [ANN, BO, null, null] }),
+        {
+          starting: { at: performance.now() - 3000, ms: 3000 },
+        },
+      ),
+    )
+    expect(shown()).toContain('Nobody watching')
+    expect(document.querySelector('.live-count')!.textContent).toBe('Starting…')
+  })
+})
+
+describe('▶ Start, locked after a press', () => {
+  it('says Starting…, keeps its focus, is aria-disabled and never disabled, and does nothing', () => {
+    const t = viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO]))
+    const m = mount(t)
+    const start = button(START)!
+    start.focus()
+    fireEvent.click(start)
+    expect(t.act).toHaveBeenCalledWith({ t: 'start', n: 4 })
+    const locked = { ...t, act: vi.fn(), startLocked: true }
+    m.again(locked)
+    const same = buttons().find((b) => b.classList.contains('live-start'))!
+    expect(same).toBe(start)
+    expect(same.textContent).toBe('Starting…')
+    expect(same.getAttribute('aria-disabled')).toBe('true')
+    expect(same.disabled).toBe(false)
+    expect(document.activeElement).toBe(same)
+    fireEvent.click(same)
+    expect(locked.act).not.toHaveBeenCalled()
+  })
+})
+
+describe('nothing is explained only by a title', () => {
+  it('every button in every state has words and no title', () => {
+    const on = { phase: 'on' as const, starters: [ANN, null, BO, null] }
+    const states = [
+      viewOf(ANN, tableOf(ANN, [null, null, null, null], [BO])),
+      viewOf(ANN, tableOf(ANN, [ANN, null, BO, { cpu: 0 }], [BO, CY])),
+      viewOf(ANN, tableOf(ANN, [ANN, null, BO, null], [BO], on), {
+        link: linkOf({ k: 'gave-up', why: 'lost' }),
+      }),
+      viewOf(ANN, tableOf(ANN, [ANN, null, null, null], []), {
+        link: linkOf({ k: 'gave-up', why: 'unreachable' }),
+      }),
+      viewOf(ANN, null, { live: false, gateShut: true }),
+    ]
+    let seen = 0
+    for (const s of states) {
+      mount(s)
+      if (button(ADD_COMPUTER)) fireEvent.click(button(ADD_COMPUTER)!)
+      for (const b of buttons()) {
+        expect(b.textContent?.trim(), b.outerHTML).not.toBe('')
+        expect(b.hasAttribute('title'), b.outerHTML).toBe(false)
+        seen++
+      }
+      cleanup()
+    }
+    expect(seen).toBeGreaterThan(15)
+  })
+})
+
+describe('the one status region', () => {
+  it('there is exactly one, and it is polite', () => {
+    mount(viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO])))
+    expect(regions()).toHaveLength(1)
+    expect(regions()[0].getAttribute('aria-live')).toBe('polite')
+    expect(regions()[0].classList.contains('sr-only')).toBe(true)
+  })
+
+  it('each failure is said once when it begins, not again while it lasts, and again when it comes back', async () => {
+    const on = { phase: 'on' as const, starters: [ANN, null, BO, null] }
+    const table = tableOf(ANN, [ANN, null, BO, null], [BO], on)
+    const ok = () => viewOf(ANN, table)
+    const failing: [string, () => LiveTableView<Opts>][] = [
+      [LOST, () => viewOf(ANN, table, { link: linkOf({ k: 'lost', lostAt: 0, at: 1e12 }) })],
+      [LOST_ROUND, () => viewOf(ANN, table, { link: linkOf({ k: 'gave-up', why: 'lost' }) })],
+      [
+        ROUND_BROKE,
+        () =>
+          viewOf(ANN, tableOf(ANN, [ANN, null, BO, null], [BO], { ...on, phase: 'over' }), {
+            stopped: 'broke',
+          }),
+      ],
+      [
+        UNREACHABLE,
+        () => viewOf(ANN, table, { link: linkOf({ k: 'gave-up', why: 'unreachable' }) }),
+      ],
+      [DOOR_GAVE_UP, () => viewOf(ANN, table, { link: linkOf({ k: 'gave-up', why: 'door' }) })],
+      [GATE_CLOSED, () => viewOf(ANN, null, { live: false, gateShut: true })],
+      ...(Object.keys(REFUSED) as Refusal[]).map(
+        (code) =>
+          [
+            REFUSED[code],
+            () =>
+              viewOf(ANN, table, {
+                link: linkOf({
+                  k: 'refused',
+                  code,
+                  at: 0,
+                  retryAt: null,
+                  run: { code, n: 1, start: 0 },
+                }),
+              }),
+          ] as [string, () => LiveTableView<Opts>],
+      ),
+    ]
+    for (const [words, fail] of failing) {
+      const m = mount(ok())
+      const l = listen()
+      m.again(fail())
+      await flush()
+      m.again(fail())
+      await flush()
+      m.again(fail())
+      await flush()
+      expect(l.times(words), words).toBe(1)
+      m.again(ok())
+      await flush()
+      m.again(fail())
+      await flush()
+      expect(l.times(words), words).toBe(2)
+      l.off()
+      cleanup()
+    }
+  })
+
+  it('what the hook says (the countdown, CONNECTED) goes in it, once each', async () => {
+    const t = viewOf(ANN, tableOf(ANN, [ANN, BO, null, null], [BO]))
+    const m = mount(t)
+    const l = listen()
+    m.again({ ...t, said: { words: 'Starting in 3 seconds.', n: 1 } })
+    await flush()
+    m.again({ ...t, said: { words: 'Starting in 3 seconds.', n: 1 } })
+    await flush()
+    expect(l.times('Starting in 3 seconds.')).toBe(1)
+  })
+
+  it('a new referee is said; a stand-up names who now sets the table; a move is said', async () => {
+    const v = { me: CY, name: (id: string) => NAMES[id] ?? null }
+    const on = { phase: 'on' as const, starters: [ANN, null, BO, null] }
+    const m = mount(
+      viewOf(CY, tableOf(CY, [ANN, null, BO, null], [ANN, BO], on), { referee: { e: 1, by: ANN } }),
+    )
+    const l = listen()
+    m.again(
+      viewOf(CY, tableOf(CY, [ANN, null, BO, null], [ANN, BO], on), { referee: { e: 2, by: BO } }),
+    )
+    await flush()
+    expect(l.times(refereeWords(v, BO))).toBe(1)
+    cleanup()
+    const m2 = mount(viewOf(CY, tableOf(CY, [ANN, null, BO, null], [ANN, BO])))
+    const l2 = listen()
+    m2.again(viewOf(CY, tableOf(CY, [null, null, BO, null], [ANN, BO])))
+    await flush()
+    expect(l2.times(`${NAMES[ANN]} stood up, so ${NAMES[BO]} sets the table now.`)).toBe(1)
+    cleanup()
+    const m3 = mount(viewOf(CY, tableOf(CY, [ANN, null, BO, null], [ANN, BO])))
+    const l3 = listen()
+    m3.again(viewOf(CY, tableOf(CY, [ANN, BO, null, null], [ANN, BO])))
+    await flush()
+    expect(l3.times(movedWords(v, ANN, BO, null))).toBe(1)
+  })
+})
+
+describe('lab.css: the table’s controls are 44 px wherever a thumb is likely', () => {
+  /** the existing block that holds the Lab's touch sizes, a width query OR a coarse pointer */
+  const coarse = (() => {
+    const head = '@media (max-width: 640px), (pointer: coarse) {'
+    const at = labCss.indexOf(head)
+    let depth = 0
+    for (let i = at + head.length - 1; i < labCss.length; i++) {
+      if (labCss[i] === '{') depth++
+      else if (labCss[i] === '}' && --depth === 0) return labCss.slice(at, i + 1)
+    }
+    return ''
+  })()
+
+  it('every control the table draws carries a class sized in the coarse block, at 44 px', () => {
+    const on = { phase: 'on' as const, starters: [ANN, null, BO, null] }
+    const sized = (c: string) =>
+      new RegExp(`\\.${c}\\b[^{}]*\\{[^}]*min-height:\\s*44px`).test(coarse)
+    expect(coarse).toContain('(pointer: coarse)')
+    let seen = 0
+    for (const s of [
+      viewOf(ANN, tableOf(ANN, [ANN, null, BO, null], [BO])),
+      viewOf(ANN, tableOf(ANN, [null, null, null, null], [BO])),
+      viewOf(ANN, tableOf(ANN, [ANN, null, BO, null], [BO], on), {
+        link: linkOf({ k: 'gave-up', why: 'lost' }),
+      }),
+    ]) {
+      mount(s)
+      if (button(ADD_COMPUTER)) fireEvent.click(button(ADD_COMPUTER)!)
+      for (const b of buttons()) {
+        expect([...b.classList].some(sized), b.outerHTML).toBe(true)
+        seen++
+      }
+      cleanup()
+    }
+    expect(seen).toBeGreaterThan(10)
+  })
+
+  it('a chair’s name has a floor in px, so it ellipses rather than vanishes', () => {
+    const rule = /\.live-chair-name\s*\{([^}]*)\}/.exec(labCss)?.[1] ?? ''
+    expect(rule).toMatch(/min-width:\s*\d+px/)
+    expect(rule).toMatch(/text-overflow:\s*ellipsis/)
+  })
+})

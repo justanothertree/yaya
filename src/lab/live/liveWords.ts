@@ -4,6 +4,7 @@
  * can read each one back without a call or a page, and the table (step 6) only lays them out. The
  * wording is the live-tables build plan's, its §1.1 and §1.2, word for word where it gives one;
  * docs/2026-11-23-lab-live-tables.md (step 4) records where this file departs from it, and why.
+ * END_ROUND and STAND are step 6's (that doc's "Step 6, the generic half").
  * Spades' own sentences (§1.3) and each game's (§1.4–§1.7) come with their games.
  *
  * `{Name}` is a person's name from this browser's call roster, already cut to 40 characters and
@@ -90,6 +91,8 @@ export const TOGETHER = '🤝 Together'
 export const ADD_COMPUTER = '+ 🤖 Computer'
 export const MOVE = 'Move…'
 export const START = '▶ Start'
+/** a seated person's own chair, between rounds (chairs.ts's `stand`, anybody's request) */
+export const STAND = 'Stand up'
 
 /* ── step 4: starting ──────────────────────────────────────────────────────────────────────── */
 
@@ -213,6 +216,12 @@ export const LOST = 'Lost the game server — reconnecting…'
 export const BACK_ON = 'Back on the game server.'
 export const LOST_ROUND =
   "The game server didn't come back, so this round was lost. The table is still here."
+/**
+ * The captain's way out when every starter's link is down and nobody can end the round: shown
+ * only to the captain, beside LOST_ROUND. It reports the round stopped, so every tab says
+ * LOST_ROUND and the table is free for the next one
+ */
+export const END_ROUND = 'End this round for everyone'
 
 /* ── step 11: the door says no ─────────────────────────────────────────────────────────────── */
 
