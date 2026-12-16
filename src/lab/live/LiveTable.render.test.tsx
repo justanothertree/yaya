@@ -398,8 +398,46 @@ describe('the table, by state', () => {
     expect(shown()).toContain(wakingWords(7400))
     cleanup()
     /* and once the link is back, "the game server didn't come back" is no longer true */
-    mount(over('lost'))
+    const lost = mount(over('lost', door))
+    expect(shown()).toContain(LOST_ROUND)
+    lost.again(over('lost', waking))
+    expect(shown()).toContain(LOST_ROUND)
+    lost.again(over('lost'))
     expect(shown()).not.toContain(LOST_ROUND)
+  })
+
+  it('a round lost while this tab’s own link is in keeps its line: the round stopped, and nothing else says so', () => {
+    /* ⚠️ THE HOOK REPORTS A LOSS WITH ITS LINK IN: the starter who presses Try again and claims
+       with no snapshot, or the game moving to a tab that has heard none (useLiveTable's settle,
+       after its `sock === null` guard). Hidden there for being 'in', the round read `over` and the
+       screen said only who sets the table (measured by the review on dae2ccd7) */
+    const at = (phase: 'on' | 'over', link = linkOf(IN), n = 3) =>
+      viewOf(
+        DEE,
+        tableOf(DEE, [ANN, null, DEE, null], [ANN], {
+          n,
+          phase,
+          starters: [ANN, null, DEE, null],
+          ...(phase === 'over' ? { result: { stopped: 'lost' } } : {}),
+        }),
+        { stopped: phase === 'over' ? 'lost' : null, link },
+      )
+    const dee = mount(at('on'))
+    expect(shown()).not.toContain(LOST_ROUND)
+    dee.again(at('over'))
+    expect(shown()).toContain(LOST_ROUND)
+    /* and it stays while the link stays in, as a broken round's does */
+    dee.again({ ...at('over'), said: { words: 'x', n: 9 } })
+    expect(shown()).toContain(LOST_ROUND)
+    /* a link that goes out after the loss and comes back has come back: then it goes */
+    dee.again(at('over', linkOf({ k: 'gave-up', why: 'door' })))
+    expect(shown()).toContain(LOST_ROUND)
+    dee.again(at('over'))
+    expect(shown()).not.toContain(LOST_ROUND)
+    /* the next round lost, heard in one render from the last (a tab whose renders were held):
+       that round's link was never out, whatever the last one's was */
+    dee.again(at('over', linkOf(IN), 4))
+    expect(shown()).toContain(LOST_ROUND)
   })
 
   it('the countdown: its digits hidden from a screen reader', () => {

@@ -184,6 +184,16 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
   const left = t.starting ? t.starting.at + t.starting.ms - now : null
   const counting = left !== null && left > -250
   const k = t.link.state.k
+  /* ⚠️ "BACK" MEANS BACK SINCE THE LOSS, NEVER MERELY 'in'. The hook reports a round lost with
+     this tab's own link in (the starter who presses Try again and claims with no snapshot, the
+     game moving to a tab that has heard none), and hidden for being 'in' that round read `over`
+     with nothing on screen saying it stopped (measured by the review). So each lost round keeps
+     whether the link has been out since it was lost, and its line goes only once it has come back */
+  const lostN = t.stopped === 'lost' ? (table?.round.n ?? 0) : null
+  const [lostOut, setLostOut] = useState<{ n: number; out: boolean } | null>(null)
+  const lostNow =
+    lostN === null ? null : { n: lostN, out: k !== 'in' || (lostOut?.n === lostN && lostOut.out) }
+  if (lostNow?.n !== lostOut?.n || lostNow?.out !== lostOut?.out) setLostOut(lostNow)
   const ticking = counting || k === 'opening' || k === 'door' || k === 'due'
   const lostGaveUp = t.link.state.k === 'gave-up' && t.link.state.why === 'lost'
 
@@ -431,10 +441,11 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
      hid the link's own line and buttons (no Try again under DOOR_GAVE_UP) while the region said
      them; and LOST_ROUND, "the game server didn't come back", stayed on every tab after it had,
      until the next round (measured on the stub, 61 s after the server was back). So a lost round
-     is shown while the link is not back, and a broken one until the next round: the link did not
-     break it. The region has said either once already */
-  const stoppedLine =
-    on || stoppedWords === null || (t.stopped === 'lost' && k === 'in') ? null : stoppedWords
+     is shown until the link has come back since the loss (one lost with the link in stays), and a
+     broken one until the next round: the link did not break it. The region has said either once
+     already */
+  const backSinceLost = !!lostNow?.out && k === 'in'
+  const stoppedLine = on || stoppedWords === null || backSinceLost ? null : stoppedWords
   const linkWords = line?.words ?? null
   const linkButtons = line?.buttons ?? []
   const endable = on && captain === me && line?.words === LOST_ROUND

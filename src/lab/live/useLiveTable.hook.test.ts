@@ -1035,6 +1035,9 @@ describe('a link that goes, and a round that stops', () => {
     relay.down(false)
     retry(dee)
     await until(() => dee.v.table?.round.phase === 'over', 62_000)
+    /* her own report of the loss lands with her link in (LiveTable keeps LOST_ROUND for it) */
+    expect(dee.v.link.state.k).toBe('in')
+    expect(dee.v.stopped).toBe('lost')
     expect(dee.g.claims).toEqual([])
     await run(500)
     for (const t of all) {
