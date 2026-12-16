@@ -199,7 +199,7 @@ function ProbeTable({ sub, name, onAlone }: { sub: string; name: string; onAlone
               {table.round.starters
                 .map(
                   (id, i) =>
-                    `${id ? (t.view.name(id) ?? 'a friend') : 'Computer'} ${shown.scores[i]}`,
+                    `${id === me ? 'You' : id ? (t.view.name(id) ?? 'a friend') : 'Computer'} ${shown.scores[i]}`,
                 )
                 .join(' · ')}{' '}
               · {Math.ceil(shown.left / 1000)} s left
