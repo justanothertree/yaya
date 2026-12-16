@@ -401,14 +401,18 @@ export function FourRowDemo() {
         ? 'The call’s game has stopped — carry on against the computer from here.'
         : 'The call’s game has stopped.'
     if (waiting) return `Waiting for ${who(waiting)}…`
+    /* a finished game's result before any seat, named after who played it (room.ts's playedBy),
+       until the next game — table.ts's tableLine says why */
+    if (room.game.turn === null) {
+      if (!room.game.winner) return 'The grid is full — a draw.'
+      const winner = (room.playedBy ?? room.seats)[room.game.winner - 1]
+      if (winner === null) return 'Game over.'
+      return `🏆 ${who(winner)} ${winner === room.me ? 'win' : 'wins'}!`
+    }
     if (room.seats.includes(null))
       return mySeat === null
         ? 'Take a seat to play; anyone else in the call watches.'
         : 'Waiting for somebody to take the other seat.'
-    if (room.game.turn === null)
-      return room.game.winner
-        ? `🏆 ${who(room.seats[room.game.winner - 1])} ${room.seats[room.game.winner - 1] === room.me ? 'win' : 'wins'}!`
-        : 'The grid is full — a draw.'
     return myTurn(roomRules, room) ? 'Your turn.' : `${who(room.seats[room.game.turn - 1])}’s turn.`
   }
   const colAt = (e: PointerEvent<HTMLCanvasElement>) => {

@@ -133,6 +133,13 @@ export type Room<G> = {
   /** since when (ms) each seated player has been missing */
   missing: Record<string, number>
   /**
+   * Who sat in each seat as the game on the table finished, kept while that finished game is the
+   * one on it, so its result goes on naming the people who played it — whoever stands up or sits
+   * down afterwards — until the next game (table.ts's tableLine). This tab's own, never sent: the
+   * seats of the first state it holds with that finished game in it. Absent while a game goes on.
+   */
+  playedBy?: Seats
+  /**
    * Since when (this tab's clock) the host has shown me it lacks the room I hold, with nobody
    * putting mine on the wire since: a `present` OWE_MS on sends it (owes, below). Absent until
    * then, and when paid.
@@ -460,9 +467,29 @@ export function finishedOf<G, M>(
   return { sub: next.sub, g: next.seq, mode: next.mode, seats: [...next.seats], ...w }
 }
 
+/**
+ * The room `next`, which follows `prev`, with who played its game (Room.playedBy): carried on
+ * while the same finished game is on the table, the seats as they are when a finished game first
+ * arrives, and nothing while a game goes on.
+ *
+ * ⚠️ THE SAME FINISHED GAME, NOT MERELY A FINISHED ONE. A finished board changes only by a new
+ * game, which goes on until it is finished too, so a tab whose every copy of that new game was
+ * lost goes straight from one finished board to another — and would name the last game's players
+ * as this one's winners.
+ */
+function withPlayers<G, M>(rules: Rules<G, M>, prev: Room<G>, next: Room<G>): Room<G> {
+  const { playedBy, ...room } = next
+  if (rules.turn(next.game) !== null) return room
+  const same =
+    playedBy &&
+    rules.turn(prev.game) === null &&
+    JSON.stringify(rules.encode(prev.game)) === JSON.stringify(rules.encode(next.game))
+  return { ...room, playedBy: same ? playedBy : [...next.seats] }
+}
+
 /** the host's answer to a change: the room one seq on, sent whole */
 function publish<G, M>(rules: Rules<G, M>, room: Room<G>, patch: Partial<Room<G>>): Step<G> {
-  const next = { ...room, ...patch, seq: room.seq + 1, from: room.me }
+  const next = withPlayers(rules, room, { ...room, ...patch, seq: room.seq + 1, from: room.me })
   return { room: next, out: [stateOf(rules, next)] }
 }
 /** the room as it goes out on the wire */
@@ -593,10 +620,8 @@ export function receive<G, M>(
         ? { room: { ...room, hostBehind: now }, out: [] }
         : none
     }
-    return {
-      room: { ...paid(room), seq: b.seq, from, seats, mode, level, next: b.next, game },
-      out: [],
-    }
+    const heard = { ...paid(room), seq: b.seq, from, seats, mode, level, next: b.next, game }
+    return { room: withPlayers(rules, room, heard), out: [] }
   }
   if (b.t === 'hello') {
     if (answersHello(room.me, room.present, from, room.seq, room.from))
