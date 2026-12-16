@@ -2282,7 +2282,8 @@ production fills it. It was built to a plan written the same day, which is not i
   the round has been told to the call. **A tab whose link has just come into the room hands
   nothing over for 1 s** (`BACK_WAIT_MS`): what it holds may be stale, the claim made while its
   link was out never reached it, and its lower id would win an equal epoch. Its labin's tell asks,
-  and a back answers within the second; one timer settles when the second is over. A round's own
+  and a back answers within the second; one timer ends the wait and settles when the second is
+  over, never asking the clock again (a timer can fire before the clock reads a second). A round's own
   start still claims at once, from a claim heard before it if one came over the relay first.
 - **One account's tabs: the oldest visible one runs the round.** The relay carries nothing between
   one account's tabs, so the lowest id cannot decide between them; seniority in the room can, and
@@ -2306,7 +2307,8 @@ production fills it. It was built to a plan written the same day, which is not i
   keyboard pressed goes away (▶ Start once the round lands, a chooser, a level), the table itself
   takes the focus (`tabIndex` -1), never the page; in a toy, Start names the table to the Lab's
   focus rescue. A stopped round's sentence is a line of its own beside the link's, and
-  `LOST_ROUND` shows only until the link is back. Every control is 44 px
+  `LOST_ROUND` shows only until the link has come back since the loss: a round lost with the tab's
+  own link in keeps it until the next round. Every control is 44 px
   under `(max-width: 640px), (pointer: coarse)` and 36 px otherwise; a chair's name has a 64 px
   floor and ellipses, so the rigid parts of a chair never crush it to nothing.
 - **The census.** `LIVE_TOYS` is exactly the toys whose source calls `useLiveTable(`; the same
@@ -2393,6 +2395,17 @@ production fills it. It was built to a plan written the same day, which is not i
     `go` came before the round, measured: Dee's `starting` null while Cy's read 3 s); and a
     forged pre-start claim by a watcher at a higher epoch makes a tab start from UNCLAIMED and
     wait for the next re-tell. No tab claims a round it is not a starter of.
+- **From the review's second round (fixer round 2), each with a test red first:**
+  - **The back wait's timer ends the wait itself.** Its settle re-measured the second with
+    `performance.now()`, and a timer can fire early by that clock (the review: setTimeout(1000)
+    read 999.90 ms in Chromium, 999.22 ms in Node, 133 of 400 under); refused by its own gate,
+    the handover then waited for whatever came next, up to the 10 s beat.
+  - **A round lost while the tab's own link is in keeps its line.** Fixer round 1 hid
+    `LOST_ROUND` whenever the link read 'in', taking a loss to mean the link was out; but the hook
+    reports one with the link in (the starter who presses Try again and claims with no snapshot,
+    the game moving to a tab that has heard none), and that tab's screen then said nothing about
+    the round stopping. The line now goes only once the link has come back since the loss (For
+    Evan 31).
 
 ### Measured, 16 Dec 2026
 
@@ -2403,11 +2416,12 @@ machine aborted. Readings come from the DOM and from each page's own WebSocket a
 BroadcastChannel, wrapped before load.
 
 **Tests.** The table's own files: `wire.test.ts` 44, `link.test.ts` 24,
-`useRelayLink.hook.test.ts` 16, `labRelay.test.ts` 5, `useLiveTable.hook.test.ts` 43,
-`LiveTable.render.test.tsx` 38, `liveWords.test.ts` 30, `cursorPlace.test.ts` 19 (a 2,016-case
+`useRelayLink.hook.test.ts` 16, `labRelay.test.ts` 5, `useLiveTable.hook.test.ts` 44,
+`LiveTable.render.test.tsx` 39, `liveWords.test.ts` 30, `cursorPlace.test.ts` 19 (a 2,016-case
 sweep against a frozen copy of the old function), `tour.test.ts` 82 and `ways.test.ts` 10. With
 `chairs.test.ts` (198), `referee.test.ts` (43), `backoff.test.ts` (11) and `livePlay.test.ts` (6),
-that is 569 passed in 14 files (551 before the review round's 11 hook and 7 render tests). The full suite's count and times are in PR #552.
+that is 571 passed in 14 files (551 before the review round's 11 hook and 7 render tests, and 569
+before the second round's one of each). The full suite's count and times are in PR #552.
 
 **Mutations, each made once and put back with the file's md5 checked.** Commits 1 to 3: 51 named
 mutations, each 1 to 11 red, plus each of `readBody`'s 25 checks deleted in turn, each red. One
@@ -2463,6 +2477,16 @@ The review round (16 Dec, 17:04 to 17:40 EST), each mutation's log under its fix
 | the off-call name never said / said every render                                     | 1 / 1    |
 | roundOver opening without the minute's six                                           | 2        |
 | the sweep's round ends and server outages taken out, each                            | 1        |
+
+The review's second round (16 Dec, 18:09 to 18:21 EST), logs under live6-notes/r2:
+
+| Mutation                                                                    | Red    |
+| --------------------------------------------------------------------------- | ------ |
+| the back wait's timer not ending the wait (the old code), every timer early | 1      |
+| the timer moving the wait's start instead / ending it but settling nothing  | 2 / 2  |
+| the lost line hidden whenever the link is in (round 1's rule)               | 1      |
+| never hidden / 'out' not remembered / the first render's link not counted   | 2 each |
+| an earlier round's 'out' carried into the next                              | 1      |
 
 "A failure said on every render" loops for ever, so vitest never ends; it was killed at about
 70 s.
@@ -2534,6 +2558,13 @@ clean. The `.live-*` rules do ship, in the CSS bundle, as every rule in lab.css 
      came 60.1 s after the first socket, when no further try could land before 70 s. "Lost the game
      server" never showed. Each tab opened 7 sockets, at most 6 in any 60 s, and both had Try again
      and Play on your own.
+   - **Try again with nothing to resume from** (18:17 to 18:20, the second review round): the
+     relay killed inside the countdown and kept down until Ann's and Bo's links gave up (55 s),
+     then restarted. Ann, who did not run the game, pressed Try again, claimed with no snapshot,
+     and the round was lost with her own link in. 12 s later, her chair ● and ▶ Start offered, her
+     table showed `LOST_ROUND`; with fixer round 1's `LiveTable.tsx` swapped in it showed only
+     "You set this table…", the region having said it once. Bo and Al, whose links came back after
+     the loss, showed it in neither run.
 8. **Break** (15:31, sampled again at 15:38): `ROUND_BROKE` was said once on each tab, and the
    next round was played to a result. Sampled every 50 ms, the runner's tab showed it 122 to
    141 ms after the press and Ann's 843 to 929 ms after, the host's pace. In the first run, polled
@@ -2659,5 +2690,6 @@ Each one line to overturn.
     round; every other tab drops a move it does not run.
 30. **When the control the keyboard pressed goes away, the table takes the focus**, and draws the
     site's focus outline around itself.
-31. **A lost round's sentence shows only until the link is back**, as its own line beside the
+31. **A lost round's sentence shows only until the link has come back since the loss** (a round
+    lost with your own link in keeps it until the next round), as its own line beside the
     link's; a broken round's until the next round.
