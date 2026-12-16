@@ -913,6 +913,23 @@ everywhere, examining 164 to 369 controls, and two things that are not this chan
     Spades (358) are as wide played alone, on main as well: their own boards, not this. Poker's
     room runs 11 px past its box, inside the card, with the page at 320. Code breaker and Shadow
     box were not staged (accepting needs a secret).
+    - **Fixed 16 Dec 2026** (`claude/lab-toys-320`, measured 1:19–1:52 PM EST, main `cad70ea3`
+      against the fix, Playwright at the mobile preset with touch). All five, alone and in a match,
+      are the phone's width at 320 with nothing past its own box. Ultimate's 332 was its board:
+      nine 26 px cells with their gaps and padding are 308 at their narrowest, so below 360 the
+      board tightens round 24 px cells (25 at 320). Hearts' and Spades' 358 and Gin's 8 px were one
+      cause: a fanned hand is (n − 1) slices and a face, 334 px for thirteen and 280 for Gin's ten,
+      and `contain: inline-size` kept that from the grid without keeping the cards in the hand. A
+      hand one row cannot hold takes two now, 7 over 6 (`src/gpu/Fan.tsx`, and the comment at
+      `.ht-hand`). Poker's 11 px was the felt, 16 px a side round a 249 px board; 8 below 360. Two
+      more turned up on the way: Hearts' match scores ran "(computer)" 37 px out of 60 px cells
+      (two rows of two at 560 and under), and Spades' table was 1 px past once its hand fitted
+      ("(partner)" is 57 px; the side seats give way). At 375 the thirteen-card hands had been
+      7 px over too, and take two rows there as well; at 1440, and at 820 with the coarse rules
+      injected, main and the fix lay all five out identically. `mobileAudit` never named Poker,
+      for the reason in the last bullet here: `.lab` holds a hidden textarea and the chat's log.
+      `src/gpu/fit320.test.tsx` holds the sizes from the sheet; whether a hand takes one row or two
+      needs layout, so that half is Playwright's.
   - Unchanged, main against the fix: at 700, 820 with the coarse rules injected, and 1440, the
     floating chat's box, its idle pointer-events (none but the compose row's), what a press at the
     box, Send and the log reaches, and a typed line, all identical. Sea battle's first shot at 320
