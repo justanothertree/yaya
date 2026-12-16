@@ -366,6 +366,9 @@ describe('a finished game’s result, whoever stands up or sits down afterwards'
     expect(t.lines()).toEqual(won)
     t.by('ann', { t: 'stand' })
     expect(t.lines()).toEqual(won)
+    // a tab opening the toy now never saw either of them seated: nobody to name
+    t.open('dee')
+    expect(t.lines()).toEqual({ ...won, dee: 'Game over, 10 to 8.' })
   })
 })
 
