@@ -2078,6 +2078,11 @@ record); these six are the PR's own "For Evan" list:
 - `lab-full` still says "eight people" while the door counts sockets (one person's two tabs are two
   of the eight).
 
+**Live tables, step 6's generic half (PR #552)** — new, and Evan's to answer. Its "For Evan —
+defaults" are in docs/2026-11-23-lab-live-tables.md, "Step 6, the generic half": 27, each one line
+to overturn. It ships dark (`LIVE_TOYS` is empty), so none of them reaches anybody until step 7
+lists a toy. The six step-5 items above stay open and are used as they are.
+
 **The focus after a press in a match (11 Dec)** — ✅ DECIDED 11 Dec, in §32: the second overturned,
 the rest kept. As it was put: his bug (a) of 10 Dec,
 fixed by docs/2026-12-11-lab-focus-stays-in-match.md, whose "For Evan" list these four are. With
