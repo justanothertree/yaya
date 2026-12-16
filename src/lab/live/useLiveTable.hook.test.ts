@@ -30,6 +30,7 @@ import { LOST_ROUND } from './liveWords'
 import {
   BACK_WAIT_MS,
   BEAT_MS,
+  believeGame,
   LINK_AFTER_MS,
   OFF_CALL_GRACE_MS,
   useLiveTable,
@@ -722,6 +723,21 @@ describe('what is believed', () => {
     raw(ann, { v: 1, g: 'race', r: 1, t: 'snap', e: 1, k: 96, s: { score: 96 } })
     await run(300)
     for (const t of [bo, cy, dee]) expect(heardFrom(t, ANN, 'snap').length).toBe(2)
+  })
+})
+
+describe('what is believed, before the round’s claim is mine to hold', () => {
+  /* ⚠️ A CLAIM STILL HELD FOR THE ROUND BEFORE IS NOT A CLAIM TO THIS ONE. In the pace window the
+     host's table reads round n `on` while settle has not started it (n > told), so what the tab
+     holds is round n-1's claim; the same account at the same epoch is round n's referee only once
+     this tab has started round n and heard so. Such a `go` reaches it only when another tab was
+     told round n first (two hosts for a moment, chairs.ts), so this is asked of the rule itself */
+  const on2 = { n: 2, phase: 'on' as const, starters: [ANN, null, CY, DEE], result: null }
+  const go2 = { v: 1, g: 'race', r: 2, t: 'go', e: 1, ms: 3000 } as const
+  it('a body for round n against a claim still held for round n-1, same account and epoch, is not believed', () => {
+    expect(believeGame(go2, ANN, { n: 1, ep: { e: 1, by: ANN } }, on2)).toBe(false)
+    /* and the same body once round n's own claim is held: believed */
+    expect(believeGame(go2, ANN, { n: 2, ep: { e: 1, by: ANN } }, on2)).toBe(true)
   })
 })
 
