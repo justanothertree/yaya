@@ -218,6 +218,13 @@ export const BACK_ON = 'Back on the game server.'
 export const LOST_ROUND =
   "The game server didn't come back, so this round was lost. The table is still here."
 /**
+ * A round lost while this tab's own link was in: the game moved to a tab that had heard no
+ * snapshot, or a starter claimed it with none. The game server did not do it, so the sentence
+ * names no cause (LiveTable keeps LOST_ROUND for a loss that lands while the link is out)
+ */
+export const ROUND_LOST_HERE =
+  "This round couldn't carry on, so it was lost. The table is still here."
+/**
  * The captain's way out when every starter's link is down and nobody can end the round: shown
  * only to the captain, beside LOST_ROUND. It reports the round stopped, so every tab says
  * LOST_ROUND and the table is free for the next one

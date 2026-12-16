@@ -33,6 +33,7 @@ import {
   REFUSED,
   RELOAD,
   ROUND_BROKE,
+  ROUND_LOST_HERE,
   SIT,
   STAND,
   START,
@@ -406,11 +407,13 @@ describe('the table, by state', () => {
     expect(shown()).not.toContain(LOST_ROUND)
   })
 
-  it('a round lost while this tab’s own link is in keeps its line: the round stopped, and nothing else says so', () => {
+  it('a round lost while this tab’s own link is in keeps its line, naming no cause: the game server did not lose it', async () => {
     /* ⚠️ THE HOOK REPORTS A LOSS WITH ITS LINK IN: the starter who presses Try again and claims
        with no snapshot, or the game moving to a tab that has heard none (useLiveTable's settle,
        after its `sock === null` guard). Hidden there for being 'in', the round read `over` and the
-       screen said only who sets the table (measured by the review on dae2ccd7) */
+       screen said only who sets the table (measured by the review on dae2ccd7). Said as LOST_ROUND
+       it blamed a game server that never dropped, on every tab (the review's hook probe on
+       a0e17695: the tab running the game hidden before its first snapshot, every link in) */
     const at = (phase: 'on' | 'over', link = linkOf(IN), n = 3) =>
       viewOf(
         DEE,
@@ -423,21 +426,41 @@ describe('the table, by state', () => {
         { stopped: phase === 'over' ? 'lost' : null, link },
       )
     const dee = mount(at('on'))
-    expect(shown()).not.toContain(LOST_ROUND)
+    const region = listen()
+    expect(shown()).not.toContain(ROUND_LOST_HERE)
     dee.again(at('over'))
-    expect(shown()).toContain(LOST_ROUND)
+    expect(shown()).toContain(ROUND_LOST_HERE)
+    expect(shown()).not.toContain(LOST_ROUND)
+    /* the line and the region agree: said once, and the game server never named */
+    await flush()
+    expect(region.times(ROUND_LOST_HERE)).toBe(1)
+    expect(region.times(LOST_ROUND)).toBe(0)
     /* and it stays while the link stays in, as a broken round's does */
     dee.again({ ...at('over'), said: { words: 'x', n: 9 } })
-    expect(shown()).toContain(LOST_ROUND)
-    /* a link that goes out after the loss and comes back has come back: then it goes */
+    expect(shown()).toContain(ROUND_LOST_HERE)
+    /* a link that goes out after the loss keeps the loss's own sentence (the game server did not
+       lose this round, whatever it does next), and once it has come back the line goes */
     dee.again(at('over', linkOf({ k: 'gave-up', why: 'door' })))
-    expect(shown()).toContain(LOST_ROUND)
-    dee.again(at('over'))
+    expect(shown()).toContain(ROUND_LOST_HERE)
     expect(shown()).not.toContain(LOST_ROUND)
+    dee.again(at('over'))
+    expect(shown()).not.toContain(ROUND_LOST_HERE)
+    await flush()
+    expect(region.times(ROUND_LOST_HERE)).toBe(1)
+    expect(region.times(LOST_ROUND)).toBe(0)
     /* the next round lost, heard in one render from the last (a tab whose renders were held):
        that round's link was never out, whatever the last one's was */
     dee.again(at('over', linkOf(IN), 4))
+    expect(shown()).toContain(ROUND_LOST_HERE)
+    expect(shown()).not.toContain(LOST_ROUND)
+    /* and a round lost while the link is out is the game server's: LOST_ROUND, shown and said */
+    dee.again(at('on', linkOf(IN), 5))
+    dee.again(at('over', linkOf({ k: 'gave-up', why: 'door' }), 5))
     expect(shown()).toContain(LOST_ROUND)
+    expect(shown()).not.toContain(ROUND_LOST_HERE)
+    await flush()
+    expect(region.times(LOST_ROUND)).toBe(1)
+    region.off()
   })
 
   it('the countdown: its digits hidden from a screen reader', () => {

@@ -21,6 +21,7 @@ import {
   REFUSED,
   RELOAD,
   ROUND_BROKE,
+  ROUND_LOST_HERE,
   SERVER_DEALING,
   SIT,
   STAND,
@@ -277,6 +278,9 @@ describe('step 10: the game server drops', () => {
     expect(BACK_ON).toBe('Back on the game server.')
     expect(LOST_ROUND).toBe(
       "The game server didn't come back, so this round was lost. The table is still here.",
+    )
+    expect(ROUND_LOST_HERE).toBe(
+      "This round couldn't carry on, so it was lost. The table is still here.",
     )
   })
   it("the captain's way out of a round nobody can end (step 6's)", () => {

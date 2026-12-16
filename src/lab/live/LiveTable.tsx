@@ -25,6 +25,7 @@ import {
   REFUSED,
   RELOAD,
   ROUND_BROKE,
+  ROUND_LOST_HERE,
   SIT,
   STAND,
   START,
@@ -59,10 +60,11 @@ import type { LiveTableView } from './useLiveTable'
  * button that would be refused is not shown.
  *
  * ⚠️ ONE STATUS REGION, AND EVERY FAILURE IS SAID IN IT ONCE, WHEN IT BEGINS. A screen-reader user
- * is told the round stopped or the table closed, not only shown it: LOST, LOST_ROUND, ROUND_BROKE,
- * UNREACHABLE, DOOR_GAVE_UP, GATE_CLOSED and every refusal. One that clears and comes back is said
- * again; one that stays is not repeated. Each sentence is a fresh node (`key`), so the same words
- * said twice are announced twice. Never two regions (TourStrip's rule).
+ * is told the round stopped or the table closed, not only shown it: LOST, LOST_ROUND,
+ * ROUND_LOST_HERE, ROUND_BROKE, UNREACHABLE, DOOR_GAVE_UP, GATE_CLOSED and every refusal. One that
+ * clears and comes back is said again; one that stays is not repeated. Each sentence is a fresh
+ * node (`key`), so the same words said twice are announced twice. Never two regions (TourStrip's
+ * rule).
  *
  * ⚠️ THE COUNTDOWN'S DIGITS ARE aria-hidden: the region says it once (startingSaid), and a screen
  * reader must not count along. The same for the ● and ◌ marks, which a screen reader would read
@@ -177,8 +179,6 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
   const starter = !!table && on && table.round.starters.includes(me)
   const captain = table ? captainOf(table) : null
   const mine = table ? chairOf(table, me) : null
-  const stoppedWords =
-    t.stopped === 'broke' ? ROUND_BROKE : t.stopped === 'lost' ? LOST_ROUND : null
   const now = performance.now()
   const line = t.gateShut ? null : lineOf(t.link.state, now, starter)
   const left = t.starting ? t.starting.at + t.starting.ms - now : null
@@ -188,12 +188,34 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
      this tab's own link in (the starter who presses Try again and claims with no snapshot, the
      game moving to a tab that has heard none), and hidden for being 'in' that round read `over`
      with nothing on screen saying it stopped (measured by the review). So each lost round keeps
-     whether the link has been out since it was lost, and its line goes only once it has come back */
+     whether the link has been out since it was lost, and its line goes only once it has come back.
+     ⚠️ AND WHO LOST IT IS DECIDED WHEN IT LANDS. One lost with the link in was not the game
+     server's doing, and LOST_ROUND said it was on every tab (the review's hook probe: the tab
+     running the game hidden before its first snapshot, every link in). So it keeps whether the
+     link was out when the loss came: LOST_ROUND then, ROUND_LOST_HERE otherwise, and a link that
+     drops afterwards does not change what lost the round */
   const lostN = t.stopped === 'lost' ? (table?.round.n ?? 0) : null
-  const [lostOut, setLostOut] = useState<{ n: number; out: boolean } | null>(null)
+  const [lostOut, setLostOut] = useState<{ n: number; out: boolean; server: boolean } | null>(null)
   const lostNow =
-    lostN === null ? null : { n: lostN, out: k !== 'in' || (lostOut?.n === lostN && lostOut.out) }
-  if (lostNow?.n !== lostOut?.n || lostNow?.out !== lostOut?.out) setLostOut(lostNow)
+    lostN === null
+      ? null
+      : lostOut?.n === lostN
+        ? { n: lostN, out: lostOut.out || k !== 'in', server: lostOut.server }
+        : { n: lostN, out: k !== 'in', server: k !== 'in' }
+  if (
+    lostNow?.n !== lostOut?.n ||
+    lostNow?.out !== lostOut?.out ||
+    lostNow?.server !== lostOut?.server
+  )
+    setLostOut(lostNow)
+  const stoppedWords =
+    t.stopped === 'broke'
+      ? ROUND_BROKE
+      : t.stopped === 'lost'
+        ? lostNow?.server
+          ? LOST_ROUND
+          : ROUND_LOST_HERE
+        : null
   const ticking = counting || k === 'opening' || k === 'door' || k === 'due'
   const lostGaveUp = t.link.state.k === 'gave-up' && t.link.state.why === 'lost'
 
@@ -441,9 +463,9 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
      hid the link's own line and buttons (no Try again under DOOR_GAVE_UP) while the region said
      them; and LOST_ROUND, "the game server didn't come back", stayed on every tab after it had,
      until the next round (measured on the stub, 61 s after the server was back). So a lost round
-     is shown until the link has come back since the loss (one lost with the link in stays), and a
-     broken one until the next round: the link did not break it. The region has said either once
-     already */
+     is shown until the link has come back since the loss (one lost with the link in stays, in
+     ROUND_LOST_HERE's words), and a broken one until the next round: the link did not break it.
+     The region has said either once already */
   const backSinceLost = !!lostNow?.out && k === 'in'
   const stoppedLine = on || stoppedWords === null || backSinceLost ? null : stoppedWords
   const linkWords = line?.words ?? null
