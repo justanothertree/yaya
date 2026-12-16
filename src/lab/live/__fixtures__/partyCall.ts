@@ -40,6 +40,8 @@ export function partyCall(relay: LabRelay, opts: { lag?: number } = {}) {
   const hereCache = new Map<string, { key: string; here: Record<string, PartyHere[]> }>()
   let gate = true
   const drops: ((from: string, to: string, kind: string, body: unknown) => boolean)[] = []
+  /** tabs whose deliveries wait, in order, until let go: a slow call to one tab */
+  const held = new Map<string, (() => void)[]>()
   let version = 0
   const OPEN = Object.freeze({ allowed: true as const })
   const SHUT = Object.freeze({ allowed: false as const, why: 'stranger' as const })
@@ -88,6 +90,19 @@ export function partyCall(relay: LabRelay, opts: { lag?: number } = {}) {
       drops.push(rule)
     },
     dropped: [] as { from: string; to: string; kind: string; body: unknown }[],
+    /**
+     * Hold what the call delivers to one tab, and let it go in order: the relay is quicker than
+     * the call, so a claim can reach a tab before the start of the round it claims
+     */
+    hold(owner: string, on: boolean) {
+      if (on) {
+        if (!held.has(owner)) held.set(owner, [])
+        return
+      }
+      const waiting = held.get(owner) ?? []
+      held.delete(owner)
+      for (const go of waiting) go()
+    },
     gate(open: boolean) {
       gate = open
       notify()
@@ -112,12 +127,17 @@ export function partyCall(relay: LabRelay, opts: { lag?: number } = {}) {
           c.dropped.push({ from: t.uid, to: o.uid, kind, body: copy })
           continue
         }
-        setTimeout(() => {
+        const deliver = () => {
           if (!tabs.has(o.owner) || !o.inCall) return
           const m: PartyEnvelope = { from: t.uid, name: t.name, kind, body: copy }
           relay.as(o.owner, () => {
             for (const fn of [...(listeners.get(o.owner) ?? [])]) fn(m)
           })
+        }
+        setTimeout(() => {
+          const waiting = held.get(o.owner)
+          if (waiting) waiting.push(deliver)
+          else deliver()
         }, lag)
       }
     },

@@ -1240,3 +1240,100 @@ describe('a starter whose link comes back to a round already claimed', () => {
     expect((heardFrom(dee, CY, 'snap').at(-1)?.b as { s: unknown }).s).toEqual({ score: 4 })
   })
 })
+
+/** the `ref … claim` frames a socket sent that the relay delivered to anybody */
+const claimsFrom = (sock: string | null) =>
+  relay.delivered.filter(
+    (x) => x.f.type === 'lab' && x.f.from === sock && (x.f.d as string).includes('"claim"'),
+  ).length
+
+/**
+ * Dee's call is slow: what the call delivers to her waits until let go, so the round's start lands
+ * on her tab after the referee's claim to it has come over the relay. Cy starts round 1; Ann, the
+ * lowest starter, claims it. Returns once that claim has reached Dee, with her start still held.
+ */
+async function claimBeforeStart() {
+  const s = await sat()
+  const { ann, cy, dee } = s
+  act(() => call.hold('dee', true))
+  cy.do({ t: 'start', n: 1 })
+  await until(() => ann.v.referee?.e === 1, 3000)
+  await run(100)
+  expect(refsTo(dee.sock(), 'claim').map((b) => b.t === 'ref' && [b.r, b.e, b.by])).toEqual([
+    [1, 1, ANN],
+  ])
+  expect(dee.v.table?.round.n).toBe(0)
+  return s
+}
+/** let Dee's call go: the start lands */
+const startLands = () => relay.as('dee', () => act(() => call.hold('dee', false)))
+
+describe('a claim that reaches a tab before the round it claims', () => {
+  it('the start lands after the referee’s claim: the tab holds that claim at once, plays, and never claims', async () => {
+    const { ann, dee, all } = await claimBeforeStart()
+    expect(holds(dee).play).toBe(null)
+    startLands()
+    /* within the slice the start lands in: no round trip, and far from the beat that would
+       otherwise be the first thing to tell her (BEAT_MS) */
+    const took = await until(() => dee.v.referee?.e === 1, 100)
+    expect(took).toBeLessThanOrEqual(SLICE_MS)
+    expect(dee.v.table?.round).toMatchObject({ n: 1, phase: 'on' })
+    expect(dee.v.referee).toEqual({ e: 1, by: ANN })
+    expect(dee.v.begun).toBe(true)
+    expect(holds(dee).play).toBe('race')
+    await play(all, 2)
+    expect(heardFrom(dee, ANN, 'snap').map((x) => (x.b as { s: unknown }).s)).toEqual([
+      { score: 1 },
+      { score: 2 },
+    ])
+    expect(claimsFrom(dee.sock())).toBe(0)
+    expect(dee.g.claims).toEqual([])
+    expect(runners(all)).toEqual(['ann'])
+    expect(ann.v.runsHere).toBe(true)
+  })
+
+  it('before the start, a claim whose relay uid is not its `by`, or naming nobody, is not kept', async () => {
+    const { bo, dee } = await claimBeforeStart()
+    /* Bo, a watcher, says a claim for Cy at a higher epoch; and a tell naming nobody, higher still.
+       Kept, either would replace Ann's claim in what Dee has heard */
+    raw(bo, ref('claim', 2, CY))
+    raw(bo, ref('tell', 3, ''))
+    await run(100)
+    expect(refsTo(dee.sock(), 'claim').length).toBe(2)
+    expect(refsTo(dee.sock(), 'tell').length).toBeGreaterThan(0)
+    startLands()
+    await run(50)
+    expect(dee.v.referee).toEqual({ e: 1, by: ANN })
+    expect(claimsFrom(dee.sock())).toBe(0)
+  })
+
+  it('before the start, a claim by somebody the round does not seat is never taken', async () => {
+    const { bo, dee, all } = await claimBeforeStart()
+    raw(bo, ref('claim', 2, BO))
+    await run(100)
+    startLands()
+    await run(50)
+    expect(dee.v.referee?.by).not.toBe(BO)
+    await play(all, 2)
+    expect(dee.v.referee?.by).not.toBe(BO)
+    for (const t of all) expect(t.v.runsHere).toBe(t.owner === 'ann')
+  })
+
+  it('a claim to a round after the next is not kept for it', async () => {
+    const { ann, cy, all } = await sat()
+    /* between rounds (n 0), Cy claims round 2 */
+    raw(cy, ref('claim', 4, CY, 2))
+    await run(100)
+    await start(cy, 1)
+    await play(all, 1)
+    ann.do({ t: 'over', n: 1, result: RESULT })
+    await run(1500)
+    await start(cy, 2)
+    await play(all, 1)
+    for (const t of all) {
+      expect(t.v.table?.round).toMatchObject({ n: 2, phase: 'on' })
+      expect(t.v.referee).toEqual({ e: 1, by: ANN })
+    }
+    expect(runners(all)).toEqual(['ann'])
+  })
+})
