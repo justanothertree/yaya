@@ -277,7 +277,10 @@ type Ref = {
   said: { words: string; n: number } | null
   /** the last of the link's own sentences passed on */
   linkSaid: number
-  /** when my link's last labin came; null before the first */
+  /**
+   * when my link's last labin came, while its back wait runs; null before the first and once the
+   * wait has ended
+   */
   inAt: number | null
 }
 
