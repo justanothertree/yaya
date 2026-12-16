@@ -5,7 +5,8 @@ import labCss from '../gpu/lab.css?raw'
 import siteCss from '../index.css?raw'
 
 /**
- * The call dock's rows, and what stacks above them, asked of index.css's own rules.
+ * The call dock's rows, what stacks above them and what they float over, asked of the stylesheets'
+ * own rules: index.css's, and lab.css's and game.css's for what is pinned in the dock's band.
  *
  * ⚠️ WITH TWELVE ON THE CALL THE DOCK RAN SIDEWAYS (Evan, 10 Dec 2026: "the call dock spilling
  * sideways with 12 people"). Only a phone's dock wrapped. From 641 px up it was one row, 26rem at

@@ -2160,6 +2160,13 @@ PR #529's six step-5 defaults, send on tap's 5, 6, 7 and 13, and the tour's thre
 
 - The call dock covering the bottom of the page, and the Lab's floating said-line sitting under the
   dock in a call (`.match-send.is-said` ignores `--dock-h`).
+  ✅ **Built 16 Dec 2026** (branch `claude/call-dock-page-room`). In a call the page ends the dock's
+  height and one gap lower, so its last line clears the dock by what it clears the bottom bar by
+  without one: scrolled to the bottom, 36 px above the dock at 1440, 33 at 820 and 18 at 375, where
+  it had been 64, 64 and 78 px under it with two on the call and 102–116 with twelve. A match's
+  corner (the said-line, and Send and Undo on a phone) and the snake games' chat sit one gap above
+  the dock: the snake chat had the same cause, a bottom offset that left the dock out. Outside a
+  call nothing moves.
 - Wider than 320 px: Ultimate (332), Hearts and Spades (358) played alone; Gin's hand 8 px past its
   box; Poker's room 11 px past its box in a match.
 - The dock's tooltip-only labels: 👥 N, and the ⚠ crowded chip's reason.
