@@ -374,6 +374,15 @@ export const ROOM_TOYS: ReadonlySet<string> = new Set(toysWith('live'))
  */
 export const GHOST_TOYS: ReadonlySet<string> = new Set(toysWith('ghosts'))
 /**
+ * The toys with a live table (step 6's useLiveTable): the game itself runs in one tab and reaches
+ * the others through the relay, and arriving on one seats you through the call. Hand-written, and
+ * held to the sources by the census in ways.test.ts, which reads which toys call useLiveTable(.
+ *
+ * Empty in this build, so the live table ships dark. Spades is left off it until its own half
+ * lands (6A, question 6): a toy goes on this list in the same commit as its call to the hook.
+ */
+export const LIVE_TOYS: ReadonlySet<string> = new Set<string>([])
+/**
  * The toys a tour never stops at, each with its reason — the rule every reader of the wire asks:
  * the host refuses a roll that names one, and every reader a state that does (bus.ts's facesFit
  * and readState). What this build itself chooses asks `routable`, below, which is stricter.
@@ -415,7 +424,29 @@ export const routable = (toy: string) => mayStopAt(toy) && playedTogether(toy)
  * run to answer with on a toy the call has only just reached.
  */
 export const sendsFor = (toy: string | undefined) =>
-  toy && ROOM_TOYS.has(toy) ? 4 : toy && GHOST_TOYS.has(toy) ? 2 : 1
+  sendsForIn(toy, { live: LIVE_TOYS, room: ROOM_TOYS, ghost: GHOST_TOYS })
+
+/**
+ * How many times a live table says its `hello` again when no table was held 3 s after the first.
+ * Owned here, beside the count it costs, and imported by the hook, so the two cannot drift apart
+ * (never the other way round: this module ships, and importing the hook from it would ship it).
+ */
+export const HELLO_RETRIES = 1
+/**
+ * The most one move onto a live-table toy puts on the call: the `where`, the chairs' `hello`, the
+ * host's state on seeing me arrive and its state answering the hello (a call table's four), and
+ * for each hello retry, the retry and the state answering it. The retry goes only when nothing
+ * answered, so the usual move costs 4; settleMs is given the worst case, which is what keeps a
+ * follower at 2.5 messages a second.
+ */
+export const LIVE_SENDS = 4 + 2 * HELLO_RETRIES
+
+/** sendsFor's pure inside, with the sets passed in, so a test can ask a branch no toy is on yet */
+export const sendsForIn = (
+  toy: string | undefined,
+  sets: { live: ReadonlySet<string>; room: ReadonlySet<string>; ghost: ReadonlySet<string> },
+) =>
+  !toy ? 1 : sets.live.has(toy) ? LIVE_SENDS : sets.room.has(toy) ? 4 : sets.ghost.has(toy) ? 2 : 1
 
 /**
  * How long a leader's toy has to hold still before a follower is moved: one second for two people,

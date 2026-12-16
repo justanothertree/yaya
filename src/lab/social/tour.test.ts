@@ -12,8 +12,12 @@ import {
   leadWords,
   leaderSees,
   GHOST_TOYS,
+  HELLO_RETRIES,
+  LIVE_SENDS,
+  LIVE_TOYS,
   ROOM_TOYS,
   sendsFor,
+  sendsForIn,
   peopleWords,
   placeWords,
   PLAY_HOLD_MS,
@@ -450,6 +454,34 @@ describe('what Follow costs (settleMs)', () => {
     /* and the toys with ghosts are the ones whose source mounts them, read from the code */
     expect([...GHOST_TOYS].sort()).toEqual(callersOf(GHOST_CALLS).ids)
     expect([...GHOST_TOYS]).toEqual(['trials'])
+  })
+  /**
+   * A live table (step 6): LIVE_TOYS is empty in this build, so the branch is asked through the
+   * pure inside with a set of its own. Written from the counting rule, never from LIVE_SENDS: the
+   * `where`, the chairs' `hello`, the host's state on seeing me arrive and its state answering the
+   * hello, and then for each retry of a hello nobody answered, the retry and the state answering it.
+   */
+  it('a move onto a live table costs at most six sends, counted from what it puts on the call', () => {
+    const counted = ['where', 'hello', 'state', 'state']
+    for (let n = 0; n < HELLO_RETRIES; n++) counted.push('hello again', 'state')
+    expect(HELLO_RETRIES).toBe(1)
+    expect(counted.length).toBe(6)
+    const live = new Set(['a-live-one'])
+    const sets = { live, room: ROOM_TOYS, ghost: GHOST_TOYS }
+    expect(sendsForIn('a-live-one', sets)).toBe(counted.length)
+    expect(LIVE_SENDS).toBe(counted.length)
+    /* the live branch is asked first: a toy that also opened a call table pays the live bill */
+    const both = { live: new Set(['fourrow']), room: ROOM_TOYS, ghost: GHOST_TOYS }
+    expect(sendsForIn('fourrow', both)).toBe(counted.length)
+    expect(sendsForIn('trials', both)).toBe(2)
+    expect(sendsForIn(undefined, both)).toBe(1)
+  })
+  it('…and with no toy listed, every toy costs what it cost before the live table existed', () => {
+    expect([...LIVE_TOYS]).toEqual([])
+    /* main's sendsFor, written out, for every toy the catalogue registers */
+    const before = (toy: string) => (ROOM_TOYS.has(toy) ? 4 : GHOST_TOYS.has(toy) ? 2 : 1)
+    expect(LAB_IDS.length).toBeGreaterThan(30)
+    for (const id of LAB_IDS) expect([id, sendsFor(id)]).toEqual([id, before(id)])
   })
 })
 
