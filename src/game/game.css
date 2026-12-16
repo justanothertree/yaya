@@ -378,8 +378,8 @@
    moment it matters. Enter focuses it from anywhere, Escape puts you back on the snake.
 
    Fixed rather than in the page flow, because in flow it sat in an odd spot AND grew the page
-   when messages arrived. It clears whatever else is pinned down there via the shared
-   --bottom-guard chain, so it can't land on the mobile nav or the call dock. */
+   when messages arrived. It clears the mobile nav via the shared --bottom-guard chain, and the
+   call dock by the dock's own measured height (below): the dock is not in that chain. */
 .snake-chat {
   position: fixed;
   left: var(--pin-gap, 0.75rem);
@@ -400,6 +400,15 @@
     opacity 0.25s ease,
     background-color 0.25s ease,
     border-color 0.25s ease;
+}
+/* ⚠️ IN A CALL, ONE GAP ABOVE THE DOCK. The note above said the chain cleared the call dock, and
+   it did not: the chat sat at the dock's own bottom edge, so wherever the two met the dock
+   (z-index 900000) covered it, and its box was what reached the dock's span at 820. */
+:root[data-in-call='1'] .snake-chat {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem)
+  );
 }
 /* a message arrived, you're typing, or you're pointing at it */
 .snake-chat.is-live,

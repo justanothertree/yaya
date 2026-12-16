@@ -7654,6 +7654,17 @@ div.beat-banner {
 html:has(.lab-chat.is-floating) .match-send {
   max-width: min(100%, calc(100vw - 22rem - 6rem));
 }
+/* ⚠️ AND ONE GAP ABOVE THE CALL'S DOCK, in a call. Both sticky corners above (Send and Undo on a
+   phone, and a sentence at every width) were held half a rem over the bottom guard, which is
+   where the dock floats with a z-index of 900000: measured at 375 in a call of two, a refusal's
+   sentence was held 88 px into the dock and could not be read or reached at 99 of 140 scroll
+   positions. Placed as the floating chat below is, from the dock's measured height. */
+:root[data-in-call='1'] .match-send {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem)
+  );
+}
 .match-send .btn {
   min-height: 44px;
   min-width: 6rem;
