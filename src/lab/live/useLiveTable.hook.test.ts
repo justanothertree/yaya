@@ -507,6 +507,37 @@ describe('the call side', () => {
     expect(1 + move2.length).toBeLessThanOrEqual(LIVE_SENDS)
   })
 
+  /**
+   * ⚠️ FOUND ON THE STUB, NOT IN THE PLAN: the host is the round's referee and the start reaches it
+   * inside PACE_MS of its last state, so chairs.ts holds the state back for the pace while the
+   * host's own table already reads `on`. A referee that claimed on that table counted down to
+   * nobody: its `go` reached the others before the round did, was believed by no rule, and the
+   * countdown showed on the host's screen alone (two tabs on the dev call, 16 Dec).
+   */
+  it('a start held for the pace on the host’s own tab: its referee waits until the round is told, and every tab counts down', async () => {
+    const bo = tab('bo', BO)
+    const ann = tab('ann', ANN)
+    await run(1200)
+    ann.do({ t: 'sit', chair: 0 })
+    await run(1200)
+    bo.do({ t: 'sit', chair: 2 })
+    await run(LINK_AFTER_MS + 1500)
+    for (const t of [bo, ann]) expect(t.v.link.state.k).toBe('in')
+    /* Ann captains; Bo, the lowest id, hosts and is the lowest starter. A computer, then Start
+       inside the second: the host's state for the start is owed, not sent */
+    ann.do({ t: 'cpu', chair: 1, level: 0 })
+    await run(200)
+    ann.do({ t: 'start', n: 1 })
+    await run(2500)
+    for (const t of [bo, ann]) {
+      expect(t.v.table?.round).toMatchObject({ n: 1, phase: 'on' })
+      expect(t.v.referee).toEqual({ e: 1, by: BO })
+      expect(t.v.starting, t.owner).toMatchObject({ ms: 3000 })
+    }
+    /* and the countdown starts within a round trip of the round reaching the call */
+    expect(Math.abs(bo.v.starting!.at - ann.v.starting!.at)).toBeLessThan(100)
+  })
+
   it('▶ Start pressed twice inside a second sends one start, and the lock lifts when the round lands', async () => {
     const { cy, all } = await sat()
     const at = call.sends.length

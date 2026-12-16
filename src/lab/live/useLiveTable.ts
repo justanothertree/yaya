@@ -500,7 +500,10 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
         bump()
       }
     }
-    if (!c || !mine || c.round.phase !== 'on') {
+    /* ⚠️ A ROUND HELD FOR THE PACE HAS NOT BEGUN (chairs.ts's `told`): the host's own table reads
+       `on` up to PACE_MS before anybody hears it, and a referee claiming there counts down to
+       nobody — its `go` lands before the round does, and no rule believes it */
+    if (!c || !mine || c.round.phase !== 'on' || c.round.n > c.told) {
       r.running = false
       return show()
     }
