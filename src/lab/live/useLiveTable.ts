@@ -632,7 +632,10 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
     show()
   }, [awayNow, report, say, sayRef, sub])
 
-  /* the settle at the end of BACK_WAIT_MS after a labin, which nothing else may render for */
+  /* the settle at the end of BACK_WAIT_MS after a labin, which nothing else may render for.
+     ⚠️ IT ENDS THE WAIT ITSELF, NEVER BY ASKING THE CLOCK: a timer can fire early by the clock it
+     is compared with (setTimeout(1000) measured 999.90 ms in Chromium, 999.22 in Node), and the
+     settle it made then refused the handover, with nothing else due until the next beat */
   const backWait = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(
     () => () => {
@@ -652,6 +655,7 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
         if (backWait.current !== null) clearTimeout(backWait.current)
         backWait.current = setTimeout(() => {
           backWait.current = null
+          R.current.inAt = null
           settle()
         }, BACK_WAIT_MS)
         /* my link is in: tell what I hold for the round on, UNCLAIMED included, which is how an

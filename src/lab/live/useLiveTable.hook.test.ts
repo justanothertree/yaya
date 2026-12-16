@@ -1231,6 +1231,32 @@ describe('a starter whose link comes back to a round already claimed', () => {
     expect(starters.flatMap((t) => t.g.claims)).toEqual([{ n: 1, snap: null }])
   })
 
+  it('the same, with every timer firing a millisecond early, as real ones do: the wait still ends at its timer, not at the next beat', async () => {
+    /* ⚠️ A TIMER IS NOT A CLOCK. setTimeout(1000) measured by performance.now() came back as
+       little as 999.90 ms in Chromium (1 of 400) and 999.22 ms in Node (133 of 400). A wait ended
+       by a timer and then re-measured against the clock refuses its own ending, and nothing
+       else was due to settle the tab */
+    const fake = globalThis.setTimeout
+    vi.stubGlobal('setTimeout', ((f: () => void, ms?: number, ...a: unknown[]) =>
+      fake(f, Math.max(0, (ms ?? 0) - 1), ...a)) as typeof setTimeout)
+    const { ann, cy, dee, all } = await sat()
+    relay.down(true)
+    relay.kill()
+    await start(cy, 1)
+    for (const t of all) expect(t.v.referee).toEqual({ e: 0, by: '' })
+    relay.down(false)
+    const starters = [ann, cy, dee]
+    await until(() => starters.some((t) => t.v.link.state.k === 'in'), 62_000)
+    const first = starters.find((t) => t.v.link.state.k === 'in')!
+    const ms = await until(() => (first.v.referee?.e ?? 0) >= 1, BACK_WAIT_MS + 300)
+    expect(ms).toBeGreaterThan(BACK_WAIT_MS - 100)
+    await until(() => all.every((t) => t.v.link.state.k === 'in'), 62_000)
+    await run(BACK_WAIT_MS + 500)
+    for (const t of all) expect(t.v.referee).toEqual(first.v.referee)
+    expect(runners(all).length).toBe(1)
+    expect(starters.flatMap((t) => t.g.claims)).toEqual([{ n: 1, snap: null }])
+  })
+
   it('the lowest starter reloading under a higher referee follows it: no second claim, no second countdown', async () => {
     const { ann, cy, dee, bo } = await sat()
     ann.hide(true)
