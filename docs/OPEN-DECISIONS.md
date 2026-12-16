@@ -2067,7 +2067,10 @@ record); these six are the PR's own "For Evan" list:
 
 - A starter whose link comes back after the role moved to a higher id takes it back at the same
   epoch: one handover more, the same on every tab. Step 6 could wait a reply's round trip before
-  claiming instead.
+  claiming instead. **Built that way in step 6 (PR #552, its For Evan 28)**: the cost was not one
+  handover more. A starter out of the room when the round was told came back holding no claim, so
+  its claim was a first one: a second countdown, and the round restarted for everybody from a
+  one-second blip. A tab now hands nothing over for 1 s after its link comes into the room.
 - A claim is never answered, only a tell is: answering claims too repaired nothing in any test and
   costs frames.
 - The link waits 70 s for a cold relay, retries at 1, 2, 4, 8, 15 and 15 s, and calls the round
@@ -2079,9 +2082,10 @@ record); these six are the PR's own "For Evan" list:
   of the eight).
 
 **Live tables, step 6's generic half (PR #552)** — new, and Evan's to answer. Its "For Evan —
-defaults" are in docs/2026-11-23-lab-live-tables.md, "Step 6, the generic half": 27, each one line
+defaults" are in docs/2026-11-23-lab-live-tables.md, "Step 6, the generic half": 31, each one line
 to overturn. It ships dark (`LIVE_TOYS` is empty), so none of them reaches anybody until step 7
-lists a toy. The six step-5 items above stay open and are used as they are.
+lists a toy. The step-5 items above stay open and are used as they are, but the first, which step
+6 changed (its 28).
 
 **The focus after a press in a match (11 Dec)** — ✅ DECIDED 11 Dec, in §32: the second overturned,
 the rest kept. As it was put: his bug (a) of 10 Dec,

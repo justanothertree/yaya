@@ -2279,11 +2279,16 @@ production fills it. It was built to a plan written the same day, which is not i
   `aria-disabled` rather than `disabled`, so keyboard focus stays on it. The referee re-tells its
   claim, and every tab says whether it is away, every 10 s during a round and again on every
   arrival. A round held for the pace on the host's own tab is not begun: the referee waits until
-  the round has been told to the call.
+  the round has been told to the call. **A tab whose link has just come into the room hands
+  nothing over for 1 s** (`BACK_WAIT_MS`): what it holds may be stale, the claim made while its
+  link was out never reached it, and its lower id would win an equal epoch. Its labin's tell asks,
+  and a back answers within the second; one timer settles when the second is over. A round's own
+  start still claims at once, from a claim heard before it if one came over the relay first.
 - **One account's tabs: the oldest visible one runs the round.** The relay carries nothing between
   one account's tabs, so the lowest id cannot decide between them; seniority in the room can, and
   a reload never takes the round over. A hidden runner hands it to the other, which carries on from
-  the last snapshot.
+  the last snapshot. A move from the account's other tab is sent to the whole room, never to its
+  own account: the relay drops a frame that reaches only its sender's own tabs, without a word.
 - **A tab whose link gives up reports nothing.** It cannot hear the room, so it cannot know whether
   the others still can; reporting would end a round that everybody else is still playing. It ends
   the round on its own screen with `LOST_ROUND` and Try again. If every starter is down, the round
@@ -2297,12 +2302,17 @@ production fills it. It was built to a plan written the same day, which is not i
 - **The table on screen (`LiveTable.tsx`).** One polite region, placed first in every return so
   React keeps the node from the table to the gate shutting; each failure said once when it begins
   and again only when it comes back. The countdown's digits are `aria-hidden` and said once in
-  words. Levels are buttons in a group, not a `select`. Nothing animates. Every control is 44 px
+  words. Levels are buttons in a group, not a `select`. Nothing animates. When the control the
+  keyboard pressed goes away (▶ Start once the round lands, a chooser, a level), the table itself
+  takes the focus (`tabIndex` -1), never the page; in a toy, Start names the table to the Lab's
+  focus rescue. A stopped round's sentence is a line of its own beside the link's, and
+  `LOST_ROUND` shows only until the link is back. Every control is 44 px
   under `(max-width: 640px), (pointer: coarse)` and 36 px otherwise; a chair's name has a 64 px
   floor and ellipses, so the rigid parts of a chair never crush it to nothing.
 - **The census.** `LIVE_TOYS` is exactly the toys whose source calls `useLiveTable(`; the same
-  reading over every `.tsx` finds the one caller that is not a toy, the dev probe, so its empty
-  answer is about the toys; and `sendsFor` is the counting rule for every toy the registry lists.
+  reading over every `.ts` and `.tsx` in the site, setting aside exactly the toy files it counted,
+  finds the one other caller, the dev probe, so its answer is about the toys and a call in a
+  helper module cannot hide; and `sendsFor` is the counting rule for every toy the registry lists.
 
 ### Where it differs from the plan, and why
 
@@ -2353,6 +2363,36 @@ production fills it. It was built to a plan written the same day, which is not i
   relay does; a referee whose own link blips, with nobody to take over, goes on where it was;
   1,024 × an emoji is not under the cap once the body's overhead is counted, so the test asks the
   boundary from the shape; and commit 3's subject could not begin with `LIVE_TOYS` (commitlint).
+- **From the review round (fixer round 1), each with a test red first:**
+  - **A tab just back in the room waits 1 s before it takes the round** (`BACK_WAIT_MS`). The plan
+    kept §31's step-5 default, "a returning starter claims at once", costing "one handover more".
+    The code showed a worse cost: a starter whose link was out when the round was told came back
+    holding UNCLAIMED, claimed {1, itself} with the lowest id over the real referee's {1, higher},
+    had no snapshot, and so sent a second `go`: the round restarted from nothing on every tab, from
+    a one-second blip at the start press (the hook test: Dee's countdown moved 3 s on, her
+    snapshots read Cy 1, 2, 3 and then Ann 1). From a referee who had gone it resumed from its own
+    snapshot from before the cut and rewound the score. Waited for from any labin, not only from
+    UNCLAIMED, which leaves the second case.
+  - **An account's second tab sends its moves to the room**: addressed to its own account, the
+    relay dropped every one (labDoor.mjs's `reachesAnother`), so a phone beside a laptop that ran
+    the round moved nothing.
+  - **A captain coming back says nothing about the one in between**, who never moved; it was said
+    as "… left".
+  - **The focus goes to the table, not the page**, when the control it was on goes away. The
+    `aria-disabled` lock kept it on Start for the lock's two seconds only, and inside a toy the
+    Lab's focus rescue took an `aria-disabled` Start as gone and moved the focus to Move….
+  - **A stopped round's sentence is its own line**, and a lost round's only until the link is
+    back: in the link's place it hid the link's own line and Try again, and LOST_ROUND stayed 61 s
+    after the server was back.
+  - **Tests the plan named and the build did not reach:** a referee's claim landing before the
+    round's start (`partyCall.hold`), believeGame's held-round rule, the census's reach over `.ts`
+    and over src/gpu files that are not registered demos (plan §3.8 set src/gpu aside; a toy's call
+    in a helper hid from both readings), the region's waking and off-call sentences, and a link
+    sweep whose round endings could never land where they do anything.
+  - **Found and left:** a tab whose start lands after the referee's `go` shows no countdown (the
+    `go` came before the round, measured: Dee's `starting` null while Cy's read 3 s); and a
+    forged pre-start claim by a watcher at a higher epoch makes a tab start from UNCLAIMED and
+    wait for the next re-tell. No tab claims a round it is not a starter of.
 
 ### Measured, 16 Dec 2026
 
@@ -2363,11 +2403,11 @@ machine aborted. Readings come from the DOM and from each page's own WebSocket a
 BroadcastChannel, wrapped before load.
 
 **Tests.** The table's own files: `wire.test.ts` 44, `link.test.ts` 24,
-`useRelayLink.hook.test.ts` 16, `labRelay.test.ts` 5, `useLiveTable.hook.test.ts` 32,
-`LiveTable.render.test.tsx` 31, `liveWords.test.ts` 30, `cursorPlace.test.ts` 19 (a 2,016-case
+`useRelayLink.hook.test.ts` 16, `labRelay.test.ts` 5, `useLiveTable.hook.test.ts` 43,
+`LiveTable.render.test.tsx` 38, `liveWords.test.ts` 30, `cursorPlace.test.ts` 19 (a 2,016-case
 sweep against a frozen copy of the old function), `tour.test.ts` 82 and `ways.test.ts` 10. With
 `chairs.test.ts` (198), `referee.test.ts` (43), `backoff.test.ts` (11) and `livePlay.test.ts` (6),
-that is 551 passed in 14 files. The full suite's count and times are in PR #552.
+that is 569 passed in 14 files (551 before the review round's 11 hook and 7 render tests). The full suite's count and times are in PR #552.
 
 **Mutations, each made once and put back with the file's md5 checked.** Commits 1 to 3: 51 named
 mutations, each 1 to 11 red, plus each of `readBody`'s 25 checks deleted in turn, each red. One
@@ -2401,6 +2441,28 @@ named mutations, each 1 to 25 red. From commit 5 on:
 | the touch block's 44 px before the 36 px                   | 1              |
 | the 44 px under a width query alone                        | 1              |
 | without `overflow-wrap: anywhere` / without `min-width: 0` | 1 each         |
+
+The review round (16 Dec, 17:04 to 17:40 EST), each mutation's log under its fix's commit:
+
+| Mutation                                                                             | Red      |
+| ------------------------------------------------------------------------------------ | -------- |
+| no back wait / the wait from UNCLAIMED only                                          | 5 / 1    |
+| the wait's own settle removed / labin not stamping the time                          | 1 / 5    |
+| a second tab's move to its own account / every move to room                          | 1 / 1    |
+| the captain rule two ways; seated said as stood; gone unsaid                         | 1 each   |
+| lost line kept once back; broke line going; in the link's place; its buttons dropped | 1 each   |
+| no hand-over of the focus / Start naming no place                                    | 2 / 1    |
+| a focus moved out, or dropped, not forgotten / no tabIndex                           | 1 each   |
+| the start ignoring a heard claim                                                     | 2        |
+| a heard claim without the starters check                                             | 1        |
+| the epoch/'' line, the round window, the claim's uid line                            | 1 each   |
+| the call double's hold doing nothing                                                 | 3        |
+| believeGame's held-round rule deleted / every held refused                           | 1 / 20   |
+| the census's set-aside emptied (and three planted helpers)                           | 1 (each) |
+| WAKING_SAID never said / said every render                                           | 1 / 1    |
+| the off-call name never said / said every render                                     | 1 / 1    |
+| roundOver opening without the minute's six                                           | 2        |
+| the sweep's round ends and server outages taken out, each                            | 1        |
 
 "A failure said on every render" loops for ever, so vitest never ends; it was killed at about
 70 s.
@@ -2532,8 +2594,9 @@ looked at before the numbers were believed (kept with the run, not in the reposi
   player's presses on a toy's own pad stay quiet (ledger 30, D24). Whether a live-table toy counts
   as ways.ts's `live`.
 - **The Spades half:** ledger rows 20, 24, 35's second half and the 6A list, with 6a's relay.
-- **OPEN-DECISIONS §31's step-5 defaults stay as they are**: a returning starter claims at once;
-  claims are never answered; 70 s, 1, 2, 4, 8, 15, 15 s and the 60 s round; nothing of the pointer
+- **OPEN-DECISIONS §31's step-5 defaults stay as they are, but one**: a returning starter no
+  longer claims at once, it waits 1 s after its labin (above, and For Evan 28); claims are never
+  answered; 70 s, 1, 2, 4, 8, 15, 15 s and the 60 s round; nothing of the pointer
   over a toy played live; "Reload to play" for `one-table` and `bad-room`; `lab-full`'s "eight
   people".
 - **Firefox and Safari: not reachable here.** The link uses `WebSocket`, timers and
@@ -2589,3 +2652,12 @@ Each one line to overturn.
     its `bye`.
 26. **"Stand up"** is offered on your own chair between rounds.
 27. **Your own chair says "You"**, in the chairs and in every sentence that names it.
+28. **A tab whose link has just come into the room waits 1 s before it takes the round**
+    (`BACK_WAIT_MS`), for a back from whoever holds it. A round whose role is really free is
+    claimed one second later than before.
+29. **A move from your second tab goes to the whole room**, so it reaches your tab that runs the
+    round; every other tab drops a move it does not run.
+30. **When the control the keyboard pressed goes away, the table takes the focus**, and draws the
+    site's focus outline around itself.
+31. **A lost round's sentence shows only until the link is back**, as its own line beside the
+    link's; a broken round's until the next round.
