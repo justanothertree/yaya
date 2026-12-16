@@ -2170,6 +2170,16 @@ PR #529's six step-5 defaults, send on tap's 5, 6, 7 and 13, and the tour's thre
 - Wider than 320 px: Ultimate (332), Hearts and Spades (358) played alone; Gin's hand 8 px past its
   box; Poker's room 11 px past its box in a match.
 - The dock's tooltip-only labels: 👥 N, and the ⚠ crowded chip's reason.
+  ✅ **Built 16 Dec 2026** (branch `claude/call-dock-words`). The 👥 button is named "Who's in this
+  call" whatever the call, and the roster it opens is headed "6 in this call", so a tap says what
+  the number is. From seven on the call the ⚠ is that button's face, "⚠ 7 in call", where it was a
+  span beside it that a thumb could not press; pressing it opens the roster with the reason as its
+  first line ("⚠ Everyone sends their voice to everyone, so each person is handling 6 streams. Big
+  calls can get choppy."), which had been only a tooltip. Measured with Playwright at 375 (touch),
+  820 (coarse rules applied by hand) and 1440, six on the call with 0, 3 and 5 sharing and twelve
+  with 0, 3 and 11: the dock is the same height as on main in all eighteen states, and one button
+  where there were two gives a crowded dock's second row 45 px back at 1440 and 42 at 820.
+  `mobileAudit`, made to name a planted wordless button first, no longer lists 👥.
 - A sharer's 👁 Follow outliving them on the call by up to 20 s (`STALE_MS`).
 - After a finished versus game, somebody standing up turns the winner's line into "Waiting for
   somebody to take the other seat." (`tableLine`).
