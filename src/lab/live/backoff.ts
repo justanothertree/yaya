@@ -3,7 +3,7 @@
  * again after losing it (docs/2026-11-23-lab-live-tables.md, step 5). Pure, and in milliseconds of
  * whatever clock the caller keeps (`performance.now()`), so backoff.test.ts can play a link's whole
  * life, flapping included, without a socket or a timer. The link that keeps the times and opens the
- * sockets is step 6's.
+ * sockets is link.ts (step 6).
  *
  * Nothing here reads chairs.ts's `seq`. A seq can go back (a tab takes a table further into its
  * rounds at a lower seq), so it is never a clock; every time here is the caller's.
@@ -56,11 +56,21 @@ export function nextTry(tries: readonly number[], lostAt: number, now: number): 
   /* ⚠️ AFTER the loss, strictly: a try always opens at least a second after it, so a socket at
      the loss's own clock reading is the one that was lost, and counting it cost the first try */
   const since = tries.filter((t) => t > lostAt).length
-  let at = now + DELAYS[Math.min(since, DELAYS.length - 1)]
+  const at = capAt(tries, now + DELAYS[Math.min(since, DELAYS.length - 1)])
+  return at >= lostAt + LOST_MS ? null : at
+}
+
+/**
+ * The first moment the minute's six lets a socket asked for at `at` open: `at` itself, or, when six
+ * of `tries` are already inside the minute before it, the moment the sixth most recent of them is a
+ * minute old. nextTry asks it of every try after a loss; the link (link.ts) asks it of every other
+ * socket it opens, the first, a press and a reload included, so there is one rule and no way round
+ * it.
+ */
+export function capAt(tries: readonly number[], at: number): number {
   // the sixth most recent socket: until it is a minute old, another would be a seventh
   const recent = tries.filter((t) => t > at - MINUTE).sort((a, b) => b - a)
-  if (recent.length >= TRIES_A_MINUTE) at = Math.max(at, recent[TRIES_A_MINUTE - 1] + MINUTE)
-  return at >= lostAt + LOST_MS ? null : at
+  return recent.length >= TRIES_A_MINUTE ? Math.max(at, recent[TRIES_A_MINUTE - 1] + MINUTE) : at
 }
 
 /** what the link line says, `ms` after the link began to open */
