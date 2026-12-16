@@ -142,9 +142,10 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
    * document, and it was not: in a call of two a page's last 64 px (78 on a phone) sat under it
    * with no way to scroll them clear (16 Dec 2026). So all that ends or is pinned there makes
    * room by these two: the end of every page, the chat screen's composer, a match's corner and
-   * the snake games' chat. Rather than writing the dock's height into those rules as a constant,
-   * publish it: a second line of status text or a longer room name changes this box, and what
-   * clears it should move with it instead of quietly ending up underneath.
+   * its floating chat, the snake games' chat, back to top, the corner pet, and where the Lab lets
+   * Tab bring a control to rest. Rather than writing the dock's height into those rules as a
+   * constant, publish it: a second line of status text or a longer room name changes this box, and
+   * what clears it should move with it instead of quietly ending up underneath.
    *
    * Set above the early return so both tokens still clear when the call ends.
    */
@@ -174,7 +175,10 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
     }
     publish()
     const ro = node ? new ResizeObserver(publish) : null
-    if (node && ro) ro.observe(node)
+    /* ⚠️ THE BORDER BOX, the one `publish` reads. Watched by the default, the content box, a change
+       to the dock's padding or border above or below fired nothing: 150 px more padding and the
+       token stayed at 87px under a dock 237 px tall (16 Dec 2026). */
+    if (node && ro) ro.observe(node, { box: 'border-box' })
     return () => {
       ro?.disconnect()
       delete el.dataset.inCall

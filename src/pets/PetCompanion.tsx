@@ -19,7 +19,9 @@ import { useMotionReduced } from '../ui/useMotion'
  *
  * ⚠️ IT SITS ABOVE WHATEVER ELSE IS PINNED DOWN THERE, using --bottom-guard the way the call dock
  * does — that is 0 on a desktop and the phone's nav bar height on a phone, so it needs no
- * breakpoint and cannot end up underneath the navigation.
+ * breakpoint and cannot end up underneath the navigation. The guard does not include the call's
+ * dock, so in a call it stands one gap above the dock's measured height instead (index.css): from
+ * the guard alone it sat 87 px into the dock at 375 in a call of two (16 Dec 2026).
  *
  * ⚠️ IT WATCHES YOU ACROSS THE WHOLE PAGE, which is what makes a creature in a corner read
  * as company rather than as a sticker. The rig has moved the head and the eyes since the stances
