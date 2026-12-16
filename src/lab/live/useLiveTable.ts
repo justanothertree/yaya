@@ -852,7 +852,15 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
       if (b.t === 'in') {
         const ref = to ?? rr.held.ep.by
         if (ref === '') return
-        linkRef.current.send({ ...head, t: 'in', k: rr.k++, i: b.i }, ref, key)
+        /* ⚠️ NEVER ADDRESSED TO MY OWN ACCOUNT: a frame that reaches only its sender's own tabs is
+           dropped by the relay without a word (labDoor.mjs's reachesAnother), so the moves of an
+           account's second tab, while its first runs the round, went nowhere. To the room it
+           reaches my running tab too, and every other tab drops an `in` it does not run */
+        linkRef.current.send(
+          { ...head, t: 'in', k: rr.k++, i: b.i },
+          ref === meRef.current ? null : ref,
+          key,
+        )
         return
       }
       /* only the tab that runs the round speaks for its referee */

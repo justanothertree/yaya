@@ -910,6 +910,26 @@ describe('one account, several tabs', () => {
     for (const t of all) expect(t.v.referee).toEqual({ e: 1, by: ANN })
   })
 
+  it('the input of the account’s tab that does not run reaches the one that does, and no other toy', async () => {
+    const { ann, ann2, cy, all } = await satTwice()
+    await start(cy, 1)
+    await play(all, 2)
+    expect(runners(all)).toEqual(['ann'])
+    const unheard = relay.unheard.length
+    cy.input('from cy')
+    ann2.input('from ann2')
+    await run(300)
+    expect(heardFrom(ann, CY, 'in').map((x) => (x.b as { i: unknown }).i)).toEqual(['from cy'])
+    expect(heardFrom(ann, ANN, 'in').map((x) => (x.b as { i: unknown }).i)).toEqual(['from ann2'])
+    for (const t of all) if (t !== ann) expect(t.g.bodies.filter((x) => x.b.t === 'in')).toEqual([])
+    expect(relay.unheard.length).toBe(unheard)
+    /* and a tab of another account still addresses the referee's account alone */
+    const cyIn = relay.delivered.filter(
+      (x) => x.f.type === 'lab' && x.f.uid === CY && (x.f.d as string).includes('"in"'),
+    )
+    expect(new Set(cyIn.map((x) => x.to))).toEqual(new Set([ann.sock(), ann2.sock()]))
+  })
+
   it('one person alone with computers on two tabs: each visible tab runs its own copy; once a watcher is let in, only the older keeps running', async () => {
     /* Bo hosts the call's table, but the game server will not have his link */
     const bo = tab('bo', BO)
