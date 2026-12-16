@@ -791,11 +791,6 @@ html:has(.lab-bus-line.is-pinned) {
   .lab-tour-auto-box {
     min-height: 44px;
   }
-  /* a live table's every control (step 6): in this block, never a width-only one, because a width
-     query is not a pointer and a tablet held in the hand is coarse at any width (CLAUDE.md §6) */
-  .live-btn {
-    min-height: 44px;
-  }
 }
 
 /* ── bike trials ─────────────────────────────────────────────────── */
@@ -8008,9 +8003,23 @@ html:has(.lab-chat.is-floating) .match-send {
   flex-wrap: wrap;
   gap: 0.25rem;
 }
+/* min-width: 0 and words that break anywhere: a chair is 144 px at its narrowest, and "Move
+   {a forty-character name} here" ran 17 px past it, held open by its longest word (measured on
+   the dev call at 375) */
 .live-btn {
   min-height: 36px;
+  min-width: 0;
   padding: 0.35rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+/* ⚠️ 44 px wherever a thumb is likely, in the Lab's touch query (a width OR a coarse pointer: a
+   width query is not a pointer, CLAUDE.md §6) — and HERE, AFTER the 36 px above. It sat in the
+   touch block near the top of this file once, and the 36 px written later at the same specificity
+   won: measured 36 at 320 and at 375 with touch */
+@media (max-width: 640px), (pointer: coarse) {
+  .live-btn {
+    min-height: 44px;
+  }
 }
 .live-btn.btn-ghost[aria-pressed='true'] {
   background: color-mix(in oklab, var(--accent), transparent 78%);

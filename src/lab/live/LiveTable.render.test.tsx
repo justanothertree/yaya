@@ -623,23 +623,59 @@ describe('the one status region', () => {
 })
 
 describe('lab.css: the table’s controls are 44 px wherever a thumb is likely', () => {
-  /** the existing block that holds the Lab's touch sizes, a width query OR a coarse pointer */
-  const coarse = (() => {
-    const head = '@media (max-width: 640px), (pointer: coarse) {'
-    const at = labCss.indexOf(head)
-    let depth = 0
-    for (let i = at + head.length - 1; i < labCss.length; i++) {
-      if (labCss[i] === '{') depth++
-      else if (labCss[i] === '}' && --depth === 0) return labCss.slice(at, i + 1)
+  /** the Lab's touch sizes: a width query OR a coarse pointer */
+  const COARSE = '(max-width: 640px), (pointer: coarse)'
+  /**
+   * Every rule in lab.css in source order, with the media it sits in ('' for none): what the
+   * cascade reads. ⚠️ ORDER IS THE POINT. A 44 px in the touch block lost to a 36 px written later
+   * in the file at the same specificity, and the browser measured 36 at 320 and at 375 with touch
+   * while a test that only asked whether the touch block held 44 px stayed green.
+   */
+  const rules = (() => {
+    const out: { media: string; sel: string[]; body: string }[] = []
+    const walk = (css: string, media: string) => {
+      let i = 0
+      while (i < css.length) {
+        const open = css.indexOf('{', i)
+        if (open < 0) break
+        const head = css.slice(i, open).trim()
+        let depth = 1
+        let j = open + 1
+        for (; j < css.length && depth > 0; j++) {
+          if (css[j] === '{') depth++
+          else if (css[j] === '}') depth--
+        }
+        const inner = css.slice(open + 1, j - 1)
+        if (head.startsWith('@media')) walk(inner, head.slice('@media'.length).trim())
+        else if (!head.startsWith('@'))
+          out.push({ media, sel: head.split(',').map((x) => x.trim()), body: inner })
+        i = j
+      }
     }
-    return ''
+    /* comments first: one may hold a brace */
+    walk(labCss.replace(/\/\*[\s\S]*?\*\//g, ''), '')
+    return out
   })()
+  /** the last value a plain `.c` rule gives `prop`, with the touch block's media on or off */
+  const effective = (c: string, prop: string, touch: boolean) => {
+    let v: string | null = null
+    for (const r of rules) {
+      if (r.media !== '' && !(touch && r.media === COARSE)) continue
+      if (!r.sel.includes(`.${c}`)) continue
+      const m = new RegExp(`(?:^|;|\\s)${prop}:\\s*([^;]+)`).exec(r.body)
+      if (m) v = m[1].trim()
+    }
+    return v
+  }
 
-  it('every control the table draws carries a class sized in the coarse block, at 44 px', () => {
+  it('the walk reads the file: it finds the touch block and the table’s rules', () => {
+    expect(rules.length).toBeGreaterThan(500)
+    expect(rules.some((r) => r.media === COARSE)).toBe(true)
+    expect(rules.some((r) => r.sel.includes('.live-chair-name'))).toBe(true)
+  })
+
+  it('every control the table draws ends up 44 px under the touch block, and 36 px without it', () => {
     const on = { phase: 'on' as const, starters: [ANN, null, BO, null] }
-    const sized = (c: string) =>
-      new RegExp(`\\.${c}\\b[^{}]*\\{[^}]*min-height:\\s*44px`).test(coarse)
-    expect(coarse).toContain('(pointer: coarse)')
     let seen = 0
     for (const s of [
       viewOf(ANN, tableOf(ANN, [ANN, null, BO, null], [BO])),
@@ -651,12 +687,27 @@ describe('lab.css: the table’s controls are 44 px wherever a thumb is likely',
       mount(s)
       if (button(ADD_COMPUTER)) fireEvent.click(button(ADD_COMPUTER)!)
       for (const b of buttons()) {
-        expect([...b.classList].some(sized), b.outerHTML).toBe(true)
+        const live = [...b.classList].filter((c) => c.startsWith('live-'))
+        expect(
+          live.some((c) => effective(c, 'min-height', true) === '44px'),
+          b.outerHTML,
+        ).toBe(true)
+        expect(
+          live.some((c) => effective(c, 'min-height', false) === '36px'),
+          b.outerHTML,
+        ).toBe(true)
         seen++
       }
       cleanup()
     }
     expect(seen).toBeGreaterThan(10)
+  })
+
+  it('a button’s words may break anywhere, so a forty-character name fits a 144 px chair', () => {
+    /* measured on the dev call at 375 with touch: "Move Bartholomew Annalise
+       Featherstonehaugh-W here" ran 17 px past its chair, whose longest word it could not break */
+    expect(effective('live-btn', 'overflow-wrap', false)).toBe('anywhere')
+    expect(effective('live-btn', 'min-width', false)).toBe('0')
   })
 
   it('a chair’s name has a floor in px, so it ellipses rather than vanishes', () => {
