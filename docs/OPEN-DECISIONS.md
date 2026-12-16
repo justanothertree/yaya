@@ -2156,7 +2156,12 @@ answer.**
 PR #529's six step-5 defaults, send on tap's 5, 6, 7 and 13, and the tour's three of 30 Nov, all in
 §31's "Still open", stay open.
 
-### Queued by Evan for the week of 14 Dec, not built yet
+### Queued by Evan for the week of 14 Dec: ✅ all built and released 16 Dec 2026
+
+Each went out in its own PR, built test-first and checked by an independent recheck: the dock and
+the page bottom in #553 and #557, the 320 px widths in #554, the dock's labels in #555, the stale
+Follow in #556 and the winner's line in #551. The defaults each PR chose are in its "For Evan"
+list and stand until overturned.
 
 - The call dock covering the bottom of the page, and the Lab's floating said-line sitting under the
   dock in a call (`.match-send.is-said` ignores `--dock-h`).
@@ -2216,6 +2221,13 @@ PR #529's six step-5 defaults, send on tap's 5, 6, 7 and 13, and the tour's thre
   follows an idle sharer gets their settings only at the sharer's next change.
 - After a finished versus game, somebody standing up turns the winner's line into "Waiting for
   somebody to take the other seat." (`tableLine`).
+  ✅ **Built 16 Dec 2026** (branch `claude/lab-winner-line-stays`). `tableLine` asked about the
+  seats before it asked whether the game was over, so a result lasted only while both seats were
+  full; and changing the order alone was not enough, because the result named whoever sits in a
+  seat now (the winner standing up read "🏆 Empty seat wins"). Each tab now keeps who sat as the
+  game finished (`Room.playedBy`, tab-local, never sent) and the line names them until the next
+  game; Four in a row's own line asks in the same order. A game still going keeps #542's words.
+  The note is in `docs/2026-12-11-lab-call-table-empty-seat.md`.
 
 The two relay tests that flake under load (`scripts/relay-park-owner.test.mjs`,
 `server/lib/parkHost.test.mjs`) are the Main thread's.
