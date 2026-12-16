@@ -2306,9 +2306,12 @@ production fills it. It was built to a plan written the same day, which is not i
   words. Levels are buttons in a group, not a `select`. Nothing animates. When the control the
   keyboard pressed goes away (▶ Start once the round lands, a chooser, a level), the table itself
   takes the focus (`tabIndex` -1), never the page; in a toy, Start names the table to the Lab's
-  focus rescue. A stopped round's sentence is a line of its own beside the link's, and
-  `LOST_ROUND` shows only until the link has come back since the loss: a round lost with the tab's
-  own link in keeps it until the next round. Every control is 44 px
+  focus rescue. A stopped round's sentence is a line of its own beside the link's, and a lost
+  round's shows only until the link has come back since the loss: a round lost with the tab's own
+  link in keeps it until the next round. Who lost it is decided when the loss lands: `LOST_ROUND`
+  ("The game server didn't come back…") while this tab's link is out, `ROUND_LOST_HERE` ("This
+  round couldn't carry on…") while it is in, and a link that drops afterwards does not change
+  which. Every control is 44 px
   under `(max-width: 640px), (pointer: coarse)` and 36 px otherwise; a chair's name has a 64 px
   floor and ellipses, so the rigid parts of a chair never crush it to nothing.
 - **The census.** `LIVE_TOYS` is exactly the toys whose source calls `useLiveTable(`; the same
@@ -2406,6 +2409,16 @@ production fills it. It was built to a plan written the same day, which is not i
     the game moving to a tab that has heard none), and that tab's screen then said nothing about
     the round stopping. The line now goes only once the link has come back since the loss (For
     Evan 31).
+- **From the review's third round (fixer round 3), with a test red first:**
+  - **A round lost with the tab's own link in no longer blames the game server.** Round 2 kept
+    that round's line in `LOST_ROUND`'s words, "The game server didn't come back", and the hook
+    reports exactly that loss when the server did nothing: the review's hook probe hid the tab
+    running the game before its first snapshot with the relay up, and every tab, every link in,
+    said the game server had not come back. The words are now chosen when the loss lands and kept
+    with the round: `LOST_ROUND` while the link is out, `ROUND_LOST_HERE` while it is in, the
+    line and the region alike (For Evan 32). One consequence, measured: the starter who presses
+    Try again after an outage and claims with no snapshot now reads `ROUND_LOST_HERE`, after her
+    link's own line had already said `LOST_ROUND` while the round was on.
 
 ### Measured, 16 Dec 2026
 
@@ -2488,6 +2501,16 @@ The review's second round (16 Dec, 18:09 to 18:21 EST), logs under live6-notes/r
 | never hidden / 'out' not remembered / the first render's link not counted   | 2 each |
 | an earlier round's 'out' carried into the next                              | 1      |
 
+The review's third round (16 Dec, 18:45 to 18:49 EST), logs under live6-notes (`r3-*`):
+
+| Mutation                                                                      | Red |
+| ----------------------------------------------------------------------------- | --- |
+| a lost round always `LOST_ROUND` (round 2's words)                            | 1   |
+| the cause following the link after the loss / re-read from it on every render | 1   |
+| the cause never the server's / inverted when the loss lands                   | 2   |
+| the region saying `LOST_ROUND` for any lost round                             | 1   |
+| the last round's record carried into this one                                 | 1   |
+
 "A failure said on every render" loops for ever, so vitest never ends; it was killed at about
 70 s.
 
@@ -2564,7 +2587,14 @@ clean. The `.live-*` rules do ship, in the CSS bundle, as every rule in lab.css 
      and the round was lost with her own link in. 12 s later, her chair ● and ▶ Start offered, her
      table showed `LOST_ROUND`; with fixer round 1's `LiveTable.tsx` swapped in it showed only
      "You set this table…", the region having said it once. Bo and Al, whose links came back after
-     the loss, showed it in neither run.
+     the loss, showed it in neither run. Run again on the third round's fix (18:54 to 18:55): Al
+     and Bo said `LOST_ROUND` while their links were out and hid it once back, and Ann, whose own
+     claim lost the round with her link in, showed and said `ROUND_LOST_HERE`.
+   - **The game lost with every link in** (18:52 to 18:54, the third review round): the relay
+     up throughout, the tab running the game hidden the moment its own footer said so, inside the
+     countdown. Three runs on the second round's `LiveTable.tsx`: all three tabs, each time,
+     showed and said `LOST_ROUND`. Three runs on the fix: all three tabs showed and said
+     `ROUND_LOST_HERE`, and never `LOST_ROUND`.
 8. **Break** (15:31, sampled again at 15:38): `ROUND_BROKE` was said once on each tab, and the
    next round was played to a result. Sampled every 50 ms, the runner's tab showed it 122 to
    141 ms after the press and Ann's 843 to 929 ms after, the host's pace. In the first run, polled
@@ -2616,6 +2646,12 @@ The second sweep (15:46 to 15:47) read:
 A screenshot of the table was taken in every phase at every width, before and after the fix, and
 looked at before the numbers were believed (kept with the run, not in the repository).
 
+The third review round's sentence was read the same way (18:58 to 18:59): the captain (41
+characters) and a watcher, in `ROUND_LOST_HERE` at 1440, 820 with the coarse rules (5,532
+characters), 320 and 375 with touch. The planted faults were named at every width; every real
+figure was 0; buttons were 44 px, 36 px at 1440; and the 320 screenshot showed the sentence on
+two lines inside the table.
+
 ### Left
 
 - **Step 7:** the first toy on `LIVE_TOYS` (Stackfall), its `onClaim`/`onBody`/`onOver`, and
@@ -2655,8 +2691,8 @@ Each one line to overturn.
 6. **The referee re-tells its claim every 10 s during a round.**
 7. **A tab whose own link gives up ends the round on its own screen only**, with Try again; the
    captain alone has **End this round for everyone** under "The game server didn't come back…".
-8. **A round that stopped says why on every tab**, ROUND_BROKE or LOST_ROUND, once to a screen
-   reader.
+8. **A round that stopped says why on every tab**, ROUND_BROKE, LOST_ROUND or ROUND_LOST_HERE,
+   once to a screen reader.
 9. **heldSeat holds from the call's start while you are a starter; livePlay from your tab's first
    believed claim.** Both end when the round ends for you.
 10. **▶ Start shows "Starting…" and does nothing for 2 s after a press**, keeping keyboard focus.
@@ -2693,3 +2729,6 @@ Each one line to overturn.
 31. **A lost round's sentence shows only until the link has come back since the loss** (a round
     lost with your own link in keeps it until the next round), as its own line beside the
     link's; a broken round's until the next round.
+32. **A round lost while your own link is in says "This round couldn't carry on, so it was lost.
+    The table is still here."** (`ROUND_LOST_HERE`), naming no cause; "The game server didn't come
+    back…" is kept for a loss that lands while your link is out.
