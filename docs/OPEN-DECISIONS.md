@@ -2177,6 +2177,17 @@ PR #529's six step-5 defaults, send on tap's 5, 6, 7 and 13, and the tour's thre
   middle name. At 1440, and at 820 with touch, nothing moves. Layout only: no rules module changed.
 - The dock's tooltip-only labels: 👥 N, and the ⚠ crowded chip's reason.
 - A sharer's 👁 Follow outliving them on the call by up to 20 s (`STALE_MS`).
+  ✅ **Built 16 Dec 2026** (branch `claude/call-share-liveness`), with the other direction PR #550
+  found in the same store: an idle sharer's 👁 went 20–25 s after they shared, while they were
+  still sharing. Somebody the call takes off its roster (Leave, a closed tab) now takes their 👁
+  and any follow of theirs with them at once, in under a second on the dev call with the click
+  included, where it stayed 17–19 s and the follower's visualiser then read "Stop following
+  Someone" for the rest of the call. A shared window is offered again every 5 s, twelve messages a
+  minute a window, so an idle share stays (60 s measured) and a tab arriving late sees it within
+  5 s, where it saw nothing in 15. A crashed tab still goes by the sweep, 20–25 s after its last
+  word, and its follow now goes with it. Found on the way, not changed: the store's `ask` on
+  arrival runs when the app loads, outside any call, so it reaches nobody, and a late joiner who
+  follows an idle sharer gets their settings only at the sharer's next change.
 - After a finished versus game, somebody standing up turns the winner's line into "Waiting for
   somebody to take the other seat." (`tableLine`).
 
