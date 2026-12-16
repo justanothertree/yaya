@@ -56,20 +56,29 @@ export const GHOST_CALLS: readonly string[] = ['useCallGhosts(']
 
 /**
  * The Lab toys whose module source contains one of `calls`, sorted — and the toy files that do but
- * that the registry does not name, which a caller should expect to be none.
+ * that the registry does not name, which a caller should expect to be none. `files` is the paths,
+ * from the repository, of the toy modules it counted: everything the census accounts for, so that a
+ * caller anywhere else in the site can be asked about (ways.test.ts's reach).
  */
-export function callersOf(calls: readonly string[]): { ids: string[]; unnamed: string[] } {
+export function callersOf(calls: readonly string[]): {
+  ids: string[]
+  unnamed: string[]
+  files: string[]
+} {
   const ids = new Set<string>()
   const unnamed: string[] = []
+  const files: string[] = []
   for (const [path, src] of Object.entries(sources)) {
     if (!calls.some((c) => src.includes(c))) continue
     const file = path.split('/').pop()!.replace('.tsx', '')
     const demo = [...fileOf].find(([, f]) => f === file)?.[0]
     const id = demo && idOf.get(demo)
-    if (id) ids.add(id)
-    else unnamed.push(file)
+    if (id) {
+      ids.add(id)
+      files.push(new URL(path, 'file:///src/lab/social/__fixtures__/').pathname.slice(1))
+    } else unnamed.push(file)
   }
-  return { ids: [...ids].sort(), unnamed }
+  return { ids: [...ids].sort(), unnamed, files: files.sort() }
 }
 
 /** the toys with a call table */

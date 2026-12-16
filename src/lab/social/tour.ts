@@ -376,7 +376,7 @@ export const GHOST_TOYS: ReadonlySet<string> = new Set(toysWith('ghosts'))
 /**
  * The toys with a live table (step 6's useLiveTable): the game itself runs in one tab and reaches
  * the others through the relay, and arriving on one seats you through the call. Hand-written, and
- * held to the sources by the census in ways.test.ts, which reads which toys call useLiveTable(.
+ * held to the sources by the census in ways.test.ts, which reads which toys call the table's hook.
  *
  * Empty in this build, so the live table ships dark. Spades is left off it until its own half
  * lands (6A, question 6): a toy goes on this list in the same commit as its call to the hook.
