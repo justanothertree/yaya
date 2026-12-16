@@ -1853,6 +1853,15 @@ html:has(.lab-bus-line.is-pinned) {
   border: 1px solid var(--border);
   min-height: 260px;
 }
+/* ⚠️ BELOW 360 PX THE FELT'S EDGE NARROWS. The board is five whole cards and their gaps, 249 px,
+   and with 16 px of felt and a 1 px border a side the table could not be narrower than 283, where
+   a 320 px phone gives the room 272: it ran 11 px past `.lab`, alone and in a match, once a hand
+   was dealt. 8 px a side makes it 267 and leaves the cards whole. */
+@media (max-width: 359.98px) {
+  .pk-table {
+    padding: 1rem 8px;
+  }
+}
 .pk-table .muted {
   color: #b9dcc7;
 }
@@ -2925,6 +2934,25 @@ div.beat-banner {
   font-weight: 800;
   line-height: 1;
   cursor: pointer;
+}
+/* ⚠️ BELOW 360 PX THE BOARD TIGHTENS. Nine cells across at 26 px, with 8 px round and between the
+   boards and 3 and 4 px inside them, are 308 px at their narrowest, and a 320 px phone gives the
+   room 272: the board set the page's width, 332 px. At a fingertip's 24 px, with 4 px round and
+   between the boards and 2 and 3 px inside them, it is 262, and the cells come out 25 px at 320.
+   From 360 up it is the board it was: 375 has 327 px for it and cells of 28. */
+@media (max-width: 359.98px) {
+  .ut-big {
+    gap: 4px;
+    padding: 4px;
+  }
+  .ut-small {
+    gap: 2px;
+    padding: 3px;
+  }
+  .ut-cell {
+    min-width: 24px;
+    min-height: 24px;
+  }
 }
 .ut-cell[aria-disabled='true'] {
   cursor: default;
@@ -4099,6 +4127,15 @@ div.beat-banner {
 .ht-scores {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+/* a match names its seats after people, and "Robin (computer)" is one 85 px word: four columns on a
+   phone left each name 36 px at 320 and 48 at 375, and the names ran 37 and 23 px out of their
+   cells. Two rows of two give them 106 and 133. Alone the seats are You, West, North and East,
+   which four columns hold, so a game alone keeps its one row. */
+@media (max-width: 560px) {
+  .ht-scores.is-named {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .ht-table {
   display: grid;
   grid-template-columns: 4.5rem 1fr 4.5rem;
@@ -4166,30 +4203,69 @@ div.beat-banner {
 .ht-played.is-s3 {
   transform: translate(30%, -50%);
 }
-/* thirteen cards across a phone: they overlap, each keeping a sliver wider than a fingertip's
-   minimum. `contain: inline-size` matters: without it the row's smallest width is all thirteen
-   cards side by side, every container above it grew to fit, and the page scrolled sideways 233px */
-.ht-hand {
+/* A fanned hand, Hearts', Spades' and Gin's (src/gpu/Fan.tsx): the cards overlap, every one but a
+   row's last showing a slice of itself at least --slice wide, a fingertip or more, and the last its
+   whole --face, a .pk-card's width. `contain: inline-size` matters: without it the row's smallest
+   width is all its cards side by side, every container above it grew to fit, and the page scrolled
+   sideways 233px.
+
+   ⚠️ AND A HAND THAT ONE ROW CANNOT HOLD TAKES TWO. Containing the row kept it from widening the
+   page's grid; it never stopped the cards drawing past the hand. One row of n is (n − 1) slices and
+   a face, and a 320 px phone gives the hand 272: thirteen cards at 24 px need 334, Gin's ten at 26
+   need 280, so Hearts and Spades laid the page out 358 px wide and Gin's hand ran 8 px past its box
+   (34 with eleven). At 375 thirteen still ran 7 px over.
+   So --over is how far one row would run past the hand, negative while it fits, and two clamps make
+   it a switch. The .fan-break after the first half takes no width at all until one row cannot hold
+   the hand, then a whole line, so thirteen go seven over six; and the card before it shows its whole
+   face, as a row's last card must. A switch rather than a media query, because whether a row holds
+   depends on how many cards are left as much as on the width: ten fit at 320, thirteen do not at
+   375. Each card grows from its slice to 50 px, which is the one row the hand always had, to the
+   pixel, wherever one row fits. */
+.ht-hand,
+.sd-hand,
+.gn-hand {
+  --over: calc((var(--fan-n) - 1) * var(--slice) + var(--face) - 100%);
   display: flex;
-  padding: 0.75rem 0 0.25rem;
+  flex-wrap: wrap;
+  /* a picked card rises 14 px: half that either side of the break's empty line, and it clears the
+     row above */
+  row-gap: 7px;
   width: 100%;
-  max-width: 680px;
   contain: inline-size;
+}
+.ht-mine,
+.sd-mine,
+.gn-mine {
+  flex: 1 1 var(--slice);
+  min-width: var(--slice);
+  max-width: 50px;
+}
+.ht-mine:last-child,
+.sd-mine:last-child,
+.gn-mine:last-child {
+  flex: 0 0 auto;
+}
+.fan-break {
+  flex-basis: clamp(0px, var(--over) * 1000, 100%);
+}
+:is(.ht-mine, .sd-mine, .gn-mine):has(+ .fan-break) {
+  min-width: clamp(var(--slice), var(--slice) + var(--over) * 1000, var(--face));
+}
+.ht-hand {
+  --slice: 24px;
+  --face: 46px;
+  padding: 0.75rem 0 0.25rem;
+  max-width: 680px;
 }
 .ht-mine {
   /* every card positioned, so they stack in hand order: a lifted card is transformed, and a
      transformed card would otherwise paint over its right-hand neighbour and take its taps */
   position: relative;
-  flex: 0 1 50px;
-  min-width: 24px;
   padding: 0;
   border: 0;
   background: none;
   cursor: pointer;
   transition: transform 0.12s;
-}
-.ht-mine:last-child {
-  flex: 0 0 auto;
 }
 .ht-mine.is-picked {
   transform: translateY(-14px);
@@ -4726,26 +4802,21 @@ div.beat-banner {
   border: 2px dashed rgb(255 255 255 / 0.35);
   border-radius: 6px;
 }
-/* eleven cards across a phone: they overlap, each keeping a slice wider than a fingertip's minimum */
+/* eleven cards across a phone: they overlap, each keeping a slice wider than a fingertip's minimum,
+   in two rows where one cannot hold them (a fanned hand: the rules are with Hearts', .ht-hand) */
 .gn-hand {
-  display: flex;
+  --slice: 26px;
+  --face: 46px;
   padding: 0.9rem 0 0.25rem;
-  width: 100%;
   max-width: 620px;
-  contain: inline-size;
 }
 .gn-mine {
   position: relative;
-  flex: 0 1 50px;
-  min-width: 26px;
   padding: 0;
   border: 0;
   background: none;
   cursor: pointer;
   transition: transform 0.12s;
-}
-.gn-mine:last-child {
-  flex: 0 0 auto;
 }
 .gn-mine.is-picked {
   transform: translateY(-14px);
@@ -6281,9 +6352,12 @@ div.beat-banner {
 .sd-scores {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+/* the side seats give way to the middle one's name, down to their own card: "Robin (partner)" holds
+   a 57 px word, and at 5.5rem a side a 320 px phone left the middle 56, so the table ran 1 px past
+   its room. Wherever there is room the sides are 5.5rem, as before. */
 .sd-table {
   display: grid;
-  grid-template-columns: 5.5rem 1fr 5.5rem;
+  grid-template-columns: minmax(min-content, 5.5rem) 1fr minmax(min-content, 5.5rem);
   grid-template-rows: auto minmax(9.5rem, auto);
   gap: 0.5rem;
   padding: 0.75rem;
@@ -6369,25 +6443,20 @@ div.beat-banner {
   font-size: 1.4rem;
   font-variant-numeric: tabular-nums;
 }
-/* thirteen cards across a phone, overlapping; contained so the row's width never pushes the page */
+/* thirteen cards across a phone, overlapping, in two rows where one cannot hold them: a fanned
+   hand, laid out by the rules with Hearts' (.ht-hand) */
 .sd-hand {
-  display: flex;
+  --slice: 24px;
+  --face: 46px;
   padding: 0.75rem 0 0.25rem;
-  width: 100%;
   max-width: 680px;
-  contain: inline-size;
 }
 .sd-mine {
   position: relative;
-  flex: 0 1 50px;
-  min-width: 24px;
   padding: 0;
   border: 0;
   background: none;
   cursor: pointer;
-}
-.sd-mine:last-child {
-  flex: 0 0 auto;
 }
 .sd-mine.is-dim .pk-card {
   filter: brightness(0.6);

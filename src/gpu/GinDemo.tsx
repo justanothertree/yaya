@@ -25,6 +25,7 @@ import { MatchChallenge } from '../lab/matches/MatchChallenge'
 import { useSignedIn } from '../lab/matches/useSignedIn'
 import { otherName } from '../lab/matches/words'
 import { myHidden } from '../lab/matches/cloud'
+import { Fan } from './Fan'
 
 const LEVEL_NAMES: Record<Level, string> = { easy: 'Easy', hard: 'Hard' }
 const FELT_NAMES: Record<Saved['felt'], string> = { green: 'Green', blue: 'Blue', red: 'Red' }
@@ -305,7 +306,7 @@ function GinAlone() {
         </div>
       </div>
 
-      <div
+      <Fan
         className="gn-hand"
         role="group"
         aria-label="Your hand, melds first. Left and right arrows move along it; Enter picks a card to discard."
@@ -330,7 +331,7 @@ function GinAlone() {
             <Face c={c} tint={saved.melds && meld >= 0 ? meld : undefined} />
           </button>
         ))}
-      </div>
+      </Fan>
       <div className="lab-controls">
         {picked !== null && myTurn && hand.phase === 'discard' && (
           <>
@@ -554,7 +555,7 @@ function GinMatch({ lm }: { lm: LabMatch }) {
             </div>
           )}
           {mine && !g.between && (
-            <div
+            <Fan
               className="gn-hand"
               role="group"
               aria-label="Your hand, melds first. Left and right arrows move along it; Enter picks a card to discard."
@@ -578,7 +579,7 @@ function GinMatch({ lm }: { lm: LabMatch }) {
                   <Face c={c} tint={saved.melds && meld >= 0 ? meld : undefined} />
                 </button>
               ))}
-            </div>
+            </Fan>
           )}
           {picked !== null && throwing && (
             <div className="lab-controls">
