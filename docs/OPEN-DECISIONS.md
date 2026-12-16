@@ -2169,6 +2169,12 @@ PR #529's six step-5 defaults, send on tap's 5, 6, 7 and 13, and the tour's thre
   call nothing moves.
 - Wider than 320 px: Ultimate (332), Hearts and Spades (358) played alone; Gin's hand 8 px past its
   box; Poker's room 11 px past its box in a match.
+  ✅ **Built 16 Dec 2026** (branch `claude/lab-toys-320`). All five fit a 320 px phone, alone and in
+  a match: no sideways scroll, nothing past its own box, every control 24 px or more. Below 360 px
+  Ultimate's cells are 24 px with tighter gaps (25 px at 320) and Poker's felt is 8 px a side. A
+  hand one row cannot hold takes two, seven over six for thirteen cards, at 375 as well as 320.
+  Hearts' match scores are two by two at 560 px and under, and Spades' side seats give way to the
+  middle name. At 1440, and at 820 with touch, nothing moves. Layout only: no rules module changed.
 - The dock's tooltip-only labels: 👥 N, and the ⚠ crowded chip's reason.
   ✅ **Built 16 Dec 2026** (branch `claude/call-dock-words`). The 👥 button is named "Who's in this
   call" whatever the call, and the roster it opens is headed "6 in this call", so a tap says what

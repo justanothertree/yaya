@@ -32,6 +32,7 @@ import { MatchChallenge } from '../lab/matches/MatchChallenge'
 import { useSignedIn } from '../lab/matches/useSignedIn'
 import { otherName } from '../lab/matches/words'
 import { myHidden } from '../lab/matches/cloud'
+import { Fan } from './Fan'
 
 const LEVEL_NAMES: Record<Level, string> = { easy: 'Easy', fair: 'Fair', hard: 'Hard' }
 const FELT_NAMES: Record<Saved['felt'], string> = { green: 'Green', blue: 'Blue', red: 'Red' }
@@ -402,7 +403,7 @@ function SpadesAlone() {
         </div>
       )}
 
-      <div
+      <Fan
         className="sd-hand"
         role="group"
         aria-label="Your hand. Left and right arrows move along it; Enter plays a card."
@@ -429,7 +430,7 @@ function SpadesAlone() {
             </button>
           )
         })}
-      </div>
+      </Fan>
       <div className="lab-controls">
         {phase === 'between' && (
           <button className="btn" onClick={() => nextHand()}>
@@ -663,7 +664,7 @@ function SpadesMatch({ lm }: { lm: LabMatch }) {
         </div>
       )}
       {hand && !g.over && lm.view?.status !== 'finished' && (
-        <div className="sd-hand" role="group" aria-label="Your hand">
+        <Fan className="sd-hand" role="group" aria-label="Your hand">
           {mine.map((c) => {
             const ok = playable.has(c)
             return (
@@ -678,7 +679,7 @@ function SpadesMatch({ lm }: { lm: LabMatch }) {
               </button>
             )
           })}
-        </div>
+        </Fan>
       )}
       <p className="muted lab-hint">
         Spades by turns, to {g.target}:{' '}
