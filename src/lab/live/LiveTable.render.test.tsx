@@ -622,6 +622,30 @@ describe('the one status region', () => {
   })
 })
 
+describe('the captain changing hands', () => {
+  it('an earlier captain coming back says nothing about the one in between, who never moved; one who goes is said', async () => {
+    const v = { me: CY, name: (id: string) => NAMES[id] ?? null }
+    const on = { phase: 'on' as const, starters: [ANN, BO, CY, null] }
+    for (const round of [on, {}]) {
+      const seats = [ANN, BO, CY, null]
+      const m = mount(viewOf(CY, tableOf(CY, seats, [BO], round)))
+      const l = listen()
+      /* Ann's tab was hidden a moment, or she reloaded: she is back, and captains again */
+      m.again(viewOf(CY, tableOf(CY, seats, [ANN, BO], round)))
+      await flush()
+      expect(l.said.filter((s) => s.includes(NAMES[BO]))).toEqual([])
+      expect(shown()).toContain(captainWords(v, ANN))
+      /* and Ann going for real is said, naming Bo */
+      m.again(viewOf(CY, tableOf(CY, seats, [BO], round)))
+      await flush()
+      expect(l.times(`${NAMES[ANN]} left, so ${NAMES[BO]} sets the table now.`)).toBe(1)
+      expect(l.said).toHaveLength(1)
+      l.off()
+      cleanup()
+    }
+  })
+})
+
 describe('lab.css: the table’s controls are 44 px wherever a thumb is likely', () => {
   /** the Lab's touch sizes: a width query OR a coarse pointer */
   const COARSE = '(max-width: 640px), (pointer: coarse)'

@@ -179,8 +179,12 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
       if (waking && !was.waking) words.push(WAKING_SAID)
       for (const f of failures) if (!was.failures.has(f)) words.push(f)
       if (was.captain !== null && captain !== was.captain) {
-        const how = here.has(was.captain) && !seated.has(was.captain) ? 'stood' : 'left'
-        const gone = captainGoneWords(v, was.captain, how, captain)
+        /* ⚠️ NOTHING WHEN THE OLD CAPTAIN IS STILL HERE AND SEATED: an earlier chair's captain came
+           back (a reload, or a tab hidden a moment), and the one in between never moved. Said as
+           "left", it named a friend who was sitting at the table (measured on the stub). The
+           table's line already says who sets it */
+        const how = !here.has(was.captain) ? 'left' : !seated.has(was.captain) ? 'stood' : null
+        const gone = how && captainGoneWords(v, was.captain, how, captain)
         if (gone) words.push(gone)
       }
       if (!on && !was.on && was.captain !== null)
