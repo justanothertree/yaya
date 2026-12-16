@@ -5110,6 +5110,16 @@ section[id] {
     bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   }
 }
+/* ⚠️ AND IN A CALL, ONE GAP ABOVE THE DOCK. The dock is centred, 92% of a phone's width and at
+   z-index 900000 over this button's 30, and the 84px above is the bottom bar's alone: at 375 in a
+   call of two the button sat 72 px into the dock and a tap at its centre landed on the dock (110 px
+   with twelve on the call; 16 Dec 2026). Placed as the match's corner and the snake games' chat
+   are, from the dock's measured height. At every width, as they are: from 820 up the centred dock
+   does not reach this corner, and one rule is better than a guess at the width where a dock 26rem
+   wide (the root size is fluid) starts to. Outside a call nothing here applies. */
+:root[data-in-call='1'] .back-to-top {
+  bottom: calc(var(--bottom-guard) + var(--kb) + var(--pin-gap) + var(--dock-h) + var(--pin-gap));
+}
 
 /* Mobile-friendly input defaults */
 input,
@@ -9824,6 +9834,17 @@ a.cz-msg-author:focus-visible {
   display: flex;
   align-items: flex-start;
   gap: 0.1rem;
+}
+/* ⚠️ AND IN A CALL, ONE GAP ABOVE THE DOCK, which the guard leaves out. The dock is centred, 92%
+   of a phone's width and at z-index 900000 over the pet's 600: at 375 in a call of two the pet sat
+   87 px into it, 6,388 px² of it covered and its ✕ 182, and a tap on either landed on the dock
+   (16 Dec 2026). At every width, because how big the pet is is the person's choice, up to twice
+   what the screen suggests: one that size reached under the dock at 820 too (11,162 px²). */
+:root[data-in-call='1'] .pet-corner {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem)
+  );
 }
 .pet-corner-poke {
   pointer-events: auto;

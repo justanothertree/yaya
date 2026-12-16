@@ -173,7 +173,10 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
     }
     publish()
     const ro = node ? new ResizeObserver(publish) : null
-    if (node && ro) ro.observe(node)
+    /* ⚠️ THE BORDER BOX, the one `publish` reads. Watched by the default, the content box, a change
+       to the dock's padding or border above or below fired nothing: 150 px more padding and the
+       token stayed at 87px under a dock 237 px tall (16 Dec 2026). */
+    if (node && ro) ro.observe(node, { box: 'border-box' })
     return () => {
       ro?.disconnect()
       delete el.dataset.inCall
