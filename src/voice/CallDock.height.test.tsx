@@ -92,7 +92,9 @@ type Watch = { box: ResizeObserverBoxOptions; last: string }
 class ModelObserver {
   static live = new Set<ModelObserver>()
   watched = new Map<Element, Watch>()
-  constructor(private readonly callback: ResizeObserverCallback) {
+  readonly callback: ResizeObserverCallback
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback
     ModelObserver.live.add(this)
   }
   observe(target: Element, options?: ResizeObserverOptions) {
