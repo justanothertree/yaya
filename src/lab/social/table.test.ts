@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import type { Room, Rules } from './room'
+import {
+  HOLD_MS,
+  act,
+  openRoom,
+  playComputer,
+  present,
+  receive,
+  type Action,
+  type Room,
+  type Rules,
+  type Wire,
+} from './room'
 import { rematchOf, tableLine, tableSeats, type Table } from './table'
 
 /*
@@ -134,6 +145,230 @@ describe('the line under a table', () => {
     expect(tableLine(table({ game: { n: 3 }, mode: 'together' }), pile)).toBe(
       '🏆 You did it together!',
     )
+  })
+})
+
+/**
+ * A call's table played through room.ts's own protocol — openRoom, present, act, receive, and the
+ * host's playComputer — between tabs that each hold their own room, as useLabRoom hands it to the
+ * toy. Each tab's line is read from the room that tab holds, so nothing here says how a tab knows
+ * who played: only what each person at the table reads.
+ */
+function call(ids: string[]) {
+  const rooms: Record<string, Room<G>> = {}
+  const wire: { from: string; body: Wire }[] = []
+  let now = 0
+  /** tabs whose copies of what goes on the wire are lost */
+  let deaf: string[] = []
+  const send = (from: string, out: Wire[]) => wire.push(...out.map((body) => ({ from, body })))
+  const flush = () => {
+    for (let k = 0; wire.length && k < 1000; k++) {
+      const { from, body } = wire.shift()!
+      for (const id of Object.keys(rooms)) {
+        if (id === from || deaf.includes(id)) continue
+        const s = receive(race, rooms[id], from, body, now)
+        rooms[id] = s.room
+        send(id, s.out)
+      }
+    }
+  }
+  /** the host plays the computer whenever it is its move, as useLabRoom does after its pause */
+  const settle = () => {
+    flush()
+    for (let k = 0; k < 20; k++) {
+      const moved = Object.keys(rooms).some((id) => {
+        const s = playComputer(race, rooms[id])
+        if (s.room === rooms[id]) return false
+        rooms[id] = s.room
+        send(id, s.out)
+        return true
+      })
+      if (!moved) return
+      flush()
+    }
+  }
+  const t = {
+    /** a tab opens the toy and says hello; everybody here sees everybody else */
+    open(id: string) {
+      const s = openRoom(race, 'x', id, now)
+      rooms[id] = s.room
+      send(id, s.out)
+      t.see()
+    },
+    /** who is on the toy now, at the clock's time: a tab not listed has closed */
+    see(here = Object.keys(rooms)) {
+      for (const id of Object.keys(rooms)) if (!here.includes(id)) delete rooms[id]
+      for (const id of here) {
+        const s = present(race, rooms[id], here, now)
+        rooms[id] = s.room
+        send(id, s.out)
+      }
+      settle()
+    },
+    by(id: string, a: Action<number>) {
+      const s = act(race, rooms[id], a)
+      rooms[id] = s.room
+      send(id, s.out)
+      settle()
+    },
+    /** the seated player whose move it is takes `n`; together, the computer answers */
+    move(n: number) {
+      const any = Object.values(rooms)[0]
+      const seat = any.mode === 'together' ? any.next : any.game.turn
+      t.by(any.seats[seat]!, { t: 'move', move: n })
+    },
+    at: (ms: number) => (now = ms),
+    deaf: (ids: string[]) => (deaf = ids),
+    room: (id: string) => rooms[id],
+    line: (id: string) =>
+      tableLine({ live: true, room: rooms[id], act: () => {}, names: { ...NAMES } }, race, {
+        score: () => ', 10 to 8',
+      }),
+    /** every open tab's line, by tab */
+    lines: () => Object.fromEntries(Object.keys(rooms).map((id) => [id, t.line(id)])),
+  }
+  for (const id of ids) t.open(id)
+  return t
+}
+const NAMES = { ann: 'Ann', bo: 'Bo', cy: 'Cy', dee: 'Dee' }
+/** Ann black, Bo white, Cy watching: 2 each in turn, and Ann's third 2 reaches 10 */
+function annBeatsBo() {
+  const t = call(['ann', 'bo', 'cy'])
+  t.by('ann', { t: 'sit', seat: 0 })
+  t.by('bo', { t: 'sit', seat: 1 })
+  for (let k = 0; k < 5; k++) t.move(2)
+  return t
+}
+const ANN_WON = {
+  ann: '🏆 You win, 10 to 8!',
+  bo: '🏆 Ann wins, 10 to 8!',
+  cy: '🏆 Ann wins, 10 to 8!',
+}
+
+/*
+ * ⚠️ A FINISHED GAME'S RESULT IS THE LINE UNTIL THE NEXT GAME (Evan, queued 11 Dec 2026: "After a
+ * finished versus game, somebody standing up turns the winner's line into 'Waiting for somebody to
+ * take the other seat.'"), whoever stands up or sits down afterwards. A game still going keeps
+ * the empty seat's words of 10 Dec exactly.
+ */
+describe('a finished game’s result, whoever stands up or sits down afterwards', () => {
+  it('the control: as the game finishes, every tab reads who won', () => {
+    const t = annBeatsBo()
+    expect(t.room('cy').game.total).toBe(10)
+    expect(t.lines()).toEqual(ANN_WON)
+  })
+  it('the loser stands up: the winner and anybody watching still read the result', () => {
+    const t = annBeatsBo()
+    t.by('bo', { t: 'stand' })
+    expect(t.room('cy').seats).toEqual(['ann', null])
+    expect(t.lines()).toEqual(ANN_WON)
+  })
+  it('the loser goes, and the host frees the seat a minute on: the result stays', () => {
+    const t = annBeatsBo()
+    t.at(1000)
+    t.see(['ann', 'cy'])
+    t.at(1000 + HOLD_MS)
+    t.see(['ann', 'cy'])
+    expect(t.room('ann').seats).toEqual(['ann', null])
+    expect(t.lines()).toEqual({ ann: ANN_WON.ann, cy: ANN_WON.cy })
+  })
+  it('the winner stands up: still the winner’s result, never the empty seat’s', () => {
+    const t = annBeatsBo()
+    t.by('ann', { t: 'stand' })
+    expect(t.room('bo').seats).toEqual([null, 'bo'])
+    expect(t.lines()).toEqual(ANN_WON)
+  })
+  it('both stand up, and somebody watching sits in the winner’s seat: still Ann’s win', () => {
+    const t = annBeatsBo()
+    t.by('bo', { t: 'stand' })
+    t.by('ann', { t: 'stand' })
+    expect(t.lines()).toEqual(ANN_WON)
+    t.by('cy', { t: 'sit', seat: 0 })
+    expect(t.room('ann').seats).toEqual(['cy', null])
+    expect(t.lines()).toEqual(ANN_WON)
+  })
+  it('until the next game: a new game’s line, and its own result named after its own players', () => {
+    const t = annBeatsBo()
+    t.by('bo', { t: 'stand' })
+    t.by('cy', { t: 'sit', seat: 1 })
+    t.by('cy', { t: 'new' })
+    expect(t.lines()).toEqual({ ann: 'Your turn.', bo: 'Ann’s turn.', cy: 'Ann’s turn.' })
+    // Ann 1, Cy 2, Ann 2, Cy 2, Ann 1, and Cy's 2 reaches 10
+    for (const n of [1, 2, 2, 2, 1, 2]) t.move(n)
+    expect(t.room('ann').game.total).toBe(10)
+    expect(t.lines()).toEqual({
+      ann: '🏆 Cy wins, 10 to 8!',
+      bo: '🏆 Cy wins, 10 to 8!',
+      cy: '🏆 You win, 10 to 8!',
+    })
+  })
+  it('a tab that lost every message of a whole new game does not name the last one’s players', () => {
+    const t = call(['ann', 'bo', 'cy', 'dee'])
+    t.by('ann', { t: 'sit', seat: 0 })
+    t.by('bo', { t: 'sit', seat: 1 })
+    for (let k = 0; k < 5; k++) t.move(2)
+    t.by('bo', { t: 'stand' })
+    t.by('dee', { t: 'sit', seat: 1 })
+    expect(t.line('cy')).toBe('🏆 Ann wins, 10 to 8!')
+    // Cy's copies are lost from the new game to its finish, which Dee wins
+    t.deaf(['cy'])
+    t.by('ann', { t: 'new' })
+    for (const n of [1, 2, 2, 2, 1, 2]) t.move(n)
+    expect(t.line('ann')).toBe('🏆 Dee wins, 10 to 8!')
+    t.deaf([])
+    // the next state after it is the first Cy hears of that game: Dee's win, with Ann still seated
+    t.by('ann', { t: 'stand' })
+    expect(t.room('cy').game.total).toBe(10)
+    expect(t.line('cy')).toBe('🏆 Dee wins, 10 to 8!')
+    expect(t.line('dee')).toBe('🏆 You win, 10 to 8!')
+  })
+  it('a tab opening the toy afterwards: the winner still seated is named, and one gone is not', () => {
+    const t = annBeatsBo()
+    t.by('bo', { t: 'stand' })
+    t.open('dee')
+    expect(t.line('dee')).toBe('🏆 Ann wins, 10 to 8!')
+    const u = annBeatsBo()
+    u.by('ann', { t: 'stand' })
+    u.open('dee')
+    // nobody this tab can name won it: never "🏆 Empty seat wins", nor whoever sits there later
+    expect(u.line('dee')).toBe('Game over, 10 to 8.')
+    u.by('dee', { t: 'sit', seat: 0 })
+    expect(u.lines()).toEqual({ ...ANN_WON, dee: 'Game over, 10 to 8.' })
+  })
+  it('the control: a game still going keeps the empty seat’s words of 10 Dec', () => {
+    const t = call(['ann', 'bo', 'cy'])
+    t.by('ann', { t: 'sit', seat: 0 })
+    t.by('bo', { t: 'sit', seat: 1 })
+    t.move(2)
+    t.move(2)
+    t.by('bo', { t: 'stand' })
+    expect(t.lines()).toEqual({
+      ann: 'Waiting for somebody to take the other seat.',
+      bo: 'Take the other seat to play.',
+      cy: 'Take the other seat to play.',
+    })
+  })
+  it('together: the team that won is both of them, whoever stands up afterwards', () => {
+    const t = call(['ann', 'bo', 'cy'])
+    t.by('ann', { t: 'sit', seat: 0 })
+    t.by('bo', { t: 'sit', seat: 1 })
+    t.by('ann', { t: 'mode', mode: 'together', level: 0 })
+    // the computer answers each with 1: 2, 3, 5, 6, 8, 9, and the team's 1 reaches 10
+    for (const n of [2, 2, 2, 1]) t.move(n)
+    expect(t.room('cy').game.total).toBe(10)
+    const won = {
+      ann: '🏆 You beat the computer together, 10 to 8!',
+      bo: '🏆 You beat the computer together, 10 to 8!',
+      cy: '🏆 Ann and Bo beat the computer together, 10 to 8!',
+    }
+    expect(t.lines()).toEqual(won)
+    t.by('bo', { t: 'stand' })
+    expect(t.lines()).toEqual(won)
+    t.by('ann', { t: 'stand' })
+    expect(t.lines()).toEqual(won)
+    // a tab opening the toy now never saw either of them seated: nobody to name
+    t.open('dee')
+    expect(t.lines()).toEqual({ ...won, dee: 'Game over, 10 to 8.' })
   })
 })
 

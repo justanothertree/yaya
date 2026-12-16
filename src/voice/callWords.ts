@@ -60,6 +60,15 @@ export function callWord(peers: VoicePeer[]): string {
 }
 
 /**
+ * Why a big call warns: says the size and why it matters, rather than just going choppy and
+ * leaving people to guess. `streams` is everybody else on the call. Said in the roster, where a
+ * thumb on the dock's ⚠ opens it, and in that button's tooltip for a mouse.
+ */
+export function crowdedWord(streams: number): string {
+  return `Everyone sends their voice to everyone, so each person is handling ${streams} streams. Big calls can get choppy.`
+}
+
+/**
  * Shown only when everyone we tried has failed. Says what to do rather than what broke —
  * the cause is almost always a network that can't do peer-to-peer, which is not something
  * the person on the other end can be expected to diagnose.

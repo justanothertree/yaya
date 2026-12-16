@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import gameCss from '../game/game.css?raw'
+import labCss from '../gpu/lab.css?raw'
 import siteCss from '../index.css?raw'
 
 /**
- * The call dock's rows, and what stacks above them, asked of index.css's own rules.
+ * The call dock's rows, what stacks above them and what they float over, asked of the stylesheets'
+ * own rules: index.css's, and lab.css's and game.css's for what is pinned in the dock's band.
  *
  * ⚠️ WITH TWELVE ON THE CALL THE DOCK RAN SIDEWAYS (Evan, 10 Dec 2026: "the call dock spilling
  * sideways with 12 people"). Only a phone's dock wrapped. From 641 px up it was one row, 26rem at
@@ -210,6 +213,162 @@ describe('what rises from above the dock', () => {
         px(getComputedStyle(roster).maxHeight),
         `with the dock ${h} px tall`,
       ).toBeLessThanOrEqual(room)
+    }
+  })
+})
+
+describe('what the dock floats over', () => {
+  /**
+   * ⚠️ THE DOCK FLOATS OVER THE BOTTOM OF EVERY PAGE, AND NOTHING MADE ROOM FOR IT (queued by Evan
+   * for the week of 14 Dec, docs/OPEN-DECISIONS.md §32). Measured with Playwright against the dev
+   * server, a call of two, each page scrolled as far down as it goes: the page's last line sat 64 px
+   * under the dock's top edge at 1440 and 820 and 78 px under it at 375, on home, Feed, a Lab toy,
+   * Snake and the instrument alike, so nothing in that band could be read or pressed in a call. A
+   * page ends with the footer's own clearance for what is pinned at the bottom without a call (the
+   * phone's bottom bar, or the window's edge); a call adds the dock on top of that stack, so the
+   * document has to grow by everything from that bar up to the dock's top edge.
+   *
+   * The match's corner (Send and Undo on a phone, what became of a send at every width) and the
+   * snake games' chat are pinned in the same band, and were placed from the bottom guard as though
+   * the dock were not there: in a call both sat behind it (z-index 900000 over their 2 and 55).
+   */
+  let extra: HTMLStyleElement
+  beforeEach(() => {
+    extra = document.head.appendChild(document.createElement('style'))
+    extra.textContent = (labCss + gameCss).replace(/\s+/g, ' ')
+  })
+  afterEach(() => {
+    extra.remove()
+    delete document.documentElement.dataset.inCall
+  })
+
+  /** the bottom guard: the phone's bottom bar, 60 px measured at 375 (--mnav-h); none on a desktop */
+  const guardAt = (width: number) => (width <= 375 ? 60 : 0)
+  /** every height the dock has been measured at (the note on the audio dock above), and taller */
+  const HEIGHTS = [84, 85, 87, 122, 123, 125, 161, 164, 197, 235, 272]
+  const tokens = (width: number, dock: number | null) => {
+    at(width, width <= 375 ? 812 : 900)
+    const root = document.documentElement
+    root.style.setProperty('--bottom-guard', `${guardAt(width)}px`)
+    root.style.setProperty('--dock-h', `${dock ?? 0}px`)
+    if (dock === null) delete root.dataset.inCall
+    else root.dataset.inCall = '1'
+  }
+  /** the dock's top edge, measured up from the bottom of the window */
+  const dockTop = (h: number) => px(getComputedStyle(el('div', 'call-dock')).bottom) + h
+
+  /**
+   * What the document keeps below the footer's last line: the bottom padding and margin of the
+   * footer and of every box it sits in. App gives the footer an inline clearance for the bottom bar
+   * that no stylesheet sees; it is there in a call and out of one alike, so the difference is what
+   * the call adds.
+   */
+  const reserve = () => {
+    const root = el('div', '')
+    root.id = 'root'
+    const page = el('div', '', root)
+    page.setAttribute('data-page', 'home')
+    el('main', '', page).id = 'content'
+    const footer = el('footer', '', page)
+    let sum = 0
+    for (let e: Element | null = footer; e; e = e.parentElement) {
+      const s = getComputedStyle(e)
+      sum += px(s.paddingBottom || '0px') + px(s.marginBottom || '0px')
+    }
+    return sum
+  }
+
+  it('lets a page’s last line be scrolled up past the dock’s top in a call', () => {
+    for (const width of [375, 820, 1440]) {
+      tokens(width, null)
+      const without = reserve()
+      for (const h of HEIGHTS) {
+        tokens(width, h)
+        const covered = dockTop(h) - guardAt(width)
+        expect(
+          reserve() - without,
+          `at ${width} with the dock ${h} px tall`,
+        ).toBeGreaterThanOrEqual(covered)
+      }
+    }
+  })
+
+  it('moves no page by a pixel outside a call', () => {
+    for (const width of [375, 820, 1440]) {
+      tokens(width, null)
+      expect(reserve(), `at ${width}`).toBe(0)
+    }
+  })
+
+  /**
+   * The corner of a match by turns, after the board. Sticky at the bottom of the window: on a phone
+   * always (Send and Undo under the thumb), and at every width once a send has something to say
+   * (`is-said`, lab.css). Wherever it is sticky, it must stop one gap above the dock.
+   */
+  const corners = () => {
+    const page = el('div', 'lab')
+    const said = el('div', 'lab-controls match-send is-said', page)
+    const send = el('div', 'lab-controls match-send', page)
+    return [
+      ['what became of a send', said],
+      ['Send and Undo', send],
+    ] as const
+  }
+
+  it('floats the match’s corner one gap above the dock in a call', () => {
+    let asked = 0
+    for (const width of [375, 820, 1440]) {
+      for (const h of HEIGHTS) {
+        tokens(width, h)
+        const top = dockTop(h)
+        for (const [name, corner] of corners()) {
+          const s = getComputedStyle(corner)
+          if (s.position !== 'sticky') continue
+          asked++
+          expect(px(s.bottom), `${name} at ${width}, the dock ${h} px tall`).toBeGreaterThanOrEqual(
+            top + GAP,
+          )
+        }
+      }
+    }
+    /* the said line at all three widths, Send and Undo on the phone only */
+    expect(asked).toBe(HEIGHTS.length * 4)
+  })
+
+  it('leaves the corner where it was outside a call: half a rem over the bottom guard', () => {
+    for (const width of [375, 820, 1440]) {
+      tokens(width, null)
+      for (const [name, corner] of corners()) {
+        const s = getComputedStyle(corner)
+        if (s.position !== 'sticky') continue
+        expect(px(s.bottom), `${name} at ${width}`).toBe(guardAt(width) + 8)
+      }
+    }
+  })
+
+  /**
+   * The snake games' chat, pinned bottom-left over the board (game.css). Its own note said it
+   * cleared the call dock through the bottom-guard chain, but the dock is not in that chain:
+   * the chat sat at the dock's own bottom edge, and wherever the two met, behind it.
+   */
+  it('floats the snake games’ chat one gap above the dock in a call', () => {
+    for (const width of [375, 820, 1440]) {
+      for (const h of HEIGHTS) {
+        tokens(width, h)
+        const chat = el('div', 'snake-chat')
+        expect(
+          px(getComputedStyle(chat).bottom),
+          `at ${width}, the dock ${h} px tall`,
+        ).toBeGreaterThanOrEqual(dockTop(h) + GAP)
+      }
+    }
+  })
+
+  it('leaves the snake games’ chat where it was outside a call', () => {
+    for (const width of [375, 820, 1440]) {
+      tokens(width, null)
+      const chat = el('div', 'snake-chat')
+      expect(px(getComputedStyle(chat).bottom), `at ${width}`).toBe(guardAt(width) + GAP)
     }
   })
 })
