@@ -483,6 +483,40 @@ describe('a seat left empty in a game under way', () => {
     expect(n.get('ann').game).toEqual({ total: 10, turn: 1 })
     expect(waitingFor(n.get('bo'), race)).toBeNull()
   })
+
+  /* the result names who played (table.ts's tableLine), so every tab keeps that much of a finished
+     game itself: the room on the wire says only who sits now */
+  it('who played a finished game: every tab keeps it through standing and sitting, until the next game', () => {
+    const n = nearTheEnd()
+    n.do('bo', { t: 'move', move: 2 })
+    n.flush()
+    const playedBy = () => ['ann', 'bo', 'cy'].map((id) => n.get(id).playedBy)
+    expect(playedBy()).toEqual([...Array(3)].map(() => ['bo', 'cy']))
+    for (const [id, a] of [
+      ['cy', { t: 'stand' }],
+      ['bo', { t: 'stand' }],
+      ['ann', { t: 'sit', seat: 0 }],
+    ] as const) {
+      n.do(id, a)
+      n.flush()
+    }
+    expect(n.get('cy').seats).toEqual(['ann', null])
+    expect(playedBy()).toEqual([...Array(3)].map(() => ['bo', 'cy']))
+    // somebody opening the toy now holds what was seated when it reached them, not before
+    n.rooms.set('dee', openRoom(race, 'race', 'dee', n.time()).room)
+    n.wire.push({ from: 'dee', body: { sub: 'race', t: 'hello' } })
+    n.flush()
+    expect(n.get('dee').playedBy).toEqual(['ann', null])
+    // a new game: nobody holds the last one's players while it goes
+    n.do('ann', { t: 'new' })
+    n.flush()
+    expect(['ann', 'bo', 'cy', 'dee'].map((id) => n.get(id).playedBy)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ])
+  })
 })
 
 describe('somebody else’s message', () => {

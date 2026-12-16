@@ -766,6 +766,32 @@ describe('one-tap boards send on the tap', () => {
     expect(screen.getByRole('button', { name: 'Carry on against the computer' })).toBeTruthy()
   })
 
+  /* the same line's other half (Evan, queued 11 Dec): a FINISHED game's result stays the line until
+     the next game, whoever stands up afterwards — table.test.ts asks it of CallTable's line */
+  it('Four in a row at a call’s table: a won game’s line stays when either player stands up', async () => {
+    const t = callTable(fourRowRules('classic', 4), 'fourrow')
+    t.by('ann', { t: 'sit', seat: 0 })
+    t.by('bo', { t: 'sit', seat: 1 })
+    // Ann down the first column, Bo down the second: Ann's fourth disc is four in a row
+    for (const col of [0, 1, 0, 1, 0, 1, 0])
+      t.by(col === 0 ? 'ann' : 'bo', { t: 'move', move: col })
+    location.hash = '#lab?demo=fourrow'
+    render(<FourRowDemo />)
+    await press(screen.getByRole('button', { name: '👥 With the call' }))
+    expect(screen.getByText('🏆 You win!')).toBeTruthy()
+    await act(async () => {
+      t.by('bo', { t: 'stand' })
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(screen.getByText('🏆 You win!')).toBeTruthy()
+    await act(async () => {
+      t.by('ann', { t: 'stand' })
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(screen.getByText('🏆 You win!')).toBeTruthy()
+    expect(screen.queryByText(/take the other seat|Take a seat/)).toBeNull()
+  })
+
   /**
    * ⚠️ WITH THE LAB'S FOCUS RESCUE MOUNTED, AS GPULAB MOUNTS IT, because the danger is where it
    * puts the focus. "Pass…" goes away when it asks, so a keyboard player's focus is moved on; it
