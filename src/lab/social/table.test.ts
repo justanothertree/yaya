@@ -322,6 +322,19 @@ describe('a finished game’s result, whoever stands up or sits down afterwards'
     expect(t.line('cy')).toBe('🏆 Dee wins, 10 to 8!')
     expect(t.line('dee')).toBe('🏆 You win, 10 to 8!')
   })
+  it('a tab opening the toy afterwards: the winner still seated is named, and one gone is not', () => {
+    const t = annBeatsBo()
+    t.by('bo', { t: 'stand' })
+    t.open('dee')
+    expect(t.line('dee')).toBe('🏆 Ann wins, 10 to 8!')
+    const u = annBeatsBo()
+    u.by('ann', { t: 'stand' })
+    u.open('dee')
+    // nobody this tab can name won it: never "🏆 Empty seat wins", nor whoever sits there later
+    expect(u.line('dee')).toBe('Game over, 10 to 8.')
+    u.by('dee', { t: 'sit', seat: 0 })
+    expect(u.lines()).toEqual({ ...ANN_WON, dee: 'Game over, 10 to 8.' })
+  })
   it('the control: a game still going keeps the empty seat’s words of 10 Dec', () => {
     const t = call(['ann', 'bo', 'cy'])
     t.by('ann', { t: 'sit', seat: 0 })
