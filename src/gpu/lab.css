@@ -7856,10 +7856,10 @@ html:has(.lab-chat.is-floating) .match-send {
     background-color 0.25s ease,
     border-color 0.25s ease;
 }
-/* ⚠️ AND IN A CALL, BY ONE GAP MORE, because back to top no longer stays at the window's edge there:
-   it stands one gap above the dock (index.css), and from that height the 3.5rem above left the two
-   1.4 px apart at 768, 1.7 at 820 and 5.5 at 1440, where without a call they are 3.1, 12.6 and
-   18.4 (16 Dec 2026). One more gap gives back what the button's own gap took. */
+/* ⚠️ AND IN A CALL, BY ONE GAP MORE, because back to top no longer stays at the window's edge
+   there: it stands one gap above the dock (index.css), and from that height the 3.5rem above left
+   the two 1.4 px apart at 768, 1.7 at 820 and 5.5 at 1440, where without a call they are 3.1, 12.6
+   and 18.4 (16 Dec 2026). One more gap gives back what the button's own gap took. */
 :root[data-in-call='1'] .lab-chat.is-floating {
   bottom: calc(
     var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +

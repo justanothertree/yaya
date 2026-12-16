@@ -411,8 +411,8 @@ describe('what the dock floats over', () => {
    * A match by turns' chat floats in the same corner from 700 px up, raised clear of back to top
    * (lab.css). With the button standing on the dock's top in a call, the chat has to clear it by as
    * much as it does without a call, or the two meet: 1.4 px apart at 768 in a call of two, 1.7 at
-   * 820 and 5.5 at 1440, where without a call they are 3.1, 12.6 and 18.4 (measured with Playwright,
-   * 16 Dec 2026).
+   * 820 and 5.5 at 1440, where without a call they are 3.1, 12.6 and 18.4 (measured with
+   * Playwright, 16 Dec 2026).
    */
   it('keeps the floating match chat as clear of back to top in a call as out of one', () => {
     const clear = () => {

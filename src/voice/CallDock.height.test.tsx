@@ -96,7 +96,7 @@ class ModelObserver {
     ModelObserver.live.add(this)
   }
   observe(target: Element, options?: ResizeObserverOptions) {
-    /* an observation starts from an empty box, so a box with a size is reported once at the start */
+    /* an observation starts from an empty box, so one with a size is reported once at the start */
     this.watched.set(target, { box: options?.box ?? 'content-box', last: '0x0' })
   }
   unobserve(target: Element) {
@@ -175,7 +175,7 @@ describe('--dock-h, the height everything that clears the dock is placed from', 
     expect(published()).toBe('95px')
   })
 
-  it('follows the dock when its border changes all round, which narrows its content too', async () => {
+  it('follows the dock when its border changes all round, narrowing its content', async () => {
     render(<CallDock />)
     await layout()
     dock.borderX += 5

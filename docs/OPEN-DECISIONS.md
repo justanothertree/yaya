@@ -2167,6 +2167,21 @@ PR #529's six step-5 defaults, send on tap's 5, 6, 7 and 13, and the tour's thre
   corner (the said-line, and Send and Undo on a phone) and the snake games' chat sit one gap above
   the dock: the snake chat had the same cause, a bottom offset that left the dock out. Outside a
   call nothing moves.
+  ✅ **And the rest of that class, built 16 Dec 2026** (branch `claude/call-dock-rest`), four things
+  #553's builder and checker found placed without the dock. Back to top sat at a fixed 84 px over a
+  phone's bottom bar, 72 px into the dock at 375 in a call of two (110 with twelve), a tap at its
+  centre landing on the dock; the corner pet sat 87 px into it (124 with twelve), and a pet made
+  twice its suggested size reached under it at 820 too. Both now stand one gap above the dock in a
+  call, at every width. Tabbing through a Lab toy's page from the top at 375, 55 of its 144
+  controls came to rest under the dock (63 with twelve), because the Lab's `scroll-padding-bottom`
+  was the bottom bar alone; in a call it is the dock's top and one gap, and none does. And
+  `--dock-h` went stale when only the dock's padding or border above or below changed: the dock
+  was watched by its content box and measured by its border box, so 150 px more padding left the
+  token at 87px under a dock 237 px tall; it watches the border box now. A match by turns' chat,
+  raised clear of back to top, rises one gap more in a call so it stays clear of the button where
+  that now stands: 13.7, 14.1 and 18.9 px above it at 768, 820 and 1440, where without a call they
+  are 3.1, 12.6 and 18.4 apart. Outside a call nothing moves: 6,570 element boxes on seven pages
+  at three widths, byte-identical with main.
 - Wider than 320 px: Ultimate (332), Hearts and Spades (358) played alone; Gin's hand 8 px past its
   box; Poker's room 11 px past its box in a match.
   ✅ **Built 16 Dec 2026** (branch `claude/lab-toys-320`). All five fit a 320 px phone, alone and in
