@@ -2181,7 +2181,8 @@ PR #529's six step-5 defaults, send on tap's 5, 6, 7 and 13, and the tour's thre
   found in the same store: an idle sharer's 👁 went 20–25 s after they shared, while they were
   still sharing. Somebody the call takes off its roster (Leave, a closed tab) now takes their 👁
   and any follow of theirs with them at once, in under a second on the dev call with the click
-  included, where it stayed 17–19 s and the follower's visualiser then read "Stop following
+  included, where it stayed until the sweep (up to 25 s after their last message; 16–19 s in the
+  runs measured) and the follower's visualiser then read "Stop following
   Someone" for the rest of the call. A shared window is offered again every 5 s, twelve messages a
   minute a window, so an idle share stays (60 s measured) and a tab arriving late sees it within
   5 s, where it saw nothing in 15. A crashed tab still goes by the sweep, 20–25 s after its last

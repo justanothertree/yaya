@@ -370,8 +370,9 @@ export const shared = {
        * ⚠️ SOMEBODY THE CALL TAKES OFF ITS ROSTER TAKES THEIR OFFERS WITH THEM, AT ONCE. Leaving
        * sends no `drop` — their channel is gone before anything could say one — but it does send
        * the call's `bye` (Leave, or a tab closed through pagehide), and voiceSession drops them
-       * from `peers` on it. Left to the sweep, their 👁 stayed on everybody's dock 17 to 19 s after
-       * they left (measured on the dev call), and whoever followed them on a window nobody shares.
+       * from `peers` on it. Left to the sweep, their 👁 stayed on everybody's dock until STALE_MS
+       * had passed since their last message, so for up to 25 s after they left, and whoever
+       * followed them stayed on a window nobody shares.
        * Only somebody who WAS on the roster has gone: a newcomer's offer can arrive before their
        * handshake puts them on it. A crash sends no `bye` and stays on the roster: the sweep's.
        */
