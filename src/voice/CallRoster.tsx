@@ -4,6 +4,7 @@ import { useVoiceSession } from './useVoiceSession'
 import { useFriendsOnToys, useToyNames } from '../lab/social/where'
 import { partyMeter } from './voiceSession'
 import { loadUsernames } from './callReads'
+import { crowdedWord } from './callWords'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
 
 /**
@@ -59,7 +60,7 @@ export function CallRoster({
   /** the admin's Realtime meter */
   showMeter?: boolean
 }) {
-  const { peers, roomKind } = useVoiceSession()
+  const { peers, roomKind, crowded } = useVoiceSession()
   const [names, setNames] = useState<Record<string, Resolved>>({})
   /** ⚠️ a failed lookup took everybody's 👤 and 💬 away exactly as if they were all guests */
   const [namesFailed, setNamesFailed] = useState(false)
@@ -116,11 +117,15 @@ export function CallRoster({
   return (
     <div className="callroster" role="dialog" aria-label="Who's in the call">
       <div className="callroster-head">
-        <strong>In this call</strong>
+        {/* the number on the dock's button, said in words — what a tap on 👥 6 tells a phone,
+            which never shows that button's tooltip */}
+        <strong>{peers.length + 1} in this call</strong>
         <button className="btn" onClick={onClose} aria-label="Close">
           ✕
         </button>
       </div>
+      {/* and why the dock warns from seven: its ⚠ is this panel's button in a big call */}
+      {crowded && <p className="callroster-why">⚠ {crowdedWord(peers.length)}</p>}
       <ul className="callroster-list">
         {/* you first, and not clickable to your own profile — the row is about the roster,
             not a redundant link to yourself */}
