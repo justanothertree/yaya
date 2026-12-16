@@ -40,6 +40,7 @@ import {
   TRY_AGAIN,
   UNREACHABLE,
   VERSUS,
+  WAKING_SAID,
   WATCHING_LINE,
   captainWords,
   movedWords,
@@ -745,6 +746,69 @@ describe('the one status region', () => {
     m3.again(viewOf(CY, tableOf(CY, [ANN, BO, null, null], [ANN, BO])))
     await flush()
     expect(l3.times(movedWords(v, ANN, BO, null))).toBe(1)
+  })
+})
+
+describe('the one status region: the server waking, and a friend off the call', () => {
+  /* the only thing that tells a screen reader the server is asleep, and the only thing that names
+     somebody in the game who cannot hear the call: each said once when it begins */
+  const waking = (secs: number) => {
+    const since = performance.now() - secs * 1000 - 400
+    return linkOf({
+      k: 'opening',
+      gen: 1,
+      since,
+      until: since + 70_000,
+      first: true,
+      lostAt: null,
+      run: null,
+    })
+  }
+
+  it('the waking count is said once when it starts, not at each second it counts, and again next time', async () => {
+    const table = tableOf(ANN, [ANN, BO, null, null], [BO])
+    const m = mount(viewOf(ANN, table))
+    const l = listen()
+    for (const secs of [8, 9, 10]) {
+      m.again(viewOf(ANN, table, { link: waking(secs) }))
+      await flush()
+      /* the count is on the line itself, so this is the waking state every time */
+      expect(shown()).toContain(`0:${secs < 10 ? '0' : ''}${secs}`)
+    }
+    expect(l.times(WAKING_SAID)).toBe(1)
+    m.again(viewOf(ANN, table))
+    await flush()
+    m.again(viewOf(ANN, table, { link: waking(8) }))
+    await flush()
+    expect(l.times(WAKING_SAID)).toBe(2)
+    l.off()
+  })
+
+  it('a friend in the game but off the call is named once when they appear, and nobody else is', async () => {
+    const v = { me: ANN, name: (id: string) => NAMES[id] ?? null }
+    const on = { phase: 'on' as const, starters: [ANN, BO, CY, null] }
+    const table = tableOf(ANN, [ANN, BO, CY, null], [BO, CY], on)
+    const m = mount(viewOf(ANN, table))
+    const l = listen()
+    m.again(viewOf(ANN, table, { offCall: [BO] }))
+    await flush()
+    m.again(viewOf(ANN, table, { offCall: [BO] }))
+    await flush()
+    m.again(viewOf(ANN, table, { offCall: [BO, CY] }))
+    await flush()
+    m.again(viewOf(ANN, table, { offCall: [BO, CY] }))
+    await flush()
+    expect(l.times(offCallWords(v, BO))).toBe(1)
+    expect(l.times(offCallWords(v, CY))).toBe(1)
+    expect(l.times(offCallWords(v, DEE))).toBe(0)
+    /* back on the call, and off it again: a new time, said again */
+    m.again(viewOf(ANN, table, { offCall: [CY] }))
+    await flush()
+    m.again(viewOf(ANN, table, { offCall: [BO, CY] }))
+    await flush()
+    expect(l.times(offCallWords(v, BO))).toBe(2)
+    expect(l.times(offCallWords(v, CY))).toBe(1)
+    l.off()
   })
 })
 
