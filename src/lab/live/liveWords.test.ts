@@ -120,6 +120,10 @@ describe('step 2: sitting down', () => {
     expect(shown(chairName(v, BO, true))).toBe('Bo ●')
     expect(chairName(v, BO, true).sr).toBe('')
     expect(shown(chairName(v, ZED, true))).toBe('A friend ●')
+    // ⚠️ my own chair: "You", as the call's table says, never my name or "a friend" — this
+    // browser's roster holds everybody's name but its own (step 6, measured on the dev call)
+    expect(shown(chairName(v, ANN, true))).toBe('You ●')
+    expect(shown(chairName({ ...v, name: () => null }, ANN, false))).toBe('You ◌')
   })
   it('who sets the table, to them and to everybody else', () => {
     expect(captainWords(v, ANN)).toBe(

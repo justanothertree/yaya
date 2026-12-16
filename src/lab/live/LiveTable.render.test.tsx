@@ -190,6 +190,8 @@ describe('the table, by state', () => {
     expect(shown()).toContain(captainWords({ me: ANN, name: () => null }, ANN))
     for (const w of [VERSUS, TOGETHER, ADD_COMPUTER, MOVE, START]) expect(button(w)).not.toBeNull()
     expect(button(STAND)).not.toBeNull()
+    // her own chair says You, not her name and not "a friend"
+    expect(document.querySelector('.live-chair .live-chair-name')!.textContent).toBe('You')
     // sitting, Ann is offered no Sit
     expect(button(SIT)).toBeNull()
     expect(button(VERSUS)!.getAttribute('aria-pressed')).toBe('true')

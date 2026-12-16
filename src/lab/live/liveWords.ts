@@ -76,7 +76,8 @@ export const ON_YOUR_OWN = 'Play on your own'
  * "black circle"; `sr` is what it hears instead.
  */
 export const chairName = (v: View, id: string, linked: boolean) => ({
-  name: lead(v, id),
+  /* ⚠️ "You" in my own chair: the roster this browser reads names everybody but itself */
+  name: id === v.me ? 'You' : lead(v, id),
   mark: linked ? '●' : '◌',
   sr: linked ? '' : 'connecting',
 })
