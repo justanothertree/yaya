@@ -18,6 +18,17 @@ html:has(.lab) {
   scroll-padding-top: var(--nav-h, 0px);
   scroll-padding-bottom: var(--bottom-guard, 0px);
 }
+/* ⚠️ AND IN A CALL, ONE GAP ABOVE THE DOCK, which covers more of the window's bottom than the nav
+   does and was not part of it: tabbing through a toy's page from the top at 375 in a call of two,
+   55 of its 144 controls came to rest under the dock, up to 97 px into it, and 38 of them with the
+   dock over their centre (63, 134 px and 50 with twelve on the call; 16 Dec 2026). From the dock's
+   measured height, as everything pinned above it is placed. */
+:root[data-in-call='1']:has(.lab) {
+  scroll-padding-bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem)
+  );
+}
 
 /* ⚠️ THE STAGE HAS A HEIGHT OF ITS OWN, not one taken from the canvas. The backing store is set
    from the box (see the ResizeObserver in GpuLab), so a canvas sized by its own width/height
@@ -7844,6 +7855,16 @@ html:has(.lab-chat.is-floating) .match-send {
     opacity 0.25s ease,
     background-color 0.25s ease,
     border-color 0.25s ease;
+}
+/* ⚠️ AND IN A CALL, BY ONE GAP MORE, because back to top no longer stays at the window's edge
+   there: it stands one gap above the dock (index.css), and from that height the 3.5rem above left
+   the two 1.4 px apart at 768, 1.7 at 820 and 5.5 at 1440, where without a call they are 3.1, 12.6
+   and 18.4 (16 Dec 2026). One more gap gives back what the button's own gap took. */
+:root[data-in-call='1'] .lab-chat.is-floating {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem) + 3.5rem
+  );
 }
 /* ⚠️ IDLE, ONLY ITS COMPOSE ROW TAKES THE POINTER. Faded to 0.45 over a transparent background,
    the idle panel was still a hit target over its whole box, and a tap on the toy under it landed in

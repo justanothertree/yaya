@@ -43,7 +43,8 @@ function el(tag: string, className: string, parent: Element = document.body) {
 /**
  * A length happy-dom resolves only as far as an expression, e.g.
  * `calc(0px + 0px + 12px + max(49.6px, 85px + 12px))`, summed here: px, +, -, calc, max and min,
- * a number times a length, and dvh, which it leaves as written (vh it resolves itself).
+ * a number times a length, and dvh, which it leaves as written (vh it resolves itself). An
+ * `env(safe-area-inset-bottom, 0px)` is its fallback: there is no notch here.
  */
 function px(v: string): number {
   const s = v.replace(/\s+/g, ' ').trim()
@@ -65,6 +66,14 @@ function px(v: string): number {
       }
       if (s[i++] !== ')') throw new Error(`unclosed bracket in ${v}`)
       return fn[1] === 'max' ? Math.max(...args) : fn[1] === 'min' ? Math.min(...args) : args[0]
+    }
+    const env = /^env\(\s*[\w-]+\s*,/.exec(s.slice(i))
+    if (env) {
+      i += env[0].length
+      const fallback = sum()
+      gap()
+      if (s[i++] !== ')') throw new Error(`unclosed env() in ${v}`)
+      return fallback
     }
     const n = /^(-?\d*\.?\d+)(px|dvh)?/.exec(s.slice(i))
     if (!n) throw new Error(`not a length at ${i} in ${v}`)
@@ -369,6 +378,98 @@ describe('what the dock floats over', () => {
       tokens(width, null)
       const chat = el('div', 'snake-chat')
       expect(px(getComputedStyle(chat).bottom), `at ${width}`).toBe(guardAt(width) + GAP)
+    }
+  })
+
+  /**
+   * ⚠️ AND THE SITE'S OWN CORNER: back to top, and the pet that keeps you company, are pinned at
+   * the bottom right of every page, and the dock is centred, 92% of a phone's width, at z-index
+   * 900000 over their 30 and 600. Both were placed from the bottom bar alone — back to top at a
+   * fixed 84 px on a phone — so in a call on a phone both sat under the dock, and a tap on either
+   * landed on the dock. Measured with Playwright (OPEN-DECISIONS.md §32, 16 Dec 2026).
+   */
+  const corner = [
+    ['back to top', 'button', 'back-to-top'],
+    ['the corner pet', 'div', 'pet-corner'],
+  ] as const
+
+  for (const [name, tag, className] of corner) {
+    it(`floats ${name} one gap above the dock in a call`, () => {
+      for (const width of [375, 820, 1440]) {
+        for (const h of HEIGHTS) {
+          tokens(width, h)
+          expect(
+            px(getComputedStyle(el(tag, className)).bottom),
+            `at ${width}, the dock ${h} px tall`,
+          ).toBeGreaterThanOrEqual(dockTop(h) + GAP)
+        }
+      }
+    })
+  }
+
+  /**
+   * A match by turns' chat floats in the same corner from 700 px up, raised clear of back to top
+   * (lab.css). With the button standing on the dock's top in a call, the chat has to clear it by as
+   * much as it does without a call, or the two meet: 1.4 px apart at 768 in a call of two, 1.7 at
+   * 820 and 5.5 at 1440, where without a call they are 3.1, 12.6 and 18.4 (measured with
+   * Playwright, 16 Dec 2026).
+   */
+  it('keeps the floating match chat as clear of back to top in a call as out of one', () => {
+    const clear = () => {
+      const button = getComputedStyle(el('button', 'back-to-top'))
+      const chat = getComputedStyle(el('section', 'lab-chat is-floating'))
+      return px(chat.bottom) - (px(button.bottom) + px(button.height))
+    }
+    for (const width of [820, 1440]) {
+      tokens(width, null)
+      const without = clear()
+      for (const h of HEIGHTS) {
+        tokens(width, h)
+        expect(clear(), `at ${width}, the dock ${h} px tall`).toBeGreaterThanOrEqual(without)
+      }
+    }
+  })
+
+  it('leaves back to top and the corner pet where they were outside a call', () => {
+    /* back to top: 84 px over a phone's bottom bar below 820, 14 px from the edge from there up;
+       the pet: 0.6rem over the bottom guard */
+    const was = { 375: [84, 60 + 9.6], 820: [14, 9.6], 1440: [14, 9.6] }
+    for (const width of [375, 820, 1440] as const) {
+      tokens(width, null)
+      corner.forEach(([name, tag, className], i) => {
+        expect(px(getComputedStyle(el(tag, className)).bottom), `${name} at ${width}`).toBe(
+          was[width][i],
+        )
+      })
+    }
+  })
+
+  /**
+   * ⚠️ AND WHERE THE KEYBOARD PUTS A CONTROL ON A LAB PAGE. A control focused by Tab is scrolled
+   * just into view, and the Lab tells the scroller what covers the bottom of the window through
+   * `scroll-padding-bottom` (lab.css, WCAG 2.4.11), which was the bottom bar alone: in a call the
+   * dock covers what the scroller thinks is in view, and a control can come to rest under it.
+   */
+  const labPadding = () => {
+    el('div', 'lab')
+    return px(getComputedStyle(document.documentElement).scrollPaddingBottom)
+  }
+
+  it('brings a control the keyboard reaches on a Lab page to rest one gap above the dock', () => {
+    for (const width of [375, 820, 1440]) {
+      for (const h of HEIGHTS) {
+        tokens(width, h)
+        expect(labPadding(), `at ${width}, the dock ${h} px tall`).toBeGreaterThanOrEqual(
+          dockTop(h) + GAP,
+        )
+      }
+    }
+  })
+
+  it('leaves the Lab’s scroll padding at the bottom guard outside a call', () => {
+    for (const width of [375, 820, 1440]) {
+      tokens(width, null)
+      expect(labPadding(), `at ${width}`).toBe(guardAt(width))
     }
   })
 })
