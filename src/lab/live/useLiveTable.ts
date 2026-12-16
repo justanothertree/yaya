@@ -852,7 +852,11 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
 
   return {
     live,
-    gateShut,
+    /* ⚠️ SHUT FROM THE RENDER THE GATE SHUTS IN, not from the effect's cleanup a render later: in
+       between, neither live nor shut, LiveTable drew nothing, so its region went and a new one came
+       back with GATE_CLOSED already in it, which a screen reader does not announce (found on the
+       stub). `table` is still the open one in that render; the cleanup clears it */
+    gateShut: gateShut || (!live && table !== null),
     table,
     act: doAct,
     names,

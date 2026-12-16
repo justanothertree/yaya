@@ -241,6 +241,8 @@ function referee() {
 function tab(owner: string, uid: string, opts: { toy?: string | null } = {}) {
   call.join(owner, uid, NAMES[uid], opts.toy === undefined ? 'race' : opts.toy)
   const ref = referee()
+  /** every render's live and gateShut, in order: what a table drawn from them would have shown */
+  const renders: { live: boolean; gateShut: boolean }[] = []
   const h = relay.as(owner, () =>
     renderHook(() => {
       relay.current = owner
@@ -250,13 +252,16 @@ function tab(owner: string, uid: string, opts: { toy?: string | null } = {}) {
           relay.current = owner
         }
       })
-      return useLiveTable(race, ref.game)
+      const v = useLiveTable(race, ref.game)
+      renders.push({ live: v.live, gateShut: v.gateShut })
+      return v
     }),
   )
   const t = {
     owner,
     uid,
     h,
+    renders,
     g: ref.g,
     get v() {
       return h.result.current
@@ -557,14 +562,32 @@ describe('the call side', () => {
     for (const t of all) expect(t.v.table?.round).toMatchObject({ n: 1, phase: 'on' })
   })
 
+  it('a tab whose gate was never open has no table and says nothing has closed', async () => {
+    call.gate(false)
+    const bo = tab('bo', BO)
+    const ann = tab('ann', ANN)
+    await run(1500)
+    for (const t of [bo, ann]) {
+      expect(t.v.live).toBe(false)
+      expect(t.v.table).toBe(null)
+      expect([t.owner, t.renders.filter((r) => r.gateShut).length]).toEqual([t.owner, 0])
+    }
+  })
+
   it('the gate shutting mid-round closes the link and lets go of every store, and says so', async () => {
     const { cy, all } = await sat()
     await start(cy, 1)
     const ws = relay.made.filter((x) => x.owner === 'cy').at(-1)!
     expect(ws.readyState).toBe(1)
+    const from = all.map((t) => t.renders.length)
     relay.as('cy', () => call.gate(false))
     await run(50)
-    for (const t of all) {
+    for (const [i, t] of all.entries()) {
+      /* ⚠️ FOUND ON THE STUB: not for one render neither live nor shut. LiveTable draws nothing
+         then, so its region is unmounted and a new one mounted with GATE_CLOSED already in it,
+         which a screen reader does not announce */
+      const gap = t.renders.slice(from[i]).filter((r) => !r.live && !r.gateShut)
+      expect([t.owner, gap.length]).toEqual([t.owner, 0])
       expect(t.v.live).toBe(false)
       expect(t.v.gateShut).toBe(true)
       expect(t.v.link.state.k).toBe('off')
