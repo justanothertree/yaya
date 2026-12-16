@@ -53,8 +53,8 @@ export function PartyCursors() {
   /**
    * ⚠️ Started here, next to the cursors, rather than inside any window that uses it. The
    * registry has to be listening BEFORE a window mounts, or a shared window that is already
-   * being offered when you open it never sees the offer — and the offer only comes round again
-   * when the sharer next changes something.
+   * being offered when you open it would not see the offer until the sharer next says it again,
+   * up to five seconds on (shared.ts's REFRESH_MS).
    */
   useEffect(() => shared.start(), [])
 
