@@ -362,15 +362,42 @@ describe('the table, by state', () => {
     expect(button(END_ROUND)).toBeNull()
   })
 
-  it('a round reported stopped says why on every tab, a watcher included', () => {
-    const over = (stopped: 'broke' | 'lost') =>
-      viewOf(CY, tableOf(CY, [ANN, null, BO, null], [ANN, BO], { phase: 'over' }), { stopped })
-    mount(over('broke'))
-    expect(shown()).toContain(ROUND_BROKE)
-    cleanup()
-    mount(over('lost'))
+  it('a round reported stopped says why on every tab, a watcher included: a lost one until the link is back, beside the link’s own line and buttons', () => {
+    const over = (stopped: 'broke' | 'lost', link = linkOf(IN)) =>
+      viewOf(CY, tableOf(CY, [ANN, null, BO, null], [ANN, BO], { phase: 'over' }), {
+        stopped,
+        link,
+      })
+    const waking = linkOf({
+      k: 'opening',
+      gen: 1,
+      since: performance.now() - 7400,
+      until: performance.now() + 60_000,
+      first: true,
+      lostAt: null,
+      run: null,
+    })
+    const door = linkOf({ k: 'gave-up', why: 'door' })
+    /* a broken round says so whatever the link does: the link did not break it */
+    for (const link of [linkOf(IN), waking, door]) {
+      mount(over('broke', link))
+      expect(shown()).toContain(ROUND_BROKE)
+      cleanup()
+    }
+    /* a lost one, while the link is not back, with the link's line and its Try again */
+    mount(over('lost', door))
     expect(shown()).toContain(LOST_ROUND)
+    expect(shown()).toContain(DOOR_GAVE_UP)
+    expect(button(TRY_AGAIN)).not.toBeNull()
     expect(button(END_ROUND)).toBeNull()
+    cleanup()
+    mount(over('lost', waking))
+    expect(shown()).toContain(LOST_ROUND)
+    expect(shown()).toContain(wakingWords(7400))
+    cleanup()
+    /* and once the link is back, "the game server didn't come back" is no longer true */
+    mount(over('lost'))
+    expect(shown()).not.toContain(LOST_ROUND)
   })
 
   it('the countdown: its digits hidden from a screen reader', () => {

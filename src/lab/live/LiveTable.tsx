@@ -375,8 +375,16 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
     on && k === 'in'
       ? table.round.starters.filter((s): s is string => s !== null && !t.linked.has(s))
       : []
-  const linkWords = stoppedWords && !on ? stoppedWords : (line?.words ?? null)
-  const linkButtons = stoppedWords && !on ? [] : (line?.buttons ?? [])
+  /* ⚠️ A STOPPED ROUND'S SENTENCE IS ITS OWN LINE, NEVER IN PLACE OF THE LINK'S. In its place it
+     hid the link's own line and buttons (no Try again under DOOR_GAVE_UP) while the region said
+     them; and LOST_ROUND, "the game server didn't come back", stayed on every tab after it had,
+     until the next round (measured on the stub, 61 s after the server was back). So a lost round
+     is shown while the link is not back, and a broken one until the next round: the link did not
+     break it. The region has said either once already */
+  const stoppedLine =
+    on || stoppedWords === null || (t.stopped === 'lost' && k === 'in') ? null : stoppedWords
+  const linkWords = line?.words ?? null
+  const linkButtons = line?.buttons ?? []
   const endable = on && captain === me && line?.words === LOST_ROUND
   const shownLeft = left === null ? 0 : Math.max(0, Math.ceil(left / 1000))
   const count = counting ? startingLine(shownLeft) : null
@@ -499,6 +507,7 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
         </p>
       )}
 
+      {stoppedLine && <p className="live-line">{stoppedLine}</p>}
       {linkWords && (
         <div className="live-link">
           <p className="live-line">{linkWords}</p>
