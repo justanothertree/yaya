@@ -28,6 +28,7 @@ import { livePlay } from './livePlay'
 import { liveSeats } from './liveSeats'
 import { LOST_ROUND } from './liveWords'
 import {
+  BACK_WAIT_MS,
   BEAT_MS,
   LINK_AFTER_MS,
   OFF_CALL_GRACE_MS,
@@ -785,6 +786,8 @@ describe('a claim and an away, said again', () => {
     const dee2 = tab('dee', DEE)
     await until(() => dee2.v.link.state.k === 'in', LINK_AFTER_MS + 3000)
     await until(() => dee2.v.referee?.e === 2, 500)
+    /* and past the second a tab that has just come in waits before any handover (BACK_WAIT_MS) */
+    await run(BACK_WAIT_MS)
     await play([ann, cy, dee2], 1)
     /* Cy leaves the room: Dee, knowing Ann is away, claims; Ann does not */
     cy.unmount()
@@ -1087,5 +1090,133 @@ describe('a link that goes, and a round that stops', () => {
       ]),
     )
     expect(sentOn(first).filter((b) => b.t === 'in').length).toBe(went)
+  })
+})
+
+/** every `go` the relay delivered, to anybody */
+const gosDelivered = () =>
+  relay.delivered.filter((x) => x.f.type === 'lab' && (x.f.d as string).includes('"go"')).length
+
+describe('a starter whose link comes back to a round already claimed', () => {
+  it('the lowest starter, out of the room when the round was told, follows the referee it finds: no second claim, no second countdown', async () => {
+    const { ann, cy, dee, all } = await sat()
+    relay.down(true)
+    relay.cut(ann.sock()!)
+    await start(cy, 1)
+    await play(all, 3)
+    expect(ann.v.link.state.k).not.toBe('in')
+    for (const t of [cy, dee]) expect(t.v.referee).toEqual({ e: 1, by: CY })
+    expect(runners(all)).toEqual(['cy'])
+    const gos = gosDelivered()
+    const count = dee.v.starting
+    relay.down(false)
+    await until(() => ann.v.link.state.k === 'in', 62_000)
+    await run(1500)
+    await play(all, 1)
+    for (const t of all) expect(t.v.referee).toEqual({ e: 1, by: CY })
+    expect(runners(all)).toEqual(['cy'])
+    expect(ann.g.claims).toEqual([])
+    expect(gosDelivered()).toBe(gos)
+    expect(dee.v.starting).toEqual(count)
+    expect(heardFrom(dee, CY, 'snap').map((x) => (x.b as { s: unknown }).s)).toEqual([
+      { score: 1 },
+      { score: 2 },
+      { score: 3 },
+      { score: 4 },
+    ])
+    expect(heardFrom(dee, ANN, 'snap')).toEqual([])
+  })
+
+  it('a one-second blip of the lowest starter’s link as the round starts: it comes back to the referee it finds', async () => {
+    const { ann, cy, dee, all } = await sat()
+    relay.cut(ann.sock()!)
+    cy.do({ t: 'start', n: 1 })
+    await until(() => dee.v.starting !== null, 3000)
+    const gos = gosDelivered()
+    const count = dee.v.starting
+    await until(() => ann.v.link.state.k === 'in', 10_000)
+    await run(1500)
+    await play(all, 2)
+    for (const t of all) expect(t.v.referee).toEqual({ e: 1, by: CY })
+    expect(runners(all)).toEqual(['cy'])
+    expect(ann.g.claims).toEqual([])
+    expect(cy.g.claims).toEqual([{ n: 1, snap: null }])
+    expect(gosDelivered()).toBe(gos)
+    expect(dee.v.starting).toEqual(count)
+  })
+
+  it('a starter coming back holding a referee who has gone, with a higher id holding the round on: it follows, and the score is not rewound', async () => {
+    const { bo, ann, cy, dee } = await sat()
+    await start(cy, 1)
+    await play([bo, ann, cy, dee], 2)
+    relay.down(true)
+    relay.cut(cy.sock()!)
+    await play([bo, ann, cy, dee], 1)
+    ann.unmount()
+    await run(300)
+    expect(dee.v.referee).toEqual({ e: 2, by: DEE })
+    expect(dee.g.claims).toEqual([{ n: 1, snap: { score: 3 } }])
+    const all = [bo, cy, dee]
+    await play(all, 2)
+    expect(cy.v.referee).toEqual({ e: 1, by: ANN })
+    relay.down(false)
+    await until(() => cy.v.link.state.k === 'in', 62_000)
+    await run(1500)
+    await play(all, 1)
+    for (const t of all) expect(t.v.referee).toEqual({ e: 2, by: DEE })
+    expect(runners(all)).toEqual(['dee'])
+    expect(cy.g.claims).toEqual([])
+    expect(heardFrom(bo, CY, 'snap')).toEqual([])
+    expect((heardFrom(bo, DEE, 'snap').at(-1)?.b as { s: unknown }).s).toEqual({ score: 6 })
+  })
+
+  it('a round told while every link was out: the first starter in claims once its wait is over, and the round counts down once', async () => {
+    const { ann, cy, dee, all } = await sat()
+    relay.down(true)
+    relay.kill()
+    await start(cy, 1)
+    for (const t of all) expect(t.v.referee).toEqual({ e: 0, by: '' })
+    relay.down(false)
+    const starters = [ann, cy, dee]
+    await until(() => starters.some((t) => t.v.link.state.k === 'in'), 62_000)
+    const first = starters.find((t) => t.v.link.state.k === 'in')!
+    const ms = await until(() => (first.v.referee?.e ?? 0) >= 1, BACK_WAIT_MS + 300)
+    expect(ms).toBeGreaterThan(BACK_WAIT_MS - 100)
+    await until(() => all.every((t) => t.v.link.state.k === 'in'), 62_000)
+    await run(BACK_WAIT_MS + 500)
+    const held = first.v.referee
+    for (const t of all) expect(t.v.referee).toEqual(held)
+    expect(runners(all).length).toBe(1)
+    const gos = relay.delivered.filter(
+      (x) => x.f.type === 'lab' && (x.f.d as string).includes('"go"'),
+    )
+    expect(new Set(gos.map((x) => `${x.f.from} ${x.f.d}`)).size).toBe(1)
+    for (const t of starters) expect(t.v.starting).not.toBe(null)
+    expect(starters.flatMap((t) => t.g.claims)).toEqual([{ n: 1, snap: null }])
+  })
+
+  it('the lowest starter reloading under a higher referee follows it: no second claim, no second countdown', async () => {
+    const { ann, cy, dee, bo } = await sat()
+    ann.hide(true)
+    await run(300)
+    await start(cy, 1)
+    await play([ann, cy, dee, bo], 3)
+    expect(cy.v.referee).toEqual({ e: 1, by: CY })
+    const gos = gosDelivered()
+    const count = dee.v.starting
+    ann.unmount()
+    await run(300)
+    call.set('ann', { hidden: false })
+    const again = tab('ann', ANN)
+    await until(() => again.v.link.state.k === 'in', LINK_AFTER_MS + 3000)
+    await run(1500)
+    const all = [bo, again, cy, dee]
+    await play(all, 1)
+    for (const t of all) expect(t.v.referee).toEqual({ e: 1, by: CY })
+    expect(runners(all)).toEqual(['cy'])
+    expect(again.g.claims).toEqual([])
+    expect(gosDelivered()).toBe(gos)
+    expect(dee.v.starting).toEqual(count)
+    expect((heardFrom(dee, CY, 'snap').at(-1)?.b as { s: unknown }).s).toEqual({ score: 4 })
   })
 })

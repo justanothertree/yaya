@@ -92,6 +92,13 @@ import type { Body } from './wire'
  * runs its own copy; the call takes the first `over`. Once anybody else is let in, only the oldest
  * keeps running.
  *
+ * ⚠️ A TAB WHOSE LINK HAS JUST COME INTO THE ROOM HANDS NOTHING OVER FOR BACK_WAIT_MS (1 s). That
+ * is the timer referee.ts leaves to step 6 ("waiting a back's round trip first"), and the code
+ * says it is owed: what a tab holds at its labin may be stale, a claim made while its link was out
+ * never reached it, and its lower id wins an equal epoch. Claiming at once from UNCLAIMED sent a
+ * second `go` and started the round again for everybody; from a referee who had gone, it rewound
+ * the score to this tab's last snapshot. A round's own start claims at once as before.
+ *
  * ⚠️ AWAY IS STATE, SAID AGAIN LIKE THE CLAIM: after my labin, whenever somebody arrives, and every
  * 10 s while a round is on. A socket that was not in the room when it was said, or whose copy the
  * relay dropped past a window, would otherwise count a hidden starter as present for the rest of
@@ -123,6 +130,11 @@ export const LINK_AFTER_MS = 1500
 export const HELLO_AGAIN_MS = 3000
 /** the holder re-tells its claim, and every tab says its away, this often while a round is on */
 export const BEAT_MS = 10_000
+/**
+ * A tab whose link has just come into the room, holding no claim to the round on, waits this long
+ * before it claims: one back's round trip, so a referee somebody already holds reaches it first
+ */
+export const BACK_WAIT_MS = 1000
 /** the countdown the round's first referee asks for */
 export const GO_MS = 3000
 /** ▶ Start does nothing for this long after a press, unless the round it asked for lands first */
@@ -265,6 +277,8 @@ type Ref = {
   said: { words: string; n: number } | null
   /** the last of the link's own sentences passed on */
   linkSaid: number
+  /** when my link's last labin came; null before the first */
+  inAt: number | null
 }
 
 const humans = (starters: Round['starters']) => starters.filter((s): s is string => s !== null)
@@ -453,6 +467,7 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
       broke: 0,
       said: null,
       linkSaid: 0,
+      inAt: null,
     }
   const meRef = useRef(me)
   meRef.current = me
@@ -536,7 +551,17 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
       r.runner = null
       if (r.snap?.n !== n) r.snap = null
       if (s.claim) sayRef('claim', s.claim)
-    } else {
+    } else if (r.inAt === null || performance.now() - r.inAt >= BACK_WAIT_MS) {
+      /* ⚠️ NO HANDOVER IN THE SECOND AFTER MY LABIN. A claim made while my link was out of the
+         room never reached me, so what I hold may be stale: UNCLAIMED, if I was out when the round
+         began, or a referee who has since gone. The tell my labin sent is how I ask, and the back
+         from whoever holds newer is on its way. Claiming first took the role with my lower id over
+         the claim everybody else held (`takes`, same epoch): from UNCLAIMED that claim had no
+         snapshot, so it was a first one, a second `go`, and the round started again from nothing
+         on every tab (measured: Dee's countdown moved 3 s on and the score went from 3 back to 1,
+         from a one-second blip); from a gone referee it resumed from my last snapshot, from
+         before my link dropped, and the score went back. Waiting costs a round whose role is
+         really free one second more, and the timer set at the labin settles once it is over */
       const claim = handover(mine, r.held.ep, starters, linked, away)
       if (claim) {
         r.held = { n, ep: claim }
@@ -607,6 +632,15 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
     show()
   }, [awayNow, report, say, sayRef, sub])
 
+  /* the settle at the end of BACK_WAIT_MS after a labin, which nothing else may render for */
+  const backWait = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (backWait.current !== null) clearTimeout(backWait.current)
+    },
+    [],
+  )
+
   // what the link hears: who is in the room, and the bodies
   useEffect(() => {
     const offRoom = link.onRoom((f: LinkFrame) => {
@@ -614,6 +648,12 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
       const c = tableRef.current
       if (f.type === 'labin') {
         r.away.clear()
+        r.inAt = performance.now()
+        if (backWait.current !== null) clearTimeout(backWait.current)
+        backWait.current = setTimeout(() => {
+          backWait.current = null
+          settle()
+        }, BACK_WAIT_MS)
         /* my link is in: tell what I hold for the round on, UNCLAIMED included, which is how an
            arrival asks; and say my away again */
         if (c?.round.phase === 'on' && r.held?.n === c.round.n) {
