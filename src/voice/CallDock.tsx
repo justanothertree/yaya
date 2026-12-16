@@ -287,7 +287,11 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
            go hollow while the dock's other two openers stayed filled */
         aria-expanded={rosterOpen}
         aria-label="Who's in this call"
-        title={crowded ? crowdedWord(peers.length) : "Who's in this call"}
+        /* the count, and in a big call why it warns: with the name fixed, a screen reader hears
+           this as the button's description, where the 6 would otherwise be lost */
+        title={
+          `${peers.length + 1} in this call` + (crowded ? `. ${crowdedWord(peers.length)}` : '')
+        }
       >
         {crowded ? `⚠ ${peers.length + 1} in call` : `👥 ${peers.length + 1}`}
       </button>

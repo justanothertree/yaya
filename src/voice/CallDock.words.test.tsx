@@ -106,6 +106,18 @@ describe('👥 N, in a call of six', () => {
     expect(b.getAttribute('aria-label')).toBe(NAME)
   })
 
+  it('still tells a screen reader the count, as the description of its fixed name', () => {
+    /* the name no longer carries the 6, so the title — read as the description when there is an
+       aria-label, and a mouse's tooltip — does */
+    inCall(6)
+    render(<CallDock />)
+    expect(opener().getAttribute('title')).toBe('6 in this call')
+    cleanup()
+    inCall(12)
+    render(<CallDock />)
+    expect(opener().getAttribute('title')).toMatch(/^12 in this call\. Everyone sends their voice/)
+  })
+
   it('opens a roster that says, in words, what the 6 is', async () => {
     inCall(6)
     render(<CallDock />)
