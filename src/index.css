@@ -7583,11 +7583,6 @@ button.appearance-slider-val:not(:disabled):focus-visible {
   }
 }
 
-.call-dock-crowded {
-  font-size: 0.8rem;
-  white-space: nowrap;
-}
-
 /* Usage panel — one number that matters, detail underneath. */
 .usage-panel h3 {
   margin: 0 0 0.5rem;
@@ -7809,6 +7804,16 @@ button.appearance-slider-val:not(:disabled):focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* why a big call warns, as the roster's first line: the dock's ⚠ opens this panel, and a phone
+   shows no tooltip (CallDock.tsx). It stays put while the names under it scroll. In the text's
+   own colour, not the dock's amber: #e0a33e on the light card is 2.2:1 (measured), too faint. */
+.callroster-why {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  border-bottom: 1px solid var(--border);
 }
 /* the admin's Realtime meter under the roster (src/party/meter.ts) */
 .callroster-meter {

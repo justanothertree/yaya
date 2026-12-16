@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useVoiceSession } from './useVoiceSession'
 import type { VoicePeer } from './voiceSession'
-import { callWord, peerWord, speakingNames } from './callWords'
+import { callWord, crowdedWord, peerWord, speakingNames } from './callWords'
 import { CallRoster } from './CallRoster'
 import { MicSettings } from './MicSettings'
 import { CallChat } from './CallChat'
@@ -264,28 +264,37 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
           aria-label="Call volume"
         />
       </label>
-      {/* Says the size and why it matters, rather than just going choppy and leaving people
-          to guess. This is also the instrument for finding the real ceiling: when a call of
-          this size genuinely struggles, CALL_SOFT_LIMIT is the number to bring down. */}
-      {crowded && (
-        <span
-          className="muted call-dock-crowded"
-          title={`Everyone sends their voice to everyone, so each person is handling ${peers.length} streams. Big calls can get choppy.`}
-        >
-          ⚠ {peers.length + 1} in call
-        </span>
-      )}
-      {/* One roster button, showing the headcount at a glance — the same information the
-          talking-names line already implies, but as a stable count you can click through. */}
+      {/**
+       * One roster button, showing the headcount at a glance — the same information the
+       * talking-names line already implies, but as a stable count you can click through.
+       *
+       * ⚠️ ITS WORDS ARE IN WHAT IT OPENS, BECAUSE A PHONE HAS NO TOOLTIP. "Who's in this call" was
+       * only its title, so mobileAudit listed `👥 6` as wordless; and from seven on the call the
+       * reason for a separate `⚠ 7 in call` chip was only in that chip's title, on a span a thumb
+       * could not press (Evan's queue, OPEN-DECISIONS.md §32). A word on the dock costs a row: its
+       * second row had 21 px left at 375 with nobody sharing and 13 at 1440 with three (measured
+       * 16 Dec 2026). So the name is fixed, as the dock's switches' are; the roster's head says the
+       * headcount in words; and in a big call this button IS the warning, so the ⚠ you press to
+       * find out why opens the roster with the reason as its first line. One button where there
+       * were two gave that row back 45 px at 1440, and no measured state gained a row.
+       *
+       * The reason is also the instrument for finding the real ceiling: when a call of this size
+       * genuinely struggles, CALL_SOFT_LIMIT is the number to bring down.
+       */}
       <button
         className={'btn' + (rosterOpen ? ' is-on' : '')}
         onClick={() => setRosterOpen((v) => !v)}
         /* it opens a panel, like 💬 and ⚙ beside it — expanded, not pressed, or it alone would
            go hollow while the dock's other two openers stayed filled */
         aria-expanded={rosterOpen}
-        title="Who's in this call"
+        aria-label="Who's in this call"
+        /* the count, and in a big call why it warns: with the name fixed, a screen reader hears
+           this as the button's description, where the 6 would otherwise be lost */
+        title={
+          `${peers.length + 1} in this call` + (crowded ? `. ${crowdedWord(peers.length)}` : '')
+        }
       >
-        👥 {peers.length + 1}
+        {crowded ? `⚠ ${peers.length + 1} in call` : `👥 ${peers.length + 1}`}
       </button>
       {rosterOpen && (
         <CallRoster
