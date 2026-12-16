@@ -27,7 +27,13 @@ import { startable, type Ask } from './chairs'
 import { livePlay } from './livePlay'
 import { liveSeats } from './liveSeats'
 import { LOST_ROUND } from './liveWords'
-import { BEAT_MS, LINK_AFTER_MS, useLiveTable, type LiveGame } from './useLiveTable'
+import {
+  BEAT_MS,
+  LINK_AFTER_MS,
+  OFF_CALL_GRACE_MS,
+  useLiveTable,
+  type LiveGame,
+} from './useLiveTable'
 import type { Body } from './wire'
 
 const w = vi.hoisted(() => ({
@@ -568,6 +574,35 @@ describe('the call side', () => {
     expect(livePlay.get()).toBe(null)
     expect(heldSeat.get()).toBe(null)
     expect(liveSeats.get()).toBe(null)
+  })
+
+  /**
+   * ⚠️ FOUND ON THE STUB: a tab that closes leaves the call (its `bye`) a moment before its socket
+   * leaves the game server's room, and in that moment it was "connected to this game but isn't on
+   * the call" — said aloud on every other tab, every time anybody closed a tab or left the call.
+   */
+  it('somebody leaving the call is not named as off it while their socket follows them out', async () => {
+    const { cy, dee } = await sat()
+    await start(cy, 1)
+    const seen = new Set<string>()
+    call.leave('dee')
+    for (let i = 0; i < 100; i++) {
+      for (const u of cy.v.offCall) seen.add(u)
+      await run(SLICE_MS)
+      if (i === 30) dee.unmount()
+    }
+    expect([...seen]).toEqual([])
+    expect([...cy.v.linked]).not.toContain(DEE)
+  })
+
+  it('somebody who leaves my call and stays in the game server’s room is named once the grace is over', async () => {
+    const { cy } = await sat()
+    await start(cy, 1)
+    call.set('cy', { unknown: new Set([DEE]) })
+    await run(OFF_CALL_GRACE_MS - 200)
+    expect(cy.v.offCall).toEqual([])
+    await run(400)
+    expect(cy.v.offCall).toEqual([DEE])
   })
 
   it('names an account in the game server’s room that is not on my call, and nobody else', async () => {

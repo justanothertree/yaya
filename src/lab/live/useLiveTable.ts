@@ -127,6 +127,11 @@ export const BEAT_MS = 10_000
 export const GO_MS = 3000
 /** ▶ Start does nothing for this long after a press, unless the round it asked for lands first */
 export const START_LOCK_MS = 2 * PACE_MS
+/**
+ * Somebody who leaves my call is not named as off it for this long: a tab that closes says `bye`
+ * on the call a moment before its socket leaves the game server's room
+ */
+export const OFF_CALL_GRACE_MS = 3000
 /** names are cut to this, as liveWords' View says */
 const NAME_MAX = 40
 
@@ -274,6 +279,15 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
   const me = myPeerId()
   const live = verdict.allowed && sharing && !!me
   const onCall = useMemo(() => new Set(roster ? roster.split(',') : []), [roster])
+  /* when each account left my call, while it is inside OFF_CALL_GRACE_MS of it */
+  const leftCall = useRef(new Map<string, number>())
+  const wasOnCall = useRef<ReadonlySet<string>>(onCall)
+  useMemo(() => {
+    const now = performance.now()
+    for (const u of wasOnCall.current) if (!onCall.has(u)) leftCall.current.set(u, now)
+    for (const u of onCall) leftCall.current.delete(u)
+    wasOnCall.current = onCall
+  }, [onCall])
   /* ⚠️ ON THIS TOY AND STILL ON THE CALL, as useLabRoom: the party remembers somebody up to 16 s */
   const ids = (here.lab ?? [])
     .filter((p) => p.sub === sub && onCall.has(p.id))
@@ -757,10 +771,27 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
   const links = link.links
   const linked = useMemo(() => (me ? linkedOf(links, me) : new Set<string>()), [links, me])
   const away = awayNow()
-  const offCall = useMemo(
-    () => [...new Set(links?.values() ?? [])].filter((u) => u !== me && !onCall.has(u)),
-    [links, me, onCall],
-  )
+  /* ⚠️ NOT SOMEBODY WHO HAS JUST LEFT THE CALL: their socket follows them out of the room a moment
+     later, and naming them in that moment says aloud that a friend who closed a tab is "connected
+     to this game but isn't on the call" (measured on the stub, every close) */
+  const nowMs = performance.now()
+  const offCallNow = [...new Set(links?.values() ?? [])].filter((u) => {
+    if (u === me || onCall.has(u)) return false
+    const left = leftCall.current.get(u)
+    return left === undefined || nowMs - left >= OFF_CALL_GRACE_MS
+  })
+  const offKey = offCallNow.join(',')
+  const offCall = useMemo(() => (offKey ? offKey.split(',') : []), [offKey])
+  /* and a name kept back is shown once the grace is over, if they are still in the room */
+  const graceEnds = [...new Set(links?.values() ?? [])]
+    .map((u) => leftCall.current.get(u))
+    .filter((t): t is number => t !== undefined && nowMs - t < OFF_CALL_GRACE_MS)
+  const nextGrace = graceEnds.length ? Math.min(...graceEnds) + OFF_CALL_GRACE_MS : null
+  useEffect(() => {
+    if (nextGrace === null) return
+    const t = setTimeout(bump, Math.max(0, nextGrace - performance.now()))
+    return () => clearTimeout(t)
+  }, [nextGrace])
   const view = useMemo<View>(
     () => ({ me: me ?? '', name: (id: string) => names[id] ?? null }),
     [me, names],
