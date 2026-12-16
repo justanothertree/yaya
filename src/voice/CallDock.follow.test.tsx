@@ -21,7 +21,8 @@ const heard = vi.hoisted(() => new Set<(m: PartyEnvelope) => void>())
 vi.mock('./voiceSession', () => ({
   onParty: (fn: (m: PartyEnvelope) => void) => (heard.add(fn), () => heard.delete(fn)),
   sendParty: () => {},
-  voiceSession: { subscribe: () => () => {}, getState: () => ({ inCall: true }) },
+  /* as voiceSession's state always is: a roster, which shared.ts reads for who has left */
+  voiceSession: { subscribe: () => () => {}, getState: () => ({ inCall: true, peers: [] }) },
 }))
 vi.mock('./useVoiceSession', () => ({
   useVoiceSession: () => ({

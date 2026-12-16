@@ -152,8 +152,9 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
   const sharedState = useSyncExternalStore(shared.subscribe, shared.getState, shared.getState)
   /**
    * ⚠️ Derived from the store snapshot rather than memoised on its own, so it cannot go stale:
-   * offers arrive and expire on a sweep, and a list that updated only when this component felt
-   * like it would show people who stopped sharing minutes ago.
+   * offers arrive, and go when withdrawn, when their sharer leaves the call, or on a sweep, and a
+   * list that updated only when this component felt like it would show people who stopped
+   * sharing minutes ago.
    */
   const sharers = shared.sharers()
   const folded = sharers.length > OWN_FOLLOW_BUTTONS
