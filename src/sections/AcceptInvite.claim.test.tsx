@@ -20,7 +20,12 @@ let claim: Answer | 'throws' = ok(null)
 const fake = {
   auth: {
     signUp: async () => ({ data: { session: { user: { id: 'u-sam' } } }, error: null }),
+    updateUser: async () => ({ error: null }),
   },
+  /* a newcomer has no profile until complete_member_signup writes one */
+  from: () => ({
+    select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+  }),
   rpc: (fn: string) => {
     if (fn === 'get_invite_by_token')
       return Promise.resolve(ok([{ label: 'Sam', is_used: false, is_expired: false }]))
@@ -34,10 +39,13 @@ const fake = {
 vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
 
 const { AcceptInvite } = await import('./AcceptInvite')
+const { forgetFinished } = await import('../auth/finishSignup')
 
 /* what the console was told: the reason, which the page does not show */
 let said: string[] = []
 beforeEach(() => {
+  /* every test signs the same 'u-sam' up, and a page finishes an account only once */
+  forgetFinished()
   claim = ok(null)
   said = []
   window.location.hash = '#accept?token=tok-81'
@@ -73,6 +81,7 @@ describe('claiming a reserved Snake name at the end of signup', () => {
     expect(await screen.findByText('Welcome, Sam!')).toBeTruthy()
     expect(unlinked()).toBeNull()
     cleanup()
+    forgetFinished()
     claim = ok('SamTheSnake')
     await signUp()
     expect(await screen.findByText('Welcome, Sam!')).toBeTruthy()

@@ -2288,3 +2288,32 @@ was low until the Wednesday reset, so every build here waits for the week after.
   comment it names in step 1.
 - **The map compare-and-swap (#538)** was answered yes. `park_map_put_expecting` went to production
   on 11 Dec as migration version 20261211201305; the client that calls it is #538.
+
+## 34. The 16 Dec queue: what building it left open (16 Dec 2026)
+
+Part 1 of the queue in §33: `complete_member_signup` for somebody who joins while email
+confirmation is on. **Nobody was affected.** Measured read-only on 16 Dec: all 15 accounts were
+confirmed the moment they were made, so confirmation is off in production and no account has ever
+taken that path. The two accounts with no redeemed invite are the admin's and one made in June,
+before invites existed. Both have their profile, and no backfill or migration is needed. The fix
+makes the path work for the day confirmation is switched on: signing up leaves the invite on the
+account, and the first sign-in after confirming finishes it, once (`src/auth/finishSignup.ts`).
+
+### 34a. An invite refused at the first sign-in after confirming
+
+If the invite lapses between signing up and following the emailed link, the redemption is refused.
+The account then exists, signed in, with no profile, no role and no friend. It stays pending, so
+the next sign-in after the invite is reopened finishes it. But nothing on screen says so: only the
+console does.
+
+**The ask:** leave it (it cannot happen while confirmation is off); **or** a one-line notice on
+sign-in, "Your invite has expired — ask Evan to reopen it, then sign in again" (recommended if
+confirmation is ever switched on).
+
+### 34b. A Snake name not claimed, on the confirmation path
+
+On the immediate path, a failed claim of a reserved Snake name is said on the welcome page. On the
+confirmation path there is no welcome page, so it is only in the console.
+
+**The ask:** leave it; **or** say it in Account the first time it is opened (recommended only
+alongside 34a).

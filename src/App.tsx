@@ -88,6 +88,7 @@ import {
   signOut,
 } from './finance/auth'
 import { forgetPersistedSession, getSupabaseClient } from './finance/client'
+import { finishSignup } from './auth/finishSignup'
 import { previewMember, PREVIEW_VOICE_IN } from './dev/previewMember'
 
 // Lazy-load heavier sections (declared at module scope so they don't remount on each App render)
@@ -1190,6 +1191,9 @@ export default function App() {
         setIsFinanceAuthed(true)
         onSignedIn()
         startLibrarySync()
+        /* joining with an invite while email confirmation is on finishes here, on the first
+           sign-in after confirming; anybody with nothing pending costs nothing */
+        void finishSignup(getSupabaseClient(), session.user)
       } else if (event === 'SIGNED_OUT') {
         /* the profile page's writers are per session (profile/pageWriterLive.ts) */
         dropWriters()
