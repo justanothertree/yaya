@@ -522,6 +522,11 @@ jobs:
           if [ "$readers" != "$want" ]; then
             echo "::error title=Not production's readers::the replay did not rebuild the four readers production holds"; exit 1
           fi
+          # the standing guards on production's schema as it is, so the draft is held to adding nothing
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/vg-before.out 2>&1 || true
+          grep -q "all visibility guards hold\|VISIBILITY GUARDS FAILED" /tmp/vg-before.out \
+            || { cat /tmp/vg-before.out; echo "::error title=The standing guards did not run::see above"; exit 1; }
+          { grep '^  - ' /tmp/vg-before.out || true; } | sort > /tmp/vg-before.txt
 
           # 2. with no branch in use every reader answers exactly as before the draft...
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$B" -f "$D" -f "$B"
@@ -582,8 +587,32 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c "begin" -f /tmp/census.sql -c "rollback"
           echo "the census names both, and passes the draft as applied"
 
-          # 7. the standing guards, with the draft in place
-          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql
+          # 7. the standing guards, with the draft in place: it must add no finding to what production has
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/vg-after.out 2>&1 || true
+          grep -q "all visibility guards hold\|VISIBILITY GUARDS FAILED" /tmp/vg-after.out \
+            || { cat /tmp/vg-after.out; echo "::error title=The standing guards did not run::see above"; exit 1; }
+          { grep '^  - ' /tmp/vg-after.out || true; } | sort > /tmp/vg-after.txt
+          added="$(comm -13 /tmp/vg-before.txt /tmp/vg-after.txt)"
+          if [ -n "$added" ]; then
+            echo "$added"; echo "::error title=The draft trips a standing guard::see above"; exit 1
+          fi
+          if [ -s /tmp/vg-before.txt ]; then
+            echo "::warning title=Standing guards on production's schema, before this draft::$(tr '\n' ' ' < /tmp/vg-before.txt)"
+          fi
+          echo "standing guards: $(wc -l < /tmp/vg-before.txt) finding(s) before the draft, $(wc -l < /tmp/vg-after.txt) after, none added"
+          # ...and that comparison can fail: anon given the helper, inside the guards' own rollback
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" \
+            -c "grant execute on function public.chronicle_branch_is_hidden(uuid) to anon" \
+            -f supabase/tests/visibility-guards.sql > /tmp/vg-perturbed.out 2>&1 || true
+          { grep '^  - ' /tmp/vg-perturbed.out || true; } | sort > /tmp/vg-perturbed.txt
+          caught="$(comm -13 /tmp/vg-before.txt /tmp/vg-perturbed.txt)"
+          if [ -z "$caught" ]; then
+            cat /tmp/vg-perturbed.out; echo "::error title=The guard comparison cannot fail::anon on the helper went unnoticed"; exit 1
+          fi
+          echo "the comparison names an added finding: $caught"
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select has_function_privilege('anon', 'public.chronicle_branch_is_hidden(uuid)', 'execute')" | grep -q t; then
+            echo "::error title=The perturbation outlived its rollback::anon still executes the helper"; exit 1
+          fi
 
           # 8. the rollback puts production's readers back, byte for byte, and takes the rest away
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$RB"
