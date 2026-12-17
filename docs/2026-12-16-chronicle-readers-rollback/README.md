@@ -22,9 +22,15 @@ Every one of those 70 files is pinned to the statement production ran, by
 production's unless something changed a reader outside a migration. That is a claim, not a
 measurement.
 
-**On apply day, Check A must read these four md5s from production before the files count as
-production's text.** If any differs, stop: the patch anchors and this rollback were taken from
-something else.
+✅ **Confirmed against production on 16 Dec.** Yaxa read the four readers from production with the
+read-only connector, and every md5 above is production's `md5(pg_get_functiondef)` exactly. The
+`prosrc` md5s it read are pinned beside them in the `db guards` step that proves the draft:
+`chronicle_friends_log` 377de6b6…, `chronicle_sharing_mine` 702f1932…, `feed_recent` 5fe92f63…,
+`get_member_chronicle` ae31965d…. So these files are production's text, measured.
+
+**On apply day, Check A reads them from production again** before anything is applied, because a
+day is long enough for something to change. If any differs, stop: the patch anchors and this
+rollback were taken from something else.
 
 The same run also measured:
 
