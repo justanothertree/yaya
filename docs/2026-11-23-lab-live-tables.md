@@ -2311,7 +2311,9 @@ production fills it. It was built to a plan written the same day, which is not i
   link in keeps it until the next round. Who lost it is decided when the loss lands: `LOST_ROUND`
   ("The game server didn't come back…") while this tab's link is out, `ROUND_LOST_HERE` ("This
   round couldn't carry on…") while it is in, and a link that drops afterwards does not change
-  which. Every control is 44 px
+  which. `LOST_ROUND` also needs the tab to have seen that round played: one lost before the tab
+  was there (opened or reloaded after the loss) takes `ROUND_LOST_HERE`, since its cause cannot be
+  known there. Every control is 44 px
   under `(max-width: 640px), (pointer: coarse)` and 36 px otherwise; a chair's name has a 64 px
   floor and ellipses, so the rigid parts of a chair never crush it to nothing.
 - **The census.** `LIVE_TOYS` is exactly the toys whose source calls `useLiveTable(`; the same
@@ -2419,6 +2421,16 @@ production fills it. It was built to a plan written the same day, which is not i
     line and the region alike (For Evan 32). One consequence, measured: the starter who presses
     Try again after an outage and claims with no snapshot now reads `ROUND_LOST_HERE`, after her
     link's own line had already said `LOST_ROUND` while the round was on.
+- **From the review's fourth round (fixer round 4), with a test red first:**
+  - **A round lost before this tab saw it played no longer blames the game server.** Round 3
+    read the cause off this tab's link the first time LiveTable saw the round lost, which means
+    "when the loss landed" only for a tab that watched the round. A tab that opens the toy, or
+    reloads, after a round was lost with every link in first sees it with its link `off`, then
+    `opening` and `door` (the review's hook probe on 9fcd64ff), so it showed `LOST_ROUND` for as
+    long as its connect took and said it once. The table now keeps the number of the round it last
+    saw `on`, and a loss is the game server's only when it is that round and the link is out as it
+    arrives; anything else takes `ROUND_LOST_HERE` (For Evan 32). Not new in round 3 (round 2 said
+    `LOST_ROUND` for every lost round), but `LiveTable` is new on this branch.
 
 ### Measured, 16 Dec 2026
 
@@ -2511,6 +2523,15 @@ The review's third round (16 Dec, 18:45 to 18:49 EST), logs under live6-notes (`
 | the region saying `LOST_ROUND` for any lost round                             | 1   |
 | the last round's record carried into this one                                 | 1   |
 
+The review's fourth round (16 Dec, 19:23 to 19:30 EST), logs under live6-notes/r4:
+
+| Mutation                                                                  | Red |
+| ------------------------------------------------------------------------- | --- |
+| the cause read off the link alone, the round seen played or not (round 3) | 1   |
+| the round seen played never recorded                                      | 2   |
+| any round seen played, rather than this one                               | 1   |
+| only the first round seen played recorded                                 | 1   |
+
 "A failure said on every render" loops for ever, so vitest never ends; it was killed at about
 70 s.
 
@@ -2595,6 +2616,15 @@ clean. The `.live-*` rules do ship, in the CSS bundle, as every rule in lab.css 
      countdown. Three runs on the second round's `LiveTable.tsx`: all three tabs, each time,
      showed and said `LOST_ROUND`. Three runs on the fix: all three tabs showed and said
      `ROUND_LOST_HERE`, and never `LOST_ROUND`.
+   - **A tab that was not there** (19:26 to 19:28, the fourth review round): the same loss, then
+     Cy opening the toy and Al's tab reopened, every line and region sentence recorded from the
+     first paint. On the third round's `LiveTable.tsx` both showed `LOST_ROUND` for about 1.2 s
+     beside "Connecting to the game server…" and said it once; on the fix both showed and said
+     `ROUND_LOST_HERE` once and `LOST_ROUND` never. The reopened Al was refused at the stub's
+     friends door (its friend list is sent once, at its socket's open), the stub's and not the
+     table's; its line still named no cause. The outage run above, again on the fix (19:28 to
+     19:30): `LOST_ROUND` said on all three tabs while out, `ROUND_LOST_HERE` on Ann after Try
+     again.
 8. **Break** (15:31, sampled again at 15:38): `ROUND_BROKE` was said once on each tab, and the
    next round was played to a result. Sampled every 50 ms, the runner's tab showed it 122 to
    141 ms after the press and Ann's 843 to 929 ms after, the host's pace. In the first run, polled
@@ -2730,5 +2760,6 @@ Each one line to overturn.
     lost with your own link in keeps it until the next round), as its own line beside the
     link's; a broken round's until the next round.
 32. **A round lost while your own link is in says "This round couldn't carry on, so it was lost.
-    The table is still here."** (`ROUND_LOST_HERE`), naming no cause; "The game server didn't come
-    back…" is kept for a loss that lands while your link is out.
+    The table is still here."** (`ROUND_LOST_HERE`), naming no cause, and so does one lost before
+    your tab saw it played; "The game server didn't come back…" is kept for a loss that lands while
+    your link is out, in a round your tab saw played.
