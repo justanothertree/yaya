@@ -108,7 +108,7 @@ select set_config('request.jwt.claims',
   true) is not null as as_stranger;
 set local role authenticated;
 insert into baseline_md5
-select :'baseline_phase', 'stranger card', md5(public.get_member_chronicle('seedowner', 7)::text);
+select :'baseline_phase', 'stranger card', md5(coalesce(public.get_member_chronicle('seedowner', 7)::text, 'null'));
 reset role;
 
 -- ── as the owner ───────────────────────────────────────────────────────────────────────────────

@@ -155,7 +155,7 @@ insert into seen values
 insert into seen values ('stranger_card', coalesce(public.get_member_chronicle('seedowner', 7), 'null'::jsonb));
 reset role;
 
-insert into fails select 'A ' || x.reader || ' shows ' || x.name, ''
+insert into fails select 'A ' || x.reader || ' shows ' || h.name, ''
   from (values ('friends log', 'friend_log'), ('Feed', 'friend_feed'), ('card', 'friend_card')) as x(reader, k),
        (values ('Check: hidden gym'), ('Check: child walk'), ('Check: certain reading'),
                ('Check: archived private')) as h(name)
