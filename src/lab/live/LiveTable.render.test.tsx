@@ -387,19 +387,22 @@ describe('the table, by state', () => {
       expect(shown()).toContain(ROUND_BROKE)
       cleanup()
     }
-    /* a lost one, while the link is not back, with the link's line and its Try again */
-    mount(over('lost', door))
+    /* a lost one, while the link is not back, with the link's line and its Try again: this tab
+       saw the round played (a loss from before it was there names no cause, the case below) */
+    const played = () => viewOf(CY, tableOf(CY, [ANN, null, BO, null], [ANN, BO], { phase: 'on' }))
+    mount(played()).again(over('lost', door))
     expect(shown()).toContain(LOST_ROUND)
     expect(shown()).toContain(DOOR_GAVE_UP)
     expect(button(TRY_AGAIN)).not.toBeNull()
     expect(button(END_ROUND)).toBeNull()
     cleanup()
-    mount(over('lost', waking))
+    mount(played()).again(over('lost', waking))
     expect(shown()).toContain(LOST_ROUND)
     expect(shown()).toContain(wakingWords(7400))
     cleanup()
     /* and once the link is back, "the game server didn't come back" is no longer true */
-    const lost = mount(over('lost', door))
+    const lost = mount(played())
+    lost.again(over('lost', door))
     expect(shown()).toContain(LOST_ROUND)
     lost.again(over('lost', waking))
     expect(shown()).toContain(LOST_ROUND)
@@ -461,6 +464,72 @@ describe('the table, by state', () => {
     await flush()
     expect(region.times(LOST_ROUND)).toBe(1)
     region.off()
+  })
+
+  it('a round lost before this tab saw it played names no cause: a tab that opens or reloads after the loss cannot know it', async () => {
+    /* ⚠️ A TAB THAT WAS NOT THERE WHEN THE ROUND WAS LOST STILL HAS A LINK TO OPEN. A tab opening
+       the toy, or reloading, after a round was lost with every link in first sees that round over
+       with its own link 'off', 'opening' or 'door' (the review's hook probe on 9fcd64ff: a tab
+       joining after every tab reached 'in' rendered `lost/off`, `lost/opening`, `lost/door`).
+       Read as "out when the loss landed", it said LOST_ROUND, the game server's fault, once in the
+       region and on the line until the connect and the door were done, about a loss the game
+       server had nothing to do with. Its cause is not knowable there, so: the neutral words */
+    const off = linkOf({ k: 'off' })
+    const waking = linkOf({
+      k: 'opening',
+      gen: 1,
+      since: performance.now() - 7400,
+      until: performance.now() + 60_000,
+      first: true,
+      lostAt: null,
+      run: null,
+    })
+    const door = linkOf({ k: 'gave-up', why: 'door' })
+    const lost = (link: RelayLink) =>
+      viewOf(
+        CY,
+        tableOf(CY, [ANN, null, DEE, null], [ANN, DEE], {
+          phase: 'over',
+          starters: [ANN, null, DEE, null],
+          result: { stopped: 'lost' },
+        }),
+        { stopped: 'lost', link },
+      )
+    /* the toy opened with no table yet, and the lost round heard while the link is still off */
+    const cy = mount(viewOf(CY, null, { link: off }))
+    const region = listen()
+    cy.again(lost(off))
+    expect(shown()).toContain(ROUND_LOST_HERE)
+    expect(shown()).not.toContain(LOST_ROUND)
+    /* the connect and the door wait do not make it the game server's either */
+    cy.again(lost(waking))
+    expect(shown()).toContain(ROUND_LOST_HERE)
+    expect(shown()).not.toContain(LOST_ROUND)
+    cy.again(lost(door))
+    expect(shown()).toContain(ROUND_LOST_HERE)
+    expect(shown()).not.toContain(LOST_ROUND)
+    await flush()
+    expect(region.times(ROUND_LOST_HERE)).toBe(1)
+    expect(region.times(LOST_ROUND)).toBe(0)
+    /* and once the link is in, the line goes */
+    cy.again(lost(linkOf(IN)))
+    expect(shown()).not.toContain(ROUND_LOST_HERE)
+    region.off()
+    cleanup()
+    /* a reload straight into the lost round, mid-connect: the same */
+    mount(lost(waking))
+    expect(shown()).toContain(ROUND_LOST_HERE)
+    expect(shown()).not.toContain(LOST_ROUND)
+    expect(shown()).toContain(wakingWords(7400))
+    cleanup()
+    /* and it is that ROUND this tab must have seen played, not any round: an earlier one seen,
+       then renders held through the next (a tab hidden), whose loss it hears with its link out */
+    const earlier = mount(
+      viewOf(CY, tableOf(CY, [ANN, null, DEE, null], [ANN, DEE], { n: 2, phase: 'on' })),
+    )
+    earlier.again(lost(door))
+    expect(shown()).toContain(ROUND_LOST_HERE)
+    expect(shown()).not.toContain(LOST_ROUND)
   })
 
   it('the countdown: its digits hidden from a screen reader', () => {

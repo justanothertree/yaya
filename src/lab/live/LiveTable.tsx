@@ -193,7 +193,13 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
      server's doing, and LOST_ROUND said it was on every tab (the review's hook probe: the tab
      running the game hidden before its first snapshot, every link in). So it keeps whether the
      link was out when the loss came: LOST_ROUND then, ROUND_LOST_HERE otherwise, and a link that
-     drops afterwards does not change what lost the round */
+     drops afterwards does not change what lost the round.
+     ⚠️ AND ONLY IF THIS TAB SAW THE ROUND PLAYED. A tab that opens the toy or reloads after a round
+     was lost with every link in first sees it over with its own link 'off', 'opening' or 'door'
+     (the review's hook probe on 9fcd64ff), and LOST_ROUND blamed the game server until the connect
+     was done. A loss from before the tab was there has no cause it can know: the neutral words */
+  const [onN, setOnN] = useState<number | null>(null)
+  if (on && table && table.round.n !== onN) setOnN(table.round.n)
   const lostN = t.stopped === 'lost' ? (table?.round.n ?? 0) : null
   const [lostOut, setLostOut] = useState<{ n: number; out: boolean; server: boolean } | null>(null)
   const lostNow =
@@ -201,7 +207,7 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
       ? null
       : lostOut?.n === lostN
         ? { n: lostN, out: lostOut.out || k !== 'in', server: lostOut.server }
-        : { n: lostN, out: k !== 'in', server: k !== 'in' }
+        : { n: lostN, out: k !== 'in', server: k !== 'in' && onN === lostN }
   if (
     lostNow?.n !== lostOut?.n ||
     lostNow?.out !== lostOut?.out ||

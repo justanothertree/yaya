@@ -220,7 +220,9 @@ export const LOST_ROUND =
 /**
  * A round lost while this tab's own link was in: the game moved to a tab that had heard no
  * snapshot, or a starter claimed it with none. The game server did not do it, so the sentence
- * names no cause (LiveTable keeps LOST_ROUND for a loss that lands while the link is out)
+ * names no cause. Also a round lost before this tab saw it played (opened or reloaded after the
+ * loss), whose cause it cannot know (LiveTable keeps LOST_ROUND for a loss that lands while the
+ * link is out, in a round this tab saw played)
  */
 export const ROUND_LOST_HERE =
   "This round couldn't carry on, so it was lost. The table is still here."
