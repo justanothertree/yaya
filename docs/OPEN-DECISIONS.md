@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -2288,3 +2288,50 @@ was low until the Wednesday reset, so every build here waits for the week after.
   comment it names in step 1.
 - **The map compare-and-swap (#538)** was answered yes. `park_map_put_expecting` went to production
   on 11 Dec as migration version 20261211201305; the client that calls it is #538.
+
+---
+
+## 34. Chronicle branches: what the readers must do about a private branch (16 Dec 2026)
+
+The branch schema Evan approved on 15 Dec adds `chronicle_branches`, with `private` defaulting to
+true and a trigger that keeps everything under a private branch private. A private branch always
+wins over an item's own sharing setting. Four SECURITY DEFINER functions are the only way another
+member's Chronicle reaches anybody, so these four learn the rule before any branch can be made:
+
+- `chronicle_friends_log`
+- `feed_recent` (its own-sittings block; friends' sittings come through the first)
+- `get_member_chronicle`
+- `chronicle_sharing_mine` (the owner's own panel)
+
+Nothing in this section is applied. Every migration still needs Evan's yes.
+
+| #   | What                                                                              | State                                                                                                                                                                                       |
+| --- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 34a | Does archiving a branch change its privacy?                                       | ✅ **DECIDED by Evan, 16 Dec: no.** Archiving moves a branch in the tree and nothing else. An archived private branch still hides what is in it; an archived open one is like any open one. |
+| 34b | Does a goal follow the branch of the activity it is linked to?                    | ✅ **DECIDED by Evan, 16 Dec: no.** A goal is hidden only by its own `branch_id`. There is no goal helper; goal checks call `chronicle_branch_is_hidden` on the goal's own branch.          |
+| 34c | The card's time totals, top five and "now" have no per-activity tier check at all | **Open, Evan's call, and not part of this change.** See below.                                                                                                                              |
+| 34d | Retire the draft's `chronicle_branch_open` name                                   | **Recommended yes.** One helper, `chronicle_branch_is_hidden`, so the rule has one spelling.                                                                                                |
+
+**34c in plain terms.** On a friend's view of a profile card, the time-by-category totals, the top
+five activities and the "now" line filter only on `not a.auto` (browsing). Nothing asks about the
+activity's own sharing level, so an activity set to Only me can already appear in a friend's top
+five, by name and minutes, whenever the card itself is visible to them. The branch change closes
+that for activities filed in a private branch, and only for those. Whether the rest should also
+follow each activity's own level is a separate decision:
+
+- **Leave it (today's behaviour).** The card's own visibility is the only gate on those three
+  parts. Cost: an Only me activity is not private from the card.
+- **Make those parts follow each activity's level**, with the same `can_see_item` test the goals
+  already use. Cost: a friend's card can show less than it does today. It would be its own change,
+  with its own before-and-after measurement.
+
+**What this machine could not do on 16 Dec**, so it waits on Evan:
+
+- The branch-schema draft (`chronicle-branch-schema-draft.md` and `chronicle-branches.DRAFT.sql`)
+  lives in a workspace this machine cannot see. Until it is pasted, the table, trigger and columns
+  are not written here, and neither are the tests that need them.
+- This session has no read-only yaya connector, and the prompt rules out the read-write one even
+  for reads. The readers' live text is rebuilt in CI instead, by replaying every migration after
+  the schema dump in order. Each of those files is pinned to what production ran
+  (`supabase/migrations/applied.md5`), so the rebuild is production's text unless something was
+  changed outside a migration. Check A on apply day reads production itself.
