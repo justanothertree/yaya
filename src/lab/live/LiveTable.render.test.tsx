@@ -1162,6 +1162,15 @@ describe('a lost round’s words, row by row: the game server is blamed only whe
     region.off()
   })
 
+  it('opened mid-round and got in before the loss, in when it lands: no cause named', () => {
+    const cy = mount(on(CY, off()))
+    cy.again(on(CY, door()))
+    cy.again(on(CY, linkOf(IN)))
+    cy.again(lost(CY, linkOf(IN)))
+    expect(shown()).toContain(ROUND_LOST_HERE)
+    expect(shown()).not.toContain(LOST_ROUND)
+  })
+
   it('the round landed under a link already dropping, which then gave up: the captain’s own LOST_ROUND line and the round’s words agree', async () => {
     /* the link was in before the round (the captain could start it only with every starter
        linked) and dropped before this tab drew the round on, so no render showed it 'on' and
