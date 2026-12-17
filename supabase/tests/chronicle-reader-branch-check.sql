@@ -134,11 +134,11 @@ values ((select owner from who), (select v from ids where k = 'a_hidden'),
 
 -- Goals, all shared with friends and open: one filed in P, one unfiled but linked to the hidden
 -- activity (it must stay: a goal follows only its own branch), one plain.
--- (a goal linked to an activity needs a target: chronicle_goal_source_needs_target)
-insert into public.chronicle_goals (owner, title, scope, activity, target, visibility, shared, branch_id) values
-  ((select owner from who), 'Check: goal in private', 'week', null, null, 'friends', true, (select v from ids where k = 'P')),
-  ((select owner from who), 'Check: goal linked', 'week', (select v from ids where k = 'a_hidden'), 60, 'friends', true, null),
-  ((select owner from who), 'Check: goal plain', 'week', null, null, 'friends', true, null);
+-- (`life` needs neither a repeat nor an anchor; a linked goal needs a target, and a target a unit)
+insert into public.chronicle_goals (owner, title, scope, activity, target, unit, visibility, shared, branch_id) values
+  ((select owner from who), 'Check: goal in private', 'life', null, null, null, 'friends', true, (select v from ids where k = 'P')),
+  ((select owner from who), 'Check: goal linked', 'life', (select v from ids where k = 'a_hidden'), 60, 'min', 'friends', true, null),
+  ((select owner from who), 'Check: goal plain', 'life', null, null, null, 'friends', true, null);
 
 insert into fails select 'FIXTURE: the child branch was stored open under a private parent', ''
 where not (select private from public.chronicle_branches where id = (select v from ids where k = 'C'));
