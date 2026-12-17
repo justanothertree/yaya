@@ -2306,8 +2306,15 @@ The account then exists, signed in, with no profile, no role and no friend. It s
 the next sign-in after the invite is reopened finishes it. But nothing on screen says so: only the
 console does.
 
-**The ask:** leave it (it cannot happen while confirmation is off); **or** a one-line notice on
-sign-in, "Your invite has expired — ask Evan to reopen it, then sign in again" (recommended if
+**A second way in: a username somebody else holds.** `profiles.username` is unique, and nothing
+checks it before the account is made, so a name taken before the link is followed is refused at
+that first sign-in. Unlike a lapsed invite, nothing fixes it: the username is the one noted at
+signup, so every later sign-in asks again with the same name. Checking the name at signup would
+say whether a member exists under it, which §3 of CLAUDE.md rules out. (The immediate path has the
+same refusal today, and before this change it was not retried either.)
+
+**The ask:** leave it (neither can happen while confirmation is off); **or** a one-line notice on
+sign-in that says which it was, with a way to pick another username for the second (recommended if
 confirmation is ever switched on).
 
 ### 34b. A Snake name not claimed, on the confirmation path
