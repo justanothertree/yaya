@@ -2311,15 +2311,48 @@ production fills it. It was built to a plan written the same day, which is not i
   link in keeps it until the next round. Who lost it is decided when the loss lands: `LOST_ROUND`
   ("The game server didn't come back…") while this tab's link is out, `ROUND_LOST_HERE` ("This
   round couldn't carry on…") while it is in, and a link that drops afterwards does not change
-  which. `LOST_ROUND` also needs the tab to have seen that round played: one lost before the tab
-  was there (opened or reloaded after the loss) takes `ROUND_LOST_HERE`, since its cause cannot be
-  known there. Every control is 44 px
+  which. `LOST_ROUND` also needs the tab to have seen that round played with its own link in, or
+  its own line to have said `LOST_ROUND` about it already: one lost before the tab was there, or
+  before its link got in, takes `ROUND_LOST_HERE`, since its cause cannot be known there. The
+  table below has every way a tab comes to show a lost round. Every control is 44 px
   under `(max-width: 640px), (pointer: coarse)` and 36 px otherwise; a chair's name has a 64 px
   floor and ellipses, so the rigid parts of a chair never crush it to nothing.
 - **The census.** `LIVE_TOYS` is exactly the toys whose source calls `useLiveTable(`; the same
   reading over every `.ts` and `.tsx` in the site, setting aside exactly the toy files it counted,
   finds the one other caller, the dev probe, so its answer is about the toys and a call in a
   helper module cannot hide; and `sendsFor` is the counting rule for every toy the registry lists.
+
+#### Every way a tab comes to show a lost round
+
+Four review rounds in a row each found one more path to the wrong sentence, so this is the whole
+table rather than the latest path. One rule decides every row: **the game server is blamed only
+where this tab itself knows its own link was out across the loss**, which means its link was in
+while it saw that round `on` (or its own line had already said `LOST_ROUND` about that round), and
+is out when the loss lands. Anywhere else the tab says `ROUND_LOST_HERE`, which names no cause:
+less specific where the server did lose it, never false. Who declared the loss (the tab running
+the game claiming with no snapshot, the toy refusing a claim, a handover to a tab that has heard
+none, or the captain's End round) changes nothing, because no tab can tell which it was. A broken
+round is always `ROUND_BROKE`. Each row has a test in `LiveTable.render.test.tsx`.
+
+| How this tab came to the loss                                               | Link when the loss lands                           | Says                                                             |
+| --------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------- |
+| saw the round `on` with its link in                                         | in (whoever declared it, this tab's own claim too) | `ROUND_LOST_HERE`, until the next round or the link out and back |
+| saw the round `on` with its link in                                         | out: `lost`, opening again, door, refused, gave up | `LOST_ROUND`, until the link is back                             |
+| opened or reloaded mid-round, then got in                                   | in / out                                           | as the two rows above                                            |
+| opened or reloaded mid-round, never in before the loss                      | `off`, `opening`, `door`, gave up at the door      | `ROUND_LOST_HERE`, until the link is in (round 5)                |
+| opened or reloaded after the loss                                           | anything                                           | `ROUND_LOST_HERE`, until the link is in (round 4)                |
+| saw an earlier round, renders held through this one                         | out                                                | `ROUND_LOST_HERE` (round 4)                                      |
+| a starter whose own link gave up after a loss, round still `on`             | gave up (`lost`)                                   | its own line `LOST_ROUND`, Try again, End round if captain       |
+| the same, the round then reported lost (End round, or another tab's report) | gave up, then opening again (`roundOver`)          | `LOST_ROUND`, said once, never both (round 5)                    |
+| a link that goes out after a loss that landed with it in                    | in at the loss                                     | `ROUND_LOST_HERE` while out, gone once back                      |
+| the next round lost in one render from the last                             | either                                             | decided afresh for that round                                    |
+| the gate closing under a lost round                                         | `off`                                              | `GATE_CLOSED` only, nothing more said about the round            |
+
+The trade-off is in the fourth row: a tab that reloads during a real outage, never gets back in,
+and then hears the round ended shows the neutral words rather than `LOST_ROUND`. The line of a round
+lost before the tab's link got in goes once the link is in, as round 4 decided for a late tab,
+while the tabs that were in keep theirs until the next round; both are sentences that are true
+and differ only in how long they stay.
 
 ### Where it differs from the plan, and why
 
@@ -2431,6 +2464,18 @@ production fills it. It was built to a plan written the same day, which is not i
     saw `on`, and a loss is the game server's only when it is that round and the link is out as it
     arrives; anything else takes `ROUND_LOST_HERE` (For Evan 32). Not new in round 3 (round 2 said
     `LOST_ROUND` for every lost round), but `LiveTable` is new on this branch.
+- **From the review's fifth round (fixer round 5), with a test red first:**
+  - **"Saw the round played" means with this tab's own link in.** Round 4 recorded the round on
+    `on` alone, but the table arrives over the call and the link waits 1.5 s, then connects, then
+    the door asks. A tab that opened the toy or reloaded mid-round saw the round `on` with its
+    link never in, and a loss landing in that window (every other link in) blamed the game server
+    on that tab only (the review's hook probe on e6341cae: `1:on/off`, then `over/lost` through
+    `off`, `opening`, `door`, `in`). The round is now recorded only while the link is in, or
+    while the tab's own line says `LOST_ROUND`. The second half is not in the review's suggested
+    fix: without it, a captain whose round landed under a link already dropping, which then gave
+    up, showed her own `LOST_ROUND` line with End round, and on pressing it the round's words
+    turned to `ROUND_LOST_HERE`, the region saying both. Rather than a fifth single-path patch,
+    the table above has every row, each with a test.
 
 ### Measured, 16 Dec 2026
 
@@ -2532,6 +2577,20 @@ The review's fourth round (16 Dec, 19:23 to 19:30 EST), logs under live6-notes/r
 | any round seen played, rather than this one                               | 1   |
 | only the first round seen played recorded                                 | 1   |
 
+The review's fifth round (16 Dec, 19:52 to 20:00 EST), logs under live6-notes/r5. Red first on
+e6341cae: 3 of the 6 new rows (`d1-red.log`); with the review's one condition alone, 1, the
+captain's row (`d1-onecond.log`). A seventh row, in at the loss after getting in mid-round, went
+in afterwards; it is the first row's path, and turns red when the link at the loss is ignored
+(`mut-d1c.log`, 2 red). The counts below are with all seven (`mut-d1b.log`):
+
+| Mutation                                                     | Red |
+| ------------------------------------------------------------ | --- |
+| the round recorded on `on` alone (round 4)                   | 3   |
+| recorded only while the link is in (the review's suggestion) | 1   |
+| recorded only while the tab's own line says `LOST_ROUND`     | 4   |
+| any link not `off` counted as in                             | 2   |
+| any line counted as the tab's own `LOST_ROUND`               | 2   |
+
 "A failure said on every render" loops for ever, so vitest never ends; it was killed at about
 70 s.
 
@@ -2625,6 +2684,13 @@ clean. The `.live-*` rules do ship, in the CSS bundle, as every rule in lab.css 
      table's; its line still named no cause. The outage run above, again on the fix (19:28 to
      19:30): `LOST_ROUND` said on all three tabs while out, `ROUND_LOST_HERE` on Ann after Try
      again.
+   - **A tab that saw the round before its link was in** (19:57 to 19:59, the fifth review
+     round): Ann and Bo seated, Cy watching with its socket held 30 s by Playwright's
+     `routeWebSocket`, so its table showed the round `on` (its Sit buttons went) while its line
+     still said "Connecting…"; the tab running the game hidden before its first snapshot. On the
+     fourth round's `LiveTable.tsx` Cy showed and said `LOST_ROUND` once while Ann and Bo showed
+     `ROUND_LOST_HERE`. On the fix, three runs: Cy showed and said `ROUND_LOST_HERE` once and
+     `LOST_ROUND` never.
 8. **Break** (15:31, sampled again at 15:38): `ROUND_BROKE` was said once on each tab, and the
    next round was played to a result. Sampled every 50 ms, the runner's tab showed it 122 to
    141 ms after the press and Ann's 843 to 929 ms after, the host's pace. In the first run, polled
@@ -2761,5 +2827,6 @@ Each one line to overturn.
     link's; a broken round's until the next round.
 32. **A round lost while your own link is in says "This round couldn't carry on, so it was lost.
     The table is still here."** (`ROUND_LOST_HERE`), naming no cause, and so does one lost before
-    your tab saw it played; "The game server didn't come back…" is kept for a loss that lands while
-    your link is out, in a round your tab saw played.
+    your tab saw it played with its link in; "The game server didn't come back…" is kept for a
+    loss that lands while your link is out, in a round your tab saw with its link in (or whose
+    loss your own line had already said).
