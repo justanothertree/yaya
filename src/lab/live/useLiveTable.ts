@@ -148,7 +148,10 @@ export const OFF_CALL_GRACE_MS = 3000
 const NAME_MAX = 40
 
 export type Stopped = 'broke' | 'lost'
-/** a round reported stopped rather than finished: every tab says why (ROUND_BROKE, LOST_ROUND) */
+/**
+ * a round reported stopped rather than finished: every tab says why (ROUND_BROKE, or LOST_ROUND or
+ * ROUND_LOST_HERE as LiveTable decides from its own link)
+ */
 export function readStopped(x: unknown): { stopped: Stopped } | null {
   const r = x as Partial<Record<string, unknown>> | null
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null

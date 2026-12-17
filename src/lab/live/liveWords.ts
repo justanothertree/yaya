@@ -220,16 +220,18 @@ export const LOST_ROUND =
 /**
  * A round lost while this tab's own link was in: the game moved to a tab that had heard no
  * snapshot, or a starter claimed it with none. The game server did not do it, so the sentence
- * names no cause. Also a round lost before this tab saw it played (opened or reloaded after the
- * loss), whose cause it cannot know (LiveTable keeps LOST_ROUND for a loss that lands while the
- * link is out, in a round this tab saw played)
+ * names no cause. Also a round lost before this tab saw it played with its own link in (opened or
+ * reloaded after the loss, or mid-round before the link got in), whose cause it cannot know
+ * (LiveTable keeps LOST_ROUND for a loss that lands while the link is out, in a round this tab saw
+ * with its link in, or whose loss its own line had already said)
  */
 export const ROUND_LOST_HERE =
   "This round couldn't carry on, so it was lost. The table is still here."
 /**
  * The captain's way out when every starter's link is down and nobody can end the round: shown
- * only to the captain, beside LOST_ROUND. It reports the round stopped, so every tab says
- * LOST_ROUND and the table is free for the next one
+ * only to the captain, beside LOST_ROUND. It reports the round stopped, so every tab says the
+ * round was lost (LOST_ROUND where its own link was out, ROUND_LOST_HERE elsewhere) and the table
+ * is free for the next one
  */
 export const END_ROUND = 'End this round for everyone'
 
