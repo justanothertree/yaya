@@ -2335,3 +2335,27 @@ follow each activity's own level is a separate decision:
   the schema dump in order. Each of those files is pinned to what production ran
   (`supabase/migrations/applied.md5`), so the rebuild is production's text unless something was
   changed outside a migration. Check A on apply day reads production itself.
+
+**Where it stands, 16 Dec, late.** Evan pasted the schema draft, and Yaxa's production read of the
+four readers matched the rebuilt rollback copies byte for byte. Parts 1 and 2 are built on
+`chronicle/reader-branch-check` and nothing is applied:
+
+- `docs/2026-12-16-chronicle-branches-and-readers.DRAFT.sql`: his §1–§4 as written, the one helper,
+  the nine reader substitutions and the census. The branch writers wait for Part 4.
+- The baseline (`supabase/tests/chronicle-readers-baseline.sql`) and the test
+  (`supabase/tests/chronicle-reader-branch-check.sql`), run by db guards on a fresh database with
+  every migration after the dump replayed. db guards run 49968148590 passed all of it: the readers
+  rebuilt as production's text, seven readings identical before and after, the test failing on
+  today's readers and passing with the draft, the census naming a reader without the gate, no new
+  standing-guard finding, and the rollback back to production's text.
+
+Two things found on the way, neither changed here:
+
+- **The standing guards flag `my_lounge_presence_id`** (a Lounge function, not Chronicle): it writes
+  without refusing a suspended member. Main's job runs the guards before that migration, so this is
+  the first run that sees it. It writes only the caller's own presence row; whether a suspended
+  member should still get one is a question for the Lounge.
+- **Three of the draft's own functions keep EXECUTE for `authenticated`**: `chronicle_terms_ok` and
+  the two trigger functions are revoked from `public, anon` only, and the schema's default ACL
+  grants new functions to `authenticated`. None is SECURITY DEFINER and none can do anything when
+  called, so it is left as written; adding `authenticated` to those three revokes is one word each.
