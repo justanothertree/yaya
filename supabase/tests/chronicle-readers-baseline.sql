@@ -59,10 +59,11 @@ insert into public.chronicle_entries (owner, activity, started_at, ended_at) val
   -- running now, 10m20s in, so "now" rounds to 10 minutes for the next ten seconds and longer
   ('00000000-0000-4000-a000-000000000001', (select v from baseline_ids where k = 'shared'),
    clock_timestamp() - interval '10 minutes 20 seconds', null);
-insert into public.chronicle_goals (owner, title, scope, activity, visibility, shared) values
+-- a goal linked to an activity needs a target (chronicle_goal_source_needs_target)
+insert into public.chronicle_goals (owner, title, scope, activity, target, visibility, shared) values
   ('00000000-0000-4000-a000-000000000001', 'Baseline: practise', 'week',
-   (select v from baseline_ids where k = 'shared'), 'friends', true),
-  ('00000000-0000-4000-a000-000000000001', 'Baseline: private goal', 'week', null, 'private', false);
+   (select v from baseline_ids where k = 'shared'), 60, 'friends', true),
+  ('00000000-0000-4000-a000-000000000001', 'Baseline: private goal', 'week', null, null, 'private', false);
 
 \set baseline_phase before
 \else
