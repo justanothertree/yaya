@@ -43,6 +43,7 @@ import {
   menuFor,
   navFor,
   sectionOf,
+  suspendedAway,
   type Section,
 } from './nav/places'
 import { NavStrip, STRIP_HERE } from './nav/NavStrip'
@@ -1323,8 +1324,6 @@ export default function App() {
   // redirect to Sign in (when finance is configured).
   useEffect(() => {
     const financeConfigured = hasFinanceSupabaseEnv()
-    const isFinanceSection =
-      active === 'investments' || active === 'account-settings' || active === 'admin'
 
     // account-settings/admin require a login; investments falls back to a public
     // demo when signed out, so it isn't bounced to sign-in.
@@ -1336,9 +1335,10 @@ export default function App() {
       setActive('signin')
       return
     }
-    // A suspended account loses access to all member areas.
-    if (suspended && (active === 'circuit' || isFinanceSection)) {
-      setActive('home')
+    // A suspended account loses access to all member areas (nav/places.ts says which).
+    const away = suspendedAway(active, { suspended })
+    if (away) {
+      setActive(away)
       return
     }
     // Investments also requires the 'finance' feature. Only redirect once we KNOW

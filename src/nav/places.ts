@@ -488,6 +488,31 @@ export function landingOf(hash: string, viewer: Viewer): Section {
   return sectionOf(hash)
 }
 
+/**
+ * The rooms a suspended account is sent home from, whatever brought it there: a link, a bookmark,
+ * a hash typed from memory, or the room it was in when the suspension was read.
+ *
+ * ⚠️ FEED, CHAT AND CHRONICLE WERE NOT ON IT (OPEN-DECISIONS §30a, item (e) of #533; queued by
+ * Evan on 11 Dec 2026). The redirect named the Circuit and the finance rooms and nothing else,
+ * so a suspended member who opened `#feed`, `#chat` or `#chronicle` was shown a room whose every
+ * call the server then refused. The nav already withheld all three — `member` asks `!suspended` —
+ * so the door was only shut on the menu, never on the address.
+ */
+export const SUSPENDED_SENT_HOME: ReadonlySet<Section> = new Set<Section>([
+  'circuit',
+  'investments',
+  'account-settings',
+  'admin',
+  'feed',
+  'chat',
+  'chronicle',
+])
+
+/** Where a suspended account goes instead of `active`, or null to stay. */
+export function suspendedAway(active: Section, viewer: Pick<Viewer, 'suspended'>): Section | null {
+  return viewer.suspended && SUSPENDED_SENT_HOME.has(active) ? 'home' : null
+}
+
 /** The games inside the Games room — see GamesRoom. */
 export type GameId = 'snake' | 'playground' | 'fight' | 'park' | 'minions'
 
