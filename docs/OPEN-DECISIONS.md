@@ -2317,3 +2317,15 @@ confirmation path there is no welcome page, so it is only in the console.
 
 **The ask:** leave it; **or** say it in Account the first time it is opened (recommended only
 alongside 34a).
+
+### 34c. A suspended member and the two rooms a visitor may read
+
+Found while building Part 2, the suspended redirect for Feed, Chat and Chronicle. The redirect has
+always sent a suspended account home from the Circuit and from Investments. Both rooms are now
+also open to somebody signed out: the Circuit's public face, and Investments' demo. So a paused
+member is shut out of two rooms that signing out would show them. The test in
+`src/nav/places.test.ts` names both rooms as the known exceptions rather than assuming either way.
+
+**The ask:** keep it (recommended; a paused account sees nothing that looks like membership, and
+nothing is exposed either way); **or** let a suspended member see the visitor version of those two
+rooms, which means each room rendering its signed-out face for them.
