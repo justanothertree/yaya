@@ -1060,3 +1060,147 @@ describe('lab.css: the table’s controls are 44 px wherever a thumb is likely',
     expect(rule).toMatch(/text-overflow:\s*ellipsis/)
   })
 })
+
+describe('a lost round’s words, row by row: the game server is blamed only where this tab knows its own link was out across the loss', () => {
+  /* ⚠️ ONE RULE, ASKED OF EVERY WAY A TAB COMES TO SHOW A LOST ROUND (the docs' table in "Step 6,
+     the generic half"). Rounds two to four each fixed one path and the next review found the one
+     beside it, so these rows are the table's, not the last finding's. The table arrives over the
+     call and the link over the game server, so a tab can see a round played long before its own
+     link is in: the toy's link waits LINK_AFTER_MS, then connects, then the door asks. Seeing the
+     round 'on' is not knowing the link was in during it */
+  const SEATS = [ANN, null, DEE, null]
+  const on = (me: string, link: RelayLink, n = 3) =>
+    viewOf(me, tableOf(me, SEATS, [ANN, DEE], { n, phase: 'on', starters: SEATS }), { link })
+  const lost = (me: string, link: RelayLink, n = 3) =>
+    viewOf(
+      me,
+      tableOf(me, SEATS, [ANN, DEE], {
+        n,
+        phase: 'over',
+        starters: SEATS,
+        result: { stopped: 'lost' },
+      }),
+      { stopped: 'lost', link },
+    )
+  const off = () => linkOf({ k: 'off' })
+  const opening = () =>
+    linkOf({
+      k: 'opening',
+      gen: 1,
+      since: performance.now() - 400,
+      until: performance.now() + 60_000,
+      first: true,
+      lostAt: null,
+      run: null,
+    })
+  const door = () =>
+    linkOf({
+      k: 'door',
+      gen: 1,
+      sock: 'p1',
+      since: performance.now() - 900,
+      until: performance.now() + 60_000,
+      first: true,
+      lostAt: null,
+      run: null,
+    })
+  const doorGaveUp = () => linkOf({ k: 'gave-up', why: 'door' })
+  const gaveUpLost = () => linkOf({ k: 'gave-up', why: 'lost' })
+  const dropped = () => linkOf({ k: 'lost', lostAt: performance.now() - 500, at: 1e12 })
+
+  it('opened mid-round, the link still off and then opening when the loss lands: no cause named', async () => {
+    /* the review's hook probe on e6341cae: a tab opening the toy mid-round rendered `1:on/off`,
+       then `1:over/lost/off`, `opening`, `door`, `in`, while every other link was in and the tab
+       running the game hid before its first snapshot. It said LOST_ROUND, once, on its own */
+    const cy = mount(on(CY, off()))
+    const region = listen()
+    cy.again(on(CY, opening()))
+    cy.again(lost(CY, opening()))
+    expect(shown()).toContain(ROUND_LOST_HERE)
+    expect(shown()).not.toContain(LOST_ROUND)
+    await flush()
+    expect(region.times(LOST_ROUND)).toBe(0)
+    expect(region.times(ROUND_LOST_HERE)).toBe(1)
+    region.off()
+  })
+
+  it('the hook probe’s own sequence: on with the link off, then lost through off, opening, the door and its giving up', async () => {
+    const cy = mount(on(CY, off()))
+    const region = listen()
+    for (const link of [off(), opening(), door(), doorGaveUp()]) {
+      cy.again(lost(CY, link))
+      expect(shown()).toContain(ROUND_LOST_HERE)
+      expect(shown()).not.toContain(LOST_ROUND)
+    }
+    await flush()
+    expect(region.times(LOST_ROUND)).toBe(0)
+    expect(region.times(ROUND_LOST_HERE)).toBe(1)
+    region.off()
+  })
+
+  it('reloaded mid-round into a door that gives up, never in: no cause named', () => {
+    const cy = mount(on(CY, opening()))
+    cy.again(on(CY, doorGaveUp()))
+    expect(shown()).toContain(DOOR_GAVE_UP)
+    cy.again(lost(CY, doorGaveUp()))
+    expect(shown()).toContain(ROUND_LOST_HERE)
+    expect(shown()).not.toContain(LOST_ROUND)
+  })
+
+  it('opened mid-round, got in, then dropped before the loss: the game server’s, shown and said once', async () => {
+    const cy = mount(on(CY, off()))
+    const region = listen()
+    cy.again(on(CY, opening()))
+    cy.again(on(CY, linkOf(IN)))
+    cy.again(on(CY, dropped()))
+    cy.again(lost(CY, dropped()))
+    expect(shown()).toContain(LOST_ROUND)
+    expect(shown()).not.toContain(ROUND_LOST_HERE)
+    await flush()
+    expect(region.times(LOST_ROUND)).toBe(1)
+    expect(region.times(ROUND_LOST_HERE)).toBe(0)
+    region.off()
+  })
+
+  it('the round landed under a link already dropping, which then gave up: the captain’s own LOST_ROUND line and the round’s words agree', async () => {
+    /* the link was in before the round (the captain could start it only with every starter
+       linked) and dropped before this tab drew the round on, so no render showed it 'on' and
+       'in'. Its own line already blames the game server for this round (lineOf: a starter whose
+       link gave up after a loss), with End round beside it; the round's words must not then name
+       no cause, and the region must not say both */
+    const ann = mount(viewOf(ANN, tableOf(ANN, SEATS, [DEE], { n: 2, phase: 'over' })))
+    const region = listen()
+    ann.again(on(ANN, dropped()))
+    ann.again(on(ANN, gaveUpLost()))
+    expect(shown()).toContain(LOST_ROUND)
+    expect(button(END_ROUND)).not.toBeNull()
+    ann.again(lost(ANN, gaveUpLost()))
+    expect(shown()).toContain(LOST_ROUND)
+    expect(shown()).not.toContain(ROUND_LOST_HERE)
+    /* the round's end opens the link again (useLiveTable's roundOver): still the game server's */
+    ann.again(lost(ANN, opening()))
+    expect(shown()).toContain(LOST_ROUND)
+    await flush()
+    expect(region.times(LOST_ROUND)).toBe(1)
+    expect(region.times(ROUND_LOST_HERE)).toBe(0)
+    region.off()
+  })
+
+  it('the gate shutting under a lost round says the table closed, and nothing more about the round', async () => {
+    const cy = mount(on(CY, linkOf(IN)))
+    const region = listen()
+    cy.again(on(CY, doorGaveUp()))
+    cy.again(lost(CY, doorGaveUp()))
+    expect(shown()).toContain(LOST_ROUND)
+    cy.again({ ...lost(CY, off()), live: false, gateShut: true })
+    expect(shown()).toContain(GATE_CLOSED)
+    expect(shown()).not.toContain(LOST_ROUND)
+    cy.again({ ...viewOf(CY, null, { link: off() }), live: false, gateShut: true })
+    expect(shown()).toContain(GATE_CLOSED)
+    await flush()
+    expect(region.times(LOST_ROUND)).toBe(1)
+    expect(region.times(ROUND_LOST_HERE)).toBe(0)
+    expect(region.times(GATE_CLOSED)).toBe(1)
+    region.off()
+  })
+})

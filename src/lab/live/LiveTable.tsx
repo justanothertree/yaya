@@ -197,9 +197,17 @@ export function LiveTable<O>({ t, rules, levelNames, onAlone, droppedWords }: Pr
      ⚠️ AND ONLY IF THIS TAB SAW THE ROUND PLAYED. A tab that opens the toy or reloads after a round
      was lost with every link in first sees it over with its own link 'off', 'opening' or 'door'
      (the review's hook probe on 9fcd64ff), and LOST_ROUND blamed the game server until the connect
-     was done. A loss from before the tab was there has no cause it can know: the neutral words */
+     was done. A loss from before the tab was there has no cause it can know: the neutral words.
+     ⚠️ AND "SAW IT PLAYED" MEANS WITH ITS OWN LINK IN, NOT MERELY 'on'. The table comes over the
+     call and the link waits LINK_AFTER_MS, then connects, then the door asks, so a tab that opens
+     the toy or reloads mid-round sees the round 'on' seconds before its link is in; recorded on
+     'on' alone, a loss landing in that window blamed the game server on that tab only (the
+     review's hook probe on e6341cae). Its other way in is its own line: a starter whose link gave
+     up after a loss has already said LOST_ROUND about this round, End round beside it, and the
+     round's words agree with it. The docs' table in "Step 6, the generic half" has every row */
   const [onN, setOnN] = useState<number | null>(null)
-  if (on && table && table.round.n !== onN) setOnN(table.round.n)
+  if (on && table && (k === 'in' || line?.words === LOST_ROUND) && table.round.n !== onN)
+    setOnN(table.round.n)
   const lostN = t.stopped === 'lost' ? (table?.round.n ?? 0) : null
   const [lostOut, setLostOut] = useState<{ n: number; out: boolean; server: boolean } | null>(null)
   const lostNow =
