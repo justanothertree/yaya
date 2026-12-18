@@ -13,6 +13,7 @@ import {
   SECTION_TITLES,
   sectionOf,
   stripOf,
+  suspendedAway,
   type Section,
   type StripItem,
   type Viewer,
@@ -499,5 +500,55 @@ describe('the desktop strip', () => {
     const admin = viewer({ authed: true, isAdmin: true })
     expect(menuFor(admin).map((p) => p.id)).toEqual(['account-settings', 'admin', 'contact'])
     expect(menuFor(visitor).map((p) => p.id)).toEqual(['contact'])
+  })
+})
+
+/**
+ * A suspended account opening a members' room by its address (OPEN-DECISIONS §30a (e), queued
+ * 11 Dec 2026). The nav already withheld Feed, Chat and Chronicle; the redirect did not, so the
+ * address opened a room the server then refused at every call. One claim per room, as the
+ * account that was paused, beside the same account in good standing.
+ */
+describe('a suspended account is sent home from the members rooms', () => {
+  const asked = (hash: string, v: Viewer) => suspendedAway(sectionOf(hash), v)
+
+  it('is sent home from Feed', () => {
+    expect(asked('#feed', suspendedV)).toBe('home')
+    expect(asked('#feed', memberV)).toBeNull()
+  })
+
+  /* Chat has two addresses: its own, and the Circuit's chat tab that was its home before */
+  it('is sent home from Chat, by either address', () => {
+    expect(asked('#chat', suspendedV)).toBe('home')
+    expect(asked('#circuit?tab=chat', suspendedV)).toBe('home')
+    expect(asked('#chat', memberV)).toBeNull()
+  })
+
+  it('is sent home from Chronicle, and its old name', () => {
+    expect(asked('#chronicle', suspendedV)).toBe('home')
+    expect(asked('#now', suspendedV)).toBe('home')
+    expect(asked('#chronicle', memberV)).toBeNull()
+  })
+
+  /**
+   * The rule the three were missing from, so a fourth members' room cannot be: whatever the nav
+   * withholds from a suspended member as members-only, the address does too.
+   */
+  it('covers every room the nav withholds as members-only', () => {
+    expect(membersOnly.length).toBeGreaterThan(0)
+    for (const id of membersOnly) expect([id, suspendedAway(id, suspendedV)]).toEqual([id, 'home'])
+  })
+
+  /**
+   * ⚠️ EXCEPT THE CIRCUIT AND INVESTMENTS, which a visitor may read (the Circuit's public face,
+   * Investments' demo) and a suspended member may not. Both redirects are older than the public
+   * versions, and whether to keep them is an open call (OPEN-DECISIONS §34c), so they are named
+   * here rather than quietly assumed either way.
+   */
+  it('leaves the public rooms open to it, but for the two older ones', () => {
+    const open = PLACES.filter((p) => p.nav(visitor)).map((p) => p.id)
+    const shut = open.filter((id) => suspendedAway(id, suspendedV) === 'home')
+    expect(open).toContain('home')
+    expect(shut.sort()).toEqual(['circuit', 'investments'])
   })
 })
