@@ -69,9 +69,15 @@ export function pendingOf(user: SignupUser): Pending | null {
  * on its own — so every caller shares the one promise, and an account finished here is not asked
  * again. Across tabs the server is what keeps it to once: the invite is locked for the write, and
  * a second redemption is refused, which `finishSignup` then reads as already done.
+ *
+ * ⚠️ AND A LATE CALLER GETS THE ANSWER, NOT "NOTHING PENDING". What is kept is the RESULT, not
+ * the fact that it finished. If App's sign-in listener gets there first and the whole run is over
+ * before AcceptInvite asks, AcceptInvite still hears `done` with the reason a reserved Snake name
+ * was not claimed. Kept as a yes/no, it heard `none`, and a welcome page that is never shown again
+ * said nothing about scores left under a handle nobody owns.
  */
 const running = new Map<string, Promise<Finished>>()
-const finished = new Set<string>()
+const finished = new Map<string, Finished>()
 
 /** For tests: forget what this page has finished. */
 export function forgetFinished() {
@@ -161,12 +167,14 @@ export function finishSignup(
   user: SignupUser,
   pending: Pending | null = pendingOf(user),
 ): Promise<Finished> {
-  if (finished.has(user.id) || !pending) return Promise.resolve({ outcome: 'none' })
+  const over = finished.get(user.id)
+  if (over) return Promise.resolve(over)
+  if (!pending) return Promise.resolve({ outcome: 'none' })
   const live = running.get(user.id)
   if (live) return live
   const p = run(sb, user, pending).then((r) => {
     running.delete(user.id)
-    if (r.outcome === 'done' || r.outcome === 'already') finished.add(user.id)
+    if (r.outcome === 'done' || r.outcome === 'already') finished.set(user.id, r)
     else if (r.outcome === 'refused') console.warn('[signup] joining is not finished yet: ' + r.why)
     return r
   })

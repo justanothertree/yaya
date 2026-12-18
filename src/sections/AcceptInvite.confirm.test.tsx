@@ -37,6 +37,7 @@ const fake = {
       }
     },
     updateUser: async (a: { data: Row }) => {
+      calls.push({ fn: 'auth.updateUser', args: a.data })
       stored = { ...stored, ...a.data }
       return { error: null }
     },
@@ -44,10 +45,13 @@ const fake = {
   from: () => ({
     select: () => ({
       eq: (_c: string, uid: string) => ({
-        maybeSingle: async () =>
-          readFails
+        maybeSingle: async () => {
+          /* every way out of the fake is recorded, so "asks nothing" means nothing */
+          calls.push({ fn: 'profiles.read', args: { uid } })
+          return readFails
             ? { data: null, error: { message: 'Failed to fetch' } }
-            : { data: profiles.has(uid) ? { user_id: uid } : null, error: null },
+            : { data: profiles.has(uid) ? { user_id: uid } : null, error: null }
+        },
       }),
     }),
   }),
@@ -145,9 +149,9 @@ describe('joining with an invite while email confirmation is on', () => {
     const [a, b, c] = await Promise.all([signIn(), signIn(), signIn()])
     expect(redemptions()).toHaveLength(1)
     expect([a.outcome, b.outcome, c.outcome]).toEqual(['done', 'done', 'done'])
-    /* and later events in the same page ask nothing at all */
+    /* and later events in the same page get the same answer, and ask nothing at all */
     calls = []
-    expect(await signIn()).toEqual({ outcome: 'none' })
+    expect(await signIn()).toEqual({ outcome: 'done', claimWhy: null })
     expect(calls).toEqual([])
   })
 
