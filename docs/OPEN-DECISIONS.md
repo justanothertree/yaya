@@ -2244,12 +2244,12 @@ was low until the Wednesday reset, so every build here waits for the week after.
 1. **`complete_member_signup` does not run for a member who joins by email confirmation.** It is
    called only in AcceptInvite's immediate-session branch, so somebody who confirms by email never
    completes signup, whatever room they land on. It predates this work; it was found while building
-   §30a (#533).
+   §30a (#533). ✅ **BUILT 16 Dec 2026, #561**; what it left open is §34.
 
 **Then, in no particular order:**
 
 2. **The suspended redirect does not cover Feed, Chat or Chronicle** (§30a, item (e) of #533). It
-   should.
+   should. ✅ **BUILT, merged 18 Dec 2026 (#559).**
 3. **The Visualiser stays connected to the Instrument after you leave it** (§30e, #537). The
    instrument's tap is registered by the first note played anywhere and stays until the Instrument
    room unmounts, so after a note on another page the Visualiser reads as playing over silence and
@@ -2288,3 +2288,60 @@ was low until the Wednesday reset, so every build here waits for the week after.
   comment it names in step 1.
 - **The map compare-and-swap (#538)** was answered yes. `park_map_put_expecting` went to production
   on 11 Dec as migration version 20261211201305; the client that calls it is #538.
+
+## 34. The 16 Dec queue: what building it left open (16 Dec 2026)
+
+Part 1 of the queue in §33: `complete_member_signup` for somebody who joins while email
+confirmation is on. **Nobody was affected.** Measured read-only on 16 Dec: all 15 accounts were
+confirmed the moment they were made, so confirmation is off in production and no account has ever
+taken that path. The two accounts with no redeemed invite are the admin's and one made in June,
+before invites existed. Both have their profile, and no backfill or migration is needed. The fix
+makes the path work for the day confirmation is switched on: signing up leaves the invite on the
+account, and the first sign-in after confirming finishes it, once (`src/auth/finishSignup.ts`).
+
+### 34a. An invite refused at the first sign-in after confirming — ⏸ PARKED 18 Dec
+
+If the invite lapses between signing up and following the emailed link, the redemption is refused.
+The account then exists, signed in, with no profile, no role and no friend. It stays pending, so
+the next sign-in after the invite is reopened finishes it. But nothing on screen says so: only the
+console does.
+
+**A second way in: a username somebody else holds.** `profiles.username` is unique, and nothing
+checks it before the account is made, so a name taken before the link is followed is refused at
+that first sign-in. Unlike a lapsed invite, nothing fixes it: the username is the one noted at
+signup, so every later sign-in asks again with the same name. Checking the name at signup would
+say whether a member exists under it, which §3 of CLAUDE.md rules out. (The immediate path has the
+same refusal today, and before this change it was not retried either.)
+
+**The ask:** leave it (neither can happen while confirmation is off); **or** a one-line notice on
+sign-in that says which it was, with a way to pick another username for the second (recommended if
+confirmation is ever switched on).
+
+⏸ **PARKED BY EVAN, 18 Dec 2026:** email confirmation is off in production, so neither can happen
+today. Left here for when the sign-up flow is next looked at.
+
+### 34b. A Snake name not claimed, on the confirmation path — ⏸ PARKED 18 Dec
+
+On the immediate path, a failed claim of a reserved Snake name is said on the welcome page. On the
+confirmation path there is no welcome page, so it is only in the console.
+
+**The ask:** leave it; **or** say it in Account the first time it is opened (recommended only
+alongside 34a).
+
+⏸ **PARKED BY EVAN, 18 Dec 2026,** with 34a and for the same reason.
+
+### 34c. A suspended member and the two rooms a visitor may read — ✅ DECIDED 18 Dec: keep
+
+Found while building Part 2, the suspended redirect for Feed, Chat and Chronicle. The redirect has
+always sent a suspended account home from the Circuit and from Investments. Both rooms are now
+also open to somebody signed out: the Circuit's public face, and Investments' demo. So a paused
+member is shut out of two rooms that signing out would show them. The test in
+`src/nav/places.test.ts` names both rooms as the known exceptions rather than assuming either way.
+
+**The ask:** keep it (recommended; a paused account sees nothing that looks like membership, and
+nothing is exposed either way); **or** let a suspended member see the visitor version of those two
+rooms, which means each room rendering its signed-out face for them.
+
+✅ **DECIDED BY EVAN, 18 Dec 2026: keep.** A suspended account is sent home from the Circuit and
+Investments as from every other members' room. The test's note says so now, rather than calling it
+open.
