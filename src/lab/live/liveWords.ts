@@ -4,6 +4,7 @@
  * can read each one back without a call or a page, and the table (step 6) only lays them out. The
  * wording is the live-tables build plan's, its §1.1 and §1.2, word for word where it gives one;
  * docs/2026-11-23-lab-live-tables.md (step 4) records where this file departs from it, and why.
+ * END_ROUND and STAND are step 6's (that doc's "Step 6, the generic half").
  * Spades' own sentences (§1.3) and each game's (§1.4–§1.7) come with their games.
  *
  * `{Name}` is a person's name from this browser's call roster, already cut to 40 characters and
@@ -75,7 +76,8 @@ export const ON_YOUR_OWN = 'Play on your own'
  * "black circle"; `sr` is what it hears instead.
  */
 export const chairName = (v: View, id: string, linked: boolean) => ({
-  name: lead(v, id),
+  /* ⚠️ "You" in my own chair: the roster this browser reads names everybody but itself */
+  name: id === v.me ? 'You' : lead(v, id),
   mark: linked ? '●' : '◌',
   sr: linked ? '' : 'connecting',
 })
@@ -90,6 +92,8 @@ export const TOGETHER = '🤝 Together'
 export const ADD_COMPUTER = '+ 🤖 Computer'
 export const MOVE = 'Move…'
 export const START = '▶ Start'
+/** a seated person's own chair, between rounds (chairs.ts's `stand`, anybody's request) */
+export const STAND = 'Stand up'
 
 /* ── step 4: starting ──────────────────────────────────────────────────────────────────────── */
 
@@ -213,6 +217,23 @@ export const LOST = 'Lost the game server — reconnecting…'
 export const BACK_ON = 'Back on the game server.'
 export const LOST_ROUND =
   "The game server didn't come back, so this round was lost. The table is still here."
+/**
+ * A round lost while this tab's own link was in: the game moved to a tab that had heard no
+ * snapshot, or a starter claimed it with none. The game server did not do it, so the sentence
+ * names no cause. Also a round lost before this tab saw it played with its own link in (opened or
+ * reloaded after the loss, or mid-round before the link got in), whose cause it cannot know
+ * (LiveTable keeps LOST_ROUND for a loss that lands while the link is out, in a round this tab saw
+ * with its link in, or whose loss its own line had already said)
+ */
+export const ROUND_LOST_HERE =
+  "This round couldn't carry on, so it was lost. The table is still here."
+/**
+ * The captain's way out when every starter's link is down and nobody can end the round: shown
+ * only to the captain, beside LOST_ROUND. It reports the round stopped, so every tab says the
+ * round was lost (LOST_ROUND where its own link was out, ROUND_LOST_HERE elsewhere) and the table
+ * is free for the next one
+ */
+export const END_ROUND = 'End this round for everyone'
 
 /* ── step 11: the door says no ─────────────────────────────────────────────────────────────── */
 

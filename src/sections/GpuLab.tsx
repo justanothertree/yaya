@@ -1,4 +1,6 @@
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -115,6 +117,24 @@ function devAdmin(): boolean {
     return false
   }
 }
+
+/**
+ * ⚠️ DEV ONLY: the dev call's `live=1` (src/dev/labCall.ts) — a probe live table under the toy on
+ * screen (src/dev/LiveProbe.tsx), so a live table can be played end to end on the stub relay while
+ * no toy is listed. The import is a constant at module scope that folds to null in a production
+ * build, so no chunk is emitted for the probe, the table, the hook or the link; `devLive` reads
+ * the dev call's key the way devAdmin does, and is false outside DEV at its first line.
+ */
+const LiveProbe = import.meta.env.DEV ? lazy(() => import('../dev/LiveProbe')) : null
+function devLive(): boolean {
+  if (!import.meta.env.DEV) return false
+  try {
+    const cfg = JSON.parse(sessionStorage.getItem('dev_call') ?? 'null') as { live?: unknown }
+    return cfg?.live === true
+  } catch {
+    return false
+  }
+}
 const KNOWN = new Set(DEMOS.map((d) => d.id))
 
 function storedFilter(): Category | 'all' {
@@ -175,6 +195,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
      owner hid, and add what a signed-in member may be shown. */
   const api = useMemo(() => labApi(), [])
   const [dev] = useState(devAdmin)
+  const [probe] = useState(devLive)
   const listsHidden = viewer.isAdmin || dev
   const [flags, setFlags] = useState<Map<string, Flags>>(() => new Map())
   /** the ids the database's catalog lists — null until it has answered, and if it never does */
@@ -427,6 +448,11 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
       <div className="lab-toy" ref={watchToy}>
         <current.Demo key={current.id} {...props} />
       </div>
+      {LiveProbe && probe && (
+        <Suspense fallback={null}>
+          <LiveProbe key={current.id} sub={current.id} name={current.name} />
+        </Suspense>
+      )}
 
       <LabFeedback
         api={noFeedback ? null : api}
