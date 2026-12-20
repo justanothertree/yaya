@@ -1,5 +1,6 @@
--- Read-only checks for docs/2026-12-16-chronicle-branches-and-readers.DRAFT.sql. Nothing here
--- writes. Run on apply day, with Evan's yes to apply, through the project's normal path.
+-- Read-only checks for docs/applied/2026-12-16-chronicle-branches-and-readers.DRAFT.sql. Nothing here
+-- writes. ✅ Both were read on 20 Dec 2026, before and after `chronicle_branches_and_readers`
+-- (20261220065946), and every value matched.
 
 -- ── CHECK A, before applying: production is the text the draft was written against ───────────
 -- Expect exactly these, read from production on 16 Dec and rebuilt byte for byte in CI:

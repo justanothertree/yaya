@@ -481,20 +481,20 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -v phase=rolled_back -f supabase/tests/db-speed-tidy-look.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -v want=rolled_back -f supabase/tests/db-speed-tidy-compare.sql
 
-      # ⛔ CHRONICLE BRANCHES ARE A DRAFT (OPEN-DECISIONS §34), not applied to production. This step
-      # proves it on a fresh database, because the 4 Nov dump predates every change to the four readers
+      # CHRONICLE BRANCHES (OPEN-DECISIONS §34), applied to production 20 Dec 2026 as
+      # `chronicle_branches_and_readers`. This step proves it on a fresh database, because the 4 Nov dump predates every change to the four readers
       # it patches: every migration after the dump is replayed in order, and the readers that come out
       # must be production's exact text (the md5s read from production on 16 Dec) before anything else
       # is asked. Each check below is made to speak: the baseline catches a reader that changed, the
       # test fails against the readers as they are today, and the census fires on a reader rebuilt
       # without the gate and on a new reader that never had it.
-      - name: Run the Chronicle branch checks (a draft, not applied)
+      - name: Run the Chronicle branch checks
         run: |
           DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
           if [ -z "$DB_URL" ]; then
             DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
           fi
-          D=docs/2026-12-16-chronicle-branches-and-readers.DRAFT.sql
+          D=supabase/migrations/20261220065946_chronicle_branches_and_readers.sql
           RB=docs/2026-12-16-chronicle-branches-and-readers.ROLLBACK.sql
           T=supabase/tests/chronicle-reader-branch-check.sql
           B=supabase/tests/chronicle-readers-baseline.sql
@@ -508,6 +508,8 @@ jobs:
           for f in $(ls supabase/migrations/2*.sql | sort); do
             v=$(basename "$f" | cut -d_ -f1)
             if [ "$v" \< "20261104171729" ]; then continue; fi
+            # everything production had BEFORE this migration: the steps below apply it themselves
+            if [ "$f" = "$D" ]; then continue; fi
             if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
           done
           echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"

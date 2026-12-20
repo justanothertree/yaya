@@ -1,4 +1,4 @@
--- ROLLBACK for docs/2026-12-16-chronicle-branches-and-readers.DRAFT.sql. ⛔ Not applied, like the draft.
+-- ROLLBACK for docs/applied/2026-12-16-chronicle-branches-and-readers.DRAFT.sql. The draft is applied (migration `chronicle_branches_and_readers`, 20 Dec 2026); this is not.
 --
 -- PART 1 puts the four readers back byte for byte (docs/2026-12-16-chronicle-readers-rollback/, which
 -- is production's text as read on 16 Dec) and drops the helper they called. After it, the readers'

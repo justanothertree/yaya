@@ -1,30 +1,23 @@
--- ⛔ DRAFT — NOT APPLIED. Nothing here runs until Evan approves it. The plan is OPEN-DECISIONS
--- §34, and the readers' text before it is docs/2026-12-16-chronicle-readers-rollback/.
+-- ✅ APPLIED to production 20 Dec 2026 at 1:59 AM EST as migration `chronicle_branches_and_readers`,
+-- version 20261220065946 (stamped 20 Dec in UTC). Production recorded md5(statements[1]) =
+-- 74ecb8d557f1ac8e05783c68fc235baf, this file's body byte for byte. Evan, 17 Dec 2026: "Yes, apply
+-- it", to applying the branch draft as reported in #562 (read-only check, apply, check again,
+-- record). Two earlier sends of the same text never reached the database: the first waited on a
+-- confirmation nobody was there to give, the second's confirmation expired. Each was read back
+-- before the next, and nothing had changed.
 --
--- Private Chronicle branches, and the four readers that must respect them, in one migration, so no
--- branch can exist before every reader knows what one means.
+-- Private Chronicle branches, and the four readers that respect them (OPEN-DECISIONS §34). The
+-- reasoning, the patch anchors and the proof are in
+-- docs/applied/2026-12-16-chronicle-branches-and-readers.DRAFT.sql and db guards on #562.
 --
--- §1–§4 are Evan's approved draft of 15 Dec (chronicle-branches.DRAFT.sql), as written: the
--- word-list check, the table, private-runs-downhill, and branch_id on activities, goals, routines
--- and day notes. §5 replaces that draft's chronicle_branch_open with chronicle_branch_is_hidden:
--- one helper, one spelling of the rule (§34d), and it walks up the tree as a second lock behind the
--- trigger. §6 patches the readers by exact substitution, each anchor counted against production's
--- text before it was written down. §7 is the census: it raises if a reader lost its gate, or if any
--- function reads a chronicle activity's or goal's tier without it.
---
--- THE RULE: a thing filed in a private branch, or under one, reaches nobody but its owner, whatever
--- its own sharing level says. That level is left as it is underneath. A sitting is filed through its
--- activity. A goal is hidden only by its OWN branch, never by its activity's (Evan, 16 Dec). Archiving
--- never changes any of this (Evan, 16 Dec). Unfiled things, which is every row today, behave exactly
--- as before; CI compares the readers' output before and after, and it is identical.
---
--- NOT HERE, by the order Evan approved: chronicle_branches_mine and the writers (save, move,
--- archive, file, drop, set_private) ship only after this is applied and green, set_private last of
--- all. Until then nobody can make a branch (the table is deny-all and nothing writes it), so every
--- branch_id stays null and no member sees any change.
---
--- It refuses to run unless the four readers are the exact text production holds (md5 of
--- pg_get_functiondef, read from production on 16 Dec) and nothing it creates exists yet.
+-- Check A before it: the four readers were production's text exactly (pg_get_functiondef and prosrc
+-- md5s, chronicle_friends_log 7276a266…, chronicle_sharing_mine 58f5b393…, feed_recent 2b4cfe33…,
+-- get_member_chronicle 3a8bb9d9…), and no table, helper or branch_id existed. Check B after it: the
+-- readers are chronicle_friends_log 2b19f7c6…, chronicle_sharing_mine d933d0c6…, feed_recent
+-- cfa59aae…, get_member_chronicle 6639e361… and the helper ab824061…, all as CI built them; anon
+-- executes none of the five and members only the four readers; chronicle_branches is RLS on, no
+-- policy, no grant, no row, with both triggers; nothing is filed. No member can make a branch until
+-- the writers ship (Part 4), so nobody sees any change.
 
 -- ── 0. THE GUARD ───────────────────────────────────────────────────────────────────────────────
 do $mig$

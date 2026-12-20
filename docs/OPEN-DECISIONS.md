@@ -2359,3 +2359,10 @@ Two things found on the way, neither changed here:
   the two trigger functions are revoked from `public, anon` only, and the schema's default ACL
   grants new functions to `authenticated`. None is SECURITY DEFINER and none can do anything when
   called, so it is left as written; adding `authenticated` to those three revokes is one word each.
+
+✅ **APPLIED to production, 20 Dec 2026 at 1:59 AM EST**, as `chronicle_branches_and_readers`
+(version 20261220065946), with Evan's yes of 17 Dec. Check A matched production's readers exactly;
+Check B matched all five texts CI built, the grants, and an empty, deny-all `chronicle_branches`
+with nothing filed. Production's md5 of what it ran is the record file's body. No member can make
+a branch until Part 4's writers ship, so nobody sees a change yet. Next: Part 4, the branch
+management RPCs, with `chronicle_branch_set_private` last and on its own.

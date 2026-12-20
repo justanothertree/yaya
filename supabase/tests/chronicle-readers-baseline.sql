@@ -1,4 +1,4 @@
--- The behavioural baseline for docs/2026-12-16-chronicle-branches-and-readers.DRAFT.sql (CLAUDE.md
+-- The behavioural baseline for docs/applied/2026-12-16-chronicle-branches-and-readers.DRAFT.sql (CLAUDE.md
 -- §4): with no branch in use, every reader must say exactly what it said before the draft.
 --
 -- ⛔ RUN IT TWICE IN ONE psql SESSION, around the draft, and NEVER against production:

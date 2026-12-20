@@ -2,7 +2,7 @@
 -- the Feed or a profile card (OPEN-DECISIONS §34). Asked of the real readers as the seeded owner,
 -- friend and stranger.
 --
--- ⛔ NEEDS docs/2026-12-16-chronicle-branches-and-readers.DRAFT.sql APPLIED FIRST, and refuses to
+-- ⛔ NEEDS docs/applied/2026-12-16-chronicle-branches-and-readers.DRAFT.sql APPLIED FIRST, and refuses to
 -- run otherwise. It runs only where a throwaway database has been built and the readers brought up
 -- to production's text (the `db guards` job replays every migration after the dump), and it rolls
 -- back. NEVER against production: it writes branches, sittings and goals.
@@ -52,7 +52,7 @@ do $$
 begin
   if to_regprocedure('public.chronicle_branch_is_hidden(uuid)') is null
      or to_regclass('public.chronicle_branches') is null then
-    raise exception 'apply docs/2026-12-16-chronicle-branches-and-readers.DRAFT.sql before this file';
+    raise exception 'apply docs/applied/2026-12-16-chronicle-branches-and-readers.DRAFT.sql before this file';
   end if;
 end $$;
 
