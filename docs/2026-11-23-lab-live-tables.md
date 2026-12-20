@@ -2226,3 +2226,607 @@ on the wire and draws the table.
   lets step 6's generic half ship first (its question 6). It also gives step 6 rules of its own
   (when a client sends `start` and when `sync`; saying `away` when a tab hides) and leaves it one
   open case: a single friend's link lost past `LOST_MS` while the relay still deals to the rest.
+- **16 Dec 2026, step 6's generic half built, dark:** the link, the wire, the hook and the table on
+  screen, with a probe on the dev call, are in "Step 6, the generic half" below. The items above
+  marked step 6 are answered there or carried to its Left.
+
+## Step 6, the generic half: the link, the wire and the live table, shipped dark
+
+The site half of a live table: the game bodies and the rate they go at (`wire.ts`), the link to the
+relay's Lab room as a pure machine and as a hook (`link.ts`, `useRelayLink.ts`), the table drawn
+from the call and the relay together (`useLiveTable.ts`, with `liveSeats.ts` and `away.ts`), the
+table on screen (`LiveTable.tsx` and the `.live-*` rules in `lab.css`), a probe table on the dev
+call (`src/dev/LiveProbe.tsx`, behind `live=1`), and a census that holds `LIVE_TOYS` to the
+sources. **It ships dark.** `LIVE_TOYS` is empty, so no toy opens a live table and no production
+page imports the link, the hook or the table. Spades is not on it (6A, question 6: the generic half
+ships first), and Stackfall is step 7's. Nothing under `server/` or `supabase/` changed, and neither
+did `chairs.ts`, `referee.ts`, `livePlay.ts`, `party.ts` or `src/game/net.ts`. The one shipping
+path touched is `cursorPlace`, which answers as it did while `liveSeats` is empty, and nothing in
+production fills it. It was built to a plan written the same day, which is not in the repository;
+"the plan" below is that one, and "the research plan" is the one before it.
+
+### The rules, and why
+
+- **The wire (`wire.ts`).** A body says its version, toy and round: `ref` (a claim as said), `away`,
+  `go` (the countdown), `snap`, `in` and `out`. `readBody` refuses with one line per check, so a
+  test can take each away; a later `v` reads as `'version'`, which the table says with Reload.
+  `writeBody` refuses anything over the relay's 4,096 bytes **in UTF-8**, the relay's unit, so a
+  body the relay would drop unsaid is never sent. `LAB_BYTES` and `ROOM_HZ` are written here, not
+  imported from `labDoor.mjs`, which uses `Buffer`; the test asserts they equal the relay's.
+- **Twenty frames a second a tab.** The outbox sends at most 20 a second, its control frames
+  (`ref`, `away`, `go`) first and a repeated game frame collapsed to the latest. The relay's room
+  window is 100 a second and one account's is 50: four players at 20 are 80, one account's two tabs
+  are 40, and both leave room. The research plan's 40 a second let four players fill the room
+  window and one account's two tabs fill theirs, and the relay drops a frame past a window without a
+  word.
+- **One gate for every socket (`link.ts`).** The first socket, a new table's code, Try again, a
+  refusal's retry, the link coming back after a round and a reload all ask `capAt`, the minute's
+  six, lifted out of `backoff.ts`; the times survive a reload in sessionStorage (times only, never
+  the code). A visit's first socket that fails fast is still waking the relay, so it keeps the
+  waking count and tries again until 70 s, never "Lost the game server" at 60. A door that says
+  nothing for 50 s after `welcome` is `door-unavailable`. An `error` frame closes the socket at
+  once, because Render's proxy eats the relay's close frame and a refused socket would sit there
+  looking open. **One NetClient per socket, and `gen`**: NetClient's `connect` closes its old
+  socket, whose `onclose` still fires later, and that late close must never mark the new one lost.
+- **A loss ends when no try can land in time.** A try after a loss gets only what is left of the
+  loss's minute, and the link gives up as soon as the next try the minute's six allows would land
+  at or after it. So `LOST_ROUND` arrives at 60 s at the latest and earlier when the sockets are
+  spent, and `UNREACHABLE` likewise by 70 s (measured below: 45 to 52 s and 60 s).
+- **The table from two places (`useLiveTable.ts`).** chairs.ts runs on the call's `live` kind, as
+  useLabRoom runs a call table, and referee.ts runs on the relay room. Each claim, tell, back and
+  game body is believed by a rule of its own (`believeRef`). The hello goes again once, 3 s after
+  it, while a newcomer holds no table. ▶ Start does nothing for 2 s after a press, with
+  `aria-disabled` rather than `disabled`, so keyboard focus stays on it. The referee re-tells its
+  claim, and every tab says whether it is away, every 10 s during a round and again on every
+  arrival. A round held for the pace on the host's own tab is not begun: the referee waits until
+  the round has been told to the call. **A tab whose link has just come into the room hands
+  nothing over for 1 s** (`BACK_WAIT_MS`): what it holds may be stale, the claim made while its
+  link was out never reached it, and its lower id would win an equal epoch. Its labin's tell asks,
+  and a back answers within the second; one timer ends the wait and settles when the second is
+  over, never asking the clock again (a timer can fire before the clock reads a second). A round's own
+  start still claims at once, from a claim heard before it if one came over the relay first.
+- **One account's tabs: the oldest visible one runs the round.** The relay carries nothing between
+  one account's tabs, so the lowest id cannot decide between them; seniority in the room can, and
+  a reload never takes the round over. A hidden runner hands it to the other, which carries on from
+  the last snapshot. A move from the account's other tab is sent to the whole room, never to its
+  own account: the relay drops a frame that reaches only its sender's own tabs, without a word.
+- **A tab whose link gives up reports nothing.** It cannot hear the room, so it cannot know whether
+  the others still can; reporting would end a round that everybody else is still playing. It ends
+  the round on its own screen with `LOST_ROUND` and Try again. If every starter is down, the round
+  ends when one comes back and cannot resume it, or when the captain presses **End this round for
+  everyone**. A step that throws ends the round with `ROUND_BROKE`, reported by the runner, said on
+  every tab.
+- **Three stores.** heldSeat (Follow offers instead of moving) holds from the call's start while I
+  am a starter; livePlay (my pointer goes quiet over the toy) from my tab's first believed claim;
+  liveSeats (who is seated) on every tab at the table, so a friend's screen stops drawing a seated
+  player's cursor from the moment the round starts, not 5 s later.
+- **The table on screen (`LiveTable.tsx`).** One polite region, placed first in every return so
+  React keeps the node from the table to the gate shutting; each failure said once when it begins
+  and again only when it comes back. The countdown's digits are `aria-hidden` and said once in
+  words. Levels are buttons in a group, not a `select`. Nothing animates. When the control the
+  keyboard pressed goes away (▶ Start once the round lands, a chooser, a level), the table itself
+  takes the focus (`tabIndex` -1), never the page; in a toy, Start names the table to the Lab's
+  focus rescue. A stopped round's sentence is a line of its own beside the link's, and a lost
+  round's shows only until the link has come back since the loss: a round lost with the tab's own
+  link in keeps it until the next round. Who lost it is decided when the loss lands: `LOST_ROUND`
+  ("The game server didn't come back…") while this tab's link is out, `ROUND_LOST_HERE` ("This
+  round couldn't carry on…") while it is in, and a link that drops afterwards does not change
+  which. `LOST_ROUND` also needs the tab to have seen that round played with its own link in, or
+  its own line to have said `LOST_ROUND` about it already: one lost before the tab was there, or
+  before its link got in, takes `ROUND_LOST_HERE`, since its cause cannot be known there. The
+  table below has every way a tab comes to show a lost round. Every control is 44 px
+  under `(max-width: 640px), (pointer: coarse)` and 36 px otherwise; a chair's name has a 64 px
+  floor and ellipses, so the rigid parts of a chair never crush it to nothing.
+- **The census.** `LIVE_TOYS` is exactly the toys whose source calls `useLiveTable(`; the same
+  reading over every `.ts` and `.tsx` in the site, setting aside exactly the toy files it counted,
+  finds the one other caller, the dev probe, so its answer is about the toys and a call in a
+  helper module cannot hide; and `sendsFor` is the counting rule for every toy the registry lists.
+
+#### Every way a tab comes to show a lost round
+
+Four review rounds in a row each found one more path to the wrong sentence, so this is the whole
+table rather than the latest path. One rule decides every row: **the game server is blamed only
+where this tab itself knows its own link was out across the loss**, which means its link was in
+while it saw that round `on` (or its own line had already said `LOST_ROUND` about that round), and
+is out when the loss lands. Anywhere else the tab says `ROUND_LOST_HERE`, which names no cause:
+less specific where the server did lose it, never false. Who declared the loss (the tab running
+the game claiming with no snapshot, the toy refusing a claim, a handover to a tab that has heard
+none, or the captain's End round) changes nothing, because no tab can tell which it was. A broken
+round is always `ROUND_BROKE`. Each row has a test in `LiveTable.render.test.tsx`.
+
+| How this tab came to the loss                                               | Link when the loss lands                           | Says                                                             |
+| --------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------- |
+| saw the round `on` with its link in                                         | in (whoever declared it, this tab's own claim too) | `ROUND_LOST_HERE`, until the next round or the link out and back |
+| saw the round `on` with its link in                                         | out: `lost`, opening again, door, refused, gave up | `LOST_ROUND`, until the link is back                             |
+| opened or reloaded mid-round, then got in                                   | in / out                                           | as the two rows above                                            |
+| opened or reloaded mid-round, never in before the loss                      | `off`, `opening`, `door`, gave up at the door      | `ROUND_LOST_HERE`, until the link is in (round 5)                |
+| opened or reloaded after the loss                                           | anything                                           | `ROUND_LOST_HERE`, until the link is in (round 4)                |
+| saw an earlier round, renders held through this one                         | out                                                | `ROUND_LOST_HERE` (round 4)                                      |
+| a starter whose own link gave up after a loss, round still `on`             | gave up (`lost`)                                   | its own line `LOST_ROUND`, Try again, End round if captain       |
+| the same, the round then reported lost (End round, or another tab's report) | gave up, then opening again (`roundOver`)          | `LOST_ROUND`, said once, never both (round 5)                    |
+| a link that goes out after a loss that landed with it in                    | in at the loss                                     | `ROUND_LOST_HERE` while out, gone once back                      |
+| the next round lost in one render from the last                             | either                                             | decided afresh for that round                                    |
+| the gate closing under a lost round                                         | `off`                                              | `GATE_CLOSED` only, nothing more said about the round            |
+
+The trade-off is in the fourth row: a tab that reloads during a real outage, never gets back in,
+and then hears the round ended shows the neutral words rather than `LOST_ROUND`. The line of a round
+lost before the tab's link got in goes once the link is in, as round 4 decided for a late tab,
+while the tabs that were in keep theirs until the next round; both are sentences that are true
+and differ only in how long they stay.
+
+### Where it differs from the plan, and why
+
+- **20 frames a second, not 40** (the research plan's §2.6): the arithmetic above.
+- **`LIVE_CALLS` is untouched.** Whether a toy at a live table also counts as ways.ts's `live` is
+  step 7's question, asked when there is a toy to route; the census uses `LIVE_TABLE_CALLS`.
+- **No seam for the Spades half.** It adds its own branch when it lands.
+- **The stopped result, and `END_ROUND`.** A round that stopped is a result chairs.ts already
+  carries (`{ stopped: 'broke' | 'lost' }`, read before the toy's own), and End this round for
+  everyone is the captain's, shown only under `LOST_ROUND`.
+- **The runner by seniority, not by lowest id**, for one account's tabs (above).
+- **One hello retry, counted in `sendsFor`**: `LIVE_SENDS = 4 + 2 * HELLO_RETRIES = 6`.
+- **`STAND`, "Stand up"**, is new: chairs.ts's `stand` is anybody's request, and nothing offered it.
+- **My own chair says "You".** The first end-to-end run showed Ann's own chair as "A friend": the
+  hook's names come from the call's roster, which never holds me. chairName now says You for
+  `v.me` (601fa518).
+- **The referee waits until the round is told** (3538550e). On the stub, the host's paced start
+  sent `go` before the round itself reached the others, and Ann never saw a countdown.
+- **Somebody leaving the call is not named as off it for 3 s** (`OFF_CALL_GRACE_MS`, 25cd6480). A
+  closing tab sends its `bye` to the call a moment before its socket leaves the room, so every
+  close was announced as "… is connected to this game but isn't on the call."
+- **A round ending under a link that gave up is not said as unreachable** (664f5ce2): for one
+  render the line was `UNREACHABLE` before the link came back by itself, and a screen reader heard
+  "Couldn't reach the game server." and then "Connected to the game server."
+- **The gate shuts in the render it shuts in** (e46af064): the hook said neither live nor shut for
+  one render, the table drew nothing, and the region holding `GATE_CLOSED` was a new node, which a
+  screen reader does not announce.
+- **The plan's example 40-character name is 41** ("Bartholomew Annalise Featherstonehaugh-Wy");
+  the render test's fixture checks its own lengths and threw. Its names are 40 exactly.
+- **`LOST_ROUND` is "by 60 s", not "at 60 s"**, and `UNREACHABLE` "by 70 s": above, and measured.
+- **Follow is offered and not taken, and nothing moves after the round either** (check 3). The plan
+  expected a starter to be moved once the round ended; useFollow keeps the offer, with a Go button
+  ("Cy went to Go 9×9. You're in a game here, so you stayed."). That is useFollow's existing design
+  and was not changed.
+- **Try again on one starter with every link down resumed the round** (check 6), where the plan
+  expected "no snapshot, stopped": the probe keeps the referee's snapshots on every tab, so the
+  starter that claimed had one. The stopped path is the hook test's.
+- **The dev call unshares on a reload**, so a reloaded probe tab shares again before it sits.
+- **The waking count never shows 0:00 in the table**: the line says "Connecting…" for 3 s and the
+  count starts at 0:03.
+- **A computer has no remove button**: anybody sitting in its chair replaces it, as chairs.ts
+  has it.
+- From the first two builders, recorded in the PR: an `error` frame with a code that is not one of
+  the Lab's refusals (`msg-too-large`, `bad-message`) is ignored, because the relay keeps those
+  sockets open; a door that times out at the end of a loss's minute gives up as lost; `believe` has
+  no rule for an epoch-0 claim or back, nor a `by` of '' (none could change an outcome, so none
+  could be made to fail); the relay double's `kill` no longer says `lab-gone`, which no stopping
+  relay does; a referee whose own link blips, with nobody to take over, goes on where it was;
+  1,024 × an emoji is not under the cap once the body's overhead is counted, so the test asks the
+  boundary from the shape; and commit 3's subject could not begin with `LIVE_TOYS` (commitlint).
+- **From the review round (fixer round 1), each with a test red first:**
+  - **A tab just back in the room waits 1 s before it takes the round** (`BACK_WAIT_MS`). The plan
+    kept §31's step-5 default, "a returning starter claims at once", costing "one handover more".
+    The code showed a worse cost: a starter whose link was out when the round was told came back
+    holding UNCLAIMED, claimed {1, itself} with the lowest id over the real referee's {1, higher},
+    had no snapshot, and so sent a second `go`: the round restarted from nothing on every tab, from
+    a one-second blip at the start press (the hook test: Dee's countdown moved 3 s on, her
+    snapshots read Cy 1, 2, 3 and then Ann 1). From a referee who had gone it resumed from its own
+    snapshot from before the cut and rewound the score. Waited for from any labin, not only from
+    UNCLAIMED, which leaves the second case.
+  - **An account's second tab sends its moves to the room**: addressed to its own account, the
+    relay dropped every one (labDoor.mjs's `reachesAnother`), so a phone beside a laptop that ran
+    the round moved nothing.
+  - **A captain coming back says nothing about the one in between**, who never moved; it was said
+    as "… left".
+  - **The focus goes to the table, not the page**, when the control it was on goes away. The
+    `aria-disabled` lock kept it on Start for the lock's two seconds only, and inside a toy the
+    Lab's focus rescue took an `aria-disabled` Start as gone and moved the focus to Move….
+  - **A stopped round's sentence is its own line**, and a lost round's only until the link is
+    back: in the link's place it hid the link's own line and Try again, and LOST_ROUND stayed 61 s
+    after the server was back.
+  - **Tests the plan named and the build did not reach:** a referee's claim landing before the
+    round's start (`partyCall.hold`), believeGame's held-round rule, the census's reach over `.ts`
+    and over src/gpu files that are not registered demos (plan §3.8 set src/gpu aside; a toy's call
+    in a helper hid from both readings), the region's waking and off-call sentences, and a link
+    sweep whose round endings could never land where they do anything.
+  - **Found and left:** a tab whose start lands after the referee's `go` shows no countdown (the
+    `go` came before the round, measured: Dee's `starting` null while Cy's read 3 s); and a
+    forged pre-start claim by a watcher at a higher epoch makes a tab start from UNCLAIMED and
+    wait for the next re-tell. No tab claims a round it is not a starter of.
+- **From the review's second round (fixer round 2), each with a test red first:**
+  - **The back wait's timer ends the wait itself.** Its settle re-measured the second with
+    `performance.now()`, and a timer can fire early by that clock (the review: setTimeout(1000)
+    read 999.90 ms in Chromium, 999.22 ms in Node, 133 of 400 under); refused by its own gate,
+    the handover then waited for whatever came next, up to the 10 s beat.
+  - **A round lost while the tab's own link is in keeps its line.** Fixer round 1 hid
+    `LOST_ROUND` whenever the link read 'in', taking a loss to mean the link was out; but the hook
+    reports one with the link in (the starter who presses Try again and claims with no snapshot,
+    the game moving to a tab that has heard none), and that tab's screen then said nothing about
+    the round stopping. The line now goes only once the link has come back since the loss (For
+    Evan 31).
+- **From the review's third round (fixer round 3), with a test red first:**
+  - **A round lost with the tab's own link in no longer blames the game server.** Round 2 kept
+    that round's line in `LOST_ROUND`'s words, "The game server didn't come back", and the hook
+    reports exactly that loss when the server did nothing: the review's hook probe hid the tab
+    running the game before its first snapshot with the relay up, and every tab, every link in,
+    said the game server had not come back. The words are now chosen when the loss lands and kept
+    with the round: `LOST_ROUND` while the link is out, `ROUND_LOST_HERE` while it is in, the
+    line and the region alike (For Evan 32). One consequence, measured: the starter who presses
+    Try again after an outage and claims with no snapshot now reads `ROUND_LOST_HERE`, after her
+    link's own line had already said `LOST_ROUND` while the round was on.
+- **From the review's fourth round (fixer round 4), with a test red first:**
+  - **A round lost before this tab saw it played no longer blames the game server.** Round 3
+    read the cause off this tab's link the first time LiveTable saw the round lost, which means
+    "when the loss landed" only for a tab that watched the round. A tab that opens the toy, or
+    reloads, after a round was lost with every link in first sees it with its link `off`, then
+    `opening` and `door` (the review's hook probe on 9fcd64ff), so it showed `LOST_ROUND` for as
+    long as its connect took and said it once. The table now keeps the number of the round it last
+    saw `on`, and a loss is the game server's only when it is that round and the link is out as it
+    arrives; anything else takes `ROUND_LOST_HERE` (For Evan 32). Not new in round 3 (round 2 said
+    `LOST_ROUND` for every lost round), but `LiveTable` is new on this branch.
+- **From the review's fifth round (fixer round 5), with a test red first:**
+  - **"Saw the round played" means with this tab's own link in.** Round 4 recorded the round on
+    `on` alone, but the table arrives over the call and the link waits 1.5 s, then connects, then
+    the door asks. A tab that opened the toy or reloaded mid-round saw the round `on` with its
+    link never in, and a loss landing in that window (every other link in) blamed the game server
+    on that tab only (the review's hook probe on e6341cae: `1:on/off`, then `over/lost` through
+    `off`, `opening`, `door`, `in`). The round is now recorded only while the link is in, or
+    while the tab's own line says `LOST_ROUND`. The second half is not in the review's suggested
+    fix: without it, a captain whose round landed under a link already dropping, which then gave
+    up, showed her own `LOST_ROUND` line with End round, and on pressing it the round's words
+    turned to `ROUND_LOST_HERE`, the region saying both. Rather than a fifth single-path patch,
+    the table above has every row, each with a test.
+
+### Measured, 16 Dec 2026
+
+All on 16 Dec 2026, times EST. The end-to-end checks ran on the dev call: Playwright tabs at
+`#dev-call?…&live=1` on Fireworks, a Vite dev server on this branch with `VITE_WS_URL` pointing
+at `scripts/park-stub-relay.mjs` (`STUB_LAG=60`, `STUB_ASK=200`), and every request leaving the
+machine aborted. Readings come from the DOM and from each page's own WebSocket and
+BroadcastChannel, wrapped before load.
+
+**Tests.** The table's own files: `wire.test.ts` 44, `link.test.ts` 24,
+`useRelayLink.hook.test.ts` 16, `labRelay.test.ts` 5, `useLiveTable.hook.test.ts` 44,
+`LiveTable.render.test.tsx` 39, `liveWords.test.ts` 30, `cursorPlace.test.ts` 19 (a 2,016-case
+sweep against a frozen copy of the old function), `tour.test.ts` 82 and `ways.test.ts` 10. With
+`chairs.test.ts` (198), `referee.test.ts` (43), `backoff.test.ts` (11) and `livePlay.test.ts` (6),
+that is 571 passed in 14 files (551 before the review round's 11 hook and 7 render tests, and 569
+before the second round's one of each). The full suite's count and times are in PR #552.
+
+**Mutations, each made once and put back with the file's md5 checked.** Commits 1 to 3: 51 named
+mutations, each 1 to 11 red, plus each of `readBody`'s 25 checks deleted in turn, each red. One
+stayed green: a second cap check at a retry's time, which was dead and is gone. Commit 4: 46
+named mutations, each 1 to 25 red. From commit 5 on:
+
+| Mutation                                                   | Red            |
+| ---------------------------------------------------------- | -------------- |
+| the countdown's digits not hidden                          | 1              |
+| a second region                                            | 1              |
+| End this round for everyone offered to everyone            | 1              |
+| LOST left out of the said failures                         | 1              |
+| a failure said on every render                             | never finishes |
+| the region not first                                       | 1              |
+| the locked Start's click not ignored                       | 1              |
+| the locked Start as `disabled`                             | 1              |
+| the 44 px in a width-only block (commit 5's CSS test)      | 1              |
+| the chair name's floor at 0                                | 1              |
+| the referee not waiting for `told`                         | 1              |
+| no off-call grace                                          | 2              |
+| a grace that never ends                                    | 1              |
+| no re-render at the grace's end                            | 1              |
+| `LIVE_TOYS = ['spades']`                                   | 2              |
+| the census's glob narrowed to `src/gpu`                    | 1              |
+| the probe calling another hook                             | 1              |
+| a round's end under a lost link not excepted               | 1              |
+| excepted whether or not a round just ended                 | 1              |
+| gateShut from the cleanup alone                            | 1              |
+| gateShut whenever not live                                 | 1              |
+| the 44 px back in the touch block at the top of lab.css    | 1              |
+| the touch block's 44 px before the 36 px                   | 1              |
+| the 44 px under a width query alone                        | 1              |
+| without `overflow-wrap: anywhere` / without `min-width: 0` | 1 each         |
+
+The review round (16 Dec, 17:04 to 17:40 EST), each mutation's log under its fix's commit:
+
+| Mutation                                                                             | Red      |
+| ------------------------------------------------------------------------------------ | -------- |
+| no back wait / the wait from UNCLAIMED only                                          | 5 / 1    |
+| the wait's own settle removed / labin not stamping the time                          | 1 / 5    |
+| a second tab's move to its own account / every move to room                          | 1 / 1    |
+| the captain rule two ways; seated said as stood; gone unsaid                         | 1 each   |
+| lost line kept once back; broke line going; in the link's place; its buttons dropped | 1 each   |
+| no hand-over of the focus / Start naming no place                                    | 2 / 1    |
+| a focus moved out, or dropped, not forgotten / no tabIndex                           | 1 each   |
+| the start ignoring a heard claim                                                     | 2        |
+| a heard claim without the starters check                                             | 1        |
+| the epoch/'' line, the round window, the claim's uid line                            | 1 each   |
+| the call double's hold doing nothing                                                 | 3        |
+| believeGame's held-round rule deleted / every held refused                           | 1 / 20   |
+| the census's set-aside emptied (and three planted helpers)                           | 1 (each) |
+| WAKING_SAID never said / said every render                                           | 1 / 1    |
+| the off-call name never said / said every render                                     | 1 / 1    |
+| roundOver opening without the minute's six                                           | 2        |
+| the sweep's round ends and server outages taken out, each                            | 1        |
+
+The review's second round (16 Dec, 18:09 to 18:21 EST), logs under live6-notes/r2:
+
+| Mutation                                                                    | Red    |
+| --------------------------------------------------------------------------- | ------ |
+| the back wait's timer not ending the wait (the old code), every timer early | 1      |
+| the timer moving the wait's start instead / ending it but settling nothing  | 2 / 2  |
+| the lost line hidden whenever the link is in (round 1's rule)               | 1      |
+| never hidden / 'out' not remembered / the first render's link not counted   | 2 each |
+| an earlier round's 'out' carried into the next                              | 1      |
+
+The review's third round (16 Dec, 18:45 to 18:49 EST), logs under live6-notes (`r3-*`):
+
+| Mutation                                                                      | Red |
+| ----------------------------------------------------------------------------- | --- |
+| a lost round always `LOST_ROUND` (round 2's words)                            | 1   |
+| the cause following the link after the loss / re-read from it on every render | 1   |
+| the cause never the server's / inverted when the loss lands                   | 2   |
+| the region saying `LOST_ROUND` for any lost round                             | 1   |
+| the last round's record carried into this one                                 | 1   |
+
+The review's fourth round (16 Dec, 19:23 to 19:30 EST), logs under live6-notes/r4:
+
+| Mutation                                                                  | Red |
+| ------------------------------------------------------------------------- | --- |
+| the cause read off the link alone, the round seen played or not (round 3) | 1   |
+| the round seen played never recorded                                      | 2   |
+| any round seen played, rather than this one                               | 1   |
+| only the first round seen played recorded                                 | 1   |
+
+The review's fifth round (16 Dec, 19:52 to 20:00 EST), logs under live6-notes/r5. Red first on
+e6341cae: 3 of the 6 new rows (`d1-red.log`); with the review's one condition alone, 1, the
+captain's row (`d1-onecond.log`). A seventh row, in at the loss after getting in mid-round, went
+in afterwards; it is the first row's path, and turns red when the link at the loss is ignored
+(`mut-d1c.log`, 2 red). The counts below are with all seven (`mut-d1b.log`):
+
+| Mutation                                                     | Red |
+| ------------------------------------------------------------ | --- |
+| the round recorded on `on` alone (round 4)                   | 3   |
+| recorded only while the link is in (the review's suggestion) | 1   |
+| recorded only while the tab's own line says `LOST_ROUND`     | 4   |
+| any link not `off` counted as in                             | 2   |
+| any line counted as the tab's own `LOST_ROUND`               | 2   |
+
+"A failure said on every render" loops for ever, so vitest never ends; it was killed at about
+70 s.
+
+**The production bundle, and its control.** On the final tree, over all 75
+`dist/assets/*.js`: `labin`, `stub-who`, `Waking the game server`, `is running the game now`,
+`Take a chair to play`, `Probe table (dev only)`, `"live-table` and `End this round for everyone`
+each count 0, and the control `a toy that isn't in your Lab` counts 3. The control build put
+`import { LiveTable } from './lab/live/LiveTable'` and a `window` assignment into `main.tsx`
+(15:49:40 to 15:50:55): `"live-table` counted 2, `Take a chair to play` 1, `Waking the game
+server` 2, `is running the game now` 1 and `End this round for everyone` 1. `labin` stayed 0,
+because the table does not import the hook that reads it; the first builder's control, a
+`useRelayLink` import, found it 3 times. `stub-who` stayed 0 (its DEV-only branch folds) and
+`Probe table` 0 (the probe is imported only behind `import.meta.env.DEV`). `main.tsx` was put back
+(md5 `dff3b944…`) and rebuilt (15:51:02 to 15:52:19): every string 0, the control 3, `git status`
+clean. The `.live-*` rules do ship, in the CSS bundle, as every rule in lab.css does.
+
+**The stub checks, the plan's twelve.**
+
+1. **Two tabs** (15:02): Ann sat first and was captain; Bo's line read "Ann set this table.".
+   Before a second chair, Ann had no ▶ Start. It was offered 24 ms after Bo sat, with both marks ●.
+   "Starting in 3…" showed on both, with the digits `aria-hidden`; on Ann's tab it came 1,077 ms
+   after the press, the host's pace. Tap showed on both 1,382 ms after Start. The footer read
+   "Bo's browser runs this game." on Ann's tab and "Your browser…" on Bo's. The score mid-round was
+   12 to 20, and "Round 1: chair 3 won." showed on both at 5.8 s. "Starting in 3 seconds." was said
+   once on each. That run found my own chair reading "A friend" and Ann's tab showing no countdown
+   (both fixed, above).
+2. **A watcher with the lowest id** (15:05): Al's footer named Bo, and Al's tab held neither
+   heldSeat nor livePlay. A watcher, Cy, held neither. Bo and Ann each held both as `fireworks`.
+3. **Follow is offered, not taken** (15:05): Ann pressed Follow Cy, and Cy moved to Go mid-round.
+   Ann stayed: "Cy is moving. You're in a game here, so you'll stay." After the round she read "Cy
+   went to Go 9×9. You're in a game here, so you stayed.", with Go, and was not moved within 20 s.
+4. **Handover** (15:06): Bo's tab, the runner's, was closed mid-round. "You're running the game
+   now." came on Ann's tab 350 ms later, and "Ann is running the game now." on Cy's 294 ms later.
+   The score carried on: 8, 8 and 8 before; Cy went from 8 to 13 after five taps. That run found
+   the off-call sentence on every close (fixed, above).
+5. **Away** (15:10 and 15:11): with Bo's tab hidden (`visibilityState` read back `hidden`), Ann's
+   footer became "Your browser runs this game." 94 ms later. Bo shown again took nothing back in
+   3 s. Then Ann was hidden and Cy reloaded: Cy was back at "Bo's browser…" 4.9 s after its page
+   loaded, after sharing again, since the dev call unshares on a reload. Bo closed, and Cy's
+   footer read "Your browser runs this game." 415 ms later. Ann, shown again, named Cy 29 ms
+   later.
+6. **The relay goes.**
+   - **A restart inside the minute** (15:14): the stub exited at 25 s. `LOST` showed on Ann's, Bo's
+     and Cy's tabs 43, 207 and 273 ms later. Restarted after 3 s, "Back on the game server." was
+     said on all three at about 4.0 s. The round went on: Cy's five taps counted, and the result was
+     chair 3.
+   - **No restart** (15:38, after the fixes): `LOST` showed within 83 ms, and `LOST_ROUND` 45.3,
+     45.3 and 46.5 s after the kill. Try again was on every tab, and End this round for everyone on
+     the captain's alone. The table stayed. The sockets after the kill were 7 a tab, never more
+     than six in a minute: Ann's were at 22.9, 24.9, 28.9, 36.9, 52.0 and 67.1 s, and the next at
+     82.9 s, 60.0 s after the first. With the stub restarted, Ann pressed End this round for
+     everyone. Every tab read the round as over within 46 ms. Bo's and Cy's links waited their turn
+     ("Too many connections from here. Waiting a minute before trying again.") and came back by
+     themselves. ▶ Start was offered 13.1 s after the press with all three marks ●, and a new round
+     started. The stub logged 6 sockets.
+   - **Try again on one starter** (15:24): `LOST_ROUND` came 45.2 to 45.9 s after the kill. Cy
+     pressed Try again, waited 13.5 s for the minute's six, claimed ("You're running the game
+     now."), and resumed from the snapshot the probe keeps. "Round 1: chair 1 won." showed on all
+     three tabs 26.0 s after the press. This run found "Couldn't reach the game server." said for
+     one render at the round's end (fixed, above). The same check after the fix said it on no tab.
+7. **Cold start.**
+   - **With `STUB_WAKE=40000`** (15:40, the stub started 5.2 s before the tabs): "Connecting to
+     the game server…" for 3,000 and 3,103 ms, then the count from 0:03 to 0:34 and 0:33. That is
+     the stub's 40 s less the 5 s it was up before the tabs. "Waking the game server. This can take
+     up to a minute." and "Connected to the game server." were each said once. Each tab used one
+     socket. Ann sat while the line counted, and the sit landed (her chair showed ◌ with Stand up).
+   - **With no stub at all** (15:29): the count ran to 0:59. "Couldn't reach the game server."
+     came 60.1 s after the first socket, when no further try could land before 70 s. "Lost the game
+     server" never showed. Each tab opened 7 sockets, at most 6 in any 60 s, and both had Try again
+     and Play on your own.
+   - **Try again with nothing to resume from** (18:17 to 18:20, the second review round): the
+     relay killed inside the countdown and kept down until Ann's and Bo's links gave up (55 s),
+     then restarted. Ann, who did not run the game, pressed Try again, claimed with no snapshot,
+     and the round was lost with her own link in. 12 s later, her chair ● and ▶ Start offered, her
+     table showed `LOST_ROUND`; with fixer round 1's `LiveTable.tsx` swapped in it showed only
+     "You set this table…", the region having said it once. Bo and Al, whose links came back after
+     the loss, showed it in neither run. Run again on the third round's fix (18:54 to 18:55): Al
+     and Bo said `LOST_ROUND` while their links were out and hid it once back, and Ann, whose own
+     claim lost the round with her link in, showed and said `ROUND_LOST_HERE`.
+   - **The game lost with every link in** (18:52 to 18:54, the third review round): the relay
+     up throughout, the tab running the game hidden the moment its own footer said so, inside the
+     countdown. Three runs on the second round's `LiveTable.tsx`: all three tabs, each time,
+     showed and said `LOST_ROUND`. Three runs on the fix: all three tabs showed and said
+     `ROUND_LOST_HERE`, and never `LOST_ROUND`.
+   - **A tab that was not there** (19:26 to 19:28, the fourth review round): the same loss, then
+     Cy opening the toy and Al's tab reopened, every line and region sentence recorded from the
+     first paint. On the third round's `LiveTable.tsx` both showed `LOST_ROUND` for about 1.2 s
+     beside "Connecting to the game server…" and said it once; on the fix both showed and said
+     `ROUND_LOST_HERE` once and `LOST_ROUND` never. The reopened Al was refused at the stub's
+     friends door (its friend list is sent once, at its socket's open), the stub's and not the
+     table's; its line still named no cause. The outage run above, again on the fix (19:28 to
+     19:30): `LOST_ROUND` said on all three tabs while out, `ROUND_LOST_HERE` on Ann after Try
+     again.
+   - **A tab that saw the round before its link was in** (19:57 to 19:59, the fifth review
+     round): Ann and Bo seated, Cy watching with its socket held 30 s by Playwright's
+     `routeWebSocket`, so its table showed the round `on` (its Sit buttons went) while its line
+     still said "Connecting…"; the tab running the game hidden before its first snapshot. On the
+     fourth round's `LiveTable.tsx` Cy showed and said `LOST_ROUND` once while Ann and Bo showed
+     `ROUND_LOST_HERE`. On the fix, three runs: Cy showed and said `ROUND_LOST_HERE` once and
+     `LOST_ROUND` never.
+8. **Break** (15:31, sampled again at 15:38): `ROUND_BROKE` was said once on each tab, and the
+   next round was played to a result. Sampled every 50 ms, the runner's tab showed it 122 to
+   141 ms after the press and Ann's 843 to 929 ms after, the host's pace. In the first run, polled
+   from outside the page, both read about 5 s; the sampled readings are the ones kept.
+9. **What a move costs on the call** (15:32): Ann went to Nonogram and back while Bo hosted. In the
+   5 s after she came back, her sends were one `where` at 4 ms and two `live` hellos at 71 and
+   76 ms. Bo sent three `live` states: one on her arrival and one for each hello. A heartbeat
+   `where` at 2.5 s is not the move's. The dev build's StrictMode doubles the hello, so in
+   production this is one `where`, one hello and two states: 4, under `LIVE_SENDS` (6).
+10. **Pointers and cursors** (15:32): before the round, Bo's mouse over the stage sent 3 `ptr`
+    with `sub: 'fireworks'`. During his round it sent 0, with or without a `sub`. After the round
+    it sent 3. On Ann's screen, Bo's `.party-cursor` went from visible to hidden 93 ms before her
+    Tap appeared, at the round's start.
+11. **The gate** (15:32, again at 15:36 after the fix): a `stranger=1` tab joined. On Ann's and
+    Bo's tabs the table read "Toys are private in this call now, so the table has closed." with
+    Play on your own, 4.5 and 5.3 s after the stranger's tab began loading. Each link closed its
+    socket, and heldSeat, livePlay and liveSeats all read null. The first run found the region
+    replaced, so the sentence was never announced (fixed, above). After the fix, the region node
+    watched from before was the same one, and it said the sentence on both tabs.
+12. **A refusal on the wire** (15:32): a node WebSocket sent `hello` with the room from Ann's own
+    hello and `stub-who {uid: 'eve', friends: []}`. It heard `welcome`, then
+    `{"type":"error","code":"not-friends",…}`, and was closed with 1008; the stub logged "at the
+    lab door: not-friends". Ann's and Bo's table was unchanged. The stub cannot reach
+    `rate-limited` or `door-unavailable`.
+
+**Viewports.** Five tabs: a captain named with 41 characters ("Alexandrina Wilhelmina
+Featherstonehaughs", which every other tab showed cut to its first 40), three named with exactly
+40, and a watcher. Each was read with the table open, with the Move… chooser, in the countdown,
+mid-round and in `LOST_ROUND`. The widths were 320, 375 (touch emulated: `(pointer: coarse)`
+true, `maxTouchPoints` 1), 820 (the coarse rules injected by CLAUDE.md §6's snippet, 5,532
+characters) and 1440. Before each reading, `scripts/mobile-audit.js`'s `mobileAudit()` was made to speak: a
+planted 16×16 button was named in `tooSmall`, and a 600 px child in a 120 px box in `spills`, at
+every width.
+
+The first sweep (15:42) found two faults, both fixed in 0559f501:
+
+- every control was 36 px at 320 and at 375 with touch;
+- the chooser's "Move Bartholomew Annalise Featherstonehaugh-W here" ran 16 to 17 px past a
+  145 px chair at 375.
+
+The second sweep (15:46 to 15:47) read:
+
+- every control 44 px at 320, 375 and 820-coarse, and 36 px at 1440;
+- `sideways`, `offEdge`, `clipped`, `tooSmall`, `spills` and `wordless` all 0 in every phase;
+- chairs a row: 1 at 320, 2 at 375, 4 at 820 and 4 at 1440;
+- every other name ellipsed, at 110 px (375) to 279 px (1440), and my own "You" at its 64 px
+  floor.
+
+A screenshot of the table was taken in every phase at every width, before and after the fix, and
+looked at before the numbers were believed (kept with the run, not in the repository).
+
+The third review round's sentence was read the same way (18:58 to 18:59): the captain (41
+characters) and a watcher, in `ROUND_LOST_HERE` at 1440, 820 with the coarse rules (5,532
+characters), 320 and 375 with touch. The planted faults were named at every width; every real
+figure was 0; buttons were 44 px, 36 px at 1440; and the 320 screenshot showed the sentence on
+two lines inside the table.
+
+### Left
+
+- **Step 7:** the first toy on `LIVE_TOYS` (Stackfall), its `onClaim`/`onBody`/`onOver`, and
+  with real game traffic: `LAB.globalHz`'s revisit (ledger 2, D22: at 20 a second a tab one
+  four-player table fits under 150 a second and two do not), `relayed` (ledger 8, D23, a chairs.ts
+  wire change with its own fuzz record, before any toy is listed), and whether a seated phone
+  player's presses on a toy's own pad stay quiet (ledger 30, D24). Whether a live-table toy counts
+  as ways.ts's `live`.
+- **The Spades half:** ledger rows 20, 24, 35's second half and the 6A list, with 6a's relay.
+- **OPEN-DECISIONS §31's step-5 defaults stay as they are, but one**: a returning starter no
+  longer claims at once, it waits 1 s after its labin (above, and For Evan 28); claims are never
+  answered; 70 s, 1, 2, 4, 8, 15, 15 s and the 60 s round; nothing of the pointer
+  over a toy played live; "Reload to play" for `one-table` and `bad-room`; `lab-full`'s "eight
+  people".
+- **Firefox and Safari: not reachable here.** The link uses `WebSocket`, timers and
+  `visibilitychange`; it needs a look in Firefox, and is not reported as verified there.
+- **Not reachable on the stub:** `rate-limited` (the stub has no connection gate) and
+  `door-unavailable` (no Supabase). Their tab paths are the link and render tests.
+- **Whether Render's proxy holds a sleeping relay's upgrade** as the stub does is unverified.
+- **A dead socket that never closes** is not seen by the link (no ping in a Lab room); the relay
+  ends it in 30 to 60 s.
+
+### For Evan — defaults
+
+Each one line to overturn.
+
+1. **The outbox sends at most 20 frames a second a tab**, control frames first, repeated game
+   frames collapsed to the latest.
+2. **The hello goes again once, 3 s after it, while a newcomer holds no table**, and a move onto a
+   live-table toy is counted as 6 call messages, not 4.
+3. **The link opens 1.5 s after the toy is on screen**, with the gate open and a code, for watchers
+   too, so a sleeping relay wakes while people choose chairs.
+4. **`door-unavailable` is tried three times**, then "Couldn't check who's at this table." with
+   Try again.
+5. **`lab-busy` and `too-many-rooms` are tried every minute, five times; `lab-full`, `not-friends`
+   and `members-only` not until the table's code changes.**
+6. **The referee re-tells its claim every 10 s during a round.**
+7. **A tab whose own link gives up ends the round on its own screen only**, with Try again; the
+   captain alone has **End this round for everyone** under "The game server didn't come back…".
+8. **A round that stopped says why on every tab**, ROUND_BROKE, LOST_ROUND or ROUND_LOST_HERE,
+   once to a screen reader.
+9. **heldSeat holds from the call's start while you are a starter; livePlay from your tab's first
+   believed claim.** Both end when the round ends for you.
+10. **▶ Start shows "Starting…" and does nothing for 2 s after a press**, keeping keyboard focus.
+11. **A friend seated in a live round on your toy has no cursor on your screen at all**, from the
+    moment their round starts.
+12. **A 3-second countdown** before every round, on every tab that hears it.
+13. **`ROSTER_LAG_MS` is weighed and not adopted.**
+14. **One account's two tabs: the oldest visible one runs the round**, and keeps it until it closes
+    or hides.
+15. **The link's socket times survive a reload**, kept two minutes.
+16. **Away is only a hidden tab**, said as it happens, on every arrival and every 10 s in a round.
+17. **After `welcome`, "Connecting to the game server…" without a count** until the door lets you
+    in.
+18. **A door silent for 50 s after `welcome` is `door-unavailable`.**
+19. **Every socket waits its turn in the minute's six**, with "Too many connections from here.
+    Waiting a minute before trying again." while it waits.
+20. **A link that gave up during a round comes back by itself once that round is over.**
+21. **A visit's first socket that fails fast keeps the waking count until 70 s.**
+22. **`LAB.globalHz`'s revisit is step 7's.**
+23. **`relayed` is step 7's first commit.**
+24. **A phone player's presses on a toy's own pad: step 7's, on Stackfall.**
+25. **Somebody who leaves the call is not named as "connected to this game but isn't on the call"
+    for 3 s** (`OFF_CALL_GRACE_MS`), the time a closing tab's socket takes to leave the room after
+    its `bye`.
+26. **"Stand up"** is offered on your own chair between rounds.
+27. **Your own chair says "You"**, in the chairs and in every sentence that names it.
+28. **A tab whose link has just come into the room waits 1 s before it takes the round**
+    (`BACK_WAIT_MS`), for a back from whoever holds it. A round whose role is really free is
+    claimed one second later than before.
+29. **A move from your second tab goes to the whole room**, so it reaches your tab that runs the
+    round; every other tab drops a move it does not run.
+30. **When the control the keyboard pressed goes away, the table takes the focus**, and draws the
+    site's focus outline around itself.
+31. **A lost round's sentence shows only until the link has come back since the loss** (a round
+    lost with your own link in keeps it until the next round), as its own line beside the
+    link's; a broken round's until the next round.
+32. **A round lost while your own link is in says "This round couldn't carry on, so it was lost.
+    The table is still here."** (`ROUND_LOST_HERE`), naming no cause, and so does one lost before
+    your tab saw it played with its link in; "The game server didn't come back…" is kept for a
+    loss that lands while your link is out, in a round your tab saw with its link in (or whose
+    loss your own line had already said).

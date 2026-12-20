@@ -10,6 +10,7 @@ import {
 } from './party'
 import { currentToy } from '../lab/links'
 import { labSocial } from '../lab/social/social'
+import { liveSeats } from '../lab/live/liveSeats'
 import { cursorPlace, tapShown } from './cursorPlace'
 import { motionReduced } from '../ui/motion'
 import { shared } from './shared'
@@ -131,6 +132,8 @@ export function PartyCursors() {
           labOk,
           stage: !!sr,
           lineTop: labOk && toy && knownSub && knownSub !== toy ? lineNow() : null,
+          /* read each frame, as the loop reads everything that moves: nothing to re-render */
+          seatedLive: liveSeats.has(toy, id),
         })
         if (placed === 'stage' && sr && p.tx !== undefined && p.ty !== undefined) {
           const tx = sr.left + p.tx * sr.width

@@ -8021,3 +8021,116 @@ html:has(.lab-chat.is-floating) .match-send {
   display: grid;
   gap: 0.2rem;
 }
+
+/* ── a live table (step 6: src/lab/live/LiveTable.tsx) ─────────────── */
+.live-table {
+  margin: 0.75rem 0 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.live-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.8rem;
+}
+.live-head {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.live-line,
+.live-foot {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.live-foot {
+  font-size: 0.85rem;
+}
+/* ⚠️ THE MINIMUM IS IN px, NOT rem: the root size is fluid (CLAUDE.md §6). How many chairs share a
+   row is the toy column's width, not the viewport's, and is measured rather than assumed */
+.live-chairs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+  gap: 0.4rem;
+}
+.live-chair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+  min-width: 0;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.live-chair-label {
+  flex: 1 0 100%;
+  font-size: 0.8rem;
+}
+.live-chair-who {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* ⚠️ min-width: 0 ON THE PARENT AND A 64 px FLOOR HERE: without the floor, "let it shrink" is "let
+   it vanish", and a forty-character name became a column reading ":" once before (CLAUDE.md §6) */
+.live-chair-name {
+  min-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-chair-level {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.live-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.live-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+/* min-width: 0 and words that break anywhere: a chair is 144 px at its narrowest, and "Move
+   {a forty-character name} here" ran 17 px past it, held open by its longest word (measured on
+   the dev call at 375) */
+.live-btn {
+  min-height: 36px;
+  min-width: 0;
+  padding: 0.35rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+/* ⚠️ 44 px wherever a thumb is likely, in the Lab's touch query (a width OR a coarse pointer: a
+   width query is not a pointer, CLAUDE.md §6) — and HERE, AFTER the 36 px above. It sat in the
+   touch block near the top of this file once, and the 36 px written later at the same specificity
+   won: measured 36 at 320 and at 375 with touch */
+@media (max-width: 640px), (pointer: coarse) {
+  .live-btn {
+    min-height: 44px;
+  }
+}
+.live-btn.btn-ghost[aria-pressed='true'] {
+  background: color-mix(in oklab, var(--accent), transparent 78%);
+  border-color: var(--accent);
+}
+.live-btn[aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: progress;
+}
+.live-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}

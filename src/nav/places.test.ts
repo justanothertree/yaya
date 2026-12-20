@@ -542,7 +542,7 @@ describe('a suspended account is sent home from the members rooms', () => {
   /**
    * ⚠️ EXCEPT THE CIRCUIT AND INVESTMENTS, which a visitor may read (the Circuit's public face,
    * Investments' demo) and a suspended member may not. Both redirects are older than the public
-   * versions, and Evan decided on 18 Dec 2026 to keep them (OPEN-DECISIONS §34c): a paused account
+   * versions, and Evan decided on 18 Dec 2026 to keep them (OPEN-DECISIONS §35c): a paused account
    * sees nothing that looks like membership. Named here so that changing it is a decision too.
    */
   it('leaves the public rooms open to it, but for the two older ones', () => {

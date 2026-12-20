@@ -481,6 +481,158 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -v phase=rolled_back -f supabase/tests/db-speed-tidy-look.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -v want=rolled_back -f supabase/tests/db-speed-tidy-compare.sql
 
+      # CHRONICLE BRANCHES (OPEN-DECISIONS §34), applied to production 20 Dec 2026 as
+      # `chronicle_branches_and_readers`. This step proves it on a fresh database, because the 4 Nov dump predates every change to the four readers
+      # it patches: every migration after the dump is replayed in order, and the readers that come out
+      # must be production's exact text (the md5s read from production on 16 Dec) before anything else
+      # is asked. Each check below is made to speak: the baseline catches a reader that changed, the
+      # test fails against the readers as they are today, and the census fires on a reader rebuilt
+      # without the gate and on a new reader that never had it.
+      - name: Run the Chronicle branch checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          D=supabase/migrations/20261220065946_chronicle_branches_and_readers.sql
+          RB=docs/2026-12-16-chronicle-branches-and-readers.ROLLBACK.sql
+          T=supabase/tests/chronicle-reader-branch-check.sql
+          B=supabase/tests/chronicle-readers-baseline.sql
+          R=docs/2026-12-16-chronicle-readers-rollback
+          supabase db reset
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q \
+            -c "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role"
+          ok=0; failed=""
+          for f in $(ls supabase/migrations/2*.sql | sort); do
+            v=$(basename "$f" | cut -d_ -f1)
+            if [ "$v" \< "20261104171729" ]; then continue; fi
+            # everything production had BEFORE this migration: the steps below apply it themselves
+            if [ "$f" = "$D" ]; then continue; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
+          done
+          echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"
+
+          # 1. the readers are production's text, or nothing below is about production
+          readers="$(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select string_agg(w.fn || ' ' || md5(pg_get_functiondef(p.oid)) || ' ' || md5(p.prosrc), ',' order by w.fn)
+              from (values ('chronicle_friends_log'), ('chronicle_sharing_mine'), ('feed_recent'), ('get_member_chronicle')) as w(fn)
+              join pg_proc p on p.proname = w.fn and p.pronamespace = 'public'::regnamespace and p.prokind = 'f'")"
+          want="chronicle_friends_log 7276a266d1bcf7cb6ccccdbc9b10c139 377de6b6bdea3c6ed6cf15bf3a86a46a,chronicle_sharing_mine 58f5b3931aaceccdfa0c2c0acd78558f 702f1932689bcdd33b16f0171dbe9b89,feed_recent 2b4cfe33a631366d31700c80969d5492 5fe92f634f8f7dc53a3fc6f99acb9a6f,get_member_chronicle 3a8bb9d910481e5775ece8a4d06c8188 ae31965d4220269491da5b0b1f59f6ed"
+          echo "the four readers: $readers"
+          if [ "$readers" != "$want" ]; then
+            echo "::error title=Not production's readers::the replay did not rebuild the four readers production holds"; exit 1
+          fi
+          # the standing guards on production's schema as it is, so the draft is held to adding nothing
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/vg-before.out 2>&1 || true
+          grep -q "all visibility guards hold\|VISIBILITY GUARDS FAILED" /tmp/vg-before.out \
+            || { cat /tmp/vg-before.out; echo "::error title=The standing guards did not run::see above"; exit 1; }
+          { grep '^  - ' /tmp/vg-before.out || true; } | sort > /tmp/vg-before.txt
+
+          # 2. with no branch in use every reader answers exactly as before the draft...
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$B" -f "$D" -f "$B"
+          # ...and that comparison can fail: a draft that changes one reader's answer is caught
+          printf '%s\n' "create or replace function public.chronicle_friends_log(p_from timestamptz, p_to timestamptz)" \
+            "returns jsonb language sql stable as 'select ''[]''::jsonb';" > /tmp/sabotage.sql
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$B" -f "$D" -f /tmp/sabotage.sql -f "$B" > /tmp/b.out 2>&1; then
+            echo "::error title=Baseline cannot fail::a changed friends log passed the before/after comparison"; exit 1
+          fi
+          grep -q "answers differently with no branch in use: .*friend friends_log" /tmp/b.out \
+            || { cat /tmp/b.out; echo "::error title=Baseline failed for another reason::see above"; exit 1; }
+          echo "the baseline names a changed reader: $(grep -o 'answers differently[^;]*' /tmp/b.out | head -1)"
+
+          # 3. the test against the readers as they are today: the schema in, the readers restored
+          for f in chronicle_friends_log feed_recent get_member_chronicle chronicle_sharing_mine; do
+            cat "$R/$f.sql"; printf ';\n'
+          done > /tmp/readers-as-today.sql
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f "$D" -f /tmp/readers-as-today.sql -f "$T" > /tmp/t.out 2>&1; then
+            echo "::error title=The test cannot fail::it passed against today's readers"; exit 1
+          fi
+          grep -q "what the friend sees: .*shows Check: hidden gym" /tmp/t.out \
+            || { cat /tmp/t.out; echo "::error title=The control failed for another reason::see above"; exit 1; }
+          echo "against today's readers the test says: $(grep -o 'what the friend sees: .*' /tmp/t.out | head -1)"
+
+          # 4. the draft, then the test
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select 'after the draft: ' || p.proname || ' ' || md5(pg_get_functiondef(p.oid))
+              from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+               and p.proname in ('chronicle_friends_log', 'feed_recent', 'get_member_chronicle',
+                                 'chronicle_sharing_mine', 'chronicle_branch_is_hidden')
+             order by 1"
+
+          # 5. applying it again is refused by its own guard and changes nothing
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D" > /tmp/a.out 2>&1; then
+            echo "::error title=The draft ran twice::its guard did not refuse"; exit 1
+          fi
+          grep -q "is not the text this was written against" /tmp/a.out \
+            || { cat /tmp/a.out; echo "::error title=The second apply failed for another reason::see above"; exit 1; }
+
+          # 6. the census speaks: a reader rebuilt without the gate, and a new reader that never had it
+          sed -n '/^-- ── 7\. THE CENSUS/,$p' "$D" > /tmp/census.sql
+          { cat "$R/chronicle_friends_log.sql"; printf ';\n'; } > /tmp/one-reader-as-today.sql
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/one-reader-as-today.sql -f /tmp/census.sql -c "rollback" > /tmp/c.out 2>&1; then
+            echo "::error title=The census cannot fail::a reader without the gate passed"; exit 1
+          fi
+          grep -q "a reader is missing its branch gate: chronicle_friends_log has 0, needs 1" /tmp/c.out \
+            || { cat /tmp/c.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          printf '%s\n' "create function public.zz_leaky_reader() returns bigint language sql stable security definer" \
+            "set search_path = public, pg_temp as 'select count(*) from public.chronicle_activities a" \
+            "where public.can_see_item(a.owner, a.visibility, ''chronicle_activity'', a.id::text)';" > /tmp/leaky.sql
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/leaky.sql -f /tmp/census.sql -c "rollback" > /tmp/c.out 2>&1; then
+            echo "::error title=The census cannot fail::a new leaky reader passed"; exit 1
+          fi
+          grep -q "without the branch gate: zz_leaky_reader" /tmp/c.out \
+            || { cat /tmp/c.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c "begin" -f /tmp/census.sql -c "rollback"
+          echo "the census names both, and passes the draft as applied"
+
+          # 7. the standing guards, with the draft in place: it must add no finding to what production has
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/vg-after.out 2>&1 || true
+          grep -q "all visibility guards hold\|VISIBILITY GUARDS FAILED" /tmp/vg-after.out \
+            || { cat /tmp/vg-after.out; echo "::error title=The standing guards did not run::see above"; exit 1; }
+          { grep '^  - ' /tmp/vg-after.out || true; } | sort > /tmp/vg-after.txt
+          added="$(comm -13 /tmp/vg-before.txt /tmp/vg-after.txt)"
+          if [ -n "$added" ]; then
+            echo "$added"; echo "::error title=The draft trips a standing guard::see above"; exit 1
+          fi
+          if [ -s /tmp/vg-before.txt ]; then
+            echo "::warning title=Standing guards on production's schema, before this draft::$(tr '\n' ' ' < /tmp/vg-before.txt)"
+          fi
+          echo "standing guards: $(wc -l < /tmp/vg-before.txt) finding(s) before the draft, $(wc -l < /tmp/vg-after.txt) after, none added"
+          # ...and that comparison can fail: anon given the helper, inside the guards' own rollback
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" \
+            -c "grant execute on function public.chronicle_branch_is_hidden(uuid) to anon" \
+            -f supabase/tests/visibility-guards.sql > /tmp/vg-perturbed.out 2>&1 || true
+          { grep '^  - ' /tmp/vg-perturbed.out || true; } | sort > /tmp/vg-perturbed.txt
+          caught="$(comm -13 /tmp/vg-before.txt /tmp/vg-perturbed.txt)"
+          if [ -z "$caught" ]; then
+            cat /tmp/vg-perturbed.out; echo "::error title=The guard comparison cannot fail::anon on the helper went unnoticed"; exit 1
+          fi
+          echo "the comparison names an added finding: $caught"
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select has_function_privilege('anon', 'public.chronicle_branch_is_hidden(uuid)', 'execute')" | grep -q t; then
+            echo "::error title=The perturbation outlived its rollback::anon still executes the helper"; exit 1
+          fi
+
+          # 8. the rollback puts production's readers back, byte for byte, and takes the rest away
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$RB"
+          after="$(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select string_agg(w.fn || ' ' || md5(pg_get_functiondef(p.oid)) || ' ' || md5(p.prosrc), ',' order by w.fn)
+              from (values ('chronicle_friends_log'), ('chronicle_sharing_mine'), ('feed_recent'), ('get_member_chronicle')) as w(fn)
+              join pg_proc p on p.proname = w.fn and p.pronamespace = 'public'::regnamespace and p.prokind = 'f'")"
+          left="$(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select (to_regclass('public.chronicle_branches') is not null)::int
+                 + (to_regprocedure('public.chronicle_branch_is_hidden(uuid)') is not null)::int
+                 + (select count(*) from information_schema.columns
+                     where table_schema = 'public' and column_name = 'branch_id' and table_name like 'chronicle%')")"
+          if [ "$after" != "$want" ] || [ "$left" != "0" ]; then
+            echo "readers after the rollback: $after; objects left: $left"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          echo "rolled back: the readers are production's again, and nothing the draft made is left"
+
       - name: Stop the database
         if: always()
         run: supabase stop --no-backup || true
