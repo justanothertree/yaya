@@ -37,9 +37,16 @@ export const LAB_IDS: readonly string[] = [...registry.matchAll(/^ {4}id: '([a-z
 
 /**
  * The calls that make each way a toy is shared, as the code spells them. A toy is live when its
- * source opens a call table; the relay's chairs hook joins this list when a toy is wired to it.
+ * source opens a call table. ⚠️ A live table (the relay's, useLiveTable) is LIVE_TABLE_CALLS below,
+ * and does not join this list yet: whether a toy at one also counts as ways.ts's `live` is step 7's
+ * question, asked when there is a toy at one to route (docs/2026-11-23-lab-live-tables.md, step 6).
  */
 export const LIVE_CALLS: readonly string[] = ['useLabRoom(']
+/**
+ * A toy plays at a live table when its source calls the table's hook. tour.ts's LIVE_TOYS is held
+ * to exactly these by the census in ways.test.ts; it is empty while no toy does.
+ */
+export const LIVE_TABLE_CALLS: readonly string[] = ['useLiveTable(']
 /**
  * A toy shares ghosts when its source mounts a call's ghosts (lab/social/useCallGhosts.ts): Bike
  * trials, since 3 Dec 2026. Time trial's ghost is your own best lap, kept on your machine, and is
@@ -49,24 +56,35 @@ export const GHOST_CALLS: readonly string[] = ['useCallGhosts(']
 
 /**
  * The Lab toys whose module source contains one of `calls`, sorted — and the toy files that do but
- * that the registry does not name, which a caller should expect to be none.
+ * that the registry does not name, which a caller should expect to be none. `files` is the paths,
+ * from the repository, of the toy modules it counted: everything the census accounts for, so that a
+ * caller anywhere else in the site can be asked about (ways.test.ts's reach).
  */
-export function callersOf(calls: readonly string[]): { ids: string[]; unnamed: string[] } {
+export function callersOf(calls: readonly string[]): {
+  ids: string[]
+  unnamed: string[]
+  files: string[]
+} {
   const ids = new Set<string>()
   const unnamed: string[] = []
+  const files: string[] = []
   for (const [path, src] of Object.entries(sources)) {
     if (!calls.some((c) => src.includes(c))) continue
     const file = path.split('/').pop()!.replace('.tsx', '')
     const demo = [...fileOf].find(([, f]) => f === file)?.[0]
     const id = demo && idOf.get(demo)
-    if (id) ids.add(id)
-    else unnamed.push(file)
+    if (id) {
+      ids.add(id)
+      files.push(new URL(path, 'file:///src/lab/social/__fixtures__/').pathname.slice(1))
+    } else unnamed.push(file)
   }
-  return { ids: [...ids].sort(), unnamed }
+  return { ids: [...ids].sort(), unnamed, files: files.sort() }
 }
 
 /** the toys with a call table */
 export const LIVE_IN_CODE: ReadonlySet<string> = new Set(callersOf(LIVE_CALLS).ids)
+/** the toys at a live table */
+export const LIVE_TABLE_IN_CODE: ReadonlySet<string> = new Set(callersOf(LIVE_TABLE_CALLS).ids)
 /** the toys a match by turns can be played on (games.ts, which games.test.ts ties to the server) */
 export const TURNS_IN_CODE: ReadonlySet<string> = new Set(Object.keys(MATCH_TOYS))
 /** the toys whose source sends a ghost to the call */
