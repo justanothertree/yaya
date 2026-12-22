@@ -2602,6 +2602,11 @@ down the middle of the pad. Neither reaches the stage, the filmstrip or a file; 
 Mirror adds do, because they are strokes. The calls below were ambiguous in the brief; each has a
 default that is built, and each can be changed without touching the others.
 
+**And the looks (38h onward).** A row of four switches under the stage, beside Glide and Melt,
+chooses how the stage draws the ink: Soft, Clean, Neon or Liquid. Only the stage changes; the
+shapes, the timing and the tints are the same in each, and the filmstrip and both files keep the
+plain ink they have always had (37n). The room opens on Soft, which is the stage as it was.
+
 | #   | What                                         | State                                                   |
 | --- | -------------------------------------------- | ------------------------------------------------------- |
 | 38a | Onion skin when the room opens               | **Default: off.** Open.                                 |
@@ -2611,6 +2616,12 @@ default that is built, and each can be changed without touching the others.
 | 38e | How a ghost looks                            | **Default: before solid, after dashed, faint.** Open.   |
 | 38f | Where the switches are explained             | **Default: a line of words while either is on.** Open.  |
 | 38g | Turning Mirror off in the middle of a stroke | **Default: that stroke stays mirrored.** Open.          |
+| 38h | Which looks, their names, the first          | **Default: four; opens on Soft, not kept.** Open.       |
+| 38i | The looks where there is no stage            | **Default: shown, off, with a reason.** Open.           |
+| 38j | Melt in Liquid                               | **Default: Melt's shape, lit; no merging.** Open.       |
+| 38k | A drawing fading in Liquid                   | **Default: it dims; a lifting pen thins.** Open.        |
+| 38l | How near strokes must be to merge            | **Default: under about 1.4 pens of gap.** Open.         |
+| 38m | What Liquid may cost                         | **Default: about Soft's; 3× Clean at 1440.** Open.      |
 
 **38a.** Onion skin opens off, so the room opens as v2 did. At two drawings each pad would ghost the
 other, which on the opening Square → Star is a star under the square and a square under the star:
@@ -2675,3 +2686,84 @@ off while a finger is down leaves that stroke mirrored and the next one not; the
 same. Each finger decides for itself, so two fingers can draw one mirrored and one not if the
 switch is pressed between them. **Alternative:** the switch acts at once, which reflects the rest
 of a stroke and not its start, giving a drawing nobody drew.
+
+**38h.** Four looks: **Soft**, **Clean**, **Neon** and **Liquid**. Soft is the stage as it was
+before there was a choice, ink with a faint glow, and the room opens on it. Its branch in
+`morph.wgsl` is the code the stage always ran, bracketed the same way (floats do not reassociate),
+so the stage opens on the same bytes: read back on 22 Dec 2026 at 1440 × 1000 and at 375 × 800 at
+2×, thirty frames (the opening, Glide and Melt at four places on the scrub, and three drawings in
+three tints at two frames in each style), every one identical to the stage before the looks existed.
+It is called Soft for what it looks like; "Default" or "Classic" says nothing to someone who has not
+seen the others. Clean is the ink alone, anti-aliased, nothing past its edge, which is also how the
+filmstrip and the files draw it. Neon is a core gone most of the way to white inside a halo in the
+tint, twice as bright as Soft's glow at the ink's edge and reaching nearly three times as far.
+Liquid adds every stroke's share into a texture and inks where the sum reaches 1, so strokes close
+together run into one (38l), lit from the top left with one highlight. Four, not three, because
+Clean is the one that shows the stage as the files will be. The choice is not kept: every visit
+opens on Soft. **Alternatives:** three looks, Clean dropped; remember the choice in the browser;
+call Soft "Glow".
+
+**38i.** With no WebGPU, or a stage that failed or was lost, the four switches stay on screen, off,
+and a sentence under the row of Easing and Filmstrip says why: "A look is how the stage draws, so it
+waits for the stage; the filmstrip and the export have one look of their own." Each switch points at
+that sentence (`aria-describedby`), and none has a tooltip, which a phone never shows. Shown rather
+than hidden, so someone who has read about the looks finds them and is told what they wait for; the
+pads, onion skin, Mirror, the filmstrip and both exports go on working, and a test and a browser run
+with WebGPU removed both hold that. The Export fold's note now says the files are "plain ink,
+whichever look the stage is in", since "without the stage's glow" stopped being the whole truth.
+**Alternatives:** hide the row; leave the switches on, choosing a look for a stage that may come
+back after Try again.
+
+**38j.** Melt in Liquid is Melt's own shape, lit as a liquid: the light's slope is the melt field's,
+read three field texels either side. One texel drew every crease of the mixed field, where its
+nearest stroke changes, as a hard fold in the light; three soften the folds but do not remove them,
+and in the middle of Square → Star they show as faint ridges running from each notch of the star
+towards the hole. It does not merge. A field is a distance to the nearest stroke, and the nearest is
+all a distance knows, so two strokes side by side stay two. **Alternative:** a pool for Melt as
+well, splatting the melt's points as Glide does, which would make Melt in Liquid no longer Melt's
+shape.
+
+**38k.** A drawing fading to or from an empty pad dims, as it does in every other look; only a
+stroke whose pen lifts in the other drawing fades by sharing less, so a bridge between two strokes
+thins and parts as a liquid does. Measured before the change, with Shape B cleared: at the middle of
+the step Soft, Clean, Neon and Melt in Liquid all showed the drawing at about half its brightness,
+and Glide in Liquid showed nothing. A pool scaled by the fade sinks below 1 everywhere once the fade
+is under about 0.75 (a lone line's peaks at 1.34), so it was gone from a quarter of the way. After
+it, Glide in Liquid's brightest pixel at the middle is 182 against Melt in Liquid's 184.
+**Alternative:** let the whole drawing dry up, which is liquid-like and leaves the stage blank for
+most of a step to an empty pad.
+
+**38l.** A stroke's share reaches three pens from its line (`LIQUID_SPREAD`), so two parallel
+strokes run together when the gap between their ink is under about 1.43 pens, and stay apart at 2;
+the same holds at every brush. Away from other strokes a Liquid stroke is exactly as wide as its
+ink, ends a pen past its last point and a tap is a round dot of the pen's own size, all held by
+`morphLook.test.ts` against a CPU copy of the pool. The pool is one 512² `r16float` texture over
+±1.5 drawing units (a Bold stroke at a pad's edge carried past it by Overshoot fits), made the first
+time a Glide frame is drawn in Liquid, kept for the engine's life and freed with it; a resize makes
+nothing. `r16float` is renderable and blendable in core WebGPU, so no optional feature is needed and
+there is no fallback for its absence: an adapter that refused it would fail the stage's setup like
+any other pipeline, behind the stage's "Something went wrong". **Alternatives:** a wider reach,
+which merges from further apart and rounds every corner more; a pool the stage's size, sharper on a
+big screen and remade on every resize.
+
+**38m.** Liquid is not kept within twice Clean's frame on a wide stage, and the reason is Clean
+rather than Liquid. Measured on 22 Dec 2026 in this machine's SwiftShader, with eight drawings,
+paused, one frame at a time with the queue drained before each (median of nine; a software GPU on a
+shared machine at a load average near 30, so only the ratios mean anything): at 1440 Glide in Clean
+took 37 ms, Soft 102, Liquid 111 and Neon 213; at 375, Clean 31, Soft 44, Liquid 52 and Neon 84.
+Melt in Liquid took 123 ms against Melt in Clean's 116 at 1440, and 35 against 29 at 375, though
+Melt's figures swing by more than the gaps between its looks (Melt in Neon read faster than Melt in
+Clean). Playing, Glide in Liquid finished 11.2 frames a second at 1440 and 10.7 at 375, against the
+12 a second the playback asks for. So Liquid costs about what Soft, the look the room opens on,
+already costs; it is three times Clean at 1440 because Clean is the cheapest pass the stage has,
+lighting only the ink's own pixels and one more, a few percent of a wide stage. Liquid has to fill
+its pool with every stroke's three-pen reach and then read the pool over the pool's square, work
+that follows the stage's size rather than the ink's. Two changes made it so, both read back as the
+same bytes over thirty Liquid frames at two sizes: the pass over the screen is cut to the pool's
+square (outside it nothing can be ink), and a pixel where the pool is 0, or a melt pixel past the
+anti-aliased edge, stops after one read instead of five. In an earlier run of the same measure,
+before them, Glide in Liquid was 5.8 times Clean at 1440 and Melt in Liquid 2.5 times. Neon, which
+the brief did not bound, is the dearest look: its halo reaches out from every segment nearly three
+times as far as Soft's, and every pixel of that is asked. **Alternatives:** cut the pass further, to
+each step's own bounds worked out on the CPU per edit; a 256² pool, a quarter of the splatting and
+visibly softer edges on a Fine pen.
