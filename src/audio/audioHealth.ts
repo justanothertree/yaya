@@ -1,6 +1,7 @@
 import { sharedCtx } from './context'
 import { readFloatWave } from './audioTap'
 import { clipScan, coverage } from './clipScan'
+import { volume } from './mixer'
 import { limiterReduction, liveVoices, noteCounts, preLimitPeak, resetNoteCounts } from './synth'
 
 /**
@@ -78,6 +79,11 @@ export type AudioHealth = {
    * clips. Left that way deliberately: a limiter overshooting is a fact about the signal chain
    * and worth seeing, while a figure that moved when you touched the volume slider would be a
    * latched total nobody could reason about.
+   *
+   * ⚠️ AND THE VERDICT IS NOT THIS NUMBER ANY MORE (22 Dec 2026). Four notes struck together on
+   * Keys leave the limiter at 1.01, so one ordinary chord put CLIPPING over the room in red for the
+   * rest of the visit, about a sound that reached the speakers at 0.71. This still counts what it
+   * always counted; `worst` says CLIPPING for `clippedHeard`.
    */
   clipped: number
   /** notes actually started and stopped at the synth since the last read */
@@ -90,6 +96,8 @@ export type AudioHealth = {
    *  sure" means. These only ever climb, so a glance after the fact still tells the story. */
   droppedTotal: number
   clippedTotal: number
+  /** the ones still past full scale once your volume has been applied, as it stood at the time */
+  clippedHeard: number
   peakMax: number
   /** ms the audio clock has fallen behind the wall clock since the strip started — real dropouts */
   driftMs: number
@@ -196,6 +204,7 @@ let clipped = 0
 let scratch: Float32Array | null = null
 let droppedTotal = 0
 let clippedTotal = 0
+let clippedHeard = 0
 let peakMax = 0
 
 /**
@@ -364,6 +373,7 @@ async function begin(): Promise<boolean> {
         const s = clipScan(scratch, peak)
         peak = s.peak
         clipped += s.over
+        if (s.over) clippedHeard += clipScan(scratch, 0, 1 / volume('instrument')).over
       }
       if (performance.now() < armedAt) return
       const r = limiterReduction()
@@ -388,6 +398,7 @@ async function begin(): Promise<boolean> {
 export function resetHealth() {
   droppedTotal = 0
   clippedTotal = 0
+  clippedHeard = 0
   peakMax = 0
   reductionWorst = 0
   squashedAt = null
@@ -483,6 +494,7 @@ export function readHealth(): AudioHealth | null {
     voices: liveVoices(),
     droppedTotal,
     clippedTotal,
+    clippedHeard,
     peakMax: +peakMax.toFixed(3),
     driftMs: Math.round(driftWorst),
     preMax: +preMax.toFixed(3),
@@ -493,7 +505,7 @@ export function readHealth(): AudioHealth | null {
        the one that produced a year of "it crackles" with a strip that said everything was fine.
        -1dB is nothing and happens on any loud chord; -3 is being leant on. */
     worst:
-      clippedTotal > 0
+      clippedHeard > 0
         ? 'CLIPPING'
         : /* ⚠️ droppedTotal is NOT consulted, deliberately. It comes from the worklet counter
              that compares currentTime against itself and is therefore always zero — but it was

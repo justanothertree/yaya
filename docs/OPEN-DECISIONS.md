@@ -380,7 +380,8 @@ that number now lives, and `setLayerGain`'s own clamp of 2 is still above it (se
   forks there on purpose (see `mixer.ts` on why the picture must not follow the knob). So the
   strip can say CLIPPING about a mix that reaches the speakers at 0.77. Left measuring the
   limiter's output and the tooltip now says so; whether CLIPPING should instead mean _at the
-  converter_ is a real question.
+  converter_ is a real question. **It does since 22 Dec 2026**, by default and not
+  by your answer: see §38.
 - **The take chain's echo and space sends have no headroom lean**, where the synth bus leans `dry`
   back as space comes up. A full-scale source with echo at 0.6 peaked at 1.777 through it. Real
   takes come from a microphone well below full scale, so this is a worst case rather than a daily
@@ -2447,3 +2448,48 @@ time:
 - Glow also appears in the profile's mode pickers, because they draw the same list. A browser still
   on an older build shows Bars in its place.
 - With animations off the stage stays paused, whichever look is picked, as it did before.
+
+## 38. The Instrument's keys, shared notes and loudness line (22 Dec 2026)
+
+Built on `instrument/keys-and-polyphony`. The ⌨ light under the keys is a button now, and opens a
+sheet with every key drawn where it sits, the note it plays at this moment, and the other shortcuts.
+The site's **?** lists them too.
+
+What the stuck-note pass found. Losing the window, hiding the tab and a cancelled finger all let go
+properly already, and the room itself is tested for each now. These did not:
+
+- **Two chords sharing a note.** Letting go of one ended the shared note in the take and in a
+  friend's browser while you could still hear it.
+- **A rolled chord let go of early** put the notes that never sounded into the take, ringing to the
+  end of the loop.
+- **H and F belong to the Visualiser, and it sits beside the keys.** H is a note, so playing it
+  folded the Visualiser's controls away; F plays nothing, and a slip onto it went fullscreen. Neither
+  does anything while the Instrument is on the page.
+- **Escape on a sheet** also closed the note editor under it.
+
+What the loudness check found: the figures were right and the words were not.
+
+- **Four keys struck together put CLIPPING over the room in red for the rest of the visit.** The
+  sound leaves the limiter at 1.01 and reaches the speakers at 0.71. This is the question §11d left
+  open, and it is answered as _at your speakers_: the count is unchanged, the verdict applies your
+  volume.
+- **The line told somebody playing alone to pull a part down.** It shows only while the song is
+  playing a part.
+- **It sat above the keys**, so a loud bar slid the keyboard down under your hands. It is under the
+  song now, beside 🎚 Mix.
+
+With one dense part and its fader thrown between nothing and full every 50ms, the meter and a
+separate probe agreed (3.4 and 3.0 at the limiter, -11.2 and -11.0dB), and the line went once the
+fader was down.
+
+**Three defaults to overturn if you disagree:**
+
+- Playing alone, a squashed chord says nothing, because nothing in the room would fix it.
+- CLIPPING means at your speakers. The figures behind it still count at the limiter.
+- H and F do nothing beside the Instrument, rather than moving to other keys.
+
+**One call that needs your ears, and nothing was changed: notes struck together are louder than they
+need to be.** The scaler makes room after a note has started, so the first few hundredths of a second
+of a chord go in at full level. On Keys, 4 notes together took the limiter 1 to 5dB down and 8 took
+it 6dB down; the same 8 rolled over 22ms each took it nowhere. Making room before the note would keep
+a chord's attack clean and would also make it quieter.

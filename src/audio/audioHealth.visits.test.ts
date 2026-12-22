@@ -64,6 +64,8 @@ beforeEach(async () => {
   vi.useFakeTimers()
   vi.stubGlobal('location', { search: '' })
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} })
+  /* the mixer announces a volume on it */
+  vi.stubGlobal('dispatchEvent', () => true)
   vi.stubGlobal('window', globalThis)
   vi.stubGlobal('AudioWorkletNode', Worklet)
   site.ctx.audioWorklet.addModule.mockClear()
@@ -168,6 +170,54 @@ describe('the mix being squashed', () => {
       /* four bars at 120 */
       for (let s = 0; s < 7; s++) expect(readFor(1).squashed).toBe(true)
     }
+  })
+})
+
+describe('clipping', () => {
+  /** what leaves the limiter, at one level */
+  const leaving = async (level: number) => {
+    const { registerTap } = await import('./audioTap')
+    registerTap('instrument', {
+      fftSize: 2048,
+      getFloatTimeDomainData: (into: Float32Array) => into.fill(level),
+    } as unknown as AnalyserNode)
+  }
+
+  it('is what your speakers are sent past full scale, not what the volume brings back under', async () => {
+    const { setVolume } = await import('./mixer')
+    setVolume('instrument', 0.7)
+    await health.startHealth()
+    /* a four-note chord on Keys: 1.012 out of the limiter, 0.71 at the speakers */
+    await leaving(1.012)
+    const chord = readFor(2)
+    expect(chord).toMatchObject({ worst: 'clean', clippedHeard: 0 })
+    /* and the figure for whoever is reading the figures is the one it always was */
+    expect(chord.clippedTotal).toBeGreaterThan(0)
+
+    /* the same chord with the volume all the way up does go over */
+    setVolume('instrument', 1)
+    expect(readFor(1).worst).toBe('CLIPPING')
+  })
+
+  it('is remembered for the visit once it has been heard', async () => {
+    const { setVolume } = await import('./mixer')
+    setVolume('instrument', 1)
+    await health.startHealth()
+    await leaving(1.3)
+    readFor(1)
+    await leaving(0.2)
+    setVolume('instrument', 0.3)
+    expect(readFor(5).worst).toBe('CLIPPING')
+    health.resetHealth()
+    expect(readFor(1).worst).toBe('clean')
+  })
+
+  it('with the volume at nothing is nothing', async () => {
+    const { setVolume } = await import('./mixer')
+    setVolume('instrument', 0)
+    await health.startHealth()
+    await leaving(2)
+    expect(readFor(2).worst).toBe('clean')
   })
 })
 

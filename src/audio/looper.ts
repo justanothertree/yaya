@@ -382,7 +382,8 @@ let armAt: number | null = null
 /** Events captured during the pass being recorded now. */
 let takeEvents: LoopEvent[] = []
 let takeInstrument: InstrumentId = 'keys'
-/** Notes held when recording started, so an unmatched note-off cannot hang a layer forever. */
+/** Notes held in this pass and when each one sounds, on the audio clock, so an unmatched note-off
+ *  cannot hang a layer forever and a note let go of before it sounded can be told apart. */
 const heldInTake = new Map<number, number>()
 
 /**
@@ -1196,8 +1197,26 @@ export function capture(midi: number, on: boolean, instrument: InstrumentId, whe
   let t = ((when ?? c.currentTime) - loopStart) % len
   if (t < 0) t += len
   takeInstrument = instrument
-  if (on) heldInTake.set(midi, t)
-  else heldInTake.delete(midi)
+  const sounds = when ?? c.currentTime
+  if (on) {
+    heldInTake.set(midi, sounds)
+  } else {
+    /**
+     * ⚠️ A NOTE LET GO OF BEFORE ITS TURN CAME WAS NEVER HEARD, SO IT IS NOT IN THE TAKE. A rolled
+     * chord's later notes are due up to a third of a second after the press, and a quick tap is
+     * over sooner than that. The synth keeps such a note silent, but its end was written down
+     * ahead of its beginning, so the take read a beginning with no end and rang it to the last bar
+     * (22 Dec 2026).
+     */
+    const due = heldInTake.get(midi)
+    heldInTake.delete(midi)
+    if (due !== undefined && sounds <= due) {
+      let i = takeEvents.length - 1
+      while (i >= 0 && !(takeEvents[i].midi === midi && takeEvents[i].on)) i--
+      if (i >= 0) takeEvents.splice(i, 1)
+      return
+    }
+  }
   takeEvents.push({ t, midi, on })
 }
 

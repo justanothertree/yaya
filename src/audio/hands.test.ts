@@ -13,7 +13,7 @@ import { soundingBook } from './sounding'
  * that would still be ringing.
  */
 
-function rig(over: Partial<HandsLive> = {}) {
+function rig(over: Partial<HandsLive> = {}, chord?: (midi: number) => number[]) {
   const live: HandsLive = {
     inst: 'pad',
     strum: 'off',
@@ -45,7 +45,7 @@ function rig(over: Partial<HandsLive> = {}) {
     report: (midi, on) => void told.set(midi, (told.get(midi) ?? 0) + (on ? 1 : -1)),
     live: () => live,
     gridNow: () => null,
-    notesFor: (midi) => [midi],
+    notesFor: chord ?? ((midi) => [midi]),
     typedNotes: (key) => (TYPING_KEYS[key] === undefined ? null : [60 + TYPING_KEYS[key]]),
     show() {},
     setHold: (on) => void (live.hold = on),
@@ -55,9 +55,13 @@ function rig(over: Partial<HandsLive> = {}) {
   hands.listen(win, doc)
   const open = () => [...sounding.keys()]
   const unbalanced = () => [...told].filter(([, n]) => n !== 0)
+  const sorted = (notes: Iterable<number>) => [...new Set(notes)].sort((a, b) => a - b)
+  /** the notes you can hear, and the notes the take and the jam have been told are down */
+  const heard = () => sorted(sounding.values())
+  const known = () => sorted([...told].filter(([, n]) => n > 0).map(([midi]) => midi))
   const pe = (type: string, pointerId: number, buttons = 0) =>
     win.dispatchEvent(Object.assign(new Event(type), { pointerId, buttons }))
-  return { hands, live, open, unbalanced, win, doc, pe }
+  return { hands, live, open, unbalanced, heard, known, win, doc, pe }
 }
 
 /* what a US keyboard's keydown and keyup actually carry for each key in the layout */
@@ -219,6 +223,30 @@ describe('every note that starts is let go of exactly once', () => {
     expect(r.open()).toEqual([])
   })
 
+  it('a note two chords share goes on until both have let go of it', () => {
+    /* C major under one finger and E minor under another have an E and a G in common */
+    const r = rig({}, (midi) => (midi === 60 ? [60, 64, 67] : [64, 67, 71]))
+    r.hands.pointer(1, 60)
+    r.hands.pointer(2, 64)
+    r.pe('pointerup', 2)
+    expect(r.heard()).toEqual([60, 64, 67])
+    expect(r.known()).toEqual([60, 64, 67])
+    r.pe('pointerup', 1)
+    expect(r.heard()).toEqual([])
+    expect(r.unbalanced()).toEqual([])
+  })
+
+  it('and so does one note on two keys: , and Q are the same C', () => {
+    const r = rig()
+    r.hands.keyDown(typed(','))
+    r.hands.keyDown(typed('q'))
+    r.hands.keyUp(typed('q'))
+    expect(r.known()).toEqual([72])
+    r.hands.keyUp(typed(','))
+    expect(r.known()).toEqual([])
+    expect(r.unbalanced()).toEqual([])
+  })
+
   it('a key struck twice before its keyup is let go of by the one keyup', () => {
     const r = rig()
     r.hands.keyDown(typed('z'))
@@ -247,6 +275,8 @@ describe('every note that starts is let go of exactly once', () => {
     }
     const keys = Object.keys(TYPING_KEYS)
     const failures: number[] = []
+    /* and at every moment on the way there, what was told is what is sounding */
+    const disagreed: string[] = []
     for (let run = 0; run < 400; run++) {
       const r = rig({ strum: rand(2) ? 'off' : 'up' })
       const down = new Set<string>()
@@ -307,6 +337,7 @@ describe('every note that starts is let go of exactly once', () => {
               shift = false
             }
         }
+        if (String(r.heard()) !== String(r.known())) disagreed.push(`run ${run} step ${step}`)
       }
       for (const u of down) r.hands.keyUp(typed(u, shift))
       if (shift) r.hands.shift(false)
@@ -316,5 +347,6 @@ describe('every note that starts is let go of exactly once', () => {
       if (r.open().length || r.unbalanced().length) failures.push(run)
     }
     expect(failures).toEqual([])
+    expect(disagreed).toEqual([])
   })
 })
