@@ -2402,3 +2402,12 @@ which closes §34's second finding.
 | 35c | `narrowed` (filing something shared into a hidden branch)   | **Default taken:** it means it stops reaching people now. Moving between two private branches says nothing, because nothing changed for anybody else.                                                                                                                             |
 | 35d | Archiving a branch with branches inside                     | **Default taken:** it archives that one row. The room shows everything below it as put away too, and bringing it back restores each child's own state. Nothing below is changed in the database, so nothing is lost.                                                              |
 | 35e | A suspended member's own tree                               | **Default taken:** they can still read it (`chronicle_branches_mine`, `chronicle_filed_mine`), like `chronicle_activities_mine`. Every writer refuses them.                                                                                                                       |
+| 35f | What opening a branch asks about                            | **Default taken:** only what is filed directly in it. The branches inside stay private, because opening a branch never opens the ones inside it, so their things cannot start showing. Closing never asks.                                                                        |
+| 35g | Opening a branch under a private one                        | **Default taken:** nothing happens and nothing is asked. The answer is `{ ok: true, private: true, widens: 0 }`, so the app can explain that the branch above is private. It is not an error.                                                                                     |
+| 35h | Opening or closing an archived branch                       | **Default taken: allowed, like any other branch** (§34a: archiving is not about privacy). Opening still asks first when something would start showing.                                                                                                                            |
+
+**4B, the switch** (`docs/2026-12-21-chronicle-branch-set-private.DRAFT.sql`):
+`chronicle_branch_set_private`, the only way a branch becomes open, in its own migration so it can
+ship after 4A is live and green. Closing is immediate and closes everything inside. Opening asks
+first with the count from 35f, never touches an item's own level, never opens the branches inside,
+and does nothing under a private branch (35g).

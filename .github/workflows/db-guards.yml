@@ -785,6 +785,134 @@ jobs:
           fi
           echo "rolled back: $(wc -l < /tmp/fp-after.txt) chronicle functions exactly as before the writers"
 
+      # Part 4B, the privacy switch: docs/2026-12-21-chronicle-branch-set-private.DRAFT.sql, NOT
+      # applied (OPEN-DECISIONS §35). Production as it is now, then 4A as drafted, then the switch,
+      # whose guard names all fourteen functions it was written against. Its test asks every
+      # transition through the four readers as the friend and the stranger. Each check is made to
+      # speak: the guard refuses a 4A that changed; the test fails against a switch that opens
+      # without asking, one that opens the branches inside too, and one that asks about a branch
+      # under a private parent; the census names a stray grant and a switch that stopped asking; and
+      # the rollback leaves the catalogue exactly as 4A left it.
+      - name: Run the Chronicle branch privacy switch checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          W=docs/2026-12-21-chronicle-branch-writers.DRAFT.sql
+          P=docs/2026-12-21-chronicle-branch-set-private.DRAFT.sql
+          PRB=docs/2026-12-21-chronicle-branch-set-private.ROLLBACK.sql
+          PT=supabase/tests/chronicle-branch-set-private.sql
+          supabase db reset
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q \
+            -c "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role"
+          ok=0; failed=""
+          for f in $(ls supabase/migrations/2*.sql | sort); do
+            v=$(basename "$f" | cut -d_ -f1)
+            if [ "$v" \< "20261104171729" ]; then continue; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
+          done
+          echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$W"
+          fingerprint() {
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+              select string_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ') '
+                                || md5(pg_get_functiondef(p.oid)) || ' anon=' || has_function_privilege('anon', p.oid, 'execute')
+                                || ' member=' || has_function_privilege('authenticated', p.oid, 'execute'), E'\n'
+                                order by p.proname, pg_get_function_identity_arguments(p.oid))
+                from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname like 'chronicle%'"
+          }
+          fingerprint > /tmp/fp4b-before.txt
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/pg-before.out 2>&1 || true
+          grep -q "all visibility guards hold\|VISIBILITY GUARDS FAILED" /tmp/pg-before.out \
+            || { cat /tmp/pg-before.out; echo "::error title=The standing guards did not run::see above"; exit 1; }
+          { grep '^  - ' /tmp/pg-before.out || true; } | sort > /tmp/pg-before.txt
+
+          # 1. the guard refuses a 4A that is not the one it was written against
+          sed -n '/^-- ── 4\. THE WRITERS/,/^-- ── 5\. THE CENSUS/p' "$W" \
+            | sed 's/a routine or a day note can be filed/a routine or a day note can be filed!/' > /tmp/writers-changed.sql
+          [ "$(grep -c 'can be filed!' /tmp/writers-changed.sql)" = 1 ] || { echo "::error title=The guard perturbation did not apply::"; exit 1; }
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/writers-changed.sql -f "$P" -c "rollback" > /tmp/pg.out 2>&1; then
+            echo "::error title=The switch's guard cannot fail::it went on top of a changed chronicle_file"; exit 1
+          fi
+          grep -q "not the helper, readers and writers this was written against: chronicle_file " /tmp/pg.out \
+            || { cat /tmp/pg.out; echo "::error title=The guard failed for another reason::see above"; exit 1; }
+          echo "on a changed 4A the guard says: $(grep -o 'not the helper[^"]*' /tmp/pg.out | head -1)"
+
+          # 2. the test cannot pass against three wrong switches
+          sed -n '/^-- ── 1\. THE SWITCH/,/^-- ── 2\. THE CENSUS/p' "$P" > /tmp/switch.sql
+          wrong() { # $1 what the wrong switch does, $2 the file, $3 the failure the test must name
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f "$2" -f "$PT" > /tmp/pt.out 2>&1; then
+              echo "::error title=The switch test cannot fail::it passed against a switch that $1"; exit 1
+            fi
+            grep -q "chronicle branch privacy switch: .*$3" /tmp/pt.out \
+              || { cat /tmp/pt.out; echo "::error title=The control failed for another reason::a switch that $1"; exit 1; }
+            echo "against a switch that $1 the test says: $(grep -o "$3[^;]*" /tmp/pt.out | head -1)"
+          }
+          sed 's/if v_widens > 0 and not coalesce(p_confirm, false) then/if false then/' /tmp/switch.sql > /tmp/switch-no-ask.sql
+          [ "$(grep -c 'if false then' /tmp/switch-no-ask.sql)" = 1 ] || { echo "::error title=The no-ask perturbation did not apply::"; exit 1; }
+          wrong "opens without asking" /tmp/switch-no-ask.sql "A opening P answered"
+          sed 's/returning private into v_stored;/returning private into v_stored; update public.chronicle_branches set private = p_private where parent_id = p_id and owner = v_me;/' \
+            /tmp/switch.sql > /tmp/switch-opens-inside.sql
+          [ "$(grep -c 'where parent_id = p_id' /tmp/switch-opens-inside.sql)" = 1 ] || { echo "::error title=The opens-inside perturbation did not apply::"; exit 1; }
+          wrong "opens the branches inside too" /tmp/switch-opens-inside.sql "B opening P opened Private test: PC"
+          sed 's/if public.chronicle_branch_is_hidden(v_parent) then/if false then/' /tmp/switch.sql > /tmp/switch-no-parent.sql
+          [ "$(grep -c 'if false then' /tmp/switch-no-parent.sql)" = 1 ] || { echo "::error title=The parent perturbation did not apply::"; exit 1; }
+          wrong "forgets the private parent" /tmp/switch-no-parent.sql "E opening PC under a private P answered"
+
+          # 3. the draft, its test, and the readers' own test with the switch in place
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$P"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$PT"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/chronicle-reader-branch-check.sql
+          echo "the switch: $(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select p.proname || ' ' || md5(pg_get_functiondef(p.oid)) from pg_proc p
+             where p.oid = 'public.chronicle_branch_set_private(uuid, boolean, boolean)'::regprocedure")"
+
+          # 4. applying it again is refused by its own guard
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$P" > /tmp/pa.out 2>&1; then
+            echo "::error title=The switch ran twice::its guard did not refuse"; exit 1
+          fi
+          grep -q "already there: chronicle_branch_set_private" /tmp/pa.out \
+            || { cat /tmp/pa.out; echo "::error title=The second apply failed for another reason::see above"; exit 1; }
+
+          # 5. the census speaks: a stray grant, and a switch that stopped asking
+          sed -n '/^-- ── 2\. THE CENSUS/,$p' "$P" > /tmp/pcensus.sql
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" \
+               -c "grant execute on function public.chronicle_branch_set_private(uuid, boolean, boolean) to anon" \
+               -f /tmp/pcensus.sql -c "rollback" > /tmp/pc.out 2>&1; then
+            echo "::error title=The census cannot fail::an anon-callable switch passed"; exit 1
+          fi
+          grep -q "chronicle_branch_set_private has the wrong grants" /tmp/pc.out \
+            || { cat /tmp/pc.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/switch-no-ask.sql -f /tmp/pcensus.sql -c "rollback" > /tmp/pc.out 2>&1; then
+            echo "::error title=The census cannot fail::a switch that no longer asks passed"; exit 1
+          fi
+          grep -q "lost its suspension check, its lock or its asking first" /tmp/pc.out \
+            || { cat /tmp/pc.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c "begin" -f /tmp/pcensus.sql -c "rollback"
+          echo "the census names a stray grant and a switch that stopped asking, and passes the draft as applied"
+
+          # 6. the standing guards: nothing added by the switch
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/pg-after.out 2>&1 || true
+          grep -q "all visibility guards hold\|VISIBILITY GUARDS FAILED" /tmp/pg-after.out \
+            || { cat /tmp/pg-after.out; echo "::error title=The standing guards did not run::see above"; exit 1; }
+          { grep '^  - ' /tmp/pg-after.out || true; } | sort > /tmp/pg-after.txt
+          added="$(comm -13 /tmp/pg-before.txt /tmp/pg-after.txt)"
+          if [ -n "$added" ]; then
+            echo "$added"; echo "::error title=The switch trips a standing guard::see above"; exit 1
+          fi
+          echo "standing guards: $(wc -l < /tmp/pg-before.txt) finding(s) with 4A, $(wc -l < /tmp/pg-after.txt) with the switch, none added"
+
+          # 7. the rollback is the way back: the chronicle functions exactly as 4A left them
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$PRB"
+          fingerprint > /tmp/fp4b-after.txt
+          if ! diff /tmp/fp4b-before.txt /tmp/fp4b-after.txt; then
+            echo "::error title=The switch's rollback is not a way back::see the diff above"; exit 1
+          fi
+          echo "rolled back: $(wc -l < /tmp/fp4b-after.txt) chronicle functions exactly as 4A left them"
+
       - name: Stop the database
         if: always()
         run: supabase stop --no-backup || true
