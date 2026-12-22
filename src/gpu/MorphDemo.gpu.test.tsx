@@ -268,6 +268,28 @@ describe('the morph on a GPU, through several drawings', () => {
     expect(e.uploads).toHaveLength(4)
   })
 
+  it('shows the stage nothing of the ghosts or the mirror’s line, and a mirrored stroke as one edit', async () => {
+    fakeGpu()
+    render(<Room start={false} />)
+    await waitFor(() => expect(veil()).toBeNull())
+    const e = engines.at(-1)!
+    const drew = e.draws
+    fireEvent.click(button('Onion skin'))
+    fireEvent.click(button('Mirror'))
+    /* a picture under the pads and a line down them: nothing for the morph to upload or draw */
+    expect(e.uploads).toHaveLength(1)
+    expect(e.draws).toBe(drew)
+    draw('Shape A')
+    /* one stroke with Mirror on: one upload, of a drawing with three pen lifts — the square, the
+       stroke and its reflection — counted from the points the shader reads */
+    expect(e.uploads).toHaveLength(2)
+    const a = e.uploads[1][0].a
+    let lifts = 0
+    for (let i = 0; i < POINTS; i++) if (a[i * 4 + 3] === 0) lifts++
+    expect(lifts).toBe(3)
+    expect(e.draws).toBe(drew + 1)
+  })
+
   it('shows the step a frame is in: across a keyframe, the next step from that frame on', async () => {
     fakeGpu()
     render(<Room start={false} />)

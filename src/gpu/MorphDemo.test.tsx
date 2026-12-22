@@ -74,18 +74,29 @@ function sized(c: HTMLElement) {
 }
 
 /** a mark: what kind, how wide, in what colour, and through how many points — so a pad holding
- *  the circle (97 points) can be told from one holding the square (5) without a pixel */
-type Mark = { kind: 'line' | 'dot' | 'image'; width: number; colour: string; points: number }
+ *  the circle (97 points) can be told from one holding the square (5) without a pixel — how faint,
+ *  whether it is dashed, and where across the canvas its points are */
+type Mark = {
+  kind: 'line' | 'dot' | 'image'
+  width: number
+  colour: string
+  points: number
+  alpha: number
+  dashed: boolean
+  xs: number[]
+}
 
 /**
  * A 2D context that remembers what is ON its canvas, which happy-dom's (null) cannot. It keeps
- * every mark laid down since the canvas was last cleared — a full-size `fillRect` — so "what is on
- * the pad" can be put beside "what is in the drawing". A mark is a stroke or a fill in an opaque
- * colour, or an image put whole; the pad's centring cross is drawn translucent and is not ink.
- * `wipe` is the browser dropping a canvas's pixels, which is what a lost 2D context does.
+ * every mark laid down since the canvas was last cleared — a full-size `fillRect` or `clearRect` —
+ * so "what is on the pad" can be put beside "what is in the drawing". A mark is a stroke or a fill
+ * in an opaque colour, or an image put whole; the pad's centring cross is drawn translucent and is
+ * not ink. `wipe` is the browser dropping a canvas's pixels, which is what a lost 2D context does,
+ * and `paints` counts how many times a canvas was cleared to be painted afresh.
  */
 function recordCanvases() {
   const marks = new Map<HTMLCanvasElement, Mark[]>()
+  const paints = new Map<HTMLCanvasElement, number>()
   const contexts = new Map<HTMLCanvasElement, object>()
   const opaque = (colour: string) => {
     const rgba = /^rgba\((.*)\)$/.exec(colour)
@@ -95,6 +106,11 @@ function recordCanvases() {
     if (!marks.has(c)) marks.set(c, [])
     return marks.get(c)!
   }
+  const clear = (c: HTMLCanvasElement, x: number, y: number, w: number, h: number) => {
+    if (x > 0 || y > 0 || x + w < c.width || y + h < c.height) return
+    marks.set(c, [])
+    paints.set(c, (paints.get(c) ?? 0) + 1)
+  }
   const fake = (c: HTMLCanvasElement) => ({
     fillStyle: '',
     strokeStyle: '',
@@ -102,34 +118,50 @@ function recordCanvases() {
     lineCap: 'butt',
     lineJoin: 'miter',
     globalAlpha: 1,
+    dash: [] as number[],
     path: 0,
+    xs: [] as number[],
     fillRect(x: number, y: number, w: number, h: number) {
-      if (x <= 0 && y <= 0 && x + w >= c.width && y + h >= c.height) marks.set(c, [])
+      clear(c, x, y, w, h)
+    },
+    clearRect(x: number, y: number, w: number, h: number) {
+      clear(c, x, y, w, h)
+    },
+    setLineDash(d: number[]) {
+      this.dash = [...d]
     },
     beginPath() {
       this.path = 0
+      this.xs = []
     },
-    moveTo() {
+    moveTo(x: number) {
       this.path++
+      this.xs.push(x)
     },
-    lineTo() {
+    lineTo(x: number) {
       this.path++
+      this.xs.push(x)
     },
-    arc() {
+    arc(x: number) {
       this.path++
+      this.xs.push(x)
+    },
+    mark(kind: 'line' | 'dot', colour: string) {
+      return {
+        kind,
+        width: kind === 'line' ? this.lineWidth : 0,
+        colour,
+        points: this.path,
+        alpha: this.globalAlpha,
+        dashed: this.dash.length > 0,
+        xs: [...this.xs],
+      }
     },
     stroke() {
-      if (opaque(this.strokeStyle))
-        on(c).push({
-          kind: 'line',
-          width: this.lineWidth,
-          colour: this.strokeStyle,
-          points: this.path,
-        })
+      if (opaque(this.strokeStyle)) on(c).push(this.mark('line', this.strokeStyle))
     },
     fill() {
-      if (opaque(this.fillStyle))
-        on(c).push({ kind: 'dot', width: 0, colour: this.fillStyle, points: this.path })
+      if (opaque(this.fillStyle)) on(c).push(this.mark('dot', this.fillStyle))
     },
     createImageData: (w: number, h: number) => ({
       width: w,
@@ -145,7 +177,15 @@ function recordCanvases() {
         if (sum > was) best = k
       }
       const rgb = [0, 1, 2].map((ch) => image.data[best + ch]).join(' ')
-      on(c).push({ kind: 'image', width: image.width, colour: `rgb(${rgb})`, points: 0 })
+      on(c).push({
+        kind: 'image',
+        width: image.width,
+        colour: `rgb(${rgb})`,
+        points: 0,
+        alpha: 1,
+        dashed: false,
+        xs: [],
+      })
     },
   })
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
@@ -159,6 +199,7 @@ function recordCanvases() {
   return {
     marks: (c: Element) => marks.get(c as HTMLCanvasElement) ?? [],
     wipe: (c: Element) => marks.set(c as HTMLCanvasElement, []),
+    paints: (c: Element) => paints.get(c as HTMLCanvasElement) ?? 0,
   }
 }
 /** how many strokes a pad's own label says it holds */
@@ -177,6 +218,23 @@ describe('with no WebGPU', () => {
     expect(screen.getByRole('button', { name: '▶ Play' })).toBeTruthy()
     expect(scrub()).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Filmstrip' })).toBeTruthy()
+  })
+
+  it('draws with onion skin and Mirror while the stage says it cannot run', async () => {
+    const { marks } = recordCanvases()
+    open()
+    expect(await screen.findByText(/This browser does not offer WebGPU/)).toBeTruthy()
+    fireEvent.click(button('Onion skin'))
+    fireEvent.click(button('Mirror'))
+    const b = sized(pad('Shape B'))
+    fireEvent.pointerDown(b, at(1, 15, 85))
+    fireEvent.pointerMove(b, at(1, 35, 80))
+    fireEvent.pointerUp(b, at(1, 35, 80))
+    expect(b.getAttribute('aria-label')).toBe('Shape B, 3 strokes')
+    /* A's ghost of B follows the new drawing: the star and both halves of the stroke, dashed */
+    const g = pad('Shape A').closest('.morph-pad-sheet')!.querySelector('.morph-pad-ghosts')!
+    expect(marks(g).filter((m) => m.dashed)).toHaveLength(3)
+    expect(screen.getByText(/all work without it/)).toBeTruthy()
   })
 
   it('opens paused on the middle frame, because frame one is only drawing A', async () => {
@@ -1318,6 +1376,452 @@ describe('the filmstrip, painted as it comes into view', () => {
   })
 })
 
+/* -------------------------------------------------------------------- the drawing aids -- */
+
+/** how many strokes a pad's label says it holds, an empty one included */
+const drawnIn = (c: Element) => (/, empty$/.test(c.getAttribute('aria-label')!) ? 0 : strokesIn(c))
+/** two lists of pixels the same to well under a pixel: a reflection is a subtraction in floats */
+const near = (got: number[], want: number[]) => {
+  expect(got).toHaveLength(want.length)
+  got.forEach((x, i) => expect(x).toBeCloseTo(want[i], 9))
+}
+/** the layer of ghosts under a pad, if it has one */
+const ghostsUnder = (name: string) =>
+  pad(name).closest('.morph-pad-sheet')!.querySelector<HTMLCanvasElement>('.morph-pad-ghosts')
+/** a pad's ink as its chosen swatch shows it — read off the button, not worked out from a tint */
+const inkOf = (c: Element) =>
+  (c.closest('.morph-pad')!.querySelector('.morph-swatch[aria-pressed="true"]') as HTMLElement)
+    .style.background
+/** a stroke on a 100 × 100 pad from (x0, y) to (x1, y), as one pointer */
+function drag(c: HTMLElement, x0: number, x1: number, y: number, id = 1) {
+  sized(c)
+  fireEvent.pointerDown(c, at(id, x0, y))
+  fireEvent.pointerMove(c, at(id, (x0 + x1) / 2, y))
+  fireEvent.pointerMove(c, at(id, x1, y))
+  fireEvent.pointerUp(c, at(id, x1, y))
+}
+
+describe('onion skin', () => {
+  it('is off at first, and while on lays a faint layer under every pad and says which ghost is which', () => {
+    open()
+    expect(pressed('Onion skin')).toBe('false')
+    expect(document.querySelectorAll('.morph-pad-ghosts')).toHaveLength(0)
+    expect(document.querySelector('.morph-aids-say')).toBeNull()
+
+    fireEvent.click(button('Onion skin'))
+    expect(pressed('Onion skin')).toBe('true')
+    for (const name of ['Shape A', 'Shape B']) {
+      const g = ghostsUnder(name)!
+      /* a picture only: hidden from a screen reader, in the pad's own sheet, and UNDER its canvas */
+      expect(g.getAttribute('aria-hidden')).toBe('true')
+      expect(g.getAttribute('role')).toBeNull()
+      expect(g.compareDocumentPosition(pad(name)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    const words = document.querySelector('.morph-aids-say')!.textContent
+    expect(words).toMatch(/solid is the drawing before it/)
+    expect(words).toMatch(/dashed the drawing after/)
+
+    fireEvent.click(button('Onion skin'))
+    expect(pressed('Onion skin')).toBe('false')
+    expect(document.querySelectorAll('.morph-pad-ghosts')).toHaveLength(0)
+    expect(document.querySelector('.morph-aids-say')).toBeNull()
+  })
+
+  it('ghosts each pad’s neighbours in their own tints, the one before solid and the one after dashed', () => {
+    const { marks } = recordCanvases()
+    open()
+    fireEvent.click(button('+ Add keyframe'))
+    /* three tints, none of them the opening's, and three different stroke counts */
+    fireEvent.click(button('Shape A tint: Gold'))
+    fireEvent.click(button('Shape B tint: Lilac'))
+    drag(pad('Shape B'), 10, 40, 80)
+    const c = pad('Shape C')
+    drag(c, 10, 60, 20)
+    drag(c, 30, 90, 50)
+    drag(c, 15, 85, 75)
+    expect([pad('Shape A'), pad('Shape B'), c].map(strokesIn)).toEqual([1, 2, 3])
+    fireEvent.click(button('Onion skin'))
+
+    const solid = (name: string) => marks(ghostsUnder(name)!).filter((m) => !m.dashed)
+    const dashed = (name: string) => marks(ghostsUnder(name)!).filter((m) => m.dashed)
+    /* A: nothing before it, B after it */
+    expect(solid('Shape A')).toHaveLength(0)
+    expect(dashed('Shape A')).toHaveLength(2)
+    /* B: A before it, C after it */
+    expect(solid('Shape B')).toHaveLength(1)
+    expect(dashed('Shape B')).toHaveLength(3)
+    /* C: B before it, and nothing after the last pad — the row does not wrap round to A */
+    expect(solid('Shape C')).toHaveLength(2)
+    expect(dashed('Shape C')).toHaveLength(0)
+    for (const m of solid('Shape B')) expect(m.colour).toBe(inkOf(pad('Shape A')))
+    for (const m of dashed('Shape B')) expect(m.colour).toBe(inkOf(c))
+    for (const m of [...solid('Shape C'), ...dashed('Shape A')])
+      expect(m.colour).toBe(inkOf(pad('Shape B')))
+    /* faint, every one, where the pads' own ink is whole */
+    for (const name of ['Shape A', 'Shape B', 'Shape C']) {
+      for (const m of marks(ghostsUnder(name)!)) expect(m.alpha).toBeLessThanOrEqual(0.5)
+      for (const m of marks(pad(name))) {
+        expect(m.alpha).toBe(1)
+        expect(m.dashed).toBe(false)
+      }
+    }
+  })
+
+  it('repaints only the ghosts a stroke moved: on C of five, B’s and D’s, and C its own ink', () => {
+    const { paints } = recordCanvases()
+    open()
+    for (let i = 0; i < 3; i++) fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('Onion skin'))
+    const names = ['Shape A', 'Shape B', 'Shape C', 'Shape D', 'Shape E']
+    const count = () =>
+      Object.fromEntries(
+        names.flatMap((n) => [
+          [n, paints(pad(n))],
+          [`${n} ghosts`, paints(ghostsUnder(n)!)],
+        ]),
+      )
+    const was = count()
+    const c = sized(pad('Shape C'))
+    fireEvent.pointerDown(c, at(1, 20, 30))
+    fireEvent.pointerMove(c, at(1, 40, 35))
+    fireEvent.pointerMove(c, at(1, 60, 40))
+    /* the pen paints as it goes, a segment at a time: no pad and no ghost is painted afresh */
+    expect(count()).toEqual(was)
+    fireEvent.pointerUp(c, at(1, 60, 40))
+    const moved = Object.fromEntries(
+      Object.entries(count())
+        .map(([k, v]) => [k, v - was[k]])
+        .filter(([, d]) => d !== 0),
+    )
+    expect(moved).toEqual({ 'Shape C': 1, 'Shape B ghosts': 1, 'Shape D ghosts': 1 })
+  })
+
+  it('follows every change that moves a neighbour, and shows each pad exactly its neighbours', () => {
+    const { marks } = recordCanvases()
+    open()
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('+ Add keyframe'))
+    drag(pad('Shape C'), 10, 60, 20)
+    drag(pad('Shape C'), 10, 60, 70)
+    for (const y of [15, 45, 85]) drag(pad('Shape D'), 20, 80, y)
+    fireEvent.click(button('Onion skin'))
+    /* the world as the pads show it: each pad's ghosts are the strokes its neighbours' labels
+       count, in the inks their swatches show — solid from the one before, dashed from the one
+       after, and nothing past either end */
+    const looks = () => {
+      const pads = screen.getAllByRole('img', { name: /^Shape [A-H], / })
+      return pads.map((p, i) => {
+        const g = marks(p.closest('.morph-pad-sheet')!.querySelector('.morph-pad-ghosts')!)
+        const want = (j: number) => (pads[j] ? { n: drawnIn(pads[j]), ink: inkOf(pads[j]) } : null)
+        const got = (dashed: boolean) => {
+          const ms = g.filter((m) => m.dashed === dashed)
+          return ms.length
+            ? { n: ms.length, ink: [...new Set(ms.map((m) => m.colour))].join() }
+            : null
+        }
+        const empty = (w: ReturnType<typeof want>) => (w && w.n > 0 ? w : null)
+        return {
+          pad: p.getAttribute('aria-label'),
+          before: [got(false), empty(want(i - 1))],
+          after: [got(true), empty(want(i + 1))],
+        }
+      })
+    }
+    const check = (what: string) => {
+      for (const p of looks()) {
+        expect(p.before[0], `${what}: before ${p.pad}`).toEqual(p.before[1])
+        expect(p.after[0], `${what}: after ${p.pad}`).toEqual(p.after[1])
+      }
+    }
+    check('opening')
+    drag(pad('Shape B'), 5, 95, 50)
+    check('a stroke on B')
+    fireEvent.click(button('Undo in Shape B'))
+    check('Undo on B')
+    fireEvent.click(button('Clear Shape C'))
+    check('Clear on C')
+    fireEvent.click(button('Undo in Shape C'))
+    fireEvent.click(button('Move Shape D earlier'))
+    check('D moved earlier')
+    fireEvent.click(button('Remove Shape B'))
+    check('B removed')
+    fireEvent.click(button('Put it back'))
+    check('put back')
+    fireEvent.click(button('⇄ Reverse'))
+    check('reversed')
+    fireEvent.click(button('Circle → Square → Star'))
+    check('a preset')
+    fireEvent.click(button('Shape C tint: Mint'))
+    check('a tint on C')
+    fireEvent.click(button('+ Add keyframe'))
+    check('a keyframe added')
+    expect(padNames()).toHaveLength(5)
+  })
+
+  it('is never part of a drawing: not a stroke, not a count, not an Undo, not the filmstrip', () => {
+    const { marks, paints } = recordCanvases()
+    open()
+    fireEvent.click(button('Filmstrip'))
+    drag(pad('Shape B'), 10, 90, 30)
+    const before = {
+      labels: padNames(),
+      undo: ['Shape A', 'Shape B'].map((n) => button(`Undo in ${n}`).disabled),
+      pads: ['Shape A', 'Shape B'].map((n) => [paints(pad(n)), marks(pad(n)).length]),
+      thumbs: thumbs().map((b) => paints(b.querySelector('canvas')!)),
+      frame: readout(),
+    }
+    fireEvent.click(button('Onion skin'))
+    expect(marks(ghostsUnder('Shape A')!).length).toBeGreaterThan(0)
+    const after = {
+      labels: padNames(),
+      undo: ['Shape A', 'Shape B'].map((n) => button(`Undo in ${n}`).disabled),
+      pads: ['Shape A', 'Shape B'].map((n) => [paints(pad(n)), marks(pad(n)).length]),
+      thumbs: thumbs().map((b) => paints(b.querySelector('canvas')!)),
+      frame: readout(),
+    }
+    /* the pads were not even repainted, and nothing in the morph moved */
+    expect(after).toEqual(before)
+    /* and Undo on the pad with ghosts takes back its own stroke, not a ghost */
+    fireEvent.click(button('Undo in Shape B'))
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, 1 stroke')
+    expect(marks(pad('Shape B'))).toHaveLength(1)
+  })
+
+  it('matches its pad’s backing pixels, follows a new screen ratio, and repaints when handed back blank', () => {
+    const { marks, paints, wipe } = recordCanvases()
+    const asked: Set<() => void>[] = []
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const on = new Set<() => void>()
+      asked.push(on)
+      return {
+        matches: false,
+        media: query,
+        addEventListener: (_: string, f: () => void) => on.add(f),
+        removeEventListener: (_: string, f: () => void) => on.delete(f),
+      } as unknown as MediaQueryList
+    })
+    const had = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio')
+    const ratio = (r: number) =>
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: r })
+    const change = () => act(() => asked.flatMap((l) => [...l]).forEach((f) => f()))
+    try {
+      ratio(1)
+      open()
+      const a = pad('Shape A') as HTMLCanvasElement
+      Object.defineProperty(a, 'clientWidth', { configurable: true, value: 188 })
+      change()
+      fireEvent.click(button('Onion skin'))
+      const g = ghostsUnder('Shape A')!
+      expect([g.width, g.height]).toEqual([188, 188])
+      expect(marks(g)).toHaveLength(1)
+      /* a denser screen: the pad doubles its backing store, and its ghosts with it, repainted */
+      ratio(2)
+      const painted = paints(g)
+      change()
+      expect([a.width, a.height]).toEqual([376, 376])
+      expect([g.width, g.height]).toEqual([a.width, a.height])
+      expect(paints(g)).toBe(painted + 1)
+      expect(marks(g)).toHaveLength(1)
+      /* the browser drops the layer's pixels and gives it back empty */
+      wipe(g)
+      fireEvent(g, new Event('contextrestored'))
+      expect(marks(g)).toHaveLength(1)
+    } finally {
+      if (had) Object.defineProperty(window, 'devicePixelRatio', had)
+      else delete (window as { devicePixelRatio?: number }).devicePixelRatio
+    }
+  })
+})
+
+describe('mirror', () => {
+  /** a pad with a backing store as wide as its 100 px box, so a mark's x is a pixel across it */
+  const wide = (c: HTMLElement) => {
+    const canvas = sized(c) as HTMLCanvasElement
+    canvas.width = 100
+    canvas.height = 100
+    return canvas
+  }
+  /** the x of every point of a mark, reflected in a 100 px pad's middle */
+  const across = (xs: number[]) => xs.map((x) => 100 - x)
+
+  it('is off at first, and while on draws a line down every pad’s middle and says what it does', () => {
+    open()
+    expect(pressed('Mirror')).toBe('false')
+    expect(document.querySelectorAll('.morph-pad-axis')).toHaveLength(0)
+    fireEvent.click(button('Mirror'))
+    expect(pressed('Mirror')).toBe('true')
+    for (const name of ['Shape A', 'Shape B']) {
+      const line = pad(name).closest('.morph-pad-sheet')!.querySelector('.morph-pad-axis')!
+      expect(line.getAttribute('aria-hidden')).toBe('true')
+    }
+    expect(document.querySelector('.morph-aids-say')!.textContent).toMatch(
+      /Mirror draws every stroke again, reflected across the line down the middle of the pad, and one Undo takes back both\./,
+    )
+    fireEvent.click(button('Mirror'))
+    expect(document.querySelectorAll('.morph-pad-axis')).toHaveLength(0)
+    expect(document.querySelector('.morph-aids-say')).toBeNull()
+  })
+
+  it('draws every stroke twice as it goes, the second reflected, and one Undo takes back both', () => {
+    const { marks } = recordCanvases()
+    open()
+    fireEvent.click(button('Mirror'))
+    const a = wide(pad('Shape A'))
+    fireEvent.pointerDown(a, at(1, 12, 30))
+    /* the press: a dot, and its reflection */
+    const [dot, dotM] = marks(a).slice(-2)
+    near(dotM.xs, across(dot.xs))
+    fireEvent.pointerMove(a, at(1, 25, 33))
+    fireEvent.pointerMove(a, at(1, 41, 37))
+    /* each step of the pen: a segment, and its reflection, painted as it goes */
+    const [seg, segM] = marks(a).slice(-2)
+    near(seg.xs, [25, 41])
+    near(segM.xs, across(seg.xs))
+    expect(segM.width).toBe(seg.width)
+    fireEvent.pointerUp(a, at(1, 41, 37))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 3 strokes')
+    expect(marks(a)).toHaveLength(3)
+    const [stroke, reflected] = marks(a).slice(-2)
+    near(reflected.xs, across(stroke.xs))
+    /* one change: one press of Undo, and the square is all there is, with nothing left to undo */
+    fireEvent.click(button('Undo in Shape A'))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 1 stroke')
+    expect(marks(a)).toHaveLength(1)
+    expect(button('Undo in Shape A').disabled).toBe(true)
+  })
+
+  it('gives each of two fingers drawing at once its own mirror', () => {
+    const { marks } = recordCanvases()
+    open()
+    fireEvent.click(button('Mirror'))
+    const b = wide(pad('Shape B'))
+    fireEvent.pointerDown(b, at(1, 10, 10))
+    fireEvent.pointerDown(b, at(2, 70, 90))
+    fireEvent.pointerMove(b, at(1, 30, 12))
+    fireEvent.pointerMove(b, at(2, 85, 60))
+    const [one, oneM, two, twoM] = marks(b).slice(-4)
+    near(one.xs, [10, 30])
+    near(oneM.xs, across(one.xs))
+    near(two.xs, [70, 85])
+    near(twoM.xs, across(two.xs))
+    fireEvent.pointerUp(b, at(2, 85, 60))
+    fireEvent.pointerUp(b, at(1, 30, 12))
+    expect(b.getAttribute('aria-label')).toBe('Shape B, 5 strokes')
+    expect(marks(b)).toHaveLength(5)
+    /* each finger's stroke is one change of its own */
+    fireEvent.click(button('Undo in Shape B'))
+    expect(b.getAttribute('aria-label')).toBe('Shape B, 3 strokes')
+  })
+
+  it('refuses a mirrored stroke where only one fits, saying why aloud — and draws it with Mirror off', () => {
+    const { marks } = recordCanvases()
+    open()
+    const a = sized(pad('Shape A'))
+    /* the square and 126 taps: room for one stroke more */
+    for (let i = 0; i < 126; i++) {
+      const p = at(1, 4 + (i % 30) * 3, 4 + Math.floor(i / 30) * 3)
+      fireEvent.pointerDown(a, p)
+      fireEvent.pointerUp(a, p)
+    }
+    expect(strokesIn(a)).toBe(127)
+    fireEvent.click(button('Mirror'))
+    fireEvent.pointerDown(a, at(1, 20, 80))
+    const why = /Shape A has room for one more stroke, and a mirrored stroke is two/
+    expect(said()).toMatch(why)
+    expect(document.querySelector('.morph .lab-warn')!.textContent).toMatch(why)
+    fireEvent.pointerMove(a, at(1, 40, 80))
+    fireEvent.pointerUp(a, at(1, 40, 80))
+    /* no ink from the touch on, and nothing kept: not the stroke, not half of it */
+    expect(marks(a)).toHaveLength(127)
+    expect(strokesIn(a)).toBe(127)
+    fireEvent.click(button('Mirror'))
+    drag(a, 20, 40, 80)
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 128 strokes, full')
+  })
+
+  it('takes back both halves of a second finger’s stroke when the first filled the pad', () => {
+    const { marks } = recordCanvases()
+    open()
+    const a = sized(pad('Shape A'))
+    for (let i = 0; i < 124; i++) {
+      const p = at(1, 4 + (i % 30) * 3, 4 + Math.floor(i / 30) * 3)
+      fireEvent.pointerDown(a, p)
+      fireEvent.pointerUp(a, p)
+    }
+    /* room for three: each finger finds room for two at the touch */
+    expect(strokesIn(a)).toBe(125)
+    fireEvent.click(button('Mirror'))
+    fireEvent.pointerDown(a, at(1, 20, 80))
+    fireEvent.pointerDown(a, at(2, 70, 90))
+    fireEvent.pointerMove(a, at(1, 30, 80))
+    fireEvent.pointerMove(a, at(2, 80, 90))
+    fireEvent.pointerUp(a, at(1, 30, 80))
+    fireEvent.pointerUp(a, at(2, 80, 90))
+    /* the first takes two places, and the second's two halves go together, ink and all */
+    expect(strokesIn(a)).toBe(127)
+    expect(marks(a)).toHaveLength(127)
+    expect(said()).toMatch(/room for one more stroke, and a mirrored stroke is two/)
+  })
+
+  it('keeps a stroke on the middle line once, since its reflection would be the same ink', () => {
+    open()
+    fireEvent.click(button('Mirror'))
+    const a = sized(pad('Shape A'))
+    fireEvent.pointerDown(a, at(1, 50, 20))
+    fireEvent.pointerMove(a, at(1, 50, 50))
+    fireEvent.pointerMove(a, at(1, 50, 80))
+    fireEvent.pointerUp(a, at(1, 50, 80))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 2 strokes')
+    /* a tap beside it is not on the line, and is mirrored */
+    fireEvent.pointerDown(a, at(1, 53, 50))
+    fireEvent.pointerUp(a, at(1, 53, 50))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 4 strokes')
+  })
+
+  it('keeps both halves of a stroke whose pad moved under it, and drops both when cancelled', () => {
+    const { marks } = recordCanvases()
+    open()
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('Mirror'))
+    const b = wide(pad('Shape B'))
+    /* cancelled mid-stroke: never finished, so neither half stays, on the pad or in it */
+    fireEvent.pointerDown(b, at(3, 20, 60))
+    fireEvent.pointerMove(b, at(3, 35, 65))
+    expect(marks(b)).toHaveLength(1 + 4)
+    fireEvent.pointerCancel(b, at(3, 35, 65))
+    expect(marks(b)).toHaveLength(1)
+    expect(strokesIn(b)).toBe(1)
+    /* moved while the pen is down: the browser lets go, and the stroke and its mirror join */
+    fireEvent.pointerDown(b, at(1, 20, 20))
+    fireEvent.pointerMove(b, at(1, 40, 30))
+    fireEvent.click(button('Move Shape B later'))
+    expect(pad('Shape C')).toBe(b)
+    fireEvent.lostPointerCapture(b, at(1, 40, 30))
+    fireEvent.pointerUp(pad('Shape B'), at(1, 40, 30))
+    expect(strokesIn(b)).toBe(3)
+    expect(marks(b)).toHaveLength(3)
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, empty')
+  })
+
+  it('mirrors what was begun with it on, to the lift, though it is turned off meanwhile', () => {
+    const { marks } = recordCanvases()
+    open()
+    fireEvent.click(button('Mirror'))
+    const a = wide(pad('Shape A'))
+    fireEvent.pointerDown(a, at(1, 20, 20))
+    fireEvent.pointerMove(a, at(1, 40, 25))
+    fireEvent.click(button('Mirror'))
+    fireEvent.pointerMove(a, at(1, 60, 30))
+    /* still painting both halves, as it began */
+    near(marks(a).at(-1)!.xs, across([40, 60]))
+    fireEvent.pointerUp(a, at(1, 60, 30))
+    expect(strokesIn(a)).toBe(3)
+    /* and the next stroke is drawn once */
+    drag(a, 10, 30, 70)
+    expect(strokesIn(a)).toBe(4)
+  })
+})
+
 /* ------------------------------------------------------------------------------- at 320 -- */
 
 /**
@@ -1456,6 +1960,51 @@ describe('at 320 px', () => {
     const row = style(fold.querySelector('.lab-controls'))
     expect([row.display, row.flexWrap]).toEqual(['flex', 'wrap'])
     expect(px(style(fold.querySelector('.morph-export-plan')).paddingLeft)).toBeLessThan(FINGER)
+  })
+
+  it('fits the drawing aids: two switches a fingertip tall that wrap, and words that wrap', () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Onion skin' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mirror' }))
+    const row = document.querySelector('.morph-aids')!
+    expect([style(row).display, style(row).flexWrap]).toEqual(['flex', 'wrap'])
+    const toggles = row.querySelectorAll('button')
+    expect([...toggles].map((b) => b.textContent)).toEqual(['Onion skin', 'Mirror'])
+    for (const b of toggles) {
+      expect(px(style(b).minHeight)).toBeGreaterThanOrEqual(FINGER)
+      expect(px(style(b).minWidth)).toBeLessThanOrEqual(ROOM)
+    }
+    /* the words wrap inside the room, and the two samples in them are a short line each */
+    const say = style(document.querySelector('.morph-aids-say'))
+    expect(say.whiteSpace).not.toBe('nowrap')
+    expect(px(say.minWidth)).toBe(0)
+    const keys = document.querySelectorAll('.morph-ghost-key')
+    expect(keys).toHaveLength(2)
+    for (const k of keys) {
+      const box = style(k)
+      expect(px(box.width) + px(box.marginLeft) + px(box.marginRight)).toBeLessThanOrEqual(FINGER)
+    }
+    expect([style(keys[0]).borderTopStyle, style(keys[1]).borderTopStyle]).toEqual([
+      'solid',
+      'dashed',
+    ])
+  })
+
+  it('lays the ghosts and the mirror’s line over the pad’s own box, and leaves both untouchable', () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Onion skin' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mirror' }))
+    const sheet = style(document.querySelector('.morph-pad-sheet'))
+    expect(sheet.position).toBe('relative')
+    expect(sheet.overflow).toBe('hidden')
+    expect(px(sheet.minWidth)).toBe(0)
+    const ghosts = style(document.querySelector('.morph-pad-ghosts'))
+    expect([ghosts.position, ghosts.width, ghosts.height]).toEqual(['absolute', '100%', '100%'])
+    expect(ghosts.pointerEvents).toBe('none')
+    const line = style(document.querySelector('.morph-pad-axis'))
+    expect(line.position).toBe('absolute')
+    expect(line.pointerEvents).toBe('none')
+    expect(px(line.width)).toBeLessThanOrEqual(2)
+    /* and the pad's canvas stacks above both, so its ink covers them where it is drawn */
+    expect(style(document.querySelector('.morph-pad canvas[role="img"]')).position).toBe('relative')
   })
 
   it('leaves the stage to scroll the page on a phone, and the pads to draw', () => {

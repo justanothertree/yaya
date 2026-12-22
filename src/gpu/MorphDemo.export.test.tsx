@@ -334,6 +334,27 @@ describe('the export', () => {
     ])
   })
 
+  it('makes its files from the drawings alone, whatever onion skin or Mirror shows over the pads', async () => {
+    downloads()
+    fireEvent.click(button('⬇ PNG sheet'))
+    await act(async () => runs.all[0].finish(new Blob([new Uint8Array(4)], { type: 'image/png' })))
+    fireEvent.click(button('Onion skin'))
+    fireEvent.click(button('Mirror'))
+    fireEvent.click(button('⬇ PNG sheet'))
+    await act(async () => runs.all[1].finish(new Blob([new Uint8Array(4)], { type: 'image/png' })))
+    /* the very drawings and steps it had with both off: no ghost and no line in them */
+    expect(runs.all[1].morph.keys).toBe(runs.all[0].morph.keys)
+    expect(runs.all[1].morph.pairs).toBe(runs.all[0].morph.pairs)
+    /* and a stroke drawn with Mirror on is in the next file, both halves of it */
+    const b = screen.getByRole('img', { name: /^Shape B, / })
+    b.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect
+    fireEvent.pointerDown(b, { pointerId: 1, clientX: 15, clientY: 30 })
+    fireEvent.pointerMove(b, { pointerId: 1, clientX: 40, clientY: 70 })
+    fireEvent.pointerUp(b, { pointerId: 1, clientX: 40, clientY: 70 })
+    fireEvent.click(button('⬇ PNG sheet'))
+    expect(runs.all[2].morph.keys.map((k) => k.pad.strokes.length)).toEqual([1, 3])
+  })
+
   it('makes the file from the morph as it was when asked, whatever changes meanwhile', async () => {
     const { clicked } = downloads()
     fireEvent.click(button('⬇ GIF'))
