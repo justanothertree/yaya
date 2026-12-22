@@ -2375,3 +2375,431 @@ Check B matched all five texts CI built, the grants, and an empty, deny-all `chr
 with nothing filed. Production's md5 of what it ran is the record file's body. No member can make
 a branch until Part 4's writers ship, so nobody sees a change yet. Next: Part 4, the branch
 management RPCs, with `chronicle_branch_set_private` last and on its own.
+
+---
+
+## 36. The Morph toy: how much Melt may swell in the middle (22 Dec 2026)
+
+**What is built.** Morph, a standalone Lab toy (`#lab?demo=morph`, `src/gpu/Morph*`), on
+`claude/lab-morph`. It has two styles. Glide, the default, slides the ink from one drawing to the
+other. Melt mixes the two drawings' distance fields and subtracts a bulge that peaks halfway.
+Mixing two fields is a fine morph for two solid shapes and nothing at all for two thin lines: the
+mix is positive everywhere between them, so with no bulge the middle frames are blank. `meltBulge`
+picks, per pair, enough bulge that the way from each point of one drawing to the other's nearest
+line is inked at every frame, plus a hair, capped at `BULGE_MAX` = 0.3; past the cap, drawings far
+apart melt through a gap instead. A test holds that the middle between two thin lines is not empty.
+
+**The cost, measured twice by separate paths (the stage's GPU readback, and the pure `meltFrame`
+on a 256² CPU grid).** At 24 frames with Smooth easing, Melt's middle frame carries about **5.6×**
+the ink of either end for Square → Star (bulge 0.182) and **4.3×** for Circle → Heart (0.134).
+For **Triangle → Spiral** (0.172) the middle is a solid blob: a disc of radius 0.3 at the centre
+is 10% inked at frame 1, **94% at frame 12, 100% at frames 13 to 15**, and 36% at frame 24. Neither
+outline can be seen for about four frames.
+
+| #   | What                                         | State                                                     |
+| --- | -------------------------------------------- | --------------------------------------------------------- |
+| 36a | Melt's middle-frame swell, worst on a spiral | **Default: keep the no-vanish guarantee as built.** Open. |
+
+**36a.** The levers:
+
+- **A lower `BULGE_MAX`.** It thins the middle, and gives up the guarantee for pairs that need more.
+- **A small fixed bulge.** A thin line may thin out briefly mid-morph.
+- **A different third preset** for Melt in place of Triangle → Spiral.
+
+Whatever is chosen, measure the middle frame of all three presets, not only the opening one.
+**If it waits:** Glide is what the toy opens on, so Melt is one press away, and only the third
+preset looks like a blob rather than a morph.
+
+## 37. The Morph toy v2: keyframes and tints (22 Dec 2026)
+
+**What is built.** On `claude/lab-morph-v2`, stacked on PR 577: Morph holds two to eight drawings
+(Shape A to Shape H), morphs through them in order, and gives each its own tint. The stage opens
+as it did, Square → Star in one ink, until somebody presses + Add keyframe; the room around it is
+new in places (the ← → ✕ row and the swatches under each pad, + Add keyframe, a fourth preset,
+"Frames per step" and the Export fold). The calls below were ambiguous in the brief; each has a
+default that is built, and each can be changed without touching the others.
+
+| #   | What                                         | State                                                    |
+| --- | -------------------------------------------- | -------------------------------------------------------- |
+| 37a | Shape B's default tint                       | **Default: Sky, the same as A.** Open.                   |
+| 37b | Swap, once there are more than two           | **Default: it becomes ⇄ Reverse.** Open.                 |
+| 37c | How long "Put it back" is offered            | **Default: until it is put back.** Open.                 |
+| 37d | What a preset may change                     | **Default: drawings only, and it only ever adds.** Open. |
+| 37e | The colour of a step to or from an empty pad | **Default: the inked side's tint, all the way.** Open.   |
+| 37f | Whether choosing a tint is undoable          | **Default: no, it is not in a pad's Undo.** Open.        |
+| 37g | The melt fields on the GPU                   | **Built: one texture array sized for eight.**            |
+| 37h | The filmstrip at 834 frames                  | **Built: lazy painting. Opening it still costs.** Open.  |
+| 37i | The GIF's size and its frame ceiling         | **Default: 240 px, at most 240 pictures.** Open.         |
+| 37j | Which frames a thinned GIF keeps             | **Default: every drawing, the rest evenly.** Open.       |
+| 37k | A GIF of a morph faster than 50 fps          | **Default: it plays at 50, and says so.** Open.          |
+| 37l | The sheet's cell size and frame order        | **Default: 128 px, every frame once.** Open.             |
+| 37m | What the files are called                    | **Default: keys, frames, style, mode.** Open.            |
+| 37n | Drawn on the CPU, not read from the stage    | **Default: the filmstrip's look, no glow.** Open.        |
+| 37o | On the main thread, not in a worker          | **Built: sliced; finish() still blocks.** Open.          |
+| 37p | A still stretch past 655 s in a GIF          | **Built: cut to 655 s, said after.** Open.               |
+| 37q | Drawing on while an export runs              | **Default: the file is the morph at the press.** Open.   |
+| 37r | When a GIF's speed is worth a sentence       | **Default: more than 5% from the stage's.** Open.        |
+| 37s | Where the pads' ← → ✕ are explained          | **Default: once, in the hint, at every count.** Open.    |
+
+**37a.** B opens in Sky so the stage opens in v1's single ink. Every new keyframe takes the swatch
+after the last pad's (C Coral, D Gold, …), so the blend shows the moment there are three. The
+alternative is B in Coral from the start, which shows the blend at once and changes the opening.
+
+**37b.** ⇄ Swap at two drawings, ⇄ Reverse at more, and it is the same operation: the order turns
+round, each drawing taking its tint, and each pad keeping its Undo, which takes the swap back (the
+arrows under a pad differ there: they carry the drawing's Undo with it, 37s). "Swap" for eight
+drawings would not say which.
+
+**37c.** Removing a keyframe offers "Shape C removed — Put it back" after the pads, which restores
+the drawing, its Undo, its tint and its place. Every keyframe removed waits, newest first ("Shape C
+removed (2 waiting) — Put it back"), until it is put back or the room is left; nothing else ends
+the offer. Its place is clamped to the end if the list has shrunk, ⇄ Reverse turns the waiting
+places round with the pads, and the line is hidden while the morph holds eight, returning when one
+is removed. A pad nobody drew in, with nothing to undo, is not kept: it has nothing to lose, and
+kept, it would stand in front of a drawing waiting behind a full morph. Focus moves to Put it back
+after a removal (+ Add keyframe if nothing is waiting), to the pad's ✕ after putting back, to the
+same arrow after a move (the other once it hits the end), and to the new pad's ✕ when + Add
+keyframe switches itself off at eight. **This replaced** an offer that ended at the next add, move,
+remove or preset, on the reasoning that a place among other keyframes is a guess: the review
+measured a drawing of two strokes removed and then + Add keyframe pressed, which left no way back
+to it and said nothing. A drawing put back in a changed place is one arrow from where it belongs;
+a drawing lost is gone. **Alternatives:** a list naming each removed drawing to choose from; or a
+cap on how many wait (none is set: a removed pad is its strokes and its Undo, which is small).
+
+**37d.** A preset sets the drawings from A on and adds keyframes when it needs more. It never
+removes one and never changes a tint: a tint is the person's choice, a preset is a drawing.
+
+**37e.** A step from an inked drawing to an empty pad keeps the inked one's tint at every frame,
+because the morph fades there rather than changing shape, and a fade that also changes colour reads
+as the ink becoming something nobody drew.
+
+**37f.** A pad's Undo takes back strokes, Clear and a preset's drawing. A tint is one press to
+change back, so it stays out of the history rather than mixing two kinds of step in one Undo.
+
+**37g.** A fixed allocation for eight: an `r16float` 256² texture array of eight layers (1 MB), a
+57,344-byte points buffer and a 64-byte uniform, with one bind group. Adding or removing a keyframe
+makes and frees no GPU object; a layer is baked only when its drawing changed, and an empty pad is
+never baked. Measured in headless Chromium: three live objects from opening, through eight drawings,
+back to two; a three-shape preset baked three layers. **K separate textures** would hold 256 KB
+at two drawings rather than 1 MB, but would allocate and free a texture on every add and remove and
+rebuild bind groups with them. That alternative was reasoned, not measured.
+
+**37h.** 8 drawings × 120 frames a step is 834 thumbnails. A thumbnail paints only within 640 px of
+the strip's view (an IntersectionObserver rooted at the strip), with every thumbnail painted at
+once where there is no observer, and after 1.5 s where the observer never answers. HomeSnake.tsx
+records an embedded view where it does not, and happy-dom's `observe` is a stub that never calls
+back. Measured headless (SwiftShader, so the absolute numbers are that machine's): frame pacing
+while playing is the same as the default (median 16.7 ms, p95 16.8 ms). The cost is at opening: a
+174 ms task building 834 buttons, then 121 ms painting the 49 near ones, against 76 ms in all for
+the default's 24. **If it matters:** render only the thumbnails near the view (virtualise), which
+must keep the strip's one roving tab stop and its "frame k of N" names.
+
+**The export (37i to 37q).** An Export fold under the stage makes a PNG sheet of every frame, or a
+GIF of the morph playing, drawn on the CPU by the filmstrip's own painter (`morphPaint.ts`) and
+handed to the browser as a download. Nothing is uploaded or stored, and the encoder is the paint
+room's GifEncoder, imported unchanged and fetched only when a GIF is asked for.
+
+**37i.** GifEncoder keeps two bytes a pixel for every picture until `finish()`, and `finish()` is
+one call nothing can interrupt. Measured at the largest morph in headless Chromium on 22 Dec 2026:
+at 240 px, 239 pictures held 25.9 MB and `finish()` took 228 ms; 834 pictures held 91.7 MB and took
+708 ms; at 256 px a Melt of 834 held 104 MB and took 1,038 ms. So 240 px and at most 240 pictures,
+about 26 MB here. A ping-pong of the largest morph would otherwise be 1,666 pictures, about 192 MB.
+**Alternatives:** a bigger GIF (320 px costs 1.8 times the memory and time a picture), a higher
+ceiling, or a size the person chooses.
+
+**37j.** When a morph has more frames than the ceiling, each step keeps the same number of frames,
+spread evenly with both ends always kept, so every drawing is in the file. Each kept frame is held
+until the next would show, so thinning takes nothing off the lap: the file runs as long as the
+GIF's own frame time allows, which is whole hundredths of a second (37k). The room says so before
+anything is made, and a sweep of every K, F and mode checks all of it. For a ping-pong the room
+counts the pictures there and back, which is what the ceiling is about: 123 frames there and back
+is 244 pictures. (This said "runs exactly as long as the stage at that speed" until the review
+showed it is true only where 100/fps is whole, and the room's sentence called a ping-pong of 123
+frames "more than a GIF here holds (240)". Both corrected 22 Dec 2026.) The
+alternative, every n-th frame, misses a drawing wherever n does not divide a step: at the largest
+morph the stride would be 4, and frames 0, 119, 238 … 833 are 0, 3, 2, 1, 0, 3, 2, 1 mod 4, so
+only A and E would be in the file. (The commit that built this, 38bc6abb, says "every drawing but
+A"; the arithmetic here is the right one.)
+
+**37k.** A GIF's delay is whole hundredths and browsers play 0 or 1 as 10, so a GIF plays at 50 fps
+at most. Above that the file is made at 50 and the room says it runs slower than the stage. Below
+it the delay is rounded: 12 fps holds each frame 8 hundredths, which plays at 12.5, and only 1, 2,
+4, 5, 10, 20, 25 and 50 fps are the stage's speed exactly. Where the rounding puts the GIF's lap
+more than 5% from the stage's, the room says what it plays at and which way (37r). **Alternative:**
+keep the stage's speed above 50 by showing fewer frames, which drops frames the person asked for.
+
+**37l.** The sheet is 128 px cells, `ceil(sqrt(n))` columns and as many rows as that needs, every
+frame once in reading order whatever Loop or Ping-pong says: a sheet is the frames, not a
+performance of them. 128 because the largest morph's 834 frames make 29 × 29 cells, 3,712 px a
+side, 13.8 million pixels, under the 16.7 million iOS Safari allows one canvas; 160 px would be
+21.5 million. Measured at that size in headless Chromium: 3.7 to 4.8 MB, made in 1.1 to 1.7 s with
+no main-thread task over 73 ms. **Alternative:** a cell that grows for a short morph.
+
+**37m.** Names say what is in the file: `morph-<K>keys-<frames>f-<style>.gif`, with `-pingpong`
+before the extension when it goes both ways, and `-sheet.png` for a sheet. The frame count is what
+the file shows: the kept count for a thinned GIF, every frame for a sheet.
+
+**37n.** Both files are drawn on the CPU as the filmstrip draws its thumbnails, so they match the
+filmstrip and work with no WebGPU at all: with it removed, the GIFs came out the same bytes. They do
+not carry the stage's glow, and Canvas 2D anti-aliases its own way; the panel says so.
+**Alternative:** read each frame back from the stage, which would match it, but needs WebGPU and a
+GPU round trip a frame, and a room without WebGPU could not export at all.
+
+**37o.** The work runs on the main thread in 12 ms slices with a turn for the page between, and
+Melt's fields are worked out eight rows at a time (one at 240² is a block of 110 to 127 ms,
+measured over five pairs; commit 38bc6abb's "up to 141 ms" was the 256² figure). What cannot be
+sliced is GifEncoder's `finish()`: at the ceiling it is the page's one long task, measured 271 to
+332 ms in headless Chromium, and likely around a second on a phone several times slower; the room
+says "finishing" first. **Alternative:** a worker with an OffscreenCanvas, which frees the page
+during `finish()` at the cost of running the painter and the encoder in a second bundle.
+
+**37p.** A GIF can hold one picture 655.35 s at most (16 bits of hundredths). A still stretch longer
+than that is reachable only at the slowest speeds with several identical or empty drawings in a
+row, for example one drawing and seven empty pads at 1 fps and 120 frames a step. It is cut to the
+limit, and the room says after making the file how much shorter it runs, because only the pixels
+say whether two pictures are the same. Before this was handled, the stretch wrapped round silently:
+725 s of dark played as 69.6 s. **Alternatives:** warn before making, by predicting still
+stretches from empty pads and repeated drawings (exact for those, not for a melt that stops
+changing); or teach the encoder to write a long hold as two pictures, which is gif.ts's to decide.
+
+**37q.** A file is made from the morph as it stood when the button was pressed. Drawing, changing
+the speed or adding a keyframe while it is being made changes the next export, not this one. The
+alternative, restarting on every change, would never finish while somebody draws.
+
+**37r.** A frame held a whole number of hundredths plays at 100/delay fps, which is the stage's speed
+only where 100/fps is whole. The room says so when the GIF's lap is more than 5% from the stage's
+(`gifOff`, `GIF_OFF_MOST`): "A GIF times its frames in whole hundredths of a second, so at 40 fps it
+plays at 33.3 fps and runs slower than the stage." Within the Speed slider that is 18, 22, 23, 27 to
+31 and 36 to 47 fps (and above 50, where the 50 fps ceiling is the reason and says so); the default
+12 fps is 4% off and says nothing. The review measured the gap unspoken at 40 fps (20% slower) and
+29 (13% faster) while 51 fps, 2% off, carried a note. **Alternatives:** say it at any gap, or at 2%,
+which would add 8, 12, 13, 15, 16, 19, 21, 24, 26, 32, 35 and 48 fps — the default 12 among them;
+or make the GIF keep time by varying each frame's hundredths so the lap adds up, which paces the
+frames unevenly.
+
+**37s.** The ← → ✕ under each pad are glyphs with names only for a screen reader, in columns too
+narrow for a word at 320 px, and the room's own hint uses ← and → for stepping a frame. So the hint
+says it once, on screen. From three keyframes on, it says that the ← and → under a pad move its
+drawing earlier or later and its ✕ takes it out, with Put it back to bring it back. At two it says
+that ← and → move that drawing, with its tint and its Undo, to the other place, and leaves the ✕
+out because it is off there. **Corrected the same night:** this first said the row "first does
+something" at three and left the two-pad hint as v1's. That was wrong: the row is drawn at two, its
+arrows act there, and v1 had no row at all, so the opening room showed bare arrows with no word on
+screen. ⇄ Swap does the same reorder at two, but differently: it leaves each pad its own Undo,
+where an arrow carries the drawing's Undo and tint with it. **Alternatives:** hide the row at two,
+since ⇄ Swap already reorders two drawings and ✕ is off there, which takes the bare arrows and their
+sentence out of the opening (the swatches, + Add keyframe, the fourth preset and the Export fold
+would still be new); a word on each button where the pad is wide enough ("✕ Remove" at 160 px and
+up); or a visible caption over the row. The last two cost room on the 38 px columns of a phone at
+eight drawings.
+
+## 38. The Morph toy v3: onion skin, mirror and looks (22 Dec 2026)
+
+**What is built.** On `claude/lab-morph-v3`, stacked on PR 579: two switches above the pads,
+Onion skin and Mirror, both off. Onion skin lays a faint layer under each pad showing the drawing
+before it and the drawing after it. Mirror draws every stroke again, reflected across the line
+down the middle of the pad. Neither reaches the stage, the filmstrip or a file; only the strokes
+Mirror adds do, because they are strokes. The calls below were ambiguous in the brief; each has a
+default that is built, and each can be changed without touching the others.
+
+**And the looks (38h onward).** A row of four switches under the stage, beside Glide and Melt,
+chooses how the stage draws the ink: Soft, Clean, Neon or Liquid. Only the stage changes; the
+drawings, the timing and the tints are the same in every look, Soft, Clean and Neon draw the same
+shape, and Liquid runs close strokes together and rounds corners (38l). The filmstrip and both
+files keep the plain ink they have always had (37n). The room opens on Soft, which is the stage as
+it was.
+
+| #   | What                                         | State                                                   |
+| --- | -------------------------------------------- | ------------------------------------------------------- |
+| 38a | Onion skin when the room opens               | **Default: off.** Open.                                 |
+| 38b | Mirror at first, and a stroke on its line    | **Default: off; a stroke on the line kept once.** Open. |
+| 38c | A mirrored stroke where only one fits        | **Default: refused at the touch, said aloud.** Open.    |
+| 38d | What a pad's label counts                    | **Default: both halves, as two strokes.** Open.         |
+| 38e | How a ghost looks                            | **Default: before solid, after dashed, faint.** Open.   |
+| 38f | Where the switches are explained             | **Default: a line of words while either is on.** Open.  |
+| 38g | Turning Mirror off in the middle of a stroke | **Default: that stroke stays mirrored.** Open.          |
+| 38h | Which looks, their names, the first          | **Default: four; opens on Soft, not kept.** Open.       |
+| 38i | The looks where there is no stage            | **Default: shown, off, with a reason.** Open.           |
+| 38j | Melt in Liquid                               | **Default: Melt's shape, lit; no merging.** Open.       |
+| 38k | A drawing fading in Liquid                   | **Default: it dims; a lifting pen thins.** Open.        |
+| 38l | How near strokes must be to merge            | **Default: under about 1.4 pens of gap.** Open.         |
+| 38m | What Liquid may cost                         | **Default: about Soft's; 3× Clean at 1440.** Open.      |
+
+**38a.** Onion skin opens off, so the room opens as v2 did. At two drawings each pad would ghost the
+other, which on the opening Square → Star is a star under the square and a square under the star:
+a busy first look at a toy whose first job is to show one shape becoming another. One switch
+covers every pad. There is no ghost past either end, because the morph has no step from the last
+drawing back to the first (two drawings make one step, eight make seven). **Alternatives:** open
+on; a switch per pad; ghost the neighbour round the end, which would show a step the stage never
+plays.
+
+**38b.** Mirror opens off for the same reason, and reflects left to right only (x becomes −x),
+across the faint cross's vertical line, which is where the stage centres the square. A stroke
+whose every point lies within half the pen's resolution of that line (`onAxis`, under
+`MIN_STEP / 2`) is kept once, because its reflection is the same ink. Measured before deciding,
+with a Medium vertical line on the axis against three presets: in Melt the copy changes nothing
+(the field differs by 0.00000 and the bulge and the middle frame are identical), while in Glide
+it adds a second stroke, so the line's points travel 11 to 36 percent further to the other drawing
+(spiral 140.94 to 156.16, square 143.06 to 187.29, circle 134.77 to 182.90, as morph.ts's `travel`
+counts), and fading to an empty pad, every one of the copy's 127 segments lies on the original at
+half ink, so the CPU-painted filmstrip and files show it twice as dark. A stroke one pen step off
+the line, or crossing it, is mirrored as usual. **Alternatives:** keep the duplicate, which is
+honest about what was pressed but spends a stroke of the 128 on nothing; mirror top to bottom, or
+both ways (four strokes per stroke, which halves the room again).
+
+**38c.** A pad holds 128 strokes, and a mirrored stroke is two. Where a pad has room for one, the
+press is refused and the note says why ("Shape C has room for one more stroke, and a mirrored stroke
+is two — turn Mirror off to draw it there, or Undo or Clear to make room."), aloud as well, because
+a pad that is not full has nothing on it to explain the refusal. Refused at the touch rather than at
+the lift, so no ink is painted that the drawing will not keep. A second finger whose stroke was
+begun while the first was still drawing, and finds at its lift that the pad cannot hold both halves,
+has both taken back from the pad and is told why aloud: the same sentence if one place is left, or
+the pad's own "Shape C is full — 128 strokes is as many as a morph can follow" if the first finger
+took the last two. Never half of it: a stroke kept without its reflection would look exactly like
+Mirror failing. Every refusal is said aloud, the full pad's included, and said again when it happens
+again: a live region speaks only when its text changes, so a second identical refusal was silent
+until a repeat started carrying a zero-width space (found by a review on 22 Dec 2026, a
+MutationObserver counting no change). Switching Mirror takes the note down, on screen and in the
+live region, since it answered a press made the other way. The sentence says "a mirrored stroke is
+two" to a press on the centre line as well, which would have been kept once (38b) and would have
+fitted: `onAxis` cannot be known at the press, and the press is refused all the same, so the
+sentence is left to describe the rule. **Alternatives:** draw the stroke unmirrored with a note
+saying so (the brief allowed it; it keeps the press, and makes a drawing that is not symmetric while
+the switch says Mirror); or refuse every mirrored stroke from 127 on with no exception for a stroke
+on the line, which `onAxis` cannot know until the lift.
+
+**38d.** The pad's label counts both halves ("Shape A, 2 strokes" after one press), because both
+are strokes the morph follows, both count toward the 128, and Undo takes back both. Nothing else is
+said at the lift, since the live line already says what a stroke did. **Alternatives:** "Shape A,
+1 stroke, mirrored"; or count presses rather than strokes, which would make 64 presses read as a
+full pad of 64.
+
+**38e.** The drawing before is drawn as it was, at 40 percent; the drawing after is dashed, at 50
+percent (a dash is less ink than a line, so it is given more to read as equal), each in its own
+keyframe's tint. They were 30 and 42 until a review on 22 Dec 2026 measured the drawing before under
+2:1 against the pad for Coral (1.65), Rose and Lilac, too faint to line a shape up with on a phone
+in daylight; now every tint's ghost is 2.1:1 to 4.7:1 against the pad's dark, and under half its own
+ink's 8.3:1 to 17.3:1, which `morphOnion.test.ts` asks of each tint. A tap after is a dashed ring
+where a tap before is a disc. The difference is a shape so it survives two neighbours in the same
+tint and a reader who cannot tell the tints apart. Ghosts sit UNDER the pad's own ink, which covers
+them; the mirror's line sits under it too. Both are canvases or spans of their own, aria-hidden and
+untouchable, and the pad canvas paints on a clear background now, with the dark on the sheet behind.
+**Alternatives:** the after ghost in a lighter alpha only (colour alone, which is what the brief
+ruled out); ghosts over the ink, which read better on a busy pad and hide the stroke being drawn;
+the line over the ink; the first 30 and 42 percent, further from the ink and lost in daylight for
+the warm tints.
+
+**38f.** While either switch is on, a line of words under them says what each does: "Ghosts under
+each pad: [a line] solid is the drawing before it, [a dashed line] dashed the drawing after." and
+"Mirror draws every stroke again, reflected across the line down the middle of the pad, and one Undo
+takes back both (a stroke on the line itself is kept once)." The bracket is there because the
+sentence was untrue without it for a stroke on the line (38b). The hint is unchanged, because it
+already runs long at 320 px and is about what a pad does, which neither switch changes. The two
+samples are drawn in CSS and hidden from a screen reader, which reads "solid" and "dashed".
+**Alternatives:** the hint carries it; a title on the switch, which does not exist on a phone;
+nothing, since each switch's name says what it does.
+
+**38g.** Whether a stroke is mirrored is decided at the press and kept to the lift. Turning Mirror
+off while a finger is down leaves that stroke mirrored and the next one not; the reverse is the
+same. Each finger decides for itself, so two fingers can draw one mirrored and one not if the
+switch is pressed between them. **Alternative:** the switch acts at once, which reflects the rest
+of a stroke and not its start, giving a drawing nobody drew.
+
+**38h.** Four looks: **Soft**, **Clean**, **Neon** and **Liquid**. Soft is the stage as it was
+before there was a choice, ink with a faint glow, and the room opens on it. Its branch in
+`morph.wgsl` is the code the stage always ran, bracketed the same way, and the stage opens on the
+same bytes: read back on 22 Dec 2026 at 1440 × 1000 and at 375 × 800 at 2×, thirty frames (the
+opening, Glide and Melt at four places on the scrub, and three drawings in three tints at two
+frames in each style), every one identical to the stage before the looks existed. The readback is
+the proof, not the brackets: a review the same day re-bracketed Soft as (colour · shade) · ink and
+66 frames at both sizes still read back identical on this machine's SwiftShader, because at the
+opening the ink is exactly 1 and a last-bit difference mid-step is lost in the 8-bit canvas. The
+brackets stay, as cheap insurance for a GPU that rounds differently.
+`scripts/morph-looks-readback.mjs` prints Soft's opening md5s in Glide and Melt, and checks every
+look against what this section says of it; run it before and after any change to the shader.
+It is called Soft for what it looks like; "Default" or "Classic" says nothing to someone who has not
+seen the others. Clean is the ink alone, anti-aliased, nothing past its edge, which is also how the
+filmstrip and the files draw it. Neon is a core gone most of the way to white inside a halo in the
+tint, twice as bright as Soft's glow at the ink's edge and reaching nearly three times as far.
+Liquid adds every stroke's share into a texture and inks where the sum reaches 1, so strokes close
+together run into one (38l), lit from the top left with one highlight. Four, not three, because
+Clean is the one that shows the stage as the files will be. The choice is not kept: every visit
+opens on Soft. **Alternatives:** three looks, Clean dropped; remember the choice in the browser;
+call Soft "Glow".
+
+**38i.** With no WebGPU, or a stage that failed or was lost, the four switches stay on screen, off,
+and a sentence under the row of Easing and Filmstrip says why, worded by why there is no stage.
+Where the browser has no WebGPU, or has it and will not hand this machine a GPU, no stage is coming:
+"The looks are for the stage, which this browser cannot show; the filmstrip and the export draw
+plain ink." Where the stage failed or was lost, Try again can bring it back: "A look is how the
+stage draws, so it waits for the stage; the filmstrip and the export draw plain ink." Until a review
+on 22 Dec 2026 the second was said in every case, so a browser without WebGPU was promised a stage
+beside a notice telling it to open the page somewhere else, and "one look of their own" never said
+which. Each sentence starts by naming the looks, because at 375 px the row wraps and it lands under
+Filmstrip, where it read as being about the filmstrip; it stays at the row's end rather than moving,
+so on a wide screen the row's controls stay together. Each switch points at that sentence
+(`aria-describedby`), and none has a tooltip, which a phone never shows. Shown rather than hidden,
+so someone who has read about the looks finds them and is told why they are off; the pads, onion
+skin, Mirror, the filmstrip and both exports go on working, and a test and a browser run with WebGPU
+removed both hold that. The Export fold's note now says the files are "plain ink, whichever look the
+stage is in", since "without the stage's glow" stopped being the whole truth. **Alternatives:** hide
+the row; leave the switches on, choosing a look for a stage that may come back after Try again; move
+the sentence to just after the Look group on a narrow screen.
+
+**38j.** Melt in Liquid is Melt's own shape, lit as a liquid: the light's slope is the melt field's,
+read three field texels either side. One texel drew every crease of the mixed field, where its
+nearest stroke changes, as a hard fold in the light; three soften the folds but do not remove them,
+and in the middle of Square → Star they show as faint ridges running from each notch of the star
+towards the hole. It does not merge. A field is a distance to the nearest stroke, and the nearest is
+all a distance knows, so two strokes side by side stay two. **Alternative:** a pool for Melt as
+well, splatting the melt's points as Glide does, which would make Melt in Liquid no longer Melt's
+shape.
+
+**38k.** A drawing fading to or from an empty pad dims, as it does in every other look; only a
+stroke whose pen lifts in the other drawing fades by sharing less, so a bridge between two strokes
+thins and parts as a liquid does. Measured before the change, with Shape B cleared: at the middle of
+the step Soft, Clean, Neon and Melt in Liquid all showed the drawing at about half its brightness,
+and Glide in Liquid showed nothing. A pool scaled by the fade sinks below 1 everywhere once the fade
+is under about 0.75 (a lone line's peaks at 1.34), so it was gone from a quarter of the way. After
+it, Glide in Liquid's brightest pixel at the middle is 182 against Melt in Liquid's 184.
+**Alternative:** let the whole drawing dry up, which is liquid-like and leaves the stage blank for
+most of a step to an empty pad.
+
+**38l.** A stroke's share reaches three pens from its line (`LIQUID_SPREAD`), so two parallel
+strokes run together when the gap between their ink is under about 1.43 pens, and stay apart at 2;
+the same holds at every brush. Away from other strokes a Liquid stroke is exactly as wide as its
+ink, ends a pen past its last point and a tap is a round dot of the pen's own size, all held by
+`morphLook.test.ts` against a CPU copy of the pool. Nothing in vitest runs the shader itself, so
+`morph.test.ts` pins its lines as text and `scripts/morph-looks-readback.mjs` reads the stage back
+to ask the same of the GPU: a lone Liquid stroke as wide as Clean's and starting where it does, a
+merge at a pen apart and none at two, and no lump at a loop's join. It is the check to run before
+touching any of it. The pool is one 512² `r16float` texture over
+±1.5 drawing units (a Bold stroke at a pad's edge carried past it by Overshoot fits), made the first
+time a Glide frame is drawn in Liquid, kept for the engine's life and freed with it; a resize makes
+nothing. `r16float` is renderable and blendable in core WebGPU, so no optional feature is needed and
+there is no fallback for its absence: an adapter that refused it would fail the stage's setup like
+any other pipeline, behind the stage's "Something went wrong". **Alternatives:** a wider reach,
+which merges from further apart and rounds every corner more; a pool the stage's size, sharper on a
+big screen and remade on every resize.
+
+**38m.** Liquid is not kept within twice Clean's frame on a wide stage, and the reason is Clean
+rather than Liquid. Measured on 22 Dec 2026 in this machine's SwiftShader, with eight drawings,
+paused, one frame at a time with the queue drained before each (median of nine; a software GPU on a
+shared machine at a load average near 30, so only the ratios mean anything): at 1440 Glide in Clean
+took 37 ms, Soft 102, Liquid 111 and Neon 213; at 375, Clean 31, Soft 44, Liquid 52 and Neon 84.
+Melt in Liquid took 123 ms against Melt in Clean's 116 at 1440, and 35 against 29 at 375, though
+Melt's figures swing by more than the gaps between its looks (Melt in Neon read faster than Melt in
+Clean). Playing, Glide in Liquid finished 11.2 frames a second at 1440 and 10.7 at 375, against the
+12 a second the playback asks for. So Liquid costs about what Soft, the look the room opens on,
+already costs; it is three times Clean at 1440 because Clean is the cheapest pass the stage has,
+lighting only the ink's own pixels and one more, a few percent of a wide stage. Liquid has to fill
+its pool with every stroke's three-pen reach and then read the pool over the pool's square, work
+that follows the stage's size rather than the ink's. Two changes made it so, both read back as the
+same bytes over thirty Liquid frames at two sizes: the pass over the screen is cut to the pool's
+square (outside it nothing can be ink), and a pixel where the pool is 0, or a melt pixel past the
+anti-aliased edge, stops after one read instead of five. In an earlier run of the same measure,
+before them, Glide in Liquid was 5.8 times Clean at 1440 and Melt in Liquid 2.5 times. Neon, which
+the brief did not bound, is the dearest look: its halo reaches out from every segment nearly three
+times as far as Soft's, and every pixel of that is asked. **Alternatives:** cut the pass further, to
+each step's own bounds worked out on the CPU per edit; a 256² pool, a quarter of the splatting and
+visibly softer edges on a Fine pen.
