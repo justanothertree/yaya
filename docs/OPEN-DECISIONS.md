@@ -2522,3 +2522,28 @@ at once when the audio came back.
 **Not covered:** a real phone call on a real iPhone. The stop was made by suspending the audio, and
 whether iOS lets a page start it again by itself afterwards can only be seen there. If it does not,
 the next note you play does it, and the stem or export carries on from where it stopped.
+
+## 40. Keys and the pop-out window without a mouse press that ends cleanly (22 Dec 2026)
+
+Built on `instrument/reach-and-touch`. Two things found by driving the room with the Tab key and
+with a right mouse button, both measured in the browser before and after:
+
+|                                                               | before          | after        |
+| ------------------------------------------------------------- | --------------- | ------------ |
+| Enter or Space on a piano key you tabbed to                   | nothing         | a short note |
+| the pop-out Visualiser after a right-click on its bar         | follows a mouse | stays put    |
+| the same window, one pass of the mouse with no button pressed | moved 200 × 100 | 0            |
+
+Every piano key is a named button a keyboard or a screen reader can land on, and pressing one that
+way played nothing: the keys answered a pointer going down, and such a press has none.
+
+**Two defaults to overturn if you disagree:**
+
+- A key pressed that way sounds for about a quarter of a second, since nothing says when the press
+  ends. With Hold on it rings, as any note does.
+- The shortcuts sheet has one more line for it, "Tab then Enter".
+
+**Not covered:** a real screen reader. The press was made with Enter, Space and a scripted click,
+which is what TalkBack and VoiceOver send; neither was run. And the pop-out window still cannot be
+moved or resized from the keyboard. It always stays on screen and its ✕ is a real button, so
+nothing is out of reach, and a keyboard move is a design call rather than a fix.
