@@ -245,8 +245,12 @@ describe('the Lenia room', () => {
     )
     const before = JSON.stringify([e.steps, e.scatters.length, e.clears, e.painted, e.frames])
     // two Spaces: a run and a pause, and a pause draws the field where it stands
-    for (const key of ['n', 'ArrowRight', 'r', 'c', '2', 'p', 'b', ' ', ' '])
-      fireEvent.keyDown(room, { key })
+    for (const key of ['n', 'ArrowRight', 'r', 'c', '2', 'p', 'b', ' ', ' ']) {
+      // … and each is still the room's to claim, or the site's own arrow keys would walk the
+      // page out from under the veil (App.tsx steps aside only for a key already answered)
+      expect(fireEvent.keyDown(room, { key })).toBe(false)
+    }
+    expect(status()).toBe('')
     fireEvent.pointerDown(canvas(), { pointerId: 1, clientX: 10, clientY: 10 })
     fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 40, clientY: 30 })
     expect(JSON.stringify([e.steps, e.scatters.length, e.clears, e.painted, e.frames])).toBe(before)

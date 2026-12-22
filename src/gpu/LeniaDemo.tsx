@@ -131,20 +131,32 @@ export function LeniaDemo({ running, setRunning, onAdapter }: Props) {
     },
   }
 
+  /** what a key does in the room, or null when it is not one of the room's */
+  const keyAction = (k: string): (() => void) | null => {
+    if (k === ' ') return act.toggle
+    if (k === 'n' || k === 'arrowright') return act.step
+    if (k === 'r') return act.scatter
+    if (k === 'c') return act.clear
+    if (k === 'b')
+      return () => act.brush(BRUSH_IDS[(BRUSH_IDS.indexOf(brush) + 1) % BRUSH_IDS.length])
+    if (k === 'p') return () => act.palette((palette + 1) % PALETTES.length)
+    if (/^[1-9]$/.test(k) && Number(k) <= SPECIES_IDS.length)
+      return () => act.species(SPECIES_IDS[Number(k) - 1])
+    return null
+  }
+
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     // a key meant for a control inside (Space on a button) is that control's
-    if (!live || e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
-    const k = e.key.toLowerCase()
-    if (k === ' ') act.toggle()
-    else if (k === 'n' || k === 'arrowright') act.step()
-    else if (k === 'r') act.scatter()
-    else if (k === 'c') act.clear()
-    else if (k === 'b') act.brush(BRUSH_IDS[(BRUSH_IDS.indexOf(brush) + 1) % BRUSH_IDS.length])
-    else if (k === 'p') act.palette((palette + 1) % PALETTES.length)
-    else if (/^[1-9]$/.test(k) && Number(k) <= SPECIES_IDS.length)
-      act.species(SPECIES_IDS[Number(k) - 1])
-    else return
+    if (e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
+    const action = keyAction(e.key.toLowerCase())
+    if (!action) return
+    /* ⚠️ CLAIMED EVEN BEHIND THE VEIL, AND THEN NOTHING. The site walks its sections with the
+       arrow keys unless a key was already answered (App.tsx), so a room that stopped claiming
+       → when its stage broke would send somebody pressing Step off the page. But nothing is
+       live to act on: a Space would flip running and LabStage's pause would draw, and a P
+       would announce colours nobody can see. */
     e.preventDefault()
+    if (live) action()
   }
 
   return (
