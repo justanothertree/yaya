@@ -6,46 +6,16 @@
  *
  * ⚠️ ONLY THE EDGES ARE FAKED. `localMic.ts` is the real module, so "is the mic on" is its own
  * answer and the tracks are the ones it was handed; what is faked is the browser (getUserMedia
- * held until a test answers it, an audio graph that does nothing) and the GPU (a stage that builds
- * the toy on no device, as LabStage does once a device exists).
+ * held until a test answers it, an audio graph that does nothing) and the GPU, which is
+ * `__fixtures__/toyStage`.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { StrictMode, useEffect, useRef } from 'react'
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { localMicOn, stopLocalMic } from '../audio/localMic'
-import type { Gpu, Running } from './LabStage'
 import { MusicDemo } from './MusicDemo'
 
-/* a stage that builds the toy once and says it is live, and lets it go on unmount */
-vi.mock('./LabStage', () => ({
-  LabStage: ({
-    make,
-    onLive,
-  }: {
-    make: (g: Gpu) => Promise<Running>
-    onLive?: (l: boolean) => void
-  }) => {
-    const ref = useRef<HTMLCanvasElement | null>(null)
-    const makeRef = useRef(make)
-    makeRef.current = make
-    const liveRef = useRef(onLive)
-    liveRef.current = onLive
-    useEffect(() => {
-      let gone = false
-      let demo: Running | null = null
-      void makeRef.current({ canvas: ref.current! } as unknown as Gpu).then((d) => {
-        if (gone) return d.destroy()
-        demo = d
-        liveRef.current?.(true)
-      })
-      return () => {
-        gone = true
-        demo?.destroy()
-      }
-    }, [])
-    return <canvas ref={ref} />
-  },
-}))
+vi.mock('./LabStage', () => import('./__fixtures__/toyStage'))
 vi.mock('./musicEngine', () => ({
   createMusicVis: async () => ({ frame: () => {}, resize: () => {}, destroy: () => {} }),
 }))
