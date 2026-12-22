@@ -20,6 +20,11 @@ export type Running2d = {
 }
 
 type Props = {
+  /**
+   * builds the game, and builds it AGAIN, after the last one's `destroy`, when the browser hands
+   * back a context it took away: keep what matters in refs, let the closure hold only what it
+   * drew, and undo in `destroy` anything this starts
+   */
   make: (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement) => Running2d
   label: string
   className?: string
