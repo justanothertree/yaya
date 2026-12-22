@@ -610,6 +610,30 @@ describe('the files', () => {
     }
   })
 
+  it('says how far it has got while it works the fields out, not only once each is done', async () => {
+    rows.done = 0
+    const told: { done: number; of: number; rows: number }[] = []
+    /* two drawn pads and an empty one between: two fields of GIF_SIZE rows, none for the empty
+       pad, then the frames — (3 − 1)(3 − 1) + 1 = 5 of them */
+    const m = morph([across, [], down], { frames: 3 }, [0, 1, 2], { style: 'melt' })
+    await makeGif(m, {
+      ...quick,
+      onProgress: (done, of) => told.push({ done, of, rows: rows.done }),
+    })
+    expect(rows.done).toBe(2 * GIF_SIZE)
+    /* counted to the end, once each, with the end where it says */
+    expect(told.map((p) => p.done)).toEqual(told.map((_, i) => i + 1))
+    for (const p of told) expect(p.of).toBe(told.length)
+    /* ⚠️ AND THE WORDS MOVE WHILE A FIELD IS WORKED OUT: never more than a few rows without one.
+       Counted a field apiece, the first word came only once 240 rows were done — at the largest
+       morph, "0%" for three quarters of the run */
+    const fields = told.slice(0, -5)
+    expect(fields[0].rows).toBeLessThanOrEqual(8)
+    const gaps = fields.slice(1).map((p, i) => p.rows - fields[i].rows)
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(8)
+    expect(fields.at(-1)!.rows).toBe(2 * GIF_SIZE)
+  })
+
   it('works a melt field out a few rows at a time, handing the page back between', async () => {
     let clock = 0
     const seen: number[] = []

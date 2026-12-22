@@ -182,8 +182,8 @@ export type Morph = {
 export type Job = {
   /** aborting it stops the export at its next pause, and it resolves null */
   signal?: AbortSignal
-  /** how much is done, of how much: frames painted (and, for Melt, fields worked out first) —
-   *  `done === of` means only the encoding is left */
+  /** how much is done, of how much: frames painted (and, for Melt, slices of its fields' rows
+   *  worked out first) — `done === of` means only the encoding is left */
   onProgress?: (done: number, of: number) => void
   /** a fresh canvas: the document's, unless a test hands one in */
   canvas?: (w: number, h: number) => HTMLCanvasElement
@@ -249,7 +249,7 @@ function artAt(m: Morph, k: number, fields: readonly (Fields | null)[] | null): 
 /** rows of a melt field worked out between asking whether the page should have a turn */
 const FIELD_ROWS = 8
 
-/** Melt's fields at `size`, a slice of rows at a time — null for Glide */
+/** Melt's fields at `size`, a slice of rows at a time, each slice counted — null for Glide */
 async function fieldsAt(
   m: Morph,
   size: number,
@@ -265,17 +265,28 @@ async function fieldsAt(
       /* a few rows at a time: one whole field at the GIF's size is a block the page would feel */
       for (let row = 0; row < size; row += FIELD_ROWS) {
         inkField(src, size, field, row, Math.min(size, row + FIELD_ROWS))
+        done()
         await tick()
       }
       own.push(field)
     } else own.push(null)
-    done()
   }
   return stepFields(own, m.pairs)
 }
 
-/** how much work an export is, in the units onProgress counts */
-const fieldWork = (m: Morph) => (m.style === 'melt' ? m.keys.length : 0)
+/**
+ * How much work an export is, in the units onProgress counts: a frame painted, and a slice of a
+ * melt field's rows. ⚠️ A FIELD IS COUNTED BY ITS SLICES, NOT AS ONE: a 240² field is thirty
+ * slices, and a frame painted from it a few milliseconds. Counted one apiece, eight fields against
+ * 239 frames were 3% of the count and three quarters of the time — measured in Chromium on 22 Dec
+ * 2026, a Melt GIF of the largest morph said "0%" for 2.1 s of its 2.8, then counted from 10% to
+ * 90% in under half a second. A slice and a frame are still not the same time each, but neither
+ * is long, so the words move through the whole run. An empty pad has no field and counts nothing.
+ */
+const fieldWork = (m: Morph, size: number) =>
+  m.style === 'melt'
+    ? m.keys.filter((_, j) => meltSource(m.pairs, j)).length * Math.ceil(size / FIELD_ROWS)
+    : 0
 
 /** A PNG of every frame of the morph, in reading order — or null if it was stopped. */
 export async function makeSheet(m: Morph, job: Job = {}): Promise<Blob | null> {
@@ -288,7 +299,7 @@ export async function makeSheet(m: Morph, job: Job = {}): Promise<Blob | null> {
     const cell = make(layout.cell, layout.cell)
     const cctx = context(cell)
     const tick = slicer(job)
-    const of = fieldWork(m) + total
+    const of = fieldWork(m, layout.cell) + total
     let done = 0
     const step = () => job.onProgress?.(++done, of)
 
@@ -331,7 +342,7 @@ export async function makeGif(
     const c = make(GIF_SIZE, GIF_SIZE)
     const ctx = context(c)
     const tick = slicer(job)
-    const of = fieldWork(m) + plan.frames.length
+    const of = fieldWork(m, GIF_SIZE) + plan.frames.length
     let done = 0
     const step = () => job.onProgress?.(++done, of)
 
