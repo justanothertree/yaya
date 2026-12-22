@@ -18,6 +18,12 @@ const SHAPE_IDS = Object.keys(SHAPES) as Shape[]
 const GIVE_UP = 4000
 const MAX_RODS = 6
 
+/** the cell of a sky this far across and down the stage (0–1 each), clamped to where a rod stands */
+const cellAt = (fx: number, fy: number, [gw, gh]: Cell): Cell => [
+  Math.min(gw - 1, Math.max(0, Math.floor(fx * gw))),
+  Math.min(gh - 2, Math.max(4, Math.floor(fy * gh))),
+]
+
 /**
  * Thunder, made rather than played: a crack of filtered noise, then a long low rumble that rolls
  * as it fades — louder and longer for a nearer, brighter strike. Through the site's shared audio
@@ -87,9 +93,13 @@ export function LightningDemo({ running, setRunning, onAdapter }: Props) {
       return cells
     })
 
-  const strike = () => {
+  /** a fresh sky with the rods in it, and a bolt ready to grow from the cloud */
+  const sky = () => {
     engine.current?.reset(grid.current, rodCells())
     bolt.current = { phase: 'growing', t: 0, wait: 0 }
+  }
+  const strike = () => {
+    sky()
     if (!running) setRunning(true)
   }
 
@@ -116,11 +126,7 @@ export function LightningDemo({ running, setRunning, onAdapter }: Props) {
 
   const toCell = (e: PointerEvent<HTMLCanvasElement>): Cell => {
     const r = e.currentTarget.getBoundingClientRect()
-    const [gw, gh] = grid.current
-    return [
-      Math.min(gw - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * gw))),
-      Math.min(gh - 2, Math.max(4, Math.floor(((e.clientY - r.top) / r.height) * gh))),
-    ]
+    return cellAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, grid.current)
   }
 
   return (
@@ -137,8 +143,7 @@ export function LightningDemo({ running, setRunning, onAdapter }: Props) {
             canvas.clientWidth || canvas.width,
             canvas.clientHeight || canvas.height,
           )
-          v.reset(grid.current, rodCells())
-          bolt.current = { phase: 'growing', t: 0, wait: 0 }
+          sky()
           let alive = true
           const draw = (dt: number) => {
             const b = bolt.current
@@ -196,14 +201,21 @@ export function LightningDemo({ running, setRunning, onAdapter }: Props) {
           redraw.current = () => draw(0)
           return {
             frame: draw,
+            /* ⚠️ A NEW SHAPE OF SKY KEEPS ITS RODS, each where it stood on the stage, and starts
+               nothing. It used to pull them up and strike — and the strike started a still room,
+               so under reduced motion any window resize set the whole Lab moving. The bolt in
+               flight cannot be kept (its cells are the old sky's): a fresh one grows in its place
+               once the room is moving. */
             resize: () => {
+              const [gw, gh] = grid.current
               grid.current = gridFor(
                 canvas.clientWidth || canvas.width,
                 canvas.clientHeight || canvas.height,
               )
-              rods.current = []
-              setRodCount(0)
-              strike()
+              rods.current = rods.current.map(([x, y]) =>
+                cellAt((x + 0.5) / gw, (y + 0.5) / gh, grid.current),
+              )
+              sky()
             },
             destroy: () => {
               alive = false

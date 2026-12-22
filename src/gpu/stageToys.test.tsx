@@ -9,7 +9,7 @@
  * Most of it is GpuLab's rule for reduced motion, "STILL UNTIL ASKED … Run is somebody choosing
  * to watch it move", and the two things a paused toy owes it:
  *   - it does not start itself. Five toys started the room from `make` (Harmonograph with two
- *     notes as well).
+ *     notes as well), and Lightning from any resize — which also pulled up its rods.
  *   - its still picture follows its controls. Pond's floor and Snowflake's weather were drawn from
  *     a ref that is only written on the NEXT render, so a paused press showed the press before.
  */
@@ -20,6 +20,7 @@ import { BubblesDemo } from './BubblesDemo'
 import { FluidDemo } from './FluidDemo'
 import { HarmonographDemo } from './HarmonographDemo'
 import { KaleidoDemo } from './KaleidoDemo'
+import { LightningDemo } from './LightningDemo'
 import { PondDemo } from './PondDemo'
 import { SnowflakeDemo } from './SnowflakeDemo'
 import { WEATHERS } from './snowflake'
@@ -74,6 +75,10 @@ vi.mock('./fluidEngine', () => ({
         input.splat = null
       },
     }),
+}))
+/* the leader never reports back, so a bolt stays growing */
+vi.mock('./lightningEngine', () => ({
+  createLightning: async () => rec.engine('lightning', { status: async () => null }),
 }))
 vi.mock('../audio/synth', async (original) => ({
   ...(await original<typeof import('../audio/synth')>()),
@@ -152,6 +157,13 @@ async function open(Toy: Toy, running: boolean) {
     view.rerender(<Toy running={r} setRunning={setRunning} onAdapter={() => {}} />)
   return { setRunning, run }
 }
+/** the stage changes shape, and LabStage hears about it the way a browser tells it */
+const reshape = (w: number, h: number) =>
+  act(() => {
+    box.w = w
+    box.h = h
+    for (const seen of observers) seen()
+  })
 const callsOf = (of: string, what: string) =>
   rec.calls.filter((c) => c.of === of && c.what === what)
 const last = <T,>(of: string, what: string) => callsOf(of, what).at(-1)?.args as T
@@ -310,5 +322,51 @@ describe('with motion allowed, today’s opening is kept (a product call, parked
   it.each(OPENERS)('$name lifts a carried-over pause', async ({ Toy }) => {
     const { setRunning } = await open(Toy, false)
     expect(started(setRunning)).toBe(true)
+  })
+})
+
+describe('Lightning on a resize', () => {
+  type Rods = readonly (readonly [number, number])[]
+  /** the planted cell of each rod: the top of its mast */
+  const tops = (rods: Rods) => {
+    const byX = new Map<number, number>()
+    for (const [x, y] of rods) byX.set(x, Math.min(y, byX.get(x) ?? Infinity))
+    return [...byX]
+  }
+
+  it('neither starts the room nor pulls up the rods planted in it', async () => {
+    reduceMotion()
+    const { setRunning } = await open(LightningDemo, false)
+    expect(started(setRunning)).toBe(false)
+
+    /* a rod a quarter of the way across and halfway down */
+    const canvas = document.querySelector('canvas')!
+    fireEvent.pointerDown(canvas, { clientX: 0.25 * box.w, clientY: 0.5 * box.h, pointerId: 1 })
+    fireEvent.pointerUp(canvas, { clientX: 0.25 * box.w, clientY: 0.5 * box.h, pointerId: 1 })
+    await wait(20)
+    expect(tops(last<[unknown, Rods]>('lightning', 'reset')[1])).toHaveLength(1)
+
+    /* the stage turns from landscape to portrait, as a phone does */
+    setRunning.mockClear()
+    rec.calls.length = 0
+    await reshape(400, 500)
+    await wait(20)
+    expect(started(setRunning)).toBe(false)
+
+    const [grid, rods] = last<[readonly [number, number], Rods]>('lightning', 'reset')
+    expect(grid[1]).toBeGreaterThan(grid[0])
+    const planted = tops(rods)
+    expect(planted).toHaveLength(1)
+    const [[x, y]] = planted
+    /* the rod is still where the finger was, within a cell of the new sky */
+    expect(Math.abs((x + 0.5) / grid[0] - 0.25)).toBeLessThanOrEqual(1 / grid[0])
+    expect(Math.abs((y + 0.5) / grid[1] - 0.5)).toBeLessThanOrEqual(1 / grid[1])
+    /* and its mast still reaches down to the ground of the new sky */
+    expect(Math.max(...rods.map(([, yy]) => yy))).toBeGreaterThanOrEqual(grid[1] - 2)
+    expect((screen.getByRole('button', { name: 'Clear rods' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    )
+    /* the still sky was drawn again at its new size */
+    expect(callsOf('lightning', 'frame').length).toBeGreaterThan(0)
   })
 })
