@@ -1735,6 +1735,37 @@ describe('a game moving inside one account after its countdown, before any snaps
     ])
   })
 
+  /* ⚠️ AND A SIBLING THAT ONLY LOOKS UP IS NOT ONE THAT TOOK THE GAME: back in the room, every away
+     is forgotten until it is said again, so the hidden sibling reads as up for a round trip and
+     is followed. That follow once let go of the game paused here, and when the sibling's away
+     came back this tab ran again as if the game had moved: lost with no snapshot, rewound to
+     the last one with some */
+  for (const snaps of [0, 2])
+    it(`a referee whose link blips while its only sibling is hidden, with ${snaps} snapshots sent: back in, it goes on where it was, neither lost nor rewound`, async () => {
+      const { bo, ann, ann2, all } = await annWithCpu()
+      await start(ann, 1)
+      await run(GO_MS)
+      await play(all, snaps)
+      moveOn(ann, 5)
+      await run(300)
+      ann2.hide(true)
+      await run(300)
+      const gos = gosDelivered()
+      relay.cut(ann.sock()!)
+      await until(() => ann.v.link.state.k !== 'in', 500)
+      await until(() => ann.v.link.state.k === 'in', 10_000)
+      await run(BACK_WAIT_MS + 300)
+      expect(stoppedOf(all)).toEqual(all.map((t) => [t.owner, null]))
+      expect(runners(all)).toEqual(['ann'])
+      expect(ann.g.claims).toEqual([{ n: 1, snap: null }])
+      expect(ann.g.score).toBe(5)
+      expect(gosDelivered()).toBe(gos)
+      /* and the game carries on from there */
+      ann.step()
+      await run(100)
+      expect((heardFrom(bo, ANN, 'snap').at(-1)?.b as { s: unknown }).s).toEqual({ score: 6 })
+    })
+
   /* ⚠️ WITH NOBODY ELSE IN THE ROOM NOTHING CROSSES BETWEEN ONE PERSON'S TABS, so a tab that starts
      running then is starting a copy of its own, never taking a game over: the "one person alone"
      test above. Counted as a move, it reported lost the round the other tab was still playing */

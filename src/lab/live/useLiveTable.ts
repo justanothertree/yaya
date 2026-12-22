@@ -612,13 +612,21 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
     const olders = [...room.before].filter((s) => links.get(s) === mine)
     const newers = [...links.keys()].filter((s) => links.get(s) === mine && !room.before.has(s))
     const others = [...links.values()].some((u) => u !== mine)
-    /* my account's game is on another socket of mine from here, so whatever this tab paused is
-       not the game any more. Only with somebody else in the room: alone, the relay carries
-       nothing between my tabs, and each runs a copy of its own */
+    /* following another socket of mine that has said it is shown: my account's game is on it,
+       so whatever this tab paused is not the game any more. ⚠️ SAID, NOT MERELY UP: back in the
+       room every away is forgotten until it is said again, so for a round trip a hidden sibling
+       reads as up and is followed while my paused game is still the only one. Let go then, it
+       came back when the sibling's away did, as a move: lost with no snapshot heard, rewound to
+       the last one with some */
+    const seen = (s: string) => {
+      if (r.away.get(s) === false) r.paused = null
+    }
+    /* follow another socket of mine. Only with somebody else in the room: alone, the relay
+       carries nothing between my tabs, and each runs a copy of its own */
     const toSibling = (s: string) => {
       r.runner = s
       r.sibling = n
-      r.paused = null
+      seen(s)
     }
     if (!ours || sock === null || r.hidden) {
       if (!ours) {
@@ -653,7 +661,10 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
       return show()
     }
     if (others) {
-      if (r.runner !== null && r.runner !== sock && up(r.runner)) return show()
+      if (r.runner !== null && r.runner !== sock && up(r.runner)) {
+        seen(r.runner)
+        return show()
+      }
       const older = olders.find(up)
       if (older !== undefined) {
         toSibling(older)
