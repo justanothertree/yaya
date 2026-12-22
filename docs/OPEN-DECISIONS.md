@@ -2512,10 +2512,13 @@ Looked for and not found: 22 fast visits leave no listener, timer or note behind
 an export makes is let go of, and nothing at 320 or on a phone held sideways is off the edge,
 clipped or under 24px.
 
+Found on the way: beside the Instrument, the Visualiser's "Nothing playing" line lay across the last
+row of modes. It is on the picture now.
+
 **One default to overturn if you disagree:** only taps in the first half second of stopped audio are
 kept. Anything played after that, while it is still stopped, stays silent, because it would all sound
 at once when the audio came back.
 
 **Not covered:** a real phone call on a real iPhone. The stop was made by suspending the audio, and
 whether iOS lets a page start it again by itself afterwards can only be seen there. If it does not,
-the next tap does it, and the stem or export carries on from where it stopped.
+the next note you play does it, and the stem or export carries on from where it stopped.
