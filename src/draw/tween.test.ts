@@ -317,6 +317,53 @@ describe('tweenStrokes', () => {
   })
 })
 
+describe('strokes that move a little, or not at all', () => {
+  it('leaves a stroke that does not move exactly as drawn, corners and all', () => {
+    const v = brush([0.2, 0.8, 0.5, 0.2, 0.8, 0.8])
+    const spray: Stroke = {
+      ...brush(Array.from({ length: 120 }, (_, i) => (i % 2 ? 0.5 : i / 240))),
+      t: 'spray',
+    }
+    for (const t of [0.1, 0.5, 0.9]) {
+      const out = tweenStrokes(
+        [
+          { ...v, f: 0 },
+          { ...spray, f: 0 },
+        ],
+        [
+          { ...v, f: 1 },
+          { ...spray, f: 1 },
+        ],
+        t,
+      )
+      expect(out.map((s) => s.p)).toEqual([v.p, spray.p])
+    }
+  })
+
+  it('moves a stroke of the same length point for point, so its corners are kept', () => {
+    const a = brush([0.2, 0.8, 0.5, 0.2, 0.8, 0.8])
+    const b = brush(a.p.map((n) => n + 0.1))
+    const [mid] = tweenStrokes([a], [b], 0.5)
+    expect(mid.p).toHaveLength(6)
+    mid.p.forEach((n, i) => expect(n).toBeCloseTo(a.p[i] + 0.05, 10))
+  })
+
+  it('does not darken a spray between keys by giving it more dots than either has', () => {
+    const sp = (n: number, y: number): Stroke => ({
+      ...brush(Array.from({ length: n * 2 }, (_, i) => (i % 2 ? y : i / (n * 2)))),
+      t: 'spray',
+    })
+    const [mid] = tweenStrokes([sp(60, 0.3)], [sp(40, 0.6)], 0.5)
+    expect(mid.p.length / 2).toBe(60)
+  })
+
+  it('keeps a tap a tap, so it still paints as a dot between keys', () => {
+    const [mid] = tweenStrokes([brush([0.41, 0.38])], [brush([0.43, 0.37])], 0.5)
+    expect(mid.p).toHaveLength(2)
+    expect(mid.p[0]).toBeCloseTo(0.42, 10)
+  })
+})
+
 describe('keysOf and morphPicture', () => {
   const d: Drawing = {
     v: 1,
@@ -346,6 +393,37 @@ describe('keysOf and morphPicture', () => {
     expect(pic.strokes[0]).toBe(d.strokes[0])
     expect(pic.strokes.every((s) => s.f === undefined)).toBe(true)
     expect(readDrawing(pic)?.strokes.length).toBe(pic.strokes.length)
+  })
+
+  it('stacks every picture as the room stacks a frame, a still stroke drawn after them included', () => {
+    const ground = brush([0, 0.9, 1, 0.9])
+    const bush = brush([0.1, 0.5, 0.9, 0.5], { c: '#22aa66' })
+    const rub: Stroke = { ...brush([0.2, 0.2, 0.4, 0.4]), t: 'eraser' }
+    const art: Drawing = {
+      v: 1,
+      name: 'x',
+      ratio: 1,
+      bg: null,
+      strokes: [
+        ground,
+        brush([0.2, 0.2, 0.3, 0.3], { f: 0 }),
+        brush([0.25, 0.2, 0.35, 0.3], { f: 1 }),
+        /* drawn after the frames, with 🎬 Frames off: over the character on every frame */
+        bush,
+        rub,
+      ],
+    }
+    const k = keysOf(art, [0, 1])
+    const room = (f: number) => art.strokes.filter((s) => s.f === undefined || s.f === f)
+    for (const i of [0, 1])
+      expect(morphPicture(art, k, { from: i, to: i, t: 0 }, false).strokes.map((s) => s.p)).toEqual(
+        room(i).map((s) => s.p),
+      )
+    for (const t of [0.25, 0.5, 0.75]) {
+      const pic = morphPicture(art, k, { from: 0, to: 1, t }, false).strokes
+      expect(pic[0]).toBe(ground)
+      expect(pic.slice(-2)).toEqual([bush, rub])
+    }
   })
 
   it('shows a key exactly as it was drawn', () => {

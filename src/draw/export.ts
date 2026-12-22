@@ -25,7 +25,7 @@ import { gifDelays, morphPicture, MORPH_MOST, type MorphKeys, type MorphStep } f
 
 /** Height from a width — Drawing.ratio is width over height, and reading it the other way round
     has been a bug here twice. @see Drawing.ratio */
-export const sizeOf = (d: Drawing, width: number) => {
+export const sizeOf = (d: Pick<Drawing, 'ratio'>, width: number) => {
   const wh = d.ratio > 0.05 && d.ratio < 20 ? d.ratio : 1
   return { w: Math.max(8, Math.round(width)), h: Math.max(8, Math.round(width / wh)) }
 }
@@ -47,6 +47,22 @@ export const MOTION_WIDTHS: Array<[string, number]> = [
   ['Medium', 480],
   ['Big', 640],
 ]
+
+/**
+ * What a morph GIF may ask the encoder to hold, in bytes.
+ *
+ * ⚠️ HEIGHT DECIDES IT, NOT THE PICTURE COUNT ALONE. GifEncoder keeps every picture that differs
+ * from the last as two bytes a pixel until it finishes, and in a morph nearly every picture
+ * differs. 120 pictures at Big is 46MB on wide paper, 98MB on square and 175MB on Phone 9:16 —
+ * and a Free drawing made on a tall phone is taller still. 96MiB is the frames GIF's own worst
+ * case (60 frames, Big, 9:16, 87MB) with a little room, so a morph asks no more of a phone than
+ * the export beside it already does. Past it, the studio asks for a smaller size.
+ */
+export const MORPH_GIF_BYTES = 96 * 1024 * 1024
+export const morphGifBytes = (ratio: number, width: number, pictures: number) => {
+  const { w, h } = sizeOf({ ratio }, width)
+  return w * h * 2 * pictures
+}
 
 function surface(d: Drawing, width: number, opaque: boolean) {
   const { w, h } = sizeOf(d, width)
@@ -260,6 +276,7 @@ export async function morphGifOf(
 ): Promise<Blob | null> {
   const { eased, width, fps, once } = how
   if (!steps.length || steps.length > MORPH_MOST) return null
+  if (morphGifBytes(base.ratio, width, steps.length) > MORPH_GIF_BYTES) return null
   const first = morphPicture(base, keys, steps[0], eased)
   const s = surface(first, width, true)
   if (!s) return null

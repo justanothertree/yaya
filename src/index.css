@@ -17763,6 +17763,19 @@ a.cz-msg-author:focus-visible {
   width: 100%;
   min-width: 0;
 }
+/* ⚠️ AND IN FULLSCREEN IT SCROLLS. Fullscreen paint is `overflow: hidden` at a fixed height,
+   which is right for a board that fits; the studio is a stage plus six rows of controls, and a
+   phone held sideways is 360px tall — so ⤓ Save GIF sat below an edge nothing could scroll past.
+   A plain column, too, rather than the wide screen's two-column grid, which would have put the
+   studio in the first cell and left the rail's column empty beside it. (0,3,0) on purpose: the
+   rules it overrules are `.paint-wrap:fullscreen` and `.paint-wrap.is-full`, some inside media
+   queries, and a lower specificity would lose to them silently. */
+.paint-wrap.is-morphing:fullscreen,
+.paint-wrap.is-morphing.is-full {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
 .paint-morph-head,
 .paint-morph-play,
 .paint-morph-modes,

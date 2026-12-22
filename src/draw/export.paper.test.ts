@@ -109,7 +109,7 @@ vi.mock('./gif', () => ({
   },
 }))
 
-const { motionGifOf, morphGifOf } = await import('./export')
+const { MORPH_GIF_BYTES, morphGifBytes, motionGifOf, morphGifOf } = await import('./export')
 const { gifDelays, morphSteps } = await import('./tween')
 
 beforeEach(() => {
@@ -177,5 +177,26 @@ describe('how long a morph GIF holds each picture', () => {
     const plain = gifDelays(steps.length, 12)
     expect(held.slice(0, -1)).toEqual(plain.slice(0, -1))
     expect(held[held.length - 1]).toBe(plain[plain.length - 1] + 140)
+  })
+})
+
+describe('how much a morph GIF may ask the encoder to hold', () => {
+  it('counts two bytes a pixel for every picture, at the height the paper gives', () => {
+    expect(morphGifBytes(9 / 16, 640, 120)).toBe(640 * 1138 * 2 * 120)
+    expect(morphGifBytes(9 / 16, 640, 120)).toBeGreaterThan(MORPH_GIF_BYTES)
+    expect(morphGifBytes(9 / 16, 480, 120)).toBeLessThan(MORPH_GIF_BYTES)
+  })
+
+  it('refuses one too tall to hold before it encodes a single picture', async () => {
+    const steps = morphSteps(2, 59, 'loop')
+    expect(steps).toHaveLength(120)
+    const out = await morphGifOf(
+      { ratio: 9 / 16, bg: '#00ff00', name: 'm' },
+      { still: [], keys: [[brush(0)], [brush(1)]] },
+      steps,
+      { eased: true, width: 640, fps: 12, once: false },
+    )
+    expect(out).toBeNull()
+    expect(seen).toEqual([])
   })
 })

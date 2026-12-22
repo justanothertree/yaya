@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { MOTION_WIDTHS, fileNameFor, morphGifOf, save, sizeLabel } from './export'
+import {
+  MORPH_GIF_BYTES,
+  MOTION_WIDTHS,
+  fileNameFor,
+  morphGifBytes,
+  morphGifOf,
+  save,
+  sizeLabel,
+} from './export'
 import { MORPH_PRESETS } from './morphPresets'
 import { loopFrames, paintDrawing, type Drawing } from './strokes'
 import {
@@ -134,26 +142,53 @@ export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => voi
     paintDrawing(ctx, picture, w, h)
   }, [picture, stageWidth, base.ratio])
 
-  /* a made file belongs to the settings it was made with; change one and it is not that file */
+  /* a made file belongs to the settings it was made with; change one and it is not that file —
+     so "Saved, 412 KB." goes too, and the line that says how long a lap is comes back */
   useEffect(() => {
     setTrouble(null)
+    setMade(null)
   }, [source, mode, each, fps, eased, width])
   useEffect(() => () => void (made && URL.revokeObjectURL(made.url)), [made])
 
+  /**
+   * ⚠️ A REF FOR onClose, AND FOCUS ONCE. The room passes an inline arrow, so onClose is a new
+   * function on every render of the room — and an effect that depended on it moved focus back to
+   * ← Back every time a replay ticked or a friend's stroke arrived. dialogContract.ts records the
+   * same bug and the same fix.
+   */
+  const close = useRef(onClose)
+  close.current = onClose
   const back = useRef<HTMLButtonElement>(null)
+  const root = useRef<HTMLElement>(null)
   useEffect(() => {
     back.current?.focus()
+  }, [])
+  useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || busy) return
+      if (e.key !== 'Escape' || busy || e.defaultPrevented) return
       const t = e.target as HTMLElement | null
       if (t && t.tagName === 'SELECT') return
-      onClose()
+      /* ⚠️ ONLY AN ESCAPE MEANT FOR THE STUDIO. The help overlay and the settings menu listen on
+         the window too; an Escape that closes one of them must not take the studio with it */
+      if (t && t !== document.body && !root.current?.contains(t)) return
+      close.current()
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [onClose, busy])
+  }, [busy])
+
+  /* ⚠️ LEAVING THE ROOM MID-EXPORT STOPS IT. Otherwise the file still downloaded in whatever room
+     was open by then, and its preview URL was made after the last cleanup and never released. */
+  const alive = useRef(true)
+  useEffect(
+    () => () => {
+      alive.current = false
+    },
+    [],
+  )
 
   const tooMany = count > MORPH_MOST
+  const tooBig = !tooMany && morphGifBytes(base.ratio, width, count) > MORPH_GIF_BYTES
   const run = async () => {
     setPlaying(false)
     setMade(null)
@@ -165,16 +200,23 @@ export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => voi
         keys,
         steps,
         { eased, width, fps, once: mode === 'once' },
-        (a, b) => setBusy(`Picture ${a} of ${b}…`),
+        (a, b) => {
+          if (!alive.current) throw new Error('left')
+          setBusy(`Picture ${a} of ${b}…`)
+        },
       )
+      if (!alive.current) return
       if (!blob) {
         setTrouble('This browser could not make the GIF.')
         return
       }
       save(blob, fileNameFor({ ...art, name: `${base.name || 'drawing'} morph` }, 'gif'))
       setMade({ url: URL.createObjectURL(blob), bytes: blob.size })
+    } catch {
+      /* out of memory on a big one, most likely — say so rather than going quiet */
+      if (alive.current) setTrouble('The GIF could not be made. Try a smaller size.')
     } finally {
-      setBusy(null)
+      if (alive.current) setBusy(null)
     }
   }
 
@@ -183,7 +225,7 @@ export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => voi
   const seconds = Math.round((count / fps) * 10) / 10
 
   return (
-    <section className="paint-morph" aria-label="Morph">
+    <section ref={root} className="paint-morph" aria-label="Morph">
       <div className="paint-morph-head">
         <button ref={back} className="btn is-on" onClick={onClose} disabled={!!busy}>
           ← Back to drawing
@@ -317,7 +359,7 @@ export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => voi
             </button>
           ))}
         </span>
-        <button className="btn" onClick={run} disabled={!!busy || tooMany || count < 2}>
+        <button className="btn" onClick={run} disabled={!!busy || tooMany || tooBig || count < 2}>
           ⤓ Save GIF
         </button>
         <span className="muted paint-morph-says" role="status">
@@ -325,9 +367,11 @@ export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => voi
             trouble ??
             (tooMany
               ? `${count} pictures is more than one GIF can hold here (${MORPH_MOST}). Use fewer frames.`
-              : made
-                ? `Saved, ${sizeLabel(made.bytes)}.`
-                : `${count} pictures, ${seconds} seconds a lap.`)}
+              : tooBig
+                ? `${count} pictures this size is more than one GIF can hold here. Pick a smaller size or fewer in-betweens.`
+                : made
+                  ? `Saved, ${sizeLabel(made.bytes)}.`
+                  : `${count} pictures, ${seconds} seconds a lap.`)}
         </span>
       </div>
       {made && (

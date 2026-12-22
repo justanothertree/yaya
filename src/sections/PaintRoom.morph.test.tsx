@@ -103,4 +103,19 @@ describe('〰 Morph in the paint room', () => {
     await act(settle)
     expect(paintSession.restore()?.strokes.length).toBe(2)
   })
+
+  it('closes the Download panel when it opens, rather than stacking under it', async () => {
+    paintSession.keep({
+      strokes: [s(0, 0.1), s(1, 0.3)],
+      bg: null,
+      hidden: [],
+      layerNames: [],
+    })
+    const { container } = render(<PaintRoom viewer={VISITOR} />)
+    fireEvent.click(screen.getByRole('button', { name: /Download/ }))
+    expect(container.querySelector('.paint-save-head')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '〰 Morph' }))
+    expect(screen.getByRole('region', { name: 'Morph' })).toBeTruthy()
+    expect(container.querySelector('.paint-save-head')).toBeNull()
+  })
 })

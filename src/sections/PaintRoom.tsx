@@ -3750,7 +3750,13 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
             ref={morphOpener}
             className="btn"
             onClick={() => {
+              /* the studio takes the room over, so whatever else was open steps aside: a replay
+                 ticking behind it, a creature walking (whose keys would eat the sliders'
+                 arrows), and the Download panel with its own GIF */
               setPlaying(false)
+              setReplayAt(null)
+              setTrying(false)
+              setSaving(null)
               setSel([])
               setMorphing({ ...drawingRef.current })
             }}

@@ -16,6 +16,10 @@ import { pictureCount } from './tween'
 
 const made: Array<{ steps: number; fps: number; width: number; eased: boolean; once: boolean }> = []
 const saved: string[] = []
+/** set to hold an export open part-way, as a big one is for seconds — or after its last picture */
+let hold: Promise<void> | null = null
+let tail: Promise<void> | null = null
+let finished = false
 vi.mock('./export', async (load) => {
   const real = await load<typeof import('./export')>()
   return {
@@ -29,6 +33,12 @@ vi.mock('./export', async (load) => {
     ) => {
       made.push({ steps: steps.length, ...how })
       onStep?.(1, steps.length)
+      if (hold) {
+        await hold
+        onStep?.(2, steps.length)
+        finished = true
+      }
+      if (tail) await tail
       return new Blob([new Uint8Array(2048)], { type: 'image/gif' })
     },
     save: (_b: Blob, name: string) => void saved.push(name),
@@ -41,6 +51,9 @@ afterEach(() => {
   cleanup()
   made.length = 0
   saved.length = 0
+  hold = null
+  tail = null
+  finished = false
   vi.useRealTimers()
 })
 
@@ -211,5 +224,85 @@ describe('the morph studio', () => {
     fireEvent.click(screen.getByRole('button', { name: '← Back to drawing' }))
     expect(onClose).toHaveBeenCalledTimes(2)
     expect(JSON.stringify(art)).toBe(before)
+  })
+
+  it('keeps focus where it is when the room re-renders under it', () => {
+    stillPlease()
+    const art = drawing(2)
+    const { rerender } = render(<MorphStudio art={art} onClose={() => {}} />)
+    expect(document.activeElement?.textContent).toBe('← Back to drawing')
+    scrub().focus()
+    /* the room passes a new arrow every render — a replay ticking, a friend's stroke arriving */
+    rerender(<MorphStudio art={art} onClose={() => {}} />)
+    rerender(<MorphStudio art={art} onClose={() => {}} />)
+    expect(document.activeElement).toBe(scrub())
+  })
+
+  it('leaves an Escape meant for something else on the page alone', () => {
+    stillPlease()
+    const onClose = vi.fn()
+    render(<MorphStudio art={drawing(2)} onClose={onClose} />)
+    const menu = document.body.appendChild(document.createElement('button'))
+    try {
+      fireEvent.keyDown(menu, { key: 'Escape' })
+      expect(onClose).not.toHaveBeenCalled()
+      fireEvent.keyDown(scrub(), { key: 'Escape' })
+      expect(onClose).toHaveBeenCalledTimes(1)
+    } finally {
+      menu.remove()
+    }
+  })
+
+  it('stops saying it saved once a setting changes, and says how long a lap is again', async () => {
+    stillPlease()
+    render(<MorphStudio art={drawing(3)} onClose={() => {}} />)
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: '⤓ Save GIF' })))
+    expect(screen.getByRole('status').textContent).toBe('Saved, 2 KB.')
+    expect(document.querySelector('.paint-save-made img')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '↔ Ping-pong' }))
+    expect(screen.getByRole('status').textContent).toBe(
+      `${pictureCount(3, 6, 'pingpong')} pictures, ${Math.round((pictureCount(3, 6, 'pingpong') / 12) * 10) / 10} seconds a lap.`,
+    )
+    expect(document.querySelector('.paint-save-made img')).toBeNull()
+  })
+
+  it('stops making the GIF when the room is left halfway through, and downloads nothing', async () => {
+    stillPlease()
+    let release = () => {}
+    hold = new Promise<void>((r) => (release = r))
+    const { unmount } = render(<MorphStudio art={drawing(3)} onClose={() => {}} />)
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: '⤓ Save GIF' })))
+    expect(made).toHaveLength(1)
+    unmount()
+    release()
+    await act(async () => void (await new Promise((r) => setTimeout(r, 0))))
+    expect(finished).toBe(false)
+    expect(saved).toEqual([])
+  })
+
+  it('downloads nothing when the room is left after the last picture but before the file', async () => {
+    stillPlease()
+    let release = () => {}
+    tail = new Promise<void>((r) => (release = r))
+    const { unmount } = render(<MorphStudio art={drawing(3)} onClose={() => {}} />)
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: '⤓ Save GIF' })))
+    unmount()
+    release()
+    await act(async () => void (await new Promise((r) => setTimeout(r, 0))))
+    expect(saved).toEqual([])
+  })
+
+  it('asks for a smaller size when the GIF would be too tall to hold, rather than trying', () => {
+    stillPlease()
+    /* Phone 9:16 paper, and 20 frames looping with 5 in-betweens each — 120 pictures */
+    render(<MorphStudio art={drawing(20, { ratio: 9 / 16 })} onClose={() => {}} />)
+    fireEvent.change(dial(/Between/), { target: { value: '5' } })
+    expect(readout()).toMatch(/ \/ 120/)
+    const save = () => screen.getByRole('button', { name: '⤓ Save GIF' }) as HTMLButtonElement
+    fireEvent.click(screen.getByRole('button', { name: 'Big' }))
+    expect(save().disabled).toBe(true)
+    expect(screen.getByRole('status').textContent).toMatch(/Pick a smaller size/)
+    fireEvent.click(screen.getByRole('button', { name: 'Medium' }))
+    expect(save().disabled).toBe(false)
   })
 })

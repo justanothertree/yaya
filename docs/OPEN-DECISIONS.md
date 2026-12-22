@@ -2404,3 +2404,8 @@ before and after.
 - **40c. A "Once" GIF still loops.** Viewers and chat apps loop GIFs whatever the file asks, so
   its last key is held for 1.4 s (the hold a Replay GIF already uses) rather than trying for a
   file that plays once. _Default taken: hold, then loop._
+- **40d. A morph GIF is capped by the memory it needs, not only by its count.** The encoder keeps
+  two bytes a pixel per picture until it finishes, so 120 pictures at Big is 46MB on wide paper
+  and 175MB on Phone 9:16. Past 96MiB (the frames GIF's own worst case, 87MB, with a little room)
+  ⤓ Save GIF steps down and asks for a smaller size or fewer in-betweens. _Default taken: refuse
+  and say so._ Thinning the pictures or encoding in pieces are both possible; neither is built.

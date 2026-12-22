@@ -32,11 +32,12 @@ export const MORPH_FPS_MAX = 30
 /**
  * The most pictures one morph may have.
  *
- * ⚠️ A MEMORY BOUND, AND IT ALSO KEEPS THE GIF'S LONGEST HOLD SAFE. The encoder keeps every frame
- * as two bytes a pixel until it finishes, so 120 pictures at the biggest size (640 wide) is about
- * 50MB at worst — and a hold folded from identical pictures can be at most 120 × 50 hundredths
- * (two frames a second), 6,000, far inside the 16-bit delay a GIF can carry. Without a cap, ten
- * keys in a ping-pong with twenty-four in-betweens each is 450 pictures.
+ * ⚠️ A BOUND ON THE COUNT, AND IT KEEPS THE GIF'S LONGEST HOLD SAFE: a hold folded from identical
+ * pictures can be at most 120 × 50 hundredths (two frames a second), 6,000, far inside the 16-bit
+ * delay a GIF can carry. Without a cap, ten keys in a ping-pong with twenty-four in-betweens each
+ * is 450 pictures. ⚠️ IT IS NOT THE MEMORY BOUND — that depends on the paper's height, and
+ * MORPH_GIF_BYTES in export.ts is the one that asks. (This said "about 50MB at worst", which held
+ * only for paper twice as wide as it is tall; a review measured 175MB on Phone 9:16.)
  */
 export const MORPH_MOST = 120
 
@@ -309,25 +310,50 @@ function coming(s: Stroke, t: number): Stroke | null {
 export function tweenStrokes(a: Stroke[], b: Stroke[], t: number): Stroke[] {
   if (t <= 0) return a
   if (t >= 1) return b
-  const out: Stroke[] = []
-  const push = (s: Stroke | null) => {
-    if (s) out.push(s)
+  return tweenRanked(a, b, t).map(([s]) => s)
+}
+
+/** An in-between stroke, and the drawn stroke whose place in the drawing it takes. */
+type Ranked = [stroke: Stroke, from: Stroke]
+
+function tweenRanked(a: Stroke[], b: Stroke[], t: number): Ranked[] {
+  if (t <= 0) return a.map((s) => [s, s])
+  if (t >= 1) return b.map((s) => [s, s])
+  const out: Ranked[] = []
+  const push = (s: Stroke | null, from: Stroke) => {
+    if (s) out.push([s, from])
   }
   for (const [x, y] of pairStrokes(a, b)) {
-    if (x && !y) push(going(x, t))
-    else if (!x && y) push(coming(y, t))
+    if (x && !y) push(going(x, t), x)
+    else if (!x && y) push(coming(y, t), y)
     else if (x && y) {
+      /* the drawing's own order is a's until halfway and b's after, as the stroke itself is */
+      const from = t < 0.5 ? x : y
       if (!sameShape(x, y)) {
         /* nothing in common to move along: the classic dissolve, each where it was drawn */
-        push(x.a * (1 - t) >= FAINT ? { ...x, a: x.a * (1 - t) } : null)
-        push(y.a * t >= FAINT ? { ...y, a: y.a * t } : null)
+        push(x.a * (1 - t) >= FAINT ? { ...x, a: x.a * (1 - t) } : null, x)
+        push(y.a * t >= FAINT ? { ...y, a: y.a * t } : null, y)
         continue
       }
       let p: number[]
       if (isPath(x.t)) {
-        const n = pathPoints(x, y)
-        const px = resample(x.p, n)
-        let py = resample(y.p, n)
+        /* ⚠️ POINT FOR POINT WHEN THE COUNTS AGREE — a stroke moved, turned or scaled keeps every
+           vertex and every texture seed that hangs off a point's index, and one that did not move
+           at all comes out exactly as drawn. Resampled, a carried stroke lost its corners (a V's
+           tip sat 12% of the paper low on every in-between) and a spray doubled its dots, so it
+           flickered between keys that agreed about it exactly. Only paths of different lengths
+           are resampled — a spray to the longer count, never double it, because it paints dots
+           per point and twice the points is twice as dark. */
+        const nx = x.p.length / 2
+        const ny = y.p.length / 2
+        const n =
+          nx === ny
+            ? nx
+            : x.t === 'spray' || y.t === 'spray'
+              ? Math.max(2, nx, ny)
+              : pathPoints(x, y)
+        const px = nx === n ? x.p : resample(x.p, n)
+        let py = ny === n ? y.p : resample(y.p, n)
         if (turnable(x) && turnable(y)) {
           const end = px.length - 2
           const d = (i: number, q: number[], j: number) =>
@@ -350,13 +376,13 @@ export function tweenStrokes(a: Stroke[], b: Stroke[], t: number): Stroke[] {
         const s: Stroke = { ...x, p, w, a: lerp(x.a, y.a, t), c: mixColour(x.c, y.c, t) }
         if (e) s.e = e
         else delete s.e
-        out.push(s)
+        out.push([s, from])
         continue
       }
       /* the same shape in two different looks — a box becoming a circle, a brush becoming a
          pencil, words changing — so both ride the shared shape and swap over as it travels */
-      push(x.a * (1 - t) >= FAINT ? { ...x, p, w, a: x.a * (1 - t) } : null)
-      push(y.a * t >= FAINT ? { ...y, p, w, a: y.a * t } : null)
+      push(x.a * (1 - t) >= FAINT ? { ...x, p, w, a: x.a * (1 - t) } : null, x)
+      push(y.a * t >= FAINT ? { ...y, p, w, a: y.a * t } : null, y)
     }
   }
   return out
@@ -368,6 +394,11 @@ export type MorphKeys = {
   still: Stroke[]
   /** one list per key, in order */
   keys: Stroke[][]
+  /**
+   * Where each stroke sits in the drawing, so a picture stacks them as the room does. Absent for
+   * the examples, which are written still-first and so need nothing else.
+   */
+  order?: ReadonlyMap<Stroke, number>
 }
 
 /**
@@ -380,14 +411,20 @@ export type MorphKeys = {
 export function keysOf(d: Drawing, frames: number[]): MorphKeys {
   const still = d.strokes.filter((s) => s.f === undefined)
   const keys = frames.map((f) => d.strokes.filter((s) => s.f === f))
-  return { still, keys }
+  return { still, keys, order: new Map(d.strokes.map((s, i) => [s, i])) }
 }
 
 /**
  * The drawing to paint for one picture of a morph.
  *
  * ⚠️ A FLAT DRAWING, with no frame on any stroke, so paintDrawing paints all of it and the onion
- * skin has nothing to reach for. The still strokes go first, as they would on any frame.
+ * skin has nothing to reach for.
+ *
+ * ⚠️ AND STACKED IN THE DRAWING'S OWN ORDER, which is what the room paints on any frame: every
+ * stroke for that frame, frameless or not, in the order it was drawn. This used to put the still
+ * strokes first, which is only the same when the background was drawn first — a bush drawn after
+ * the frames, over a character, went behind it, and a frameless eraser drawn after the frames
+ * stopped rubbing anything out, so the morph's keys disagreed with the frames they were.
  */
 export function morphPicture(
   base: Pick<Drawing, 'ratio' | 'bg' | 'name'>,
@@ -398,18 +435,28 @@ export function morphPicture(
   const a = m.keys[step.from] ?? []
   const b = m.keys[step.to] ?? []
   const t = eased ? ease(step.t) : step.t
-  const moving = step.from === step.to ? a : tweenStrokes(a, b, t)
+  const moving: Ranked[] = step.from === step.to ? a.map((s) => [s, s]) : tweenRanked(a, b, t)
   const flat = (s: Stroke): Stroke => {
     if (s.f === undefined) return s
     const c = { ...s }
     delete c.f
     return c
   }
+  /* without an order (the examples) the still strokes rank first and everything keeps its place */
+  const all = [
+    ...m.still.map((s, i) => ({ s, r: m.order?.get(s) ?? -1, i })),
+    ...moving.map(([s, from], i) => ({
+      s: flat(s),
+      r: m.order?.get(from) ?? 0,
+      i: m.still.length + i,
+    })),
+  ]
+  all.sort((p, q) => p.r - q.r || p.i - q.i)
   return {
     v: 1,
     name: base.name,
     ratio: base.ratio,
     bg: base.bg,
-    strokes: [...m.still, ...moving.map(flat)],
+    strokes: all.map((x) => x.s),
   }
 }
