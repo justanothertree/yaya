@@ -63,18 +63,25 @@ function surface(d: Drawing, width: number, opaque: boolean) {
  * a background painted into the picture would be rubbed out along with the paint. So every
  * renderer has to lay it down itself, and this is the only place that decides what "no paper"
  * means for a file: transparent in a PNG, and white in a GIF, which cannot do both.
+ *
+ * ⚠️ AND IT IS LAID AFTER THE PICTURE, UNDERNEATH IT. It used to go down first — and paintDrawing
+ * begins by clearing the canvas, so the paper was wiped before a stroke was drawn. Every GIF this
+ * room ever exported came out on BLACK (the encoder ignores alpha, and cleared is 0,0,0,0) and
+ * every PNG lost its paper colour; measured on 22 Dec 2026, a red-papered drawing's corner pixel
+ * read [0,0,0,255] in the GIF and [0,0,0,0] in the PNG. `destination-over` paints only where the
+ * picture is not, which is also exactly what an eraser has left: rubbed-out paint shows paper.
  */
 function paper(
   ctx: CanvasRenderingContext2D,
-  d: Drawing,
+  d: Pick<Drawing, 'bg'>,
   w: number,
   h: number,
   fallback: string | null,
 ) {
-  ctx.clearRect(0, 0, w, h)
   const fill = d.bg ?? fallback
   if (!fill) return
   ctx.save()
+  ctx.globalCompositeOperation = 'destination-over'
   ctx.fillStyle = fill
   ctx.fillRect(0, 0, w, h)
   ctx.restore()
@@ -84,10 +91,10 @@ function paper(
 export async function stillOf(d: Drawing, width: number): Promise<Blob | null> {
   const s = surface(d, width, false)
   if (!s) return null
-  paper(s.ctx, d, s.w, s.h, null)
   /* the last frame of an animation is not "the picture" — the first is what it is a picture OF,
      and is what its thumbnail shows everywhere else on the site */
   paintDrawing(s.ctx, d, s.w, s.h, { frame: 0 })
+  paper(s.ctx, d, s.w, s.h, null)
   return new Promise((done) => s.c.toBlob((b) => done(b), 'image/png'))
 }
 
@@ -205,9 +212,6 @@ export async function motionGifOf(
   const enc = new GifEncoder(w, h)
 
   for (let i = 0; i < plan.steps; i++) {
-    /* ⚠️ Opaque, always. GIF's one transparent index means "leave what was underneath", which
-       cannot express an eraser — and a picture being drawn is the one thing that erases. */
-    paper(ctx, d, w, h, '#ffffff')
     if (plan.kind === 'frames') {
       paintDrawing(ctx, d, w, h, { frame: i })
     } else {
@@ -215,6 +219,9 @@ export async function motionGifOf(
       const k = Math.max(1, Math.round(((i + 1) * d.strokes.length) / plan.steps))
       paintDrawing(ctx, { ...d, strokes: d.strokes.slice(0, k) }, w, h)
     }
+    /* ⚠️ Opaque, always. GIF's one transparent index means "leave what was underneath", which
+       cannot express an eraser — and a picture being drawn is the one thing that erases. */
+    paper(ctx, d, w, h, '#ffffff')
     const last = i === plan.steps - 1
     enc.add(
       ctx.getImageData(0, 0, w, h).data,
