@@ -921,10 +921,17 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
    * ⚠️ Ignored while a control has focus, or pressing H after clicking a slider would toggle
    * the panel out from under the thing you were adjusting. Bare keys, no modifiers, for the
    * reason the instrument's layout documents.
+   *
+   * ⚠️ AND NOT WHILE THE INSTRUMENT IS ON THE PAGE, WHERE A LETTER IS A NOTE (22 Dec 2026). The room
+   * draws this panel beside its keys, and the pop-out floats over them. H is the G♯ in the lower
+   * row, so playing it folded the controls away and back; F sits between two black keys and plays
+   * nothing, so a slip between them threw the room into fullscreen in the middle of a phrase. Both
+   * are buttons here as well. Asked at the press, because the pop-out outlives the room.
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (document.querySelector('.inst-keys')) return
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
       if (e.key === 'h' || e.key === 'H') setPanel((v) => !v)
@@ -2423,7 +2430,9 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                  splits them exactly this way. Found by scripts/mobile-audit.js, which reported
                  both of these in every room the visualiser floats over. */
               aria-label={showPanel ? 'Hide the controls' : 'Show the controls'}
-              title={showPanel ? 'Hide the controls (H)' : 'Show the controls (H)'}
+              title={
+                (showPanel ? 'Hide the controls' : 'Show the controls') + (embedded ? '' : ' (H)')
+              }
             >
               {showPanel ? '▴' : '▾'}
             </button>
@@ -2431,7 +2440,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               className="btn viz-icon"
               onClick={goFull}
               aria-label={full ? 'Leave fullscreen' : 'Fullscreen'}
-              title={full ? 'Leave fullscreen (F)' : 'Fullscreen (F)'}
+              title={(full ? 'Leave fullscreen' : 'Fullscreen') + (embedded ? '' : ' (F)')}
             >
               {full ? '⤡' : '⛶'}
             </button>
@@ -2558,7 +2567,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                   setDucked(false)
                   setPanel(false)
                 }}
-                title="Hide the controls (H)"
+                title={'Hide the controls' + (embedded ? '' : ' (H)')}
                 aria-label="Hide the controls"
               >
                 ⬇

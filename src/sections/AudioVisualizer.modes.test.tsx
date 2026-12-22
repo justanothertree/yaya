@@ -350,3 +350,34 @@ describe('switching modes', () => {
     )
   })
 })
+
+describe('H and F', () => {
+  const shut = () => screen.queryByRole('button', { name: 'Show the controls' }) !== null
+
+  it('fold the controls away and fill the screen on the page of its own', () => {
+    const full = vi.fn(async () => {})
+    render(<AudioVisualizer />)
+    document.querySelector<HTMLElement>('.viz-stage')!.requestFullscreen = full
+    fireEvent.keyDown(document.body, { key: 'h' })
+    expect(shut()).toBe(true)
+    fireEvent.keyDown(document.body, { key: 'f' })
+    expect(full).toHaveBeenCalledTimes(1)
+  })
+
+  it('are left to the Instrument while its keys are on the page, where letters are notes', () => {
+    const full = vi.fn(async () => {})
+    render(
+      <>
+        <div className="inst-keys" />
+        <AudioVisualizer embedded />
+      </>,
+    )
+    document.querySelector<HTMLElement>('.viz-stage')!.requestFullscreen = full
+    fireEvent.keyDown(document.body, { key: 'h' })
+    fireEvent.keyDown(document.body, { key: 'f' })
+    expect(shut()).toBe(false)
+    expect(full).not.toHaveBeenCalled()
+    /* and it does not say it answers to them */
+    expect(document.querySelector('[title*="(H)"], [title*="(F)"]')).toBeNull()
+  })
+})

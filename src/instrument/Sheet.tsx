@@ -1,4 +1,4 @@
-import { useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useDialogContract } from '../ui/dialogContract'
 
@@ -17,6 +17,8 @@ import { useDialogContract } from '../ui/dialogContract'
  * the echo up and press Z to hear it, which is how the effects were tuned when they sat inline.
  * Typing into a text box in here does not play, by the room's own rule about text entry.
  */
+const stay = () => {}
+
 export function Sheet({
   title,
   onClose,
@@ -28,7 +30,27 @@ export function Sheet({
 }) {
   const box = useRef<HTMLDivElement | null>(null)
   const titleId = useId()
-  useDialogContract(box, onClose)
+  /* everything a dialog owes a keyboard but Escape, which is below */
+  useDialogContract(box, stay)
+  /**
+   * ⚠️ ESCAPE CLOSES THE SHEET AND NOTHING UNDER IT (22 Dec 2026). The part's panel and the note
+   * editor listen on window for Escape too, so closing a sheet opened over them closed all three.
+   * In the capture phase, which is asked before any of them. A dialog opened from in here (naming a
+   * rig) is on top of the sheet, and is left its own.
+   */
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  useEffect(() => {
+    const first = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const open = document.querySelectorAll('[role="dialog"][aria-modal="true"]')
+      if (open[open.length - 1] !== box.current) return
+      e.stopPropagation()
+      closeRef.current()
+    }
+    window.addEventListener('keydown', first, { capture: true })
+    return () => window.removeEventListener('keydown', first, { capture: true })
+  }, [])
   return createPortal(
     <div
       className="inst-sheet-back"
