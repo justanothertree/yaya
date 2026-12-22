@@ -166,6 +166,51 @@ describe('the morph on a GPU', () => {
     expect(e.draws).toBe(drawn)
   })
 
+  it('draws nothing more behind the veil when the stage is resized, as when it plays', async () => {
+    /* LabStage's own observer on the stage's box: the one path to a frame that is not the room's */
+    const watching: { cb: () => void; el?: Element }[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        w: { cb: () => void; el?: Element }
+        constructor(cb: () => void) {
+          this.w = { cb }
+          watching.push(this.w)
+        }
+        observe(el: Element) {
+          this.w.el = el
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    const { fail } = fakeGpu()
+    render(<Room start={false} />)
+    await waitFor(() => expect(veil()).toBeNull())
+    const e = engines.at(-1)!
+    const stage = document.querySelector('.lab-canvas')!
+    let width = 400
+    Object.defineProperty(stage, 'clientWidth', { configurable: true, get: () => width })
+    Object.defineProperty(stage, 'clientHeight', { configurable: true, get: () => 300 })
+    const resize = (to: number) => {
+      width = to
+      act(() => watching.filter((w) => w.el === stage).forEach((w) => w.cb()))
+    }
+    /* the control: paused and working, a new size is the same frame drawn again at that size */
+    const opened = e.draws
+    resize(500)
+    expect(e.draws).toBe(opened + 1)
+
+    act(() => {
+      fail('a pipeline the morph broke')
+    })
+    await waitFor(() => expect(veil()?.textContent).toMatch(/Something went wrong/))
+    const drawn = e.draws
+    resize(600)
+    resize(700)
+    expect(e.draws).toBe(drawn)
+  })
+
   it('carries no fps badge, because it draws when its frame changes and its Speed says how often', async () => {
     fakeGpu()
     render(<Room start />)

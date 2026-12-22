@@ -188,6 +188,19 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const aim = useRef<Aim | null>(null)
 
   const live = phase.kind === 'running'
+  /**
+   * ⚠️ AND NOT FROM LabStage'S OWN RESIZE EITHER, once the stage has failed or been lost. Its
+   * ResizeObserver asks for a frame whenever the box changes, without asking whether the veil is
+   * up — so a window resized behind "Something went wrong" submitted one more frame to the broken
+   * device (measured in the review, headless Chromium, 22 Dec 2026). Set as the phase arrives,
+   * not on the render after it. ⚠️ NOT "ONLY WHILE RUNNING": LabStage draws the first frame
+   * before it says 'running', and that frame is the one a paused stage shows.
+   */
+  const broken = useRef(false)
+  const onPhase = useCallback((p: Phase) => {
+    broken.current = p.kind === 'lost' || p.kind === 'failed'
+    setPhase(p)
+  }, [])
 
   /**
    * The stage follows the drawings, the frame, the style and the tint; the engine draws only if
@@ -446,7 +459,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         label={stageLabel}
         running={running}
         onAdapter={onAdapter}
-        onPhase={setPhase}
+        onPhase={onPhase}
         showFps={false}
         make={async ({ device, context, format, canvas }) => {
           const e = await createMorph(device, context, format, canvas)
@@ -456,8 +469,11 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
           e.show(n.step, n.t, n.style, n.colour)
           engine.current = e
           return {
-            /* the clock moves on its own loop; the stage's only asks for a drawing, if one is due */
-            frame: () => e.frame(),
+            /* the clock moves on its own loop; the stage's only asks for a drawing, if one is due
+               — and never of a device that has said it is broken */
+            frame: () => {
+              if (!broken.current) e.frame()
+            },
             resize: () => e.resize(),
             destroy: () => {
               e.destroy()
