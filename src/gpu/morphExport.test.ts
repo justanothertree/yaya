@@ -24,6 +24,7 @@ import {
   cellAt,
   fileName,
   gifDelay,
+  gifOff,
   gifPlan,
   makeGif,
   makeSheet,
@@ -391,6 +392,22 @@ describe('the GIF’s timing', () => {
     for (let fps = FPS.min; fps <= FPS.max; fps++) {
       expect(Number.isInteger(gifDelay(fps))).toBe(true)
       expect(gifDelay(fps)).toBeGreaterThanOrEqual(2)
+    }
+  })
+
+  it('is the stage’s speed exactly only where a frame is a whole number of hundredths', () => {
+    /* a frame at f fps is 100 / f hundredths, so the GIF keeps time with the stage just where
+       that is whole — 1, 2, 4, 5, 10, 20, 25, 50 — and is off by something everywhere else */
+    for (let fps = FPS.min; fps <= GIF_FPS_MOST; fps++)
+      expect(gifOff(fps) === 0, `${fps} fps`).toBe(100 % fps === 0)
+    /* and by how much, in percent of the stage's lap: 3 hundredths against 2.5 at 40 fps is 20%
+       longer; against 3.45 at 29 fps, 13% shorter; 8 against 8.33 at 12 fps, 4% shorter */
+    expect([40, 29, 12].map(gifOff)).toEqual([20, -13, -4])
+    /* what the panel's lap figure says agrees: a GIF lap over the stage's, less one */
+    for (const fps of [12, 29, 40]) {
+      const p = { keys: 3, frames: 24, fps, mode: 'loop' as const }
+      const stage = totalFrames(p) / fps
+      expect((gifPlan(p).seconds / stage - 1) * 100).toBeCloseTo(gifOff(fps), 9)
     }
   })
 

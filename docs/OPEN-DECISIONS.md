@@ -2436,6 +2436,7 @@ the brief; each has a default that is built, and each can be changed without tou
 | 37o | On the main thread, not in a worker          | **Built: sliced; finish() still blocks.** Open.          |
 | 37p | A still stretch past 655 s in a GIF          | **Built: cut to 655 s, said after.** Open.               |
 | 37q | Drawing on while an export runs              | **Default: the file is the morph at the press.** Open.   |
+| 37r | When a GIF's speed is worth a sentence       | **Default: more than 5% from the stage's.** Open.        |
 
 **37a.** B opens in Sky so the toy opens exactly as it did. Every new keyframe takes the swatch
 after the last pad's (C Coral, D Gold, …), so the blend shows the moment there are three. The
@@ -2503,8 +2504,13 @@ ceiling, or a size the person chooses.
 
 **37j.** When a morph has more frames than the ceiling, each step keeps the same number of frames,
 spread evenly with both ends always kept, so every drawing is in the file. Each kept frame is held
-until the next would show, so the file runs exactly as long as the stage at that speed. The room
-says so before anything is made, and a sweep of every K, F and mode checks all of it. The
+until the next would show, so thinning takes nothing off the lap: the file runs as long as the
+GIF's own frame time allows, which is whole hundredths of a second (37k). The room says so before
+anything is made, and a sweep of every K, F and mode checks all of it. For a ping-pong the room
+counts the pictures there and back, which is what the ceiling is about: 123 frames there and back
+is 244 pictures. (This said "runs exactly as long as the stage at that speed" until the review
+showed it is true only where 100/fps is whole, and the room's sentence called a ping-pong of 123
+frames "more than a GIF here holds (240)". Both corrected 22 Dec 2026.) The
 alternative, every n-th frame, misses a drawing wherever n does not divide a step: at the largest
 morph the stride would be 4, and frames 0, 119, 238 … 833 are 0, 3, 2, 1, 0, 3, 2, 1 mod 4, so
 only A and E would be in the file. (The commit that built this, 38bc6abb, says "every drawing but
@@ -2512,7 +2518,9 @@ A"; the arithmetic here is the right one.)
 
 **37k.** A GIF's delay is whole hundredths and browsers play 0 or 1 as 10, so a GIF plays at 50 fps
 at most. Above that the file is made at 50 and the room says it runs slower than the stage. Below
-it the delay is rounded: 12 fps holds each frame 8 hundredths, which plays at 12.5. **Alternative:**
+it the delay is rounded: 12 fps holds each frame 8 hundredths, which plays at 12.5, and only 1, 2,
+4, 5, 10, 20, 25 and 50 fps are the stage's speed exactly. Where the rounding puts the GIF's lap
+more than 5% from the stage's, the room says what it plays at and which way (37r). **Alternative:**
 keep the stage's speed above 50 by showing fewer frames, which drops frames the person asked for.
 
 **37l.** The sheet is 128 px cells, `ceil(sqrt(n))` columns and as many rows as that needs, every
@@ -2552,3 +2560,14 @@ changing); or teach the encoder to write a long hold as two pictures, which is g
 **37q.** A file is made from the morph as it stood when the button was pressed. Drawing, changing
 the speed or adding a keyframe while it is being made changes the next export, not this one. The
 alternative, restarting on every change, would never finish while somebody draws.
+
+**37r.** A frame held a whole number of hundredths plays at 100/delay fps, which is the stage's speed
+only where 100/fps is whole. The room says so when the GIF's lap is more than 5% from the stage's
+(`gifOff`, `GIF_OFF_MOST`): "A GIF times its frames in whole hundredths of a second, so at 40 fps it
+plays at 33.3 fps and runs slower than the stage." Within the Speed slider that is 18, 22, 23, 27 to
+31 and 36 to 47 fps (and above 50, where the 50 fps ceiling is the reason and says so); the default
+12 fps is 4% off and says nothing. The review measured the gap unspoken at 40 fps (20% slower) and
+29 (13% faster) while 51 fps, 2% off, carried a note. **Alternatives:** say it at any gap, or at 2%,
+which would add 8, 12, 13, 15, 16, 19, 21, 24, 26, 32, 35 and 48 fps — the default 12 among them;
+or make the GIF keep time by varying each frame's hundredths so the lap adds up, which paces the
+frames unevenly.

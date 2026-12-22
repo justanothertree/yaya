@@ -78,9 +78,19 @@ export const GIF_HOLD_MOST = 0xffff
  * Hundredths of a second a frame is held at `fps`. ⚠️ NEVER UNDER 2: a GIF's delay is a whole
  * number of hundredths, and browsers play 0 or 1 as 10 — five times SLOWER, not faster
  * (src/draw/export.ts makes the same call). So above 50 fps a GIF plays at 50, and the panel says
- * so. Rounded otherwise: 12 fps holds each frame 8 hundredths, which plays at 12.5.
+ * so. Rounded otherwise: 12 fps holds each frame 8 hundredths, which plays at 12.5 — and only
+ * where 100/fps is whole (1, 2, 4, 5, 10, 20, 25 and 50 fps) is that exactly the stage's speed.
  */
 export const gifDelay = (fps: number) => Math.max(2, Math.round(100 / fps))
+
+/**
+ * How far a GIF's lap sits from the stage's at `fps`, in percent of the stage's: positive is
+ * slower. The rounding in `gifDelay` moves it: 4% at 12 fps, 20% at 40, 13% faster at 29.
+ */
+export const gifOff = (fps: number) => gifDelay(fps) * fps - 100
+
+/** how far (`gifOff`) a GIF's speed may sit from the stage's before the panel says so */
+export const GIF_OFF_MOST = 5
 
 /** images a GIF of `keys` drawings at `per` frames a step is made of: once through for a loop,
  *  and for a ping-pong out and back with neither end twice (the clock's ring, morphClock.ts) */
@@ -120,11 +130,13 @@ export type GifPlan = {
  * frames spread evenly across it, its two ends always — keyframe j is frame j(F − 1) and is
  * kept for every K, F and ceiling (morphExport.test.ts sweeps them all).
  *
- * ⚠️ AND A KEPT FRAME IS HELD UNTIL THE NEXT ONE WOULD BE SHOWN, so it runs exactly as long as the
- * morph does at this speed: each image's place on the clock's ring (morphClock.ts — a loop is
- * frames 0 to N − 1, a ping-pong 0 up to N − 1 and back down to 1), and its hold the distance to
- * the next place, times a frame's delay. Kept frames are real frames of the morph, never a blend
- * of two, so the GIF and the filmstrip show the same pictures.
+ * ⚠️ AND A KEPT FRAME IS HELD UNTIL THE NEXT ONE WOULD BE SHOWN, so thinning takes nothing off the
+ * lap: each image's place on the clock's ring (morphClock.ts — a loop is frames 0 to N − 1, a
+ * ping-pong 0 up to N − 1 and back down to 1), and its hold the distance to the next place, times
+ * a frame's delay. That lap is the stage's only as far as `delay` allows — whole hundredths, so
+ * exactly the stage's only where 100/fps is whole; the panel says when it is more than
+ * GIF_OFF_MOST off (gifOff). Kept frames are real frames of the morph, never a blend of two, so
+ * the GIF and the filmstrip show the same pictures.
  */
 export function gifPlan(p: Playback, most = GIF_MOST): GifPlan {
   const total = totalFrames(p)

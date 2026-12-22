@@ -83,8 +83,11 @@ import {
   GIF_FPS_MOST,
   GIF_HOLD_MOST,
   GIF_MOST,
+  GIF_OFF_MOST,
   GIF_SIZE,
   fileName,
+  gifImages,
+  gifOff,
   gifPlan,
   makeGif,
   makeSheet,
@@ -842,7 +845,14 @@ const ExportPanel = memo(function ExportPanel(m: Morph) {
   }
 
   const thinned = plan.kept < plan.total
+  /* ⚠️ THE PICTURES, NOT THE FRAMES: a ping-pong goes there and back, so 123 frames is 244
+     pictures — and the sentence once said "123 frames is more than a GIF holds (240)" */
+  const pictures = gifImages(playback.keys, playback.frames, playback.mode)
   const fast = playback.fps > GIF_FPS_MOST
+  /* ⚠️ AND NOT ONLY ABOVE 50 fps: a frame is whole hundredths, so at 40 fps the GIF plays at 33.3
+     and a lap is 20% longer than the stage's. Said when that is more than GIF_OFF_MOST */
+  const off = gifOff(playback.fps)
+  const drift = !fast && Math.abs(off) > GIF_OFF_MOST
   return (
     <details className="lab-fold morph-export">
       <summary>Export</summary>
@@ -861,9 +871,13 @@ const ExportPanel = memo(function ExportPanel(m: Morph) {
           {playback.mode === 'pingpong' ? ' there and back' : ''}, {secondsLabel(plan.seconds)} a
           lap, looping for ever.
           {thinned &&
-            ` ${total} frames is more than a GIF here holds (${GIF_MOST} pictures), so it keeps ${plan.kept}: every drawing, and frames spread evenly between, each held longer so it runs as long.`}
+            (playback.mode === 'pingpong'
+              ? ` ${total} frames there and back is ${pictures} pictures, more than a GIF here holds (${GIF_MOST}), so it keeps ${plan.kept}: every drawing, and frames spread evenly between, each held longer so the lap is no shorter.`
+              : ` ${total} frames is more than a GIF here holds (${GIF_MOST} pictures), so it keeps ${plan.kept}: every drawing, and frames spread evenly between, each held longer so the lap is no shorter.`)}
           {fast &&
             ` A GIF plays at ${GIF_FPS_MOST} fps at most, so at ${playback.fps} fps it runs slower than the stage.`}
+          {drift &&
+            ` A GIF times its frames in whole hundredths of a second, so at ${playback.fps} fps it plays at ${Number((100 / plan.delay).toFixed(1))} fps and runs ${off > 0 ? 'slower' : 'faster'} than the stage.`}
         </li>
       </ul>
       <div className="lab-controls">

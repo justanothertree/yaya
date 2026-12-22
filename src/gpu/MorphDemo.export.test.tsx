@@ -127,6 +127,50 @@ describe('the export', () => {
     expect(plan()[1]).toMatch(/120 frames there and back/)
   })
 
+  it('counts a ping-pong’s pictures there and back when it says a GIF cannot hold them', () => {
+    /* three drawings at 62 frames a step: 123 frames, under the ceiling, but there and back
+       they are 2 × 122 = 244 pictures, which is over it */
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.change(screen.getByRole('slider', { name: /Frames per step/ }), {
+      target: { value: '62' },
+    })
+    fireEvent.click(button('Ping-pong'))
+    expect(plan()[1]).toMatch(/^GIF: 240 × 240 px, 121 frames there and back/)
+    expect(plan()[1]).toMatch(
+      /123 frames there and back is 244 pictures, more than a GIF here holds \(240\), so it keeps 121: every drawing/,
+    )
+    /* and never a count that is under the ceiling called more than it */
+    expect(plan()[1]).not.toMatch(/123 frames is more than/)
+  })
+
+  it('says when a GIF plays at a different speed from the stage, which way, and at what', () => {
+    const speed = (fps: number) =>
+      fireEvent.change(screen.getByRole('slider', { name: /^Speed/ }), {
+        target: { value: String(fps) },
+      })
+    const note = () => /A GIF (times|plays).*$/.exec(plan()[1])?.[0] ?? null
+    /* 12 fps holds a frame 8 hundredths: 12.5 fps, 4% off, and nothing said */
+    expect(note()).toBeNull()
+    /* 40 fps holds a frame 3 hundredths — 33.3 fps, a lap 20% longer than the stage's */
+    speed(40)
+    expect(note()).toBe(
+      'A GIF times its frames in whole hundredths of a second, so at 40 fps it plays at 33.3 fps and runs slower than the stage.',
+    )
+    /* and the lap it states is the GIF's: 24 frames of 3 hundredths, not the stage's 0.6 s */
+    expect(plan()[1]).toMatch(/0\.7 s a lap/)
+    /* 29 fps rounds the other way: 3 hundredths again, 13% faster */
+    speed(29)
+    expect(note()).toMatch(/at 29 fps it plays at 33\.3 fps and runs faster than the stage\.$/)
+    /* 25 fps is a whole 4 hundredths: exactly the stage's, and nothing said */
+    speed(25)
+    expect(note()).toBeNull()
+    /* above 50 the reason is the ceiling, and that is what it says */
+    speed(51)
+    expect(note()).toBe(
+      'A GIF plays at 50 fps at most, so at 51 fps it runs slower than the stage.',
+    )
+  })
+
   it('makes a real GIF, hands it to the browser by name, and lets go of it afterwards', async () => {
     runs.real = true
     const { made, freed, clicked } = downloads()
