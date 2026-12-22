@@ -6,7 +6,7 @@ import {
   POINT_FLOATS,
   fitSquare,
   packMorph,
-  packPoints,
+  packPairs,
   type MorphParams,
   type Pair,
   type Style,
@@ -219,7 +219,7 @@ export async function createMorph(
   return {
     setPair(pair) {
       if (gone) return
-      device.queue.writeBuffer(points, 0, packPoints(pair, pointStaging))
+      device.queue.writeBuffer(points, 0, packPairs([pair], pointStaging))
       params.inkA = pair.inkA
       params.inkB = pair.inkB
       params.n = pair.n

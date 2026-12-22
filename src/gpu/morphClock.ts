@@ -3,9 +3,9 @@
  * no clock of its own; whoever runs the animation hands it the seconds that passed — so
  * morphClock.test.ts can write a whole playback out frame by frame.
  *
- * ⚠️ IT MOVES IN WHOLE FRAMES. Frame k of F shows t = ease(k / (F − 1)), so what plays is exactly
- * the filmstrip, one thumbnail after another, and a paused morph always rests on a frame the strip
- * can show — never somewhere between two of them.
+ * ⚠️ IT MOVES IN WHOLE FRAMES. Every frame is a step from one keyframe to the next and a point in
+ * it (`tAt`), so what plays is exactly the filmstrip, one thumbnail after another, and a paused
+ * morph always rests on a frame the strip can show — never somewhere between two of them.
  *
  * ⚠️ AND IT HAS NO TIMER BECAUSE IT CANNOT ASSUME A GPU. The stage's own loop caps a frame at
  * 1/30 s, but the playhead also runs where there is no WebGPU at all — the filmstrip still plays —
@@ -15,7 +15,10 @@ import { ease, type Easing } from './morph'
 
 export type Mode = 'loop' | 'pingpong'
 export type Playback = {
-  /** frames in the morph, the first drawing A and the last drawing B */
+  /** how many drawings the morph passes through, A first: 2 to MAX_KEYS */
+  keys: number
+  /** frames in each STEP from one drawing to the next, both drawings included — so a step's last
+   *  frame is the next step's first, and the whole morph has `totalFrames` of them */
   frames: number
   /** frames per second */
   fps: number
@@ -25,12 +28,65 @@ export type Playback = {
 
 export const FRAMES = { min: 2, max: 120, start: 24 } as const
 export const FPS = { min: 1, max: 60, start: 12 } as const
+/** drawings in a morph: it opens with two, and eight is the most */
+export const KEYS = { min: 2, max: 8, start: 2 } as const
+export const MAX_KEYS = KEYS.max
 
 /** a playback with whole numbers inside the ranges the controls offer */
 export function settle(p: Playback): Playback {
   const fit = (v: number, r: { min: number; max: number; start: number }) =>
     Number.isFinite(v) ? Math.max(r.min, Math.min(r.max, Math.round(v))) : r.start
-  return { frames: fit(p.frames, FRAMES), fps: fit(p.fps, FPS), mode: p.mode }
+  return {
+    keys: fit(p.keys, KEYS),
+    frames: fit(p.frames, FRAMES),
+    fps: fit(p.fps, FPS),
+    mode: p.mode,
+  }
+}
+
+type Shape = Pick<Playback, 'keys' | 'frames'>
+
+/**
+ * Frames in the whole morph: K − 1 steps of F frames, each step's last frame being the next one's
+ * first, so (K − 1)(F − 1) + 1. Eight drawings at 120 frames a step is 834.
+ */
+export const totalFrames = (p: Shape) => (p.keys - 1) * (p.frames - 1) + 1
+
+/** the letter a keyframe goes by, counted from A */
+export const keyLetter = (i: number) => String.fromCharCode(65 + i)
+
+/**
+ * Which step frame k is in, and how far through it (0 to 1, not yet eased).
+ *
+ * ⚠️ WORKED IN WHOLE FRAMES, SO A KEYFRAME IS EXACT BY CONSTRUCTION. Keyframe j is frame j(F − 1),
+ * and the part of a step is what is left of k after the whole steps, over F − 1: on a keyframe
+ * that is 0 over something, not a hair either side. (The same sum done as a share of the whole
+ * morph also lands exactly for every count the controls offer — measured, 22 Dec 2026 — but by
+ * the luck of small divisors.) A keyframe between two steps belongs to
+ * the step it STARTS (t = 0), and the very last frame to the last step's end (t = 1): either way it
+ * is that drawing whole, and an easing that swings past an end (Overshoot) swings inside a step,
+ * never across the frame where the next one begins.
+ */
+export function placeAt(k: number, p: Shape): { step: number; x: number } {
+  const per = p.frames - 1
+  const f = Math.max(0, Math.min(totalFrames(p) - 1, Math.round(k)))
+  const step = Math.min(p.keys - 2, Math.floor(f / per))
+  return { step, x: (f - step * per) / per }
+}
+
+/** frame k's step and its t, eased within that step: every step eases from one drawing to the
+ *  next, so every keyframe is held exactly, whatever the curve */
+export function tAt(k: number, p: Shape, easing: Easing): { step: number; t: number } {
+  const { step, x } = placeAt(k, p)
+  return { step, t: ease(easing, x) }
+}
+
+/** where frame k is, for people: the drawing it shows whole ("B"), or the step it is in ("B → C") */
+export function stepLabel(k: number, p: Shape): string {
+  const { step, x } = placeAt(k, p)
+  if (x === 0) return keyLetter(step)
+  if (x === 1) return keyLetter(step + 1)
+  return `${keyLetter(step)} → ${keyLetter(step + 1)}`
 }
 
 /**
@@ -46,7 +102,8 @@ export type Clock = { frame: number; dir: 1 | -1; part: number }
 export const startClock = (): Clock => ({ frame: 0, dir: 1, part: 0 })
 
 /** steps before it is back where it started, facing the same way */
-export const lapOf = (p: Playback) => (p.mode === 'loop' ? p.frames : 2 * (p.frames - 1))
+export const lapOf = (p: Playback) =>
+  p.mode === 'loop' ? totalFrames(p) : 2 * (totalFrames(p) - 1)
 
 /**
  * A ping-pong of F frames as a ring of 2(F − 1) places: 0 up to F − 1 on the way out, then F − 2
@@ -58,7 +115,7 @@ function placeOf(c: Clock, p: Playback): number {
   return (lapOf(p) - c.frame) % lapOf(p)
 }
 function goTo(c: Clock, p: Playback, place: number) {
-  const f = p.frames
+  const f = totalFrames(p)
   if (p.mode === 'loop') {
     c.frame = place
     c.dir = 1
@@ -103,37 +160,38 @@ export function advance(c: Clock, p: Playback, dt: number): number {
  * which on the last frame of a ping-pong is the way back: that end is one place on the ring.
  */
 export function seek(c: Clock, p: Playback, k: number) {
-  c.frame = Math.max(0, Math.min(p.frames - 1, Math.round(k)))
+  c.frame = Math.max(0, Math.min(totalFrames(p) - 1, Math.round(k)))
   c.dir = 1
   c.part = 0
 }
 
 /** a frame on or back by hand — round the end to the other end, as a loop of frames does */
 export function stepBy(c: Clock, p: Playback, delta: number) {
-  seek(c, p, (((c.frame + delta) % p.frames) + p.frames) % p.frames)
+  const n = totalFrames(p)
+  seek(c, p, (((c.frame + delta) % n) + n) % n)
 }
 
 /**
- * The playback changed (frames, speed or mode): keep the playhead at the same point of the morph.
- * Frame 12 of 25 is halfway, so with 13 frames it becomes frame 6 — the picture hardly moves,
- * where keeping the number 12 would jump to the end.
+ * The playback changed (frames, speed, mode or how many drawings): keep the playhead at the same
+ * point of the morph. ⚠️ MEASURED IN STEPS, NOT AS A SHARE OF THE WHOLE: frame 12 of a 25-frame
+ * step is half a step in, so with 13 frames a step it becomes frame 6 — the picture hardly moves,
+ * where keeping the number 12 would jump a whole step. And a drawing added at the end leaves every
+ * frame before it where it was, where a share of the whole would slide the picture back towards A.
+ * A place past the new end (the last drawing taken away) is the new end.
  */
 export function refit(c: Clock, from: Playback, to: Playback) {
-  const k = from.frames > 1 ? (c.frame / (from.frames - 1)) * (to.frames - 1) : 0
+  const steps = from.frames > 1 ? c.frame / (from.frames - 1) : 0
   const dir = c.dir
-  seek(c, to, k)
+  seek(c, to, steps * (to.frames - 1))
   /* on its way back it stays on its way back, unless that has brought it to the start */
   if (to.mode === 'pingpong' && dir === -1 && c.frame > 0) c.dir = -1
 }
 
-/** the slider's value (0 to 1) for frame k, and the frame for a value — the nearest one */
+/** the slider's value (0 to 1) for frame k of the whole morph's `frames`, and the frame for a
+ *  value — the nearest one */
 export const scrubValue = (k: number, frames: number) => k / (frames - 1)
 export const scrubFrame = (v: number, frames: number) =>
   Math.round(Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0)) * (frames - 1))
 
 /** counted from one, for people: "frame 1 of 24" is the first and "frame 24 of 24" the last */
 export const frameLabel = (k: number, frames: number) => `frame ${k + 1} of ${frames}`
-
-/** how far frame k is from A to B: eased, so Overshoot's frames go about 10% past both ends */
-export const tOf = (k: number, frames: number, easing: Easing) =>
-  ease(easing, frames > 1 ? k / (frames - 1) : 0)

@@ -17,7 +17,7 @@ import {
   EASINGS,
   MAX_STROKES,
   PRESETS,
-  PRESET_PAIRS,
+  PRESET_RUNS,
   SEGMENT_FLOATS,
   frameAt,
   inkField,
@@ -45,7 +45,7 @@ import {
   settle,
   startClock,
   stepBy,
-  tOf,
+  tAt,
   type Clock,
   type Playback,
 } from './morphClock'
@@ -83,8 +83,10 @@ const INK_CSS = `rgb(${INK.map((v) => Math.round(v * 255)).join(' ')})`
 /** the stage's own dark (lab.css), which the pads and the thumbnails share */
 const DARK = '#05050d'
 
-const START: Playback = { frames: FRAMES.start, fps: FPS.start, mode: 'loop' }
-const OPENING = PRESET_PAIRS[0]
+const START: Playback = { keys: 2, frames: FRAMES.start, fps: FPS.start, mode: 'loop' }
+const OPENING = PRESET_RUNS[0]
+/* the runs of two, until the pads can be more than two */
+const PAIRS = PRESET_RUNS.filter((r) => r.shapes.length === 2)
 
 /**
  * Where the playhead starts. ⚠️ A STILL MORPH OPENS HALFWAY: paused from the start — reduced
@@ -101,8 +103,8 @@ function openingClock(running: boolean): Clock {
 /** Two drawings, and every frame of one becoming the other — on the GPU, one frame at a time. */
 export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const [pads, setPads] = useState<Pads>(() => ({
-    a: padOf(PRESETS[OPENING.a]),
-    b: padOf(PRESETS[OPENING.b]),
+    a: padOf(PRESETS[OPENING.shapes[0]]),
+    b: padOf(PRESETS[OPENING.shapes[1]]),
   }))
   const [brush, setBrush] = useState<Brush>('Medium')
   const [style, setStyle] = useState<Style>('glide')
@@ -124,7 +126,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     () => pairUp(pads.a.strokes, pads.b.strokes),
     [pads.a.strokes, pads.b.strokes],
   )
-  const t = tOf(at, playback.frames, easing)
+  const t = tAt(at, playback, easing).t
 
   const engine = useRef<MorphEngine | null>(null)
   /** the pair the engine was last handed, so a new frame does not upload the points again */
@@ -213,8 +215,11 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   }
   const flipMode = () => retime({ mode: playback.mode === 'loop' ? 'pingpong' : 'loop' })
 
-  const choosePair = (p: (typeof PRESET_PAIRS)[number]) => {
-    setPads(({ a, b }) => ({ a: setStrokes(a, PRESETS[p.a]), b: setStrokes(b, PRESETS[p.b]) }))
+  const choosePair = (p: (typeof PRESET_RUNS)[number]) => {
+    setPads(({ a, b }) => ({
+      a: setStrokes(a, PRESETS[p.shapes[0]]),
+      b: setStrokes(b, PRESETS[p.shapes[1]]),
+    }))
     setNote(null)
     seek(clock, playback, 0)
     setAt(clock.frame)
@@ -427,7 +432,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       )}
 
       <div className="lab-controls">
-        {PRESET_PAIRS.map((p) => (
+        {PAIRS.map((p) => (
           <button key={p.id} className="btn btn-ghost" onClick={() => choosePair(p)}>
             {p.name}
           </button>
@@ -886,7 +891,7 @@ function Filmstrip({ pair, frames, easing, style, at, onPick }: FilmstripProps) 
           key={k}
           k={k}
           frames={frames}
-          t={tOf(k, frames, easing)}
+          t={tAt(k, { keys: 2, frames }, easing).t}
           pair={pair}
           style={style}
           fields={fields}
