@@ -213,6 +213,52 @@ describe('the pads', () => {
     expect(marks(a)).toHaveLength(2)
   })
 
+  it('refuses a stroke on a full pad from the first touch, leaving no ink the morph has not got', () => {
+    const { marks } = recordCanvases()
+    open()
+    const a = sized(pad('Shape A'))
+    /* the square and 127 taps: as many strokes as a morph can follow */
+    for (let i = 0; i < 127; i++) {
+      const p = at(1, 4 + (i % 30) * 3, 4 + Math.floor(i / 30) * 3)
+      fireEvent.pointerDown(a, p)
+      fireEvent.pointerUp(a, p)
+    }
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 128 strokes, full')
+    expect(marks(a)).toHaveLength(128)
+
+    fireEvent.pointerDown(a, at(1, 30, 50))
+    expect(screen.getByText(/Shape A is full/)).toBeTruthy()
+    fireEvent.pointerMove(a, at(1, 50, 50))
+    fireEvent.pointerMove(a, at(1, 70, 50))
+    /* nothing drawn while the finger is down, either: ink that vanishes on lifting is a lie too */
+    expect(marks(a)).toHaveLength(128)
+    fireEvent.pointerUp(a, at(1, 70, 50))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 128 strokes, full')
+    expect(marks(a)).toHaveLength(128)
+  })
+
+  it('takes back the ink of a stroke refused because another finger filled the pad first', () => {
+    const { marks } = recordCanvases()
+    open()
+    const a = sized(pad('Shape A'))
+    for (let i = 0; i < 126; i++) {
+      const p = at(1, 4 + (i % 30) * 3, 4 + Math.floor(i / 30) * 3)
+      fireEvent.pointerDown(a, p)
+      fireEvent.pointerUp(a, p)
+    }
+    expect(strokesIn(a)).toBe(127)
+    /* two fingers down on a pad with room for one more stroke: both are drawing … */
+    fireEvent.pointerDown(a, at(1, 20, 80))
+    fireEvent.pointerDown(a, at(2, 80, 80))
+    fireEvent.pointerMove(a, at(1, 30, 80))
+    fireEvent.pointerMove(a, at(2, 70, 80))
+    /* … the first to lift takes the last place, and the second is refused */
+    fireEvent.pointerUp(a, at(1, 30, 80))
+    fireEvent.pointerUp(a, at(2, 70, 80))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 128 strokes, full')
+    expect(marks(a)).toHaveLength(128)
+  })
+
   it('repaints a pad the browser hands back blank, from the drawing it still has', () => {
     const { marks, wipe } = recordCanvases()
     open()

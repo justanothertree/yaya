@@ -228,17 +228,22 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   }
 
   /* the pads' own changes, stable so a playing morph does not re-render them every frame */
-  const edit = useMemo(
-    () => ({
+  const edit = useMemo(() => {
+    const full = (side: Side) =>
+      setNote(
+        `${NAMES[side]} is full — ${MAX_STROKES} strokes is as many as a morph can follow. Undo or Clear to draw more.`,
+      )
+    return {
+      full,
+      /** whether the stroke was taken: a pad that filled while it was being drawn refuses it */
       stroke: (side: Side, s: Stroke) => {
         if (isFull(padsRef.current[side])) {
-          setNote(
-            `${NAMES[side]} is full — ${MAX_STROKES} strokes is as many as a morph can follow. Undo or Clear to draw more.`,
-          )
-          return
+          full(side)
+          return false
         }
         setNote(null)
         setPads((p) => ({ ...p, [side]: addStroke(p[side], s) }))
+        return true
       },
       undo: (side: Side) => {
         setNote(null)
@@ -248,9 +253,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         setNote(null)
         setPads((p) => ({ ...p, [side]: clearPad(p[side]) }))
       },
-    }),
-    [],
-  )
+    }
+  }, [])
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
@@ -452,6 +456,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
             pad={pads[side]}
             radius={BRUSHES[brush]}
             onStroke={edit.stroke}
+            onFull={edit.full}
             onUndo={edit.undo}
             onClear={edit.clear}
           />
@@ -555,12 +560,21 @@ type PadProps = {
   side: Side
   pad: Pad
   radius: number
-  onStroke: (side: Side, stroke: Stroke) => void
+  onStroke: (side: Side, stroke: Stroke) => boolean
+  onFull: (side: Side) => void
   onUndo: (side: Side) => void
   onClear: (side: Side) => void
 }
 
-const PadView = memo(function PadView({ side, pad, radius, onStroke, onUndo, onClear }: PadProps) {
+const PadView = memo(function PadView({
+  side,
+  pad,
+  radius,
+  onStroke,
+  onFull,
+  onUndo,
+  onClear,
+}: PadProps) {
   const name = NAMES[side]
   const ref = useRef<HTMLCanvasElement | null>(null)
   /** ⚠️ ONE PEN PER POINTER (morphPad.ts): two fingers draw two strokes, not one line between */
@@ -608,6 +622,12 @@ const PadView = memo(function PadView({ side, pad, radius, onStroke, onUndo, onC
         aria-label={padLabel(name, n)}
         onPointerDown={(e) => {
           if (e.pointerType === 'mouse' && e.button !== 0) return
+          /* ⚠️ A FULL PAD SAYS SO AT THE TOUCH. Refused only at the lift, a stroke was painted
+             segment by segment, refused, and left on the pad as ink the morph did not have */
+          if (isFull(pad)) {
+            onFull(side)
+            return
+          }
           const c = e.currentTarget
           const p = at(e)
           penDown(pens.current, e.pointerId, p, radius)
@@ -632,7 +652,9 @@ const PadView = memo(function PadView({ side, pad, radius, onStroke, onUndo, onC
         }}
         onPointerUp={(e) => {
           const s = penUp(pens.current, e.pointerId)
-          if (s) onStroke(side, s)
+          /* refused — another finger filled the pad first — so its ink goes with it */
+          if (s && !onStroke(side, s) && ref.current)
+            paintPad(ref.current, strokes.current, pens.current)
         }}
         onPointerCancel={(e) => {
           /* the browser took the pointer away mid-stroke: that stroke was never finished, so it
