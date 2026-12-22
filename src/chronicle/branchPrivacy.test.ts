@@ -7,7 +7,7 @@ import { dayAsked } from './dayLink'
  * reader being involved: the address bar, the browser's storage, the console, and the visit record.
  *
  * ⚠️ THE SOURCE IS ASKED, NOT A LIST OF FILES. Every module whose name says it belongs to the tree
- * (branch*, canopy, vitality, treeLink, Tree*) is read as text, so a new one is covered the day it
+ * (branch*, canopy, vitality, tree*, Tree*) is read as text, so a new one is covered the day it
  * is written. A check that named its files would pass a file it had never heard of.
  */
 const sources = import.meta.glob(
@@ -15,7 +15,7 @@ const sources = import.meta.glob(
     './branch*.{ts,tsx}',
     './canopy*.{ts,tsx}',
     './vitality*.{ts,tsx}',
-    './treeLink.ts',
+    './tree*.{ts,tsx}',
     './Tree*.{ts,tsx}',
     '../dev/branchPreview.ts',
   ],

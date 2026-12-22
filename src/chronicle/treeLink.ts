@@ -21,3 +21,15 @@ export function treeAsked(hash: string): boolean {
   const [base, query] = raw.split('?')
   return base === 'chronicle' && new URLSearchParams(query ?? '').get('view') === 'tree'
 }
+
+/**
+ * Whether the tree is in the room at all.
+ *
+ * ⚠️ THE DEVELOPMENT BUILD ONLY, UNTIL 4A AND 4B ARE APPLIED (OPEN-DECISIONS §35l). Every write the
+ * tree makes goes to a function that production does not have yet, so a live tree would draw the
+ * branches and refuse every change with "could not find the function". In a production build this
+ * folds to false, the Tree half is not offered, `#chronicle?view=tree` opens the room as it always
+ * did, and the tree's components are dropped from the bundle (checked by grepping `dist/` for a
+ * sentence only they contain). Making it live is this one line.
+ */
+export const TREE_OPEN: boolean = import.meta.env.DEV
