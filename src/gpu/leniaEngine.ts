@@ -7,6 +7,7 @@ import {
   MAX_DABS,
   MAX_TAPS,
   PALETTES,
+  SPEED,
   TILE,
   kernelTaps,
   packDabs,
@@ -35,10 +36,13 @@ export type LeniaEngine = {
   scatter(s: Species): void
   /** Wipe the field to nothing. */
   clear(): void
-  /** Run exactly one step on the next frame, running or not. */
+  /** Run exactly one step on the next frame, running or not; at most SPEED.max are ever owed. */
   stepOnce(): void
-  /** One frame: any clear, the dabs waiting, `input.steps` steps if running, and the draw. */
-  frame(running: boolean, input: LeniaInput): void
+  /**
+   * One frame: any clear, the dabs waiting, `input.steps` steps if running, and the draw. False
+   * when nothing went to the GPU — it is still busy with the last frame, or the canvas has no size.
+   */
+  frame(running: boolean, input: LeniaInput): boolean
   destroy(): void
 }
 
@@ -178,17 +182,29 @@ export async function createLenia(
   let cur = 0
   let pendingSteps = 0
   let pendingClear = false
-  /* ⚠️ ONE RUNNING FRAME IN FLIGHT AT A TIME. A Lenia step reads ~530 cells for every cell — about
-     a hundred times a Gray-Scott step — so a slow GPU can fall behind a 60 Hz loop, and nothing
-     here may assume the browser holds the loop back for it. Measured in headless Chromium on
+  /* ⚠️ ONE FRAME IN FLIGHT AT A TIME, RUNNING OR PAUSED. A Lenia step reads ~530 cells for every
+     cell — about a hundred times a Gray-Scott step — so a slow GPU can fall behind, and nothing
+     here may assume the browser holds anything back for it. Measured in headless Chromium on
      SwiftShader, where the canvas is not presented and so nothing does: two seconds of running
      queued more than six minutes of work, and the next toy's requestAdapter waited behind all of
-     it. So a running frame is skipped while the last one is still on the GPU; what it would have
-     carried (dabs, an owed Step, a clear) waits in the queue for the next. A frame while paused
-     always goes, because nothing else would draw the press that asked for it. */
+     it. A paused room is no different, because every press is a frame: a held N repeats at about
+     30 a second, and 90 presses in ten seconds left a minute of work queued.
+
+     So no frame goes while the last is still on the GPU, and what it would have carried (dabs,
+     owed steps, a clear) waits. A running frame is simply skipped: the loop asks again next tick.
+     A paused one is OWED, since nothing else will ask, and `landed` sends it the moment the GPU
+     is free — one frame for however many presses arrived meanwhile. `landed` also keeps a paused
+     room drawing until its queue is empty: a frame takes MAX_DABS dabs, a fast swipe can lay many
+     more, and paused, the tail would otherwise wait for some unrelated press to draw it. */
   let inFlight = false
+  let owed = false
+  let dead = false
+  let lastRunning = false
+  let lastInput: LeniaInput | null = null
   const landed = () => {
     inFlight = false
+    if (dead || lastRunning || !lastInput) return
+    if (owed || queue.length > 0) frame(false, lastInput)
   }
 
   function takeSpecies(s: Species) {
@@ -222,78 +238,88 @@ export async function createLenia(
       queue.length = 0
     },
     stepOnce() {
-      pendingSteps++
+      pendingSteps = Math.min(pendingSteps + 1, SPEED.max)
     },
-    frame(running, input) {
-      if (canvas.width === 0 || canvas.height === 0) return
-      if (running && inFlight) return
-      takeSpecies(input.species)
-      const taken = Math.min(queue.length, MAX_DABS)
-      const steps = (running ? input.steps : 0) + pendingSteps
-      pendingSteps = 0
-      params.dabs = taken
-      view[0] = canvas.width
-      view[1] = canvas.height
-      params.palette = PALETTES[input.palette] ?? PALETTES[0]
-      device.queue.writeBuffer(uniform, 0, packLenia(params, staging))
-      if (taken) {
-        device.queue.writeBuffer(
-          dabBuffer,
-          0,
-          packDabs(queue, dabStaging, taken),
-          0,
-          taken * DAB.bytes,
-        )
-        queue.copyWithin(0, taken)
-        queue.length -= taken
-      }
-
-      const encoder = device.createCommandEncoder({ label: 'lenia frame' })
-      if (pendingClear) {
-        encoder.clearBuffer(fields[cur])
-        pendingClear = false
-      }
-      if (taken || steps) {
-        const gx = Math.ceil(cols / TILE)
-        const gy = Math.ceil(rows / TILE)
-        const pass = encoder.beginComputePass({ label: 'lenia' })
-        if (taken) {
-          pass.setPipeline(paint)
-          pass.setBindGroup(0, forward[1 - cur])
-          pass.dispatchWorkgroups(gx, gy)
-        }
-        if (steps) pass.setPipeline(grow)
-        for (let i = 0; i < steps; i++) {
-          pass.setBindGroup(0, forward[cur])
-          pass.dispatchWorkgroups(gx, gy)
-          cur = 1 - cur
-        }
-        pass.end()
-      }
-      const out = encoder.beginRenderPass({
-        label: 'lenia draw',
-        colorAttachments: [
-          {
-            view: context.getCurrentTexture().createView(),
-            clearValue: { r: 0, g: 0, b: 0, a: 1 },
-            loadOp: 'clear',
-            storeOp: 'store',
-          },
-        ],
-      })
-      out.setPipeline(draw)
-      out.setBindGroup(0, shows[cur])
-      out.draw(3)
-      out.end()
-      device.queue.submit([encoder.finish()])
-      inFlight = true
-      device.queue.onSubmittedWorkDone().then(landed, landed)
-    },
+    frame,
     destroy() {
+      dead = true
       fields.forEach((f) => f.destroy())
       uniform.destroy()
       tapBuffer.destroy()
       dabBuffer.destroy()
     },
+  }
+
+  function frame(running: boolean, input: LeniaInput): boolean {
+    if (canvas.width === 0 || canvas.height === 0) return false
+    lastRunning = running
+    lastInput = input
+    if (inFlight) {
+      owed = !running
+      return false
+    }
+    owed = false
+    takeSpecies(input.species)
+    const taken = Math.min(queue.length, MAX_DABS)
+    const steps = (running ? input.steps : 0) + pendingSteps
+    pendingSteps = 0
+    params.dabs = taken
+    view[0] = canvas.width
+    view[1] = canvas.height
+    params.palette = PALETTES[input.palette] ?? PALETTES[0]
+    device.queue.writeBuffer(uniform, 0, packLenia(params, staging))
+    if (taken) {
+      device.queue.writeBuffer(
+        dabBuffer,
+        0,
+        packDabs(queue, dabStaging, taken),
+        0,
+        taken * DAB.bytes,
+      )
+      queue.copyWithin(0, taken)
+      queue.length -= taken
+    }
+
+    const encoder = device.createCommandEncoder({ label: 'lenia frame' })
+    if (pendingClear) {
+      encoder.clearBuffer(fields[cur])
+      pendingClear = false
+    }
+    if (taken || steps) {
+      const gx = Math.ceil(cols / TILE)
+      const gy = Math.ceil(rows / TILE)
+      const pass = encoder.beginComputePass({ label: 'lenia' })
+      if (taken) {
+        pass.setPipeline(paint)
+        pass.setBindGroup(0, forward[1 - cur])
+        pass.dispatchWorkgroups(gx, gy)
+      }
+      if (steps) pass.setPipeline(grow)
+      for (let i = 0; i < steps; i++) {
+        pass.setBindGroup(0, forward[cur])
+        pass.dispatchWorkgroups(gx, gy)
+        cur = 1 - cur
+      }
+      pass.end()
+    }
+    const out = encoder.beginRenderPass({
+      label: 'lenia draw',
+      colorAttachments: [
+        {
+          view: context.getCurrentTexture().createView(),
+          clearValue: { r: 0, g: 0, b: 0, a: 1 },
+          loadOp: 'clear',
+          storeOp: 'store',
+        },
+      ],
+    })
+    out.setPipeline(draw)
+    out.setBindGroup(0, shows[cur])
+    out.draw(3)
+    out.end()
+    device.queue.submit([encoder.finish()])
+    inFlight = true
+    device.queue.onSubmittedWorkDone().then(landed, landed)
+    return true
   }
 }

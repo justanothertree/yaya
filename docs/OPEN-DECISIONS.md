@@ -2387,17 +2387,17 @@ is `src/gpu/lenia.ts` (the arithmetic and a CPU copy of one step), `lenia-*.wgsl
 `leniaEngine.ts` and `LeniaDemo.tsx`. Every call below was taken by default so the work could
 finish; each is Evan's to change.
 
-| #   | What                                                          | State                                                                                                     |
-| --- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| 40a | Which toy: Lenia, a second Gray-Scott toy, or a better Growth | **Default kept: Lenia**, a new toy in the same spirit. Evan's call; see below.                            |
-| 40b | Its name                                                      | **Default kept: "Lenia"**, the field's own word, and unique among the Lab's names.                        |
-| 40c | Which four species, and no Orbium                             | **Default kept: Drifters, Cogs, Knots, Coral**, each measured. The famous single-ring rule is left out.   |
-| 40d | The field is fixed for the device's life                      | **Default kept: a resize stretches the cells**; leaving the toy and coming back makes a new field.        |
-| 40e | Choosing a species scatters fresh seeds                       | **Default kept: yes**, and what was painted is lost.                                                      |
-| 40f | Step only while paused                                        | **Default kept: yes**, as Life does.                                                                      |
-| 40g | How hard it works a GPU                                       | **Default kept: 65,536 cells at most, 2 steps a frame**, up to 6; one running frame on the GPU at a time. |
-| 40h | "133 toys" in three files outside this change                 | **Left alone (out of scope)**; one short now. See below.                                                  |
-| 40i | The fps badge counts the loop, not frames the GPU got         | **Left alone**: LabStage is shared. On a GPU that cannot keep up, it reads high. See below.               |
+| #   | What                                                          | State                                                                                                   |
+| --- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 40a | Which toy: Lenia, a second Gray-Scott toy, or a better Growth | **Default kept: Lenia**, a new toy in the same spirit. Evan's call; see below.                          |
+| 40b | Its name                                                      | **Default kept: "Lenia"**, the field's own word, and unique among the Lab's names.                      |
+| 40c | Which four species, and no Orbium                             | **Default kept: Drifters, Cogs, Knots, Coral**, each measured. The famous single-ring rule is left out. |
+| 40d | The field is fixed for the device's life                      | **Default kept: a resize stretches the cells**; leaving the toy and coming back makes a new field.      |
+| 40e | Choosing a species scatters fresh seeds                       | **Default kept: yes**, and what was painted is lost.                                                    |
+| 40f | Step only while paused                                        | **Default kept: yes**, as Life does.                                                                    |
+| 40g | How hard it works a GPU                                       | **Default kept: 65,536 cells at most, 2 steps a frame**, up to 6; one frame on the GPU at a time.       |
+| 40h | "133 toys" in three files outside this change                 | **Left alone (out of scope)**; one short now. See below.                                                |
+| 40i | The fps badge counts the loop, not frames the GPU got         | **Left alone**: LabStage is shared. On a GPU that cannot keep up, it reads high. See below.             |
 
 **40a.** The brief's example was a Gray-Scott coral painter, and Growth already is one: coral,
 cells, worms and mazes, a feed/kill map, palettes, seed and erase dabs. A second would duplicate
@@ -2470,10 +2470,21 @@ other jobs. At 1440 (393 × 166 cells) it finished a frame of 2 steps in about 1
 (297 × 185) a single step and its draw took 393 ms. What those numbers did show is a real hazard.
 With nothing holding the loop back, two seconds of running queued more than six and a half minutes
 of work. After leaving the toy, the next toy's `requestAdapter` waited behind all of it for longer
-than 8 s. So the engine now keeps one running frame in flight at most (`onSubmittedWorkDone`):
+than 8 s. So the engine now keeps one frame in flight at most (`onSubmittedWorkDone`):
 after two seconds the same queue drained in 1.6 s, and leaving and coming back gives a working
 toy. A real browser presenting a canvas is expected to hold the loop back as well. That is
 reasoned, not measured here.
+
+That first gate held back only RUNNING frames, and a review found the paused half: every press
+is a frame, and a held N repeats at about 30 a second. 90 presses in 10 s left 62 s of work queued
+on SwiftShader. Paused frames now wait for the GPU too. A press while one is in flight is owed,
+not dropped: when the GPU frees, one frame carries everything owed, so a held key costs one
+frame per GPU frame however fast it repeats. That frame carries at most 6 steps (Speed's top),
+so presses beyond that, while the GPU is behind, are not kept. Otherwise each catch-up frame
+would grow with the backlog. On a GPU that keeps up, one press is still exactly one step. The
+same landing also keeps a paused room drawing until its brush queue is empty. A frame takes 32
+dabs, a fast swipe at a small brush can lay more, and the tail used to wait, undrawn, for some
+unrelated press to draw it.
 
 **40h.** `src/lab/names.ts` said `labDemos.tsx` imports "all 133 toys". It now says "every toy",
 so the next toy cannot make it wrong. Three more sentences call the Lab "a 133-button picker" or

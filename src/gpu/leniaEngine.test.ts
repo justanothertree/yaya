@@ -7,7 +7,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest'
 import stepCode from './lenia-step.wgsl?raw'
-import { DAB, LENIA, MAX_DABS, PALETTES, SPECIES, kernelTaps, type Dab } from './lenia'
+import { DAB, LENIA, MAX_DABS, PALETTES, SPECIES, SPEED, kernelTaps, type Dab } from './lenia'
 import { createLenia, type LeniaInput } from './leniaEngine'
 
 /* the WebGPU constants the engine reads; node has none of them */
@@ -186,6 +186,16 @@ describe('the Lenia engine, counted', () => {
     expect(buffers.filter((b) => !b.dead).map((b) => b.label)).toEqual([])
   })
 
+  it('sends nothing after it is let go, not even a frame it owed a press', async () => {
+    const { e, frames, land } = await engine(SPECIES.knots, true)
+    e.frame(true, input())
+    e.stepOnce()
+    e.frame(false, input())
+    e.destroy()
+    land()
+    expect(frames.length).toBe(1)
+  })
+
   it('makes each field the size of the grid, one float a cell', async () => {
     const { buffers } = await engine()
     for (const b of buffers.filter((b) => b.label.startsWith('lenia field')))
@@ -274,32 +284,53 @@ describe('the Lenia engine, counted', () => {
     expect(f.dispatches[1].g.reads!.label).toBe(shown)
   })
 
-  it('paints while paused, and carries more dabs than a frame holds to the next frame', async () => {
-    const { e, frames, writes } = await engine()
-    e.frame(false, input())
-    const many = Array.from(
-      { length: MAX_DABS + 5 },
-      (_, i): Dab => ({ x: i, y: i, r: 2, kind: 'seed', seed: i }),
+  /** a stroke of `n` dabs whose x is its place in the stroke, so a carried dab can be named */
+  const stroke = (n: number) =>
+    Array.from({ length: n }, (_, i): Dab => ({ x: i, y: i, r: 2, kind: 'seed', seed: i }))
+  const dabCounts = (writes: { label: string; data: Uint8Array }[]) =>
+    writes
+      .filter((w) => w.label === 'lenia params')
+      .map((w) => new DataView(w.data.buffer).getUint32(LENIA.dabs, true))
+  const xs = (w: { data: Uint8Array; bytes: number }) => {
+    const v = new DataView(w.data.buffer)
+    return Array.from({ length: w.bytes / DAB.bytes }, (_, i) =>
+      v.getFloat32(i * DAB.bytes + DAB.at, true),
     )
-    e.paint(many)
-    e.frame(false, input())
-    e.frame(false, input())
-    e.frame(false, input())
+  }
+
+  it('carries more dabs than a frame holds to the next frame while running', async () => {
+    const { e, frames, writes } = await engine()
+    e.frame(true, input({ steps: 1 }))
+    e.paint(stroke(MAX_DABS + 5))
+    e.frame(true, input({ steps: 1 }))
+    e.frame(true, input({ steps: 1 }))
+    e.frame(true, input({ steps: 1 }))
     expect(frames.slice(-3).map(paints)).toEqual([1, 1, 0])
-    expect(frames.slice(-3).map(grows)).toEqual([0, 0, 0])
+    expect(dabCounts(writes).slice(-3)).toEqual([MAX_DABS, 5, 0])
     const dabWrites = writes.filter((w) => w.label === 'lenia dabs').slice(-2)
     expect(dabWrites.map((w) => w.bytes)).toEqual([MAX_DABS * DAB.bytes, 5 * DAB.bytes])
-    // and the five carried are the stroke's last five (x = i), not its first five a second time
-    const carried = new DataView(dabWrites[1].data.buffer)
-    expect(
-      Array.from({ length: 5 }, (_, i) => carried.getFloat32(i * DAB.bytes + DAB.at, true)),
-    ).toEqual([32, 33, 34, 35, 36])
-    // and the uniform told the shader how many to read each time
-    const counts = writes
-      .filter((w) => w.label === 'lenia params')
-      .slice(-3)
-      .map((w) => new DataView(w.data.buffer).getUint32(LENIA.dabs, true))
-    expect(counts).toEqual([MAX_DABS, 5, 0])
+    // and the five carried are the stroke's last five, not its first five a second time
+    expect(xs(dabWrites[1])).toEqual([32, 33, 34, 35, 36])
+  })
+
+  it('draws a paused stroke longer than a frame holds to its end, a frame each time the GPU frees', async () => {
+    // paused, nothing else will draw again: a fast swipe's tail must not wait for an unrelated press
+    const { e, frames, writes, land } = await engine(SPECIES.knots, true)
+    e.frame(false, input())
+    land()
+    const before = frames.length
+    e.paint(stroke(2 * MAX_DABS + 6))
+    e.frame(false, input())
+    expect(frames.length).toBe(before + 1)
+    land()
+    land()
+    land()
+    expect(frames.length).toBe(before + 3)
+    expect(frames.slice(-3).map(paints)).toEqual([1, 1, 1])
+    expect(frames.slice(-3).map(grows)).toEqual([0, 0, 0])
+    expect(dabCounts(writes).slice(-3)).toEqual([MAX_DABS, MAX_DABS, 6])
+    const last = writes.filter((w) => w.label === 'lenia dabs').at(-1)!
+    expect(xs(last)).toEqual([64, 65, 66, 67, 68, 69])
   })
 
   it('clears the field on screen for Clear, and paints nothing after', async () => {
@@ -367,20 +398,40 @@ describe('the Lenia engine, counted', () => {
     expect(frames.length).toBe(2)
   })
 
-  it('still draws a press while paused, and loses nothing a skipped frame would have carried', async () => {
+  it('holds a press while paused for a GPU that is behind, then draws it with all it carries', async () => {
     const { e, frames, land } = await engine(SPECIES.knots, true)
     e.frame(true, input({ steps: 2 }))
     e.paint([{ x: 1, y: 2, r: 3, kind: 'disc', seed: 9 }])
     e.stepOnce()
     // the GPU is behind: the running frame waits, and the dab and the step wait with it …
-    e.frame(true, input({ steps: 2 }))
+    expect(e.frame(true, input({ steps: 2 }))).toBe(false)
+    // … and so does a press while paused, which goes the moment the GPU is free, unasked
+    expect(e.frame(false, input())).toBe(false)
     expect(frames.length).toBe(1)
-    // … for a press while paused, which always goes, behind or not
-    e.frame(false, input())
+    land()
     expect(frames.length).toBe(2)
     expect(paints(frames[1])).toBe(1)
     expect(grows(frames[1])).toBe(1)
     land()
+    expect(frames.length).toBe(2)
+  })
+
+  it('sends a GPU that is behind one paused frame, however many presses arrive meanwhile', async () => {
+    // a held N repeats at about 30 a second; each press must not be a frame of its own
+    const { e, frames, land } = await engine(SPECIES.knots, true)
+    e.stepOnce()
+    expect(e.frame(false, input())).toBe(true)
+    for (let k = 0; k < 10; k++) {
+      e.stepOnce()
+      e.frame(false, input())
+    }
+    expect(frames.length).toBe(1)
+    land()
+    expect(frames.length).toBe(2)
+    // and never more steps in one frame than the fastest running frame takes
+    expect(grows(frames[1])).toBe(SPEED.max)
+    land()
+    expect(frames.length).toBe(2)
   })
 
   it('draws nothing to a canvas with no size, and keeps the step it owes for later', async () => {
