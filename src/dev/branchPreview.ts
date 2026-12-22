@@ -393,8 +393,8 @@ export const pvBranchExport = (doc: Record<string, unknown>): Record<string, unk
  * The import's branch half, around the Chronicle double's import (`items`). In the draft's order:
  * branches first, in the file's own tree order and only the first 200 entries, under the writer's
  * rules except the archived-parent one; then each new thing filed in its branch if that branch is
- * now yours; and a thing the FILE had hidden whose branch did not come back restored Only me and
- * counted in `held`.
+ * now yours; and a thing the FILE had hidden that its branch does not hide here, now (it did not
+ * come back, or it is yours and has been opened since), restored Only me and counted in `held`.
  */
 export const pvBranchImport = (
   doc: unknown,
@@ -514,8 +514,12 @@ export const pvBranchImport = (
 
   const mine = (b: unknown): b is string =>
     typeof b === 'string' && db().rows.some((r) => r.id === b)
+  /* hidden in the file and not hidden HERE, now: a branch of yours opened since the copy was made
+     is not trusted to hide it (the draft's own words: chronicle_branch_is_hidden on yours, or held) */
   const held = (x: Record<string, unknown>) =>
-    x.branch != null && !mine(x.branch) && (hiddenInFile.get(String(x.branch)) ?? true)
+    x.branch != null &&
+    (hiddenInFile.get(String(x.branch)) ?? true) &&
+    !(mine(x.branch) && hiddenHere(db().rows, x.branch))
   const hold = (k: string) =>
     list(k).map((x) =>
       isObj(x) && held(x) ? { ...x, visibility: 'private', shared: false, certain: [] } : x,
@@ -551,7 +555,7 @@ export const pvBranchImport = (
       if (!isObj(x) || typeof x.id !== 'string' || had[kind].has(x.id) || !now[kind].has(x.id))
         continue
       if (mine(x.branch)) db().filed.set(key(kind, x.id), x.branch)
-      else if (kind !== 'routine' && held(x)) heldNow++
+      if (kind !== 'routine' && held(x)) heldNow++
     }
   }
   for (const n of list('day_notes')) {

@@ -31,7 +31,9 @@ select position('''branches'', coalesce((' in e) > 0                         as 
        position('''version'', 1,' in e) > 0                                   as export_still_version_1,
        position('if v_branches >= 100' in i) > 0 and position('v_depth >= 4' in i) > 0
                                                                                 as import_keeps_the_rules,
-       position('''held'', n_held' in i) > 0                                  as import_answers_held
+       position('''held'', n_held' in i) > 0                                  as import_answers_held,
+       position('not coalesce((select public.chronicle_branch_is_hidden(b.id)' in i) > 0
+                                                                                as import_asks_this_account
   from (select pg_get_functiondef('public.chronicle_export()'::regprocedure) as e,
                pg_get_functiondef('public.chronicle_import(jsonb)'::regprocedure) as i) x;
 -- Expect open_under_private 0, now and always (unchanged by this draft, asked because a restore now

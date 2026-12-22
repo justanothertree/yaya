@@ -170,12 +170,18 @@ insert into public.chronicle_branches (owner, name) values
   ((select me from who), 'Travel: Clash'), ((select me from who), 'Travel: Open clash');
 insert into public.chronicle_branches (id, owner, name)
 values ('00000000-0000-4000-b000-0000000000f1', (select friend from who), 'Travel: the friend''s');
+-- And two of the file's own branches still here: one opened since the copy was made, one still shut.
+insert into public.chronicle_branches (id, owner, name, private) values
+  ('00000000-0000-4000-b000-000000000014', (select me from who), 'Travel: opened since', false),
+  ('00000000-0000-4000-b000-000000000015', (select me from who), 'Travel: still shut', true);
 insert into docs values ('held', jsonb_build_object('kind', 'chronicle', 'version', 1,
   'branches', jsonb_build_array(
     jsonb_build_object('id', '00000000-0000-4000-b000-000000000011', 'name', 'Travel: Clash', 'private', true),
     jsonb_build_object('id', '00000000-0000-4000-b000-000000000012', 'name', 'Travel: Open clash', 'private', false),
     jsonb_build_object('id', '00000000-0000-4000-b000-000000000013', 'name', 'Travel: Under clash', 'private', false,
-                       'parent', '00000000-0000-4000-b000-000000000011')),
+                       'parent', '00000000-0000-4000-b000-000000000011'),
+    jsonb_build_object('id', '00000000-0000-4000-b000-000000000014', 'name', 'Travel: opened since', 'private', true),
+    jsonb_build_object('id', '00000000-0000-4000-b000-000000000015', 'name', 'Travel: still shut', 'private', false)),
   'activities', jsonb_build_array(
     jsonb_build_object('id', '00000000-0000-4000-c000-000000000011', 'name', 'Travel: held run', 'cat', 'life',
                        'visibility', 'friends', 'shared', true, 'branch', '00000000-0000-4000-b000-000000000011'),
@@ -185,7 +191,11 @@ insert into docs values ('held', jsonb_build_object('kind', 'chronicle', 'versio
                        'visibility', 'friends', 'shared', true, 'branch', '00000000-0000-4000-b000-0000000000f1'),
     jsonb_build_object('id', '00000000-0000-4000-c000-000000000015', 'name', 'Travel: certain', 'cat', 'life',
                        'visibility', 'certain', 'shared', false, 'certain', jsonb_build_array('seedfriend'),
-                       'branch', '00000000-0000-4000-b000-000000000011')),
+                       'branch', '00000000-0000-4000-b000-000000000011'),
+    jsonb_build_object('id', '00000000-0000-4000-c000-000000000016', 'name', 'Travel: opened run', 'cat', 'life',
+                       'visibility', 'friends', 'shared', true, 'branch', '00000000-0000-4000-b000-000000000014'),
+    jsonb_build_object('id', '00000000-0000-4000-c000-000000000017', 'name', 'Travel: shut run', 'cat', 'life',
+                       'visibility', 'friends', 'shared', true, 'branch', '00000000-0000-4000-b000-000000000015')),
   'goals', jsonb_build_array(
     jsonb_build_object('id', '00000000-0000-4000-d000-000000000013', 'title', 'Travel: held goal', 'scope', 'life',
                        'visibility', 'friends', 'shared', true, 'branch', '00000000-0000-4000-b000-000000000013')),
@@ -197,12 +207,16 @@ insert into docs values ('held_put', public.chronicle_import((select v from docs
 reset role;
 insert into fails
 select 'H put back ' || coalesce(v->>w.k, 'no') || ' ' || w.k, 'not ' || w.want
-  from docs, (values ('branches', '0'), ('held', '4'), ('activities', '4'), ('goals', '1'), ('routines', '1')) as w(k, want)
+  from docs, (values ('branches', '0'), ('held', '5'), ('activities', '6'), ('goals', '1'), ('routines', '1')) as w(k, want)
  where docs.k = 'held_put' and (v->>w.k) is distinct from w.want;
 insert into fails
 select 'H ' || w.name || ' came back ' || coalesce(t.vis, 'missing'), 'not ' || w.want
   from (values ('Travel: held run', 'private'), ('Travel: open run', 'friends'), ('Travel: stray', 'private'),
-               ('Travel: certain', 'private'), ('Travel: held goal', 'private')) as w(name, want)
+               ('Travel: certain', 'private'), ('Travel: held goal', 'private'),
+               -- hidden in the file, and its branch here has been opened since: still held
+               ('Travel: opened run', 'private'),
+               -- open in the file, and its branch here is shut: hidden by the branch, nothing to hold
+               ('Travel: shut run', 'friends')) as w(name, want)
   left join (select name, visibility::text as vis from public.chronicle_activities where owner = (select me from who)
              union all
              select title, visibility::text from public.chronicle_goals where owner = (select me from who)) t
@@ -216,6 +230,12 @@ select 'H ' || x.name || ' came back filed', ''
  where x.name in ('Travel: held run', 'Travel: open run', 'Travel: stray', 'Travel: certain',
                   'Travel: held goal', 'Travel: held routine')
    and x.branch_id is not null;
+insert into fails
+select 'H ' || w.name || ' came back filed in ' || coalesce(b.name, 'nothing'), 'not ' || w.want
+  from (values ('Travel: opened run', 'Travel: opened since'), ('Travel: shut run', 'Travel: still shut')) as w(name, want)
+  left join public.chronicle_activities a on a.name = w.name and a.owner = (select me from who)
+  left join public.chronicle_branches b on b.id = a.branch_id
+ where b.name is distinct from w.want;
 insert into fails
 select 'H Travel: certain kept a certain list', count(*)::text
   from public.visibility_certain

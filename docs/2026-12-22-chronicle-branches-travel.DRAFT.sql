@@ -217,11 +217,16 @@ begin
       /* ⚠️ HIDDEN IN THE FILE, HIDDEN HERE. A thing filed in a private branch reached nobody,
          whatever its own level said. If that branch did not come back (its name already taken
          there, the ceiling, a file edited by hand), restoring the thing unfiled would start
-         showing it, and a file has nobody to ask. So it comes back Only me, and `held` says so. */
+         showing it, and a file has nobody to ask. So it comes back Only me, and `held` says so.
+         ⚠️ AND THE SAME WHEN THE BRANCH IS STILL HERE BUT HAS BEEN OPENED SINCE. Opening it asked
+         about what was filed in it then, not about what a restore puts there later. So the test
+         is whether the branch hides it HERE, now: held unless it does, and filed in it either way
+         when it is yours. */
       v_held := x->>'branch' is not null
-                and not exists (select 1 from public.chronicle_branches b
-                                 where b.owner = me and b.id::text = x->>'branch')
-                and coalesce((v_hidden->>(x->>'branch'))::boolean, true);
+                and coalesce((v_hidden->>(x->>'branch'))::boolean, true)
+                and not coalesce((select public.chronicle_branch_is_hidden(b.id)
+                                    from public.chronicle_branches b
+                                   where b.owner = me and b.id::text = x->>'branch'), false);
       if v_held then
         x := x || '{"visibility": "private", "shared": false, "certain": []}'::jsonb;
       end if;$n$),
@@ -264,9 +269,10 @@ begin
        $n$      if v_goals >= 500 then refused := refused + 1; continue; end if;
       /* the same as an activity: hidden in the file, hidden here */
       v_held := x->>'branch' is not null
-                and not exists (select 1 from public.chronicle_branches b
-                                 where b.owner = me and b.id::text = x->>'branch')
-                and coalesce((v_hidden->>(x->>'branch'))::boolean, true);
+                and coalesce((v_hidden->>(x->>'branch'))::boolean, true)
+                and not coalesce((select public.chronicle_branch_is_hidden(b.id)
+                                    from public.chronicle_branches b
+                                   where b.owner = me and b.id::text = x->>'branch'), false);
       if v_held then
         x := x || '{"visibility": "private", "shared": false, "certain": []}'::jsonb;
       end if;$n$),
@@ -332,6 +338,7 @@ begin
         from pg_proc p where p.oid = 'public.chronicle_import(jsonb)'::regprocedure)
      !~ ('is_suspended\(auth\.uid\(\)\).*pg_advisory_xact_lock\(hashtextextended\(''chronicle_branches/''.*'
          || 'select count\(\*\) into v_branches.*if v_branches >= 100.*v_depth >= 4.*'
+         || 'not coalesce\(\(select public\.chronicle_branch_is_hidden\(b\.id\).*'
          || 'if v_held then\s+x := x \|\| ''\{"visibility": "private"') then
     raise exception 'chronicle_import lost its suspension check, its lock, a branch rule or holding back what was hidden';
   end if;

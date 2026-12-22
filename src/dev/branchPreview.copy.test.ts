@@ -145,6 +145,30 @@ describe('hidden in the file, hidden here', () => {
       expect(filedIn('activity', id)).toBe(null)
   })
 
+  it('holds a hidden thing whose branch is still here but has been opened since, and files it there', () => {
+    /* Health is yours, open now; the file had it private */
+    ok(pvBranchSetPrivate('pv-b-health', false, true))
+    /* Work is yours and still private; the file had it open */
+    const got = ok(
+      put(
+        doc(
+          [
+            { id: 'pv-b-health', name: 'Health', private: true },
+            { id: 'pv-b-work', name: 'Work', private: false },
+          ],
+          [act('o-opened', 'pv-b-health'), act('o-shut', 'pv-b-work')],
+        ),
+      ),
+    ) as Record<string, number>
+    expect(got).toMatchObject({ branches: 0, held: 1, activities: 2 })
+    const vis = (id: string) => pvActivities().find((a) => a.id === id)!.visibility
+    expect(vis('o-opened')).toBe('private')
+    expect(filedIn('activity', 'o-opened')).toBe('pv-b-health')
+    /* hidden by its branch here, so nothing to hold */
+    expect(vis('o-shut')).toBe('friends')
+    expect(filedIn('activity', 'o-shut')).toBe('pv-b-work')
+  })
+
   it('files a thing whose branch came back, and holds nothing', () => {
     const got = ok(
       put(doc([{ id: 'x-new', name: 'Garden', private: true }], [act('g-1', 'x-new')])),

@@ -985,7 +985,7 @@ jobs:
             || { cat /tmp/eg.out; echo "::error title=The guard failed for another reason::see above"; exit 1; }
           echo "on a changed import the guard says: $(grep -o 'not the export[^"]*' /tmp/eg.out | head -1)"
 
-          # 2. the test cannot pass against eight wrong drafts (the census is left off them: it would
+          # 2. the test cannot pass against nine wrong drafts (the census is left off them: it would
           #    refuse most of these itself, and the point here is that the TEST notices)
           sed -n '1,/^-- ── 2\. THE CENSUS/p' "$E" > /tmp/travel.sql
           wrong() { # $1 what the wrong draft does, $2 old, $3 new, $4 times, $5 the failure the test must name
@@ -1009,6 +1009,9 @@ jobs:
           wrong "never holds anything back" \
             "      if v_held then" "      if false then" 2 \
             "H Travel: held run came back friends"
+          wrong "trusts a hidden branch that has been opened here since" \
+            "and not coalesce((select public.chronicle_branch_is_hidden(b.id)" "and not coalesce((select true" 2 \
+            "H Travel: opened run came back friends"
           wrong "forgets a hidden parent" \
             "f.hidden or (c.v->>'private') is distinct from 'false'" "(c.v->>'private') is distinct from 'false'" 1 \
             "H Travel: held goal came back friends"
@@ -1052,8 +1055,14 @@ jobs:
           fi
           grep -q "holding back what was hidden" /tmp/ec.out \
             || { cat /tmp/ec.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          swap "$E" /tmp/travel-trusting.sql "and not coalesce((select public.chronicle_branch_is_hidden(b.id)" "and not coalesce((select true" 2
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/travel-trusting.sql -c "rollback" > /tmp/ec.out 2>&1; then
+            echo "::error title=The census cannot fail::an import that trusts a branch opened since passed"; exit 1
+          fi
+          grep -q "holding back what was hidden" /tmp/ec.out \
+            || { cat /tmp/ec.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$E"
-          echo "the census names a stray grant and an import that holds nothing back, and passes the draft as applied"
+          echo "the census names a stray grant, an import that holds nothing back and one that trusts a branch opened since, and passes the draft as applied"
 
           # 6. the standing guards: nothing added by the draft
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/eg-after.out 2>&1 || true
