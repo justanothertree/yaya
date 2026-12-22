@@ -1,6 +1,6 @@
 import code from './galaxy.wgsl?raw'
 import { GALAXY, packGalaxy } from './galaxy'
-import { dotPixels, dotSize, glowFor } from './swarm'
+import { backingRatio, dotPixels, dotSize, glowFor } from './swarm'
 
 export type GalaxyInput = {
   count: number
@@ -21,7 +21,7 @@ export async function createGalaxy(
   device: GPUDevice,
   context: Pick<GPUCanvasContext, 'getCurrentTexture'>,
   format: GPUTextureFormat,
-  canvas: Pick<HTMLCanvasElement, 'width' | 'height'>,
+  canvas: Pick<HTMLCanvasElement, 'width' | 'height' | 'clientWidth'>,
 ): Promise<Galaxy> {
   const module = device.createShaderModule({ label: 'galaxy', code })
   const pipe = await device.createRenderPipelineAsync({
@@ -60,7 +60,7 @@ export async function createGalaxy(
     frame(dt, input) {
       if (canvas.width === 0 || canvas.height === 0) return
       time += dt * input.spin
-      const px = dotPixels(window.devicePixelRatio || 1)
+      const px = dotPixels(backingRatio(canvas))
       device.queue.writeBuffer(
         uniform,
         0,

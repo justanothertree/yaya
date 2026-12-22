@@ -31,7 +31,7 @@ html:has(.lab) {
 }
 
 /* ⚠️ THE STAGE HAS A HEIGHT OF ITS OWN, not one taken from the canvas. The backing store is set
-   from the box (see the ResizeObserver in GpuLab), so a canvas sized by its own width/height
+   from the box (see the ResizeObserver in LabStage), so a canvas sized by its own width/height
    attributes would grow each time it was measured. Capped in px rather than rem — the root
    size is fluid here — and by the viewport, so a phone keeps some page to scroll by. */
 .lab-stage {
@@ -56,6 +56,16 @@ html:has(.lab) {
   inset: 0;
   display: grid;
   place-content: center;
+  /* ⚠️ A FAILED VEIL SAYS THE BROWSER'S OWN ERROR, and Dawn's run to hundreds of characters with
+     tokens that do not break ("[Device].CreateShaderModule([ShaderModuleDescriptor])."). Centred
+     in a stage with overflow hidden, one ran 428 px wide in a 272 px stage at 320, and 400
+     characters put Try again below its bottom edge (600 its opening above the top, in landscape
+     as well). So the words break anywhere, the veil scrolls, and once it has to scroll it starts
+     at the first word: a plain `center` overflows upward, where no scroll can reach. A browser
+     without `safe` keeps the centring above. */
+  place-content: safe center;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   justify-items: center;
   gap: 0.75rem;
   padding: 1.25rem;
@@ -67,6 +77,17 @@ html:has(.lab) {
 }
 .lab-veil .muted {
   color: #a0a0c0;
+}
+/* and so are its quiet buttons: a ghost takes the theme's own text colour, near-black in the light
+   theme — measured rgb(15, 23, 42) on the stage's rgb(5, 5, 13), about 1.1:1 */
+.lab-veil .btn-ghost {
+  color: inherit;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(230, 230, 242, 0.3);
+}
+.lab-veil .btn-ghost:hover:where(:not(:disabled)) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(230, 230, 242, 0.5);
 }
 .lab-fps {
   position: absolute;
