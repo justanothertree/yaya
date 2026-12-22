@@ -276,9 +276,9 @@ insert into docs values ('rules', jsonb_build_object('kind', 'chronicle', 'versi
                        'parent', '00000000-0000-4000-b000-0000000000f1'),
     jsonb_build_object('id', '00000000-0000-4000-b000-00000000002d', 'name', 'Travel: said false', 'private', 'false'),
     jsonb_build_object('id', '00000000-0000-4000-b000-00000000002e', 'name', 'Travel: wordy', 'private', true,
-                       'synonyms', (select jsonb_agg('a') from generate_series(1, 51))),
+                       'synonyms', (select jsonb_agg('a'::text) from generate_series(1, 51))),
     jsonb_build_object('id', '00000000-0000-4000-b000-00000000002f', 'name', 'Travel: fifty words', 'private', true,
-                       'root_words', (select jsonb_agg('b') from generate_series(1, 50))),
+                       'root_words', (select jsonb_agg('b'::text) from generate_series(1, 50))),
     to_jsonb(42))));
 :be_me
 insert into docs values ('rules_put', public.chronicle_import((select v from docs where k = 'rules')));

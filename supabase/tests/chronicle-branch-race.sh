@@ -116,11 +116,13 @@ echo "1. two creates at 99: $n branches; the second said: $(grep -o 'that is 100
 shut_with_run() { # $1 a name for both; prints "<branch id> <activity id>"
   local b a
   b="$(q -c "insert into public.chronicle_branches (owner, name) values ('$OWNER', 'Race: $1') returning id")"
-  a="$(q -c "begin;
-             select set_config('request.jwt.claims', '{\"sub\":\"$OWNER\",\"role\":\"authenticated\"}', true) is null;
-             set local role authenticated;
-             select public.chronicle_activity_save(null, 'Race: $1 run', 'life', null, null, null, null);
-             commit;" | tail -n 1)"
+  # one -c each: psql prints only the LAST result of a -c holding several statements
+  a="$(q -c "begin" \
+         -c "select set_config('request.jwt.claims', '{\"sub\":\"$OWNER\",\"role\":\"authenticated\"}', true) is null" \
+         -c "set local role authenticated" \
+         -c "select public.chronicle_activity_save(null, 'Race: $1 run', 'life', null, null, null, null)" \
+         -c "commit" | tail -n 1)"
+  [ -n "$a" ] || { echo "could not make the activity for $1" >&2; return 1; }
   q -c "update public.chronicle_activities set branch_id = '$b' where id = '$a' and owner = '$OWNER';" >/dev/null
   echo "$b $a"
 }
@@ -144,12 +146,17 @@ counted_while_shared() {
   echo "$1: $(grep -oF "$5" "$WORK/b.out" | head -1); the thing is filed in $([ "$filed" = "$3" ] && echo 'the same branch' || echo "$filed")"
 }
 
+# set-up made in a subshell, so its failure is checked here rather than lost there
+made() { [ -n "${ACT:-}" ] || { fail "$1: the set-up made no activity"; return 1; }; }
 read -r RS ACT <<<"$(shut_with_run 'drop shut')"
+made "2. dropping its branch" &&
 counted_while_shared "2. dropping its branch" "public.chronicle_branch_drop('$RS')" "$RS" "$ACT" '"widens": 1'
 read -r RS ACT <<<"$(shut_with_run 'file shut')"
+made "3. unfiling it" &&
 counted_while_shared "3. unfiling it" "public.chronicle_file('activity', '$ACT', null)" "$RS" "$ACT" '"widens": 1'
 if [ "$(q -c "select to_regprocedure('public.chronicle_branch_set_private(uuid, boolean, boolean)') is not null")" = t ]; then
   read -r RS ACT <<<"$(shut_with_run 'open shut')"
+  made "4. opening its branch" &&
   counted_while_shared "4. opening its branch" "public.chronicle_branch_set_private('$RS', false)" "$RS" "$ACT" '"widens": 1'
 else
   echo "4. opening its branch: not asked (chronicle_branch_set_private is 4B, not here)"
