@@ -246,9 +246,11 @@ select public.chronicle_branch_save(pg_temp.id('F'), pg_temp.id('H'), 'Fitness')
 -- nothing new under an archived branch, nor under anything below one
 select public.chronicle_branch_archive(pg_temp.id('A'), true);
 select pg_temp.refused('A a branch inside an archived one', format('select public.chronicle_branch_save(null, %L, %L)', pg_temp.id('A'), 'Box'), 'archived');
-select public.chronicle_branch_archive(pg_temp.id('L'), true);
-select pg_temp.refused('A a branch below an archived one', format('select public.chronicle_branch_save(null, %L, %L)', pg_temp.id('B'), 'Under'), 'archived');
-select public.chronicle_branch_archive(pg_temp.id('L'), false);
+-- Fitness archived, Lifting not: a new branch inside Lifting would be four deep, which is allowed, so
+-- the only thing that can refuse it is the archived branch above
+select public.chronicle_branch_archive(pg_temp.id('F'), true);
+select pg_temp.refused('A a branch below an archived one', format('select public.chronicle_branch_save(null, %L, %L)', pg_temp.id('L'), 'Under'), 'archived');
+select public.chronicle_branch_archive(pg_temp.id('F'), false);
 
 -- somebody else's tree
 :be_friend
