@@ -2433,8 +2433,10 @@ branches.test.ts reads those sentences back out of the draft.
 | 35n | What the Root Bed holds        | **Default taken:** everything live and unfiled: day notes from the last 400 days (the most the server reads at once), open goals, routines, and activities that are not archived. Activities the site writes for time on a page are left out.                                                                                          |
 | 35o | The picture and the keyboard   | **Default taken:** the canopy answers a click but takes no focus; the list of branches beside it is the control, with the same facts in words. Seasons are colour only, and said in words in the list for a screen reader.                                                                                                             |
 
-**4E, a copy carries the tree** (`docs/2026-12-22-chronicle-branches-travel.DRAFT.sql`, NOT applied;
-needs 4A first). ⬇ Keep a copy and ⬆ Put one back learn about branches.
+**4E, a copy carries the tree, and the Root Bed is sorted in a batch**
+(`docs/2026-12-22-chronicle-branches-travel.DRAFT.sql`, NOT applied; needs 4A first). ⬇ Save a copy
+and ⬆ Put one back learn about branches; the Root Bed's triage is in the Tree room, which is still
+development-only.
 
 | #   | What                                 | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | --- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

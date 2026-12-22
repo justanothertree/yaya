@@ -44,21 +44,26 @@ export function TreeTriage({
   const [say, setSay] = useState<{ ok: boolean; text: string } | null>(null)
   const [held, setHeld] = useState<BedLeaf[] | null>(null)
 
-  /* the best suggestion for each thing, only ever a branch it could be filed in */
+  const visible = useMemo(() => bed.slice(0, shown), [bed, shown])
+  /**
+   * the best suggestion for each thing ON SCREEN, only ever a branch it could be filed in.
+   * ⚠️ NOT FOR THE WHOLE BED: measured, 2,000 things against a full tree of 100 branches took 9.3
+   * seconds, a frozen tab, where the twenty shown take about 95ms. Nothing off screen needs one,
+   * and "Use the suggestions" only ever fills the rows on screen.
+   */
   const hint = useMemo(() => {
     const out = new Map<string, string>()
-    for (const l of bed) {
+    for (const l of visible) {
       const best = suggestBranches(l.text, rows as ChronicleBranch[]).find((s) =>
         named.has(s.branch),
       )
       if (best) out.set(keyOf(l), best.branch)
     }
     return out
-  }, [bed, rows, named])
+  }, [visible, rows, named])
 
   /* only what is still in the Root Bed, going to a branch that can still take it, is chosen */
   const chosen = bed.filter((l) => to[keyOf(l)] && named.has(to[keyOf(l)]))
-  const visible = bed.slice(0, shown)
   const open = visible.filter((l) => hint.has(keyOf(l)) && !to[keyOf(l)])
 
   useEffect(() => {

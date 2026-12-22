@@ -8,6 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * so first.
  */
 vi.mock('../dev/previewMember', () => ({ previewMember: true, PREVIEW_ME: { id: 'preview-me' } }))
+/* the real suggester, counted: what the room ASKS about is the cost, not what it draws */
+vi.mock('./branchSuggest', async (real) => {
+  const m = await real<typeof import('./branchSuggest')>()
+  return { ...m, suggestBranches: vi.fn(m.suggestBranches) }
+})
 
 const { pvReseed, pvGoals, pvSaveActivity, pvActivities, pvSaveRoutine } = await import(
   '../dev/chroniclePreview'
@@ -21,6 +26,7 @@ const {
   pvBranchSetPrivate,
 } = await import('../dev/branchPreview')
 const { TreeOfLife } = await import('./TreeOfLife')
+const { suggestBranches } = await import('./branchSuggest')
 
 const branch = (name: string) => pvBranchesMine().find((b) => b.name === name)!
 const filedIn = (kind: string, id: string) =>
@@ -202,13 +208,30 @@ describe('when a filing is refused', () => {
 })
 
 describe('a long Root Bed', () => {
-  it('shows twenty at a time', async () => {
-    for (let i = 0; i < 25; i++) pvSaveRoutine(`Bulk ${String(i).padStart(2, '0')}`, [])
+  it('shows twenty at a time, and works out suggestions only for those', async () => {
+    vi.mocked(suggestBranches).mockClear()
+    for (let i = 0; i < 24; i++) pvSaveRoutine(`Bulk ${String(i).padStart(2, '0')}`, [])
+    pvSaveRoutine('Bulk gym 24', [])
     await open(false)
     const rows = () => within(bed()).getAllByRole('combobox').length
     expect(rows()).toBe(20)
-    fireEvent.click(within(bed()).getByRole('button', { name: /^Show \d+ more$/ }))
+    /* a suggestion is worked out only for a row on screen: measured, the whole of a long Root Bed
+       against a full tree froze the tab for seconds (TreeTriage.tsx). The composer asks about its
+       own empty box, which is not a thing in the bed. */
+    const asked = () =>
+      new Set(
+        vi
+          .mocked(suggestBranches)
+          .mock.calls.map(([text]) => text)
+          .filter(Boolean),
+      )
+    expect(asked().size).toBeLessThanOrEqual(20)
+    expect(asked().has('Bulk gym 24')).toBe(false)
+    let more: HTMLElement | null
+    while ((more = within(bed()).queryByRole('button', { name: /^Show \d+ more$/ })))
+      fireEvent.click(more)
     expect(rows()).toBeGreaterThan(20)
+    expect(within(bed()).getByRole('button', { name: 'File Bulk gym 24 in Fitness' })).toBeTruthy()
   })
 })
 
