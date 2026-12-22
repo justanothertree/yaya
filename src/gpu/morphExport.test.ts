@@ -11,7 +11,7 @@
  * happy-dom has no 2D canvas, so frames are drawn on `testCanvas`, which keeps real pixels but
  * draws plainly; the PNG's bytes, and what either file LOOKS like, are opened in Chromium.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PRESETS, pairsOf, type Drawing } from './morph'
 import { FPS, FRAMES, KEYS, totalFrames, type Playback } from './morphClock'
 import {
@@ -24,7 +24,6 @@ import {
   cellAt,
   fileName,
   gifDelay,
-  gifImages,
   gifPlan,
   makeGif,
   makeSheet,
@@ -36,6 +35,25 @@ import { keyOf } from './morphKeys'
 import { DARK } from './morphPaint'
 import { PALETTE } from './morphTint'
 import { pixelsOf, testCanvas, type TestCanvas } from './morphTestCanvas'
+
+/**
+ * ⚠️ A LEDGER OF THE MELT FIELDS' ROWS: how many have been worked out, whoever asked. The export
+ * says it hands the page back every few rows of a field; counting the pauses before the first
+ * frame could not tell that from a runner that worked a whole field out and then paused thirty
+ * times, or one that worked the whole field out on every slice — thirty times the work, the same
+ * picture. Rows are the unit the claim is in, so rows are what is counted.
+ */
+const rows = vi.hoisted(() => ({ done: 0 }))
+vi.mock('./morph', async (importActual) => {
+  const actual = await importActual<typeof import('./morph')>()
+  return {
+    ...actual,
+    inkField: (s: Float32Array, size: number, out?: Float32Array, from = 0, to = size) => {
+      rows.done += to - from
+      return actual.inkField(s, size, out, from, to)
+    },
+  }
+})
 
 /* ----------------------------------------------------------------------- a GIF, by spec -- */
 
@@ -140,12 +158,24 @@ const down: Drawing = [
     radius: 0.04,
   },
 ]
+/* a line across the lower quarter: a third drawing nothing else in a cell overlaps */
+const low: Drawing = [
+  {
+    points: [
+      [-0.8, 0.5],
+      [0.8, 0.5],
+    ],
+    radius: 0.04,
+  },
+]
 
-/** a morph through `drawings`, keyframe j in swatch `tints[j]`, Linear so every frame moves */
+/** a morph through `drawings`, keyframe j in swatch `tints[j]` — Linear Glide unless `look` says
+ *  otherwise, so every frame moves */
 function morph(
   drawings: readonly Drawing[],
   playback: Partial<Playback>,
   tints = drawings.map((_, j) => j),
+  look: Partial<Pick<Morph, 'easing' | 'style'>> = {},
 ): Morph {
   const keys = drawings.map((d, j) => keyOf(j, d, tints[j]))
   return {
@@ -154,6 +184,7 @@ function morph(
     playback: { keys: drawings.length, frames: 6, fps: 10, mode: 'loop', ...playback },
     easing: 'linear',
     style: 'glide',
+    ...look,
   }
 }
 
@@ -162,6 +193,30 @@ const quick = { canvas: testCanvas, pause: () => Promise.resolve() }
 
 const bytesOf = async (b: Blob | Made | null) =>
   new Uint8Array(await (b instanceof Blob ? b : b!.blob).arrayBuffer())
+
+/** a sheet of `m`, made on test canvases, and whether a pixel of a cell — in the cell's own pixels
+ *  — is inked (brighter than the stage's dark by a margin) */
+async function sheetOf(m: Morph) {
+  const made: TestCanvas[] = []
+  let of = 0
+  await makeSheet(m, {
+    ...quick,
+    canvas: (w, h) => {
+      made.push(testCanvas(w, h))
+      return made.at(-1)!
+    },
+    onProgress: (_, n) => (of = n),
+  })
+  const sheet = made[0]
+  const px = pixelsOf(sheet)
+  const layout = sheetLayout(totalFrames(m.playback))
+  const lit = (i: number, x: number, y: number) => {
+    const c = cellAt(i, layout)
+    const o = ((c.y + y) * sheet.width + c.x + x) * 4
+    return Math.max(px[o], px[o + 1], px[o + 2]) > 40
+  }
+  return { sheet, layout, lit, of }
+}
 
 /* ---------------------------------------------------------------------------- the sheet -- */
 
@@ -257,6 +312,65 @@ describe('the sheet', () => {
     expect([at(0, 0.25, 0.5), at(0, 0.5, 0.25)]).toEqual([sky, dark])
     expect([at(6, 0.25, 0.5), at(6, 0.5, 0.25)]).toEqual([dark, coral])
   })
+
+  it('holds every frame once, in a ping-pong too long for one GIF, thinned by neither', async () => {
+    /* four drawings at 82 frames a step: (4 − 1)(82 − 1) + 1 = 244 frames — over the GIF's 240,
+       and a ping-pong, which a GIF plays out and back. A sheet is the frames, not a performance
+       of them: 244 cells, ⌈√244⌉ = 16 a row, 16 rows */
+    const { sheet, of } = await sheetOf(
+      morph([across, down, low, across], { frames: 82, mode: 'pingpong' }),
+    )
+    expect(of).toBe(244)
+    expect([sheet.width, sheet.height]).toEqual([16 * SHEET_CELL, 16 * SHEET_CELL])
+  })
+
+  it('follows the easing: Overshoot carries the shape past the last drawing, as the stage does', async () => {
+    /* across → down: B is a line down the middle whose ends are 0.8 from it, rows 12.8 and 115.2
+       of a 128 px cell. Overshoot takes the morph 10% past B, so some frame has ink further out
+       than a pixel beyond those ends; Linear never goes past them */
+    const beyond = async (easing: Morph['easing']) => {
+      const { layout, lit } = await sheetOf(
+        morph([across, down], { frames: 24 }, [0, 1], { easing }),
+      )
+      let n = 0
+      for (let i = 0; i < layout.n; i++)
+        for (let y = 0; y < SHEET_CELL; y++) {
+          if (y > 0.1 * SHEET_CELL - 1 && y < 0.9 * SHEET_CELL + 1) continue
+          for (let x = 0; x < SHEET_CELL; x++) if (lit(i, x, y)) n++
+        }
+      return n
+    }
+    expect(await beyond('linear')).toBe(0)
+    expect(await beyond('overshoot')).toBeGreaterThan(0)
+  })
+
+  it('draws a melt as the melt, at its own cell’s size: drawing A as thick as its pen', async () => {
+    /* frame 1 of a melt is drawing A, the line across: its pen's radius is 0.04 of the square's
+       half-width of 1, so it is 0.08 / 2 × 128 = 5.12 px thick, centred on the cell's middle row.
+       A glide frame on this canvas is a line a pixel wide, and a field worked out at another size
+       puts the line somewhere else in the cell */
+    const { lit } = await sheetOf(morph([across, down], { frames: 6 }, [0, 1], { style: 'melt' }))
+    const middle = SHEET_CELL / 2
+    let thick = 0
+    for (let y = 0; y < SHEET_CELL; y++) if (lit(0, middle, y)) thick++
+    expect(thick).toBeGreaterThanOrEqual(4)
+    expect(thick).toBeLessThanOrEqual(7)
+    expect(lit(0, middle, middle)).toBe(true)
+  })
+
+  it('melts each step between its own two drawings: the last frame is the last drawing', async () => {
+    /* across → down → low: the last cell is `low`, a line across the lower quarter (row 96 of
+       128), and not `down`, whose line runs through the upper middle (column 64, row 32) */
+    const m = morph([across, down, low], { frames: 4 }, [0, 1, 2], { style: 'melt' })
+    const { layout, lit } = await sheetOf(m)
+    const last = layout.n - 1
+    expect(lit(last, SHEET_CELL / 4, (3 * SHEET_CELL) / 4)).toBe(true)
+    expect(lit(last, SHEET_CELL / 2, SHEET_CELL / 4)).toBe(false)
+    /* and the middle frame, B, is `down` and not `low` */
+    const b = (layout.n - 1) / 2
+    expect(lit(b, SHEET_CELL / 2, SHEET_CELL / 4)).toBe(true)
+    expect(lit(b, SHEET_CELL / 4, (3 * SHEET_CELL) / 4)).toBe(false)
+  })
 })
 
 /* ------------------------------------------------------------------------- GIF timing -- */
@@ -265,6 +379,9 @@ describe('the GIF’s timing', () => {
   it('holds a frame a whole number of hundredths, never under two', () => {
     /* 100 / fps, to the nearest hundredth: 12 fps is 8.33, held 8 */
     expect([1, 10, 12, 24, 25, 30, 50].map(gifDelay)).toEqual([100, 10, 8, 4, 4, 3, 2])
+    /* ⚠️ and where the nearest is the one ABOVE: 100 / 6 is 16.7 and 100 / 15 is 6.7. Every speed
+       above has a fraction under a half or none, where rounding down agrees with rounding */
+    expect([6, 15].map(gifDelay)).toEqual([17, 7])
     /* ⚠️ and above 50 fps, still 2: a browser plays a delay of 1 as 10, five times slower */
     for (let fps = GIF_FPS_MOST; fps <= FPS.max; fps++) expect(gifDelay(fps)).toBe(2)
     /* within the Speed slider's 60, rounding alone never gets below 2 (100 / 60 is 1.67); the
@@ -338,8 +455,12 @@ describe('the GIF’s timing', () => {
             continue
           }
           thinned++
-          /* thinned only as far as it had to be: one more frame a step would be over the ceiling */
-          expect(gifImages(keys, p.per + 1, mode), at).toBeGreaterThan(GIF_MOST)
+          /* thinned only as far as it had to be: one more frame a step would be over the ceiling.
+             ⚠️ COUNTED FROM THE PLAN'S OWN FRAMES, NOT BY gifImages, which is the sum the plan was
+             thinned with — asked that, an overcount agrees with itself. One more frame in each
+             step is K − 1 more images on the way out, and as many again on a ping-pong's way back */
+          const more = p.frames.length + (mode === 'loop' ? 1 : 2) * (keys - 1)
+          expect(more, at).toBeGreaterThan(GIF_MOST)
           /* evenly within each step: the gaps between kept frames differ by one frame at most */
           for (let s = 0; s < keys - 1; s++) {
             const inStep = out.filter((k) => k >= s * (frames - 1) && k <= (s + 1) * (frames - 1))
@@ -363,7 +484,16 @@ describe('the files', () => {
 
   it('writes a GIF89a that loops for ever, an image and a delay for every frame', async () => {
     /* six frames at 10 fps: six images, each held a tenth of a second */
-    const bytes = await bytesOf(await makeGif(morph([across, down], { frames: 6, fps: 10 }), quick))
+    const made: TestCanvas[] = []
+    const bytes = await bytesOf(
+      await makeGif(morph([across, down], { frames: 6, fps: 10 }), {
+        ...quick,
+        canvas: (w, h) => {
+          made.push(testCanvas(w, h))
+          return made.at(-1)!
+        },
+      }),
+    )
     const gif = readGif(bytes)
     expect(gif.signature).toBe('GIF89a')
     expect([gif.width, gif.height]).toEqual([GIF_SIZE, GIF_SIZE])
@@ -377,6 +507,16 @@ describe('the files', () => {
       expect(r.x + r.w).toBeLessThanOrEqual(GIF_SIZE)
       expect(r.y + r.h).toBeLessThanOrEqual(GIF_SIZE)
     }
+    /* ⚠️ AND A FRAME FILLS THE GIF: the container's numbers say nothing about where a frame was
+       drawn. The last painted is B, the line down the middle, in B's Coral — column 120 of 240,
+       and 0.6 of the way down from the middle is row 0.8 × 240 = 192 — on the stage's dark */
+    const px = pixelsOf(made.find((c) => c.width === GIF_SIZE)!)
+    const at = (x: number, y: number) => {
+      const o = (y * GIF_SIZE + x) * 4
+      return `${px[o]} ${px[o + 1]} ${px[o + 2]}`
+    }
+    expect(at(GIF_SIZE / 2, Math.round(0.8 * GIF_SIZE))).toBe(PALETTE[1].rgb.join(' '))
+    expect(at(0, 0)).toBe('5 5 13')
   })
 
   it('writes a ping-pong through three drawings out and back, at its speed', async () => {
@@ -472,21 +612,23 @@ describe('the files', () => {
 
   it('works a melt field out a few rows at a time, handing the page back between', async () => {
     let clock = 0
-    let pauses = 0
-    let before: number | null = null
-    const m = { ...morph([across, down], { frames: 3 }), style: 'melt' as const }
+    const seen: number[] = []
+    rows.done = 0
+    const m = morph([across, down], { frames: 3 }, [0, 1], { style: 'melt' })
     await makeGif(m, {
       canvas: testCanvas,
       /* a slice gone at every look, so every chance to pause is taken */
       now: () => (clock += SLICE_MS + 1),
       pause: async () => {
-        pauses++
-      },
-      onProgress: () => {
-        before ??= pauses
+        seen.push(rows.done)
       },
     })
-    /* the first drawing's field is GIF_SIZE rows: one block would be one pause, not dozens */
-    expect(before).toBeGreaterThanOrEqual(GIF_SIZE / 8)
+    /* two drawings' fields, GIF_SIZE rows each, worked out once — not once per slice */
+    expect(rows.done).toBe(2 * GIF_SIZE)
+    /* the page has a turn before one field is whole, and never waits more than a few rows: one
+       field at the GIF's size is a block of about a tenth of a second */
+    expect(seen[0]).toBeLessThan(GIF_SIZE)
+    const gaps = seen.slice(1).map((r, i) => r - seen[i])
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(8)
   })
 })

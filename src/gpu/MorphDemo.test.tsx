@@ -1066,6 +1066,29 @@ describe('the filmstrip, painted as it comes into view', () => {
     expect(painted(2)).toBe(2)
   })
 
+  it('stays lazy once its observer has spoken, however long the strip stays open', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const asked = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      const painted = (k: number) =>
+        asked.mock.contexts.filter(
+          (c) => (c as HTMLElement).closest('.morph-thumb') === thumbs()[k],
+        ).length
+      const io = speakingObserver()
+      open()
+      fireEvent.click(button('Filmstrip'))
+      io.show((k) => k < 5)
+      expect([painted(2), painted(20)]).toEqual([1, 0])
+      /* ⚠️ THE BACKSTOP IS FOR AN OBSERVER THAT NEVER SPEAKS. One that has spoken is working, and
+         painting every frame anyway once the wait is over would be the whole cost of opening the
+         strip — 834 thumbnails — a second and a half late */
+      act(() => vi.advanceTimersByTime(3000))
+      expect(painted(20)).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('paints every frame once its observer has stayed silent too long, as happy-dom’s does', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {

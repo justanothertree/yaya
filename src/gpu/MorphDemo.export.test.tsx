@@ -180,6 +180,10 @@ describe('the export', () => {
     for (let done = 1; done <= 100; done++) {
       act(() => run.progress(done, 100))
       if (region.textContent !== said.at(-1)) said.push(region.textContent)
+      /* ⚠️ A TEN ONCE IT IS REACHED, NOT ONCE IT IS NEAR: the distinct words alone cannot tell
+         "10%" said at 5% from "10%" said at 10%, nor "finishing" with a tenth still to paint */
+      if (done === 9) expect(region.textContent).toBe('Making the GIF… 0%')
+      if (done === 99) expect(region.textContent).toBe('Making the GIF… 90%')
     }
     expect(said).toEqual([
       ...[0, 10, 20, 30, 40, 50, 60, 70, 80, 90].map((p) => `Making the GIF… ${p}%`),
@@ -246,6 +250,25 @@ describe('the export', () => {
     expect(exports().map((b) => b.disabled)).toEqual([false, false])
     fireEvent.click(button('⬇ PNG sheet'))
     expect(runs.all).toHaveLength(2)
+  })
+
+  it('names a thinned GIF by the frames it holds, and a sheet by every frame of the morph', async () => {
+    const { clicked } = downloads()
+    /* eight drawings at 120 frames a step: 834 frames, of which a GIF here keeps 239 — what the
+       plan says, and so what the file is called (a sheet holds them all) */
+    for (let i = 0; i < 6; i++) fireEvent.click(button('+ Add keyframe'))
+    fireEvent.change(screen.getByRole('slider', { name: /Frames per step/ }), {
+      target: { value: '120' },
+    })
+    expect(plan()[1]).toMatch(/^GIF: 240 × 240 px, 239 frames/)
+    fireEvent.click(button('⬇ GIF'))
+    await act(async () => runs.all[0].finish(new Blob([new Uint8Array(10)], { type: 'image/gif' })))
+    fireEvent.click(button('⬇ PNG sheet'))
+    await act(async () => runs.all[1].finish(new Blob([new Uint8Array(10)], { type: 'image/png' })))
+    expect(clicked.map((c) => c.download)).toEqual([
+      'morph-8keys-239f-glide.gif',
+      'morph-8keys-834f-glide-sheet.png',
+    ])
   })
 
   it('makes the file from the morph as it was when asked, whatever changes meanwhile', async () => {
