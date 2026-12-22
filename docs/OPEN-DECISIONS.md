@@ -2375,3 +2375,53 @@ Check B matched all five texts CI built, the grants, and an empty, deny-all `chr
 with nothing filed. Production's md5 of what it ran is the record file's body. No member can make
 a branch until Part 4's writers ship, so nobody sees a change yet. Next: Part 4, the branch
 management RPCs, with `chronicle_branch_set_private` last and on its own.
+
+---
+
+## 36. Snake: the run that said "Score saved!" over a 400 (21 Dec 2026)
+
+Reported from a walk-through: `submit_score` answered HTTP 400, `null value in column "player_id" of
+relation "score_history"`, while the game said "Score saved!" with "Your rank: 28", and Today and
+My runs stayed empty. Both halves are fixed on `fix/snake-submit-score`; the database half is a
+draft, not applied.
+
+**The cause.** `player_registry.player_name` is `citext`, and citext's `=` lives in the
+`extensions` schema. `submit_score` pins its search path to `public`, so it never sees that
+operator and compares names as text, case-sensitively, against an index that is
+case-insensitive. A name that differs from a registered one only in case is not found, its
+insert is refused as a duplicate, the fallback misses it the same way, and the history insert
+fails on a null player. Measured read-only in production on 21 Dec: under `search_path = public`,
+`'Abc'::extensions.citext = 'abc'::extensions.citext` is false. The client then fell through to
+its copy on this device and told the run as saved.
+
+### 36a. Apply the name-in-any-case draft — ⏸ needs Evan's yes
+
+`docs/2026-12-21-a-name-in-any-case.DRAFT.sql` names the operator's schema in `submit_score`'s two
+lookups, refuses cleanly if a run still has no player, and fixes `rename_my_handle` the same way.
+**That one is worse than Snake: it casts to `citext` under `search_path = public, pg_temp`, where
+the type cannot be found, so every handle rename raises `type "citext" does not exist`.** Measured
+read-only: under that search path, `select 'x'::citext` is that error. db guards asks today's
+functions (red), the draft (green), three wrong versions of the draft (each red for its own
+reason) and the rollback (both functions back byte for byte), in its throwaway database.
+
+The draft edits the live text and refuses if the text is not what it expects, so it cannot
+half-apply over a function that has moved on. Until it is applied, the game now says "Score not
+saved — the board refused it." for this case instead of "Score saved!".
+
+**The ask:** apply it (recommended).
+
+### 36b. Other functions with the same shape — none found
+
+Swept read-only on 21 Dec: every public function whose search path does not include `extensions`
+and whose body compares `username` or `player_name` with `=`, `<>`, `!=` or `in`. Three matched:
+`submit_score` and `rename_my_handle` (both in the draft), and `finalize_round_rpc`, whose only
+match is an assignment in an `on conflict … do update set`, not a comparison. Nothing to decide;
+the query is in the PR body for whoever adds the next one.
+
+### 36c. The chosen Mode in Snake's toolbar is tinted, not filled — default taken
+
+§33 item 5 asked for the chosen Mode to stop looking like Play and Restart. In the toolbar a
+chosen option is now the accent mixed into the control background, with an accent edge and the
+page's own text; actions keep the solid fill, and an unchosen option keeps the hollow 0.7. The
+side panel has no actions in it, so its options keep the fill. **The ask:** keep it, or name
+another look.

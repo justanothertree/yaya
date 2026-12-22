@@ -67,6 +67,17 @@
   color: var(--btn-text);
   border: 1px solid var(--border);
 }
+/* ⚠️ A CHOSEN MODE IS NOT AN ACTION (OPEN-DECISIONS §33, item 5, from #531). The toolbar row holds
+   Solo and Multiplayer beside Play and Restart, and the chosen Mode was the same solid accent as
+   the two buttons you press to play — so the row read as three things to press. In the toolbar a
+   chosen option is TINTED instead: the accent mixed into the control background, an accent edge,
+   and the page's own text. It is still plainly chosen beside an unchosen one's hollow 0.7, and no
+   longer the look of an action. The side panel holds no actions, so its options keep the fill. */
+.snake-toolbar .btn[data-active]:not(.snake-act) {
+  background: color-mix(in oklab, var(--accent) 24%, var(--control-bg, transparent));
+  color: var(--text);
+  border: 1px solid var(--accent);
+}
 /* ⚠️ NOT ON A DISABLED ONE. Three classes outweigh `.btn:disabled`, so this used to hold a guest's
    host-only settings and Force start at the 0.7 they had when they worked — and the chosen one's
    old `opacity: 1` kept it at full strength — while the shared fade never arrived. A disabled

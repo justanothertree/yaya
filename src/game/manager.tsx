@@ -27,6 +27,8 @@ import {
 import type { LeaderboardEntry, Mode, Point, Settings, TrophyCounts } from './types'
 import { ChallengeFriend } from './ChallengeFriend'
 import { beatTargetOf, tellBeat } from './challenge'
+import { scoreSaid } from './scoreSaid'
+import { BeatWonBanner } from './BeatWonBanner'
 import { autoPlayerName } from './playerId'
 import { getSupabaseClient } from '../finance/client'
 import { SpectatorView } from './SpectatorView'
@@ -597,26 +599,22 @@ export function GameManager({
         date: new Date().toISOString(),
         gameMode: modeKeyFor(settingsRef.current),
       })
+      // Only a save is "Score saved!" and only a save has a rank — see scoreSaid. Silence here is
+      // how a forged-score fix turns into "the game lost my run", and a toast that says saved
+      // over a refusal is how a 400 turns into a run that vanishes from Today.
+      const said = scoreSaid(nm, outcome)
+      if (outcome.outcome === 'refused')
+        console.warn('[snake] the board refused a run: ' + outcome.why)
       const [top, rank] = await Promise.all([
         fetchLeaderboard(periodRef.current, 15, boardRef.current),
-        fetchRankForScore(sc, periodRef.current, boardRef.current),
+        said.rank ? fetchRankForScore(sc, periodRef.current, boardRef.current) : null,
       ])
       setLeaders(top)
       setMyRank(rank)
-      // A claimed name belongs to whoever claimed it — say so rather than showing "Score saved!"
-      // over a score the server refused. Silence here is how a forged-score fix turns into
-      // "the game lost my run".
-      setToast(
-        outcome === 'claimed'
-          ? `"${nm}" belongs to a member — sign in as them to post under it.`
-          : 'Score saved!',
-      )
+      setToast(said.text)
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
       // "your run wasn't recorded" needs longer on screen than "saved!" does
-      toastTimerRef.current = window.setTimeout(
-        () => setToast(null),
-        outcome === 'claimed' ? 5000 : 2000,
-      ) as unknown as number
+      toastTimerRef.current = window.setTimeout(() => setToast(null), said.ms) as unknown as number
     } catch {
       /* ignore */
     }
@@ -2296,9 +2294,6 @@ export function GameManager({
   const beatTargetRef = useRef<{ score: number; who: string } | null>(null)
   /** set when a run actually beats it, so the celebration can offer to tell them */
   const [beatWon, setBeatWon] = useState<{ mine: number; theirs: number; who: string } | null>(null)
-  const [beatTold, setBeatTold] = useState(false)
-  /** why the last Tell them did not go, said beside the button */
-  const [beatTellErr, setBeatTellErr] = useState<string | null>(null)
   useEffect(() => {
     const t = beatTargetOf(window.location.hash || '')
     if (t) {
@@ -2306,23 +2301,6 @@ export function GameManager({
       beatTargetRef.current = t
     }
   }, [])
-
-  /**
-   * Tell them you beat it — a button, never automatic.
-   *
-   * Firing a message the instant someone beats a score would make the site something that
-   * messages your friends on your behalf, which is exactly the kind of thing this site is
-   * deliberately not. Reuses the paths a challenge already takes, so it can only reach people
-   * you could already message.
-   */
-  const tellThem = useCallback(async () => {
-    if (!beatWon) return
-    setBeatTellErr(null)
-    /* ⚠️ the tick is for a message the server took — see tellBeat */
-    const why = await tellBeat(getSupabaseClient(), beatWon)
-    if (why) return setBeatTellErr(why)
-    setBeatTold(true)
-  }, [beatWon])
 
   // Parse room from hash (e.g., #snake?room=abc123) on mount
   useEffect(() => {
@@ -2800,9 +2778,12 @@ export function GameManager({
       <div
         role="status"
         aria-live="polite"
+        /* ⚠️ BELOW THE NAV, NOT AT THE WINDOW'S CORNER. It sat at top 12 / right 12, which is
+           where the nav keeps the bell and the account menu, and covered them for as long as it
+           was up — five seconds for anything that is not a save. `--nav-h` is kept exact by App. */
         style={{
           position: 'fixed',
-          top: 12,
+          top: 'calc(var(--nav-h, 54px) + 8px)',
           right: 12,
           zIndex: 400,
           pointerEvents: 'none',
@@ -2835,33 +2816,12 @@ export function GameManager({
         </div>
       )}
       {beatWon && (
-        <div className="snake-beat-banner is-won">
-          🎉 You beat <strong>{beatWon.who}</strong>&apos;s {beatWon.theirs} with{' '}
-          <strong>{beatWon.mine}</strong>
-          {/* Telling them is a BUTTON. A site that messages your friends for you is a different
-              kind of site than this one. */}
-          {beatTold ? (
-            <span className="muted"> · told them ✓</span>
-          ) : (
-            <button className="btn" onClick={() => void tellThem()} title={`Tell ${beatWon.who}`}>
-              Tell them
-            </button>
-          )}
-          <button
-            className="btn snake-beat-x"
-            onClick={() => setBeatWon(null)}
-            aria-label="Dismiss"
-          >
-            ✕
-          </button>
-          {/* a message that did not go says so, on its own line, and Tell them is still there to
-              press. After the ✕ so the row above it keeps its shape. */}
-          {beatTellErr && !beatTold && (
-            <span className="snake-beat-err" role="alert">
-              {beatTellErr}
-            </span>
-          )}
-        </div>
+        <BeatWonBanner
+          key={`${beatWon.who}-${beatWon.theirs}-${beatWon.mine}`}
+          won={beatWon}
+          tell={(won) => tellBeat(getSupabaseClient(), won)}
+          onDismiss={() => setBeatWon(null)}
+        />
       )}
       {/* Settings & Mode */}
       <div className="snake-toolbar">
