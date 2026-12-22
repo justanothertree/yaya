@@ -37,14 +37,15 @@ select (select count(*) from public.chronicle_branches) as branches,
 -- ── CHECK B, after applying ─────────────────────────────────────────────────────────────────
 -- Expect the nine functions as CI built them (db guards run 50966148519 on chronicle/branch-writers,
 -- e6635b77, printed by the "Run the Chronicle branch writer checks" step as "after the writers: …"),
--- and the five above unchanged:
+-- except chronicle_branch_drop and chronicle_file, which Part 4F changed (they lock the rows they
+-- count; chronicle/branch-hardening, the same step), and the five above unchanged:
 --   chronicle_branch_archive      7f5f1f95150a8809900f2099d6f369c8
---   chronicle_branch_drop         4f8c7e14927591494d00e45e6291eaa8
+--   chronicle_branch_drop         777e1f6bf741f6c994adaf7c88687488
 --   chronicle_branch_is_archived  7d18c6b0ad00b599fd18e054ef3e30c4
 --   chronicle_branch_move         532a17fcd586bfd5f8d7c36218ef9bd7
 --   chronicle_branch_save         9fedbd1ef1a46343ddf50fe3aebe2372
 --   chronicle_branches_mine       6202843b08d6d4689fe595db7e7c5c42
---   chronicle_file                d9440dc55cf7e53baed5c431d793848c
+--   chronicle_file                24d09bbaafc1f03670dd387b85d11203
 --   chronicle_filed_mine          62bb08359fc18115c65e692cfbb2fbe5
 --   chronicle_terms_clean         2e17e1c1e72d367cdbef1ac58e3fb51e
 -- If the draft changes, these change with it: take them from the newest green run.

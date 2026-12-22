@@ -740,6 +740,27 @@ jobs:
                                  'chronicle_branch_archive', 'chronicle_branch_drop', 'chronicle_file')")"
           [ "$back" = "$after" ] || { echo "$back"; echo "::error title=The writers did not come back as applied::"; exit 1; }
 
+          # 5b. nor without the row locks: a level changed in another tab is counted, or the race says so
+          sed 's/ for update;/;/' /tmp/writers.sql > /tmp/writers-no-rowlock.sql
+          [ "$(grep -c ' for update;' /tmp/writers.sql)" = 4 ] && [ "$(grep -c ' for update;' /tmp/writers-no-rowlock.sql)" = 0 ] \
+            || { echo "::error title=The row-lock perturbation did not apply::"; exit 1; }
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f /tmp/writers-no-rowlock.sql
+          if bash supabase/tests/chronicle-branch-race.sh "$DB_URL" > /tmp/race.out 2>&1; then
+            cat /tmp/race.out; echo "::error title=The race cannot fail::it passed with no row locks"; exit 1
+          fi
+          grep -q "2. dropping its branch: a thing made friends in another tab came out showing" /tmp/race.out \
+            && grep -q "3. unfiling it: a thing made friends in another tab came out showing" /tmp/race.out \
+            || { cat /tmp/race.out; echo "::error title=The race failed for another reason::see above"; exit 1; }
+          echo "without the row locks the race says: $(grep '^FAIL: [23]' /tmp/race.out | tr '\n' ' ')"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f /tmp/writers.sql
+          back="$(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select string_agg(p.proname || ' ' || md5(pg_get_functiondef(p.oid)), ', ' order by p.proname)
+              from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+               and p.proname in ('chronicle_branches_mine', 'chronicle_filed_mine', 'chronicle_terms_clean',
+                                 'chronicle_branch_is_archived', 'chronicle_branch_save', 'chronicle_branch_move',
+                                 'chronicle_branch_archive', 'chronicle_branch_drop', 'chronicle_file')")"
+          [ "$back" = "$after" ] || { echo "$back"; echo "::error title=The writers did not come back as applied::"; exit 1; }
+
           # 6. the census speaks: a stray grant, and writers that lost their lock
           sed -n '/^-- ── 5\. THE CENSUS/,$p' "$W" > /tmp/wcensus.sql
           if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" \
@@ -754,8 +775,13 @@ jobs:
           fi
           grep -q "lost its suspension check or its lock: " /tmp/wc.out \
             || { cat /tmp/wc.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/writers-no-rowlock.sql -f /tmp/wcensus.sql -c "rollback" > /tmp/wc.out 2>&1; then
+            echo "::error title=The census cannot fail::writers without the row locks passed"; exit 1
+          fi
+          grep -q "counts what it has not locked: " /tmp/wc.out \
+            || { cat /tmp/wc.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c "begin" -f /tmp/wcensus.sql -c "rollback"
-          echo "the census names a stray grant and a lost lock, and passes the draft as applied"
+          echo "the census names a stray grant, a lost lock and lost row locks, and passes the draft as applied"
 
           # 7. the standing guards: nothing added, and the comparison can fail
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/wg-after.out 2>&1 || true
@@ -870,6 +896,20 @@ jobs:
             select p.proname || ' ' || md5(pg_get_functiondef(p.oid)) from pg_proc p
              where p.oid = 'public.chronicle_branch_set_private(uuid, boolean, boolean)'::regprocedure")"
 
+          # 3b. the races with the switch in place, and the switch without its row locks fails case 4
+          bash supabase/tests/chronicle-branch-race.sh "$DB_URL"
+          sed 's/ for update;/;/' /tmp/switch.sql > /tmp/switch-no-rowlock.sql
+          [ "$(grep -c ' for update;' /tmp/switch.sql)" = 2 ] && [ "$(grep -c ' for update;' /tmp/switch-no-rowlock.sql)" = 0 ] \
+            || { echo "::error title=The row-lock perturbation did not apply::"; exit 1; }
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f /tmp/switch-no-rowlock.sql
+          if bash supabase/tests/chronicle-branch-race.sh "$DB_URL" > /tmp/race.out 2>&1; then
+            cat /tmp/race.out; echo "::error title=The race cannot fail::it passed with a switch that has no row locks"; exit 1
+          fi
+          grep -q "4. opening its branch: a thing made friends in another tab came out showing" /tmp/race.out \
+            || { cat /tmp/race.out; echo "::error title=The race failed for another reason::see above"; exit 1; }
+          echo "with a switch that has no row locks the race says: $(grep '^FAIL: 4' /tmp/race.out | tr '\n' ' ')"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f /tmp/switch.sql
+
           # 4. applying it again is refused by its own guard
           if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$P" > /tmp/pa.out 2>&1; then
             echo "::error title=The switch ran twice::its guard did not refuse"; exit 1
@@ -888,6 +928,11 @@ jobs:
             || { cat /tmp/pc.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
           if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/switch-no-ask.sql -f /tmp/pcensus.sql -c "rollback" > /tmp/pc.out 2>&1; then
             echo "::error title=The census cannot fail::a switch that no longer asks passed"; exit 1
+          fi
+          grep -q "lost its suspension check, its lock or its asking first" /tmp/pc.out \
+            || { cat /tmp/pc.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/switch-no-rowlock.sql -f /tmp/pcensus.sql -c "rollback" > /tmp/pc.out 2>&1; then
+            echo "::error title=The census cannot fail::a switch without its row locks passed"; exit 1
           fi
           grep -q "lost its suspension check, its lock or its asking first" /tmp/pc.out \
             || { cat /tmp/pc.out; echo "::error title=The census failed for another reason::see above"; exit 1; }

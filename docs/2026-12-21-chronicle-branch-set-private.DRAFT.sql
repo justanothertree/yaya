@@ -46,8 +46,8 @@ begin
                  ('chronicle_branch_save',        '9fedbd1ef1a46343ddf50fe3aebe2372'),
                  ('chronicle_branch_move',        '532a17fcd586bfd5f8d7c36218ef9bd7'),
                  ('chronicle_branch_archive',     '7f5f1f95150a8809900f2099d6f369c8'),
-                 ('chronicle_branch_drop',        '4f8c7e14927591494d00e45e6291eaa8'),
-                 ('chronicle_file',               'd9440dc55cf7e53baed5c431d793848c')) as w(fn, want)
+                 ('chronicle_branch_drop',        '777e1f6bf741f6c994adaf7c88687488'),
+                 ('chronicle_file',               '24d09bbaafc1f03670dd387b85d11203')) as w(fn, want)
     left join pg_proc p
       on p.proname = w.fn and p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
    where p.oid is null or md5(pg_get_functiondef(p.oid)) <> w.want;
@@ -89,7 +89,11 @@ begin
     if public.chronicle_branch_is_hidden(v_parent) then
       return jsonb_build_object('ok', true, 'private', true, 'widens', 0);
     end if;
-    -- only what is filed directly here: the branches inside stay private, and so do their things
+    -- only what is filed directly here: the branches inside stay private, and so do their things.
+    -- Locked before counting, as dropping a branch does: a level changed in another tab is
+    -- counted, or waits until this has finished.
+    perform 1 from public.chronicle_activities where branch_id = p_id and owner = v_me for update;
+    perform 1 from public.chronicle_goals      where branch_id = p_id and owner = v_me for update;
     select (select count(*) from public.chronicle_activities a
              where a.branch_id = p_id and a.owner = v_me and a.visibility <> 'private')
          + (select count(*) from public.chronicle_goals g
@@ -119,7 +123,10 @@ begin
   end if;
   if (select regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', ' ', 'gs'), '--[^' || chr(10) || ']*', ' ', 'g')
         from pg_proc p where p.oid = 'public.chronicle_branch_set_private(uuid, boolean, boolean)'::regprocedure)
-     !~ 'is_suspended\(v_me\).*pg_advisory_xact_lock\(hashtextextended\(''chronicle_branches/''.*v_widens > 0 and not coalesce\(p_confirm, false\)' then
+     !~ ('is_suspended\(v_me\).*pg_advisory_xact_lock\(hashtextextended\(''chronicle_branches/''.*'
+         || 'chronicle_activities where branch_id = p_id and owner = v_me for update;\s+'
+         || 'perform 1 from public\.chronicle_goals\s+where branch_id = p_id and owner = v_me for update;.*'
+         || 'v_widens > 0 and not coalesce\(p_confirm, false\)') then
     raise exception 'chronicle_branch_set_private lost its suspension check, its lock or its asking first';
   end if;
 end $mig$;

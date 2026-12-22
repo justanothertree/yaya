@@ -450,12 +450,14 @@ begin
     end if;
   end if;
 
+  -- locked as it is read: a level changed in another tab lands first and is asked about, or
+  -- waits until this has finished (the same race as dropping a branch)
   if p_kind = 'activity' then
     select branch_id, visibility::text into v_old, v_tier
-      from public.chronicle_activities where id = p_id and owner = v_me;
+      from public.chronicle_activities where id = p_id and owner = v_me for update;
   elsif p_kind = 'goal' then
     select branch_id, visibility::text into v_old, v_tier
-      from public.chronicle_goals where id = p_id and owner = v_me;
+      from public.chronicle_goals where id = p_id and owner = v_me for update;
   elsif p_kind = 'routine' then
     select branch_id into v_old from public.chronicle_routines where id = p_id and owner = v_me;
   else
@@ -517,6 +519,12 @@ begin
     raise exception 'it has branches inside it — move or drop them first';
   end if;
   if public.chronicle_branch_is_hidden(p_id) then
+    -- ⚠️ LOCK WHAT IS FILED HERE BEFORE COUNTING IT. The level setters do not take the branch
+    -- lock, so another tab can make a thing in here friends between the count and the unfiling:
+    -- counted Only me, unfiled at friends, nobody asked (the 4F review). Locked, that change
+    -- either lands first and is counted, or waits until this has finished.
+    perform 1 from public.chronicle_activities where branch_id = p_id and owner = v_me for update;
+    perform 1 from public.chronicle_goals      where branch_id = p_id and owner = v_me for update;
     select (select count(*) from public.chronicle_activities a
              where a.branch_id = p_id and a.owner = v_me and a.visibility <> 'private')
          + (select count(*) from public.chronicle_goals g
@@ -541,6 +549,7 @@ grant execute on function public.chronicle_branch_drop(uuid, boolean) to authent
 -- writer that lost its suspension check, fails the apply instead of shipping:
 --   * anon executes none of the nine; members exactly the seven RPCs and none of the six helpers
 --   * every writer refuses a suspended member and takes the lock (comments stripped first)
+--   * drop and file lock the rows they count, twice each
 --   * chronicle_branch_set_private is not here: it is 4B, on its own
 do $mig$
 declare v_bad text;
@@ -572,6 +581,15 @@ begin
        or regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', ' ', 'gs'), '--[^' || chr(10) || ']*', ' ', 'g')
             !~ 'pg_advisory_xact_lock\(hashtextextended\(''chronicle_branches/''');
   if v_bad is not null then raise exception 'a branch writer lost its suspension check or its lock: %', v_bad; end if;
+
+  -- the two that count what would start showing lock those rows first (the 4F review)
+  select string_agg(p.proname, ', ') into v_bad
+    from pg_proc p
+   where p.pronamespace = 'public'::regnamespace
+     and p.proname in ('chronicle_branch_drop', 'chronicle_file')
+     and regexp_count(regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', ' ', 'gs'), '--[^' || chr(10) || ']*', ' ', 'g'),
+                      '\mfor update\M') <> 2;
+  if v_bad is not null then raise exception 'a branch writer counts what it has not locked: %', v_bad; end if;
 
   if to_regprocedure('public.chronicle_branch_set_private(uuid, boolean, boolean)') is not null then
     raise exception 'chronicle_branch_set_private ships on its own (Part 4B), not with this';
