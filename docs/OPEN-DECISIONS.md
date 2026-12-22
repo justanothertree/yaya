@@ -2604,8 +2604,10 @@ default that is built, and each can be changed without touching the others.
 
 **And the looks (38h onward).** A row of four switches under the stage, beside Glide and Melt,
 chooses how the stage draws the ink: Soft, Clean, Neon or Liquid. Only the stage changes; the
-shapes, the timing and the tints are the same in each, and the filmstrip and both files keep the
-plain ink they have always had (37n). The room opens on Soft, which is the stage as it was.
+drawings, the timing and the tints are the same in every look, Soft, Clean and Neon draw the same
+shape, and Liquid runs close strokes together and rounds corners (38l). The filmstrip and both
+files keep the plain ink they have always had (37n). The room opens on Soft, which is the stage as
+it was.
 
 | #   | What                                         | State                                                   |
 | --- | -------------------------------------------- | ------------------------------------------------------- |
@@ -2689,10 +2691,16 @@ of a stroke and not its start, giving a drawing nobody drew.
 
 **38h.** Four looks: **Soft**, **Clean**, **Neon** and **Liquid**. Soft is the stage as it was
 before there was a choice, ink with a faint glow, and the room opens on it. Its branch in
-`morph.wgsl` is the code the stage always ran, bracketed the same way (floats do not reassociate),
-so the stage opens on the same bytes: read back on 22 Dec 2026 at 1440 × 1000 and at 375 × 800 at
-2×, thirty frames (the opening, Glide and Melt at four places on the scrub, and three drawings in
-three tints at two frames in each style), every one identical to the stage before the looks existed.
+`morph.wgsl` is the code the stage always ran, bracketed the same way, and the stage opens on the
+same bytes: read back on 22 Dec 2026 at 1440 × 1000 and at 375 × 800 at 2×, thirty frames (the
+opening, Glide and Melt at four places on the scrub, and three drawings in three tints at two
+frames in each style), every one identical to the stage before the looks existed. The readback is
+the proof, not the brackets: a review the same day re-bracketed Soft as (colour · shade) · ink and
+66 frames at both sizes still read back identical on this machine's SwiftShader, because at the
+opening the ink is exactly 1 and a last-bit difference mid-step is lost in the 8-bit canvas. The
+brackets stay, as cheap insurance for a GPU that rounds differently.
+`scripts/morph-looks-readback.mjs` prints Soft's opening md5s in Glide and Melt, and checks every
+look against what this section says of it; run it before and after any change to the shader.
 It is called Soft for what it looks like; "Default" or "Classic" says nothing to someone who has not
 seen the others. Clean is the ink alone, anti-aliased, nothing past its edge, which is also how the
 filmstrip and the files draw it. Neon is a core gone most of the way to white inside a halo in the
@@ -2737,7 +2745,11 @@ most of a step to an empty pad.
 strokes run together when the gap between their ink is under about 1.43 pens, and stay apart at 2;
 the same holds at every brush. Away from other strokes a Liquid stroke is exactly as wide as its
 ink, ends a pen past its last point and a tap is a round dot of the pen's own size, all held by
-`morphLook.test.ts` against a CPU copy of the pool. The pool is one 512² `r16float` texture over
+`morphLook.test.ts` against a CPU copy of the pool. Nothing in vitest runs the shader itself, so
+`morph.test.ts` pins its lines as text and `scripts/morph-looks-readback.mjs` reads the stage back
+to ask the same of the GPU: a lone Liquid stroke as wide as Clean's and starting where it does, a
+merge at a pen apart and none at two, and no lump at a loop's join. It is the check to run before
+touching any of it. The pool is one 512² `r16float` texture over
 ±1.5 drawing units (a Bold stroke at a pad's edge carried past it by Overshoot fits), made the first
 time a Glide frame is drawn in Liquid, kept for the engine's life and freed with it; a resize makes
 nothing. `r16float` is renderable and blendable in core WebGPU, so no optional feature is needed and

@@ -1,7 +1,9 @@
 /**
- * How the stage draws the ink. Four looks, one at a time, chosen under the stage; the shapes, the
- * timing and the tints are the same in every one, and only the stage changes. The filmstrip and
- * the exports keep the one look they have always had (OPEN-DECISIONS 37n), drawn on the CPU.
+ * How the stage draws the ink. Four looks, one at a time, chosen under the stage; the drawings,
+ * the timing and the tints are the same in every look, and only the stage changes. Soft, Clean and
+ * Neon draw the same shape; Liquid runs close strokes together and rounds corners (38l). The
+ * filmstrip and the exports keep the one look they have always had (OPEN-DECISIONS 37n), drawn on
+ * the CPU.
  *
  *   - Soft: the stage as it was before there was a choice — ink with a faint glow round it. The
  *     default, so the room opens as it always has, and its code in morph.wgsl is the code the

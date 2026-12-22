@@ -10,7 +10,9 @@
 //     zero.
 // and a fourth for one look: splat + pool, then field + liquid, GLIDE IN LIQUID (morphLook.ts).
 // Every other look is a branch on M.look inside the entry points above, and SOFT's branch is the
-// code this file ran before there was a choice, so the stage opens on the same bytes (38h).
+// code this file ran before there was a choice — and the stage was read back opening on the same
+// bytes (38h). What each look draws is scripts/morph-looks-readback.mjs's to check, since nothing
+// in vitest runs this file: run it before changing anything a look is made of.
 //
 // ⚠️ DRAWING SPACE HAS y DOWN (morph.ts): x and y from -1 to 1, (0, 0) the middle, as on a pad.
 // Clip space has y up, so the one flip is here, (x·sx, −y·sy), with the scale from fitSquare.
@@ -128,9 +130,11 @@ fn glowReach() -> f32 {
 }
 
 // The colour a spot `d` from the ink's edge is in the look on show, `ink` of the way in.
-// ⚠️ SOFT IS colour · (shade · ink), BRACKETED AS IT ALWAYS WAS: floats do not reassociate, and
-// (colour · shade) · ink is a different last bit on some pixels — and a stage that opens on
-// different bytes than it did.
+// ⚠️ SOFT IS colour · (shade · ink), BRACKETED AS IT ALWAYS WAS — as insurance, not as the proof.
+// What shows the stage opens on the bytes it did before the looks is reading it back (38h). Here,
+// on SwiftShader, (colour · shade) · ink read back identical too, over all 66 frames: at the
+// opening the ink is exactly 1, and a last bit mid-step is lost in the 8-bit canvas. Another GPU
+// may round differently, so the brackets stay — and the readback is what to trust.
 fn paint(d: f32, ink: f32) -> vec3f {
   if (M.look == CLEAN) {
     return M.colour.rgb * (clamp(0.5 - d / M.px, 0.0, 1.0) * ink);
