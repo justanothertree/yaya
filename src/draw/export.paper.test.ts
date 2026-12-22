@@ -94,9 +94,11 @@ function fakeContext(): CanvasRenderingContext2D {
 /* what the encoder was handed: the first pixel of every frame, and the last, where the ink is */
 const seen: number[][] = []
 const inked: number[][] = []
+const held: number[] = []
 vi.mock('./gif', () => ({
   GifEncoder: class {
-    add(rgba: Uint8ClampedArray) {
+    add(rgba: Uint8ClampedArray, delay: number) {
+      held.push(delay)
       seen.push([rgba[0], rgba[1], rgba[2]])
       const i = rgba.length - 4
       inked.push([rgba[i], rgba[i + 1], rgba[i + 2]])
@@ -107,11 +109,13 @@ vi.mock('./gif', () => ({
   },
 }))
 
-const { motionGifOf } = await import('./export')
+const { motionGifOf, morphGifOf } = await import('./export')
+const { gifDelays, morphSteps } = await import('./tween')
 
 beforeEach(() => {
   seen.length = 0
   inked.length = 0
+  held.length = 0
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
     () => fakeContext() as unknown as ReturnType<HTMLCanvasElement['getContext']>,
   )
@@ -141,5 +145,37 @@ describe('the paper under an exported GIF', () => {
     const d = { v: 1 as const, name: 'bare', ratio: 1, bg: null, strokes: [brush(0), brush(1)] }
     await motionGifOf(d, W, 'frames', 4)
     for (const p of seen) expect(p).toEqual([255, 255, 255])
+  })
+
+  it('is the paper for a morph too, on every picture', async () => {
+    const steps = morphSteps(2, 3, 'loop')
+    await morphGifOf(
+      { ratio: 1, bg: '#00ff00', name: 'm' },
+      { still: [], keys: [[brush(0)], [brush(1)]] },
+      steps,
+      { eased: true, width: W, fps: 12, once: false },
+    )
+    expect(seen.length).toBe(steps.length)
+    for (const p of seen) expect(p).toEqual([0, 255, 0])
+    for (const p of inked) expect(p).toEqual([0, 0, 255])
+  })
+})
+
+describe('how long a morph GIF holds each picture', () => {
+  const keys = { still: [], keys: [[brush(0)], [brush(1)]] }
+  const base = { ratio: 1, bg: '#00ff00', name: 'm' }
+
+  it('holds each for its carried share of the speed', async () => {
+    const steps = morphSteps(2, 4, 'loop')
+    await morphGifOf(base, keys, steps, { eased: true, width: W, fps: 12, once: false })
+    expect(held).toEqual(gifDelays(steps.length, 12))
+  })
+
+  it('sits on the last key of a once-through, because every viewer will loop it anyway', async () => {
+    const steps = morphSteps(2, 4, 'once')
+    await morphGifOf(base, keys, steps, { eased: true, width: W, fps: 12, once: true })
+    const plain = gifDelays(steps.length, 12)
+    expect(held.slice(0, -1)).toEqual(plain.slice(0, -1))
+    expect(held[held.length - 1]).toBe(plain[plain.length - 1] + 140)
   })
 })

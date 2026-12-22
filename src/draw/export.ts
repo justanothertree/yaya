@@ -1,5 +1,6 @@
 import { GifEncoder } from './gif'
 import { frameCount, paintDrawing, type Drawing } from './strokes'
+import { gifDelays, morphPicture, MORPH_MOST, type MorphKeys, type MorphStep } from './tween'
 
 /**
  * A drawing, as a file you can send somebody.
@@ -231,6 +232,49 @@ export async function motionGifOf(
     await new Promise((r) => setTimeout(r, 0))
   }
 
+  const bytes = enc.finish()
+  return bytes.length ? new Blob([bytes], { type: 'image/gif' }) : null
+}
+
+/**
+ * A morph as an animated GIF — every picture tweenStrokes makes, in the order it plays.
+ *
+ * ⚠️ THE SAME PAPER, PAINTER AND YIELD AS motionGifOf, so a morph's file and a drawing's frames
+ * file can never disagree about what a picture looks like. The only differences are where each
+ * picture's strokes come from and that the delays are carried (see gifDelays), because a morph is
+ * usually played at a speed 100 does not divide by.
+ *
+ * ⚠️ AND IT REFUSES MORE THAN MORPH_MOST PICTURES rather than thinning them. Thinning would drop
+ * in-betweens without saying so; the studio says how many there are and what the most is.
+ *
+ * ⚠️ A "ONCE" STILL LOOPS, because every viewer and chat app loops a GIF whatever the file asks
+ * for — so its last picture is held for HOLD, as a replay's is, and the end reads as an ending
+ * rather than a cut back to the start. A loop or a ping-pong has no end to hold.
+ */
+export async function morphGifOf(
+  base: Pick<Drawing, 'ratio' | 'bg' | 'name'>,
+  keys: MorphKeys,
+  steps: MorphStep[],
+  how: { eased: boolean; width: number; fps: number; once: boolean },
+  onStep?: Progress,
+): Promise<Blob | null> {
+  const { eased, width, fps, once } = how
+  if (!steps.length || steps.length > MORPH_MOST) return null
+  const first = morphPicture(base, keys, steps[0], eased)
+  const s = surface(first, width, true)
+  if (!s) return null
+  const { ctx, w, h } = s
+  const enc = new GifEncoder(w, h)
+  const delays = gifDelays(steps.length, fps)
+  for (let i = 0; i < steps.length; i++) {
+    const d = i === 0 ? first : morphPicture(base, keys, steps[i], eased)
+    paintDrawing(ctx, d, w, h)
+    paper(ctx, d, w, h, '#ffffff')
+    const end = once && i === steps.length - 1 ? HOLD : 0
+    enc.add(ctx.getImageData(0, 0, w, h).data, delays[i] + end)
+    onStep?.(i + 1, steps.length)
+    await new Promise((r) => setTimeout(r, 0))
+  }
   const bytes = enc.finish()
   return bytes.length ? new Blob([bytes], { type: 'image/gif' }) : null
 }
