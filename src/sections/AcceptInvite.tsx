@@ -81,12 +81,18 @@ export function AcceptInvite() {
       return
     }
 
+    /* ⚠️ OPTIONAL, AND BLANK IS NULL. A friend who only wants a handle leaves this empty, and
+       every place a name is shown falls back to @username — but only for a missing name: `??`
+       does not catch an empty string, and complete_member_signup writes what it is given. So the
+       blank is sent as null, never as ''. */
+    const shownAs = displayName.trim() || null
+
     setSubmitting(true)
     try {
       const { data: signUpData, error: signUpErr } = await sb.auth.signUp({
         email,
         password,
-        options: { data: { full_name: displayName } },
+        options: shownAs ? { data: { full_name: shownAs } } : undefined,
       })
       if (signUpErr) throw signUpErr
 
@@ -95,7 +101,7 @@ export function AcceptInvite() {
         const { error: rpcErr } = await sb.rpc('complete_member_signup', {
           p_token: token,
           p_username: username,
-          p_display_name: displayName,
+          p_display_name: shownAs,
           p_contact_email: email,
         })
         if (rpcErr) throw rpcErr
@@ -290,18 +296,25 @@ export function AcceptInvite() {
           />
         </label>
 
-        <label style={{ display: 'grid', gap: 4 }}>
-          <span className="muted" style={{ fontSize: '0.82rem' }}>
-            Your name <span style={{ opacity: 0.5 }}>(what we call you)</span>
+        {/* the help sits outside the label, so the field's name stays "Display name (optional)"
+            and the sentence is read as its description */}
+        <div style={{ display: 'grid', gap: 4 }}>
+          <label style={{ display: 'grid', gap: 4 }}>
+            <span className="muted" style={{ fontSize: '0.82rem' }}>
+              Display name <span style={{ opacity: 0.5 }}>(optional)</span>
+            </span>
+            <input
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="e.g. your first name"
+              autoComplete="nickname"
+              aria-describedby="invite-display-help"
+            />
+          </label>
+          <span id="invite-display-help" className="muted" style={{ fontSize: '0.76rem' }}>
+            Shown on your profile and in chat. Leave it blank to go by your username.
           </span>
-          <input
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            required
-            placeholder="your first name"
-            autoComplete="given-name"
-          />
-        </label>
+        </div>
 
         <label style={{ display: 'grid', gap: 4 }}>
           <span className="muted" style={{ fontSize: '0.82rem' }}>
@@ -348,7 +361,7 @@ export function AcceptInvite() {
         <button
           className="btn"
           type="submit"
-          disabled={submitting || !username || !displayName || !email || !password || !confirm}
+          disabled={submitting || !username || !email || !password || !confirm}
           style={{
             background: 'var(--accent,#7c6af7)',
             color: 'var(--btn-text)',
