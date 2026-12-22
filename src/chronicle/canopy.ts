@@ -153,3 +153,22 @@ export function leavesOn(limb: Limb, count: number): { x: number; y: number; sid
     }
   })
 }
+
+/**
+ * A focus ring for a limb: a box around the line, turned with it, standing a little off the wood
+ * on every side, so it reads as the ring a focused button gets rather than as part of the tree.
+ */
+export function ringAround(l: Pick<Limb, 'x1' | 'y1' | 'x2' | 'y2' | 'width'>): string {
+  const dx = l.x2 - l.x1
+  const dy = l.y2 - l.y1
+  const len = Math.hypot(dx, dy) || 1
+  const off = l.width / 2 + 10
+  /* along the limb, and across it */
+  const [ux, uy] = [(dx / len) * off, (dy / len) * off]
+  const [nx, ny] = [-uy, ux]
+  const at = (x: number, y: number) => `${+x.toFixed(1)} ${+y.toFixed(1)}`
+  return (
+    `M ${at(l.x1 - ux + nx, l.y1 - uy + ny)} L ${at(l.x2 + ux + nx, l.y2 + uy + ny)} ` +
+    `L ${at(l.x2 + ux - nx, l.y2 + uy - ny)} L ${at(l.x1 - ux - nx, l.y1 - uy - ny)} Z`
+  )
+}

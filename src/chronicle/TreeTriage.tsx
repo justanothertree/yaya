@@ -209,7 +209,7 @@ export function TreeTriage({
               Show {Math.min(PAGE, bed.length - shown)} more
             </button>
           )}
-          <div className="tree-row">
+          <div className="tree-row tree-file-bar">
             <button
               type="button"
               className="btn"

@@ -89,6 +89,6 @@ describe('a failed read', () => {
     answers = { chronicle_branches_mine: ok([bare]), chronicle_filed_mine: ok([]) }
     render(<TreeOfLife />)
     await screen.findByText('Your branches')
-    expect(listed('Garden')!.closest('button')!.textContent).toMatch(/Private/)
+    expect(listed('Garden')!.closest('.tree-item')!.textContent).toMatch(/Private/)
   })
 })

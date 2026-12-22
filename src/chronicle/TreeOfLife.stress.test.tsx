@@ -98,6 +98,31 @@ const mount = async () => {
 }
 
 describe('the room at the ceiling', () => {
+  it('Down alone walks the keyboard through all 100 branches, ringing each limb once', async () => {
+    await mount()
+    const tree = screen.getByRole('tree', { name: 'Your branches' })
+    const first = tree.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')!
+    act(() => first.focus())
+    const limbs = [...document.querySelectorAll('.tree-canopy .tree-limb')]
+    const rung = new Set<number>()
+    for (let i = 0; i < nodes.length; i++) {
+      const at = document.activeElement as HTMLElement
+      /* the list goes in the tree's own order, branch by branch, archived and private included */
+      expect(at.querySelector(':scope > .tree-item .tree-item-name')!.textContent).toBe(
+        nodes[i].name,
+      )
+      const ringed = document.querySelectorAll('.tree-canopy .tree-limb.is-ring')
+      expect(ringed).toHaveLength(1)
+      rung.add(limbs.indexOf(ringed[0]))
+      fireEvent.keyDown(at, { key: 'ArrowDown' })
+    }
+    expect(rung.size).toBe(100)
+    expect(rung.has(-1)).toBe(false)
+    /* End and Home reach the ends of a 4-deep tree in one press each */
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' })
+    expect(document.activeElement).toBe(first)
+  })
+
   it('lists all 100 branches nested 4 deep, and draws 100 limbs with no name on them', async () => {
     await mount()
     for (const n of nodes) expect(itemFor(n.name), n.name).toBeTruthy()

@@ -30,9 +30,12 @@ import type { Goal } from './goal'
 import type { DayNote } from './journal'
 import { TreeCanopy } from './TreeCanopy'
 import { TreeInspector } from './TreeInspector'
-import { SEASON_SAYS, type BedLeaf, type Leaf } from './treeWords'
+import { type BedLeaf, type Leaf } from './treeWords'
+import { TreeBranches } from './TreeBranches'
 import { TreeComposer } from './TreeComposer'
 import { TreeTriage } from './TreeTriage'
+import { findBranches } from './treeNav'
+import './tree.css'
 
 /**
  * The Tree of Life: your branches as a tree in a pot, what is filed on each, and the Root Bed where
@@ -40,7 +43,8 @@ import { TreeTriage } from './TreeTriage'
  *
  * ⚠️ WHICH BRANCH IS OPEN LIVES HERE, IN MEMORY, AND NOWHERE ELSE. Not the address, not storage,
  * not the title: a branch's name is as private as the branch (treeLink.ts, and the source scan in
- * branchPrivacy.test.ts that covers every Tree* file).
+ * branchPrivacy.test.ts that covers every Tree* file). So do the search, where the keyboard is, and
+ * whether the picture or the outline is showing, which therefore starts as the picture every visit.
  *
  * ⚠️ A FAILED READ OF THE TREE IS SAID, NEVER DRAWN AS A BARE TRUNK. The other reads only name
  * things and colour the seasons, so one of those failing leaves a name or a season out; the branch
@@ -93,7 +97,6 @@ function namesOf(d: Loaded): Map<string, string> {
 }
 
 export function TreeOfLife() {
-  const ids = useId()
   const listHead = useRef<HTMLHeadingElement>(null)
   const [data, setData] = useState<Loaded | null>(null)
   const [failed, setFailed] = useState(false)
@@ -101,6 +104,11 @@ export function TreeOfLife() {
   const [filter, setFilter] = useState<Filter>('all')
   /** a branch id, '' for the Root Bed, null for nothing */
   const [picked, setPicked] = useState<string | null>(null)
+  /** the outline is the picture in words: the same tree, for a screen reader or a small screen */
+  const [outline, setOutline] = useState(false)
+  const [query, setQuery] = useState('')
+  /** where the keyboard is in the list, which the picture rings: a branch id, '' for the pot */
+  const [cursor, setCursor] = useState<string | null>(null)
   const latest = useRef(latestOnly())
 
   const load = useCallback(async () => {
@@ -163,6 +171,8 @@ export function TreeOfLife() {
     [nodes, key],
   )
 
+  const found = useMemo(() => findBranches(nodes, query), [nodes, query])
+
   const names = useMemo(() => (data ? namesOf(data) : new Map<string, string>()), [data])
   const filed = useMemo(() => new Set(data?.filings.map((f) => `${f.kind}:${f.id}`) ?? []), [data])
   /**
@@ -222,32 +232,6 @@ export function TreeOfLife() {
     )
   if (!data) return <p className="muted tree">Loading your tree…</p>
 
-  const list = (branch: readonly BranchNode[]) => (
-    <ul className="tree-list">
-      {branch.map((n) => (
-        <li key={n.id}>
-          <button
-            type="button"
-            className={'tree-item' + (picked === n.id ? ' is-on' : '')}
-            aria-current={picked === n.id ? 'true' : undefined}
-            onClick={() => setPicked(picked === n.id ? null : n.id)}
-          >
-            <span className="tree-item-name">{n.name}</span>
-            <span className="tree-item-meta">
-              {countIn(n.filed, key)}
-              <span className="sr-only"> filed</span>
-              {' · '}
-              {n.hidden ? 'Private' : 'Open'}
-              {n.archived ? ' · Archived' : ''}
-              <span className="sr-only">. {SEASON_SAYS[seasons.get(n.id) ?? 'spring']}</span>
-            </span>
-          </button>
-          {n.children.length > 0 && list(n.children)}
-        </li>
-      ))}
-    </ul>
-  )
-
   return (
     <div className="tree">
       {failed && (
@@ -257,53 +241,72 @@ export function TreeOfLife() {
           onRetry={() => void load()}
         />
       )}
-      <div className="tree-filters" role="group" aria-label="Show">
-        {FILTERS.map(([f, label]) => (
-          <button
-            key={f}
-            type="button"
-            aria-pressed={filter === f}
-            className={'btn' + (filter === f ? ' is-on' : ' btn-ghost')}
-            onClick={() => setFilter(f)}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="tree-top">
+        <div className="tree-filters" role="group" aria-label="Show">
+          {FILTERS.map(([f, label]) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={filter === f}
+              className={'btn' + (filter === f ? ' is-on' : ' btn-ghost')}
+              onClick={() => setFilter(f)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="tree-filters tree-view" role="group" aria-label="View">
+          {(
+            [
+              [false, 'Picture'],
+              [true, 'Outline'],
+            ] as const
+          ).map(([is, label]) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={outline === is}
+              className={'btn' + (outline === is ? ' is-on' : ' btn-ghost')}
+              onClick={() => setOutline(is)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="tree-body">
-        <div className="tree-picture">
-          <TreeCanopy
-            shape={shape}
-            leaves={leaves}
-            seasons={seasons}
-            selected={picked}
-            bed={bed.length}
-            onPick={pickLimb}
-          />
-        </div>
+      <div className={'tree-body' + (outline ? ' is-outline' : '')}>
+        {!outline && (
+          <div className="tree-picture">
+            <TreeCanopy
+              shape={shape}
+              leaves={leaves}
+              seasons={seasons}
+              selected={picked}
+              cursor={cursor}
+              lit={found?.hits ?? null}
+              bed={bed.length}
+              onPick={pickLimb}
+            />
+          </div>
+        )}
 
         <div className="tree-side">
-          <h3 id={`${ids}-list`} ref={listHead} tabIndex={-1}>
-            Your branches
-          </h3>
-          <button
-            type="button"
-            className={'tree-item tree-bed' + (picked === '' ? ' is-on' : '')}
-            aria-current={picked === '' ? 'true' : undefined}
-            onClick={() => setPicked(picked === '' ? null : '')}
-          >
-            <span className="tree-item-name">Root Bed</span>
-            <span className="tree-item-meta">
-              {bed.length}
-              <span className="sr-only"> not filed</span>
-            </span>
-          </button>
-          {tree.length === 0 ? (
-            <p className="muted tree-small">No branches yet. Grow the first one below.</p>
-          ) : (
-            list(tree)
-          )}
+          <TreeBranches
+            headRef={listHead}
+            tree={tree}
+            nodes={nodes}
+            counts={leaves}
+            seasons={seasons}
+            bed={bed.length}
+            picked={picked}
+            onPick={pickLimb}
+            outline={outline}
+            query={query}
+            onQuery={setQuery}
+            found={found}
+            onCursor={setCursor}
+          />
 
           {node ? (
             <TreeInspector
