@@ -409,6 +409,70 @@ describe('Strut: a still frame asked again is the same picture', () => {
     await wait(30)
     expect(cams().at(-1)).toEqual([0, 1])
   })
+
+  /* ⚠️ BUT A STILL FRAME THAT NEVER MOVES THE CAMERA CAN LEAVE IT LOOKING AT NOTHING. The editor
+     puts the camera on the body being built, and "From the start" puts the creature back at the
+     start, both while the room is still — and with no ease, the camera stayed where the walk had
+     been: measured in Chromium, 0 of the creature's pixels on a paused stage until Play. "On
+     screen" here is the picture's own width — the stage's canvas, at the frame's scale, either
+     side of the camera — never the camera's target */
+  type Drawn = View & { scale: number; joints: number[] }
+  const drawn = () => callsOf('strut', 'frame').at(-1)!.args[0] as Drawn
+  const offScreen = (f: Drawn, cam = f.cam[0]) => {
+    const half = document.querySelector('canvas')!.width / 2 / f.scale
+    return f.joints.filter((_, i) => i % 2 === 0 && Math.abs(f.joints[i] - cam) > half).length
+  }
+  /** walk until the creature has left the picture the start would show, then stop */
+  const walkAway = async (run: (r: boolean) => void) => {
+    run(true)
+    for (let i = 0; i < 100 && offScreen(drawn(), 0) === 0; i++) await wait(50)
+    run(false)
+    await wait(30)
+    /* the walk took it somewhere a camera at the start cannot see, or the test proves nothing */
+    expect(offScreen(drawn(), 0)).toBeGreaterThan(0)
+    expect(offScreen(drawn())).toBe(0)
+  }
+
+  it('a look in the editor, closed while still, shows the creature where the walk left it', async () => {
+    const { run } = await open(StrutDemo, false)
+    await walkAway(run)
+    fireEvent.click(screen.getByRole('button', { name: '✏️ Body' }))
+    await wait(30)
+    fireEvent.click(screen.getByRole('button', { name: '✏️ Body' }))
+    await wait(30)
+    expect(offScreen(drawn())).toBe(0)
+    /* and it is a still frame like any other: asked again, it stands in the same place */
+    const at = drawn().cam
+    sound()
+    await wait(30)
+    expect(drawn().cam).toEqual(at)
+  })
+
+  it('running, "From the start" pans back as it always has, many small steps and not one', async () => {
+    const { run } = await open(StrutDemo, true)
+    for (let i = 0; i < 100 && offScreen(drawn(), 0) === 0; i++) await wait(50)
+    const from = drawn().cam[0]
+    rec.calls.length = 0
+    fireEvent.click(screen.getByRole('button', { name: '⏮ From the start' }))
+    await wait(200)
+    const xs = cams().map(([x]) => x)
+    expect(xs.length).toBeGreaterThan(3)
+    /* the first step back covers a small part of the way it went in that time; a cut would be all */
+    expect(from - xs[0]).toBeLessThan((from - xs.at(-1)!) / 2)
+    run(false)
+  })
+
+  it('"From the start" while still shows the creature back at the start', async () => {
+    const { run } = await open(StrutDemo, false)
+    await walkAway(run)
+    fireEvent.click(screen.getByRole('button', { name: '⏮ From the start' }))
+    await wait(30)
+    expect(offScreen(drawn())).toBe(0)
+    const at = drawn().cam
+    sound()
+    await wait(30)
+    expect(drawn().cam).toEqual(at)
+  })
 })
 
 describe('Lightning on a resize', () => {

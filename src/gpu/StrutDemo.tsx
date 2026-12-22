@@ -215,6 +215,8 @@ export function StrutDemo({ running, setRunning, onAdapter }: Props) {
           let t = 0
           let shownStep = -1
           let cam = 0
+          /** where the camera wanted to be on the frame before; null until the first */
+          let aimed: number | null = null
           let frames = 0
           return {
             frame: (dt: number) => {
@@ -251,11 +253,18 @@ export function StrutDemo({ running, setRunning, onAdapter }: Props) {
               /* in the editor the body is drawn where it is being built; walking, it is followed —
                  and only as time passes. ⚠️ A STILL FRAME DOES NOT EASE: LabStage asks a paused
                  toy for frame(0) after every render of it, so an ease there panned a paused walk
-                 another 6% on each unrelated render, its own Sound toggle included */
+                 another 6% on each unrelated render, its own Sound toggle included. ⚠️ BUT A STILL
+                 FRAME WHOSE TARGET HAS JUMPED GOES STRAIGHT THERE: closing the editor, or "From
+                 the start", moves what the camera follows while nothing is moving, and with no
+                 ease it kept looking where the walk had been — measured, 0 of the creature's
+                 pixels on the stage until Play. Asked again, the target has not moved, so the
+                 picture is the same; a walk that is running still pans, as it always has */
               const editJoints = ed || s.x.length !== b.joints.length
               const target = editJoints ? 0 : middleOf(s) + 0.5
+              const jumped = dt === 0 && aimed !== null && target !== aimed
               const follow = dt > 0 ? 1 - Math.exp(-4 * Math.max(dt, 0.016)) : 0
-              cam += (target - cam) * (editJoints ? 1 : follow)
+              cam += (target - cam) * (editJoints || jumped ? 1 : follow)
+              aimed = target
               const joints = editJoints
                 ? b.joints.flat()
                 : Array.from(s.x).flatMap((x, i) => [x, s.y[i]])
