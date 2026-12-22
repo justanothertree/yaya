@@ -1,0 +1,716 @@
+// @vitest-environment happy-dom
+/**
+ * The Morph toy as a person meets it, with no GPU — happy-dom has no `navigator.gpu`, which is
+ * exactly the visitor whose browser has no WebGPU. Everything but the stage must work for them:
+ * the pads, the pairs, the playback and the filmstrip are plain canvases and DOM.
+ *
+ * ⚠️ HAPPY-DOM HAS NO 2D CANVAS EITHER (`getContext('2d')` is null), so no pixel is read here. Two
+ * things can be asked instead. WHEN a canvas is painted, by counting the calls that ask for its
+ * context: "thumbnails repaint when the drawings, F, easing or style change, never per frame" is a
+ * claim about exactly that. And WHAT is on it, by handing it a context that records its marks
+ * (`recordCanvases`), so a pad's ink can be put beside its own label. What the pixels look like is
+ * a browser's question. Measured 22 Dec 2026 in headless Chromium with a SwiftShader adapter,
+ * reading the stage back from an unpresented texture: a horizontal line morphing into a vertical
+ * one matched each line, drawn by Canvas 2D, at its own end (IoU 0.999, in Glide and in Melt),
+ * after a device loss and Try again. The GPU path's timing is MorphDemo.gpu.test.tsx's.
+ */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import labCss from './lab.css?raw'
+import { MorphDemo } from './MorphDemo'
+
+type SetRunning = (r: boolean | ((r: boolean) => boolean)) => void
+
+/** the room's own `running`, as GpuLab keeps it, with every value it is set to written down */
+function Room({ start, seen }: { start: boolean; seen: boolean[] }) {
+  const [running, setRunningState] = useState(start)
+  const setRunning: SetRunning = (r) =>
+    setRunningState((was) => {
+      const next = typeof r === 'function' ? r(was) : r
+      seen.push(next)
+      return next
+    })
+  return <MorphDemo running={running} setRunning={setRunning} onAdapter={() => {}} />
+}
+
+function open(start = false) {
+  const seen: boolean[] = []
+  const view = render(<Room start={start} seen={seen} />)
+  return { seen, root: view.container.querySelector<HTMLElement>('.morph')! }
+}
+
+const pad = (name: 'Shape A' | 'Shape B') =>
+  screen.getByRole('img', { name: new RegExp(`^${name}, `) })
+const scrub = () => screen.getByRole('slider', { name: 'Scrub through the morph' })
+/** the words beside the slider: where the playhead is */
+const readout = () => document.querySelector('.morph-scrub-at')?.textContent
+const thumbs = () => screen.queryAllByRole('button', { name: /^frame \d+ of \d+$/ })
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+/** a press at (x, y) in a 100 px pad's own pixels, as one pointer */
+const at = (id: number, x: number, y: number) => ({ pointerId: id, clientX: x, clientY: y })
+/** a pad of 100 × 100 px at the page's corner, so `at` lands where it says */
+function sized(c: HTMLElement) {
+  c.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect
+  return c
+}
+
+type Mark = { kind: 'line' | 'dot' | 'image'; width: number }
+
+/**
+ * A 2D context that remembers what is ON its canvas, which happy-dom's (null) cannot. It keeps
+ * every mark laid down since the canvas was last cleared — a full-size `fillRect` — so "what is on
+ * the pad" can be put beside "what is in the drawing". A mark is a stroke or a fill in an opaque
+ * colour, or an image put whole; the pad's centring cross is drawn translucent and is not ink.
+ * `wipe` is the browser dropping a canvas's pixels, which is what a lost 2D context does.
+ */
+function recordCanvases() {
+  const marks = new Map<HTMLCanvasElement, Mark[]>()
+  const contexts = new Map<HTMLCanvasElement, object>()
+  const opaque = (colour: string) => {
+    const rgba = /^rgba\((.*)\)$/.exec(colour)
+    return !rgba || Number(rgba[1].split(',').at(-1)) >= 1
+  }
+  const on = (c: HTMLCanvasElement) => {
+    if (!marks.has(c)) marks.set(c, [])
+    return marks.get(c)!
+  }
+  const fake = (c: HTMLCanvasElement) => ({
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    globalAlpha: 1,
+    fillRect(x: number, y: number, w: number, h: number) {
+      if (x <= 0 && y <= 0 && x + w >= c.width && y + h >= c.height) marks.set(c, [])
+    },
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    stroke() {
+      if (opaque(this.strokeStyle)) on(c).push({ kind: 'line', width: this.lineWidth })
+    },
+    fill() {
+      if (opaque(this.fillStyle)) on(c).push({ kind: 'dot', width: 0 })
+    },
+    createImageData: (w: number, h: number) => ({
+      width: w,
+      height: h,
+      data: new Uint8ClampedArray(w * h * 4),
+    }),
+    putImageData(image: { width: number }) {
+      on(c).push({ kind: 'image', width: image.width })
+    },
+  })
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+    this: HTMLCanvasElement,
+    kind: string,
+  ) {
+    if (kind !== '2d') return null
+    if (!contexts.has(this)) contexts.set(this, fake(this))
+    return contexts.get(this)
+  } as never)
+  return {
+    marks: (c: Element) => marks.get(c as HTMLCanvasElement) ?? [],
+    wipe: (c: Element) => marks.set(c as HTMLCanvasElement, []),
+  }
+}
+/** how many strokes a pad's own label says it holds */
+const strokesIn = (c: Element) => Number(/(\d+) stroke/.exec(c.getAttribute('aria-label')!)![1])
+
+describe('with no WebGPU', () => {
+  it('says so in the stage, says what still works under it, and shows all of that', async () => {
+    expect('gpu' in navigator).toBe(false)
+    open()
+    expect(await screen.findByText(/This browser does not offer WebGPU/)).toBeTruthy()
+    expect(screen.getByText(/all work without it/)).toBeTruthy()
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, 1 stroke')
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, 1 stroke')
+    for (const name of ['Square → Star', 'Circle → Heart', 'Triangle → Spiral', '⇄ Swap'])
+      expect(screen.getByRole('button', { name })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '▶ Play' })).toBeTruthy()
+    expect(scrub()).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Filmstrip' })).toBeTruthy()
+  })
+
+  it('opens paused on the middle frame, because frame one is only drawing A', async () => {
+    open(false)
+    await screen.findByText(/all work without it/)
+    expect(readout()).toBe('frame 12 of 24')
+    const hint = () => document.querySelector('.morph .lab-hint')!.textContent
+    expect(hint()).toMatch(
+      /Paused on frame 12 of 24 — ▶ Play to watch it move, or open the Filmstrip/,
+    )
+    /* with the filmstrip open, it is not pointed at as if it were shut */
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    expect(hint()).toMatch(/Paused on frame 12 of 24 — ▶ Play to watch it move\./)
+    expect(hint()).not.toMatch(/open the Filmstrip/)
+  })
+})
+
+describe('the pads', () => {
+  it('a pair sets both pads at once, and starts the morph from its first frame', () => {
+    const { seen } = open(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Shape A' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Shape B' }))
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, empty')
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, empty')
+    expect(screen.getByText(/Both pads are empty/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Circle → Heart' }))
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, 1 stroke')
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, 1 stroke')
+    expect(seen).toEqual([true])
+    expect(readout()).toBe('frame 1 of 24')
+  })
+
+  it('brings a drawing back with Undo after Clear, and has nothing to undo at first', () => {
+    open()
+    const undoA = screen.getByRole('button', { name: 'Undo in Shape A' }) as HTMLButtonElement
+    expect(undoA.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Shape A' }))
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, empty')
+    expect(screen.getByText(/Shape A is empty, so Shape B fades in/)).toBeTruthy()
+    fireEvent.click(undoA)
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, 1 stroke')
+    expect(undoA.disabled).toBe(true)
+  })
+
+  it('takes back one pad’s half of a pair with that pad’s Undo, as the hint says', () => {
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Shape B' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Circle → Heart' }))
+    expect(document.querySelector('.morph .lab-hint')!.textContent).toMatch(
+      /a pad’s Undo takes back its own last change — a stroke, a Clear, or its half of a pair/,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Undo in Shape A' }))
+    /* A has its square back; B still has the heart, not the empty pad it had before the pair */
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, 1 stroke')
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, 1 stroke')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo in Shape B' }))
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, empty')
+  })
+
+  it('swaps the two drawings, each pad able to undo its own half', () => {
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Shape B' }))
+    fireEvent.click(screen.getByRole('button', { name: '⇄ Swap' }))
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, empty')
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, 1 stroke')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo in Shape A' }))
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, 1 stroke')
+  })
+
+  it('draws one stroke per finger: two fingers down together are two strokes, not one', () => {
+    open()
+    const a = sized(pad('Shape A'))
+    fireEvent.pointerDown(a, at(1, 10, 10))
+    fireEvent.pointerDown(a, at(2, 90, 90))
+    fireEvent.pointerMove(a, at(1, 30, 10))
+    fireEvent.pointerMove(a, at(2, 90, 70))
+    fireEvent.pointerUp(a, at(1, 30, 10))
+    fireEvent.pointerUp(a, at(2, 90, 70))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 3 strokes')
+    /* a cancelled stroke was never finished, so it does not join the drawing */
+    fireEvent.pointerDown(a, at(3, 50, 50))
+    fireEvent.pointerMove(a, at(3, 60, 60))
+    fireEvent.pointerCancel(a, at(3, 60, 60))
+    fireEvent.pointerUp(a, at(3, 60, 60))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 3 strokes')
+  })
+
+  it('shows on each pad what the drawing holds — ink and strokes agree once a pen lifts', () => {
+    const { marks } = recordCanvases()
+    open()
+    const a = sized(pad('Shape A'))
+    /* the check every test below leans on: the opening square is one stroke and one mark */
+    expect(marks(a)).toHaveLength(strokesIn(a))
+    fireEvent.pointerDown(a, at(1, 20, 20))
+    fireEvent.pointerMove(a, at(1, 40, 20))
+    fireEvent.pointerUp(a, at(1, 40, 20))
+    expect(strokesIn(a)).toBe(2)
+    expect(marks(a)).toHaveLength(2)
+  })
+
+  it('refuses a stroke on a full pad from the first touch, leaving no ink the morph has not got', () => {
+    const { marks } = recordCanvases()
+    open()
+    const a = sized(pad('Shape A'))
+    /* the square and 127 taps: as many strokes as a morph can follow */
+    for (let i = 0; i < 127; i++) {
+      const p = at(1, 4 + (i % 30) * 3, 4 + Math.floor(i / 30) * 3)
+      fireEvent.pointerDown(a, p)
+      fireEvent.pointerUp(a, p)
+    }
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 128 strokes, full')
+    expect(marks(a)).toHaveLength(128)
+
+    fireEvent.pointerDown(a, at(1, 30, 50))
+    expect(screen.getByText(/Shape A is full/)).toBeTruthy()
+    fireEvent.pointerMove(a, at(1, 50, 50))
+    fireEvent.pointerMove(a, at(1, 70, 50))
+    /* nothing drawn while the finger is down, either: ink that vanishes on lifting is a lie too */
+    expect(marks(a)).toHaveLength(128)
+    fireEvent.pointerUp(a, at(1, 70, 50))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 128 strokes, full')
+    expect(marks(a)).toHaveLength(128)
+  })
+
+  it('takes back the ink of a stroke refused because another finger filled the pad first', () => {
+    const { marks } = recordCanvases()
+    open()
+    const a = sized(pad('Shape A'))
+    for (let i = 0; i < 126; i++) {
+      const p = at(1, 4 + (i % 30) * 3, 4 + Math.floor(i / 30) * 3)
+      fireEvent.pointerDown(a, p)
+      fireEvent.pointerUp(a, p)
+    }
+    expect(strokesIn(a)).toBe(127)
+    /* two fingers down on a pad with room for one more stroke: both are drawing … */
+    fireEvent.pointerDown(a, at(1, 20, 80))
+    fireEvent.pointerDown(a, at(2, 80, 80))
+    fireEvent.pointerMove(a, at(1, 30, 80))
+    fireEvent.pointerMove(a, at(2, 70, 80))
+    /* … the first to lift takes the last place, and the second is refused */
+    fireEvent.pointerUp(a, at(1, 30, 80))
+    fireEvent.pointerUp(a, at(2, 70, 80))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 128 strokes, full')
+    expect(marks(a)).toHaveLength(128)
+  })
+
+  it('draws with the brush chosen, and Medium is as thick as the pairs’ own Medium lines', () => {
+    const { marks } = recordCanvases()
+    open()
+    const a = sized(pad('Shape A'))
+    const width: Record<string, number> = {}
+    for (const [i, brush] of ['Fine', 'Bold', 'Medium'].entries()) {
+      fireEvent.click(screen.getByRole('button', { name: brush }))
+      expect(screen.getByRole('button', { name: brush }).getAttribute('aria-pressed')).toBe('true')
+      const y = 20 + i * 20
+      fireEvent.pointerDown(a, at(1, 20, y))
+      fireEvent.pointerMove(a, at(1, 60, y))
+      /* the line under the finger, and the stroke it leaves, are the same width */
+      const drawing = marks(a).at(-1)!.width
+      fireEvent.pointerUp(a, at(1, 60, y))
+      width[brush] = marks(a).at(-1)!.width
+      expect(drawing).toBe(width[brush])
+    }
+    expect(width.Fine).toBeLessThan(width.Medium)
+    expect(width.Medium).toBeLessThan(width.Bold)
+    /* the opening square: a preset, drawn in Medium (morph.ts) */
+    expect(marks(a)[0].width).toBe(width.Medium)
+  })
+
+  it('repaints a pad the browser hands back blank, from the drawing it still has', () => {
+    const { marks, wipe } = recordCanvases()
+    open()
+    for (const name of ['Shape A', 'Shape B'] as const) {
+      const c = pad(name)
+      expect(marks(c)).toHaveLength(1)
+      /* a GPU reset: Chrome drops every 2D canvas's pixels and gives each back empty */
+      wipe(c)
+      fireEvent(c, new Event('contextrestored'))
+      expect(marks(c)).toHaveLength(strokesIn(c))
+    }
+  })
+})
+
+describe('playback', () => {
+  it('plays and pauses through the room’s own running', () => {
+    const { seen } = open(false)
+    fireEvent.click(screen.getByRole('button', { name: '▶ Play' }))
+    expect(screen.getByRole('button', { name: '⏸ Pause' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '⏸ Pause' }))
+    expect(screen.getByRole('button', { name: '▶ Play' })).toBeTruthy()
+    expect(seen).toEqual([true, false])
+  })
+
+  it('pauses when scrubbed, and says which frame it is on, the ends being the drawings', () => {
+    const { seen } = open(true)
+    fireEvent.change(scrub(), { target: { value: '1' } })
+    expect(seen).toEqual([false])
+    expect(screen.getByRole('button', { name: '▶ Play' })).toBeTruthy()
+    expect(readout()).toBe('frame 24 of 24')
+    expect(scrub().getAttribute('aria-valuetext')).toBe('frame 24 of 24')
+    fireEvent.change(scrub(), { target: { value: '0' } })
+    expect(readout()).toBe('frame 1 of 24')
+    expect(scrub().getAttribute('aria-valuetext')).toBe('frame 1 of 24')
+  })
+
+  it('offers Loop or Ping-pong and Glide or Melt as switches that say which is on', () => {
+    open()
+    for (const [on, off] of [
+      ['Loop', 'Ping-pong'],
+      ['Glide', 'Melt'],
+    ]) {
+      expect(screen.getByRole('button', { name: on }).getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getByRole('button', { name: off }).getAttribute('aria-pressed')).toBe('false')
+      fireEvent.click(screen.getByRole('button', { name: off }))
+      expect(screen.getByRole('button', { name: on }).getAttribute('aria-pressed')).toBe('false')
+      expect(screen.getByRole('button', { name: off }).getAttribute('aria-pressed')).toBe('true')
+    }
+  })
+
+  it('answers its keys once it has focus, and not keys meant for a control inside it', () => {
+    const { root, seen } = open(false)
+    fireEvent.keyDown(root, { key: 'ArrowRight' })
+    expect(readout()).toBe('frame 13 of 24')
+    /* said aloud: a step by hand is the one move nothing else announces */
+    expect(root.querySelector('[aria-live="polite"]')?.textContent).toBe('frame 13 of 24')
+    fireEvent.keyDown(root, { key: 'ArrowLeft' })
+    fireEvent.keyDown(root, { key: 'ArrowLeft' })
+    expect(readout()).toBe('frame 11 of 24')
+    fireEvent.keyDown(root, { key: 'm' })
+    expect(screen.getByRole('button', { name: 'Melt' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.keyDown(root, { key: 'L' })
+    expect(screen.getByRole('button', { name: 'Ping-pong' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+    fireEvent.keyDown(root, { key: 'f' })
+    expect(thumbs()).toHaveLength(24)
+    fireEvent.keyDown(root, { key: ' ' })
+    expect(seen.at(-1)).toBe(true)
+    /* Space on the Play button is the button's, not the wrapper's as well */
+    const before = seen.length
+    fireEvent.keyDown(screen.getByRole('button', { name: '⏸ Pause' }), { key: ' ' })
+    expect(seen).toHaveLength(before)
+    /* nor a key held with a modifier, which belongs to the browser */
+    fireEvent.keyDown(root, { key: 'f', ctrlKey: true })
+    expect(thumbs()).toHaveLength(24)
+  })
+
+  it('is reached with Tab, and a frame stepped by key pauses the room as the buttons do', () => {
+    const { root, seen } = open(true)
+    /* a wrapper Tab skips has keys nobody can press */
+    expect(root.tabIndex).toBe(0)
+    root.focus()
+    expect(document.activeElement).toBe(root)
+    fireEvent.keyDown(root, { key: 'ArrowRight' })
+    expect(seen).toEqual([false])
+    expect(readout()).toBe('frame 2 of 24')
+    expect(screen.getByRole('button', { name: '▶ Play' })).toBeTruthy()
+  })
+
+  it('names its keys only where there is a keyboard to press them', () => {
+    const hint = () => document.querySelector('.morph .lab-hint')!.textContent
+    open()
+    expect(hint()).toMatch(/Keys, once it has focus: Space plays/)
+    cleanup()
+    /* a phone or a tablet in the hand: the query pointerKind.ts asks */
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: query === '(hover: none) and (pointer: coarse)',
+          media: query,
+          addEventListener() {},
+          removeEventListener() {},
+        }) as unknown as MediaQueryList,
+    )
+    open()
+    expect(hint()).toMatch(/Draw in either pad/)
+    expect(hint()).not.toMatch(/Keys|Space/)
+  })
+})
+
+/**
+ * The playhead in time. ⚠️ ONE act() PER FRAME: act batches every state change inside it into one
+ * render, so a second in one act would move the readout once however far the clock went.
+ */
+describe('the playhead, as time passes', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] })
+  })
+  afterEach(() => vi.useRealTimers())
+  const wait = (ms: number) => {
+    for (let t = 0; t < ms; t += 16) act(() => vi.advanceTimersByTime(16))
+  }
+
+  it('stands still while paused — a reduced-motion visitor’s one frame stays one frame', () => {
+    open(false)
+    expect(readout()).toBe('frame 12 of 24')
+    wait(1500)
+    expect(readout()).toBe('frame 12 of 24')
+  })
+
+  it('moves at the speed it says: a second at 12 frames a second is twelve frames on', () => {
+    open(true)
+    expect(readout()).toBe('frame 1 of 24')
+    /* a little over the second, for the first frame, which only starts the clock */
+    wait(1050)
+    expect(readout()).toBe('frame 13 of 24')
+  })
+
+  it('keeps the filmstrip’s one tab stop where focus is while it plays, so Tab can leave it', () => {
+    open(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    const stops = () => thumbs().filter((b) => b.tabIndex === 0)
+    const current = () => thumbs().find((b) => b.getAttribute('aria-current') === 'true')
+    stops()[0].focus()
+    const focused = document.activeElement
+    expect(focused?.getAttribute('aria-label')).toBe('frame 1 of 24')
+    /* ⚠️ MEASURED 22 Dec 2026 in Chromium: with the stop on the playhead, each Tab from a focused
+       thumbnail landed on whichever thumbnail the playhead had reached since, 39 presses at 120
+       frames before one left the strip. Focusing does not pause, so the playhead moves on */
+    wait(1000)
+    expect(current()?.getAttribute('aria-label')).not.toBe('frame 1 of 24')
+    expect(stops()).toEqual([focused])
+    /* once focus has left the row, the stop goes back to the frame on show */
+    act(() => screen.getByRole('button', { name: 'Filmstrip' }).focus())
+    expect(stops()).toEqual([current()])
+  })
+})
+
+describe('the filmstrip', () => {
+  it('shows every frame, follows the frame count, and jumps where a thumbnail is tapped', () => {
+    open()
+    expect(thumbs()).toHaveLength(0)
+    const toggle = screen.getByRole('button', { name: 'Filmstrip' })
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(thumbs()).toHaveLength(24)
+    expect(
+      screen.getByRole('button', { name: 'frame 12 of 24' }).getAttribute('aria-current'),
+    ).toBe('true')
+
+    fireEvent.change(screen.getByRole('slider', { name: /Frames/ }), { target: { value: '5' } })
+    expect(thumbs()).toHaveLength(5)
+    fireEvent.click(screen.getByRole('button', { name: 'frame 5 of 5' }))
+    expect(screen.getByRole('button', { name: 'frame 5 of 5' }).getAttribute('aria-current')).toBe(
+      'true',
+    )
+    expect(thumbs().filter((b) => b.getAttribute('aria-current') === 'true')).toHaveLength(1)
+    expect(scrub().getAttribute('aria-valuetext')).toBe('frame 5 of 5')
+  })
+
+  it('repaints a thumbnail when its frame changes, and never because the playhead moved', () => {
+    const asked = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+    const paintedIn = (selector: string) =>
+      asked.mock.contexts.filter((c) => (c as HTMLElement).closest(selector)).length
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    expect(paintedIn('.morph-thumb')).toBe(24)
+
+    const thumbsBefore = paintedIn('.morph-thumb')
+    const padsBefore = paintedIn('.morph-pad')
+    for (let k = 0; k < 3; k++) fireEvent.click(screen.getByRole('button', { name: 'Next frame' }))
+    fireEvent.change(scrub(), { target: { value: '1' } })
+    expect(paintedIn('.morph-thumb')).toBe(thumbsBefore)
+    expect(paintedIn('.morph-pad')).toBe(padsBefore)
+
+    /* a new style is a new picture in every frame */
+    fireEvent.click(screen.getByRole('button', { name: 'Melt' }))
+    expect(paintedIn('.morph-thumb')).toBe(thumbsBefore + 24)
+    /* a new easing moves every frame but the two ends, which are the drawings whatever the curve */
+    const melted = paintedIn('.morph-thumb')
+    fireEvent.change(screen.getByRole('combobox', { name: /Easing/ }), {
+      target: { value: 'linear' },
+    })
+    expect(paintedIn('.morph-thumb')).toBe(melted + 22)
+    fireEvent.click(screen.getByRole('button', { name: 'Back a frame' }))
+    expect(paintedIn('.morph-thumb')).toBe(melted + 22)
+  })
+
+  it('is one stop for Tab however many frames it holds, with the arrows moving inside it', () => {
+    const { seen } = open(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    fireEvent.change(screen.getByRole('slider', { name: /Frames/ }), { target: { value: '120' } })
+    expect(thumbs()).toHaveLength(120)
+    /* 120 thumbnails as 120 tab stops was 120 presses between Play and the pads */
+    const stops = () => thumbs().filter((b) => b.tabIndex === 0)
+    expect(stops()).toHaveLength(1)
+    expect(stops()[0].getAttribute('aria-current')).toBe('true')
+
+    const press = (key: string) => {
+      const on = document.activeElement!
+      /* ⚠️ TAKEN, OR THE SITE'S OWN ARROWS (App.tsx) WALK THE VISITOR OUT OF THE LAB: measured,
+         ArrowRight on a thumbnail went from #lab?demo=morph to #contact */
+      expect(fireEvent.keyDown(on, { key }), key).toBe(false)
+    }
+    stops()[0].focus()
+    press('ArrowRight')
+    expect(seen.at(-1)).toBe(false)
+    const where = () => [readout(), document.activeElement?.getAttribute('aria-label')]
+    expect(where()).toEqual(['frame 2 of 120', 'frame 2 of 120'])
+    press('End')
+    expect(where()).toEqual(['frame 120 of 120', 'frame 120 of 120'])
+    /* a row has ends: the last frame is a wall, not a way round to the first */
+    press('ArrowRight')
+    expect(where()).toEqual(['frame 120 of 120', 'frame 120 of 120'])
+    press('Home')
+    expect(where()).toEqual(['frame 1 of 120', 'frame 1 of 120'])
+    press('ArrowLeft')
+    expect(where()).toEqual(['frame 1 of 120', 'frame 1 of 120'])
+    expect(stops()).toEqual([document.activeElement])
+  })
+
+  it('pauses where a thumbnail is tapped, as any frame chosen by hand does', () => {
+    const { seen } = open(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'frame 5 of 24' }))
+    expect(seen).toEqual([false])
+    expect(readout()).toBe('frame 5 of 24')
+  })
+
+  it('keeps the current frame in view by scrolling itself, never the page', () => {
+    /* happy-dom lays nothing out, so the strip is given one: thumbnails 60 px wide with 6 between,
+       in a strip 272 px across — the room at 320 */
+    const into = vi.fn()
+    const had = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = into
+    try {
+      open()
+      fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+      const strip = document.querySelector<HTMLElement>('.morph-strip')!
+      Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 272 })
+      thumbs().forEach((t, k) => {
+        Object.defineProperty(t, 'offsetLeft', { configurable: true, value: k * 66 })
+        Object.defineProperty(t, 'offsetWidth', { configurable: true, value: 60 })
+      })
+      const inView = (k: number) => {
+        const t = thumbs()[k]
+        return (
+          t.offsetLeft >= strip.scrollLeft &&
+          t.offsetLeft + t.offsetWidth <= strip.scrollLeft + strip.clientWidth
+        )
+      }
+      fireEvent.change(scrub(), { target: { value: '1' } })
+      expect(readout()).toBe('frame 24 of 24')
+      expect(inView(23)).toBe(true)
+      fireEvent.click(screen.getByRole('button', { name: 'Next frame' }))
+      expect(readout()).toBe('frame 1 of 24')
+      expect(inView(0)).toBe(true)
+      fireEvent.click(screen.getByRole('button', { name: 'Back a frame' }))
+      expect(inView(23)).toBe(true)
+      expect(into).not.toHaveBeenCalled()
+    } finally {
+      Element.prototype.scrollIntoView = had
+    }
+  })
+
+  it('paints Melt’s thumbnails as the melt, one blended field each, and Glide’s as segments', () => {
+    const { marks } = recordCanvases()
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    const kinds = () =>
+      thumbs().map((b) => [...new Set(marks(b.querySelector('canvas')!).map((m) => m.kind))])
+    expect(new Set(kinds().map(String))).toEqual(new Set(['line']))
+    fireEvent.click(screen.getByRole('button', { name: 'Melt' }))
+    expect(new Set(kinds().map(String))).toEqual(new Set(['image']))
+    for (const b of thumbs()) expect(marks(b.querySelector('canvas')!)).toHaveLength(1)
+  })
+
+  it('repaints a thumbnail the browser hands back blank, as it was', () => {
+    const { marks, wipe } = recordCanvases()
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    const c = screen.getByRole('button', { name: 'frame 12 of 24' }).querySelector('canvas')!
+    const before = [...marks(c)]
+    expect(before.length).toBeGreaterThan(0)
+    wipe(c)
+    fireEvent(c, new Event('contextrestored'))
+    expect(marks(c)).toEqual(before)
+  })
+})
+
+/* ------------------------------------------------------------------------------- at 320 -- */
+
+/**
+ * The toy on a 320 px phone, in the style of fit320.test.tsx: happy-dom lays nothing out, so this
+ * asks what a layout is MADE of — the lengths lab.css declares — against the phone's own shape:
+ *   - 272 px of room: `.lab`'s content box at 320 (fit320 measured it: the page keeps 24 a side);
+ *   - 24 px, a fingertip: WCAG 2.5.8's floor.
+ * Whether a browser then lays it out that way is measured in one, not here. On 22 Dec 2026, in
+ * headless Chromium, the page's scrollWidth equalled the viewport at 320, 375, 820 and 1440 with
+ * the filmstrip closed and open, and mobileAudit — first made to name an injected 16 px button and
+ * a 600 px overflow — found nothing at any of them.
+ */
+type HappyWindow = { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }
+const viewport = (width: number) =>
+  (window as unknown as HappyWindow).happyDOM.setViewport({ width, height: 812 })
+const ROOM = 272
+const FINGER = 24
+const REM = 16
+
+function px(v: string): number {
+  if (v === '' || v === 'auto' || v === 'normal' || v === '0') return 0
+  const m = /^(-?\d*\.?\d+)(px|rem)$/.exec(v.trim())
+  if (!m) throw new Error(`not a plain length: ${v}`)
+  return parseFloat(m[1]) * (m[2] === 'rem' ? REM : 1)
+}
+const style = (e: Element | null) => {
+  if (!e) throw new Error('not rendered')
+  return getComputedStyle(e)
+}
+
+describe('at 320 px', () => {
+  let sheet: HTMLStyleElement
+  beforeEach(() => {
+    sheet = document.head.appendChild(document.createElement('style'))
+    /* ⚠️ on one line: happy-dom drops a declaration that breaks across lines (fit320's note) */
+    sheet.textContent = labCss.replace(/\s+/g, ' ')
+    document.documentElement.style.fontSize = `${REM}px`
+    viewport(320)
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+  })
+  afterEach(() => {
+    sheet.remove()
+    document.documentElement.removeAttribute('style')
+    viewport(1024)
+  })
+
+  it('puts the two pads side by side in the room, with Undo and Clear under each', () => {
+    const row = style(document.querySelector('.morph-pads'))
+    const cols = row.gridTemplateColumns
+    const least = /^repeat\(2, minmax\((\d+px), (\d+px)\)\)$/.exec(cols)
+    expect(least, cols).not.toBeNull()
+    const pad = px(least![1])
+    expect(2 * pad + px(row.columnGap || row.gap)).toBeLessThanOrEqual(ROOM)
+    /* a pad you can draw in with a finger: more than five fingertips across */
+    expect(pad).toBeGreaterThan(5 * FINGER)
+    const tools = document.querySelectorAll('.morph-pad .btn')
+    expect(tools).toHaveLength(4)
+    for (const b of tools) expect(px(style(b).minWidth)).toBe(0)
+  })
+
+  it('fits the playhead row: where it is in words, and a slider a thumb can use', () => {
+    const row = style(document.querySelector('.morph-scrub'))
+    const words = px(style(document.querySelector('.morph-scrub-at')).minWidth)
+    const track = px(style(document.querySelector('.morph-scrub input')).minWidth)
+    expect(words + px(row.gap) + track).toBeLessThanOrEqual(ROOM)
+    expect(track).toBeGreaterThanOrEqual(5 * FINGER)
+    for (const s of document.querySelectorAll('.morph .lab-flow'))
+      expect(px(style(s).minWidth)).toBeLessThanOrEqual(ROOM)
+  })
+
+  it('scrolls the filmstrip inside itself, so the page never goes sideways for it', () => {
+    const strip = style(document.querySelector('.morph-strip'))
+    expect(strip.overflowX).toBe('auto')
+    expect(px(strip.minWidth)).toBe(0)
+    expect(style(document.querySelector('.morph')).gridTemplateColumns).toBe('minmax(0, 1fr)')
+  })
+
+  it('makes every control at least a fingertip tall, and a thumbnail a fingertip wide', () => {
+    const controls = document.querySelectorAll('.morph button, .morph input, .morph select')
+    expect(controls.length).toBeGreaterThan(30)
+    for (const c of controls) {
+      const h = px(style(c).minHeight)
+      expect(h, c.outerHTML.slice(0, 80)).toBeGreaterThanOrEqual(FINGER)
+    }
+    for (const t of document.querySelectorAll('.morph-thumb'))
+      expect(px(style(t).minWidth)).toBeGreaterThanOrEqual(FINGER)
+  })
+
+  it('leaves the stage to scroll the page on a phone, and the pads to draw', () => {
+    expect(style(document.querySelector('.morph .lab-canvas')).touchAction).toBe('auto')
+    for (const c of document.querySelectorAll('.morph-pad canvas'))
+      expect(style(c).touchAction).toBe('none')
+  })
+})

@@ -2375,3 +2375,37 @@ Check B matched all five texts CI built, the grants, and an empty, deny-all `chr
 with nothing filed. Production's md5 of what it ran is the record file's body. No member can make
 a branch until Part 4's writers ship, so nobody sees a change yet. Next: Part 4, the branch
 management RPCs, with `chronicle_branch_set_private` last and on its own.
+
+---
+
+## 36. The Morph toy: how much Melt may swell in the middle (22 Dec 2026)
+
+**What is built.** Morph, a standalone Lab toy (`#lab?demo=morph`, `src/gpu/Morph*`), on
+`claude/lab-morph`. It has two styles. Glide, the default, slides the ink from one drawing to the
+other. Melt mixes the two drawings' distance fields and subtracts a bulge that peaks halfway.
+Mixing two fields is a fine morph for two solid shapes and nothing at all for two thin lines: the
+mix is positive everywhere between them, so with no bulge the middle frames are blank. `meltBulge`
+picks, per pair, enough bulge that the way from each point of one drawing to the other's nearest
+line is inked at every frame, plus a hair, capped at `BULGE_MAX` = 0.3; past the cap, drawings far
+apart melt through a gap instead. A test holds that the middle between two thin lines is not empty.
+
+**The cost, measured twice by separate paths (the stage's GPU readback, and the pure `meltFrame`
+on a 256² CPU grid).** At 24 frames with Smooth easing, Melt's middle frame carries about **5.6×**
+the ink of either end for Square → Star (bulge 0.182) and **4.3×** for Circle → Heart (0.134).
+For **Triangle → Spiral** (0.172) the middle is a solid blob: a disc of radius 0.3 at the centre
+is 10% inked at frame 1, **94% at frame 12, 100% at frames 13 to 15**, and 36% at frame 24. Neither
+outline can be seen for about four frames.
+
+| #   | What                                         | State                                                     |
+| --- | -------------------------------------------- | --------------------------------------------------------- |
+| 36a | Melt's middle-frame swell, worst on a spiral | **Default: keep the no-vanish guarantee as built.** Open. |
+
+**36a.** The levers:
+
+- **A lower `BULGE_MAX`.** It thins the middle, and gives up the guarantee for pairs that need more.
+- **A small fixed bulge.** A thin line may thin out briefly mid-morph.
+- **A different third preset** for Melt in place of Triangle → Spiral.
+
+Whatever is chosen, measure the middle frame of all three presets, not only the opening one.
+**If it waits:** Glide is what the toy opens on, so Melt is one press away, and only the third
+preset looks like a blob rather than a morph.
