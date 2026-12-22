@@ -2375,3 +2375,220 @@ Check B matched all five texts CI built, the grants, and an empty, deny-all `chr
 with nothing filed. Production's md5 of what it ran is the record file's body. No member can make
 a branch until Part 4's writers ship, so nobody sees a change yet. Next: Part 4, the branch
 management RPCs, with `chronicle_branch_set_private` last and on its own.
+
+---
+
+## 36. The Morph toy: how much Melt may swell in the middle (22 Dec 2026)
+
+**What is built.** Morph, a standalone Lab toy (`#lab?demo=morph`, `src/gpu/Morph*`), on
+`claude/lab-morph`. It has two styles. Glide, the default, slides the ink from one drawing to the
+other. Melt mixes the two drawings' distance fields and subtracts a bulge that peaks halfway.
+Mixing two fields is a fine morph for two solid shapes and nothing at all for two thin lines: the
+mix is positive everywhere between them, so with no bulge the middle frames are blank. `meltBulge`
+picks, per pair, enough bulge that the way from each point of one drawing to the other's nearest
+line is inked at every frame, plus a hair, capped at `BULGE_MAX` = 0.3; past the cap, drawings far
+apart melt through a gap instead. A test holds that the middle between two thin lines is not empty.
+
+**The cost, measured twice by separate paths (the stage's GPU readback, and the pure `meltFrame`
+on a 256² CPU grid).** At 24 frames with Smooth easing, Melt's middle frame carries about **5.6×**
+the ink of either end for Square → Star (bulge 0.182) and **4.3×** for Circle → Heart (0.134).
+For **Triangle → Spiral** (0.172) the middle is a solid blob: a disc of radius 0.3 at the centre
+is 10% inked at frame 1, **94% at frame 12, 100% at frames 13 to 15**, and 36% at frame 24. Neither
+outline can be seen for about four frames.
+
+| #   | What                                         | State                                                     |
+| --- | -------------------------------------------- | --------------------------------------------------------- |
+| 36a | Melt's middle-frame swell, worst on a spiral | **Default: keep the no-vanish guarantee as built.** Open. |
+
+**36a.** The levers:
+
+- **A lower `BULGE_MAX`.** It thins the middle, and gives up the guarantee for pairs that need more.
+- **A small fixed bulge.** A thin line may thin out briefly mid-morph.
+- **A different third preset** for Melt in place of Triangle → Spiral.
+
+Whatever is chosen, measure the middle frame of all three presets, not only the opening one.
+**If it waits:** Glide is what the toy opens on, so Melt is one press away, and only the third
+preset looks like a blob rather than a morph.
+
+## 37. The Morph toy v2: keyframes and tints (22 Dec 2026)
+
+**What is built.** On `claude/lab-morph-v2`, stacked on PR 577: Morph holds two to eight drawings
+(Shape A to Shape H), morphs through them in order, and gives each its own tint. The stage opens
+as it did, Square → Star in one ink, until somebody presses + Add keyframe; the room around it is
+new in places (the ← → ✕ row and the swatches under each pad, + Add keyframe, a fourth preset,
+"Frames per step" and the Export fold). The calls below were ambiguous in the brief; each has a
+default that is built, and each can be changed without touching the others.
+
+| #   | What                                         | State                                                    |
+| --- | -------------------------------------------- | -------------------------------------------------------- |
+| 37a | Shape B's default tint                       | **Default: Sky, the same as A.** Open.                   |
+| 37b | Swap, once there are more than two           | **Default: it becomes ⇄ Reverse.** Open.                 |
+| 37c | How long "Put it back" is offered            | **Default: until it is put back.** Open.                 |
+| 37d | What a preset may change                     | **Default: drawings only, and it only ever adds.** Open. |
+| 37e | The colour of a step to or from an empty pad | **Default: the inked side's tint, all the way.** Open.   |
+| 37f | Whether choosing a tint is undoable          | **Default: no, it is not in a pad's Undo.** Open.        |
+| 37g | The melt fields on the GPU                   | **Built: one texture array sized for eight.**            |
+| 37h | The filmstrip at 834 frames                  | **Built: lazy painting. Opening it still costs.** Open.  |
+| 37i | The GIF's size and its frame ceiling         | **Default: 240 px, at most 240 pictures.** Open.         |
+| 37j | Which frames a thinned GIF keeps             | **Default: every drawing, the rest evenly.** Open.       |
+| 37k | A GIF of a morph faster than 50 fps          | **Default: it plays at 50, and says so.** Open.          |
+| 37l | The sheet's cell size and frame order        | **Default: 128 px, every frame once.** Open.             |
+| 37m | What the files are called                    | **Default: keys, frames, style, mode.** Open.            |
+| 37n | Drawn on the CPU, not read from the stage    | **Default: the filmstrip's look, no glow.** Open.        |
+| 37o | On the main thread, not in a worker          | **Built: sliced; finish() still blocks.** Open.          |
+| 37p | A still stretch past 655 s in a GIF          | **Built: cut to 655 s, said after.** Open.               |
+| 37q | Drawing on while an export runs              | **Default: the file is the morph at the press.** Open.   |
+| 37r | When a GIF's speed is worth a sentence       | **Default: more than 5% from the stage's.** Open.        |
+| 37s | Where the pads' ← → ✕ are explained          | **Default: once, in the hint, at every count.** Open.    |
+
+**37a.** B opens in Sky so the stage opens in v1's single ink. Every new keyframe takes the swatch
+after the last pad's (C Coral, D Gold, …), so the blend shows the moment there are three. The
+alternative is B in Coral from the start, which shows the blend at once and changes the opening.
+
+**37b.** ⇄ Swap at two drawings, ⇄ Reverse at more, and it is the same operation: the order turns
+round, each drawing taking its tint, and each pad keeping its Undo, which takes the swap back (the
+arrows under a pad differ there: they carry the drawing's Undo with it, 37s). "Swap" for eight
+drawings would not say which.
+
+**37c.** Removing a keyframe offers "Shape C removed — Put it back" after the pads, which restores
+the drawing, its Undo, its tint and its place. Every keyframe removed waits, newest first ("Shape C
+removed (2 waiting) — Put it back"), until it is put back or the room is left; nothing else ends
+the offer. Its place is clamped to the end if the list has shrunk, ⇄ Reverse turns the waiting
+places round with the pads, and the line is hidden while the morph holds eight, returning when one
+is removed. A pad nobody drew in, with nothing to undo, is not kept: it has nothing to lose, and
+kept, it would stand in front of a drawing waiting behind a full morph. Focus moves to Put it back
+after a removal (+ Add keyframe if nothing is waiting), to the pad's ✕ after putting back, to the
+same arrow after a move (the other once it hits the end), and to the new pad's ✕ when + Add
+keyframe switches itself off at eight. **This replaced** an offer that ended at the next add, move,
+remove or preset, on the reasoning that a place among other keyframes is a guess: the review
+measured a drawing of two strokes removed and then + Add keyframe pressed, which left no way back
+to it and said nothing. A drawing put back in a changed place is one arrow from where it belongs;
+a drawing lost is gone. **Alternatives:** a list naming each removed drawing to choose from; or a
+cap on how many wait (none is set: a removed pad is its strokes and its Undo, which is small).
+
+**37d.** A preset sets the drawings from A on and adds keyframes when it needs more. It never
+removes one and never changes a tint: a tint is the person's choice, a preset is a drawing.
+
+**37e.** A step from an inked drawing to an empty pad keeps the inked one's tint at every frame,
+because the morph fades there rather than changing shape, and a fade that also changes colour reads
+as the ink becoming something nobody drew.
+
+**37f.** A pad's Undo takes back strokes, Clear and a preset's drawing. A tint is one press to
+change back, so it stays out of the history rather than mixing two kinds of step in one Undo.
+
+**37g.** A fixed allocation for eight: an `r16float` 256² texture array of eight layers (1 MB), a
+57,344-byte points buffer and a 64-byte uniform, with one bind group. Adding or removing a keyframe
+makes and frees no GPU object; a layer is baked only when its drawing changed, and an empty pad is
+never baked. Measured in headless Chromium: three live objects from opening, through eight drawings,
+back to two; a three-shape preset baked three layers. **K separate textures** would hold 256 KB
+at two drawings rather than 1 MB, but would allocate and free a texture on every add and remove and
+rebuild bind groups with them. That alternative was reasoned, not measured.
+
+**37h.** 8 drawings × 120 frames a step is 834 thumbnails. A thumbnail paints only within 640 px of
+the strip's view (an IntersectionObserver rooted at the strip), with every thumbnail painted at
+once where there is no observer, and after 1.5 s where the observer never answers. HomeSnake.tsx
+records an embedded view where it does not, and happy-dom's `observe` is a stub that never calls
+back. Measured headless (SwiftShader, so the absolute numbers are that machine's): frame pacing
+while playing is the same as the default (median 16.7 ms, p95 16.8 ms). The cost is at opening: a
+174 ms task building 834 buttons, then 121 ms painting the 49 near ones, against 76 ms in all for
+the default's 24. **If it matters:** render only the thumbnails near the view (virtualise), which
+must keep the strip's one roving tab stop and its "frame k of N" names.
+
+**The export (37i to 37q).** An Export fold under the stage makes a PNG sheet of every frame, or a
+GIF of the morph playing, drawn on the CPU by the filmstrip's own painter (`morphPaint.ts`) and
+handed to the browser as a download. Nothing is uploaded or stored, and the encoder is the paint
+room's GifEncoder, imported unchanged and fetched only when a GIF is asked for.
+
+**37i.** GifEncoder keeps two bytes a pixel for every picture until `finish()`, and `finish()` is
+one call nothing can interrupt. Measured at the largest morph in headless Chromium on 22 Dec 2026:
+at 240 px, 239 pictures held 25.9 MB and `finish()` took 228 ms; 834 pictures held 91.7 MB and took
+708 ms; at 256 px a Melt of 834 held 104 MB and took 1,038 ms. So 240 px and at most 240 pictures,
+about 26 MB here. A ping-pong of the largest morph would otherwise be 1,666 pictures, about 192 MB.
+**Alternatives:** a bigger GIF (320 px costs 1.8 times the memory and time a picture), a higher
+ceiling, or a size the person chooses.
+
+**37j.** When a morph has more frames than the ceiling, each step keeps the same number of frames,
+spread evenly with both ends always kept, so every drawing is in the file. Each kept frame is held
+until the next would show, so thinning takes nothing off the lap: the file runs as long as the
+GIF's own frame time allows, which is whole hundredths of a second (37k). The room says so before
+anything is made, and a sweep of every K, F and mode checks all of it. For a ping-pong the room
+counts the pictures there and back, which is what the ceiling is about: 123 frames there and back
+is 244 pictures. (This said "runs exactly as long as the stage at that speed" until the review
+showed it is true only where 100/fps is whole, and the room's sentence called a ping-pong of 123
+frames "more than a GIF here holds (240)". Both corrected 22 Dec 2026.) The
+alternative, every n-th frame, misses a drawing wherever n does not divide a step: at the largest
+morph the stride would be 4, and frames 0, 119, 238 … 833 are 0, 3, 2, 1, 0, 3, 2, 1 mod 4, so
+only A and E would be in the file. (The commit that built this, 38bc6abb, says "every drawing but
+A"; the arithmetic here is the right one.)
+
+**37k.** A GIF's delay is whole hundredths and browsers play 0 or 1 as 10, so a GIF plays at 50 fps
+at most. Above that the file is made at 50 and the room says it runs slower than the stage. Below
+it the delay is rounded: 12 fps holds each frame 8 hundredths, which plays at 12.5, and only 1, 2,
+4, 5, 10, 20, 25 and 50 fps are the stage's speed exactly. Where the rounding puts the GIF's lap
+more than 5% from the stage's, the room says what it plays at and which way (37r). **Alternative:**
+keep the stage's speed above 50 by showing fewer frames, which drops frames the person asked for.
+
+**37l.** The sheet is 128 px cells, `ceil(sqrt(n))` columns and as many rows as that needs, every
+frame once in reading order whatever Loop or Ping-pong says: a sheet is the frames, not a
+performance of them. 128 because the largest morph's 834 frames make 29 × 29 cells, 3,712 px a
+side, 13.8 million pixels, under the 16.7 million iOS Safari allows one canvas; 160 px would be
+21.5 million. Measured at that size in headless Chromium: 3.7 to 4.8 MB, made in 1.1 to 1.7 s with
+no main-thread task over 73 ms. **Alternative:** a cell that grows for a short morph.
+
+**37m.** Names say what is in the file: `morph-<K>keys-<frames>f-<style>.gif`, with `-pingpong`
+before the extension when it goes both ways, and `-sheet.png` for a sheet. The frame count is what
+the file shows: the kept count for a thinned GIF, every frame for a sheet.
+
+**37n.** Both files are drawn on the CPU as the filmstrip draws its thumbnails, so they match the
+filmstrip and work with no WebGPU at all: with it removed, the GIFs came out the same bytes. They do
+not carry the stage's glow, and Canvas 2D anti-aliases its own way; the panel says so.
+**Alternative:** read each frame back from the stage, which would match it, but needs WebGPU and a
+GPU round trip a frame, and a room without WebGPU could not export at all.
+
+**37o.** The work runs on the main thread in 12 ms slices with a turn for the page between, and
+Melt's fields are worked out eight rows at a time (one at 240² is a block of 110 to 127 ms,
+measured over five pairs; commit 38bc6abb's "up to 141 ms" was the 256² figure). What cannot be
+sliced is GifEncoder's `finish()`: at the ceiling it is the page's one long task, measured 271 to
+332 ms in headless Chromium, and likely around a second on a phone several times slower; the room
+says "finishing" first. **Alternative:** a worker with an OffscreenCanvas, which frees the page
+during `finish()` at the cost of running the painter and the encoder in a second bundle.
+
+**37p.** A GIF can hold one picture 655.35 s at most (16 bits of hundredths). A still stretch longer
+than that is reachable only at the slowest speeds with several identical or empty drawings in a
+row, for example one drawing and seven empty pads at 1 fps and 120 frames a step. It is cut to the
+limit, and the room says after making the file how much shorter it runs, because only the pixels
+say whether two pictures are the same. Before this was handled, the stretch wrapped round silently:
+725 s of dark played as 69.6 s. **Alternatives:** warn before making, by predicting still
+stretches from empty pads and repeated drawings (exact for those, not for a melt that stops
+changing); or teach the encoder to write a long hold as two pictures, which is gif.ts's to decide.
+
+**37q.** A file is made from the morph as it stood when the button was pressed. Drawing, changing
+the speed or adding a keyframe while it is being made changes the next export, not this one. The
+alternative, restarting on every change, would never finish while somebody draws.
+
+**37r.** A frame held a whole number of hundredths plays at 100/delay fps, which is the stage's speed
+only where 100/fps is whole. The room says so when the GIF's lap is more than 5% from the stage's
+(`gifOff`, `GIF_OFF_MOST`): "A GIF times its frames in whole hundredths of a second, so at 40 fps it
+plays at 33.3 fps and runs slower than the stage." Within the Speed slider that is 18, 22, 23, 27 to
+31 and 36 to 47 fps (and above 50, where the 50 fps ceiling is the reason and says so); the default
+12 fps is 4% off and says nothing. The review measured the gap unspoken at 40 fps (20% slower) and
+29 (13% faster) while 51 fps, 2% off, carried a note. **Alternatives:** say it at any gap, or at 2%,
+which would add 8, 12, 13, 15, 16, 19, 21, 24, 26, 32, 35 and 48 fps — the default 12 among them;
+or make the GIF keep time by varying each frame's hundredths so the lap adds up, which paces the
+frames unevenly.
+
+**37s.** The ← → ✕ under each pad are glyphs with names only for a screen reader, in columns too
+narrow for a word at 320 px, and the room's own hint uses ← and → for stepping a frame. So the hint
+says it once, on screen. From three keyframes on, it says that the ← and → under a pad move its
+drawing earlier or later and its ✕ takes it out, with Put it back to bring it back. At two it says
+that ← and → move that drawing, with its tint and its Undo, to the other place, and leaves the ✕
+out because it is off there. **Corrected the same night:** this first said the row "first does
+something" at three and left the two-pad hint as v1's. That was wrong: the row is drawn at two, its
+arrows act there, and v1 had no row at all, so the opening room showed bare arrows with no word on
+screen. ⇄ Swap does the same reorder at two, but differently: it leaves each pad its own Undo,
+where an arrow carries the drawing's Undo and tint with it. **Alternatives:** hide the row at two,
+since ⇄ Swap already reorders two drawings and ✕ is off there, which takes the bare arrows and their
+sentence out of the opening (the swatches, + Add keyframe, the fourth preset and the Export fold
+would still be new); a word on each button where the pad is wide enough ("✕ Remove" at 160 px and
+up); or a visible caption over the row. The last two cost room on the 38 px columns of a phone at
+eight drawings.

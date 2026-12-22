@@ -8134,3 +8134,247 @@ html:has(.lab-chat.is-floating) .match-send {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
+
+/* ── morph (MorphDemo.tsx) ─────────────────────────────────────────────────────────────────────
+   Px, not rem, for every length measured against the room: the root size is fluid (CLAUDE.md §6).
+   ⚠️ CHOSEN FOR 320 px, where the Lab gives a toy 272 px of room: every row below either wraps
+   or is narrower than that, and src/gpu/MorphDemo.test.tsx adds the lengths up. */
+/* ⚠️ minmax(0, 1fr): the filmstrip is every frame laid end to end, up to 120 of them, and an auto
+   column would let that width into the room rather than scroll inside the strip */
+.morph {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* a little shorter than the Lab's stage, so the pads are not a long scroll away on a laptop */
+.morph .lab-stage {
+  height: min(48vh, 440px);
+  min-height: 220px;
+}
+/* ⚠️ THE STAGE IS ONLY WATCHED HERE. `.lab-canvas` takes every touch, for toys drawn on, and on a
+   phone that made the stage — a third of the screen — a place the page could not be scrolled
+   from. The pads are where the drawing happens, and they keep `none`. */
+.morph .lab-canvas {
+  touch-action: auto;
+  cursor: default;
+}
+.morph-fallback {
+  margin: 0;
+  font-size: 0.85rem;
+}
+/* the playhead: where it is in words, then the slider. ⚠️ 112 + 8 + 120 = 240 at 320, with the
+   words held at the width "frame 120 of 120" needs so the track does not twitch as they change */
+.morph-scrub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.morph-scrub-at {
+  min-width: 112px;
+  white-space: nowrap;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.morph-scrub input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 120px;
+  min-height: 28px;
+  accent-color: var(--accent);
+}
+.morph-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+.morph-pick select {
+  min-height: 36px;
+}
+/* every frame in a row that scrolls inside itself; the page never scrolls sideways for it */
+.morph-strip {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 2px 2px 6px;
+}
+.morph-thumb {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 56px;
+  min-height: 56px;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.morph-thumb canvas {
+  display: block;
+  width: 56px;
+  height: 56px;
+  border-radius: 4px;
+  background: #05050d;
+}
+.morph-thumb[aria-current='true'] {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent), transparent 85%);
+}
+.morph-thumb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* ⚠️ TWO PADS A ROW AT 320 px, FOUR AT A DESKTOP'S WIDTH, WRAPPING FOR UP TO EIGHT. A pad is a
+   quarter of the row less the gaps, but never under 124 px — two of those and a 12 px gap are 260
+   of the 272 — nor over 260, a comfortable drawing size; two pads open at 260 each, as they always
+   have. FLEX, NOT AN auto-fit GRID: a grid counts its columns by their MAXIMUM where that is a
+   length, so 260 px columns in 272 px of room is ONE a row, and a phone would get a column of
+   eight pads, each the width of the screen. */
+.morph-pads {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.morph-pad {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  flex: 0 1 auto;
+  width: max(124px, calc(25% - 9px));
+  min-width: 124px;
+  max-width: 260px;
+  margin: 0;
+}
+.morph-pad figcaption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+/* the pad's tint beside its name, so the filmstrip's colours can be traced back to a pad */
+.morph-pad-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.morph-pad canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #05050d;
+  /* a drag on a pad draws; it must not scroll or zoom the page underneath */
+  touch-action: none;
+  cursor: crosshair;
+}
+/* ⚠️ HALF A 124 px PAD EACH: "Undo" and "Clear" share the row, with the padding of a Lab button
+   trimmed so neither word is squeezed at 320 — and a third each for ←, → and ✕ below them:
+   (124 − 2 × 4) / 3 is 38 px, a finger's width and more */
+.morph-pad-tools,
+.morph-pad-order {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.morph-pad-order {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.morph-pad-tools .btn,
+.morph-pad-order .btn {
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 4px;
+}
+/* a pad's eight tints, wrapping: four a row in a 124 px pad at 28 px each and 4 between —
+   exactly 124 — and a single row of eight once the pad is wide enough */
+.morph-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* a colour is a button that is its colour, with its name as its label; the chosen one wears a
+   ring, a second signal in SHAPE for anyone who cannot tell two swatches' colours apart. Named by
+   its GHOST class, as the studio's swatches are: a ghost has a border of its own and never gets
+   the shared off look's inset edge (scripts/pressed-state.test.mjs) */
+.morph-swatches .btn-ghost.morph-swatch {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+}
+.morph-swatches .btn-ghost.morph-swatch[aria-pressed='true'] {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.morph-keys {
+  align-items: center;
+}
+.morph-why,
+.morph-removed {
+  font-size: 0.85rem;
+}
+.morph-removed {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+/* where in a morph of several drawings: the one it is on, or "B → C", under the frame */
+.morph-scrub-step {
+  display: block;
+  font-weight: 600;
+}
+/* the export, folded until asked for: what each file will be, its buttons, how far it has got.
+   Every line wraps — at 320 the room is 272 px and the GIF's line is the longest in the toy */
+.morph-export-about,
+.morph-export-status {
+  margin: 0;
+  font-size: 0.85rem;
+}
+/* how far it has got sits under the fold, not in it, so a closed fold still shows it — and
+   takes no room until there is something to say */
+.morph-export-status:not(:empty) {
+  margin-top: 0.6rem;
+}
+.morph-export-plan {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.85rem;
+}
+/* ⚠️ index.css sizes every `li` itself (`p, li { font-size: clamp(…) }`), so without this the
+   list's own size never reaches its lines: measured 18.9 px under a 15.3 px paragraph at 1440 */
+.morph-export-plan li {
+  font-size: inherit;
+}
+.morph-export-status {
+  font-variant-numeric: tabular-nums;
+}
+/* ⚠️ LARGER WHERE A THUMB IS LIKELY — a width OR a coarse pointer, as everywhere in the Lab — and
+   HERE, AFTER the 24 px above: at the same weight the later rule wins, and a touch rule written
+   first is a rule that never applies */
+@media (max-width: 640px), (pointer: coarse) {
+  .morph-swatches .btn-ghost.morph-swatch {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+  }
+}
