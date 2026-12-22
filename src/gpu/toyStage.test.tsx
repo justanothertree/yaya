@@ -1,0 +1,148 @@
+// @vitest-environment happy-dom
+/**
+ * What a toy does with what its stage hands it: a canvas that changes size, and a room that is
+ * still. Both arrive from outside the toy — LabStage calls `resize()` whenever the canvas's box
+ * really changes (a window dragged, a phone turned, a scrollbar arriving) and the room's `running`
+ * is one switch shared by every toy — so both are easy to get wrong without anything on screen
+ * saying so until somebody has lost what they made.
+ *
+ * ⚠️ ONLY THE EDGES ARE FAKED. The stage is a stand-in that builds the toy once on a device that
+ * is not there, draws one still frame as LabStage does, and resizes when a case says so; each
+ * toy's engine records what it is asked to load and draw and draws nothing. The toy, its controls,
+ * its grid sums and its presets are the real ones.
+ *
+ * ⚠️ NO FIXTURE SITS ON A DEFAULT. Every case first moves the toy off what it opened on (another
+ * box, another palette, a painted window) so that "kept" and "started again" are different answers.
+ */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import type { ReactElement } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Gpu, Running } from './LabStage'
+import { preset } from './sand'
+
+/** the stage, the canvas it made and every engine call, shared with the mocks below */
+const edge = vi.hoisted(() => {
+  const calls: { engine: string; method: string; args: unknown[] }[] = []
+  return {
+    demo: null as Running | null,
+    canvas: null as HTMLCanvasElement | null,
+    /** the box the canvas opens in, CSS px, and its pixel ratio */
+    box: { w: 600, h: 400, dpr: 1 },
+    calls,
+    /** an engine that answers anything and remembers it; `extra` answers for itself */
+    recorder(engine: string, extra: Record<string, unknown> = {}) {
+      return new Proxy(extra, {
+        get(target, key) {
+          if (key === 'then') return undefined
+          if (typeof key === 'string' && key in target) return target[key]
+          return (...args: unknown[]) => {
+            calls.push({ engine, method: String(key), args })
+          }
+        },
+      })
+    },
+  }
+})
+
+/** the canvas at a CSS box and pixel ratio, as LabStage's fit() leaves it */
+const size = (canvas: HTMLCanvasElement, w: number, h: number, dpr: number) => {
+  Object.defineProperty(canvas, 'clientWidth', { configurable: true, get: () => w })
+  Object.defineProperty(canvas, 'clientHeight', { configurable: true, get: () => h })
+  canvas.width = Math.max(1, Math.round(w * dpr))
+  canvas.height = Math.max(1, Math.round(h * dpr))
+}
+
+vi.mock('./LabStage', async () => {
+  const { createElement, useEffect, useRef } = await import('react')
+  return {
+    LabStage: ({
+      make,
+      onLive,
+      label,
+    }: {
+      make: (gpu: Gpu) => Promise<Running>
+      onLive?: (live: boolean) => void
+      label: string
+    }) => {
+      const ref = useRef<HTMLCanvasElement | null>(null)
+      useEffect(() => {
+        const canvas = ref.current!
+        const { w, h, dpr } = edge.box
+        size(canvas, w, h, dpr)
+        edge.canvas = canvas
+        let gone = false
+        const gpu = { adapter: {}, device: {}, context: {}, format: 'bgra8unorm', canvas }
+        void make(gpu as unknown as Gpu).then((demo) => {
+          if (gone) return demo.destroy()
+          edge.demo = demo
+          demo.frame(0)
+          onLive?.(true)
+        })
+        return () => {
+          gone = true
+          edge.demo?.destroy()
+          edge.demo = null
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- built once, as LabStage does
+      }, [])
+      return createElement('canvas', { ref, 'aria-label': label })
+    },
+  }
+})
+vi.mock('./sandEngine', () => ({ createSand: async () => edge.recorder('sand') }))
+vi.mock('../audio/synth', () => ({ noteOn: () => {}, noteOff: () => {} }))
+vi.mock('../ui/pointerKind', () => ({ touchOnly: () => false }))
+
+afterEach(() => {
+  cleanup()
+  edge.calls.length = 0
+  edge.box = { w: 600, h: 400, dpr: 1 }
+})
+
+/** the toy, built and live, with the room still unless a case says otherwise */
+async function open(toy: ReactElement) {
+  render(toy)
+  await act(async () => {
+    for (let i = 0; i < 50 && !edge.demo; i++) await new Promise((r) => setTimeout(r, 2))
+  })
+  expect(edge.demo).not.toBeNull()
+}
+/** what an engine was asked to do, in order */
+const asked = (engine: string, method: string) =>
+  edge.calls.filter((c) => c.engine === engine && c.method === method).map((c) => c.args)
+/** the box changes as LabStage sees it: the backing store follows, resize, and a still toy redraws */
+const resizeTo = (w: number, h: number, dpr = 1) =>
+  act(() => {
+    size(edge.canvas!, w, h, dpr)
+    edge.demo!.resize?.()
+    edge.demo!.frame(0)
+  })
+
+describe('a resize keeps what is on the stage', () => {
+  it('Sand: a new size brings back the box that was chosen, not the one it opened on', async () => {
+    const { SandDemo } = await import('./SandDemo')
+    await open(<SandDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Shelves' }))
+    expect(screen.getByRole('button', { name: 'Shelves' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+    await resizeTo(900, 400)
+    const [cells, w, h] = asked('sand', 'load').at(-1) as [Uint32Array, number, number]
+    /* a wider box, so a new grid: three CSS px a cell, in 2×2 blocks */
+    expect([w, h]).toEqual([300, 132])
+    const same = (a: Uint32Array, b: Uint32Array) => a.every((x, i) => x === b[i])
+    expect(same(preset('shelves', w, h, 1), preset('hourglass', w, h, 1))).toBe(false)
+    expect(same(cells, preset('shelves', w, h, 1))).toBe(true)
+  })
+
+  it('Sand: a size that leaves the grid as it was leaves the sand where it was', async () => {
+    const { SandDemo } = await import('./SandDemo')
+    await open(<SandDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Empty box' }))
+    const loads = asked('sand', 'load').length
+    /* one CSS px wider, and the same box on a denser screen: neither changes a 3 px cell */
+    await resizeTo(601, 400)
+    await resizeTo(601, 400, 2)
+    expect(asked('sand', 'load').length).toBe(loads)
+  })
+})
