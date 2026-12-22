@@ -50,6 +50,9 @@ export function BlackHoleDemo({ running, setRunning, onAdapter }: Props) {
   const viewRef = useRef<BlackHoleView | null>(null)
   const wrap = useRef<HTMLDivElement | null>(null)
   const redraw = useRef<() => void>(() => {})
+  /* ⚠️ A STILL SKY REDRAWS ONCE THE CHOICE HAS RENDERED: the sky, the disk and the view reach the
+     picture through `now`, so a redraw beside their setState drew the one before — and none drew */
+  useEffect(() => redraw.current(), [sky, disk, tilt])
 
   const setMass = (m: number) => {
     hole.current.mass = Math.min(MASS[1], Math.max(MASS[0], m))
@@ -78,9 +81,13 @@ export function BlackHoleDemo({ running, setRunning, onAdapter }: Props) {
     const on = (e: DeviceOrientationEvent) => {
       if (e.beta === null || e.gamma === null) return
       base ??= { beta: e.beta, gamma: e.gamma, tilt: now.current.tilt }
-      setTilt(Math.round(Math.min(TILT[1], Math.max(TILT[0], base.tilt + (e.beta - base.beta)))))
+      const next = Math.round(
+        Math.min(TILT[1], Math.max(TILT[0], base.tilt + (e.beta - base.beta))),
+      )
+      setTilt(next)
       h.roll = Math.min(40, Math.max(-40, (e.gamma - base.gamma) * 0.6)) * DEG
-      redraw.current()
+      /* a new view is drawn by the effect above once it has rendered; a roll alone, from here */
+      if (next === now.current.tilt) redraw.current()
     }
     window.addEventListener('deviceorientation', on)
     return () => {

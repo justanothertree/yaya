@@ -93,6 +93,13 @@ export function GrowthDemo({ running, setRunning, onAdapter }: Props) {
           rdRef.current = rd
           return {
             frame: (dt) => rd.frame(dt > 0, i),
+            /* a new box is a new grid of the same square cells, so the dish is never squeezed; a
+               box folded away to nothing has no shape to fit, and keeps the dish it had */
+            resize: () => {
+              if (!canvas.clientWidth || !canvas.clientHeight) return
+              const n = gridFor(canvas.clientWidth, canvas.clientHeight, CELL)
+              rd.resize(n.cols, n.rows)
+            },
             destroy: () => {
               rd.destroy()
               rdRef.current = null
