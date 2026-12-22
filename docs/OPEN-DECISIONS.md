@@ -2437,6 +2437,7 @@ the brief; each has a default that is built, and each can be changed without tou
 | 37p | A still stretch past 655 s in a GIF          | **Built: cut to 655 s, said after.** Open.               |
 | 37q | Drawing on while an export runs              | **Default: the file is the morph at the press.** Open.   |
 | 37r | When a GIF's speed is worth a sentence       | **Default: more than 5% from the stage's.** Open.        |
+| 37s | Where the pads' ← → ✕ are explained          | **Default: once, in the hint, from three keys.** Open.   |
 
 **37a.** B opens in Sky so the toy opens exactly as it did. Every new keyframe takes the swatch
 after the last pad's (C Coral, D Gold, …), so the blend shows the moment there are three. The
@@ -2571,3 +2572,11 @@ plays at 33.3 fps and runs slower than the stage." Within the Speed slider that 
 which would add 8, 12, 13, 15, 16, 19, 21, 24, 26, 32, 35 and 48 fps — the default 12 among them;
 or make the GIF keep time by varying each frame's hundredths so the lap adds up, which paces the
 frames unevenly.
+
+**37s.** The ← → ✕ under each pad are glyphs with names only for a screen reader, in columns too
+narrow for a word at 320 px, and the room's own hint uses ← and → for stepping a frame. The hint now
+says once, from three keyframes on (when the row first does something), that the ← and → under a pad
+move its drawing earlier or later and its ✕ takes it out, with Put it back to bring it back. At two
+keyframes the hint is unchanged and ⇄ Swap is the way to change the order. **Alternatives:** a word
+on each button where the pad is wide enough ("✕ Remove" at 160 px and up), or a visible caption
+over the row; both cost room on the 38 px columns of a phone at eight drawings.

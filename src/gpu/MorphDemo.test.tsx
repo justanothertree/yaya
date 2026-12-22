@@ -480,6 +480,10 @@ describe('the keyframes', () => {
       /^Shape C is empty, so the morph fades there/,
     )
     expect(button('⇄ Reverse')).toBeTruthy()
+    /* and the glyphs under each pad are said once on screen, beside the drawing they move */
+    expect(document.querySelector('.morph .lab-hint')!.textContent).toContain(
+      'Under each pad, ← and → move that drawing earlier or later, and ✕ takes it out (Put it back brings it back).',
+    )
     for (const name of ['Shape A', 'Shape B', 'Shape C'])
       expect(button(`Remove ${name}`).disabled).toBe(false)
   })
@@ -875,6 +879,17 @@ describe('playback', () => {
     open()
     expect(hint()).toMatch(/Draw in either pad/)
     expect(hint()).not.toMatch(/Keys|Space/)
+    /* the pads' own ← → ✕ are not keys, and a phone is where they most need words */
+    fireEvent.click(button('+ Add keyframe'))
+    draw(pad('Shape C'), 40)
+    expect(hint()).toMatch(/^Draw in any pad: .* Under each pad, ← and → move that drawing/)
+  })
+
+  it('keeps the opening hint as it was, two pads and no word on the row under them', () => {
+    open()
+    const hint = document.querySelector('.morph .lab-hint')!.textContent
+    expect(hint).toMatch(/^Draw in either pad: .*Melt blends one outline into the other\. Paused/)
+    expect(hint).not.toContain('Under each pad')
   })
 })
 

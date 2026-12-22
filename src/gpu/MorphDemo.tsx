@@ -744,11 +744,17 @@ function hintFor(keys: readonly Key[], pairs: readonly Pair[]): string {
           : 'Draw in either pad: each stroke you finish joins the morph, and a pad’s Undo takes back its own last change — a stroke, a Clear, or its half of a pair or a swap. Glide slides the ink from one drawing to the other; Melt blends one outline into the other.'
   }
   const empty = keys.flatMap((k, i) => (k.pad.strokes.length ? [] : [keyName(i)]))
-  if (empty.length === keys.length)
-    return 'Every pad is empty — draw a shape in each, or pick a preset, to watch each become the next.'
-  if (empty.length)
-    return `${inWords(empty)} ${empty.length === 1 ? 'is' : 'are'} empty, so the morph fades there instead of changing shape — draw in ${empty.length === 1 ? 'it' : 'them'} to morph through something.`
-  return 'Draw in any pad: each stroke you finish joins the morph, and a pad’s Undo takes back its own last change — a stroke, a Clear, or its part of a preset or a reverse. Glide slides the ink from each drawing to the next; Melt blends each outline into the next.'
+  return (
+    (empty.length === keys.length
+      ? 'Every pad is empty — draw a shape in each, or pick a preset, to watch each become the next.'
+      : empty.length
+        ? `${inWords(empty)} ${empty.length === 1 ? 'is' : 'are'} empty, so the morph fades there instead of changing shape — draw in ${empty.length === 1 ? 'it' : 'them'} to morph through something.`
+        : 'Draw in any pad: each stroke you finish joins the morph, and a pad’s Undo takes back its own last change — a stroke, a Clear, or its part of a preset or a reverse. Glide slides the ink from each drawing to the next; Melt blends each outline into the next.') +
+    /* ⚠️ SAID ON SCREEN ONCE, NOT PER BUTTON: the row under each pad is three glyphs in a column
+       too narrow for a word on a phone, its names are for a screen reader only, a title is no
+       help to a finger — and this very hint uses ← and → for stepping a frame (37s) */
+    ' Under each pad, ← and → move that drawing earlier or later, and ✕ takes it out (Put it back brings it back).'
+  )
 }
 
 /* ------------------------------------------------------------------------------- export -- */
