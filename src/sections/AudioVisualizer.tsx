@@ -21,10 +21,10 @@ import {
   readWaveformAll,
   binCountAll,
   fftSizeAll,
-  countsAsPlaying,
   subscribeTaps,
   type TapId,
 } from '../audio/audioTap'
+import { usePlayingTaps } from '../audio/usePlayingTaps'
 import { localMicOn, monitorOn, setMonitor, startLocalMic, stopLocalMic } from '../audio/localMic'
 import { stageDoors } from '../audio/stageDoors'
 import { playCallSound } from '../voice/ringtone'
@@ -786,16 +786,18 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
    * `countsAsPlaying`), so counting it made the stage full from the first click onwards. Every
    * "is anything on" in this room asks this list, the chosen source's included.
    *
-   * ⚠️ NOT A LEVEL, so two things it gets wrong are known. The instrument's tap stays from the
-   * first note played anywhere until the Instrument room unmounts, so after a note on the home
-   * page this stage reads as playing over silence (see `countsAsPlaying`). And a ring is never
-   * seen: with the ringtone chosen, the stage says nothing is playing on it even while it rings,
-   * as its chip in the tray does — and with All chosen, which mixes the ring bus in, the picture
-   * moves with a ring while the stage says nothing is playing and offers its ways out. That one is the price of the alternative, which was the stage
-   * changing its mind mid-press: on a cold load the press that registered the ring took Open a
-   * track away before its click arrived, with the ringtone chosen as much as with All.
+   * ⚠️ THE INSTRUMENT IS LISTENED TO, because its tap stays from the first note played anywhere
+   * until the Instrument room unmounts; see `usePlayingTaps`. In that room's own panel the first
+   * sound settles it for the visit, or the line and the controls would come and go in every rest.
+   *
+   * ⚠️ THE OTHERS ARE NOT A LEVEL, so a ring is never seen: with the ringtone chosen, the stage
+   * says nothing is playing on it even while it rings, as its chip in the tray does — and with All
+   * chosen, which mixes the ring bus in, the picture moves with a ring while the stage says
+   * nothing is playing and offers its ways out. That one is the price of the alternative, which
+   * was the stage changing its mind mid-press: on a cold load the press that registered the ring
+   * took Open a track away before its click arrived, with the ringtone chosen as much as with All.
    */
-  const playing = liveSet.filter(countsAsPlaying)
+  const playing = usePlayingTaps(embedded ? Infinity : undefined)
   const micLive = liveSet.includes('mic') || liveSet.includes('local')
   /**
    * Is the chosen source silent? Read twice: once by the hint that says so, and once by the idle
