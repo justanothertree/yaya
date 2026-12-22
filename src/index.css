@@ -18223,6 +18223,38 @@ a.cz-msg-author:focus-visible {
 .tree-leaves li {
   overflow-wrap: anywhere;
 }
+/* the Root Bed's triage: each thing on its own line, its choice under it once the side is narrow */
+.tree-triage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.tree-triage-row {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 25%, transparent);
+}
+.tree-triage-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.tree-triage-name {
+  overflow-wrap: anywhere;
+  min-width: 80px;
+}
+.tree-triage .tree-hint {
+  flex: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
 .tree-kind {
   font-size: 0.72rem;
   color: var(--muted);

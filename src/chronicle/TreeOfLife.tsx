@@ -30,8 +30,9 @@ import type { Goal } from './goal'
 import type { DayNote } from './journal'
 import { TreeCanopy } from './TreeCanopy'
 import { TreeInspector } from './TreeInspector'
-import { KIND_SAYS, SEASON_SAYS, type Leaf } from './treeWords'
+import { SEASON_SAYS, type BedLeaf, type Leaf } from './treeWords'
 import { TreeComposer } from './TreeComposer'
+import { TreeTriage } from './TreeTriage'
 
 /**
  * The Tree of Life: your branches as a tree in a pot, what is filed on each, and the Root Bed where
@@ -164,19 +165,25 @@ export function TreeOfLife() {
 
   const names = useMemo(() => (data ? namesOf(data) : new Map<string, string>()), [data])
   const filed = useMemo(() => new Set(data?.filings.map((f) => `${f.kind}:${f.id}`) ?? []), [data])
-  /** the Root Bed: live things that are not filed anywhere. Site-written activities are left out. */
-  const bed = useMemo<Leaf[]>(() => {
+  /**
+   * the Root Bed: live things that are not filed anywhere. Site-written activities are left out.
+   * Only an activity or a goal has a level of its own; a routine or a day note is never shared, so
+   * neither is ever `wide`.
+   */
+  const bed = useMemo<BedLeaf[]>(() => {
     if (!data) return []
     const want = KIND_OF[filter]
-    const out: Leaf[] = []
-    const add = (kind: Leaf['kind'], id: string, name: string) => {
+    const out: BedLeaf[] = []
+    const add = (kind: Leaf['kind'], id: string, name: string, text: string, wide: boolean) => {
       if ((want == null || want === kind) && !filed.has(`${kind}:${id}`))
-        out.push({ kind, id, name })
+        out.push({ kind, id, name, text, wide })
     }
-    for (const n of data.notes) add('note', n.id, short(n.body))
-    for (const g of data.goals) if (!g.done) add('goal', g.id, g.title)
-    for (const r of data.routines) add('routine', r.id, r.name)
-    for (const a of data.acts) if (!a.archived && !a.auto) add('activity', a.id, a.name)
+    for (const n of data.notes) add('note', n.id, short(n.body), n.body, false)
+    for (const g of data.goals)
+      if (!g.done) add('goal', g.id, g.title, g.title, g.visibility !== 'private')
+    for (const r of data.routines) add('routine', r.id, r.name, r.name, false)
+    for (const a of data.acts)
+      if (!a.archived && !a.auto) add('activity', a.id, a.name, a.name, a.visibility !== 'private')
     return out
   }, [data, filed, filter])
 
@@ -309,21 +316,7 @@ export function TreeOfLife() {
               }}
             />
           ) : picked === '' ? (
-            <section className="tree-inspector" aria-label="Root Bed">
-              <h3>Root Bed</h3>
-              <p className="muted tree-small">Everything not filed in a branch.</p>
-              {bed.length === 0 ? (
-                <p className="muted tree-small">Nothing waiting.</p>
-              ) : (
-                <ul className="tree-leaves">
-                  {bed.map((l) => (
-                    <li key={`${l.kind}:${l.id}`}>
-                      <span className="tree-kind">{KIND_SAYS[l.kind]}</span> {l.name}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            <TreeTriage rows={data.rows} bed={bed} onChanged={load} />
           ) : (
             <TrunkForm
               rows={data.rows}

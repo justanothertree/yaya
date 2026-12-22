@@ -11,6 +11,10 @@ import type { Putback } from './cloud'
  * arrives with the goal it belongs to (chronicle_import refuses it for a goal already here), so
  * `goals` already counts it.
  *
+ * ⚠️ AND `held` IS SAID, never folded into the total. A thing a file had in a private branch that
+ * did not come back is restored Only me rather than at its own level (chronicle_import after Part
+ * 4E), which is a setting changed on somebody's behalf: they should hear which way, and why.
+ *
  * ⚠️ COUNTED SEPARATELY from `skipped`, because "added 0" and "that file was already here" are
  * different things to be told and only one of them sounds like a failure. The same distinction the
  * Account page's own restore makes.
@@ -25,11 +29,15 @@ export function putBackSays(got: Putback): { text: string; added: number } {
     got.marks +
     got.notes +
     got.sets +
-    got.links
+    got.links +
+    got.branches
+  const things = (n: number) => (n === 1 ? '1 thing' : `${n} things`)
   const text = added
     ? `Added ${added} — ${got.entries} sessions, ${got.activities} activities, ${got.goals} goals` +
       `${got.marks ? `, ${got.marks} check-offs` : ''}${got.notes ? `, ${got.notes} notes` : ''}` +
-      `${got.sets ? `, ${got.sets} sets` : ''}${got.links ? `, ${got.links} linked exercises` : ''}.`
+      `${got.sets ? `, ${got.sets} sets` : ''}${got.links ? `, ${got.links} linked exercises` : ''}` +
+      `${got.branches ? `, ${got.branches} branches` : ''}.` +
+      `${got.held ? ` ${things(got.held)} came back as Only me, because ${got.held === 1 ? 'its' : 'their'} private branch did not.` : ''}`
     : got.skipped
       ? 'Everything in that file was already here'
       : 'There was nothing in that file'

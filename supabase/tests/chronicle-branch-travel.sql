@@ -323,7 +323,7 @@ select 'S four hundred entries skipped ' || coalesce(v->>'skipped', 'none'), 'no
 :be_me
 insert into docs values ('old_put', public.chronicle_import(jsonb_build_object('kind', 'chronicle', 'version', 1,
   'activities', jsonb_build_array(jsonb_build_object('id', '00000000-0000-4000-c000-000000000031',
-                                                     'name', 'Travel: from an old file', 'cat', 'life', 'shared', true))))));
+                                                     'name', 'Travel: from an old file', 'cat', 'life', 'shared', true)))));
 reset role;
 insert into fails
 select 'O an old file put back ' || coalesce(v->>w.k, 'no') || ' ' || w.k, 'not ' || w.want

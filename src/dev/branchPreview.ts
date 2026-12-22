@@ -4,6 +4,7 @@ import {
   branchTree,
   btrim,
   cleanTerms,
+  depthOf,
   descendants,
   flatten,
   hiddenHere,
@@ -19,6 +20,7 @@ import {
   type Filing,
   type PrivateResult,
 } from '../chronicle/branches'
+import type { Putback } from '../chronicle/cloud'
 import { pvActivities, pvDayNotes, pvEntries, pvGoals, pvRoutines } from './chroniclePreview'
 
 /**
@@ -317,4 +319,245 @@ export const pvBranchSetPrivate = (
 /** for the preview's own tests: start again from the seed */
 export const pvBranchReset = (): void => {
   S = undefined
+}
+
+/* ── the copy (Part 4E) ───────────────────────────────────────────────────────────────────────
+   chronicle_export and chronicle_import as docs/2026-12-22-chronicle-branches-travel.DRAFT.sql
+   patches them, laid over the Chronicle double's own export and import rather than written into
+   them, because that file is the one this file reads (cloud.ts composes the two). */
+
+const EPOCH = '1970-01-01T00:00:00.000Z'
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  v != null && typeof v === 'object' && !Array.isArray(v)
+const nextDay = (on: string): string => {
+  const d = new Date(`${on}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + 1)
+  return d.toISOString().slice(0, 10)
+}
+/** a day note has no id in a file, so it is found by its day, its moment and its words */
+const noteIdFor = (on: unknown, at: unknown, body: unknown): string | null => {
+  if (typeof on !== 'string' || typeof body !== 'string') return null
+  const when = typeof at === 'string' ? Date.parse(at) : NaN
+  const hit = pvDayNotes(on, nextDay(on)).find(
+    (n) => n.body === body.trim() && Date.parse(n.at) === when,
+  )
+  return hit?.id ?? null
+}
+
+/** The export's branch half: `branches`, parents first, and a `branch` on every thing. */
+export const pvBranchExport = (doc: Record<string, unknown>): Record<string, unknown> => {
+  const rows = db().rows
+  const filedAs = (kind: FileKind, id: unknown) =>
+    typeof id === 'string' ? (db().filed.get(key(kind, id)) ?? null) : null
+  const each = (k: string, kind: FileKind) =>
+    Array.isArray(doc[k])
+      ? (doc[k] as unknown[]).map((x) =>
+          isObj(x)
+            ? {
+                ...x,
+                branch: filedAs(kind, kind === 'note' ? noteIdFor(x.on_day, x.at, x.body) : x.id),
+              }
+            : x,
+        )
+      : doc[k]
+  return {
+    ...doc,
+    branches: [...rows]
+      .sort(
+        (a, b) =>
+          depthOf(rows, a.id) - depthOf(rows, b.id) || a.sort - b.sort || (a.id < b.id ? -1 : 1),
+      )
+      .map((r) => ({
+        id: r.id,
+        parent: r.parent,
+        name: r.name,
+        description: r.description,
+        keywords: r.keywords,
+        synonyms: r.synonyms,
+        root_words: r.rootWords,
+        private: r.private,
+        sort: r.sort,
+        colour: r.colour,
+        archived_at: r.archived ? EPOCH : null,
+        created_at: EPOCH,
+        updated_at: EPOCH,
+      })),
+    activities: each('activities', 'activity'),
+    goals: each('goals', 'goal'),
+    routines: each('routines', 'routine'),
+    day_notes: each('day_notes', 'note'),
+  }
+}
+
+/**
+ * The import's branch half, around the Chronicle double's import (`items`). In the draft's order:
+ * branches first, in the file's own tree order and only the first 200 entries, under the writer's
+ * rules except the archived-parent one; then each new thing filed in its branch if that branch is
+ * now yours; and a thing the FILE had hidden whose branch did not come back restored Only me and
+ * counted in `held`.
+ */
+export const pvBranchImport = (
+  doc: unknown,
+  items: (doc: unknown) => Putback | { why: string },
+): Putback | { why: string } => {
+  if (!isObj(doc) || doc.kind !== 'chronicle' || Number(doc.version ?? 0) > 1) return items(doc)
+  const list = (k: string): unknown[] => (Array.isArray(doc[k]) ? (doc[k] as unknown[]) : [])
+  const fileBranches = list('branches')
+  const inside = (k: string) =>
+    list('goals').reduce<number>(
+      (n, g) => n + (isObj(g) && Array.isArray(g[k]) ? g[k].length : 0),
+      0,
+    )
+  const total =
+    ['activities', 'entries', 'sets', 'goals', 'routines', 'plans', 'day_notes', 'branches'].reduce(
+      (n, k) => n + list(k).length,
+      0,
+    ) +
+    inside('marks') +
+    inside('days')
+  if (total > 50_000) return items(doc)
+
+  /* the file's own tree, as the draft's recursive query reads it */
+  const seen = fileBranches
+    .slice(0, 200)
+    .map((v, i) => ({ v, ord: i + 1 }))
+    .filter((x): x is { v: Record<string, unknown>; ord: number } => isObj(x.v))
+  const fileIds = new Set(seen.map((x) => String(x.v.id)))
+  const lvl = new Map<number, number>()
+  const hid = new Map<number, boolean>()
+  let wave = seen.filter((x) => x.v.parent == null || !fileIds.has(String(x.v.parent)))
+  for (const x of wave) {
+    lvl.set(x.ord, 1)
+    hid.set(x.ord, x.v.private !== false || x.v.parent != null)
+  }
+  for (let depth = 2; depth <= 5 && wave.length; depth++) {
+    const next: typeof wave = []
+    for (const c of seen) {
+      const parents = wave.filter((p) => String(p.v.id) === String(c.v.parent))
+      if (!parents.length) continue
+      const h = parents.some((p) => hid.get(p.ord)) || c.v.private !== false
+      if (!lvl.has(c.ord)) {
+        lvl.set(c.ord, depth)
+        next.push(c)
+      }
+      hid.set(c.ord, (hid.get(c.ord) ?? false) || h)
+    }
+    wave = next
+  }
+  const order = fileBranches
+    .map((v, i) => ({ v, ord: i + 1 }))
+    .sort((a, b) => (lvl.get(a.ord) ?? 99) - (lvl.get(b.ord) ?? 99) || a.ord - b.ord)
+
+  const before = db().rows.map((r) => ({ ...r }))
+  const hiddenInFile = new Map<string, boolean>()
+  let added = 0
+  let refused = 0
+  for (const { v, ord } of order) {
+    if (ord > 200 || !isObj(v)) {
+      refused++
+      continue
+    }
+    if (v.id != null)
+      hiddenInFile.set(
+        String(v.id),
+        (hid.get(ord) ?? true) || (hiddenInFile.get(String(v.id)) ?? false),
+      )
+    const rows = db().rows
+    if (rows.length >= BRANCH_LIMIT.perMember) {
+      refused++
+      continue
+    }
+    const parent = v.parent == null ? null : String(v.parent)
+    const terms = (x: unknown) => (Array.isArray(x) ? x.map(String) : [])
+    const sort = v.sort == null ? 0 : typeof v.sort === 'number' ? v.sort : NaN
+    const name = typeof v.name === 'string' ? v.name : ''
+    if (
+      typeof v.id !== 'string' ||
+      rows.some((r) => r.id === v.id) ||
+      (parent != null &&
+        (!rows.some((r) => r.id === parent) || depthOf(rows, parent) >= BRANCH_LIMIT.depth)) ||
+      !Number.isInteger(sort) ||
+      whyNotWords({
+        name,
+        description: typeof v.description === 'string' ? v.description : null,
+        colour: typeof v.colour === 'string' ? v.colour : null,
+        sort,
+        keywords: terms(v.keywords),
+        synonyms: terms(v.synonyms),
+        rootWords: terms(v.root_words),
+        creating: true,
+      }) ||
+      rows.some(
+        (r) => r.parent === parent && btrim(r.name).toLowerCase() === btrim(name).toLowerCase(),
+      )
+    ) {
+      refused++
+      continue
+    }
+    rows.push({
+      id: v.id,
+      parent,
+      name: btrim(name),
+      description: typeof v.description === 'string' ? btrim(v.description) : '',
+      keywords: cleanTerms(terms(v.keywords)),
+      synonyms: cleanTerms(terms(v.synonyms)),
+      rootWords: cleanTerms(terms(v.root_words)),
+      /* anything but an explicit false is private, and the trigger keeps a child of a private one so */
+      private:
+        v.private !== false || (parent != null && rows.find((r) => r.id === parent)!.private),
+      sort,
+      colour: typeof v.colour === 'string' && btrim(v.colour) ? btrim(v.colour) : null,
+      archived: v.archived_at != null,
+    })
+    added++
+  }
+
+  const mine = (b: unknown): b is string =>
+    typeof b === 'string' && db().rows.some((r) => r.id === b)
+  const held = (x: Record<string, unknown>) =>
+    x.branch != null && !mine(x.branch) && (hiddenInFile.get(String(x.branch)) ?? true)
+  const hold = (k: string) =>
+    list(k).map((x) =>
+      isObj(x) && held(x) ? { ...x, visibility: 'private', shared: false, certain: [] } : x,
+    )
+  const had = {
+    activity: new Set(pvActivities().map((a) => a.id)),
+    goal: new Set(pvGoals().map((g) => g.id)),
+    routine: new Set(pvRoutines().map((r) => r.id)),
+  }
+  const notesHad = new Set(
+    list('day_notes')
+      .map((n) => (isObj(n) ? noteIdFor(n.on_day, n.at, n.body) : null))
+      .filter((id): id is string => id != null),
+  )
+  const got = items({ ...doc, activities: hold('activities'), goals: hold('goals') })
+  if ('why' in got) {
+    S = { ...db(), rows: before }
+    return got
+  }
+
+  let heldNow = 0
+  const now = {
+    activity: new Set(pvActivities().map((a) => a.id)),
+    goal: new Set(pvGoals().map((g) => g.id)),
+    routine: new Set(pvRoutines().map((r) => r.id)),
+  }
+  for (const [k, kind] of [
+    ['activities', 'activity'],
+    ['goals', 'goal'],
+    ['routines', 'routine'],
+  ] as const) {
+    for (const x of list(k)) {
+      if (!isObj(x) || typeof x.id !== 'string' || had[kind].has(x.id) || !now[kind].has(x.id))
+        continue
+      if (mine(x.branch)) db().filed.set(key(kind, x.id), x.branch)
+      else if (kind !== 'routine' && held(x)) heldNow++
+    }
+  }
+  for (const n of list('day_notes')) {
+    if (!isObj(n) || !mine(n.branch)) continue
+    const id = noteIdFor(n.on_day, n.at, n.body)
+    if (id && !notesHad.has(id)) db().filed.set(key('note', id), n.branch)
+  }
+  return { ...got, branches: added, held: heldNow, skipped: got.skipped + refused }
 }
