@@ -1908,6 +1908,7 @@ function ensure(): AudioContext {
   limiter.release.value = 0.12
   fxOut.connect(limiter)
   peak = limiter
+  limiterBuiltAt = ctx.currentTime
   /**
    * ⚠️ A SECOND ANALYSER, BEFORE THE LIMITER, because every level the strip showed was measured
    * AFTER it. A post-limiter peak of 0.219 is compatible with 3.0 going in — the limiter's whole
@@ -2729,6 +2730,21 @@ export function allNotesOff() {
   applyPoly(c)
 }
 
+/** when this limiter was made, on the audio clock */
+let limiterBuiltAt = 0
+/**
+ * How long a new compressor's `reduction` is about itself and not about the sound, in seconds.
+ *
+ * ⚠️ IT READS -15dB THE MOMENT IT IS CREATED AND UNWINDS OVER ABOUT A SECOND, whatever is playing.
+ * Measured 21 Dec 2026 on one soft key peaking at 0.39, under the 0.708 threshold: -15.5, -8.3,
+ * -4.3, -1.6, -0.8 over the first second, and a flat 0 for the same key struck again. The sound is
+ * not turned down; only the figure is wrong. This limiter is made by the FIRST NOTE, so every
+ * visit's first key told the room its mix was being squashed.
+ *
+ * On the audio clock and not the wall's: a suspended context does not unwind it.
+ */
+const LIMITER_WAKES = 1
+
 /**
  * How hard the limiter is working right now, in dB. 0 is not at all; -6 means it is pulling the
  * signal down by six decibels at this instant.
@@ -2744,6 +2760,7 @@ export function allNotesOff() {
  * useless) and "the limiter is flattening 6dB off everything you play" (the actual complaint).
  */
 export function limiterReduction(): number {
+  if (!ctx || ctx.currentTime - limiterBuiltAt < LIMITER_WAKES) return 0
   const l = peak as DynamicsCompressorNode | null
   return l && typeof (l as DynamicsCompressorNode).reduction === 'number'
     ? (l as DynamicsCompressorNode).reduction
