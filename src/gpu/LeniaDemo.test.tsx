@@ -11,6 +11,7 @@ import labCss from './lab.css?raw'
 import {
   BRUSHES,
   BRUSH_SIZE,
+  CELL,
   PALETTES,
   SPECIES,
   SPECIES_IDS,
@@ -23,6 +24,9 @@ import type { LeniaInput } from './leniaEngine'
 
 type Stub = {
   first: Species
+  /** the field it was asked to make, in cells */
+  cols: number
+  rows: number
   painted: Dab[][]
   scatters: Species[]
   clears: number
@@ -40,6 +44,8 @@ vi.mock('./leniaEngine', () => ({
   createLenia: async (...args: unknown[]) => {
     const s: Stub = {
       first: args[6] as Species,
+      cols: args[4] as number,
+      rows: args[5] as number,
       painted: [],
       scatters: [],
       clears: 0,
@@ -131,6 +137,26 @@ describe('the Lenia room', () => {
     expect(engines).toEqual([])
   })
 
+  it('makes its field from the canvas’s CSS pixels, not its backing store', async () => {
+    // a 320 px phone's 272 px room, on a 2× screen: the backing store is twice the box each way
+    const box = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio')
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 })
+    const size = { clientWidth: 272, clientHeight: 400 }
+    for (const [k, v] of Object.entries(size))
+      Object.defineProperty(HTMLCanvasElement.prototype, k, { configurable: true, get: () => v })
+    try {
+      const e = await open()
+      expect([canvas().width, canvas().height]).toEqual([544, 800])
+      // a cell every CELL px of what the visitor sees, so a creature is the same size on any screen
+      expect([e.cols, e.rows]).toEqual([Math.floor(272 / CELL), Math.floor(400 / CELL)])
+    } finally {
+      for (const k of Object.keys(size))
+        delete (HTMLCanvasElement.prototype as unknown as Record<string, unknown>)[k]
+      if (box) Object.defineProperty(window, 'devicePixelRatio', box)
+      else delete (window as { devicePixelRatio?: number }).devicePixelRatio
+    }
+  })
+
   it('opens on Drifters, with seeds already planted for them', async () => {
     const e = await open()
     expect(e.first).toBe(SPECIES.drifters)
@@ -208,17 +234,21 @@ describe('the Lenia room', () => {
     // a still field is drawn after the dab, or the dab would not show
     expect(e.log.at(-1)).toBe('frame')
 
-    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 250, clientY: 120 })
-    const line = e.painted.at(-1)!
-    expect(line.at(-1)).toMatchObject({ x: 80, y: 20 })
+    /* A dab is solid out to half its radius. At most 0.4 r apart, the stroke's solid middle is
+       never narrower than nine tenths of one dab's (√(1 − 0.4²)), so a drag reads as one even
+       line. Lengths that are no whole number of any spacing, so a loose one cannot hide. */
     let x = 50
-    for (const d of line) {
-      expect(d).toMatchObject({ r: 30, kind: 'erase' })
-      // close enough that the dabs overlap into a stroke: well inside one radius apart
-      expect(d.x - x).toBeLessThanOrEqual(30 / 2)
-      x = d.x
+    for (const to of [87, 56, 1]) {
+      fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 10 + to * 3, clientY: 120 })
+      const line = e.painted.at(-1)!
+      expect(line.length).toBeGreaterThan(1)
+      expect(line.at(-1)!.x).toBeCloseTo(to, 9)
+      for (const d of line) {
+        expect(d).toMatchObject({ y: 20, r: 30, kind: 'erase' })
+        expect(Math.abs(d.x - x)).toBeLessThanOrEqual(0.4 * 30)
+        x = d.x
+      }
     }
-    expect(line.length).toBeGreaterThan(1)
 
     fireEvent.pointerUp(canvas(), { pointerId: 1 })
     const strokes = e.painted.length
@@ -274,8 +304,12 @@ describe('the Lenia room', () => {
   })
 
   it('takes keys from the room, and never a key meant for a control inside it', async () => {
-    await open(true)
+    const e = await open(true)
     const room = document.querySelector('.lab-keys')!
+    // Step is for a paused field: running, N and → do nothing (§40f)
+    fireEvent.keyDown(room, { key: 'n' })
+    fireEvent.keyDown(room, { key: 'ArrowRight' })
+    expect(e.steps).toBe(0)
     fireEvent.keyDown(room, { key: ' ' })
     expect(button(/Run/)).toBeTruthy()
     // Space on a button is the button's: the room must not also toggle
@@ -290,7 +324,6 @@ describe('the Lenia room', () => {
     expect(pressed('Brush')).toEqual([BRUSHES.disc.name])
     fireEvent.keyDown(room, { key: 'p' })
     expect(pressed('Colour')).toEqual([PALETTES[1].name])
-    const e = engines.at(-1)!
     fireEvent.keyDown(room, { key: 'n' })
     expect(e.steps).toBe(1)
     fireEvent.keyDown(room, { key: 'c' })

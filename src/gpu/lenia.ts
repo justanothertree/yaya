@@ -93,6 +93,13 @@ export const SPEED = { min: 1, max: 6, first: 2 }
 /** A brush dab, in cells: its centre, its radius, what it does, and the seed of its noise. */
 export type Dab = { x: number; y: number; r: number; kind: BrushKind; seed: number }
 
+/**
+ * The side of a compute workgroup: `@workgroup_size` on both `grow` and `paint` in lenia-step.wgsl,
+ * which leniaEngine.test.ts reads to check the dispatch covers the field. Lenia's own, not Life's:
+ * the shaders are separate, and a change to one must not leave the other's field part-dispatched.
+ */
+export const TILE = 8
+
 /** at most this many dabs a frame; the storage buffer is this size, and the rest wait a frame */
 export const MAX_DABS = 32
 

@@ -6,6 +6,7 @@
  * arithmetic agrees with lenia.ts is asked in a real browser (docs/OPEN-DECISIONS.md §40).
  */
 import { beforeAll, describe, expect, it } from 'vitest'
+import stepCode from './lenia-step.wgsl?raw'
 import { DAB, LENIA, MAX_DABS, PALETTES, SPECIES, kernelTaps, type Dab } from './lenia'
 import { createLenia, type LeniaInput } from './leniaEngine'
 
@@ -29,8 +30,11 @@ function ledger(hold = false) {
   const buffers: Buf[] = []
   const writes: { label: string; bytes: number; data: Uint8Array }[] = []
   /** what each submitted frame did, in order */
-  const frames: { clears: string[]; dispatches: { entry: string; g: Group }[]; draws: Group[] }[] =
-    []
+  const frames: {
+    clears: string[]
+    dispatches: { entry: string; g: Group; groups: [number, number] }[]
+    draws: Group[]
+  }[] = []
   const device = {
     createShaderModule: () => ({}),
     createBindGroupLayout: () => ({}),
@@ -65,7 +69,8 @@ function ledger(hold = false) {
         beginComputePass: () => ({
           setPipeline: (p: { entry: string }) => (pipe = p.entry),
           setBindGroup: (_: number, g: Group) => (group = g),
-          dispatchWorkgroups: () => f.dispatches.push({ entry: pipe, g: group }),
+          dispatchWorkgroups: (x: number, y = 1) =>
+            f.dispatches.push({ entry: pipe, g: group, groups: [x, y] }),
           end() {},
         }),
         beginRenderPass: () => ({
@@ -139,6 +144,13 @@ const input = (over: Partial<LeniaInput> = {}): LeniaInput => ({
   steps: 3,
   ...over,
 })
+/** the workgroup a compute entry point declares, read from the shader rather than the engine */
+function workgroup(entry: string): [number, number] {
+  const m = new RegExp(String.raw`@workgroup_size\((\d+),\s*(\d+)\)\s*fn ${entry}\b`).exec(stepCode)
+  if (!m) throw new Error(`lenia-step.wgsl declares no workgroup for ${entry}`)
+  return [Number(m[1]), Number(m[2])]
+}
+
 const grows = (f: { dispatches: { entry: string }[] }) =>
   f.dispatches.filter((d) => d.entry === 'grow').length
 const paints = (f: { dispatches: { entry: string }[] }) =>
@@ -233,6 +245,23 @@ describe('the Lenia engine, counted', () => {
     }
   })
 
+  it('covers every cell with the workgroups the shader declares, and none past the field', async () => {
+    // 60 × 44: neither side a whole number of any tile, so a short dispatch leaves cells out
+    const { e, frames } = await engine()
+    e.paint([{ x: 1, y: 2, r: 3, kind: 'disc', seed: 9 }])
+    e.frame(true, input({ steps: 1 }))
+    const f = frames.at(-1)!
+    expect(f.dispatches.map((d) => d.entry)).toEqual(['paint', 'grow'])
+    for (const d of f.dispatches) {
+      const [w, h] = workgroup(d.entry)
+      const [x, y] = d.groups
+      // the last column and row are reached …
+      expect([x * w >= cols, y * h >= rows]).toEqual([true, true])
+      // … by the last workgroup, not one more that would find nothing to do
+      expect([(x - 1) * w < cols, (y - 1) * h < rows]).toEqual([true, true])
+    }
+  })
+
   it('paints into the field on screen, before the frame’s steps', async () => {
     const { e, frames } = await engine()
     e.frame(true, input({ steps: 1 }))
@@ -260,6 +289,11 @@ describe('the Lenia engine, counted', () => {
     expect(frames.slice(-3).map(grows)).toEqual([0, 0, 0])
     const dabWrites = writes.filter((w) => w.label === 'lenia dabs').slice(-2)
     expect(dabWrites.map((w) => w.bytes)).toEqual([MAX_DABS * DAB.bytes, 5 * DAB.bytes])
+    // and the five carried are the stroke's last five (x = i), not its first five a second time
+    const carried = new DataView(dabWrites[1].data.buffer)
+    expect(
+      Array.from({ length: 5 }, (_, i) => carried.getFloat32(i * DAB.bytes + DAB.at, true)),
+    ).toEqual([32, 33, 34, 35, 36])
     // and the uniform told the shader how many to read each time
     const counts = writes
       .filter((w) => w.label === 'lenia params')
@@ -315,6 +349,9 @@ describe('the Lenia engine, counted', () => {
     expect(f(LENIA.mu)).toBeCloseTo(SPECIES.cogs.mu, 6)
     expect(f(LENIA.sigma)).toBeCloseTo(SPECIES.cogs.sigma, 6)
     expect(f(LENIA.dt)).toBeCloseTo(1 / SPECIES.cogs.T, 6)
+    // a seed dab sprays a cell with chance `spray` and then with any value up to 1, so its noise
+    // averages spray / 2 — which has to be the species' own sweet spot, where life takes hold
+    expect(f(LENIA.spray) / 2).toBeCloseTo(SPECIES.cogs.mu, 6)
     expect([f(LENIA.view), f(LENIA.view + 4)]).toEqual([640, 480])
     expect(f(LENIA.c2 + 4)).toBeCloseTo(PALETTES[3].stops[2][1], 6)
   })

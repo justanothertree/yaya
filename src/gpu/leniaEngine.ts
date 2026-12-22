@@ -7,6 +7,7 @@ import {
   MAX_DABS,
   MAX_TAPS,
   PALETTES,
+  TILE,
   kernelTaps,
   packDabs,
   packLenia,
@@ -16,7 +17,6 @@ import {
   type LeniaParams,
   type Species,
 } from './lenia'
-import { TILE } from './life'
 
 export type LeniaInput = {
   species: Species
