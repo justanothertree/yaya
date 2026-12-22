@@ -78,6 +78,18 @@ export type BrushKind = 'seed' | 'disc' | 'erase'
 /** the number each kind is in the shader's `Dab.kind` */
 export const KIND: Record<BrushKind, number> = { seed: 0, disc: 1, erase: 2 }
 
+/** what each brush is called and what a press with it does, for the buttons and the hint */
+export const BRUSHES: Record<BrushKind, { name: string; does: string }> = {
+  seed: { name: 'Seed', does: 'Drag to spray noise, the stuff creatures hatch from.' },
+  disc: { name: 'Blob', does: 'Drag to lay down soft solid blobs of life.' },
+  erase: { name: 'Erase', does: 'Drag to wipe the field back to empty.' },
+}
+
+/** the brush's radius in cells: about a creature's own seed by default, so a tap can hatch one */
+export const BRUSH_SIZE = { min: 6, max: 36, first: 22 }
+/** steps a frame while running */
+export const SPEED = { min: 1, max: 6, first: 2 }
+
 /** A brush dab, in cells: its centre, its radius, what it does, and the seed of its noise. */
 export type Dab = { x: number; y: number; r: number; kind: BrushKind; seed: number }
 

@@ -1,0 +1,359 @@
+// @vitest-environment happy-dom
+/**
+ * The Lenia room, with the REAL LabStage over a fake GPU and the engine stood in by a recorder:
+ * what a visitor presses, and what the engine is asked for because of it. The engine's own
+ * behaviour is leniaEngine.test.ts; the GPU's arithmetic is checked in a browser (§40).
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import labCss from './lab.css?raw'
+import {
+  BRUSHES,
+  BRUSH_SIZE,
+  PALETTES,
+  SPECIES,
+  SPECIES_IDS,
+  SPEED,
+  type Dab,
+  type Species,
+} from './lenia'
+import { LeniaDemo } from './LeniaDemo'
+import type { LeniaInput } from './leniaEngine'
+
+type Stub = {
+  first: Species
+  painted: Dab[][]
+  scatters: Species[]
+  clears: number
+  steps: number
+  /** every frame asked for, with a copy of what it was handed */
+  frames: { running: boolean; input: LeniaInput }[]
+  /** the order things were asked for, so a draw can be seen to come after what it shows */
+  log: string[]
+  destroyed: boolean
+}
+const engines = vi.hoisted(() => [] as Stub[])
+const GRID = { cols: 100, rows: 80 }
+
+vi.mock('./leniaEngine', () => ({
+  createLenia: async (...args: unknown[]) => {
+    const s: Stub = {
+      first: args[6] as Species,
+      painted: [],
+      scatters: [],
+      clears: 0,
+      steps: 0,
+      frames: [],
+      log: [],
+      destroyed: false,
+    }
+    engines.push(s)
+    return {
+      grid: GRID,
+      paint: (d: Dab[]) => (s.painted.push([...d]), s.log.push('paint')),
+      scatter: (sp: Species) => (s.scatters.push(sp), s.log.push('scatter')),
+      clear: () => (s.clears++, s.log.push('clear')),
+      stepOnce: () => (s.steps++, s.log.push('step')),
+      frame: (running: boolean, input: LeniaInput) => {
+        s.frames.push({ running, input: { ...input } })
+        s.log.push(running ? 'frame+' : 'frame')
+      },
+      destroy: () => (s.destroyed = true),
+    }
+  },
+}))
+
+/** What LabStage asks of a browser with WebGPU, and nothing more. */
+function fakeGpu() {
+  const device = Object.assign(new EventTarget(), {
+    lost: new Promise<never>(() => {}),
+    destroy() {},
+  })
+  const adapter = { requestDevice: async () => device }
+  Object.defineProperty(navigator, 'gpu', {
+    configurable: true,
+    value: { requestAdapter: async () => adapter, getPreferredCanvasFormat: () => 'rgba8unorm' },
+  })
+  const plain = HTMLCanvasElement.prototype.getContext
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+    this: HTMLCanvasElement,
+    kind: string,
+    ...rest: unknown[]
+  ) {
+    if (kind === 'webgpu') return { configure() {}, unconfigure() {} }
+    return (plain as (...a: unknown[]) => unknown).call(this, kind, ...rest)
+  } as typeof plain)
+}
+
+function Room({ start = false }: { start?: boolean }) {
+  const [running, setRunning] = useState(start)
+  return <LeniaDemo running={running} setRunning={setRunning} onAdapter={() => {}} />
+}
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const pressed = (group: string) =>
+  Array.from(
+    screen.getByRole('group', { name: group }).querySelectorAll('[aria-pressed="true"]'),
+    (b) => b.textContent,
+  )
+const status = () => document.querySelector('[aria-live="polite"]')?.textContent
+const canvas = () => document.querySelector('canvas')!
+
+async function open(start = false) {
+  fakeGpu()
+  render(<Room start={start} />)
+  // the controls, not the veil lifting: they come a render later, when LabStage reports live
+  await waitFor(() => expect(document.querySelector('.lab-controls')).not.toBeNull())
+  return engines.at(-1)!
+}
+
+beforeEach(() => {
+  engines.length = 0
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  delete (navigator as { gpu?: unknown }).gpu
+})
+
+describe('the Lenia room', () => {
+  it('with no WebGPU, says so and offers no control that would have nothing to work', async () => {
+    delete (navigator as { gpu?: unknown }).gpu
+    render(<Room start />)
+    await waitFor(() =>
+      expect(document.querySelector('.lab-veil')?.textContent).toMatch(/does not offer WebGPU/),
+    )
+    expect(screen.queryAllByRole('button')).toEqual([])
+    expect(screen.queryAllByRole('slider')).toEqual([])
+    expect(engines).toEqual([])
+  })
+
+  it('opens on Drifters, with seeds already planted for them', async () => {
+    const e = await open()
+    expect(e.first).toBe(SPECIES.drifters)
+    expect(pressed('Species')).toEqual(['Drifters'])
+    expect(e.frames.at(-1)!.input.species).toBe(SPECIES.drifters)
+  })
+
+  it('offers Step only while paused, and one press steps exactly once and shows it', async () => {
+    const e = await open(true)
+    expect((button('Step') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(button(/Pause/))
+    expect((button('Step') as HTMLButtonElement).disabled).toBe(false)
+    e.log.length = 0
+    fireEvent.click(button('Step'))
+    expect(e.steps).toBe(1)
+    // the owed step is put to a paused frame, which is the only thing that would run it
+    expect(e.log).toEqual(['step', 'frame'])
+    fireEvent.click(button('Step'))
+    expect(e.steps).toBe(2)
+    fireEvent.click(button(/Run/))
+    expect((button('Step') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('Scatter plants seeds for the species on show, Clear empties the field, and both draw', async () => {
+    const e = await open()
+    fireEvent.click(button('Cogs'))
+    e.log.length = 0
+    fireEvent.click(button(/Scatter/))
+    expect(e.scatters.at(-1)).toBe(SPECIES.cogs)
+    expect(status()).toMatch(/Cogs/)
+    fireEvent.click(button('Clear'))
+    expect(e.clears).toBe(1)
+    expect(e.log).toEqual(['scatter', 'frame', 'clear', 'frame'])
+    expect(status()).toMatch(/empty/)
+  })
+
+  it('presses one species at a time, scatters seeds for it, runs it, and says what it does', async () => {
+    const e = await open()
+    for (const id of SPECIES_IDS) {
+      fireEvent.click(button(SPECIES[id].name))
+      expect(pressed('Species')).toEqual([SPECIES[id].name])
+      expect(e.scatters.at(-1)).toBe(SPECIES[id])
+      expect(e.frames.at(-1)!.input.species).toBe(SPECIES[id])
+      expect(status()).toBe(`${SPECIES[id].name}: ${SPECIES[id].says}`)
+    }
+  })
+
+  it('presses one palette at a time, hands the engine its number, and names it', async () => {
+    const e = await open()
+    expect(pressed('Colour')).toEqual([PALETTES[0].name])
+    fireEvent.click(button(PALETTES[2].name))
+    expect(pressed('Colour')).toEqual([PALETTES[2].name])
+    expect(e.frames.at(-1)!.input.palette).toBe(2)
+    expect(status()).toBe(`Colours: ${PALETTES[2].name}.`)
+  })
+
+  it('paints the brush chosen, at the size chosen, where the pointer is, along a drag', async () => {
+    const e = await open()
+    vi.spyOn(canvas(), 'getBoundingClientRect').mockReturnValue({
+      left: 10,
+      top: 20,
+      width: 300,
+      height: 400,
+    } as DOMRect)
+    fireEvent.click(button(BRUSHES.erase.name))
+    expect(pressed('Brush')).toEqual([BRUSHES.erase.name])
+    const size = screen.getByRole('slider', { name: /Brush size/ })
+    fireEvent.change(size, { target: { value: '30' } })
+
+    // 150 of 300 px across a 100-cell field is cell 50; 100 of 400 down an 80-cell one is 20
+    fireEvent.pointerDown(canvas(), { pointerId: 1, clientX: 160, clientY: 120 })
+    expect(e.painted.at(-1)).toEqual([
+      { x: 50, y: 20, r: 30, kind: 'erase', seed: expect.any(Number) },
+    ])
+    // a still field is drawn after the dab, or the dab would not show
+    expect(e.log.at(-1)).toBe('frame')
+
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 250, clientY: 120 })
+    const line = e.painted.at(-1)!
+    expect(line.at(-1)).toMatchObject({ x: 80, y: 20 })
+    let x = 50
+    for (const d of line) {
+      expect(d).toMatchObject({ r: 30, kind: 'erase' })
+      // close enough that the dabs overlap into a stroke: well inside one radius apart
+      expect(d.x - x).toBeLessThanOrEqual(30 / 2)
+      x = d.x
+    }
+    expect(line.length).toBeGreaterThan(1)
+
+    fireEvent.pointerUp(canvas(), { pointerId: 1 })
+    const strokes = e.painted.length
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 100, clientY: 100 })
+    expect(e.painted.length).toBe(strokes)
+  })
+
+  it('gives every seed dab its own noise', async () => {
+    const e = await open()
+    vi.spyOn(canvas(), 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 80,
+    } as DOMRect)
+    fireEvent.pointerDown(canvas(), { pointerId: 1, clientX: 10, clientY: 10 })
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 90, clientY: 70 })
+    const dabs = e.painted.flat()
+    expect(dabs.every((d) => d.kind === 'seed' && d.r === BRUSH_SIZE.first)).toBe(true)
+    expect(new Set(dabs.map((d) => d.seed)).size).toBe(dabs.length)
+  })
+
+  it('takes two fingers at once as two strokes', async () => {
+    const e = await open()
+    vi.spyOn(canvas(), 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 80,
+    } as DOMRect)
+    fireEvent.pointerDown(canvas(), { pointerId: 1, clientX: 10, clientY: 10 })
+    fireEvent.pointerDown(canvas(), { pointerId: 2, clientX: 90, clientY: 70 })
+    fireEvent.pointerMove(canvas(), { pointerId: 2, clientX: 90, clientY: 60 })
+    // each finger's stroke runs from where IT was, not from the other finger
+    expect(e.painted.at(-1)!.at(-1)).toMatchObject({ x: 90, y: 60 })
+    expect(e.painted.at(-1)!.every((d) => d.x === 90)).toBe(true)
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 10, clientY: 30 })
+    expect(e.painted.at(-1)!.at(-1)).toMatchObject({ x: 10, y: 30 })
+    expect(e.painted.at(-1)!.every((d) => d.x === 10)).toBe(true)
+    // and lifting one leaves the other painting
+    fireEvent.pointerUp(canvas(), { pointerId: 1 })
+    fireEvent.pointerMove(canvas(), { pointerId: 2, clientX: 80, clientY: 60 })
+    expect(e.painted.at(-1)!.at(-1)).toMatchObject({ x: 80, y: 60 })
+  })
+
+  it('hands the engine the speed chosen, as steps a frame', async () => {
+    const e = await open(true)
+    const speed = screen.getByRole('slider', { name: /Speed/ })
+    expect(speed).toMatchObject({ min: String(SPEED.min), max: String(SPEED.max) })
+    fireEvent.change(speed, { target: { value: '5' } })
+    act(() => vi.advanceTimersByTime(50))
+    expect(e.frames.at(-1)!.input.steps).toBe(5)
+  })
+
+  it('takes keys from the room, and never a key meant for a control inside it', async () => {
+    await open(true)
+    const room = document.querySelector('.lab-keys')!
+    fireEvent.keyDown(room, { key: ' ' })
+    expect(button(/Run/)).toBeTruthy()
+    // Space on a button is the button's: the room must not also toggle
+    fireEvent.keyDown(button('Clear'), { key: ' ' })
+    expect(button(/Run/)).toBeTruthy()
+    fireEvent.keyDown(button('Clear'), { key: '3' })
+    expect(pressed('Species')).toEqual(['Drifters'])
+
+    fireEvent.keyDown(room, { key: '3' })
+    expect(pressed('Species')).toEqual([SPECIES[SPECIES_IDS[2]].name])
+    fireEvent.keyDown(room, { key: 'b' })
+    expect(pressed('Brush')).toEqual([BRUSHES.disc.name])
+    fireEvent.keyDown(room, { key: 'p' })
+    expect(pressed('Colour')).toEqual([PALETTES[1].name])
+    const e = engines.at(-1)!
+    fireEvent.keyDown(room, { key: 'n' })
+    expect(e.steps).toBe(1)
+    fireEvent.keyDown(room, { key: 'c' })
+    expect(e.clears).toBe(1)
+    const scattered = e.scatters.length
+    fireEvent.keyDown(room, { key: 'r' })
+    expect(e.scatters.length).toBe(scattered + 1)
+    // a fifth species is not there to pick
+    fireEvent.keyDown(room, { key: '5' })
+    expect(pressed('Species')).toEqual([SPECIES[SPECIES_IDS[2]].name])
+  })
+
+  it('names its keys where there is a keyboard, and not on a touch screen', async () => {
+    await open()
+    const hint = () => document.querySelector('.lab-hint')!.textContent
+    expect(hint()).toMatch(/Keys, once it has focus/)
+    cleanup()
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (q: string) => ({ matches: /pointer: coarse/.test(q), media: q }) as MediaQueryList,
+    )
+    await open()
+    expect(hint()).not.toMatch(/Keys/)
+  })
+
+  it('lets go of its engine when it leaves', async () => {
+    const e = await open()
+    cleanup()
+    expect(e.destroyed).toBe(true)
+  })
+})
+
+/* ------------------------------------------------------------------------------ 320 px -- */
+
+/**
+ * ⚠️ HAPPY-DOM LAYS NOTHING OUT (fit320.test.tsx says why at length), so this asks what the layout
+ * is made FROM, against a 320 px phone's shape: 272 px of room and a 24 px fingertip. The boxes
+ * themselves were measured in a browser at 320 and 375 (docs/OPEN-DECISIONS.md §40).
+ */
+describe('the Lenia room on a 320 px phone', () => {
+  const ROOM = 272
+  const FINGER = 24
+  const px = (v: string) => (v.endsWith('rem') ? parseFloat(v) * 16 : parseFloat(v) || 0)
+
+  it('wraps every row, holds every control to a fingertip, and asks for no width', async () => {
+    const sheet = document.head.appendChild(document.createElement('style'))
+    sheet.textContent = labCss.replace(/\s+/g, ' ')
+    ;(window as unknown as { happyDOM: { setViewport(v: object): void } }).happyDOM.setViewport({
+      width: 320,
+      height: 812,
+    })
+    await open()
+    const controls = document.querySelector('.lab-controls')!
+    expect(getComputedStyle(controls).flexWrap).toBe('wrap')
+    for (const g of document.querySelectorAll('.lab-controls .lab-group'))
+      expect(getComputedStyle(g).flexWrap).toBe('wrap')
+    for (const b of controls.querySelectorAll('button'))
+      expect(px(getComputedStyle(b).minHeight)).toBeGreaterThanOrEqual(FINGER)
+    for (const r of controls.querySelectorAll('input[type="range"]'))
+      expect(px(getComputedStyle(r).minHeight)).toBeGreaterThanOrEqual(FINGER)
+    for (const f of controls.querySelectorAll('.lab-flow'))
+      expect(px(getComputedStyle(f).minWidth)).toBeLessThanOrEqual(ROOM)
+    // nothing in the room sets a width of its own that the stylesheet does not know about
+    expect(document.querySelectorAll('.lab-keys [style]').length).toBe(0)
+    sheet.remove()
+  })
+})

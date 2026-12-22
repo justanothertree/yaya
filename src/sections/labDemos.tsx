@@ -17,6 +17,7 @@ import { HarmonographDemo } from '../gpu/HarmonographDemo'
 import { HarpDemo } from '../gpu/HarpDemo'
 import { KaleidoDemo } from '../gpu/KaleidoDemo'
 import { LavaDemo } from '../gpu/LavaDemo'
+import { LeniaDemo } from '../gpu/LeniaDemo'
 import { LifeDemo } from '../gpu/LifeDemo'
 import { LightDemo } from '../gpu/LightDemo'
 import { LightningDemo } from '../gpu/LightningDemo'
@@ -966,5 +967,11 @@ export const DEMOS: readonly {
     name: 'Shut the box',
     line: 'Shut the box — roll the dice and shut tiles that add up to the roll, until a roll cannot be made; lowest total left wins. Against a computer that has worked out every position, or alone for a best score.',
     Demo: ShutDemo,
+  },
+  {
+    id: 'lenia',
+    name: 'Lenia',
+    line: 'Lenia — paint noise onto a living field and watch soft creatures hatch from it: some swim off, some pulse where they are, one grows into a reef.',
+    Demo: LeniaDemo,
   },
 ]
