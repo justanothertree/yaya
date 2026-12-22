@@ -19,7 +19,11 @@ import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ErrorBoundary } from '../ErrorBoundary'
 import { CanvasStage, type Running2d } from './CanvasStage'
+import { LanderDemo } from './LanderDemo'
+import { LevelsDemo } from './LevelsDemo'
+import { PegDropDemo } from './PegDropDemo'
 import { PopperDemo } from './PopperDemo'
+import { TimeTrialDemo } from './TimeTrialDemo'
 
 /* ------------------------------------------------------------------ the 2D context */
 
@@ -342,6 +346,38 @@ describe('a 2D context taken away and given back', () => {
 
   it('Popper, a real still board, comes back too', () => {
     render(<PopperDemo />)
+    step(5)
+    const canvas = stageCanvas()
+    expect(board(canvas).painted).toBeGreaterThan(0)
+    board(canvas).painted = 0
+    step(30)
+    expect(board(canvas).painted).toBe(0)
+
+    loseAndRestore(canvas)
+    step(1)
+    expect(board(canvas).painted).toBeGreaterThan(0)
+  })
+
+  /* ⚠️ THESE FOUR PAINTED EVERY FRAME until the same audit taught each to skip a picture that has
+     not changed (gameFrames.test.tsx), so a lost context could not leave them blank before. Now
+     they stay still like Popper, and come back only because the stage builds them again: each
+     fix was tested on its own, and this is the two together. */
+  it.each([
+    ['Level maker', LevelsDemo],
+    ['Peg drop', PegDropDemo],
+    ['Lander', LanderDemo],
+    ['Time trial', TimeTrialDemo],
+  ])('%s, still since it learned to skip a frame, comes back too', (_name, Demo) => {
+    // Time trial builds its track as a Path2D, which happy-dom does not have
+    vi.stubGlobal(
+      'Path2D',
+      class {
+        moveTo() {}
+        lineTo() {}
+        closePath() {}
+      },
+    )
+    render(<Demo />)
     step(5)
     const canvas = stageCanvas()
     expect(board(canvas).painted).toBeGreaterThan(0)
