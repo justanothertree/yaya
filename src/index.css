@@ -15679,7 +15679,10 @@ a.cz-msg-author:focus-visible {
 }
 /* ⚠️ An empty pad reads as a broken tile rather than an invitation — a bordered rectangle with
    nothing in it, beside seven tiles that are all doing something. Gone on the first mark, and it
-   does not come back. */
+   does not come back.
+   ⚠️ MUTED, AND NOT FADED AS WELL. It carried `opacity: 0.55` on top of the muted colour, which
+   measured 2.4:1 to 3.1:1 across the three themes: an instruction a good many people could not
+   read. Muted alone is quiet enough and is 5.6:1 or better on this pad. */
 .hag-pad-hint {
   position: absolute;
   inset: 0;
@@ -15688,7 +15691,6 @@ a.cz-msg-author:focus-visible {
   font-size: 0.82rem;
   letter-spacing: 0.08em;
   color: var(--muted);
-  opacity: 0.55;
   pointer-events: none;
 }
 
@@ -16496,6 +16498,10 @@ a.cz-msg-author:focus-visible {
   font-size: 0.78rem;
   font-weight: 600;
   padding: 3px 10px;
+  /* ⚠️ A FLOOR IN PIXELS, because the type is in rem and the root size is fluid: at a tablet's
+     width with a mouse the chip came out 23px tall, one under the 24px a pointer target needs.
+     The finger-sized rule below is later and larger, so it still wins where it applies. */
+  min-height: 24px;
   border-radius: 8px;
   background: var(--b1, rgba(127, 127, 127, 0.1));
   border: 1px solid var(--border, rgba(127, 127, 127, 0.18));

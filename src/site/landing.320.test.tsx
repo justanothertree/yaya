@@ -19,6 +19,7 @@
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { EvanCook } from '../sections/EvanCook'
+import siteCss from '../index.css?raw'
 import landingCss from './landing.css?raw'
 
 type HappyWindow = { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }
@@ -125,6 +126,39 @@ describe('a switch with a mouse', () => {
     /* in px: the root size is fluid here, so a rem is not a measurement */
     expect(part.minHeight).toMatch(/^\d+px$/)
     expect(parseFloat(part.minHeight)).toBeGreaterThanOrEqual(24)
+  })
+})
+
+describe('a skill chip with a mouse', () => {
+  /* The chips are index.css's, so that sheet goes in for these two only. Their type is in rem and
+     the root size is fluid: at a tablet's width with a mouse a chip was 23px tall, one under. */
+  const site = siteCss.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
+
+  it('is over the 24px floor, in real pixels', () => {
+    const el = document.head.appendChild(document.createElement('style'))
+    el.textContent = site
+    try {
+      const chip = page(1440).ask('.skill-chip')
+      expect(chip.minHeight).toMatch(/^\d+px$/)
+      expect(parseFloat(chip.minHeight)).toBeGreaterThanOrEqual(24)
+    } finally {
+      el.remove()
+    }
+  })
+
+  it('keeps its finger size on touch: that rule is larger, and later in the sheet', () => {
+    /* from the text, as for a switch below: happy-dom cannot weigh a media list with a comma */
+    const floor = /\.skill-chip ?\{[^}]*?min-height: ?(\d+)px/.exec(site)
+    const touch = /@media ([^{]+?) ?\{ ?\.skill-chip ?\{[^}]*?min-height: ?(\d+)px/.exec(site)
+    expect(floor, 'the chip’s floor').not.toBeNull()
+    expect(touch, 'the touch rule for .skill-chip').not.toBeNull()
+    expect(touch![1]).toMatch(/max-width:\s*40rem/)
+    expect(touch![1]).toMatch(/pointer:\s*coarse/)
+    expect(Number(touch![2])).toBeGreaterThanOrEqual(32)
+    expect(Number(touch![2])).toBeGreaterThan(Number(floor![1]))
+    /* same selector, same weight: the later one wins, so the floor must come first */
+    expect(touch!.index + touch![0].length).toBeGreaterThan(floor!.index + floor![0].length)
+    expect(site.indexOf('.skill-chip {')).toBe(floor!.index)
   })
 })
 

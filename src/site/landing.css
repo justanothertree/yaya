@@ -14,6 +14,37 @@
    Units: the root font-size is fluid, so `rem` is type and rhythm here and never a measurement.
    Anything that has to be a real size — a tap target, a floor under a flexible column — is px. */
 
+/* ─ accent-coloured words ─────────────────────────────────────────────────────────────────── */
+
+/* ⚠️ THE ACCENT IS A FILL, AND IN TWO OF THE THREE THEMES IT CANNOT BE READ AS SMALL TEXT. Each
+   theme picks it to sit BEHIND a button's label. As the colour of a 13px eyebrow or a door link it
+   measured 2.63:1 in light and 2.29:1 in alt against the tinted panels those sit on, where small
+   text needs 4.5. Only dark's green passes on its own (5.75:1). And light is not a corner case: a
+   first visit from a browser set to light gets the light theme.
+   So words take `--lp-ink`: the accent, mixed toward the text colour until it reads. 60% accent
+   is 5.25:1 in light and 50% is 5.14:1 in alt, each against the worst panel on this page. Dark is
+   left exactly as it was, and so is a palette somebody chose for themselves.
+   landing.contrast.test.ts works these out from the themes' own colours, so a theme that changes
+   its accent is told whether its words still read. */
+.home-page {
+  --lp-ink: var(--accent);
+}
+[data-theme='light'] .home-page {
+  --lp-ink: color-mix(in srgb, var(--accent) 60%, var(--text));
+}
+[data-theme='alt'] .home-page {
+  --lp-ink: color-mix(in srgb, var(--accent) 50%, var(--text));
+}
+.home-page a:not([class]),
+.home-page .demo-go {
+  color: var(--lp-ink);
+}
+/* and the ring round whatever has the keyboard: a 2px line needs 3:1 to be seen, and the accent
+   is under that on the same panels (2.63:1 and 2.29:1) */
+.home-page :focus-visible {
+  outline-color: var(--lp-ink);
+}
+
 /* ─ hero ─────────────────────────────────────────────────────────────────────────────────── */
 
 /* ⚠️ THE STATEMENT WAS THE SIZE OF A SUBHEADING. At 2.55rem and 24 characters a line it sat in
@@ -201,7 +232,7 @@
   font-weight: 800;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--lp-ink, var(--accent));
 }
 .lp-title {
   margin: 0.35rem 0 0.4rem;
@@ -369,7 +400,7 @@
   border-color: color-mix(in srgb, var(--accent) 60%, transparent);
 }
 .lp-part:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--lp-ink, var(--accent));
   outline-offset: 1px;
 }
 .lp-part code {
@@ -389,7 +420,9 @@
 .lp-part.is-off code {
   text-decoration: line-through;
   background: none;
-  color: var(--muted);
+  /* quieter than a part that is drawn, and still read: plain muted is 4.7:1 on the paper in the
+     dark theme and 4.0:1 where one of its lines runs behind a letter */
+  color: color-mix(in srgb, var(--muted) 75%, var(--text));
 }
 @media (max-width: 40rem), (pointer: coarse) {
   .lp-part {
