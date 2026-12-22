@@ -134,17 +134,28 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const padsRef = useRef(pads)
   padsRef.current = pads
 
-  /* the stage follows the drawings, the frame and the style; the engine draws only if one moved */
+  const live = phase.kind === 'running'
+
+  /**
+   * The stage follows the drawings, the frame and the style; the engine draws only if one moved.
+   *
+   * ⚠️ ONLY WHILE THE STAGE IS RUNNING. This draws from React, outside LabStage's loop, and
+   * LabStage keeps its "stop feeding a broken device" promise only in that loop — so when the
+   * device reported an error, the veil went up and this went on submitting a frame every time the
+   * playhead moved, twelve a second. When the error was the morph's own frame, each of those
+   * raised it again: 36 submits and 72 errors in the three seconds after the veil (headless
+   * Chromium, 22 Dec 2026). Nothing is lost by skipping: Try again builds a new engine from `now`.
+   */
   useEffect(() => {
     const e = engine.current
-    if (!e) return
+    if (!e || !live) return
     if (sent.current !== pair) {
       e.setPair(pair)
       sent.current = pair
     }
     e.show(t, style)
     e.frame()
-  }, [pair, t, style])
+  }, [pair, t, style, live])
 
   /**
    * ⚠️ THE PLAYHEAD HAS A LOOP OF ITS OWN, NOT THE STAGE'S. LabStage's loop runs only once a GPU
