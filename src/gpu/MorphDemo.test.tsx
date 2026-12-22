@@ -10,7 +10,7 @@
  * claim about exactly that. What the pixels look like is the browser's question (the morph-work
  * Playwright runs measure the stage's ink moving from A's shape to B's).
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import labCss from './lab.css?raw'
@@ -259,6 +259,29 @@ describe('the pads', () => {
     expect(marks(a)).toHaveLength(128)
   })
 
+  it('draws with the brush chosen, and Medium is as thick as the pairs’ own Medium lines', () => {
+    const { marks } = recordCanvases()
+    open()
+    const a = sized(pad('Shape A'))
+    const width: Record<string, number> = {}
+    for (const [i, brush] of ['Fine', 'Bold', 'Medium'].entries()) {
+      fireEvent.click(screen.getByRole('button', { name: brush }))
+      expect(screen.getByRole('button', { name: brush }).getAttribute('aria-pressed')).toBe('true')
+      const y = 20 + i * 20
+      fireEvent.pointerDown(a, at(1, 20, y))
+      fireEvent.pointerMove(a, at(1, 60, y))
+      /* the line under the finger, and the stroke it leaves, are the same width */
+      const drawing = marks(a).at(-1)!.width
+      fireEvent.pointerUp(a, at(1, 60, y))
+      width[brush] = marks(a).at(-1)!.width
+      expect(drawing).toBe(width[brush])
+    }
+    expect(width.Fine).toBeLessThan(width.Medium)
+    expect(width.Medium).toBeLessThan(width.Bold)
+    /* the opening square: a preset, drawn in Medium (morph.ts) */
+    expect(marks(a)[0].width).toBe(width.Medium)
+  })
+
   it('repaints a pad the browser hands back blank, from the drawing it still has', () => {
     const { marks, wipe } = recordCanvases()
     open()
@@ -335,6 +358,67 @@ describe('playback', () => {
     /* nor a key held with a modifier, which belongs to the browser */
     fireEvent.keyDown(root, { key: 'f', ctrlKey: true })
     expect(thumbs()).toHaveLength(24)
+  })
+
+  it('is reached with Tab, and a frame stepped by key pauses the room as the buttons do', () => {
+    const { root, seen } = open(true)
+    /* a wrapper Tab skips has keys nobody can press */
+    expect(root.tabIndex).toBe(0)
+    root.focus()
+    expect(document.activeElement).toBe(root)
+    fireEvent.keyDown(root, { key: 'ArrowRight' })
+    expect(seen).toEqual([false])
+    expect(readout()).toBe('frame 2 of 24')
+    expect(screen.getByRole('button', { name: '▶ Play' })).toBeTruthy()
+  })
+
+  it('names its keys only where there is a keyboard to press them', () => {
+    const hint = () => document.querySelector('.morph .lab-hint')!.textContent
+    open()
+    expect(hint()).toMatch(/Keys, once it has focus: Space plays/)
+    cleanup()
+    /* a phone or a tablet in the hand: the query pointerKind.ts asks */
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: query === '(hover: none) and (pointer: coarse)',
+          media: query,
+          addEventListener() {},
+          removeEventListener() {},
+        }) as unknown as MediaQueryList,
+    )
+    open()
+    expect(hint()).toMatch(/Draw in either pad/)
+    expect(hint()).not.toMatch(/Keys|Space/)
+  })
+})
+
+/**
+ * The playhead in time. ⚠️ ONE act() PER FRAME: act batches every state change inside it into one
+ * render, so a second in one act would move the readout once however far the clock went.
+ */
+describe('the playhead, as time passes', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] })
+  })
+  afterEach(() => vi.useRealTimers())
+  const wait = (ms: number) => {
+    for (let t = 0; t < ms; t += 16) act(() => vi.advanceTimersByTime(16))
+  }
+
+  it('stands still while paused — a reduced-motion visitor’s one frame stays one frame', () => {
+    open(false)
+    expect(readout()).toBe('frame 12 of 24')
+    wait(1500)
+    expect(readout()).toBe('frame 12 of 24')
+  })
+
+  it('moves at the speed it says: a second at 12 frames a second is twelve frames on', () => {
+    open(true)
+    expect(readout()).toBe('frame 1 of 24')
+    /* a little over the second, for the first frame, which only starts the clock */
+    wait(1050)
+    expect(readout()).toBe('frame 13 of 24')
   })
 })
 
@@ -419,6 +503,62 @@ describe('the filmstrip', () => {
     press('ArrowLeft')
     expect(where()).toEqual(['frame 1 of 120', 'frame 1 of 120'])
     expect(stops()).toEqual([document.activeElement])
+  })
+
+  it('pauses where a thumbnail is tapped, as any frame chosen by hand does', () => {
+    const { seen } = open(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'frame 5 of 24' }))
+    expect(seen).toEqual([false])
+    expect(readout()).toBe('frame 5 of 24')
+  })
+
+  it('keeps the current frame in view by scrolling itself, never the page', () => {
+    /* happy-dom lays nothing out, so the strip is given one: thumbnails 60 px wide with 6 between,
+       in a strip 272 px across — the room at 320 */
+    const into = vi.fn()
+    const had = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = into
+    try {
+      open()
+      fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+      const strip = document.querySelector<HTMLElement>('.morph-strip')!
+      Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 272 })
+      thumbs().forEach((t, k) => {
+        Object.defineProperty(t, 'offsetLeft', { configurable: true, value: k * 66 })
+        Object.defineProperty(t, 'offsetWidth', { configurable: true, value: 60 })
+      })
+      const inView = (k: number) => {
+        const t = thumbs()[k]
+        return (
+          t.offsetLeft >= strip.scrollLeft &&
+          t.offsetLeft + t.offsetWidth <= strip.scrollLeft + strip.clientWidth
+        )
+      }
+      fireEvent.change(scrub(), { target: { value: '1' } })
+      expect(readout()).toBe('frame 24 of 24')
+      expect(inView(23)).toBe(true)
+      fireEvent.click(screen.getByRole('button', { name: 'Next frame' }))
+      expect(readout()).toBe('frame 1 of 24')
+      expect(inView(0)).toBe(true)
+      fireEvent.click(screen.getByRole('button', { name: 'Back a frame' }))
+      expect(inView(23)).toBe(true)
+      expect(into).not.toHaveBeenCalled()
+    } finally {
+      Element.prototype.scrollIntoView = had
+    }
+  })
+
+  it('paints Melt’s thumbnails as the melt, one blended field each, and Glide’s as segments', () => {
+    const { marks } = recordCanvases()
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    const kinds = () =>
+      thumbs().map((b) => [...new Set(marks(b.querySelector('canvas')!).map((m) => m.kind))])
+    expect(new Set(kinds().map(String))).toEqual(new Set(['line']))
+    fireEvent.click(screen.getByRole('button', { name: 'Melt' }))
+    expect(new Set(kinds().map(String))).toEqual(new Set(['image']))
+    for (const b of thumbs()) expect(marks(b.querySelector('canvas')!)).toHaveLength(1)
   })
 
   it('repaints a thumbnail the browser hands back blank, as it was', () => {
