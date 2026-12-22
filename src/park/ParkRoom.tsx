@@ -1619,6 +1619,15 @@ export function ParkRoom({
    * the thing will actually do when you press the key, not what it was drawn with.
    */
   const myWords = useMemo(() => traitWords(myTraits), [myTraits])
+  /**
+   * ⚠️ FOR THE JOIN, WHICH READS THE TRAITS ONCE, TO PUT YOU DOWN. They were in its deps, and they
+   * change mid-walk: a creature's 3rd, 8th, 15th, 24th and 35th win earns a part slot, which moves
+   * myBudget and rebuilds this. So winning a fight left the relay, put the world back, dropped the
+   * wave and respawned you — in the shared park, somewhere random (#534, ParkRoom.engine.test).
+   * The join reads them here; an effect below hands a new set to the creature you already are.
+   */
+  const traitsRef = useRef(myTraits)
+  traitsRef.current = myTraits
 
   /* ⚠️ the drawing again, not the wrapper — this one feeds the animation loop's deps, and a
      loop rebuilt every render is a loop whose clock starts again every render */
@@ -1639,6 +1648,14 @@ export function ParkRoom({
         : null,
     [bossArt],
   )
+  /**
+   * ⚠️ FOR THE FRAME LOOP, WHICH ASKS IT EVERY FRAME. It was in the loop's deps, and the boss
+   * picker is on screen while you walk, so choosing a different drawing to fight restarted the loop
+   * — and the loop's clock with it, which is what the wanderers are a function of (#534,
+   * ParkRoom.engine.test). Read fresh each frame, the loop sees a new pick without starting over.
+   */
+  const bossKitRef = useRef(bossKit)
+  bossKitRef.current = bossKit
 
   /**
    * A wave of the chosen creature, at the size there are a lot of.
@@ -2296,9 +2313,9 @@ export function ParkRoom({
             Math.max(0.06, Math.min(0.94, heart.y)),
           )
         : restingWalker(0.3 + Math.random() * 0.4, 0.35 + Math.random() * 0.4),
-      myTraits.jump,
-      myTraits.glide,
-      myTraits.gravity,
+      traitsRef.current.jump,
+      traitsRef.current.glide,
+      traitsRef.current.gravity,
     )
     cam.current = camWant(you.current)
     setCamAt(cam.current)
@@ -2443,7 +2460,23 @@ export function ParkRoom({
     /* ⚠️ dropWave IS A useCallback WITH NO DEPS, so naming it here costs nothing. That matters
        more than usual on this effect: it owns the socket, and an effect whose dependency is
        rebuilt every render tears down and rebuilds whatever it owns. */
-  }, [walking, myArt, myName, room, myTraits, mapPick, dropWave])
+    /* ⚠️ NOT myTraits — see traitsRef. A slot earned mid-walk is not somewhere else to be. */
+  }, [walking, myArt, myName, room, mapPick, dropWave])
+
+  /**
+   * A slot earned mid-walk, taken up where you stand: the new jump, glide and weight on the
+   * creature you already are, rather than a new one put down somewhere else. Speed needs nothing
+   * here — the loop reads it from myTraits every frame.
+   */
+  useEffect(() => {
+    if (!walking) return
+    you.current = {
+      ...you.current,
+      jump: myTraits.jump,
+      glide: myTraits.glide,
+      weight: myTraits.gravity,
+    }
+  }, [walking, myTraits])
 
   /* ⚠️ one per wanderer, rebuilt when the roster of them changes — an index into this must
      always mean the same creature as the same index into strollPets */
@@ -2594,6 +2627,8 @@ export function ParkRoom({
     const tick = (now: number) => {
       const dt = (now - last) / 1000
       last = now
+      /* the drawing the picker names, as of this frame — see bossKitRef */
+      const bossKit = bossKitRef.current
       /**
        * ⚠️ SWING FIRST, THEN WALK, and the walk is thrown away while the swing is out. A creature
        * mid-attack is committed — the same rule the scrap follows — so it keeps whatever speed it
@@ -4293,8 +4328,10 @@ export function ParkRoom({
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
     /* ⚠️ myCasts is in here because the loop reads it. It can only change while you are
-     OUT of the park — the picker is hidden once walking — so this never restarts a fight. */
-  }, [walking, myMoves, myWide, bossKit, myKit, myCasts, myTraits, aimNow])
+     OUT of the park — the picker is hidden once walking — so this never restarts a fight.
+     ⚠️ bossKit is NOT, though the loop reads it: the boss picker IS on screen while walking, so
+     it is read through bossKitRef each frame — see there. */
+  }, [walking, myMoves, myWide, myKit, myCasts, myTraits, aimNow])
 
   /* the same sizing as everywhere else — PetView's size is the LONG side, not the height */
   /* ⚠️ the CREATURE is this tall, not its canvas — see petCanvas */
