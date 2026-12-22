@@ -19,11 +19,7 @@ import {
   MAX_STROKES,
   PRESETS,
   PRESET_RUNS,
-  SEGMENT_FLOATS,
-  frameAt,
   inkField,
-  meltFrame,
-  meltLayers,
   padPixel,
   padPoint,
   pairsOf,
@@ -82,6 +78,7 @@ import {
   type Pad,
   type Pens,
 } from './morphPad'
+import { DARK, meltSource, paintFrame, stepFields, type Fields } from './morphPaint'
 import { PALETTE, swatch, tintCss } from './morphTint'
 
 type Props = {
@@ -89,9 +86,6 @@ type Props = {
   setRunning: (r: boolean | ((r: boolean) => boolean)) => void
   onAdapter: (adapter: GPUAdapter, format: GPUTextureFormat) => void
 }
-
-/** the stage's own dark (lab.css), which the pads and the thumbnails share */
-const DARK = '#05050d'
 
 const START: Playback = { keys: 2, frames: FRAMES.start, fps: FPS.start, mode: 'loop' }
 const OPENING = PRESET_RUNS[0]
@@ -1005,70 +999,8 @@ const MELT_THUMB = 64
 /** how long the strip waits to hear from its IntersectionObserver before painting everything */
 const SILENT_MS = 1500
 
-/** a glide frame on a thumbnail: frameAt, the same mix the vertex shader makes */
-function paintGlide(
-  ctx: CanvasRenderingContext2D,
-  pair: Pair,
-  t: number,
-  size: number,
-  ink: string,
-) {
-  const seg = frameAt(pair, t)
-  const half = size / 2
-  ctx.strokeStyle = ink
-  ctx.lineCap = 'round'
-  for (let i = 0; i < pair.n; i++) {
-    const o = i * SEGMENT_FLOATS
-    const a = seg[o + 5]
-    if (a <= 0) continue
-    ctx.globalAlpha = a
-    ctx.lineWidth = Math.max(1, 2 * seg[o + 4] * half)
-    ctx.beginPath()
-    ctx.moveTo(half + seg[o] * half, half + seg[o + 1] * half)
-    ctx.lineTo(half + seg[o + 2] * half, half + seg[o + 3] * half)
-    ctx.stroke()
-  }
-  ctx.globalAlpha = 1
-}
-
-/** a melt frame on a thumbnail: meltFrame over the two fields, inked below zero with a pixel of
- *  softening — the fragment shader's sum, without its glow */
-function paintMelt(
-  ctx: CanvasRenderingContext2D,
-  fields: readonly [Float32Array, Float32Array],
-  pair: Pair,
-  t: number,
-  ink: string,
-) {
-  const n = MELT_THUMB
-  const d = meltFrame(fields[0], fields[1], t, pair.bulge)
-  const lit = Math.max(0, Math.min(1, pair.inkA * (1 - t) + pair.inkB * t))
-  const rgb = (ink.match(/\d+/g) ?? []).map(Number)
-  const texel = 2 / n
-  const img = ctx.createImageData(n, n)
-  const dark = [5, 5, 13]
-  for (let k = 0; k < n * n; k++) {
-    const a = Math.max(0, Math.min(1, 0.5 - d[k] / texel)) * lit
-    for (let c = 0; c < 3; c++) img.data[k * 4 + c] = dark[c] + (rgb[c] - dark[c]) * a
-    img.data[k * 4 + 3] = 255
-  }
-  ctx.putImageData(img, 0, 0)
-}
-
-/* each drawing's melt field once, however many steps and frames use it; and a step's two fields
-   as one object, so a thumbnail sees the same pair of fields as long as both drawings stand */
+/* each drawing's melt field once at the thumbnails' size, however many steps and frames use it */
 const fieldOf = new WeakMap<Drawing, Float32Array>()
-const fieldPairs = new WeakMap<
-  Float32Array,
-  WeakMap<Float32Array, readonly [Float32Array, Float32Array]>
->()
-function fieldsOf(a: Float32Array, b: Float32Array): readonly [Float32Array, Float32Array] {
-  let row = fieldPairs.get(a)
-  if (!row) fieldPairs.set(a, (row = new WeakMap()))
-  let both = row.get(b)
-  if (!both) row.set(b, (both = [a, b] as const))
-  return both
-}
 
 /** a thumbnail asks to be told when it comes near the strip's view; it gets back a goodbye */
 type Watch = (el: Element, near: (yes: boolean) => void) => () => void
@@ -1079,7 +1011,7 @@ type ThumbProps = {
   t: number
   pair: Pair | undefined
   style: Style
-  fields: readonly [Float32Array, Float32Array] | null
+  fields: Fields | null
   /** the ink this frame is drawn in: the step's two tints blended at t, as the stage blends them */
   colour: string
   current: boolean
@@ -1133,12 +1065,7 @@ const Thumb = memo(function Thumb({
       c.height = size
     }
     const ctx = c.getContext('2d')
-    if (!ctx) return
-    ctx.fillStyle = DARK
-    ctx.fillRect(0, 0, size, size)
-    if (!pair || pair.n === 0) return
-    if (melt) paintMelt(ctx, melt, pair, t, colour)
-    else paintGlide(ctx, pair, t, size, colour)
+    if (ctx) paintFrame(ctx, size, { pair, t, style, fields, colour })
   }, [near, pair, t, style, fields, colour, restored])
 
   return (
@@ -1187,25 +1114,13 @@ function Filmstrip({ pairs, keys, playback, easing, style, at, onPick }: Filmstr
   const fields = useMemo(() => {
     if (style !== 'melt') return null
     const own = keys.map(({ pad }, j) => {
-      const src =
-        j < pairs.length
-          ? pairs[j].inkA
-            ? pairs[j].a
-            : null
-          : pairs[j - 1]?.inkB
-            ? pairs[j - 1].b
-            : null
+      const src = meltSource(pairs, j)
       if (!src) return null
       let f = fieldOf.get(pad.strokes)
       if (!f) fieldOf.set(pad.strokes, (f = inkField(src, MELT_THUMB)))
       return f
     })
-    return pairs.map((p, s) => {
-      const [la, lb] = meltLayers(p, s)
-      const fa = own[la]
-      const fb = own[lb]
-      return fa && fb ? fieldsOf(fa, fb) : null
-    })
+    return stepFields(own, pairs)
   }, [style, keys, pairs])
 
   /**
