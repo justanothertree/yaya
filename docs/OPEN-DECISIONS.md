@@ -2415,6 +2415,8 @@ are integrated on the local branch `claude/lab-gpu-audit`; nothing here is live,
 
 ### What the integration measured
 
+On `957efd95`, before the recheck; what was measured after its fixes is under After the recheck.
+
 - `npm run typecheck` (`tsc -b`) clean; `eslint --max-warnings 0` on the 82 TypeScript files the
   audit touched, clean; `prettier --check` on all 84 touched files, this one included, clean.
 - Vitest on 83 files: every test the branches added or changed, every test that mounts a toy on
@@ -2431,7 +2433,8 @@ are integrated on the local branch `claude/lab-gpu-audit`; nothing here is live,
   room, canvas 270 px, nothing sideways. Only Strut's sequencer reaches past, and it scrolls inside
   its own box by design.
 
-Three things only the merge could show:
+Three things only the merge could show (two more were missed here, and are under After the
+recheck):
 
 - **Level maker, Peg drop, Lander and Time trial now depend on the canvas group's rebuild.** The
   second games group taught them to skip a frame that has not changed; before that they painted
@@ -2477,10 +2480,10 @@ Three things only the merge could show:
 | `marbles-resize-resets-game`                       | Marbles keeps its game through a resize that leaves the board as it was                                                 | `bfa42edd`                         |
 | `webgpu-c-3`                                       | Glass, Slime and Mirror keep their work when the grid comes out the same; Marble carries a finished sheet               | `ea3a698c`, `45174241`             |
 | `webgpu-c-2`                                       | Slime, Clay, Mirror, Loom and Black hole redraw from an effect on the state their picture reads                         | `d9526783`                         |
-| `webgpu-c-5`                                       | Marble no longer starts a still room when it opens                                                                      | `9cb8c929`                         |
+| `webgpu-c-5`                                       | Marble no longer starts a still room when it opens                                                                      | `9cd869ad`                         |
 | `B5`                                               | Growth carries its dish to a new grid; Kaleido keeps its painting; Lightning keeps its rods                             | `60505f5f`, `8789a16b`, `b83274fc` |
 | `B3`                                               | A paused Pond and Snowflake draw the setting just pressed                                                               | `19eff033`                         |
-| `B4`, `make-starts-motion`                         | Pond, Kaleido, Fluid, Bubbles, Harmonograph and Lightning start nothing under reduced motion                            | `8c973731`, `b83274fc`             |
+| `B4`, `make-starts-motion`                         | Pond, Kaleido, Fluid, Bubbles, Harmonograph and Lightning start nothing under reduced motion                            | `8c973731`, `b83274fc`, `847b5427` |
 | `B7`                                               | Jigsaw's arming timer is kept and cleared; Skip prunes its note timers; Lightning's dead ref is gone                    | `662d8f11`                         |
 | `games-c-1`                                        | A second press of Let it guess cannot start a second chain                                                              | `f5f4f4cf`                         |
 | `games-c-3`                                        | A hint that fills Sudoku's last cell finishes the puzzle                                                                | `4993f6d6`                         |
@@ -2525,9 +2528,23 @@ Three things only the merge could show:
   comes back blank: one line, `tileCache.current = null` at the top of Putt's `make`. Measured by
   serving that line through request interception: 218,886 of 218,886 pixels came back.
 - **Paused edits that never render**, which the stage's fix cannot see because nothing re-renders:
-  Growth's Reseed (button and R), Kaleido's Clear and Strut's From the start, measured stale while
-  paused; Kaleido's C key, Ferro's C key and Fluid's Clear and C key, by reading. Each is one line:
-  call the toy's redraw, or bump a state.
+  Growth's Reseed (button and R) and Kaleido's Clear, measured stale while paused; Kaleido's C key,
+  Ferro's C key and Fluid's Clear and C key, by reading. Each is one line: call the toy's redraw,
+  or bump a state.
+- **Strut's From the start, paused after a walk**, does re-render (the distance goes back to 0)
+  and so is drawn, but with the camera where the walk left it: the creature is back at the start,
+  out of view to the left, until Play. Measured after `3b7caf0b`: 0 joint pixels paused, four Sound
+  presses later still 0, and the creature on screen again 300 ms into Play. On `957efd95` it also
+  read 0, and then every unrelated render panned the camera 6% of the way back (four Sound presses
+  brought it to the left edge). The fix is a line in Strut's frame, placing the camera when the
+  walk is a new one; not done here because, reasoned, a running From the start would then cut
+  where it now pans back.
+- **Light gathers 24 more path-trace passes on every still frame** (`room.draw(STILL_PASSES)` in
+  `LightDemo`'s frame), so each render of a paused Light, a filter click in the room included, is
+  24 passes of work. It is a running average, so the picture only converges: read back on this
+  branch over eight filter clicks, the mean change per channel was 0.574 on the first, falling to
+  0.229 by the eighth. Harmless; it costs work. The alternative is a still frame that gathers
+  nothing once the room has settled.
 - **`here` refs never reset under StrictMode** in Ferro, Rain and Snowflake, as Music's and
   Voiceprint's were: dev only, reasoned.
 - **A `make` that resolves after Try again** is destroyed late, and in toys whose `destroy` sets
@@ -2542,7 +2559,8 @@ Three things only the merge could show:
   `games-b-5`.
 - **Topple's bell on a paused edit**, above.
 - **The cut-off sweeps** did not reach 34 of the 68 WebGPU toys, for the lifecycle and the
-  device-loss questions both.
+  device-loss questions both. The recheck loaded all 68 at two sizes and took the device from 10,
+  which is not the same churn.
 
 ### Not verified
 
@@ -2561,7 +2579,7 @@ Three things only the merge could show:
 
 ### Corrections to the record
 
-The fix branches' commits cannot be amended, so three of their messages are corrected here:
+The fix branches' commits cannot be amended, so four of their messages are corrected here:
 
 - `bfa42edd` says "the score went from 118 marbles to 49"; it is the marble count (0 of 118
   became 0 of 49).
@@ -2570,6 +2588,59 @@ The fix branches' commits cannot be amended, so three of their messages are corr
 - `235158d0` is the sound group's `e3093020` with two colours no longer written as a hash and hex
   digits, which the commit rules forbid. It and the three commits after it were picked again onto
   `5c92b4d2`; the tree is the original branch's own (`eb0427b5`).
+- `8c973731` says Fluid's opening bursts "land on Run". On its own branch they did; on the merged
+  stage, which draws a still frame after every render of a paused toy, they landed one a render
+  until `847b5427`.
+
+### After the recheck
+
+An independent agent rechecked the merged branch at `957efd95` by rerunning its claims rather than
+reading them. By its own count: 36 perturbations (a fix put back and its test watched go red), all
+68 WebGPU toys loaded at 1440 px and at 320 px with touch, a lost device and Try again on 10 of
+them, 18 of the canvas toys, every commit message against the commit rules, and every file
+against the audit's scope. It found two regressions that only the merge could make (each fix was
+right for the stage it was written against; the stage group's paused redraw asked them something
+they had never been asked), one wrong hash and one stale comment.
+
+- **Fluid's opening bursts landed without Run.** The motion group (`8c973731`) queued five bursts
+  without waking the room, relying on the old stage drawing one still frame at the opening; the
+  stage group (`375983a0`) draws one after every render of a paused toy, and Fluid's frame took a
+  queued burst on every call. Under reduced motion the pool opened with three dots, and each filter
+  click or Swirl nudge added one until all five were down with the button still on Run. Fixed in
+  `847b5427`: a still frame takes no queued burst but the very first; a finger's stroke still
+  lands at once.
+- **Strut's camera panned on unrelated renders.** Its follow camera eased about 6% on every
+  frame, `dt = 0` included, so every render of a paused Strut panned it: ten presses of its own
+  Sound moved the creature about 40 px left (39.7 by the recheck, 42.1 measured here). Fixed in
+  `3b7caf0b`: the camera eases only as time passes, and ✏️ Body still snaps it. The paused
+  opening is 5.9 px right of the base's (`177d306c`, stage and toy: joint mean x 535.1 against
+  541.0), because base's one opening still frame eased the camera 6% of its lead and a still frame
+  no longer does.
+- **A guard for the contract**, `c00bb2cb`: `stillFrame.test.tsx` builds all 68 toys on LabStage
+  with their real engines on a recording device and asks each for two still frames in a row; what
+  the toy asks of its engine must be the same both times. Red with either fix taken out, green
+  with both. It compares at the engine's door, not the device's, and its header says why.
+- **`webgpu-c-5`** was credited to `9cb8c929`, an unrelated older merge; it is `9cd869ad`,
+  corrected in the table. **LabStage's header** still called a lost device "the one case worth a
+  Try again button"; no adapter, lost and failed all offer one, and only no WebGPU does not
+  (`6d3e4846`).
+- **Pond's own redraw** (`19eff033`'s effect on its floor and depth) no longer has a test that goes
+  red alone: with it removed, `stageToys.test.tsx` stays green, 18 of 18, because LabStage's paused
+  redraw draws the same press a frame later. Both are kept on purpose, as for the seven toys drawn
+  twice above.
+- **Measured after the fixes**, headless Chromium on the dev server, canvas read back: under
+  reduced motion Fluid opens with one burst; six filter clicks and six Swirl nudges each drew a
+  still frame and changed 0 pixels; Run brought the other four down and the room moving. With
+  motion allowed it opens running with all five, as on `957efd95`. A paused Strut: 10 Sound presses
+  and 8 filter clicks moved nothing; with motion allowed it walks 3.6 m in 3 s with the camera on
+  it, and a pause holds. All 68 WebGPU toys under reduced motion, two filter clicks each: 65 drew a
+  still frame per click and Fold, Printshop and Palette drew none (they draw only on a change, as
+  on `957efd95`); only Light's picture changed (deferred, above), as on `957efd95`, where Fluid's
+  and Strut's did too. No page errors.
+- **Gates on this head**: `npm run typecheck` clean; `eslint --max-warnings 0` on the four
+  TypeScript files touched and `prettier --check` on those and this file, clean; Vitest on the
+  eight files that mount Fluid, Strut or the stage or test their modules, 94 passed. The full
+  suite and `npm run build` were not run.
 
 ### The product calls
 
@@ -2593,7 +2664,7 @@ behaviour, or a rule the code already states.
 | 39m | Stained glass, Slime, Mirror and Sand at a really new size                                                   | Start again, as today (for Mirror and Slime that is most resizes)                                                                                                        | Resample each: Glass's lead and colour plus a relabel; Slime's agents and grids in its WGSL; Mirror's delay map by readback or a WGSL pass. Sand cannot conserve grains under a resample                                                                                 |
 | 39n | Growth's dish at a new grid                                                                                  | Carried centred and wrapped round the torus, a cell for a cell                                                                                                           | Reseed as Life does; stretch it, which brings back the blur; pad with bare dish and crop                                                                                                                                                                                 |
 | 39o | With motion allowed, opening Pond, Kaleido, Fluid, Bubbles or Harmonograph                                   | Starts the room, lifting a pause carried over from the toy before; Harmonograph plays its two notes on open                                                              | (1) never wake the room from `make`, so a carried-over pause holds; (2) keep the wake, drop Harmonograph's notes                                                                                                                                                         |
-| 39p | Under reduced motion, the opening drops, doodle, bursts and bubbles                                          | Wait, silently, for Run; Harmonograph's paper stays blank until the first flick, key or ratio                                                                            | Pre-step a still first frame; for Harmonograph, show the opening figure drawn out in full                                                                                                                                                                                |
+| 39p | Under reduced motion, the opening drops, doodle, bursts and bubbles                                          | Wait, silently, for Run (Fluid's first burst shows, still, and the other four land on Run); Harmonograph's paper stays blank until the first flick, key or ratio         | Pre-step a still first frame; for Harmonograph, show the opening figure drawn out in full                                                                                                                                                                                |
 | 39q | Kaleido's painting at a new size                                                                             | Carried centred at pixel scale: narrower crops the sides, wider gains a black border                                                                                     | Rescale with a shader pass, keeping the whole picture but softening or stretching it                                                                                                                                                                                     |
 | 39r | Lightning's bolt in flight on a resize                                                                       | Lost; a fresh one grows once the room moves                                                                                                                              | Go idle after a resize until the next strike                                                                                                                                                                                                                             |
 | 39s | Stackfall in a window that is visible but not focused                                                        | Keeps playing; held keys are let go on blur (measured: 0 shifts after against 13)                                                                                        | (a) pause a live game on window blur, as Keepy does; (b) pause only on a hidden tab, which changes little since frames stop there anyway; (c) both                                                                                                                       |
