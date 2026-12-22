@@ -250,8 +250,12 @@ export function believeGame(
 /** what the relay side keeps between frames */
 type Ref = {
   held: { n: number; ep: Epoch } | null
-  /** claims to a round I have not started, by round */
-  heard: Map<number, Epoch>
+  /**
+   * claims to a round I have not started: round → claimant → the highest epoch they claimed. Each
+   * kept only from its claimant's own socket, so a claimant is an account in the room, at most
+   * eight (labDoor.mjs's LAB), and only this round and the next are kept
+   */
+  heard: Map<number, Map<string, number>>
   /** socket → what it said of itself */
   away: Map<string, boolean>
   hidden: boolean
@@ -547,9 +551,13 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
     const linked = linkedOf(room.links, mine)
     const away = awayNow()
     if (r.held?.n !== n) {
-      /* a round starting on my tab, holding whatever claim to it I have heard */
-      const pre = r.heard.get(n)
-      const from = pre && starters.includes(pre.by) ? pre : UNCLAIMED
+      /* a round starting on my tab, holding the claim to it I have heard that wins among its
+         starters. ⚠️ CHOSEN ONLY NOW, WHEN THE STARTERS ARE KNOWN: choosing as each arrived let a
+         watcher's own claim at e=1 with a lower id displace the referee's, and the start then
+         fell back to UNCLAIMED and followed nobody until the referee's beat */
+      let from = UNCLAIMED
+      for (const [by, e] of r.heard.get(n) ?? [])
+        if (starters.includes(by) && takes(from, { e, by })) from = { e, by }
       for (const k of [...r.heard.keys()]) if (k <= n) r.heard.delete(k)
       const s = startRound(mine, from, starters, linked, away)
       r.held = { n, ep: s.held }
@@ -699,12 +707,22 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
           else if (h.say === 'tell') sayRef('tell', h.held)
           return settle()
         }
-        /* a claim to a round I have not started yet: kept until I start it */
+        /* a claim to a round I have not started yet: kept until I start it, the next round's or
+           the one my own table holds for the pace */
         if (b.r !== round.n + 1 && !(on && b.r === round.n)) return
-        if (b.e < 1 || b.by === '') return
-        if (b.said === 'claim' && uid !== b.by) return
-        const prev = r.heard.get(b.r) ?? UNCLAIMED
-        if (takes(prev, { e: b.e, by: b.by })) r.heard.set(b.r, { e: b.e, by: b.by })
+        /* ⚠️ ONLY ITS CLAIMANT'S OWN WORD, WHATEVER WAS SAID AND AT ANY EPOCH. Nothing here can
+           check a frame against the starters or what I hold, and `takes` ranks a higher epoch
+           first, so a tell or back from anybody else naming anybody was kept ahead of the real
+           claim (Evan's audit, catch 1): {5, Ann} from a watcher blinded the tab to Ann's game
+           until her beat; {2, Ann} sent to Ann herself, or {1, Dee} naming a starter who is away,
+           made her start holding a claim she never made and report the round lost. An epoch test
+           does not close it and drops a real handover claim at e=2 to a slow tab. What this
+           refuses with it is a third party's honest relay of somebody's claim, the one repair
+           when the relay had dropped that claim to me (the doc's step 6, For Evan 33) */
+        if (uid !== b.by) return
+        /* each claimant's highest epoch; one of 0 is UNCLAIMED's, kept by nobody */
+        const by = r.heard.get(b.r) ?? new Map<string, number>()
+        if (b.e > (by.get(b.by) ?? 0)) r.heard.set(b.r, by.set(b.by, b.e))
         return
       }
       if (b.t === 'in') {

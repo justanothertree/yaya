@@ -31,6 +31,7 @@ import {
   BACK_WAIT_MS,
   BEAT_MS,
   believeGame,
+  GO_MS,
   LINK_AFTER_MS,
   OFF_CALL_GRACE_MS,
   useLiveTable,
@@ -1312,6 +1313,8 @@ async function claimBeforeStart() {
 }
 /** let Dee's call go: the start lands */
 const startLands = () => relay.as('dee', () => act(() => call.hold('dee', false)))
+/** where a tab's table and its referee stand, so one failure message names both */
+const where = (t: Tab) => ({ round: t.v.table?.round, referee: t.v.referee })
 
 describe('a claim that reaches a tab before the round it claims', () => {
   it('the start lands after the referee’s claim: the tab holds that claim at once, plays, and never claims', async () => {
@@ -1358,10 +1361,26 @@ describe('a claim that reaches a tab before the round it claims', () => {
     await run(100)
     startLands()
     await run(50)
-    expect(dee.v.referee?.by).not.toBe(BO)
+    /* not only "not Bo": it once passed while Dee held nobody's claim, {0, ''}, and followed
+       nobody until the referee's beat */
+    expect(dee.v.referee).toEqual({ e: 1, by: ANN })
     await play(all, 2)
-    expect(dee.v.referee?.by).not.toBe(BO)
+    expect(dee.v.referee).toEqual({ e: 1, by: ANN })
+    expect(heardFrom(dee, ANN, 'snap').length).toBe(2)
     for (const t of all) expect(t.v.runsHere).toBe(t.owner === 'ann')
+  })
+
+  it('before the start, a watcher’s own claim at e=1, with a lower id than the referee’s, is never chosen over hers', async () => {
+    const { bo, dee, all } = await claimBeforeStart()
+    /* Bo's own word, so the relay's stamp is its `by`; and his id is below Ann's, so at one epoch
+       `takes` prefers his claim to hers */
+    raw(bo, ref('claim', 1, BO))
+    await run(100)
+    startLands()
+    await run(50)
+    await play(all, 3)
+    expect(where(dee)).toMatchObject({ referee: { e: 1, by: ANN } })
+    expect(heardFrom(dee, ANN, 'snap').length).toBe(3)
   })
 
   it('a claim to a round after the next is not kept for it', async () => {
@@ -1380,5 +1399,133 @@ describe('a claim that reaches a tab before the round it claims', () => {
       expect(t.v.referee).toEqual({ e: 1, by: ANN })
     }
     expect(runners(all)).toEqual(['ann'])
+  })
+})
+
+/**
+ * Evan's audit, catch 1 (docs/2026-11-23-lab-live-tables.md, step 6): before a tab has started a
+ * round it keeps the claims to it that it hears, and it kept any `tell` or `back` too, from any
+ * account, naming anybody at any epoch. Honest clients never send these; a friend's modified
+ * client can, and the relay never reads `d`. One forged frame either blinded the tab until the
+ * referee's beat or ended the round as lost on every tab, at e=1 as well as e=5.
+ */
+describe('before a tab starts a round, a frame about it is kept only from its claimant', () => {
+  for (const said of ['tell', 'back'] as const)
+    it(`a ${said} from somebody else naming the referee at a higher epoch: the tab follows the referee’s own claim and hears its game`, async () => {
+      const { bo, dee, all } = await claimBeforeStart()
+      raw(bo, ref(said, 5, ANN), DEE)
+      await run(100)
+      expect(refsTo(dee.sock(), said).some((b) => b.t === 'ref' && b.e === 5)).toBe(true)
+      startLands()
+      await run(50)
+      await play(all, 3)
+      expect(runners(all)).toEqual(['ann'])
+      expect(where(dee)).toMatchObject({ referee: { e: 1, by: ANN } })
+      expect(heardFrom(dee, ANN, 'snap').length).toBe(3)
+    })
+
+  it('a tell from somebody else naming the round’s first referee at e=2, reaching her before her own start: she claims e=1 and the round plays', async () => {
+    const { bo, ann, cy, dee, all } = await sat()
+    act(() => call.hold('ann', true))
+    cy.do({ t: 'start', n: 1 })
+    await until(() => [bo, cy, dee].every((t) => t.v.table?.round.phase === 'on'), 3000)
+    await run(100)
+    expect(ann.v.table?.round.n).toBe(0)
+    /* nobody claims: Ann is the lowest starter linked and shown, and her round has not begun */
+    for (const t of [bo, cy, dee]) expect(t.v.referee).toEqual({ e: 0, by: '' })
+    raw(bo, ref('tell', 2, ANN), ANN)
+    await run(100)
+    relay.as('ann', () => act(() => call.hold('ann', false)))
+    await run(2500)
+    for (const t of all) expect(where(t), t.owner).toMatchObject({ round: { n: 1, phase: 'on' } })
+    expect(ann.v.referee).toEqual({ e: 1, by: ANN })
+    expect(ann.g.claims).toEqual([{ n: 1, snap: null }])
+  })
+
+  /* the epoch is not what poisons: a forged tell naming a starter who is away makes the first
+     referee start from it and hand over one epoch on, with no snapshot */
+  for (const e of [1, 5])
+    it(`a tell from somebody else at e=${e} naming a starter who is away, reaching the first referee before her start: she claims e=1 and the round plays`, async () => {
+      const { bo, ann, cy, dee, all } = await sat()
+      dee.hide(true)
+      await run(300)
+      act(() => call.hold('ann', true))
+      cy.do({ t: 'start', n: 1 })
+      await until(() => [bo, cy, dee].every((t) => t.v.table?.round.phase === 'on'), 3000)
+      await run(100)
+      expect(ann.v.table?.round.n).toBe(0)
+      raw(bo, ref('tell', e, DEE), ANN)
+      await run(100)
+      expect(refsTo(ann.sock(), 'tell').some((b) => b.t === 'ref' && b.by === DEE)).toBe(true)
+      relay.as('ann', () => act(() => call.hold('ann', false)))
+      await run(2500)
+      for (const t of all) expect(where(t), t.owner).toMatchObject({ round: { n: 1, phase: 'on' } })
+      expect(ann.v.referee).toEqual({ e: 1, by: ANN })
+      expect(ann.g.claims).toEqual([{ n: 1, snap: null }])
+      expect(runners(all)).toEqual(['ann'])
+    })
+
+  /* the gate's other arm: the host's own table reads the round `on` while it is held for the pace
+     (chairs.ts's `told`), and a frame about it then is kept the same way */
+  it('the same in the pace window: a tell from somebody else naming the host-referee at e=2 while its own start is held: it claims e=1 and every tab counts down', async () => {
+    const bo = tab('bo', BO)
+    const ann = tab('ann', ANN)
+    await run(1200)
+    ann.do({ t: 'sit', chair: 0 })
+    await run(1200)
+    bo.do({ t: 'sit', chair: 2 })
+    await run(LINK_AFTER_MS + 1500)
+    ann.do({ t: 'cpu', chair: 1, level: 0 })
+    await run(200)
+    ann.do({ t: 'start', n: 1 })
+    await until(() => bo.v.table?.round.phase === 'on', 500)
+    /* Bo hosts: his own table reads round 1 on, not yet told */
+    expect(bo.v.table!.told).toBe(0)
+    raw(ann, ref('tell', 2, BO), BO)
+    await run(60)
+    expect(refsTo(bo.sock(), 'tell').some((b) => b.t === 'ref' && b.e === 2)).toBe(true)
+    /* it landed inside the window, so through that arm and not the next round's */
+    expect(bo.v.table!.told).toBe(0)
+    await run(2500)
+    for (const t of [bo, ann]) {
+      expect(where(t), t.owner).toMatchObject({
+        round: { n: 1, phase: 'on' },
+        referee: { e: 1, by: BO },
+      })
+      expect(t.v.starting, t.owner).toMatchObject({ ms: GO_MS })
+    }
+  })
+
+  /* and the gate has no epoch test: a handover claim at e=2 is its claimant's own word, and a tab
+     whose start is slow must keep it, or it claims e=2 itself with a lower id and no snapshot */
+  it('a handover claim at e=2, its claimant’s own word, reaching a slow tab before its start: kept, and the tab follows it', async () => {
+    const { ann, cy, dee, all } = await sat()
+    act(() => call.hold('cy', true))
+    cy.do({ t: 'start', n: 1 })
+    await until(() => ann.v.runsHere && ann.v.referee?.e === 1, 3000)
+    await run(100)
+    expect(cy.v.table?.round.n).toBe(0)
+    await play(all, 3)
+    /* Cy's tab goes to the background, then Ann's: Dee, the one starter shown, takes the role at
+       e=2 from Ann's last snapshot while Cy's start is still on its way */
+    cy.hide(true)
+    await run(300)
+    ann.hide(true)
+    await run(300)
+    expect(dee.v.referee).toEqual({ e: 2, by: DEE })
+    expect(refsTo(cy.sock(), 'claim').map((b) => b.t === 'ref' && [b.e, b.by])).toEqual([
+      [1, ANN],
+      [2, DEE],
+    ])
+    cy.hide(false)
+    await run(300)
+    relay.as('cy', () => act(() => call.hold('cy', false)))
+    await run(100)
+    await play(all, 3)
+    await run(1500)
+    for (const t of all) expect(where(t), t.owner).toMatchObject({ round: { n: 1, phase: 'on' } })
+    expect(cy.v.referee).toEqual({ e: 2, by: DEE })
+    expect(runners(all)).toEqual(['dee'])
+    expect(heardFrom(cy, DEE, 'snap').length).toBeGreaterThan(0)
   })
 })
