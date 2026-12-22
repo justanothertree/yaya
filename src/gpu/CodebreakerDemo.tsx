@@ -304,6 +304,13 @@ export function CodebreakerDemo() {
     if (!valid(secret, rules)) return setLine('No colour may appear twice in this game.')
     const level = saved.level
     const rand = Math.random
+    /* ⚠️ A CHAIN STARTED HERE ENDS THE LAST ONE FIRST. Each chain has one step waiting at a time,
+       and `timer` is the only handle on it — so a second press (a double-click, or Enter twice,
+       inside the 600 ms before the first guess hides this button) used to start a chain that
+       nothing could stop: New code, Practice, Today's code and leaving each cleared one, and the
+       other went on writing the robot's guesses into the next game, its code shown. Cleared here,
+       there is never more than the one. */
+    window.clearTimeout(timer.current)
     setGame((g) => ({ ...g, secret, rows: [], done: false }))
     setLine('The computer is thinking…')
     let rows: Row[] = []
