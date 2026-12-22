@@ -14,6 +14,7 @@ import {
   type MorphKeys,
   type MorphMode,
 } from './tween'
+import { motionReduced } from '../ui/motion'
 
 /**
  * The morph studio: the frames you drew, with the pictures between them made for you.
@@ -40,11 +41,6 @@ type Source = 'frames' | string
 /** Width over height, kept to a shape a screen can show — as sizeOf in export.ts does. */
 const shapeOf = (ratio: number) => (ratio > 0.05 && ratio < 20 ? ratio : 1)
 
-const reduced = () =>
-  typeof window !== 'undefined' &&
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
 export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => void }) {
   const frames = useMemo(() => loopFrames(art), [art])
   const own = frames.length >= 2
@@ -56,7 +52,9 @@ export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => voi
   const [at, setAt] = useState(0)
   /* ⚠️ IT PLAYS ON ITS OWN, unless somebody has asked the page to keep still — then it waits on
      the first key for a press, which is a choice they make rather than one made for them */
-  const [playing, setPlaying] = useState(() => !reduced())
+  /* motionReduced, never the media query: the site has its own switch, which the query cannot
+     see (scripts/motion-sweep.test.mjs holds every file to this) */
+  const [playing, setPlaying] = useState(() => !motionReduced())
   const [width, setWidth] = useState(MOTION_WIDTHS[1][1])
   const [busy, setBusy] = useState<string | null>(null)
   const [made, setMade] = useState<{ url: string; bytes: number } | null>(null)

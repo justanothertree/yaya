@@ -147,6 +147,20 @@ describe('the morph studio', () => {
     expect(readout()).toBe(`1 / ${n} · key 1`) // wrapped, not stopped
   })
 
+  it('holds still when the site’s own less-motion switch is on, which the media query cannot see', () => {
+    vi.useFakeTimers()
+    window.matchMedia = undefined as unknown as typeof window.matchMedia
+    localStorage.setItem('reduce_motion_v1', '1')
+    try {
+      render(<MorphStudio art={drawing(2)} onClose={() => {}} />)
+      act(() => void vi.advanceTimersByTime(1000))
+      expect(readout()).toBe(`1 / ${pictureCount(2, 6, 'loop')} · key 1`)
+      expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy()
+    } finally {
+      localStorage.removeItem('reduce_motion_v1')
+    }
+  })
+
   it('stops on the last key when it plays once, and ▶ starts it again from the top', () => {
     vi.useFakeTimers()
     stillPlease()
