@@ -389,8 +389,14 @@ describe('the morph on a GPU, through several drawings', () => {
     /* a new device is a new engine, and it opens on the look the room is in */
     await act(async () => gpu.lose('the driver let go'))
     await waitFor(() => expect(veil()?.textContent).toMatch(/taken away/))
+    /* lost, the looks wait for the stage, which Try again can bring back */
+    expect(button('Neon').disabled).toBe(true)
+    expect(document.getElementById('morph-look-why')!.textContent).toBe(
+      'A look is how the stage draws, so it waits for the stage; the filmstrip and the export draw plain ink.',
+    )
     fireEvent.click(button('Try again'))
     await waitFor(() => expect(veil()).toBeNull())
+    expect(document.getElementById('morph-look-why')).toBeNull()
     expect(engines.at(-1)).not.toBe(e)
     expect(engines.at(-1)!.drawn.map((d) => d.look)).toEqual(['liquid'])
   })

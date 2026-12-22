@@ -2723,15 +2723,23 @@ opens on Soft. **Alternatives:** three looks, Clean dropped; remember the choice
 call Soft "Glow".
 
 **38i.** With no WebGPU, or a stage that failed or was lost, the four switches stay on screen, off,
-and a sentence under the row of Easing and Filmstrip says why: "A look is how the stage draws, so it
-waits for the stage; the filmstrip and the export have one look of their own." Each switch points at
-that sentence (`aria-describedby`), and none has a tooltip, which a phone never shows. Shown rather
-than hidden, so someone who has read about the looks finds them and is told what they wait for; the
-pads, onion skin, Mirror, the filmstrip and both exports go on working, and a test and a browser run
-with WebGPU removed both hold that. The Export fold's note now says the files are "plain ink,
-whichever look the stage is in", since "without the stage's glow" stopped being the whole truth.
-**Alternatives:** hide the row; leave the switches on, choosing a look for a stage that may come
-back after Try again.
+and a sentence under the row of Easing and Filmstrip says why, worded by why there is no stage.
+Where the browser has no WebGPU, or has it and will not hand this machine a GPU, no stage is coming:
+"The looks are for the stage, which this browser cannot show; the filmstrip and the export draw
+plain ink." Where the stage failed or was lost, Try again can bring it back: "A look is how the
+stage draws, so it waits for the stage; the filmstrip and the export draw plain ink." Until a review
+on 22 Dec 2026 the second was said in every case, so a browser without WebGPU was promised a stage
+beside a notice telling it to open the page somewhere else, and "one look of their own" never said
+which. Each sentence starts by naming the looks, because at 375 px the row wraps and it lands under
+Filmstrip, where it read as being about the filmstrip; it stays at the row's end rather than moving,
+so on a wide screen the row's controls stay together. Each switch points at that sentence
+(`aria-describedby`), and none has a tooltip, which a phone never shows. Shown rather than hidden,
+so someone who has read about the looks finds them and is told why they are off; the pads, onion
+skin, Mirror, the filmstrip and both exports go on working, and a test and a browser run with WebGPU
+removed both hold that. The Export fold's note now says the files are "plain ink, whichever look the
+stage is in", since "without the stage's glow" stopped being the whole truth. **Alternatives:** hide
+the row; leave the switches on, choosing a look for a stage that may come back after Try again; move
+the sentence to just after the Look group on a narrow screen.
 
 **38j.** Melt in Liquid is Melt's own shape, lit as a liquid: the light's slope is the melt field's,
 read three field texels either side. One texel drew every crease of the mixed field, where its

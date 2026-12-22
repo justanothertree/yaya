@@ -599,7 +599,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
           </button>
         </div>
         {/* ⚠️ OFF WITHOUT A STAGE, AND SAYS WHY: a look is only how the stage draws, and the
-            filmstrip and the export have their one look of their own (38i) */}
+            filmstrip and the export draw plain ink whichever it is (38i) */}
         <div className="lab-group morph-looks" role="group" aria-labelledby="morph-look-word">
           <span className="muted" id="morph-look-word">
             Look
@@ -646,11 +646,16 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         <button className="btn btn-ghost" aria-pressed={strip} onClick={() => setStrip((v) => !v)}>
           Filmstrip
         </button>
-        {/* at the row's end, so its controls stay together on a wide screen */}
+        {/* at the row's end, so its controls stay together on a wide screen. ⚠️ WORDED BY WHY
+            THERE IS NO STAGE: a browser without WebGPU, or with no GPU to give it, will never
+            show one, and "waits for the stage" promised one beside a notice saying to open the
+            page somewhere else; a stage that failed or was lost can come back with Try again.
+            Each sentence names the looks first, since at 375 it wraps to under Filmstrip (38i) */}
         {noGpu && (
           <span className="muted morph-why" id="morph-look-why">
-            A look is how the stage draws, so it waits for the stage; the filmstrip and the export
-            have one look of their own.
+            {phase.kind === 'no-webgpu' || phase.kind === 'no-adapter'
+              ? 'The looks are for the stage, which this browser cannot show; the filmstrip and the export draw plain ink.'
+              : 'A look is how the stage draws, so it waits for the stage; the filmstrip and the export draw plain ink.'}
           </span>
         )}
       </div>

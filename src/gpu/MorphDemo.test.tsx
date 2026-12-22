@@ -14,7 +14,7 @@
  * one matched each line, drawn by Canvas 2D, at its own end (IoU 0.999, in Glide and in Melt),
  * after a device loss and Try again. The GPU path's timing is MorphDemo.gpu.test.tsx's.
  */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import labCss from './lab.css?raw'
@@ -256,7 +256,11 @@ describe('with no WebGPU', () => {
     ])
     for (const b of looks) {
       const why = document.getElementById(b.getAttribute('aria-describedby')!)
-      expect(why?.textContent).toMatch(/waits for the stage/)
+      /* ⚠️ NOT "WAITS": no stage is coming in this browser, and a sentence saying the looks
+         wait for it promised one beside a notice saying to open the page somewhere else */
+      expect(why?.textContent).toBe(
+        'The looks are for the stage, which this browser cannot show; the filmstrip and the export draw plain ink.',
+      )
       /* on the page, not in a tooltip */
       expect(b.hasAttribute('title')).toBe(false)
     }
@@ -425,6 +429,27 @@ describe('the pads', () => {
     fireEvent.pointerUp(a, at(1, 70, 50))
     expect(a.getAttribute('aria-label')).toBe('Shape A, 128 strokes, full')
     expect(marks(a)).toHaveLength(128)
+  })
+
+  /* a browser with WebGPU that will not hand this machine a GPU is no nearer a stage than one
+     without it, and is told the same */
+  it('says the looks cannot be shown where the browser has WebGPU but no GPU for it', async () => {
+    Object.defineProperty(navigator, 'gpu', {
+      configurable: true,
+      value: { requestAdapter: async () => null },
+    })
+    try {
+      open()
+      expect(await screen.findByText(/would not hand over a GPU/)).toBeTruthy()
+      const soft = button('Soft')
+      /* the room hears of the stage's phase a render after the stage shows it */
+      await waitFor(() => expect(soft.disabled).toBe(true))
+      expect(document.getElementById(soft.getAttribute('aria-describedby')!)?.textContent).toMatch(
+        /^The looks are for the stage, which this browser cannot show/,
+      )
+    } finally {
+      delete (navigator as { gpu?: unknown }).gpu
+    }
   })
 
   it('takes back the ink of a stroke refused because another finger filled the pad first', () => {
