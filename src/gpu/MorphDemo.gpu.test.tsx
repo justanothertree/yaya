@@ -14,7 +14,15 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LabStage } from './LabStage'
-import { MORPH, POINTS, PRESETS, TRANSITION_FLOATS, pairsOf, type Pair } from './morph'
+import {
+  MORPH,
+  POINTS,
+  PRESETS,
+  TRANSITION_FLOATS,
+  pairsOf,
+  type Drawing,
+  type Pair,
+} from './morph'
 import { MorphDemo } from './MorphDemo'
 import { mixTint, swatch } from './morphTint'
 
@@ -402,7 +410,9 @@ describe('the engine over several drawings', () => {
       width: 400,
       height: 300,
     })
-    return { e, ...g }
+    /** the drawings, as the room hands them over: their pairs, and the drawings themselves */
+    const put = (drawings: readonly Drawing[]) => e.setPairs(pairsOf(drawings), drawings)
+    return { e, put, ...g }
   }
   const SKY = [140 / 255, 217 / 255, 1] as const
   /** the uniform as the shader will read it, from the last write */
@@ -420,23 +430,23 @@ describe('the engine over several drawings', () => {
   }
 
   it('uploads every step of K drawings in one write per edit, and none as the frame moves', async () => {
-    const { e, writes } = await real()
+    const { e, put, writes } = await real()
     const pointWrites = () => writes.filter((w) => w.label === 'morph points')
-    e.setPairs(pairsOf([PRESETS.square, PRESETS.star, PRESETS.circle, PRESETS.heart]))
+    put([PRESETS.square, PRESETS.star, PRESETS.circle, PRESETS.heart])
     expect(pointWrites().map((w) => [w.at, w.bytes])).toEqual([[0, 3 * TRANSITION_FLOATS * 4]])
     for (let k = 0; k < 30; k++) {
       e.show(Math.floor(k / 10), (k % 10) / 9, k % 2 ? 'melt' : 'glide', SKY)
       e.frame()
     }
     expect(pointWrites()).toHaveLength(1)
-    e.setPairs(pairsOf([PRESETS.square, PRESETS.star]))
+    put([PRESETS.square, PRESETS.star])
     expect(pointWrites().map((w) => w.bytes)).toEqual([3, 1].map((s) => s * TRANSITION_FLOATS * 4))
   })
 
   it('reads the step on show: across a keyframe, the next step’s points, ink and fields', async () => {
-    const { e, writes, passes } = await real()
+    const { e, put, writes, passes } = await real()
     /* a square, an empty pad, a heart: step 0 fades the square out, step 1 fades the heart in */
-    e.setPairs(pairsOf([PRESETS.square, [], PRESETS.heart]))
+    put([PRESETS.square, [], PRESETS.heart])
     e.show(0, 1, 'melt', SKY)
     e.frame()
     expect(uniform(writes)).toMatchObject({ step: 0, t: 1, inkA: 1, inkB: 0, layers: [0, 0] })
@@ -451,12 +461,12 @@ describe('the engine over several drawings', () => {
   })
 
   it('melts each step from its own first drawing into its own second, never the other way', async () => {
-    const { e, writes } = await real()
+    const { e, put, writes } = await real()
     const drawn = () => writes.filter((w) => w.label === 'morph params').length
     /* ⚠️ THREE DRAWINGS, ALL INKED, so each end of each step is its own layer and no two are the
        same number. An empty pad between (as above) gives [0, 0] and [2, 2], where the two ends
        swapped read exactly as before — and Melt would show B on A's frame, every keyframe over */
-    e.setPairs(pairsOf([PRESETS.square, PRESETS.star, PRESETS.circle]))
+    put([PRESETS.square, PRESETS.star, PRESETS.circle])
     e.show(1, 0.5, 'melt', SKY)
     e.frame()
     expect(uniform(writes)).toMatchObject({ step: 1, layers: [1, 2] })
@@ -481,29 +491,29 @@ describe('the engine over several drawings', () => {
   })
 
   it('draws a new drawing on its own: a paused stage, its frame and tint unchanged, after Clear', async () => {
-    const { e, writes } = await real()
-    e.setPairs(pairsOf([PRESETS.square, PRESETS.star]))
+    const { e, put, writes } = await real()
+    put([PRESETS.square, PRESETS.star])
     e.show(0, 0.5, 'glide', SKY)
     e.frame()
     expect(uniform(writes)).toMatchObject({ n: POINTS, inkA: 1, inkB: 1 })
     /* ⚠️ B cleared with the room paused on the same frame in the same tint: `show` has nothing new
        to say, so the drawing reaches the stage through `setPairs` alone — and a stage that waited
        for `show` would go on drawing the cleared star at full ink */
-    e.setPairs(pairsOf([PRESETS.square, []]))
+    put([PRESETS.square, []])
     e.show(0, 0.5, 'glide', SKY)
     e.frame()
     expect(uniform(writes)).toMatchObject({ n: POINTS, inkA: 1, inkB: 0 })
     /* and both cleared: nothing at all to draw */
-    e.setPairs(pairsOf([[], []]))
+    put([[], []])
     e.show(0, 0.5, 'glide', SKY)
     e.frame()
     expect(uniform(writes)).toMatchObject({ n: 0, inkA: 0, inkB: 0 })
   })
 
   it('draws again when only the tint moves, and not at all when nothing does', async () => {
-    const { e, writes } = await real()
+    const { e, put, writes } = await real()
     const frames = () => writes.filter((w) => w.label === 'morph params').length
-    e.setPairs(pairsOf([PRESETS.square, PRESETS.star]))
+    put([PRESETS.square, PRESETS.star])
     e.show(0, 0.5, 'glide', SKY)
     e.frame()
     const drawn = frames()
@@ -525,10 +535,10 @@ describe('the engine over several drawings', () => {
     expect(uniform(writes).red).toBe(1)
   })
 
-  it('bakes each drawing’s field once per edit, only those whose points moved, none for an empty pad', async () => {
-    const { e, passes } = await real()
+  it('bakes each drawing’s field once per edit, only those whose drawing changed, none for an empty pad', async () => {
+    const { e, put, passes } = await real()
     const bakes = () => passes.filter((p) => p.label === 'morph bake').map((p) => p.draws[0][3])
-    e.setPairs(pairsOf([PRESETS.square, PRESETS.star, [], PRESETS.circle]))
+    put([PRESETS.square, PRESETS.star, [], PRESETS.circle])
     e.show(0, 0.5, 'glide', SKY)
     e.frame()
     /* a person who never opens Melt never pays for a field */
@@ -542,18 +552,53 @@ describe('the engine over several drawings', () => {
     e.frame()
     expect(bakes()).toHaveLength(3)
     /* a new last drawing: its field and nobody else's */
-    e.setPairs(pairsOf([PRESETS.square, PRESETS.star, [], PRESETS.heart]))
+    put([PRESETS.square, PRESETS.star, [], PRESETS.heart])
     e.frame()
     expect(bakes()).toEqual([0, 512, 1280, 1280])
   })
 
+  it('re-bakes the pad drawn in and no other, though its neighbour turns to meet the new drawing', async () => {
+    const { e, put, passes } = await real()
+    const bakes = () => passes.filter((p) => p.label === 'morph bake').map((p) => p.draws[0][3])
+    const line: Drawing = [
+      {
+        points: [
+          [-0.6, 0.3],
+          [0.6, -0.3],
+        ],
+        radius: 0.04,
+      },
+    ]
+    /* ⚠️ THE FIXTURE MUST MOVE WHAT IS UNDER TEST: a line drawn after the star makes correspond()
+       turn the star — a loop — to meet it, so the star's points stand somewhere else in the
+       buffer while its drawing is the very same. Without that turn, a cache keyed on the points
+       and one keyed on the drawing agree, and this would ask nothing */
+    const before = pairsOf([PRESETS.square, PRESETS.star, []])[1].a
+    const after = pairsOf([PRESETS.square, PRESETS.star, line])[1].a
+    expect(after.every((v, k) => v === before[k])).toBe(false)
+
+    put([PRESETS.square, PRESETS.star, []])
+    e.show(0, 0.5, 'melt', SKY)
+    e.frame()
+    expect(bakes()).toEqual([0, 512])
+    /* a stroke in C: C's field, where its own points start (keySource: the last step's B side,
+       2·256 + 256) — and the star's is the same ink turned round, so it is not baked again */
+    put([PRESETS.square, PRESETS.star, line])
+    e.frame()
+    expect(bakes()).toEqual([0, 512, 768])
+    /* a drawing that moves to another layer is a new field there, and the layer it left too */
+    put([PRESETS.square, line, PRESETS.star])
+    e.frame()
+    expect(bakes()).toEqual([0, 512, 768, 512, 768])
+  })
+
   it('makes and frees nothing as drawings come and go, and frees all it made when it goes', async () => {
-    const { e, live, made } = await real()
+    const { e, put, live, made } = await real()
     const opened = made()
     expect(live.size).toBe(opened)
     const all = [PRESETS.square, PRESETS.star, PRESETS.circle, PRESETS.heart]
     for (const k of [2, 3, 5, 8, 4, 2, 8, 3]) {
-      e.setPairs(pairsOf(Array.from({ length: k }, (_, i) => all[i % 4])))
+      put(Array.from({ length: k }, (_, i) => all[i % 4]))
       for (let s = 0; s < k - 1; s++) {
         e.show(s, 0.5, s % 2 ? 'melt' : 'glide', SKY)
         e.frame()

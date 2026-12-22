@@ -170,15 +170,16 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   /* ⚠️ ONCE PER EDIT, AND ONLY THE STEPS AN EDIT TOUCHED: pairsOf keeps a step's Pair while both
      its drawings are the same objects, so a stroke on pad C works out B → C and C → D again and
      nothing else. A frame is only a mix of what this makes. */
-  const pairs = useMemo(() => pairsOf(keys.map((k) => k.pad.strokes)), [keys])
+  const drawings = useMemo(() => keys.map((k) => k.pad.strokes), [keys])
+  const pairs = useMemo(() => pairsOf(drawings), [drawings])
   const { step, t } = tAt(at, playback, easing)
   const colour = useMemo(() => tintAt(keys, pairs, step, t), [keys, pairs, step, t])
 
   const engine = useRef<MorphEngine | null>(null)
   /** the steps the engine was last handed, so a new frame — or a new tint — uploads nothing */
   const sent = useRef<readonly Pair[] | null>(null)
-  const now = useRef({ pairs, step, t, style, colour })
-  now.current = { pairs, step, t, style, colour }
+  const now = useRef({ pairs, drawings, step, t, style, colour })
+  now.current = { pairs, drawings, step, t, style, colour }
   const playbackRef = useRef(playback)
   playbackRef.current = playback
   const keysRef = useRef(keys)
@@ -203,12 +204,12 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     const e = engine.current
     if (!e || !live) return
     if (!sent.current || !samePairs(sent.current, pairs)) {
-      e.setPairs(pairs)
+      e.setPairs(pairs, drawings)
       sent.current = pairs
     }
     e.show(step, t, style, colour)
     e.frame()
-  }, [pairs, step, t, style, colour, live])
+  }, [pairs, drawings, step, t, style, colour, live])
 
   /**
    * ⚠️ THE PLAYHEAD HAS A LOOP OF ITS OWN, NOT THE STAGE'S. LabStage's loop runs only once a GPU
@@ -450,7 +451,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         make={async ({ device, context, format, canvas }) => {
           const e = await createMorph(device, context, format, canvas)
           const n = now.current
-          e.setPairs(n.pairs)
+          e.setPairs(n.pairs, n.drawings)
           sent.current = n.pairs
           e.show(n.step, n.t, n.style, n.colour)
           engine.current = e

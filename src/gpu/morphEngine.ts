@@ -3,13 +3,13 @@ import {
   MORPH,
   MORPH_POINT,
   POINTS,
-  POINT_FLOATS,
   TRANSITION_FLOATS,
   fitSquare,
   keySource,
   meltLayers,
   packMorph,
   packPairs,
+  type Drawing,
   type MorphParams,
   type Pair,
   type Style,
@@ -40,9 +40,10 @@ import type { Rgb } from './morphTint'
  * bindings (two of them read) or a bind group per step, rebuilt whenever the drawings change.
  */
 export type MorphEngine = {
-  /** the drawings changed: every step's points go up at once, and each drawing whose points moved
-   *  has its field re-baked the next time melt is drawn */
-  setPairs(pairs: readonly Pair[]): void
+  /** the drawings changed: every step's points go up at once, and each layer whose drawing is not
+   *  the one it holds has its field re-baked the next time melt is drawn. `drawings` are the ones
+   *  `pairs` were made from (pairsOf), in order — drawing j is layer j */
+  setPairs(pairs: readonly Pair[], drawings: readonly Drawing[]): void
   /** the frame to show — a step, its t (eased), the style and the tint — and a change of any of
    *  them is what makes the next frame draw */
   show(step: number, t: number, style: Style, colour: Rgb): void
@@ -199,9 +200,10 @@ export async function createMorph(
   /* every step's numbers, per edit, so `show` only copies: no allocation per frame */
   let pairs: readonly Pair[] = []
   const layers = new Uint32Array(MAX_STEPS * 2)
-  /** each layer's drawing as last baked — a drawing whose points match is not baked again — where
-   *  it is in the buffer (-1: an empty pad, never melted from), and whether it is out of date */
-  const baked = Array.from({ length: MAX_KEYS }, () => new Float32Array(POINTS * POINT_FLOATS))
+  /** each layer's drawing — the one its field is, or is about to be, baked from — where that
+   *  drawing's points are in the buffer (-1: an empty pad, never melted from), and whether the
+   *  layer still has to be baked */
+  const held: (Drawing | null)[] = Array.from({ length: MAX_KEYS }, () => null)
   const source = new Int32Array(MAX_KEYS).fill(-1)
   const stale = new Uint8Array(MAX_KEYS).fill(1)
 
@@ -233,8 +235,8 @@ export async function createMorph(
     dirty = false
     device.queue.writeBuffer(uniform, 0, packMorph(params, staging))
     const encoder = device.createCommandEncoder({ label: 'morph frame' })
-    /* baked lazily, and only the drawings whose points moved: a person who never opens Melt never
-       pays for a field, and a stroke on one pad re-bakes that pad's field and no other */
+    /* baked lazily, and only the layers whose drawing changed: a person who never opens Melt
+       never pays for a field, and a stroke on one pad re-bakes that pad's field and no other */
     if (params.style === 'melt') {
       for (let j = 0; j < MAX_KEYS; j++) {
         if (!stale[j] || source[j] < 0) continue
@@ -266,7 +268,7 @@ export async function createMorph(
   }
 
   return {
-    setPairs(next) {
+    setPairs(next, drawings) {
       if (gone) return
       pairs = next.slice(0, MAX_STEPS)
       packPairs(pairs, pointStaging)
@@ -276,13 +278,16 @@ export async function createMorph(
       for (let j = 0; j < MAX_KEYS; j++) {
         const at = j <= pairs.length && pairs.length > 0 ? keySource(pairs, j) : -1
         source[j] = at
-        if (at < 0) continue
-        const now = pointStaging.subarray(at * POINT_FLOATS, (at + POINTS) * POINT_FLOATS)
-        const was = baked[j]
-        let same = !stale[j]
-        for (let k = 0; same && k < now.length; k++) same = now[k] === was[k]
-        if (same) continue
-        was.set(now)
+        /* ⚠️ BY THE DRAWING, NOT BY ITS POINTS IN THE BUFFER. correspond() turns a loop to meet a
+           line beside it, so the same star sits at new places in the buffer once its neighbour
+           changes — and compared point by point, a stroke in an empty pad after the star
+           re-baked the star as well, on every stroke (measured in Chromium, 22 Dec 2026: two
+           bakes for one line drawn there). A loop turned is the same ink, and a drawing is
+           never changed once made (morph.ts), so the same object is the same field. An empty
+           pad's layer is left holding what it held: nothing bakes into it, so if that drawing
+           comes back, its field is still there. */
+        if (at < 0 || drawings[j] === held[j]) continue
+        held[j] = drawings[j]
         stale[j] = 1
       }
       aim(params.step)
