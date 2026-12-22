@@ -278,7 +278,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         ? 'Shape A is empty, so Shape B fades in as it plays — draw in A to morph from something.'
         : pair.inkB === 0
           ? 'Shape B is empty, so Shape A fades out as it plays — draw in B to morph into something.'
-          : 'Draw in either pad: each stroke you finish joins the morph, and Undo takes back a stroke, a Clear or a pair. Glide slides the ink from one drawing to the other; Melt blends one outline into the other.'
+          : 'Draw in either pad: each stroke you finish joins the morph, and a pad’s Undo takes back its own last change — a stroke, a Clear, or its half of a pair or a swap. Glide slides the ink from one drawing to the other; Melt blends one outline into the other.'
 
   return (
     <div className="lab-keys morph" tabIndex={0} onKeyDown={onKey} aria-label="Morph">
@@ -467,7 +467,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       <p className="muted lab-hint">
         {hint}
         {!running &&
-          ` Paused on ${label} — ▶ Play to watch it move, or open the Filmstrip to see the whole morph at once.`}
+          ` Paused on ${label} — ▶ Play to watch it move${strip ? '.' : ', or open the Filmstrip to see the whole morph at once.'}`}
         {!touchOnly() &&
           ' Keys, once it has focus: Space plays and pauses, ← and → step a frame, L loops or ping-pongs, F opens the filmstrip, G glides, M melts.'}
       </p>

@@ -4,11 +4,15 @@
  * exactly the visitor whose browser has no WebGPU. Everything but the stage must work for them:
  * the pads, the pairs, the playback and the filmstrip are plain canvases and DOM.
  *
- * ⚠️ HAPPY-DOM HAS NO 2D CANVAS EITHER (`getContext('2d')` is null), so no pixel is read here. What
- * can be asked is WHEN a canvas is painted, by counting the calls that ask for its context — the
- * claim "thumbnails repaint when the drawings, F, easing or style change, never per frame" is a
- * claim about exactly that. What the pixels look like is the browser's question (the morph-work
- * Playwright runs measure the stage's ink moving from A's shape to B's).
+ * ⚠️ HAPPY-DOM HAS NO 2D CANVAS EITHER (`getContext('2d')` is null), so no pixel is read here. Two
+ * things can be asked instead. WHEN a canvas is painted, by counting the calls that ask for its
+ * context: "thumbnails repaint when the drawings, F, easing or style change, never per frame" is a
+ * claim about exactly that. And WHAT is on it, by handing it a context that records its marks
+ * (`recordCanvases`), so a pad's ink can be put beside its own label. What the pixels look like is
+ * a browser's question. Measured 22 Dec 2026 in headless Chromium with a SwiftShader adapter,
+ * reading the stage back from an unpresented texture: a horizontal line morphing into a vertical
+ * one matched each line, drawn by Canvas 2D, at its own end (IoU 0.999, in Glide and in Melt),
+ * after a device loss and Try again. The GPU path's timing is MorphDemo.gpu.test.tsx's.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
@@ -140,7 +144,14 @@ describe('with no WebGPU', () => {
     open(false)
     await screen.findByText(/all work without it/)
     expect(readout()).toBe('frame 12 of 24')
-    expect(screen.getByText(/Paused on frame 12 of 24/)).toBeTruthy()
+    const hint = () => document.querySelector('.morph .lab-hint')!.textContent
+    expect(hint()).toMatch(
+      /Paused on frame 12 of 24 — ▶ Play to watch it move, or open the Filmstrip/,
+    )
+    /* with the filmstrip open, it is not pointed at as if it were shut */
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    expect(hint()).toMatch(/Paused on frame 12 of 24 — ▶ Play to watch it move\./)
+    expect(hint()).not.toMatch(/open the Filmstrip/)
   })
 })
 
@@ -170,6 +181,21 @@ describe('the pads', () => {
     fireEvent.click(undoA)
     expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, 1 stroke')
     expect(undoA.disabled).toBe(true)
+  })
+
+  it('takes back one pad’s half of a pair with that pad’s Undo, as the hint says', () => {
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Shape B' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Circle → Heart' }))
+    expect(document.querySelector('.morph .lab-hint')!.textContent).toMatch(
+      /a pad’s Undo takes back its own last change — a stroke, a Clear, or its half of a pair/,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Undo in Shape A' }))
+    /* A has its square back; B still has the heart, not the empty pad it had before the pair */
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, 1 stroke')
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, 1 stroke')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo in Shape B' }))
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, empty')
   })
 
   it('swaps the two drawings, each pad able to undo its own half', () => {
@@ -581,8 +607,10 @@ describe('the filmstrip', () => {
  * asks what a layout is MADE of — the lengths lab.css declares — against the phone's own shape:
  *   - 272 px of room: `.lab`'s content box at 320 (fit320 measured it: the page keeps 24 a side);
  *   - 24 px, a fingertip: WCAG 2.5.8's floor.
- * Whether the browser then lays it out that way is Playwright's question (morph-work's runs at
- * 320, 375 and 1440 measure the page's scrollWidth against the viewport).
+ * Whether a browser then lays it out that way is measured in one, not here. On 22 Dec 2026, in
+ * headless Chromium, the page's scrollWidth equalled the viewport at 320, 375, 820 and 1440 with
+ * the filmstrip closed and open, and mobileAudit — first made to name an injected 16 px button and
+ * a 600 px overflow — found nothing at any of them.
  */
 type HappyWindow = { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }
 const viewport = (width: number) =>
