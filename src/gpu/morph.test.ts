@@ -644,6 +644,29 @@ describe('melt', () => {
     const f = inkField(s, 16)
     expect(f[5 * 16 + 9]).toBe(Math.fround(fieldAt(s, -1 + (9.5 * 2) / 16, -1 + (5.5 * 2) / 16)))
   })
+
+  it('fills only the rows it is asked for, so a field worked out in slices is the whole field', () => {
+    const s = sample(PRESETS.spiral).pts
+    const size = 20
+    const whole = inkField(s, size)
+    /* one slice: rows 8 to 15, and nothing either side of them touched */
+    const NOT = 99
+    const part = inkField(s, size, new Float32Array(size * size).fill(NOT), 8, 16)
+    for (let j = 0; j < size; j++) {
+      const row = Array.from(part.subarray(j * size, (j + 1) * size))
+      if (j >= 8 && j < 16)
+        expect(row, `row ${j}`).toEqual(Array.from(whole.subarray(j * size, (j + 1) * size)))
+      else
+        expect(
+          row.every((v) => v === NOT),
+          `row ${j}`,
+        ).toBe(true)
+    }
+    /* slices of 3 rows, the last one short, add up to the whole field exactly */
+    const sliced = new Float32Array(size * size)
+    for (let row = 0; row < size; row += 3) inkField(s, size, sliced, row, Math.min(size, row + 3))
+    expect(sliced).toEqual(whole)
+  })
 })
 
 describe('easing', () => {
