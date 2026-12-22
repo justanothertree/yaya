@@ -783,6 +783,7 @@ const Thumb = memo(function Thumb({
       className="morph-thumb"
       aria-label={frameLabel(k, frames)}
       aria-current={current || undefined}
+      tabIndex={current ? 0 : -1}
       onClick={() => onPick(k)}
     >
       <canvas ref={ref} aria-hidden />
@@ -826,8 +827,41 @@ function Filmstrip({ pair, frames, easing, style, at, onPick }: FilmstripProps) 
       box.scrollLeft = right + room - box.clientWidth
   }, [at, frames])
 
+  /**
+   * ⚠️ ONE TAB STOP, NOT ONE PER FRAME: only the current thumbnail takes Tab (the rest are -1), and
+   * the arrows, Home and End move inside the row. At 120 frames a thumbnail apiece was 120 presses
+   * between Play and the pads. The keys are TAKEN (preventDefault), because App.tsx walks between
+   * rooms on any arrow nobody answered: ArrowRight on a thumbnail went from the Lab to #contact.
+   * The row has ends — the last frame is a wall, not a way round to the first — and focus moves
+   * without scrolling the page; the effect above brings the frame into the strip's own view.
+   */
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    const box = ref.current
+    const from = box ? [...box.children].indexOf(e.target as Element) : -1
+    if (!box || from < 0) return
+    const moves: Record<string, number | undefined> = {
+      ArrowLeft: from - 1,
+      ArrowRight: from + 1,
+      Home: 0,
+      End: frames - 1,
+    }
+    const to = moves[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    const k = Math.max(0, Math.min(frames - 1, to))
+    onPick(k)
+    ;(box.children[k] as HTMLElement | undefined)?.focus({ preventScroll: true })
+  }
+
   return (
-    <div className="morph-strip" ref={ref} role="group" aria-label="Filmstrip: every frame">
+    <div
+      className="morph-strip"
+      ref={ref}
+      role="toolbar"
+      aria-label="Filmstrip: every frame"
+      onKeyDown={onKey}
+    >
       {Array.from({ length: frames }, (_, k) => (
         <Thumb
           key={k}

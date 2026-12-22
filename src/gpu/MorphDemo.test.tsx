@@ -388,6 +388,39 @@ describe('the filmstrip', () => {
     expect(paintedIn('.morph-thumb')).toBe(melted + 22)
   })
 
+  it('is one stop for Tab however many frames it holds, with the arrows moving inside it', () => {
+    const { seen } = open(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    fireEvent.change(screen.getByRole('slider', { name: /Frames/ }), { target: { value: '120' } })
+    expect(thumbs()).toHaveLength(120)
+    /* 120 thumbnails as 120 tab stops was 120 presses between Play and the pads */
+    const stops = () => thumbs().filter((b) => b.tabIndex === 0)
+    expect(stops()).toHaveLength(1)
+    expect(stops()[0].getAttribute('aria-current')).toBe('true')
+
+    const press = (key: string) => {
+      const on = document.activeElement!
+      /* ⚠️ TAKEN, OR THE SITE'S OWN ARROWS (App.tsx) WALK THE VISITOR OUT OF THE LAB: measured,
+         ArrowRight on a thumbnail went from #lab?demo=morph to #contact */
+      expect(fireEvent.keyDown(on, { key }), key).toBe(false)
+    }
+    stops()[0].focus()
+    press('ArrowRight')
+    expect(seen.at(-1)).toBe(false)
+    const where = () => [readout(), document.activeElement?.getAttribute('aria-label')]
+    expect(where()).toEqual(['frame 2 of 120', 'frame 2 of 120'])
+    press('End')
+    expect(where()).toEqual(['frame 120 of 120', 'frame 120 of 120'])
+    /* a row has ends: the last frame is a wall, not a way round to the first */
+    press('ArrowRight')
+    expect(where()).toEqual(['frame 120 of 120', 'frame 120 of 120'])
+    press('Home')
+    expect(where()).toEqual(['frame 1 of 120', 'frame 1 of 120'])
+    press('ArrowLeft')
+    expect(where()).toEqual(['frame 1 of 120', 'frame 1 of 120'])
+    expect(stops()).toEqual([document.activeElement])
+  })
+
   it('repaints a thumbnail the browser hands back blank, as it was', () => {
     const { marks, wipe } = recordCanvases()
     open()
