@@ -104,6 +104,26 @@ vi.mock('./marbleEngine', async (orig) => ({
   createMarbling: async () => edge.recorder('marble'),
 }))
 vi.mock('../audio/synth', () => ({ noteOn: () => {}, noteOff: () => {} }))
+vi.mock('./rdEngine', () => ({
+  createRD: async (
+    _d: unknown,
+    _c: unknown,
+    _f: unknown,
+    _v: unknown,
+    cols: number,
+    rows: number,
+  ) => {
+    const grid = { cols, rows }
+    edge.calls.push({ engine: 'rd', method: 'made', args: [grid] })
+    return edge.recorder('rd', {
+      grid,
+      resize(c: number, r: number) {
+        Object.assign(grid, { cols: c, rows: r })
+        edge.calls.push({ engine: 'rd', method: 'resize', args: [c, r] })
+      },
+    })
+  },
+}))
 vi.mock('./glassEngine', () => ({ createGlass: async () => edge.recorder('glass') }))
 vi.mock('./slimeEngine', () => ({ createSlime: async () => edge.recorder('slime') }))
 vi.mock('./clayEngine', () => ({ createClay: async () => edge.recorder('clay') }))
@@ -197,6 +217,30 @@ describe('a resize keeps what is on the stage', () => {
     await resizeTo(985, 560)
     expect(asked('marbles', 'load').length).toBe(loads + 1)
     expect(asked('marbles', 'load').at(-1)![0]).toEqual(boardFor(985, 560))
+  })
+
+  it('Growth: a new shape is drawn in square cells, not the old grid squeezed into it', async () => {
+    const { GrowthDemo } = await import('./GrowthDemo')
+    edge.box = { w: 1000, h: 560, dpr: 1 }
+    await open(<GrowthDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    /* a cell's width over its height, on screen: the draw spreads the engine's grid over whatever
+       the canvas is, so that is the box's width a column against its height a row */
+    const [grid] = asked('rd', 'made')[0] as [{ cols: number; rows: number }]
+    const squareness = () =>
+      edge.canvas!.clientWidth / grid.cols / (edge.canvas!.clientHeight / grid.rows)
+    /* the verifier's window, 1100 to 800 wide: the stage went from 988 to 698 */
+    await resizeTo(698, 560)
+    expect(squareness()).toBeGreaterThan(0.98)
+    expect(squareness()).toBeLessThan(1.02)
+    await resizeTo(390, 241)
+    expect(squareness()).toBeGreaterThan(0.98)
+    expect(squareness()).toBeLessThan(1.02)
+    /* a box folded away to nothing is not a shape: a 16-cell grid would keep almost none of it */
+    const resizes = asked('rd', 'resize').length
+    await resizeTo(0, 0)
+    await resizeTo(390, 0)
+    expect(asked('rd', 'resize').length).toBe(resizes)
+    expect([grid.cols, grid.rows]).toEqual([156, 96])
   })
 
   it('Marbling: a box folded away to nothing leaves the sheet as it was', async () => {

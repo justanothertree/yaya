@@ -21,8 +21,10 @@ export type ReactionDiffusion = {
   /** Start again from a bare grid with a few seeds of B. */
   reseed(): void
   frame(running: boolean, input: RDInput): void
-  /** the grid's size in cells, for turning a press into a dab */
-  readonly grid: { cols: number; rows: number }
+  /** the grid's size in cells, for turning a press into a dab; it changes with `resize` */
+  readonly grid: { readonly cols: number; readonly rows: number }
+  /** A grid of another size, with the dish carried into it a cell for a cell. */
+  resize(cols: number, rows: number): void
   destroy(): void
 }
 
@@ -66,13 +68,14 @@ export async function createRD(
     size: MAX_BRUSHES * 16,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
   })
+  const grid = { cols, rows }
   const make = (i: number) =>
     device.createBuffer({
       label: `rd grid ${i}`,
-      size: cols * rows * 8,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      size: grid.cols * grid.rows * 8,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
     })
-  const grids = [make(0), make(1)]
+  let grids = [make(0), make(1)]
   const step = (u: GPUBuffer, from: GPUBuffer, to: GPUBuffer) =>
     device.createBindGroup({
       layout: react.getBindGroupLayout(0),
@@ -84,25 +87,29 @@ export async function createRD(
       ],
     })
   /* forward[u][i]: read grid i, write the other, under uniform u (0 with brush, 1 without) */
-  const forward = [uniform, quiet].map((u) => [
-    step(u, grids[0], grids[1]),
-    step(u, grids[1], grids[0]),
-  ])
-  const shows = grids.map((g) =>
-    device.createBindGroup({
-      layout: draw.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: uniform } },
-        { binding: 1, resource: { buffer: g } },
-      ],
-    }),
-  )
+  const wire = () => ({
+    forward: [uniform, quiet].map((u) => [
+      step(u, grids[0], grids[1]),
+      step(u, grids[1], grids[0]),
+    ]),
+    shows: grids.map((g) =>
+      device.createBindGroup({
+        layout: draw.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: uniform } },
+          { binding: 1, resource: { buffer: g } },
+        ],
+      }),
+    ),
+  })
+  let { forward, shows } = wire()
   let cur = 0
   const staging = new ArrayBuffer(RD.bytes)
   const quietStaging = new ArrayBuffer(RD.bytes)
   const dabData = new Float32Array(MAX_BRUSHES * 4)
 
   const reseed = () => {
+    const { cols, rows } = grid
     /* a ring and a scatter of spots, so every preset has edges to grow from at once */
     const seeds: [number, number, number][] = [[cols / 2, rows / 2, Math.min(cols, rows) * 0.08]]
     for (let i = 0; i < 9; i++)
@@ -115,15 +122,48 @@ export async function createRD(
   }
   reseed()
 
+  /* ⚠️ CARRIED A CELL FOR A CELL, NEVER STRETCHED: the dish is a torus — what leaves one edge
+     comes in at the other — so the new grid is cut from it around the same middle, and where the
+     new grid is the larger it repeats round, as the pattern already does. Each cell stays the
+     size it was, so nothing is squeezed and a coral stays a coral; a narrower box loses its
+     sides, and a wider one grows from a dish that was already joined at the seam. */
+  const resize = (c: number, r: number) => {
+    if (c === grid.cols && r === grid.rows) return
+    const [oc, or] = [grid.cols, grid.rows]
+    const from = grids[cur]
+    const mod = (v: number, n: number) => ((v % n) + n) % n
+    const [ox, oy] = [Math.floor((oc - c) / 2), Math.floor((or - r) / 2)]
+    grid.cols = c
+    grid.rows = r
+    const next = [make(0), make(1)]
+    const encoder = device.createCommandEncoder({ label: 'rd carry' })
+    for (let y = 0; y < r; y++) {
+      const sy = mod(y + oy, or)
+      for (let x = 0; x < c; ) {
+        const sx = mod(x + ox, oc)
+        const n = Math.min(c - x, oc - sx)
+        encoder.copyBufferToBuffer(from, (sy * oc + sx) * 8, next[0], (y * c + x) * 8, n * 8)
+        x += n
+      }
+    }
+    device.queue.submit([encoder.finish()])
+    grids.forEach((g) => g.destroy())
+    grids = next
+    cur = 0
+    ;({ forward, shows } = wire())
+  }
+
   return {
-    grid: { cols, rows },
+    grid,
     reseed,
+    resize,
     frame(running, input) {
       if (canvas.width === 0 || canvas.height === 0) return
       const dabs = input.dabs.splice(0, MAX_BRUSHES)
       dabData.fill(0)
       dabs.forEach((d, i) => dabData.set([d.x, d.y, d.r, d.seed ? 1 : 0], i * 4))
       device.queue.writeBuffer(brushes, 0, dabData)
+      const { cols, rows } = grid
       const params = {
         cols,
         rows,

@@ -5,12 +5,14 @@
  * bytes, `copyBufferToBuffer` copies them and writes down any copy WebGPU would refuse (misaligned,
  * out of range, or from a destroyed buffer), and `writeBuffer` lands before the next submission. Shaders do not run:
  * a render pass is recorded as which texture it read and which it wrote, so what the stand-in can
- * say about the marbling tray is where a picture CAME FROM — the sheet, or a fresh clear. That is
- * not a claim about pixels; the browser is where those were measured.
+ * say about the marbling tray is where a picture CAME FROM — the sheet, or a fresh clear — and what
+ * it can say about the reaction–diffusion dish is every cell, exactly. Neither is a claim about
+ * pixels; the browser is where those were measured.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MARBLE, type MarbleOp } from './marble'
 import { createMarbling } from './marbleEngine'
+import { createRD, type RDInput } from './rdEngine'
 
 type FakeBuffer = { label?: string; size: number; usage: number; bytes: Uint8Array; gone: boolean }
 type FakeTexture = { size: number[]; gone: boolean; createView(): { texture: FakeTexture } }
@@ -223,5 +225,74 @@ describe('Marbling: the sheet survives the tray changing size', () => {
     mb.frame([])
     expect(gpu.seen.at(-1)).toEqual({ from: ['paper'], size: [600, 500] })
     expect(gpu.errors).toEqual([])
+  })
+})
+
+describe('Growth: a new shape is a new grid of square cells, the dish carried into it', () => {
+  const input = (): RDInput => ({
+    feed: 0.037,
+    kill: 0.06,
+    map: false,
+    palette: 2,
+    steps: 9,
+    dabs: [],
+  })
+  /** a dish where every cell says where it is: A is its column, B its row */
+  const label = (b: { bytes: Uint8Array }, cols: number, rows: number) => {
+    const f = new Float32Array(b.bytes.buffer)
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) f.set([x, y], (y * cols + x) * 2)
+  }
+  const cellsOf = (b: { bytes: Uint8Array }, cols: number) => {
+    const f = new Float32Array(b.bytes.buffer)
+    return (x: number, y: number) => [f[(y * cols + x) * 2], f[(y * cols + x) * 2 + 1]]
+  }
+
+  it.each([
+    ['narrower, as a window dragged in', [400, 224], [280, 224]],
+    ['wider and taller, as a phone turned', [156, 96], [300, 180]],
+    ['turned the other way', [300, 180], [156, 260]],
+  ] as const)('%s', async (_, [c0, r0], [c1, r1]) => {
+    const gpu = fakeGpu()
+    const canvas = { width: c0 * 2.5, height: r0 * 2.5 }
+    const rd = await createRD(gpu.device, gpu.context, 'bgra8unorm', canvas, c0, r0)
+    rd.frame(false, input())
+    label(gpu.lastGrid(), c0, r0)
+    canvas.width = c1 * 2.5
+    canvas.height = r1 * 2.5
+    rd.resize(c1, r1)
+    expect(rd.grid).toEqual({ cols: c1, rows: r1 })
+    rd.frame(false, input())
+    expect(gpu.lastGrid().size).toBe(c1 * r1 * 8)
+    const at = cellsOf(gpu.lastGrid(), c1)
+    /* every cell is one of the old dish's — nothing blank, nothing made up */
+    const seen = new Set<string>()
+    for (let y = 0; y < r1; y++)
+      for (let x = 0; x < c1; x++) {
+        const [ax, by] = at(x, y)
+        expect(Number.isInteger(ax) && ax >= 0 && ax < c0 && by >= 0 && by < r0).toBe(true)
+        seen.add(`${ax},${by}`)
+        /* and a neighbour is still a neighbour, across the old dish's edges as the dish wraps:
+           a cell is the size it was, neither stretched nor doubled */
+        if (x + 1 < c1) expect(at(x + 1, y)).toEqual([(ax + 1) % c0, by])
+        if (y + 1 < r1) expect(at(x, y + 1)).toEqual([ax, (by + 1) % r0])
+      }
+    /* the middle of the dish stays in the middle */
+    const [mx, my] = at(Math.floor(c1 / 2), Math.floor(r1 / 2))
+    expect(Math.abs(mx - c0 / 2)).toBeLessThanOrEqual(1)
+    expect(Math.abs(my - r0 / 2)).toBeLessThanOrEqual(1)
+    /* and where there is room for all of it, all of it is there */
+    if (c1 >= c0 && r1 >= r0) expect(seen.size).toBe(c0 * r0)
+    expect(gpu.errors).toEqual([])
+  })
+
+  it('the same grid asked for again is left alone', async () => {
+    const gpu = fakeGpu()
+    const canvas = { width: 1000, height: 560 }
+    const rd = await createRD(gpu.device, gpu.context, 'bgra8unorm', canvas, 400, 224)
+    rd.frame(false, input())
+    const before = gpu.lastGrid()
+    rd.resize(400, 224)
+    rd.frame(false, input())
+    expect(gpu.lastGrid()).toBe(before)
   })
 })
