@@ -54,10 +54,41 @@ export function CanvasStage({
       }
     }
     fit()
-    let game = makeRef.current(ctx, canvas)
+    /* ⚠️ A GAME THAT THROWS TAKES NEITHER ITS LOOP NOR THE LAB PAGE WITH IT. A throw inside the
+       frame loop ended it before it asked for the next frame, so the game froze with nothing said;
+       one from `make` or the first frame, inside this effect, reached the shell's boundary and
+       replaced the whole Lab page with "That page had a problem" until the visitor left it. Here
+       there is no veil to show, and a game's throw is usually a state it did not expect, which
+       the next move can clear — so the loop goes on, the console hears it once, and a game that
+       could not be built leaves an empty stage and the rest of the Lab standing. */
+    let said = false
+    const report = (err: unknown) => {
+      if (said) return
+      said = true
+      console.error('[lab] a game on a 2D stage threw', err)
+    }
+    let game: Running2d | null = null
+    const build = () => {
+      const old = game
+      game = null
+      try {
+        old?.destroy?.()
+        game = makeRef.current(ctx, canvas)
+      } catch (err) {
+        report(err)
+      }
+    }
+    const draw = (dt: number) => {
+      try {
+        game?.frame(dt)
+      } catch (err) {
+        report(err)
+      }
+    }
+    build()
     const observer = new ResizeObserver(() => {
       fit()
-      game.frame(0)
+      draw(0)
     })
     observer.observe(canvas)
     /* ⚠️ A 2D CANVAS CAN LOSE ITS CONTEXT TOO, AND COMES BACK BLANK. A GPU process that crashes
@@ -69,25 +100,21 @@ export function CanvasStage({
        closure's first. Every game keeps what matters in its own refs; a closure holds only what
        it last drew. `contextlost` is left alone, and never cancelled: cancelling it is how a page
        asks the browser NOT to restore the context. */
-    const restored = () => {
-      game.destroy?.()
-      game = makeRef.current(ctx, canvas)
-    }
-    canvas.addEventListener('contextrestored', restored)
+    canvas.addEventListener('contextrestored', build)
     let raf = 0
     let prev: number | null = null
     const tick = (now: number) => {
-      game.frame(stepSeconds(prev, now))
+      draw(stepSeconds(prev, now))
       prev = now
       raf = requestAnimationFrame(tick)
     }
-    game.frame(0)
+    draw(0)
     raf = requestAnimationFrame(tick)
     return () => {
       cancelAnimationFrame(raf)
       observer.disconnect()
-      canvas.removeEventListener('contextrestored', restored)
-      game.destroy?.()
+      canvas.removeEventListener('contextrestored', build)
+      game?.destroy?.()
     }
   }, [])
 

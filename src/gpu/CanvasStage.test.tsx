@@ -17,6 +17,7 @@
  */
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ErrorBoundary } from '../ErrorBoundary'
 import { CanvasStage, type Running2d } from './CanvasStage'
 import { PopperDemo } from './PopperDemo'
 
@@ -145,14 +146,29 @@ class ResizeObserverDouble {
   deliver() {
     if (!this.due || !this.watching.size) return
     this.due = false
-    this.cb([], this as unknown as ResizeObserver)
+    try {
+      this.cb([], this as unknown as ResizeObserver)
+    } catch (err) {
+      uncaught.push(err)
+    }
   }
 }
+/** the CSS box changed size */
+function resizeBox(w: number, h: number) {
+  box = { w, h }
+  for (const o of ResizeObserverDouble.live) o.due = true
+}
+
 /* --------------------------------------------------------------------- the frames */
 
 let clock = 1000
 let nextFrame = 1
 let frames = new Map<number, FrameRequestCallback>()
+/**
+ * what a browser would report as an uncaught error: a callback that throws is reported and the
+ * page goes on, and whatever that callback meant to do after the throw never happens
+ */
+let uncaught: unknown[] = []
 
 /** `n` animation frames: rAF callbacks, then resize observations, as a browser's rendering steps */
 function step(n = 1) {
@@ -161,7 +177,12 @@ function step(n = 1) {
     const due = [...frames.values()]
     frames = new Map()
     act(() => {
-      for (const cb of due) cb(clock)
+      for (const cb of due)
+        try {
+          cb(clock)
+        } catch (err) {
+          uncaught.push(err)
+        }
       for (const o of [...ResizeObserverDouble.live]) o.deliver()
     })
   }
@@ -178,6 +199,7 @@ beforeEach(() => {
   queries = []
   clock = 1000
   frames = new Map()
+  uncaught = []
   recorders.clear()
   // one context per canvas, as a browser hands back the same one on every ask
   HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string) {
@@ -316,5 +338,113 @@ describe('a 2D context taken away and given back', () => {
     loseAndRestore(canvas)
     step(1)
     expect(board(canvas).painted).toBeGreaterThan(0)
+  })
+})
+
+/**
+ * The Lab as App renders it: the page under the shell's scoped boundary, which replaces the WHOLE
+ * page with "That page had a problem" when anything below it throws during React's work, and stays
+ * that way until the visitor goes somewhere else. GpuLab puts no boundary of its own round a toy.
+ */
+function inTheLab(stage: React.ReactNode) {
+  return render(
+    <ErrorBoundary resetKey="lab" scoped>
+      <h2>The Lab</h2>
+      {stage}
+    </ErrorBoundary>,
+  )
+}
+const labStillThere = () => {
+  expect(document.querySelector('h2')?.textContent).toBe('The Lab')
+  expect(document.body.textContent).not.toContain('That page had a problem')
+}
+
+describe('a game that throws', () => {
+  /** quiet the console, and keep what reached it */
+  const said = () => vi.spyOn(console, 'error').mockImplementation(() => {})
+
+  it('keeps its loop when one frame throws, so the game goes on', () => {
+    said()
+    let calls = 0
+    let afterwards = 0
+    render(
+      <CanvasStage
+        make={() => ({
+          frame: () => {
+            calls++
+            if (calls === 5) throw new TypeError('a state the game did not expect')
+            if (calls > 5) afterwards++
+          },
+        })}
+        label="a game"
+      />,
+    )
+    step(10)
+    expect(calls).toBeGreaterThan(5)
+    // one frame for every animation frame after it, as before it
+    afterwards = 0
+    step(20)
+    expect(afterwards).toBe(20)
+    expect(uncaught).toEqual([])
+  })
+
+  it('keeps the Lab page when its very first frame throws, and says so once', () => {
+    const errors = said()
+    inTheLab(
+      <CanvasStage
+        make={() => ({
+          frame: () => {
+            throw new TypeError('every frame of this game throws')
+          },
+        })}
+        label="a broken game"
+      />,
+    )
+    step(30)
+    labStillThere()
+    expect(stageCanvas()).toBeTruthy()
+    expect(uncaught).toEqual([])
+    // thirty frames, thirty throws: one line in the console, not sixty a second
+    expect(errors).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the Lab page when the game cannot be built at all', () => {
+    said()
+    inTheLab(
+      <CanvasStage
+        make={() => {
+          throw new RangeError('this game cannot be built')
+        }}
+        label="a game that never starts"
+      />,
+    )
+    step(10)
+    labStillThere()
+    expect(uncaught).toEqual([])
+  })
+
+  it('a frame drawn for a resize that throws stays inside the stage', () => {
+    said()
+    let drawn = 0
+    render(
+      <CanvasStage
+        make={(_ctx, c) => ({
+          frame: () => {
+            if (c.width !== 437) throw new RangeError('this game was only ever this wide')
+            drawn++
+          },
+        })}
+        label="a game"
+      />,
+    )
+    step(3)
+    resizeBox(512, 291)
+    step(3)
+    expect(uncaught).toEqual([])
+    // and back at the width it can draw, it draws again
+    resizeBox(437, 291)
+    drawn = 0
+    step(3)
+    expect(drawn).toBeGreaterThan(0)
   })
 })
