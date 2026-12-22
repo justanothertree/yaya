@@ -1528,6 +1528,35 @@ describe('before a tab starts a round, a frame about it is kept only from its cl
     expect(runners(all)).toEqual(['dee'])
     expect(heardFrom(cy, DEE, 'snap').length).toBeGreaterThan(0)
   })
+
+  /* ⚠️ THE CHOICE AT THE START IS `takes`, NOT THE ORDER THE CLAIMS CAME IN. Every claim above
+     reaches the slow tab in the order `takes` would rank it, so "the last starter heard wins"
+     passed them all. Here the role leaves Ann and comes back: Ann is heard first and last, and the
+     map keeps her where she was first heard, behind Cy */
+  it('the role leaves a claimant and comes back before a slow tab’s start: it starts holding the newest claim, not the last claimant heard of', async () => {
+    const { ann, cy, dee, all } = await claimBeforeStart()
+    await play(all, 2)
+    ann.hide(true)
+    await run(300)
+    expect(cy.v.referee).toEqual({ e: 2, by: CY })
+    await play(all, 2)
+    cy.hide(true)
+    await run(300)
+    ann.hide(false)
+    await run(300)
+    expect(ann.v.referee).toEqual({ e: 3, by: ANN })
+    expect(refsTo(dee.sock(), 'claim').map((b) => b.t === 'ref' && [b.e, b.by])).toEqual([
+      [1, ANN],
+      [2, CY],
+      [3, ANN],
+    ])
+    startLands()
+    await run(50)
+    expect(dee.v.referee).toEqual({ e: 3, by: ANN })
+    await play(all, 2)
+    expect(runners(all)).toEqual(['ann'])
+    expect(heardFrom(dee, ANN, 'snap').length).toBe(2)
+  })
 })
 
 /** every `snap` the relay delivered, to anybody */
@@ -1547,12 +1576,14 @@ const moveOn = (t: Tab, score: number) =>
 const stoppedOf = (tabs: Tab[]) => tabs.map((t) => [t.owner, t.v.stopped])
 /**
  * Ann on two tabs, the second linked after the first with a LOWER socket id, at a table of Ann and
- * a computer; Bo, who hosts the call's table, watches, and is the only other account in the room
+ * a computer; Bo, who hosts the call's table, watches, and is the only other account in the room.
+ * `alone`: the game server will not have Bo's link, so nobody else's account is in the room
  */
-async function annWithCpu() {
+async function annWithCpu({ alone = false } = {}) {
   const bo = tab('bo', BO)
   const ann = tab('ann', ANN)
   await until(() => bo.v.link.state.k === 'in' && ann.v.link.state.k === 'in', LINK_AFTER_MS + 3000)
+  if (alone) relay.refuse(bo.sock()!, 'lab-full')
   nextBelow(ann.sock()!)
   const ann2 = tab('ann2', ANN)
   await until(() => ann2.v.link.state.k === 'in', LINK_AFTER_MS + 3000)
@@ -1652,6 +1683,41 @@ describe('a game moving inside one account after its countdown, before any snaps
     expect(stoppedOf(all)).toEqual(all.map((t) => [t.owner, null]))
   })
 
+  /* ⚠️ AND THE LINE BETWEEN THEM, AT ITS EDGE. The tests either side take over 1.4 s inside the
+     countdown and 1.9 s past it, so a boundary off by a grace period, or read from another clock,
+     passed them both (measured: 1.5 s late, and 1.5 s early). Each of these hides the running tab
+     a few slices from the end of the countdown its sibling believed, and says which side the
+     takeover landed on before saying what it did */
+  async function hideNearTheEnd(off: number) {
+    const s = await satTwice()
+    await start(s.cy, 1)
+    const go = s.ann2.v.starting!
+    const end = go.at + go.ms
+    await run(end + off - performance.now())
+    const gos = gosDelivered()
+    s.ann.hide(true)
+    await until(() => s.ann2.v.runsHere, 500)
+    const tookAt = performance.now() - end
+    await run(300)
+    return { ...s, tookAt, gos }
+  }
+
+  it('the running tab hides 60 ms before its sibling’s countdown ends: the sibling starts fresh under the same go', async () => {
+    const { ann2, all, tookAt, gos } = await hideNearTheEnd(-60)
+    expect(tookAt).toBeLessThan(0)
+    expect(ann2.g.claims).toEqual([{ n: 1, snap: null }])
+    expect(gosDelivered()).toBe(gos)
+    expect(stoppedOf(all)).toEqual(all.map((t) => [t.owner, null]))
+  })
+
+  it('the running tab hides 30 ms after its sibling’s countdown ends: no first claim, and the round is reported lost', async () => {
+    const { ann2, all, tookAt, gos } = await hideNearTheEnd(30)
+    expect(tookAt).toBeGreaterThan(0)
+    expect(ann2.g.claims).toEqual([])
+    expect(gosDelivered()).toBe(gos)
+    expect(stoppedOf(all)).toEqual(all.map((t) => [t.owner, 'lost']))
+  })
+
   it('another account taking over at the same moment: its toy is handed no claim, and the round is reported lost', async () => {
     const { ann, cy, all } = await sat()
     await start(cy, 1)
@@ -1688,6 +1754,64 @@ describe('a game moving inside one account after its countdown, before any snaps
     ann.step()
     await run(100)
     expect((heardFrom(cy, ANN, 'snap').at(-1)?.b as { s: unknown }).s).toEqual({ score: 6 })
+  })
+
+  /* ⚠️ A PAUSED GAME IS THE GAME ONLY UNTIL THE GAME GOES ON WITHOUT IT. What lets go of it is the
+     claim changing (`!ours`, and the epoch in the pause's key: either is enough) and another
+     snapshot heard. Before a hide paused anything none of it carried weight, and with all of it
+     taken away every other test here stayed green. The first of these fails only with all of it
+     gone, since any one lets go there; the second fails without the snapshot's alone */
+  it('a runner that hid with nobody of its account to take over, while another account played the round on and handed it back: it resumes from the latest snapshot, never its own paused copy', async () => {
+    const { ann, cy, dee, all } = await sat()
+    await start(cy, 1)
+    await play(all, 3)
+    dee.hide(true)
+    await run(300)
+    ann.hide(true)
+    await run(300)
+    expect(cy.v.referee).toEqual({ e: 2, by: CY })
+    expect(cy.g.claims).toEqual([{ n: 1, snap: { score: 3 } }])
+    await play(all, 2)
+    cy.hide(true)
+    await run(300)
+    ann.hide(false)
+    await run(500)
+    expect(ann.v.referee).toEqual({ e: 3, by: ANN })
+    expect(runners(all)).toEqual(['ann'])
+    expect(ann.g.claims).toEqual([
+      { n: 1, snap: null },
+      { n: 1, snap: { score: 5 } },
+    ])
+  })
+
+  /* the snapshot on its own: a new tab of the account, opened while the runner was hidden, plays
+     on under the same claim. ⚠️ Once the first tab is shown again both run (OPEN-DECISIONS 35e),
+     which this does not assert; what it asserts is that the first goes on from the newer game */
+  it('a runner that hid with nobody to take over, while a newer tab of its account played on and snapshotted: shown again, it resumes from that snapshot, never its own paused copy', async () => {
+    const { bo, ann, cy, dee } = await sat()
+    await start(cy, 1)
+    await run(GO_MS)
+    moveOn(ann, 5)
+    await run(300)
+    cy.hide(true)
+    dee.hide(true)
+    await run(300)
+    ann.hide(true)
+    await run(300)
+    const ann2 = tab('ann2', ANN)
+    await until(() => ann2.v.link.state.k === 'in', LINK_AFTER_MS + 3000)
+    await run(BACK_WAIT_MS + 300)
+    expect(runners([bo, ann, cy, dee, ann2])).toEqual(['ann2'])
+    ann2.step()
+    await run(200)
+    expect(heardFrom(bo, ANN, 'snap').map((x) => (x.b as { s: unknown }).s)).toEqual([{ score: 1 }])
+    ann.hide(false)
+    await run(500)
+    expect(ann.g.claims).toEqual([
+      { n: 1, snap: null },
+      { n: 1, snap: { score: 1 } },
+    ])
+    expect(ann.g.score).toBe(1)
   })
 
   it('a tab that hid while its sibling took the game over never goes on with its own copy when it runs again', async () => {
@@ -1811,5 +1935,29 @@ describe('a game moving inside one account after its countdown, before any snaps
     expect(ann.g.score).toBe(5)
     expect(ann2.g.claims).toEqual([{ n: 1, snap: null }])
     expect(gosDelivered()).toBe(gos)
+  })
+
+  /* and a hide there hands nothing to the other tab, which cannot hear the game: the hidden one
+     keeps its copy paused. Handed over, it came back as a move and the round was reported lost */
+  it('one person alone on two tabs, one hidden and shown again after the countdown: it goes on where it was, and the other’s copy is untouched', async () => {
+    const { ann, ann2 } = await annWithCpu({ alone: true })
+    const both = [ann, ann2]
+    await start(ann, 1)
+    expect(runners(both)).toEqual(['ann', 'ann2'])
+    await run(GO_MS)
+    moveOn(ann, 5)
+    moveOn(ann2, 3)
+    await run(300)
+    ann.hide(true)
+    await run(300)
+    expect(runners(both)).toEqual(['ann2'])
+    ann.hide(false)
+    await run(300)
+    expect(stoppedOf(both)).toEqual(both.map((t) => [t.owner, null]))
+    expect(runners(both)).toEqual(['ann', 'ann2'])
+    expect(ann.g.claims).toEqual([{ n: 1, snap: null }])
+    expect(ann.g.score).toBe(5)
+    expect(ann2.g.claims).toEqual([{ n: 1, snap: null }])
+    expect(ann2.g.score).toBe(3)
   })
 })
