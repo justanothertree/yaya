@@ -2389,8 +2389,9 @@ say what changed.
   own socket. Claims are kept per claimant, and the winner among the starters is chosen at the
   start.
 - Catch 2: a game moving between one account's tabs after the countdown, with no snapshot heard,
-  loses the round instead of starting again from nothing. A runner that hides with nobody able to
-  take over goes on in place when shown again.
+  loses the round instead of starting again from nothing. With nobody else's account in the room
+  nothing moves, and each tab runs a copy of its own as before. A runner that hides with no other
+  tab of its account able to take over goes on in place when shown again.
 
 None of it is reachable yet: `LIVE_TOYS` is empty, and only the DEV probe mounts the hook. So
 nothing below costs anybody anything until the step that turns live tables on. Each item is a

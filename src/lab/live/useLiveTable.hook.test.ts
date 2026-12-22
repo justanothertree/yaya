@@ -1545,6 +1545,24 @@ const moveOn = (t: Tab, score: number) =>
   )
 /** each tab's stopped, named, so a failure says whose */
 const stoppedOf = (tabs: Tab[]) => tabs.map((t) => [t.owner, t.v.stopped])
+/**
+ * Ann on two tabs, the second linked after the first with a LOWER socket id, at a table of Ann and
+ * a computer; Bo, who hosts the call's table, watches, and is the only other account in the room
+ */
+async function annWithCpu() {
+  const bo = tab('bo', BO)
+  const ann = tab('ann', ANN)
+  await until(() => bo.v.link.state.k === 'in' && ann.v.link.state.k === 'in', LINK_AFTER_MS + 3000)
+  nextBelow(ann.sock()!)
+  const ann2 = tab('ann2', ANN)
+  await until(() => ann2.v.link.state.k === 'in', LINK_AFTER_MS + 3000)
+  await run(300)
+  ann.do({ t: 'sit', chair: 0 })
+  await run(1200)
+  ann.do({ t: 'cpu', chair: 1, level: 1 })
+  await run(1200)
+  return { bo, ann, ann2, all: [bo, ann, ann2] }
+}
 
 /**
  * Evan's audit, catch 2: a change of runner inside one account claims nothing, so the epoch stays
@@ -1715,5 +1733,52 @@ describe('a game moving inside one account after its countdown, before any snaps
       { n: 1, snap: null },
       { n: 1, snap: { score: 2 } },
     ])
+  })
+
+  /* ⚠️ WITH NOBODY ELSE IN THE ROOM NOTHING CROSSES BETWEEN ONE PERSON'S TABS, so a tab that starts
+     running then is starting a copy of its own, never taking a game over: the "one person alone"
+     test above. Counted as a move, it reported lost the round the other tab was still playing */
+  it('the only other account’s link blips: alone, the sibling runs a copy of its own, nothing is reported, and once they are back only the older runs', async () => {
+    const { bo, ann, ann2, all } = await annWithCpu()
+    await start(ann, 1)
+    expect(runners(all)).toEqual(['ann'])
+    await run(GO_MS)
+    moveOn(ann, 5)
+    await run(300)
+    expect(snapsDelivered()).toBe(0)
+    const gos = gosDelivered()
+    relay.cut(bo.sock()!)
+    await until(() => bo.v.link.state.k !== 'in', 500)
+    await run(100)
+    expect(stoppedOf(all)).toEqual(all.map((t) => [t.owner, null]))
+    expect(runners(all)).toEqual(['ann', 'ann2'])
+    expect(ann2.g.claims).toEqual([{ n: 1, snap: null }])
+    await until(() => bo.v.link.state.k === 'in', 10_000)
+    await run(BACK_WAIT_MS + 300)
+    expect(runners(all)).toEqual(['ann'])
+    expect(ann.g.claims).toEqual([{ n: 1, snap: null }])
+    expect(ann.g.score).toBe(5)
+    expect(stoppedOf(all)).toEqual(all.map((t) => [t.owner, null]))
+    expect(gosDelivered()).toBe(gos)
+  })
+
+  it('the only other account closes its toy: each of the account’s tabs runs a copy of its own, and nothing is reported', async () => {
+    const { bo, ann, ann2 } = await annWithCpu()
+    await start(ann, 1)
+    await run(GO_MS)
+    moveOn(ann, 5)
+    await run(300)
+    expect(snapsDelivered()).toBe(0)
+    const gos = gosDelivered()
+    call.set('bo', { toy: null })
+    bo.unmount()
+    await run(1500)
+    const left = [ann, ann2]
+    expect(stoppedOf(left)).toEqual(left.map((t) => [t.owner, null]))
+    expect(runners(left)).toEqual(['ann', 'ann2'])
+    expect(ann.g.claims).toEqual([{ n: 1, snap: null }])
+    expect(ann.g.score).toBe(5)
+    expect(ann2.g.claims).toEqual([{ n: 1, snap: null }])
+    expect(gosDelivered()).toBe(gos)
   })
 })

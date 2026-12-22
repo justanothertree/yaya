@@ -2841,7 +2841,8 @@ Each one line to overturn.
 34. **A round's start takes the winning claim among its starters' own**, chosen at the start and
     not as each arrived; a watcher's claim is never taken.
 35. **A game moving between one account's tabs after the countdown, with no snapshot heard, loses
-    the round**, as when another account takes over; during the countdown it starts under it.
+    the round**, as when another account takes over; during the countdown it starts under it. With
+    nobody else's account in the room nothing moves: each tab runs a copy of its own, as before.
 36. **A runner that hides with no other tab of its account able to take over keeps its game**, and
     goes on in place when shown again, as after its own link blips.
 37. **A tab that believed no countdown counts the game as begun once it has seen it on another

@@ -86,16 +86,18 @@ import type { Body } from './wire'
  * a socket in my own labin's `who` is older than mine, one that arrives as `lab-here` is newer.
  * Socket ids are random, so "the lowest id" would hand a running game to a reload, which has no
  * snapshot. A change of runner inside my account is a local handover: the new runner resumes from
- * the latest snapshot it has heard, like everybody else, and with none heard it is a first run
- * only during the countdown it believed. After that, or when it believed no `go` and has seen the
- * game on another socket of mine, there is nothing to resume from and the round is reported lost,
- * as when another account takes over with no snapshot. A tab that hides while it runs, with no
- * other socket of mine to take the round, keeps its game and goes on in place when shown again,
- * as after its own link blips. ⚠️ ONE EDGE: WITH NOBODY ELSE'S ACCOUNT
- * IN THE ROOM (one person alone with computers), the relay forwards nothing between that person's
- * tabs (labDoor.mjs's reachesAnother), so no away and no snapshot crosses, and each visible tab
- * runs its own copy; the call takes the first `over`. Once anybody else is let in, only the oldest
- * keeps running.
+ * the latest snapshot it has heard, like everybody else. With none heard, the game has begun once
+ * the `go` this tab believed is over, or, believing none, once this tab has followed another
+ * socket of mine this round; a move then has nothing to resume from and the round is reported
+ * lost, as when another account takes over with no snapshot. Before that it is a first run: under
+ * the `go` it believed, or, believing none and having followed no socket of mine, with a `go` of
+ * its own (OPEN-DECISIONS 35c). A tab that hides while it runs, with no other socket of mine to
+ * take the round, keeps its game and goes on in place when shown again, as after its own link
+ * blips. ⚠️ ONE EDGE: WITH NOBODY ELSE'S ACCOUNT IN THE ROOM (one person alone with computers),
+ * the relay forwards nothing between that person's tabs (labDoor.mjs's reachesAnother), so no away
+ * and no snapshot crosses, and each visible tab runs its own copy, which is never a move: with
+ * nothing paused and no snapshot it is a first run, whatever the countdown. The call takes the
+ * first `over`. Once anybody else is let in, only the oldest keeps running.
  *
  * ⚠️ A TAB WHOSE LINK HAS JUST COME INTO THE ROOM HANDS NOTHING OVER FOR BACK_WAIT_MS (1 s). That
  * is the timer referee.ts leaves to step 6 ("waiting a back's round trip first"), and the code
@@ -670,9 +672,12 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
        every tab counted down again (Evan's audit, catch 2). So the game has begun once the `go`
        this tab believed is over, or, believing none, once this tab has seen it on another
        socket of mine. A move with nothing to resume from is then lost, as when another account
-       takes over */
+       takes over. ⚠️ NEVER WITH NOBODY ELSE IN THE ROOM: then nothing crosses between my tabs,
+       each runs a copy of its own, and a tab that starts running is starting its own copy, not
+       taking the game over. Counted as begun there, a tab left alone when the only other account
+       blipped or closed its toy reported lost the round my other tab was still playing */
     const go = r.go?.n === n ? r.go : null
-    const begun = go ? performance.now() >= go.at + go.ms : r.sibling === n
+    const begun = others && (go ? performance.now() >= go.at + go.ms : r.sibling === n)
     const fresh = held.ep.e === 1 && r.snap === null && !begun
     if (r.paused === `${n}:${held.ep.e}`) {
       /* my own link came back, or my tab was shown again, with nobody else having taken the
