@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { BRUSHES } from './morph'
 import { MAX_KEYS } from './morphClock'
 import { GHOST, ghostDash, ghostsOf } from './morphOnion'
+import { PALETTE } from './morphTint'
 
 /* every pad of every morph there can be: two keyframes to eight */
 const morphs = Array.from({ length: MAX_KEYS - 1 }, (_, k) => k + 2)
@@ -50,12 +51,40 @@ describe('which keyframes a pad ghosts', () => {
   })
 })
 
+/** WCAG 2's relative luminance and contrast ratio, from the definition, of 0–255 sRGB colours */
+const luminance = (rgb: readonly number[]) => {
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a: readonly number[], b: readonly number[]) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
 describe('how a ghost is drawn', () => {
-  it('keeps both ghosts faint beside the pad’s own ink, which is drawn whole', () => {
-    for (const g of [GHOST.before, GHOST.after]) {
-      expect(g.alpha).toBeGreaterThan(0.15)
-      expect(g.alpha).toBeLessThanOrEqual(0.5)
-    }
+  /**
+   * ⚠️ FAINT, BUT NOT SO FAINT IT CANNOT BE LINED UP WITH ON A PHONE. Asked as a person sees it:
+   * each tint laid at its ghost's alpha over the pad's dark (lab.css's #05050d, under the clear
+   * canvas), against that dark. At 0.3 the drawing before was under 2:1 for Coral (1.65), Rose and
+   * Lilac — the dimmest thing on a pad — so every tint's ghost must clear 2:1, and stay under half
+   * its own ink's ratio, so the pad's own drawing stands well clear of either ghost.
+   */
+  it('keeps every tint’s ghost visible against the pad, and well clear of its own ink', () => {
+    const pad = [5, 5, 13]
+    for (const { name, rgb } of PALETTE)
+      for (const [kind, alpha] of [
+        ['before', GHOST.before.alpha],
+        ['after', GHOST.after.alpha],
+      ] as const) {
+        const laid = rgb.map((c, i) => Math.round(pad[i] + (c - pad[i]) * alpha))
+        expect(contrast(laid, pad), `${name}, ${kind}`).toBeGreaterThanOrEqual(2)
+        expect(contrast(laid, pad), `${name}, ${kind}`).toBeLessThanOrEqual(contrast(rgb, pad) / 2)
+      }
+    /* a dash is mostly gap, so the drawing after is given more to read as equal */
+    expect(GHOST.after.alpha).toBeGreaterThan(GHOST.before.alpha)
   })
 
   it('dashes the drawing after with gaps that show at every brush, on the smallest pad and the largest', () => {

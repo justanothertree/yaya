@@ -2674,15 +2674,20 @@ said at the lift, since the live line already says what a stroke did. **Alternat
 1 stroke, mirrored"; or count presses rather than strokes, which would make 64 presses read as a
 full pad of 64.
 
-**38e.** The drawing before is drawn as it was, at 30 percent; the drawing after is dashed, at 42
+**38e.** The drawing before is drawn as it was, at 40 percent; the drawing after is dashed, at 50
 percent (a dash is less ink than a line, so it is given more to read as equal), each in its own
-keyframe's tint. A tap after is a dashed ring where a tap before is a disc. The difference is a
-shape so it survives two neighbours in the same tint and a reader who cannot tell the tints apart.
-Ghosts sit UNDER the pad's own ink, which covers them; the mirror's line sits under it too. Both
-are canvases or spans of their own, aria-hidden and untouchable, and the pad canvas paints on a
-clear background now, with the dark on the sheet behind. **Alternatives:** the after ghost in a
-lighter alpha only (colour alone, which is what the brief ruled out); ghosts over the ink, which
-read better on a busy pad and hide the stroke being drawn; the line over the ink.
+keyframe's tint. They were 30 and 42 until a review on 22 Dec 2026 measured the drawing before under
+2:1 against the pad for Coral (1.65), Rose and Lilac, too faint to line a shape up with on a phone
+in daylight; now every tint's ghost is 2.1:1 to 4.7:1 against the pad's dark, and under half its own
+ink's 8.3:1 to 17.3:1, which `morphOnion.test.ts` asks of each tint. A tap after is a dashed ring
+where a tap before is a disc. The difference is a shape so it survives two neighbours in the same
+tint and a reader who cannot tell the tints apart. Ghosts sit UNDER the pad's own ink, which covers
+them; the mirror's line sits under it too. Both are canvases or spans of their own, aria-hidden and
+untouchable, and the pad canvas paints on a clear background now, with the dark on the sheet behind.
+**Alternatives:** the after ghost in a lighter alpha only (colour alone, which is what the brief
+ruled out); ghosts over the ink, which read better on a busy pad and hide the stroke being drawn;
+the line over the ink; the first 30 and 42 percent, further from the ink and lost in daylight for
+the warm tints.
 
 **38f.** While either switch is on, a line of words under them says what each does: "Ghosts under
 each pad: [a line] solid is the drawing before it, [a dashed line] dashed the drawing after." and

@@ -21,10 +21,14 @@ export function ghostsOf(
  * How each ghost is drawn. ⚠️ TOLD APART BY SHAPE, NOT ONLY BY COLOUR (each is in its own keyframe's
  * tint, and two neighbours can share one): the drawing before is solid, the drawing after is
  * dashed. The after is a little less faint, because a dash is mostly gap.
+ * ⚠️ AND FAINT ENOUGH TO BE A GHOST, NOT SO FAINT IT IS GONE. At 0.3 the drawing before read under
+ * 2:1 against the pad for Coral (1.65), Rose and Lilac — on a phone in daylight, nothing to line a
+ * shape up with. At 0.4 and 0.5 every tint's ghost is 2.1:1 to 4.7:1 against the pad's dark,
+ * where its own ink is 8.3:1 to 17.3:1 (morphOnion.test.ts asks it of each tint).
  */
 export const GHOST = {
-  before: { alpha: 0.3 },
-  after: { alpha: 0.42 },
+  before: { alpha: 0.4 },
+  after: { alpha: 0.5 },
 } as const
 
 /**
