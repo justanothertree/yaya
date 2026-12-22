@@ -2,7 +2,8 @@
 /**
  * What the Lab's 2D games put on their canvas, frame by frame (CanvasStage.tsx): that a board
  * changed before the first move is the board on screen, that a tap lands where the board on screen
- * says it will, and that two players at one keyboard each see the column they are on.
+ * says it will, that two players at one keyboard each see the column they are on, and that a game
+ * at rest paints nothing while a game in motion paints every frame.
  *
  * ⚠️ HAPPY-DOM HAS NO CANVAS, so the 2D context here is a stand-in that records every call, and
  * frames are stepped by hand through a queued requestAnimationFrame. A "picture" is everything
@@ -11,13 +12,18 @@
  *
  * Every expectation comes from the world rather than from the drawing code's arithmetic: the
  * columns and rows a size button names, the dots an n-by-n board has, the colour the scoreboard
- * gives a player, the proportions of the arena chosen. The geometry a tap is aimed with is read
- * back off the picture itself, so the test shares no sum with the code that maps the tap.
+ * gives a player, the proportions of the arena chosen, a board that looks as it did before a ball
+ * crossed it. The geometry a tap is aimed with is read back off the picture itself, so the test
+ * shares no sum with the code that maps the tap.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DotsDemo } from './DotsDemo'
 import { FourRowDemo } from './FourRowDemo'
+import { LanderDemo } from './LanderDemo'
+import { LevelsDemo } from './LevelsDemo'
+import { PegDropDemo } from './PegDropDemo'
+import { TimeTrialDemo } from './TimeTrialDemo'
 import { TrailsDemo } from './TrailsDemo'
 import { ARENAS, COLOURS } from './trails'
 
@@ -299,5 +305,99 @@ describe('Four in a row, two players at one keyboard', () => {
     fireEvent.keyDown(grid, { key: 'ArrowLeft' })
     frames(2)
     expect(cursor(second)).toEqual({ waiting: 1, framed: 1 })
+  })
+})
+
+/* ── at rest and in motion (audit games-b-5) ───────────────────────────────────────────────── */
+
+describe('a game at rest paints nothing, and a game in motion paints every frame', () => {
+  it('Level maker: a still room is not painted again until a move changes it', () => {
+    render(<LevelsDemo />)
+    frames(5)
+    let m = rec.calls.length
+    frames(60)
+    expect(pictures(m)).toHaveLength(0)
+
+    // a turn spent waiting is a move: the count goes up, and the room is painted for it
+    const room = document.querySelector<HTMLElement>('.lv-room')!
+    m = rec.calls.length
+    fireEvent.keyDown(room, { key: ' ' })
+    frames(3)
+    expect(document.querySelector('.lv-room .lab-score')?.textContent).toMatch(/^1 moves/)
+    expect(pictures(m)).toHaveLength(1)
+    m = rec.calls.length
+    frames(60)
+    expect(pictures(m)).toHaveLength(0)
+  })
+
+  it('Peg drop: a ball is painted every frame it falls, and the board after it is as before', () => {
+    render(<PegDropDemo />)
+    // a landing rings a bell, and there is no audio here
+    fireEvent.click(screen.getByRole('button', { name: 'Sound' }))
+    frames(5)
+    const empty = onScreen()
+    expect(empty.length).toBeGreaterThan(0)
+    let m = rec.calls.length
+    frames(60)
+    expect(pictures(m)).toHaveLength(0)
+
+    m = rec.calls.length
+    fireEvent.click(screen.getByRole('button', { name: /Drop/ }))
+    frames(30)
+    expect(pictures(m)).toHaveLength(30)
+    // and on until it has landed, faded and the slot it lit has gone dark: a few seconds at most
+    frames(600)
+    m = rec.calls.length
+    frames(60)
+    expect(pictures(m)).toHaveLength(0)
+    const strip = (p: Call[]) => p.map((c) => [c.fn, c.args, c.fill, c.alpha])
+    expect(strip(onScreen())).toEqual(strip(empty))
+  })
+
+  it('Lander: waiting, nothing is painted; flying, every frame; come down, nothing again', () => {
+    render(<LanderDemo />)
+    frames(5)
+    let m = rec.calls.length
+    frames(60)
+    expect(pictures(m)).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: /Launch/ }))
+    m = rec.calls.length
+    frames(30, 33)
+    expect(pictures(m)).toHaveLength(30)
+    // let it fall, engine off, until it is down one way or the other
+    const line = () => document.querySelector('.mc-line')?.textContent ?? ''
+    for (let i = 0; i < 3000 && /^Flying/.test(line()); i++) {
+      m = rec.calls.length
+      frames(1, 33)
+    }
+    expect(line()).toMatch(/^(Landed|Crashed)/)
+    // the frame it came down in shows it down
+    expect(pictures(m)).toHaveLength(1)
+    m = rec.calls.length
+    frames(60)
+    expect(pictures(m)).toHaveLength(0)
+  })
+
+  it('Time trial: paused, nothing is painted; driving, every frame; paused again, nothing', () => {
+    render(<TimeTrialDemo />)
+    frames(5)
+    let m = rec.calls.length
+    frames(60)
+    expect(pictures(m)).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '▶ Drive' }))
+    m = rec.calls.length
+    frames(30)
+    expect(pictures(m)).toHaveLength(30)
+
+    // paused, it is painted once more, to say so, and then left
+    fireEvent.click(screen.getByRole('button', { name: '⏸ Pause' }))
+    m = rec.calls.length
+    frames(60)
+    expect(pictures(m)).toHaveLength(1)
+    expect(
+      pictures(m)[0].some((c) => c.fn === 'fillText' && /^Paused/.test(String(c.args[0]))),
+    ).toBe(true)
   })
 })
