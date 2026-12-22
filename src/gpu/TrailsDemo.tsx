@@ -157,8 +157,6 @@ export function TrailsDemo() {
   winsRef.current = wins
   const swipe = useRef<{ x: number; y: number } | null>(null)
   const view = useRef<View | null>(null)
-  const timer = useRef(0)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
   useEffect(() => {
     const hide = () => {
       if (document.hidden && phaseRef.current === 'play') setPhase('paused')
@@ -176,7 +174,6 @@ export function TrailsDemo() {
     m.round = round
   }
   const newMatch = (s: Saved = saved) => {
-    window.clearTimeout(timer.current)
     match.current = {
       level: s.level,
       size: s.size,
@@ -364,6 +361,7 @@ export function TrailsDemo() {
           make={(ctx, c) => {
             let acc = 0
             let key = ''
+            let lastArena: Arena | null = null
             return {
               frame: (dt) => {
                 const a = arena.current
@@ -426,8 +424,13 @@ export function TrailsDemo() {
                           ? 'Match over — tap for another'
                           : ''
                 const k = `${c.width}x${c.height}|${a.ticks}|${ph}|${s.colour}|${s.glow}|${sparks.current.length}`
-                if (k === key) return
+                /* ⚠️ EVERY ROUND IS A NEW ARENA (a ride only ever adds to one, and counts it in
+                   ticks), so the object says whether it is the one on screen. The key alone
+                   cannot: a new size, layout or number of rivals picked before the first ride
+                   is still tick 0 and still 'ready', so the old arena stayed drawn until it. */
+                if (k === key && a === lastArena) return
                 key = k
+                lastArena = a
                 view.current = draw(
                   ctx,
                   c.width,
