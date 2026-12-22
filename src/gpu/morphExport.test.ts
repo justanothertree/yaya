@@ -48,9 +48,10 @@ vi.mock('./morph', async (importActual) => {
   const actual = await importActual<typeof import('./morph')>()
   return {
     ...actual,
-    inkField: (s: Float32Array, size: number, out?: Float32Array, from = 0, to = size) => {
+    inkField: (...args: Parameters<typeof actual.inkField>) => {
+      const [, size, , from = 0, to = size] = args
       rows.done += to - from
-      return actual.inkField(s, size, out, from, to)
+      return actual.inkField(...args)
     },
   }
 })
