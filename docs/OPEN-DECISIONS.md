@@ -2400,3 +2400,24 @@ the stack trace under the error names the file, and that would settle it.**
 
 **One default to overturn if you disagree:** the squashed sentence stays for **eight seconds** after
 the last time it was true, so a song with one loud place in its loop does not blink it on and off.
+
+## 36. Leaving the Instrument while it works (21 Dec 2026)
+
+Found in an audit of the room's audio, and fixed on `instrument/leave-means-leave`:
+
+- **Leaving during ⬇ Stems** went on playing the song, a part at a time, over the next page, and a
+  loop that had been playing before was started again with nothing there to stop it. A cancelled
+  ⬇ Export song did the second half of that.
+- **After ⬇ Stems, ↶ muted parts**, because each solo was recorded as an edit. A reload in the middle
+  opened the song with all but one part silent.
+- **A take still opening** played over the next page, and two pressed close together both played.
+- **Allowing the microphone after leaving** turned it on with nothing on screen to stop it.
+- **The health meter's processor** never ended: one more kept running for each visit to the room.
+
+**One default to overturn if you disagree:** leaving during ⬇ Stems throws away the parts already
+recorded, as leaving during an export does. Nothing is left on screen to hand them over with. The
+alternative is to finish quietly, which has to play the song out loud over wherever you went.
+
+**Not verified:** sound coming back on an iPhone after a phone call or Siri. Safari has its own word
+for a context stopped that way, and a press now wakes it from that as well; only a real iPhone can
+show it.

@@ -90,6 +90,7 @@ import {
   subscribeLoop,
   hushScheduled,
 } from '../audio/looper'
+import { leaveRoom } from '../audio/roomVisit'
 import { benchTroubleText, openWorkbench } from '../audio/workbench'
 import { useNoPullToRefresh } from '../hooks/useNoPullToRefresh'
 import { redo, startHistory, undo } from '../audio/history'
@@ -990,6 +991,8 @@ export function InstrumentRoom({
          committing notes to a context that has gone — the one leak this feature could have,
          and the reason the runner owns a `stop` at all. */
       hands.dispose()
+      /* before the loop stops: a bounce or an export still running must not start it again */
+      leaveRoom()
       stopLoop()
       closeSynth()
     },
