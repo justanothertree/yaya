@@ -3,12 +3,19 @@
  * Lab toys that grew wider than a phone, found by the Lab audit's sweeps at 320 and 375.
  *
  * A toy's column takes its width from the widest thing in it that will not wrap, and the canvas
- * follows the column: so one line that cannot wrap makes the whole toy wider than the room, the
- * page scroll sideways (a touch phone zooms out instead) and the canvas clear itself for the new
- * size.
+ * follows the column: so one line that cannot wrap, or one row that cannot shrink below its words,
+ * makes the whole toy wider than the room, the page scroll sideways (a touch phone zooms out
+ * instead) and the canvas clear itself for the new size.
  *
  * ⚠️ HAPPY-DOM LAYS NOTHING OUT, as fit320.test.tsx says at length, so no box is measured here.
- * Playwright measured them before and after; this asks what the layout is made FROM.
+ * Playwright measured them before and after; this asks what the layout is made FROM, against the
+ * phone's own shape:
+ *   - the room: `.lab`'s content box, measured: 24 px a side, so 272 at 320 and 327 at 375.
+ *   - the helm's longest word, "Starboard", in the pads' type: a `.btn` keeps the browser's own
+ *     control font, which Chromium here sets in Arial at 13⅓ px, at weight 600, drawn bold. Arial
+ *     Bold's advances for S t a r b o a r d are 667 333 556 389 611 611 556 389 611 thousandths of
+ *     an em, 4.723 em in all: 62.97 px, and Chromium measured 62.95. A phone's own system font
+ *     will differ by a little either way.
  *
  * ⚠️ AND, as fit320 found, it drops a declaration that breaks across lines and keeps an element's
  * computed style across a change of viewport: so the sheet goes in on one line, and every width
@@ -44,6 +51,19 @@ type HappyWindow = { happyDOM: { setViewport: (v: { width: number; height: numbe
 const at = (width: number) =>
   (window as unknown as HappyWindow).happyDOM.setViewport({ width, height: 812 })
 
+/** `.lab`'s content box: the page keeps 24 px a side at every phone width */
+const room = (width: number) => width - 2 * 24
+/** "Starboard" in Arial Bold at 13⅓ px: 4.723 em */
+const STARBOARD = 4.723 * (40 / 3)
+/** the root size on a phone: index.css's clamp floor, 16 px from 320 to past 375 */
+const REM = 16
+
+/** a computed length in px; happy-dom leaves rem as written */
+function px(v: string): number {
+  const m = /^(-?\d*\.?\d+)(px|rem)$/.exec(v.trim())
+  if (!m) throw new Error(`not a plain length: ${v}`)
+  return parseFloat(m[1]) * (m[2] === 'rem' ? REM : 1)
+}
 const style = (e: Element | null) => {
   if (!e) throw new Error('not rendered')
   return getComputedStyle(e)
@@ -53,10 +73,12 @@ let sheet: HTMLStyleElement
 beforeEach(() => {
   sheet = document.head.appendChild(document.createElement('style'))
   sheet.textContent = labCss.replace(/\s+/g, ' ')
+  document.documentElement.style.fontSize = `${REM}px`
 })
 afterEach(() => {
   cleanup()
   sheet.remove()
+  document.documentElement.removeAttribute('style')
   at(1024)
 })
 
@@ -109,4 +131,64 @@ describe('a score line that can become a sentence', () => {
       expect(lines).toHaveLength(1)
       expect(style(lines[0]).whiteSpace).toBe('normal')
     })
+})
+
+describe("Crossing's helm", () => {
+  /** the helm at a width: how its four pads are laid out, and the lengths they are made from */
+  function helm(width: number) {
+    at(width)
+    mount(CrossingDemo)
+    const row = document.querySelector('.crossing-helm')
+    const pads = [...row!.querySelectorAll('button')]
+    const s = style(row)
+    const gap = px(s.columnGap || s.gap.split(' ').pop()!)
+    return {
+      pads: pads.map((b) => b.textContent!.trim()),
+      display: s.display,
+      columns: s.gridTemplateColumns,
+      wrap: s.flexWrap,
+      gap,
+      pad: px(style(pads[3]).paddingLeft),
+      /** a pad's width with four to a row: a quarter of the room, less the gaps between them */
+      quarter: (room(width) - 3 * gap) / 4,
+    }
+  }
+
+  /**
+   * ⚠️ A WORD WIDER THAN ITS PAD STARTS AT THE PAD'S START PADDING AND RUNS OUT OF THE OTHER SIDE,
+   * so a pad holds "Starboard" when its start padding and the word fit across it.
+   */
+  const holds = (padWidth: number, pad: number) => pad + STARBOARD <= padWidth
+
+  for (const width of [320, 360])
+    it(`at ${width}, puts its four pads two a row, as one row cannot hold its words`, () => {
+      const h = helm(width)
+      expect(holds(h.quarter, h.pad)).toBe(false)
+      // so two a row, in the order they are read, each on its own side: port on the left and
+      // starboard on the right, full ahead in the top row and slow in the bottom one
+      expect(h.display).toBe('grid')
+      expect(h.columns).toBe('1fr 1fr')
+      expect(h.pads).toEqual(['◀ Port', '⏫ Full ahead', '⏬ Slow', 'Starboard ▶'])
+      // and two a row holds the word with its padding on both sides
+      expect(2 * h.pad + STARBOARD).toBeLessThanOrEqual((room(width) - h.gap) / 2)
+    })
+
+  /*
+   * 375 is where four in a row first hold the word, and only just: its end meets the pad's far edge
+   * (Arial's own figures put it 0.02 px over; Chromium measured the pad's scrollWidth and
+   * clientWidth both 76). That row is kept, as it was, from there up.
+   */
+  it("at 375, is the one row it was, the word meeting its pad's far edge", () => {
+    const h = helm(375)
+    expect(h.pad + STARBOARD - h.quarter).toBeCloseTo(0, 1)
+    expect(h.display).toBe('flex')
+    expect(h.wrap).toBe('nowrap')
+  })
+
+  it('at 390, is the one row it was, with room to spare', () => {
+    const h = helm(390)
+    expect(holds(h.quarter, h.pad)).toBe(true)
+    expect(h.display).toBe('flex')
+    expect(h.wrap).toBe('nowrap')
+  })
 })
