@@ -31,7 +31,9 @@ const BRUSH_IDS = Object.keys(BRUSHES) as BrushKind[]
  *
  * ⚠️ CHOOSING A SPECIES SCATTERS FRESH SEEDS FOR IT. A field grown under one rule is noise to
  * another: it mostly dies within a second or bursts into a lattice, and either way says nothing
- * about the species just picked. docs/OPEN-DECISIONS.md §40 records the call.
+ * about the species just picked. docs/OPEN-DECISIONS.md §40 records the call. So the wipe is
+ * said aloud and in the hint, and pressing the species already chosen does nothing: Scatter is
+ * the one way to re-seed on purpose.
  */
 export function LeniaDemo({ running, setRunning, onAdapter }: Props) {
   const engineRef = useRef<LeniaEngine | null>(null)
@@ -59,13 +61,19 @@ export function LeniaDemo({ running, setRunning, onAdapter }: Props) {
   /** where each finger or the mouse last painted, in cells, so a drag lays a line */
   const held = useRef(new Map<number, readonly [number, number]>())
 
+  /* ⚠️ NOTHING REACHES THE ENGINE UNLESS THE STAGE IS LIVE. Behind LabStage's veil the device has
+     reported an error (and LabStage's loop has stopped feeding it) or been taken away, and a key
+     or a stroke must not go on submitting work to it. The controls go with the veil; the room's
+     keys and the canvas's pointer do not, so they ask here. */
+  const engine = () => (live ? engineRef.current : null)
+
   /* a still field does not draw itself, so anything that changes it must */
   const redraw = () => {
-    if (!runningRef.current) engineRef.current?.frame(false, i)
+    if (!runningRef.current) engine()?.frame(false, i)
   }
 
   const paintAt = (e: PointerEvent<HTMLCanvasElement>, first: boolean) => {
-    const eng = engineRef.current
+    const eng = engine()
     if (!eng) return
     const r = e.currentTarget.getBoundingClientRect()
     const { cols, rows } = eng.grid
@@ -88,25 +96,28 @@ export function LeniaDemo({ running, setRunning, onAdapter }: Props) {
     toggle: () => setRunning((r) => !r),
     step: () => {
       if (runningRef.current) return
-      engineRef.current?.stepOnce()
+      engine()?.stepOnce()
       redraw()
     },
     scatter: () => {
-      engineRef.current?.scatter(SPECIES[species])
+      engine()?.scatter(SPECIES[species])
       redraw()
       setNote(`Fresh seeds scattered for ${SPECIES[species].name}.`)
     },
     clear: () => {
-      engineRef.current?.clear()
+      engine()?.clear()
       redraw()
       setNote('The field is empty.')
     },
     species: (id: SpeciesId) => {
+      if (id === species) return
       setSpecies(id)
       i.species = SPECIES[id]
-      engineRef.current?.scatter(SPECIES[id])
+      engine()?.scatter(SPECIES[id])
       redraw()
-      setNote(`${SPECIES[id].name}: ${SPECIES[id].says}`)
+      setNote(
+        `${SPECIES[id].name}: the field is wiped and fresh seeds scattered. ${SPECIES[id].says}`,
+      )
     },
     palette: (k: number) => {
       setPalette(k)
@@ -122,7 +133,7 @@ export function LeniaDemo({ running, setRunning, onAdapter }: Props) {
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     // a key meant for a control inside (Space on a button) is that control's
-    if (e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
+    if (!live || e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
     const k = e.key.toLowerCase()
     if (k === ' ') act.toggle()
     else if (k === 'n' || k === 'arrowright') act.step()
@@ -252,8 +263,8 @@ export function LeniaDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <p className="muted lab-hint">
-          {BRUSHES[brush].does} {SPECIES[species].says}{' '}
-          {running ? 'Pause to step one generation at a time. ' : ''}
+          {BRUSHES[brush].does} {SPECIES[species].says} Picking another species starts the field
+          afresh. {running ? 'Pause to step one generation at a time. ' : ''}
           {grid.cols.toLocaleString()} × {grid.rows.toLocaleString()} cells, {speed}{' '}
           {speed === 1 ? 'step' : 'steps'} a frame.
           {/* a phone has no keys to press, so it is not told about them */}

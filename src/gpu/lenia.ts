@@ -220,7 +220,7 @@ export const SPECIES = {
   },
   coral: {
     name: 'Coral',
-    says: 'Grows out from every seed until a reef of worms and cells covers the pond, then shifts.',
+    says: 'Grows out from every seed until a reef of worms and cells covers the field, then shifts.',
     R: 13,
     beta: [0.5, 1],
     T: 10,

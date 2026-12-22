@@ -90,6 +90,7 @@ function fakeGpu() {
     if (kind === 'webgpu') return { configure() {}, unconfigure() {} }
     return (plain as (...a: unknown[]) => unknown).call(this, kind, ...rest)
   } as typeof plain)
+  return device
 }
 
 function Room({ start = false }: { start?: boolean }) {
@@ -106,8 +107,10 @@ const pressed = (group: string) =>
 const status = () => document.querySelector('[aria-live="polite"]')?.textContent
 const canvas = () => document.querySelector('canvas')!
 
+let device: EventTarget | null = null
+
 async function open(start = false) {
-  fakeGpu()
+  device = fakeGpu()
   render(<Room start={start} />)
   // the controls, not the veil lifting: they come a render later, when LabStage reports live
   await waitFor(() => expect(document.querySelector('.lab-controls')).not.toBeNull())
@@ -195,13 +198,54 @@ describe('the Lenia room', () => {
 
   it('presses one species at a time, scatters seeds for it, runs it, and says what it does', async () => {
     const e = await open()
-    for (const id of SPECIES_IDS) {
+    // it opens on the first, so the first is picked last, coming back to it
+    for (const id of [...SPECIES_IDS.slice(1), SPECIES_IDS[0]]) {
       fireEvent.click(button(SPECIES[id].name))
       expect(pressed('Species')).toEqual([SPECIES[id].name])
       expect(e.scatters.at(-1)).toBe(SPECIES[id])
       expect(e.frames.at(-1)!.input.species).toBe(SPECIES[id])
-      expect(status()).toBe(`${SPECIES[id].name}: ${SPECIES[id].says}`)
+      // and says the field went with it: painting is gone, and nothing else would say so
+      expect(status()).toBe(
+        `${SPECIES[id].name}: the field is wiped and fresh seeds scattered. ${SPECIES[id].says}`,
+      )
     }
+    expect(document.querySelector('.lab-hint')!.textContent).toMatch(
+      /Picking another species starts the field afresh\./,
+    )
+  })
+
+  it('leaves the field alone when the species already chosen is pressed again', async () => {
+    // an already-pressed button reads as a toggle that is on; it must not wipe a painting
+    const e = await open()
+    fireEvent.click(button('Cogs'))
+    const [scattered, framed] = [e.scatters.length, e.frames.length]
+    const said = status()
+    fireEvent.click(button('Cogs'))
+    fireEvent.keyDown(document.querySelector('.lab-keys')!, {
+      key: String(SPECIES_IDS.indexOf('cogs') + 1),
+    })
+    expect([e.scatters.length, e.frames.length, status()]).toEqual([scattered, framed, said])
+    expect(pressed('Species')).toEqual(['Cogs'])
+  })
+
+  it('takes no key and no stroke once the veil is up: what is behind it is not to be fed', async () => {
+    const e = await open()
+    const room = document.querySelector('.lab-keys')!
+    act(() => {
+      device!.dispatchEvent(
+        Object.assign(new Event('uncapturederror'), { error: { message: 'a shader broke' } }),
+      )
+    })
+    await waitFor(() =>
+      expect(document.querySelector('.lab-veil')?.textContent).toMatch(/a shader broke/),
+    )
+    const before = JSON.stringify([e.steps, e.scatters.length, e.clears, e.painted, e.frames])
+    // two Spaces: a run and a pause, and a pause draws the field where it stands
+    for (const key of ['n', 'ArrowRight', 'r', 'c', '2', 'p', 'b', ' ', ' '])
+      fireEvent.keyDown(room, { key })
+    fireEvent.pointerDown(canvas(), { pointerId: 1, clientX: 10, clientY: 10 })
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 40, clientY: 30 })
+    expect(JSON.stringify([e.steps, e.scatters.length, e.clears, e.painted, e.frames])).toBe(before)
   })
 
   it('presses one palette at a time, hands the engine its number, and names it', async () => {

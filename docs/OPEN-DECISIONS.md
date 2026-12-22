@@ -2393,7 +2393,7 @@ finish; each is Evan's to change.
 | 40b | Its name                                                      | **Default kept: "Lenia"**, the field's own word, and unique among the Lab's names.                      |
 | 40c | Which four species, and no Orbium                             | **Default kept: Drifters, Cogs, Knots, Coral**, each measured. The famous single-ring rule is left out. |
 | 40d | The field is fixed for the device's life                      | **Default kept: a resize stretches the cells**; leaving the toy and coming back makes a new field.      |
-| 40e | Choosing a species scatters fresh seeds                       | **Default kept: yes**, and what was painted is lost.                                                    |
+| 40e | Choosing a species scatters fresh seeds                       | **Default kept: yes**, and painting is lost; it says so. Pressing the one already chosen does nothing.  |
 | 40f | Step only while paused                                        | **Default kept: yes**, as Life does.                                                                    |
 | 40g | How hard it works a GPU                                       | **Default kept: 65,536 cells at most, 2 steps a frame**, up to 6; one frame on the GPU at a time.       |
 | 40h | "133 toys" in three files outside this change                 | **Left alone (out of scope)**; one short now. See below.                                                |
@@ -2457,6 +2457,13 @@ oblong cells until the toy is reopened. Life makes a new board on resize; Growth
 bursts, and either way it says nothing about the species just picked. So choosing a species clears
 the field and plants fresh seeds sized for it. The cost is that painting is lost on a switch. The
 alternative is to keep the field, which reads as "this species does nothing".
+
+Two things a review found make the wipe less of a surprise. The live region used to announce only
+the species' sentence, so somebody listening was not told their field had gone. It now says "the
+field is wiped and fresh seeds scattered", and the hint says "Picking another species starts the
+field afresh." And pressing the species already chosen, by its button or its number key, used to
+wipe the field as well. That button looks like a toggle that is already on, so it now does
+nothing. Scatter is the one way to re-seed on purpose.
 
 **40f.** As Life: while running, Step is disabled and the hint says to pause first. The N key does
 nothing while running.
