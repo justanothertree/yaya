@@ -59,7 +59,8 @@ export function SkipDemo({ running, setRunning, onAdapter }: Props) {
     sound,
     buoy: challenge?.goal.kind === 'reach' ? challenge.goal.x : 0,
   }
-  const notes = useRef<number[]>([])
+  /** each skip's note-off, until it has run: one that has is forgotten, or a visit keeps them all */
+  const notes = useRef(new Set<number>())
   useEffect(
     () => () => {
       for (const t of notes.current) window.clearTimeout(t)
@@ -193,7 +194,11 @@ export function SkipDemo({ running, setRunning, onAdapter }: Props) {
                   if (n.sound && fl.f.touches[k].after > 0) {
                     const id = `skip-${k % 40}`
                     noteOn(id, 'bell', 76 + Math.min(k, 16))
-                    notes.current.push(window.setTimeout(() => noteOff(id), 140))
+                    const off = window.setTimeout(() => {
+                      notes.current.delete(off)
+                      noteOff(id)
+                    }, 140)
+                    notes.current.add(off)
                   }
                 }
                 if (i === fl.f.path.length - 1 && !landed.current) {

@@ -83,7 +83,6 @@ export function LightningDemo({ running, setRunning, onAdapter }: Props) {
   const rods = useRef<Cell[]>([])
   /** the bolt's life: growing → flash → fading → idle */
   const bolt = useRef({ phase: 'idle' as 'idle' | 'growing' | 'flash' | 'fading', t: 0, wait: 1 })
-  const redraw = useRef<() => void>(() => {})
 
   const rodCells = () =>
     rods.current.flatMap(([x, y]) => {
@@ -198,7 +197,6 @@ export function LightningDemo({ running, setRunning, onAdapter }: Props) {
               steps,
             )
           }
-          redraw.current = () => draw(0)
           return {
             frame: draw,
             /* ⚠️ A NEW SHAPE OF SKY KEEPS ITS RODS, each where it stood on the stage, and starts
@@ -221,7 +219,6 @@ export function LightningDemo({ running, setRunning, onAdapter }: Props) {
               alive = false
               v.destroy()
               engine.current = null
-              redraw.current = () => {}
             },
           }
         }}

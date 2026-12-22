@@ -12,6 +12,7 @@
  *     notes as well), and Lightning from any resize — which also pulled up its rods.
  *   - its still picture follows its controls. Pond's floor and Snowflake's weather were drawn from
  *     a ref that is only written on the NEXT render, so a paused press showed the press before.
+ * The last is Jigsaw's 🔀 New puzzle, whose "Sure?" an older arming's timer could end early.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentType } from 'react'
@@ -19,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BubblesDemo } from './BubblesDemo'
 import { FluidDemo } from './FluidDemo'
 import { HarmonographDemo } from './HarmonographDemo'
+import { JigsawDemo } from './JigsawDemo'
 import { KaleidoDemo } from './KaleidoDemo'
 import { LightningDemo } from './LightningDemo'
 import { PondDemo } from './PondDemo'
@@ -54,6 +56,7 @@ const rec = vi.hoisted(() => {
 vi.mock('./pondEngine', () => ({ createPond: async () => rec.engine('pond') }))
 vi.mock('./snowflakeEngine', () => ({ createSnowflake: async () => rec.engine('snowflake') }))
 vi.mock('./bubblesEngine', () => ({ createBubbles: async () => rec.engine('bubbles') }))
+vi.mock('./jigsawEngine', () => ({ createJigsaw: async () => rec.engine('jigsaw') }))
 vi.mock('./harmonographEngine', () => ({
   createHarmonograph: async () => rec.engine('harmonograph'),
 }))
@@ -368,5 +371,49 @@ describe('Lightning on a resize', () => {
     )
     /* the still sky was drawn again at its new size */
     expect(callsOf('lightning', 'frame').length).toBeGreaterThan(0)
+  })
+})
+
+describe('Jigsaw: a second thought lasts as long as it says', () => {
+  const button = () => screen.getByRole('button', { name: /New puzzle|Press again/ })
+  const press = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+
+  it('only the newest arming of 🔀 New puzzle runs out, and none outlives the toy', async () => {
+    const { unmount } = render(
+      <JigsawDemo running={true} setRunning={() => {}} onAdapter={() => {}} />,
+    )
+    for (let i = 0; i < 50 && !document.querySelector('.lab-controls'); i++) await wait(10)
+    await wait(30)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const later = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+      /* a puzzle under way, armed, then thrown away for a fresh one */
+      press(/Place one/)
+      press(/New puzzle/)
+      expect(button().textContent).toMatch(/Press again/)
+      press(/Press again/)
+      await act(async () => {})
+      expect(button().textContent).toMatch(/New puzzle/)
+
+      /* the fresh one under way too, and armed a second and a half after the first arming */
+      press(/Place one/)
+      await later(1500)
+      press(/New puzzle/)
+      expect(button().textContent).toMatch(/Press again/)
+      /* the first arming's four seconds are up; the second's are not */
+      await later(2800)
+      expect(button().textContent).toMatch(/Press again/)
+      /* and the second's run out in their turn */
+      await later(1300)
+      expect(button().textContent).toMatch(/New puzzle/)
+
+      /* armed once more, and the toy goes: nothing is left waiting to run */
+      press(/Place one/)
+      press(/New puzzle/)
+      unmount()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
