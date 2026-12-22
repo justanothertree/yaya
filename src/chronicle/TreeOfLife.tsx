@@ -187,6 +187,9 @@ export function TreeOfLife() {
     return out
   }, [data, filed, filter])
 
+  /* the same function every draw, so the picture redraws only the limbs that changed */
+  const pickLimb = useCallback((id: string) => setPicked((p) => (p === id ? null : id)), [])
+
   const node = picked ? nodes.find((n) => n.id === picked) : undefined
   /* a branch that went away (dropped here or in another tab) is not left selected */
   useEffect(() => {
@@ -276,7 +279,7 @@ export function TreeOfLife() {
             seasons={seasons}
             selected={picked}
             bed={bed.length}
-            onPick={(id) => setPicked(picked === id ? null : id)}
+            onPick={pickLimb}
           />
         </div>
 

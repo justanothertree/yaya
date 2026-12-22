@@ -1,4 +1,4 @@
-import { ancestors, type ChronicleBranch } from './branches'
+import { treeWalks, type ChronicleBranch } from './branches'
 
 /**
  * How alive a branch looks: four seasons, read from when things in it last happened.
@@ -65,6 +65,14 @@ export type Mark = { branch: string; day: string }
  * Each branch's pulse, its branches' marks included. A mark for a branch that is not in `rows` is
  * ignored, and a mark after today counts as today, so a clock that is wrong cannot make the
  * window negative.
+ *
+ * ⚠️ EACH BRANCH'S WAY UP IS WALKED ONCE, NOT ONCE PER MARK. `ancestors` indexes the whole tree
+ * every time it is asked, and a busy record is thousands of marks across a hundred branches:
+ * measured on the stress tree (treeStress.fixture.ts), 1,459 marks took 28ms, every time the room
+ * drew. Asking once per branch gives the same pulses (treeStress.test.ts compares them). Each day's
+ * distance from today is worked out once for the same reason: a trunk branch collects every day of
+ * the branches inside it, and a hundred branches asking about the same days was most of what was
+ * left.
  */
 export function vitalityByBranch(
   rows: readonly ChronicleBranch[],
@@ -72,17 +80,35 @@ export function vitalityByBranch(
   today: string,
 ): Map<string, Pulse> {
   const days = new Map<string, Set<string>>(rows.map((r) => [r.id, new Set<string>()]))
+  const walks = treeWalks(rows)
+  const up = new Map<string, Set<string>[]>()
+  const way = (id: string) => {
+    let w = up.get(id)
+    if (!w) {
+      w = [id, ...walks.ancestors(id).map((a) => a.id)].map((at) => days.get(at)!)
+      up.set(id, w)
+    }
+    return w
+  }
+  const agos = new Map<string, number>()
+  const ago = (d: string) => {
+    let n = agos.get(d)
+    if (n === undefined) {
+      n = daysFrom(d, today)
+      agos.set(d, n)
+    }
+    return n
+  }
   for (const m of marks) {
     if (!days.has(m.branch)) continue
-    const day = daysFrom(m.day, today) < 0 ? today : m.day
-    for (const at of [m.branch, ...ancestors(rows, m.branch).map((a) => a.id)])
-      days.get(at)!.add(day)
+    const day = ago(m.day) < 0 ? today : m.day
+    for (const set of way(m.branch)) set.add(day)
   }
   const out = new Map<string, Pulse>()
   for (const [id, set] of days) {
     const sorted = [...set].sort()
     const lastDay = sorted.length ? sorted[sorted.length - 1] : null
-    const activeDays = sorted.filter((d) => daysFrom(d, today) < SEASON.windowDays).length
+    const activeDays = sorted.filter((d) => ago(d) < SEASON.windowDays).length
     out.set(id, { lastDay, activeDays })
   }
   return out
