@@ -63,11 +63,16 @@ const ASIDE = '[data-focus-aside]'
 const REST = '[data-focus-rest]'
 /** on a resting place: the toy is the viewer's to press again (a match's line, on their turn) */
 const BACK = 'data-focus-back'
+/* ⚠️ checkVisibility IS SAFARI 17.4 AND LATER. Called bare, every focus move inside a toy threw on
+   17.0–17.3, and the rescue never moved anything there; without it, a box that draws nothing is
+   the same question asked the older way (display: none, and a closed fold's insides, have none) */
+const seen = (el: HTMLElement) =>
+  typeof el.checkVisibility === 'function' ? el.checkVisibility() : el.getClientRects().length > 0
 const usable = (el: HTMLElement) =>
   el.isConnected &&
   !(el as HTMLButtonElement).disabled &&
   el.getAttribute('aria-disabled') !== 'true' &&
-  el.checkVisibility()
+  seen(el)
 
 /** Watch a region; returns the function that stops watching */
 export function rescueFocus(region: HTMLElement): () => void {
