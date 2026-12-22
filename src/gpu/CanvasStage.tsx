@@ -86,11 +86,29 @@ export function CanvasStage({
       }
     }
     build()
-    const observer = new ResizeObserver(() => {
+    const refit = () => {
       fit()
       draw(0)
-    })
+    }
+    const observer = new ResizeObserver(refit)
     observer.observe(canvas)
+    /* ⚠️ A NEW SCREEN DENSITY IS NOT A NEW BOX. A window dragged from a 1× monitor to a 2× laptop,
+       or zoomed where the stage's width is capped (Popper's 440px, Artillery's 860px), keeps
+       exactly the CSS box it had, so the ResizeObserver says nothing and the backing store keeps
+       the old density: soft on the sharper screen, four times the pixels on the duller one. A
+       resolution query matches only the density it names, so it changes when the density does,
+       and is asked again at the new one. */
+    let resolution: MediaQueryList | undefined
+    const moved = () => {
+      listen()
+      refit()
+    }
+    const listen = () => {
+      resolution?.removeEventListener('change', moved)
+      resolution = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+      resolution?.addEventListener('change', moved)
+    }
+    listen()
     /* ⚠️ A 2D CANVAS CAN LOSE ITS CONTEXT TOO, AND COMES BACK BLANK. A GPU process that crashes
        takes the 2D bitmap with it (measured in Chromium even where 2D is software); the browser
        hands it back on its own, transparent black, and says `contextrestored`. A game that draws
@@ -114,6 +132,7 @@ export function CanvasStage({
       cancelAnimationFrame(raf)
       observer.disconnect()
       canvas.removeEventListener('contextrestored', build)
+      resolution?.removeEventListener('change', moved)
       game?.destroy?.()
     }
   }, [])

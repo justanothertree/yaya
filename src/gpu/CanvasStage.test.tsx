@@ -122,6 +122,20 @@ function matchMediaDouble(media: string): MediaQueryList {
   } as unknown as MediaQueryList
 }
 
+/** the window moved to a screen of another density; its CSS box stays exactly as it was */
+function setDensity(next: number) {
+  const before = queries.map(matches)
+  density = next
+  act(() => {
+    queries.forEach((q, i) => {
+      const now = matches(q)
+      if (now !== before[i]) for (const fn of [...q.listeners]) fn({ matches: now, media: q.media })
+    })
+  })
+}
+/** how many resolution listeners are live across every list the page has asked for */
+const listening = () => queries.reduce((n, q) => n + (q.dppx === null ? 0 : q.listeners.size), 0)
+
 class ResizeObserverDouble {
   static live = new Set<ResizeObserverDouble>()
   watching = new Set<Element>()
@@ -446,5 +460,46 @@ describe('a game that throws', () => {
     drawn = 0
     step(3)
     expect(drawn).toBeGreaterThan(0)
+  })
+})
+
+describe('a change of screen density, and nothing else', () => {
+  /* the window dragged from a 1x monitor to a 2x laptop, or zoomed where the stage's width is
+     capped: the CSS box is exactly the size it was, so no resize is ever reported */
+  it('the backing store follows the screen while the box stays put', () => {
+    box = { w: 438, h: 290 }
+    const seen = { made: 0, destroyed: 0, frames: 0 }
+    render(<CanvasStage make={stillBoard(seen)} label="a still board" />)
+    step(3)
+    const canvas = stageCanvas()
+    expect([canvas.width, canvas.height]).toEqual([438, 290])
+
+    board(canvas).painted = 0
+    setDensity(2)
+    step(1)
+    // one backing pixel for every device pixel: 438 CSS px at two device px each
+    expect([canvas.width, canvas.height]).toEqual([876, 580])
+    // and the board is drawn again at its new size, not left cleared
+    expect(board(canvas).painted).toBeGreaterThan(0)
+
+    // asked again at the density it moved to, so the next move is heard too
+    setDensity(1.5)
+    step(1)
+    expect([canvas.width, canvas.height]).toEqual([657, 435])
+
+    // a 3x phone still gets 2x, the stage's cap
+    setDensity(3)
+    step(1)
+    expect([canvas.width, canvas.height]).toEqual([876, 580])
+  })
+
+  it('listens to one density at a time, and to none once the stage is gone', () => {
+    const seen = { made: 0, destroyed: 0, frames: 0 }
+    const { unmount } = render(<CanvasStage make={stillBoard(seen)} label="a still board" />)
+    expect(listening()).toBe(1)
+    for (const d of [2, 1.5, 3, 1]) setDensity(d)
+    expect(listening()).toBe(1)
+    unmount()
+    expect(listening()).toBe(0)
   })
 })
