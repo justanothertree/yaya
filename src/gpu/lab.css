@@ -8347,6 +8347,11 @@ html:has(.lab-chat.is-floating) .match-send {
   margin: 0;
   font-size: 0.85rem;
 }
+/* how far it has got sits under the fold, not in it, so a closed fold still shows it — and
+   takes no room until there is something to say */
+.morph-export-status:not(:empty) {
+  margin-top: 0.6rem;
+}
 .morph-export-plan {
   display: grid;
   gap: 4px;

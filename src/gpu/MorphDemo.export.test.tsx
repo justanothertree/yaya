@@ -99,6 +99,25 @@ afterEach(() => {
 })
 
 describe('the export', () => {
+  it('says how it went under the fold, where a fold closed mid-run does not hide it', async () => {
+    const { clicked } = downloads()
+    const fold = document.querySelector('details.morph-export') as HTMLDetailsElement
+    fold.open = true
+    fireEvent.click(button('⬇ GIF'))
+    expect(status()?.textContent).toBe('Making the GIF… 0%')
+    /* closed while it works: a person tidying up, or a summary pressed by mistake */
+    fold.open = false
+    const run = runs.all[0]
+    act(() => run.progress(5, 10))
+    expect(status()?.textContent).toBe('Making the GIF… 50%')
+    await act(async () => run.finish(new Blob(['GIF89a'])))
+    expect(clicked).toHaveLength(1)
+    expect(status()?.textContent).toMatch(/^Saved morph-2keys-24f-glide\.gif, /)
+    /* ⚠️ AND NOT INSIDE A CLOSED FOLD, which is not rendered: neither shown nor read */
+    expect(status()!.closest('details:not([open])')).toBeNull()
+    expect(status()!.getAttribute('aria-live')).toBe('polite')
+  })
+
   it('says what each file will be before it is made — and what gives, when something must', () => {
     expect(document.querySelector('details.morph-export summary')?.textContent).toBe('Export')
     /* 24 frames: a 5 × 5 sheet of 128 px cells; a GIF of all 24 at 12 fps, 8 hundredths each */

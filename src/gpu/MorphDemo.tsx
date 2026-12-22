@@ -860,62 +860,68 @@ const ExportPanel = memo(function ExportPanel(m: Morph) {
   const off = gifOff(playback.fps)
   const drift = !fast && Math.abs(off) > GIF_OFF_MOST
   return (
-    <details className="lab-fold morph-export">
-      <summary>Export</summary>
-      <p className="muted morph-export-about">
-        A PNG sheet of every frame, or a GIF of the morph playing. Both are drawn on this device’s
-        CPU, exactly as the filmstrip draws its frames — not captured from the stage, so they look
-        like the filmstrip, without the stage’s glow.
-      </p>
-      <ul className="muted morph-export-plan">
-        <li>
-          Sheet: {total} frames in {sheet.columns} × {sheet.rows}, {sheet.cell} px each —{' '}
-          {sheet.width} × {sheet.height} px.
-        </li>
-        <li>
-          GIF: {GIF_SIZE} × {GIF_SIZE} px, {plan.kept} frames
-          {playback.mode === 'pingpong' ? ' there and back' : ''}, {secondsLabel(plan.seconds)} a
-          lap, looping for ever.
-          {thinned &&
-            (playback.mode === 'pingpong'
-              ? ` ${total} frames there and back is ${pictures} pictures, more than a GIF here holds (${GIF_MOST}), so it keeps ${plan.kept}: every drawing, and frames spread evenly between, each held longer so the lap is no shorter.`
-              : ` ${total} frames is more than a GIF here holds (${GIF_MOST} pictures), so it keeps ${plan.kept}: every drawing, and frames spread evenly between, each held longer so the lap is no shorter.`)}
-          {fast &&
-            ` A GIF plays at ${GIF_FPS_MOST} fps at most, so at ${playback.fps} fps it runs slower than the stage.`}
-          {drift &&
-            ` A GIF times its frames in whole hundredths of a second, so at ${playback.fps} fps it plays at ${Number((100 / plan.delay).toFixed(1))} fps and runs ${off > 0 ? 'slower' : 'faster'} than the stage.`}
-        </li>
-      </ul>
-      <div className="lab-controls">
-        <button
-          className="btn btn-ghost"
-          disabled={busy !== null}
-          onClick={(e) => void run('sheet', e.currentTarget)}
-        >
-          ⬇ PNG sheet
-        </button>
-        <button
-          className="btn btn-ghost"
-          disabled={busy !== null}
-          onClick={(e) => void run('gif', e.currentTarget)}
-        >
-          ⬇ GIF
-        </button>
-        {busy && (
+    <div className="morph-export-box">
+      <details className="lab-fold morph-export">
+        <summary>Export</summary>
+        <p className="muted morph-export-about">
+          A PNG sheet of every frame, or a GIF of the morph playing. Both are drawn on this device’s
+          CPU, exactly as the filmstrip draws its frames — not captured from the stage, so they look
+          like the filmstrip, without the stage’s glow.
+        </p>
+        <ul className="muted morph-export-plan">
+          <li>
+            Sheet: {total} frames in {sheet.columns} × {sheet.rows}, {sheet.cell} px each —{' '}
+            {sheet.width} × {sheet.height} px.
+          </li>
+          <li>
+            GIF: {GIF_SIZE} × {GIF_SIZE} px, {plan.kept} frames
+            {playback.mode === 'pingpong' ? ' there and back' : ''}, {secondsLabel(plan.seconds)} a
+            lap, looping for ever.
+            {thinned &&
+              (playback.mode === 'pingpong'
+                ? ` ${total} frames there and back is ${pictures} pictures, more than a GIF here holds (${GIF_MOST}), so it keeps ${plan.kept}: every drawing, and frames spread evenly between, each held longer so the lap is no shorter.`
+                : ` ${total} frames is more than a GIF here holds (${GIF_MOST} pictures), so it keeps ${plan.kept}: every drawing, and frames spread evenly between, each held longer so the lap is no shorter.`)}
+            {fast &&
+              ` A GIF plays at ${GIF_FPS_MOST} fps at most, so at ${playback.fps} fps it runs slower than the stage.`}
+            {drift &&
+              ` A GIF times its frames in whole hundredths of a second, so at ${playback.fps} fps it plays at ${Number((100 / plan.delay).toFixed(1))} fps and runs ${off > 0 ? 'slower' : 'faster'} than the stage.`}
+          </li>
+        </ul>
+        <div className="lab-controls">
           <button
-            ref={cancelRef}
             className="btn btn-ghost"
-            aria-label={`Cancel the ${NOUN[busy]}`}
-            onClick={() => stop.current?.abort()}
+            disabled={busy !== null}
+            onClick={(e) => void run('sheet', e.currentTarget)}
           >
-            Cancel
+            ⬇ PNG sheet
           </button>
-        )}
-      </div>
+          <button
+            className="btn btn-ghost"
+            disabled={busy !== null}
+            onClick={(e) => void run('gif', e.currentTarget)}
+          >
+            ⬇ GIF
+          </button>
+          {busy && (
+            <button
+              ref={cancelRef}
+              className="btn btn-ghost"
+              aria-label={`Cancel the ${NOUN[busy]}`}
+              onClick={() => stop.current?.abort()}
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      </details>
+      {/* ⚠️ OUTSIDE THE FOLD: closed mid-run, a fold hides what is inside it, and a live region
+          that is not rendered is neither shown nor read — measured in the review, a GIF saved
+          with its fold closed said "Saved …" to nobody, and a cut still stretch's warning with
+          it. Out here it reads under the closed "Export" too */}
       <p className="morph-export-status" aria-live="polite">
         {status}
       </p>
-    </details>
+    </div>
   )
 })
 
