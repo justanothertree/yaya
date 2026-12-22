@@ -125,7 +125,11 @@ export function MarbleDemo({ running, setRunning, onAdapter }: Props) {
               }
               mb.frame(pending.current.splice(0))
             },
-            resize: () => mb.resize(),
+            /* the sheet is carried into the new size, so a box folded away to nothing would keep
+               a pixel of it: that is no shape to fit, and the tray waits for a real one */
+            resize: () => {
+              if (canvas.clientWidth && canvas.clientHeight) mb.resize()
+            },
             destroy: () => {
               mb.destroy()
               mbRef.current = null

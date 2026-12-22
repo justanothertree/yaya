@@ -199,6 +199,16 @@ describe('a resize keeps what is on the stage', () => {
     expect(asked('marbles', 'load').at(-1)![0]).toEqual(boardFor(985, 560))
   })
 
+  it('Marbling: a box folded away to nothing leaves the sheet as it was', async () => {
+    const { MarbleDemo } = await import('./MarbleDemo')
+    await open(<MarbleDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    await resizeTo(640, 400)
+    expect(asked('marble', 'resize')).toHaveLength(1)
+    /* the engine carries a sheet into the new size, so a one-pixel tray would keep one pixel of it */
+    await resizeTo(0, 0)
+    expect(asked('marble', 'resize')).toHaveLength(1)
+  })
+
   /* ⚠️ THESE THREE KEEP THE WORK ONLY WHILE THE GRID IS THE SAME. A grid of another size still
      starts again, as before: carrying a grid into one of another size is its own piece of work */
   it('Stained glass: a size that keeps the grid keeps the window', async () => {
