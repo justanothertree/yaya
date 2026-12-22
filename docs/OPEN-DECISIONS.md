@@ -2375,3 +2375,161 @@ Check B matched all five texts CI built, the grants, and an empty, deny-all `chr
 with nothing filed. Production's md5 of what it ran is the record file's body. No member can make
 a branch until Part 4's writers ship, so nobody sees a change yet. Next: Part 4, the branch
 management RPCs, with `chronicle_branch_set_private` last and on its own.
+
+## 40. The Lenia toy (22 Dec 2026)
+
+Evan asked for "one new interactive WebGPU creative toy for Lab (e.g. a real-time
+Reaction-Diffusion / Gray-Scott coral & pattern painter with brush presets, color palettes,
+pause/step/reset, and clean fallback notice) matching Lab's architecture and 320px layout", with
+unit tests. The Lab already had a Gray-Scott painter, Growth, so this is Lenia: Bert Chan's
+continuous Game of Life, where blobs hatch from painted noise and swim, pulse or spread. The code
+is `src/gpu/lenia.ts` (the arithmetic and a CPU copy of one step), `lenia-*.wgsl`,
+`leniaEngine.ts` and `LeniaDemo.tsx`. Every call below was taken by default so the work could
+finish; each is Evan's to change.
+
+| #   | What                                                          | State                                                                                                   |
+| --- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 40a | Which toy: Lenia, a second Gray-Scott toy, or a better Growth | **Default kept: Lenia**, a new toy in the same spirit. Evan's call; see below.                          |
+| 40b | Its name                                                      | **Default kept: "Lenia"**, the field's own word, and unique among the Lab's names.                      |
+| 40c | Which four species, and no Orbium                             | **Default kept: Drifters, Cogs, Knots, Coral**, each measured. The famous single-ring rule is left out. |
+| 40d | The field is fixed for the device's life                      | **Default kept: a resize stretches the cells**; leaving the toy and coming back makes a new field.      |
+| 40e | Choosing a species scatters fresh seeds                       | **Default kept: yes**, and painting is lost; it says so. Pressing the one already chosen does nothing.  |
+| 40f | Step only while paused                                        | **Default kept: yes**, as Life does.                                                                    |
+| 40g | How hard it works a GPU                                       | **Default kept: 65,536 cells at most, 2 steps a frame**, up to 6; one frame on the GPU at a time.       |
+| 40h | "133 toys" in three files outside this change                 | **Left alone (out of scope)**; one short now. See below.                                                |
+| 40i | The fps badge, on a GPU that cannot keep up                   | **Fixed, additively**: a toy may say a frame was skipped; only Lenia does. See below.                   |
+
+**40a.** The brief's example was a Gray-Scott coral painter, and Growth already is one: coral,
+cells, worms and mazes, a feed/kill map, palettes, seed and erase dabs. A second would duplicate
+it, and upgrading Growth would change a toy people already have. Lenia keeps what the brief asked
+for (brushes, palettes, pause, step, reset, a clean notice with no WebGPU, 320 px) and adds
+something the Lab did not have: creatures that move. The alternatives were (1) a second
+Gray-Scott toy and (2) upgrading Growth with presets and Step.
+
+**40b.** "Lenia" is what the thing is called, and searching for it finds Chan's work. A plainer
+word ("Blobs", "Soft life") would explain itself better to somebody who has never heard of it. The
+catalog line does the explaining: "paint noise onto a living field and watch soft creatures hatch
+from it".
+
+**40c. The species are measured, not remembered.** No published creature is copied. Every species
+hatches from the Seed brush or from Scatter, and each was found by planting patches of seed noise
+and counting what became of them (dead, burst into a lattice that fills the field, travelling, or
+sitting). Each count is the real brush (`applyDabs`) on a 128 × 128 field over 300 steps.
+
+The single-ring Orbium rule (R 13, T 10, mu 0.15, sigma 0.015) was tried first. From noise it is
+knife-edge: of 40 patches of radius 29, 34 died, 2 burst and 4 became gliders. Smaller patches die
+and larger ones burst. A visitor would mostly see nothing, or a field-filling lattice.
+The four kept, all R 13, T 10:
+
+| Species  | Rings (beta)  | mu   | sigma  | Seed radius | What a patch does (CPU, measured)                                               |
+| -------- | ------------- | ---- | ------ | ----------- | ------------------------------------------------------------------------------- |
+| Drifters | 0.5, 1, 0.667 | 0.13 | 0.0117 | 23          | of 80 patches: 35 travelled, 10 sat, 35 died, none burst                        |
+| Cogs     | 0.5, 1, 0.667 | 0.16 | 0.018  | 24          | of 40: 20 sat and pulse, 9 rolled away, 10 died, 1 burst                        |
+| Knots    | 1, 0.5        | 0.3  | 0.039  | 22          | of 60: 44 sat and slowly turned over (mass about 120), 16 died, none burst      |
+| Coral    | 0.5, 1        | 0.25 | 0.046  | 28          | always spreads: 36% of an 80 × 64 field lit at 300 steps, mass steady within 2% |
+
+`lenia.test.ts` holds each to its claim from one pinned seed over 300 steps on the CPU (mass
+bounded, travelling or staying). About half of all patches die, so Scatter plants several. The
+copy does not promise that every seed hatches.
+
+**On a phone's field, three patches, not two.** Scatter plants one patch for every (4 × seed)²
+cells, at least two, and keeps them far enough apart that no cell of one feels another. A 320 px
+phone's 90 × 131 field holds only two Drifters patches that far apart, and a review saw one of six
+Scatters there hatch nothing at all on the GPU, under a hint promising creatures. So a field that
+takes fewer than three at arm's length now takes the rest closer, as near as rim to rim. Measured
+on the CPU (`applyDabs` then `leniaStep`, 200 steps), the same seeded fields under each rule:
+
+| Species  | Fields | Two at arm's length                  | Three, the third as near as rim to rim |
+| -------- | ------ | ------------------------------------ | -------------------------------------- |
+| Drifters | 16     | 1 empty; 11 with one creature, 4 two | none empty; 8 one, 6 two, 2 three      |
+| Cogs     | 12     | 1 empty, none burst                  | none empty, 1 burst (13% of the field) |
+| Knots    | 8      | not run                              | none empty, none burst                 |
+
+The Cogs burst is the cost, and one in twelve is too few to say whether the nearer patch caused it
+or it is the one patch in forty that bursts anyway. Clear or Scatter recovers it. A field of more
+than about 2.5 × (4 × seed)² cells (21,000 for Drifters; a 1440 room has 65,000) already asks for
+three or more at arm's length, and the nearer rule applies only if fewer than three fit.
+
+On the GPU (headless Chromium, SwiftShader) the engine agreed with the CPU step to **4.8e-7 after
+one step and 2.8e-6 after ten**. That was Cogs on a 183 × 156 field from a known state, with one
+patch straddling the corner and a blob across the left edge. One press of Step made exactly one
+grow dispatch, and nine presses of N made nine. Each species from Scatter, on the GPU, read back:
+
+| Species  | Field     | Mass at the samples          | Lit (above 0.1) | Notes                                          |
+| -------- | --------- | ---------------------------- | --------------- | ---------------------------------------------- |
+| Drifters | 265 × 168 | 163, 169, 158 at 156/372/660 | 0.5–0.7%        | 2 of 5 patches hatched; both moved 17–23 cells |
+| Cogs     | 90 × 131  | 98, 97 at 354/666            | 0.9–1.0%        | a 320 px phone                                 |
+| Knots    | 90 × 131  | 240, 239 at 360/666          | 2.3%            | two knots, one sitting across an edge          |
+| Coral    | 90 × 131  | 3923, 3916 at 348/654        | 36%             | worms and cells over the whole field           |
+
+**Not measured:** what a Seed dab much bigger than a species' own seed radius does. The brush goes
+to 36 cells and a big patch may burst into a lattice under Drifters or Cogs. Clear or Scatter
+recovers it.
+
+**40d.** The field's size comes from the canvas when the toy starts: a cell every 3 CSS px, at
+most 65,536 cells. A resize (a phone turning) stretches the same cells over the new box instead
+of making a new field, which would throw away every creature somebody grew. The cost is
+oblong cells until the toy is reopened. Life makes a new board on resize; Growth stretches.
+
+**40e.** A field grown under one rule is only noise to another. It mostly dies within a second or
+bursts, and either way it says nothing about the species just picked. So choosing a species clears
+the field and plants fresh seeds sized for it. The cost is that painting is lost on a switch. The
+alternative is to keep the field, which reads as "this species does nothing".
+
+Two things a review found make the wipe less of a surprise. The live region used to announce only
+the species' sentence, so somebody listening was not told their field had gone. It now says "the
+field is wiped and fresh seeds scattered", and the hint says "Picking another species starts the
+field afresh." And pressing the species already chosen, by its button or its number key, used to
+wipe the field as well. That button looks like a toggle that is already on, so it now does
+nothing. Scatter is the one way to re-seed on purpose.
+
+**40f.** As Life: while running, Step is disabled and the hint says to pause first. The N key does
+nothing while running.
+
+**40g. How hard it works a GPU.** Every cell reads every tap (about 530 for these kernels) every step. At 65,536 cells
+that is about 35 million reads a step, 70 million a frame at the default speed and 210 million at 6. The cell budget is what keeps a 1440-wide room at that size. Only SwiftShader was measured
+here, so a weak integrated GPU may drop frames at full speed. The default is 2.
+
+SwiftShader's figures are relative only: a CPU pretending to be a GPU, on a machine shared with two
+other jobs. At 1440 (393 × 166 cells) it finished a frame of 2 steps in about 1.3 s. At 1000 wide
+(297 × 185) a single step and its draw took 393 ms. What those numbers did show is a real hazard.
+With nothing holding the loop back, two seconds of running queued more than six and a half minutes
+of work. After leaving the toy, the next toy's `requestAdapter` waited behind all of it for longer
+than 8 s. So the engine now keeps one frame in flight at most (`onSubmittedWorkDone`):
+after two seconds the same queue drained in 1.6 s, and leaving and coming back gives a working
+toy. A real browser presenting a canvas is expected to hold the loop back as well. That is
+reasoned, not measured here.
+
+That first gate held back only RUNNING frames, and a review found the paused half: every press
+is a frame, and a held N repeats at about 30 a second. 90 presses in 10 s left 62 s of work queued
+on SwiftShader. Paused frames now wait for the GPU too. A press while one is in flight is owed,
+not dropped: when the GPU frees, one frame carries everything owed, so a held key costs one
+frame per GPU frame however fast it repeats. That frame carries at most 6 steps (Speed's top),
+so presses beyond that, while the GPU is behind, are not kept. Otherwise each catch-up frame
+would grow with the backlog. On a GPU that keeps up, one press is still exactly one step. The
+same landing also keeps a paused room drawing until its brush queue is empty. A frame takes 32
+dabs, a fast swipe at a small brush can lay more, and the tail used to wait, undrawn, for some
+unrelated press to draw it.
+
+Measured after, in the same headless Chromium at 1440 (393 × 166 cells; load average near 5 rather
+than the review's 18, so relative only): 90 presses of N in 9.8 s made 10 submits carrying 46
+steps, and the GPU was idle 2.3 s after the last press. A 600 px swipe at brush 6, in two pointer
+moves, drew to its end in 4 frames, with none of 101 samples along it left dark. The "nine presses
+of N made nine" in 40c was with the GPU keeping up. Pressed faster than SwiftShader frees,
+presses now share a frame, 6 at most.
+
+**40h.** `src/lab/names.ts` said `labDemos.tsx` imports "all 133 toys". It now says "every toy",
+so the next toy cannot make it wrong. Three more sentences call the Lab "a 133-button picker" or
+"the 133-toy catalog": `src/lab/social/BusPanel.tsx`, `src/lab/social/TourStrip.tsx` and
+`src/lab/social/gate.ts`. They are outside this change's scope and are now one short. The Lab's
+own "All" button counts for itself and reads 134.
+
+**40i.** LabStage's fps badge counted how often its loop called the toy, and since 40g a running
+frame is skipped while the last is still on the GPU. On a GPU that cannot keep up, the badge
+therefore read high: on SwiftShader it said 28 fps while 4 frames reached the GPU in 5 s, and 19
+fps at 1440 and 2x while 24 frames reached it in 30 s. That misleads anybody judging whether Speed
+is set too high. A review pointed out the fix needs no other toy to change. A toy's `frame` may now
+answer `false` for a frame it skipped, and the badge counts only the rest. Every other toy answers
+nothing and is counted exactly as before. A temporary type that refused any answer but nothing or
+`false` showed only Lenia's `frame` answering anything at all. Measured after, at 1440 on
+SwiftShader: 16 frames reached the GPU in 10.4 s, 1.5 a second, and the badge read 0 to 2 fps.

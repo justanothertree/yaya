@@ -170,6 +170,7 @@ export const META: Record<string, { category: Category; added: string }> = {
   tents: { category: 'puzzles', added: '2026-11-12' },
   rocks: { category: 'arcade', added: '2026-11-12' },
   shut: { category: 'board', added: '2026-11-12' },
+  lenia: { category: 'patterns', added: '2026-12-22' },
 }
 
 /** what the server says about one experiment; every field optional, and only what it may say */

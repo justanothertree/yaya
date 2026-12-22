@@ -35,8 +35,13 @@ export type Gpu = {
 
 /** What a demo hands back: something to draw a frame and something to let go. */
 export type Running = {
-  /** advance by `dt` seconds and draw; 0 draws where it stands */
-  frame(dt: number): void
+  /**
+   * advance by `dt` seconds and draw; 0 draws where it stands. `false` means nothing reached the
+   * GPU this time (a toy whose last frame is still on it skips one), and the fps badge does not
+   * count it; any other answer, nothing included, counts — so a toy that says nothing is counted
+   * on every frame, as it always was.
+   */
+  frame(dt: number): boolean | void
   /** the canvas changed size (its width and height are already the new ones) */
   resize?(): void
   destroy(): void
@@ -176,9 +181,8 @@ export function LabStage({
       const tick = (now: number) => {
         if (cancelled || broken) return
         if (runningRef.current) {
-          demo.frame(stepSeconds(prev, now))
+          if (demo.frame(stepSeconds(prev, now)) !== false) frames++
           prev = now
-          frames++
           if (now - since >= 500) {
             setFps(Math.round((frames * 1000) / (now - since)))
             frames = 0
