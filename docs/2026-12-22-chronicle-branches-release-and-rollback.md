@@ -262,7 +262,8 @@ After step 4, Check A's expectations hold again (apart from the three row counts
 ### What has been rehearsed
 
 `supabase/tests/chronicle-branch-rollback-rehearsal.sql`, run by the `db guards` step "Run the
-Chronicle branch rollback rehearsal" on a throwaway database built from the same migrations:
+Chronicle branch rollback rehearsal" on a throwaway database built from the same migrations. Green
+in run 51135969024 (chronicle/release-readiness at 0534781f, 22 Dec 2026):
 
 - a member builds a tree through the real writers: two branches opened, two private, five things
   filed or left loose, a friend looking on;
