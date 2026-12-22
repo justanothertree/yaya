@@ -2411,3 +2411,14 @@ which closes §34's second finding.
 ship after 4A is live and green. Closing is immediate and closes everything inside. Opening asks
 first with the count from 35f, never touches an item's own level, never opens the branches inside,
 and does nothing under a private branch (35g).
+
+**4C, the tree's pure modules** (`src/chronicle/branches.ts`, `branchSuggest.ts`, `canopy.ts`,
+`vitality.ts`, `treeLink.ts`, `branchCloud.ts`; preview double `src/dev/branchPreview.ts`). No
+server change. Each rule the writers keep is copied in the writers' own words and order, and
+branches.test.ts reads those sentences back out of the draft.
+
+| #   | What                                   | State                                                                                                                                                                                                                                                                           |
+| --- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 35i | The four seasons, and their thresholds | **Default taken, Evan's to tune:** summer is something in the last 7 days and on 3 of the last 28; spring is nothing yet, or fresh but not yet steady; autumn is 7 to 30 days quiet; winter is longer. A branch lives if any twig on it does. Owner's eyes only, never a score. |
+| 35j | Suggestions                            | **Default taken:** the approved weights, with a word scoring once per branch (not once per list it is in), archived branches never suggested, ties to the deeper branch. Runs only in the browser; nothing is filed without a tap.                                              |
+| 35k | The tree's address                     | **Default taken:** `#chronicle?view=tree` and nothing else. Which branch is open lives in memory only, so no branch name reaches history, a shared screen or a pasted link. The tree records no visit of its own.                                                               |
