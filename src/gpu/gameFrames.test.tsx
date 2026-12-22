@@ -18,6 +18,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BonsaiDemo } from './BonsaiDemo'
 import { DotsDemo } from './DotsDemo'
 import { FourRowDemo } from './FourRowDemo'
 import { LanderDemo } from './LanderDemo'
@@ -25,7 +26,15 @@ import { LevelsDemo } from './LevelsDemo'
 import { PegDropDemo } from './PegDropDemo'
 import { TimeTrialDemo } from './TimeTrialDemo'
 import { TrailsDemo } from './TrailsDemo'
+import { encode } from './bonsai'
 import { ARENAS, COLOURS } from './trails'
+
+/* Bonsai's redraw key is built from encode(); counting the calls is how a frame is asked whether
+   it built one. The real function still runs. */
+vi.mock('./bonsai', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./bonsai')>()
+  return { ...real, encode: vi.fn(real.encode) }
+})
 
 /* ── the stand-in canvas ─────────────────────────────────────────────────────────────────── */
 
@@ -308,7 +317,7 @@ describe('Four in a row, two players at one keyboard', () => {
   })
 })
 
-/* ── at rest and in motion (audit games-b-5) ───────────────────────────────────────────────── */
+/* ── at rest and in motion (audit games-b-5, games-a-4) ────────────────────────────────────── */
 
 describe('a game at rest paints nothing, and a game in motion paints every frame', () => {
   it('Level maker: a still room is not painted again until a move changes it', () => {
@@ -399,5 +408,29 @@ describe('a game at rest paints nothing, and a game in motion paints every frame
     expect(
       pictures(m)[0].some((c) => c.fn === 'fillText' && /^Paused/.test(String(c.args[0]))),
     ).toBe(true)
+  })
+
+  it('Bonsai: a swaying tree is painted every frame without building a key it never reads', () => {
+    render(<BonsaiDemo />)
+    frames(5)
+    const built = vi.mocked(encode)
+    built.mockClear()
+    const m = rec.calls.length
+    frames(60)
+    expect(pictures(m)).toHaveLength(60)
+    expect(built).not.toHaveBeenCalled()
+  })
+
+  it('Bonsai held still: a tree is painted once, and again when it grows', () => {
+    localStorage.setItem('reduce_motion_v1', '1')
+    render(<BonsaiDemo />)
+    frames(5)
+    let m = rec.calls.length
+    frames(60)
+    expect(pictures(m)).toHaveLength(0)
+    m = rec.calls.length
+    fireEvent.click(screen.getByRole('button', { name: /Grow a season/ }))
+    frames(3)
+    expect(pictures(m)).toHaveLength(1)
   })
 })

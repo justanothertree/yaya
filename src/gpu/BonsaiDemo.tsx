@@ -644,10 +644,13 @@ export function BonsaiDemo() {
                 t += dt
                 const n = now.current
                 const sprung = still ? 1 : Math.min(1, (performance.now() - grownAt.current) / 650)
-                // held still, a frame is only drawn when something in it changed
-                const key = `${canvas.width}x${canvas.height}|${n.tree.seasons}|${n.segs.length}|${encode(n.tree.seed, [], n.dress)}|${n.picked}|${n.segs.map((s) => s.x1.toFixed(3)).join()}|${sprung}`
-                if (still && key === last) return
-                last = key
+                // held still, a frame is only drawn when something in it changed. Swaying, every
+                // frame is drawn, so the key (up to 400 branches' worth) is not even built
+                if (still) {
+                  const key = `${canvas.width}x${canvas.height}|${n.tree.seasons}|${n.segs.length}|${encode(n.tree.seed, [], n.dress)}|${n.picked}|${n.segs.map((s) => s.x1.toFixed(3)).join()}|${sprung}`
+                  if (key === last) return
+                  last = key
+                }
                 view.current = drawBonsai(ctx, canvas.width, canvas.height, {
                   ...n,
                   sprung,
