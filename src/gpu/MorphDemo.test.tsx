@@ -2060,6 +2060,9 @@ describe('at 320 px', () => {
     expect(sheet.position).toBe('relative')
     expect(sheet.overflow).toBe('hidden')
     expect(px(sheet.minWidth)).toBe(0)
+    /* the pad's dark is the sheet's, so a high-contrast theme must leave it be: a light one turned
+       every pad white, and Mirror's line white on white */
+    expect(sheet.getPropertyValue('forced-color-adjust')).toBe('none')
     const ghosts = style(document.querySelector('.morph-pad-ghosts'))
     expect([ghosts.position, ghosts.width, ghosts.height]).toEqual(['absolute', '100%', '100%'])
     expect(ghosts.pointerEvents).toBe('none')

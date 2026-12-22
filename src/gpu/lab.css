@@ -8272,13 +8272,19 @@ html:has(.lab-chat.is-floating) .match-send {
 /* ⚠️ THE PAD'S DARK AND ITS EDGE ARE THE SHEET'S, NOT THE CANVAS'S: the canvas is clear where
    there is no ink, so the layers under it show through — onion skin's ghosts, and Mirror's line
    down the middle — and its ink covers them. Both layers fill the sheet exactly as the canvas
-   does, so a ghost lands where its drawing would, and neither can be touched. */
+   does, so a ghost lands where its drawing would, and neither can be touched.
+   ⚠️ AND FORCED COLOURS LEAVE IT DARK. A Windows high-contrast theme overrides a background the
+   page sets, and a canvas's pixels never: while the pad painted its own dark it kept it, and once
+   the dark moved here a light theme turned every pad white — Snow ink at 1.18:1, no tint above
+   2.45:1, and Mirror's line white on white (measured 22 Dec 2026). The pad is a picture of what
+   the stage will draw, so it opts out, and the opt-out is inherited by the ghosts and the line. */
 .morph-pad-sheet {
   position: relative;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: #05050d;
+  forced-color-adjust: none;
 }
 .morph-pad canvas {
   position: relative;
