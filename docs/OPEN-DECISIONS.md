@@ -2592,3 +2592,86 @@ sentence out of the opening (the swatches, + Add keyframe, the fourth preset and
 would still be new); a word on each button where the pad is wide enough ("✕ Remove" at 160 px and
 up); or a visible caption over the row. The last two cost room on the 38 px columns of a phone at
 eight drawings.
+
+## 38. The Morph toy v3: onion skin, mirror and looks (22 Dec 2026)
+
+**What is built.** On `claude/lab-morph-v3`, stacked on PR 579: two switches above the pads,
+Onion skin and Mirror, both off. Onion skin lays a faint layer under each pad showing the drawing
+before it and the drawing after it. Mirror draws every stroke again, reflected across the line
+down the middle of the pad. Neither reaches the stage, the filmstrip or a file; only the strokes
+Mirror adds do, because they are strokes. The calls below were ambiguous in the brief; each has a
+default that is built, and each can be changed without touching the others.
+
+| #   | What                                         | State                                                   |
+| --- | -------------------------------------------- | ------------------------------------------------------- |
+| 38a | Onion skin when the room opens               | **Default: off.** Open.                                 |
+| 38b | Mirror at first, and a stroke on its line    | **Default: off; a stroke on the line kept once.** Open. |
+| 38c | A mirrored stroke where only one fits        | **Default: refused at the touch, said aloud.** Open.    |
+| 38d | What a pad's label counts                    | **Default: both halves, as two strokes.** Open.         |
+| 38e | How a ghost looks                            | **Default: before solid, after dashed, faint.** Open.   |
+| 38f | Where the switches are explained             | **Default: a line of words while either is on.** Open.  |
+| 38g | Turning Mirror off in the middle of a stroke | **Default: that stroke stays mirrored.** Open.          |
+
+**38a.** Onion skin opens off, so the room opens as v2 did. At two drawings each pad would ghost the
+other, which on the opening Square → Star is a star under the square and a square under the star:
+a busy first look at a toy whose first job is to show one shape becoming another. One switch
+covers every pad. There is no ghost past either end, because the morph has no step from the last
+drawing back to the first (two drawings make one step, eight make seven). **Alternatives:** open
+on; a switch per pad; ghost the neighbour round the end, which would show a step the stage never
+plays.
+
+**38b.** Mirror opens off for the same reason, and reflects left to right only (x becomes −x),
+across the faint cross's vertical line, which is where the stage centres the square. A stroke
+whose every point lies within half the pen's resolution of that line (`onAxis`, under
+`MIN_STEP / 2`) is kept once, because its reflection is the same ink. Measured before deciding,
+with a Medium vertical line on the axis against three presets: in Melt the copy changes nothing
+(the field differs by 0.00000 and the bulge and the middle frame are identical), while in Glide
+it adds a second stroke, so the line's points travel 11 to 36 percent further to the other drawing
+(spiral 140.94 to 156.16, square 143.06 to 187.29, circle 134.77 to 182.90, as morph.ts's `travel`
+counts), and fading to an empty pad, every one of the copy's 127 segments lies on the original at
+half ink, so the CPU-painted filmstrip and files show it twice as dark. A stroke one pen step off
+the line, or crossing it, is mirrored as usual. **Alternatives:** keep the duplicate, which is
+honest about what was pressed but spends a stroke of the 128 on nothing; mirror top to bottom, or
+both ways (four strokes per stroke, which halves the room again).
+
+**38c.** A pad holds 128 strokes, and a mirrored stroke is two. Where a pad has room for one, the
+press is refused and the note says why ("Shape C has room for one more stroke, and a mirrored
+stroke is two — turn Mirror off to draw it there, or Undo or Clear to make room."), aloud as well,
+because a pad that is not full has nothing on it to explain the refusal. Refused at the touch
+rather than at the lift, so no ink is painted that the drawing will not keep. A second finger
+whose stroke was begun while the first was still drawing, and finds the pad filled at its lift,
+has both halves taken back from the pad and the same sentence said. Never half of it: a stroke
+kept without its reflection would look exactly like Mirror failing. **Alternatives:** draw the
+stroke unmirrored with a note saying so (the brief allowed it; it keeps the press, and makes a
+drawing that is not symmetric while the switch says Mirror); or refuse every mirrored stroke from
+127 on with no exception for a stroke on the line, which `onAxis` cannot know until the lift.
+
+**38d.** The pad's label counts both halves ("Shape A, 2 strokes" after one press), because both
+are strokes the morph follows, both count toward the 128, and Undo takes back both. Nothing else is
+said at the lift, since the live line already says what a stroke did. **Alternatives:** "Shape A,
+1 stroke, mirrored"; or count presses rather than strokes, which would make 64 presses read as a
+full pad of 64.
+
+**38e.** The drawing before is drawn as it was, at 30 percent; the drawing after is dashed, at 42
+percent (a dash is less ink than a line, so it is given more to read as equal), each in its own
+keyframe's tint. A tap after is a dashed ring where a tap before is a disc. The difference is a
+shape so it survives two neighbours in the same tint and a reader who cannot tell the tints apart.
+Ghosts sit UNDER the pad's own ink, which covers them; the mirror's line sits under it too. Both
+are canvases or spans of their own, aria-hidden and untouchable, and the pad canvas paints on a
+clear background now, with the dark on the sheet behind. **Alternatives:** the after ghost in a
+lighter alpha only (colour alone, which is what the brief ruled out); ghosts over the ink, which
+read better on a busy pad and hide the stroke being drawn; the line over the ink.
+
+**38f.** While either switch is on, a line of words under them says what each does: "Ghosts under
+each pad: [a line] solid is the drawing before it, [a dashed line] dashed the drawing after." and "Mirror draws every
+stroke again, reflected across the line down the middle of the pad, and one Undo takes back
+both." The hint is unchanged, because it already runs long at 320 px and is about what a pad does,
+which neither switch changes. The two samples are drawn in CSS and hidden from a screen
+reader, which reads "solid" and "dashed". **Alternatives:** the hint carries it; a title on the
+switch, which does not exist on a phone; nothing, since each switch's name says what it does.
+
+**38g.** Whether a stroke is mirrored is decided at the press and kept to the lift. Turning Mirror
+off while a finger is down leaves that stroke mirrored and the next one not; the reverse is the
+same. Each finger decides for itself, so two fingers can draw one mirrored and one not if the
+switch is pressed between them. **Alternative:** the switch acts at once, which reflects the rest
+of a stroke and not its start, giving a drawing nobody drew.
