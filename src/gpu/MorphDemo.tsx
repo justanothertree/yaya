@@ -996,7 +996,14 @@ const PadView = memo(function PadView({
   inkNow.current = ink
   const restored = useRestored(ref)
 
-  /* the backing store follows the box, at the screen's own pixels (a 3× phone capped at 2×) */
+  /**
+   * The backing store follows the box, at the screen's own pixels (a 3× phone capped at 2×).
+   * ⚠️ AND THE SCREEN'S PIXELS CAN CHANGE WITH THE BOX STAYING PUT — a window dragged to a denser
+   * monitor — which an observer of the box never hears: measured in the review, a pad kept a
+   * 188 px backing store for a 188 css px box after the ratio went from 1 to 2, drawing at half
+   * the screen's resolution until something changed the box. A resolution query for the ratio
+   * now stops matching when it changes, and is asked again for the new one each time.
+   */
   useEffect(() => {
     const c = ref.current
     if (!c || typeof ResizeObserver === 'undefined') return
@@ -1010,8 +1017,25 @@ const PadView = memo(function PadView({
     }
     const watch = new ResizeObserver(fit)
     watch.observe(c)
+    let ratio: MediaQueryList | null = null
+    const onRatio = () => {
+      listen()
+      fit()
+    }
+    const listen = () => {
+      ratio?.removeEventListener('change', onRatio)
+      ratio =
+        typeof window.matchMedia === 'function'
+          ? window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+          : null
+      ratio?.addEventListener('change', onRatio)
+    }
+    listen()
     fit()
-    return () => watch.disconnect()
+    return () => {
+      watch.disconnect()
+      ratio?.removeEventListener('change', onRatio)
+    }
   }, [])
 
   /* ⚠️ REDRAWN WHEN THE DRAWING OR ITS TINT CHANGES, NEVER PER FRAME: a pad does not move while

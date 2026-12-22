@@ -347,6 +347,45 @@ describe('the pads', () => {
     expect(marks(a)[0].width).toBe(width.Medium)
   })
 
+  it('takes the screen’s new pixels when only the ratio changes and the box stays put', () => {
+    /* a media query list per query asked, with its listeners: the browser's side of
+       `(resolution: Ndppx)` no longer matching once a window is on a denser screen */
+    const asked: { query: string; on: Set<() => void> }[] = []
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const list = { query, on: new Set<() => void>() }
+      asked.push(list)
+      return {
+        matches: false,
+        media: query,
+        addEventListener: (_: string, f: () => void) => list.on.add(f),
+        removeEventListener: (_: string, f: () => void) => list.on.delete(f),
+      } as unknown as MediaQueryList
+    })
+    const had = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio')
+    const ratio = (r: number) =>
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: r })
+    const change = () => act(() => asked.flatMap((l) => [...l.on]).forEach((f) => f()))
+    try {
+      ratio(1)
+      open()
+      const a = pad('Shape A') as HTMLCanvasElement
+      /* a 188 css px box, which nothing here will ever change */
+      Object.defineProperty(a, 'clientWidth', { configurable: true, value: 188 })
+      change()
+      expect([a.width, a.height]).toEqual([188, 188])
+      /* dragged to a screen of twice the pixels: the same box, twice the backing store */
+      ratio(2)
+      change()
+      expect([a.width, a.height]).toEqual([376, 376])
+      /* and it now waits on the new ratio, having let go of the old */
+      const live = asked.filter((l) => l.on.size > 0).map((l) => l.query)
+      expect(new Set(live)).toEqual(new Set(['(resolution: 2dppx)']))
+    } finally {
+      if (had) Object.defineProperty(window, 'devicePixelRatio', had)
+      else delete (window as { devicePixelRatio?: number }).devicePixelRatio
+    }
+  })
+
   it('repaints a pad the browser hands back blank, from the drawing it still has', () => {
     const { marks, wipe } = recordCanvases()
     open()
