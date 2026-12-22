@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-21: §35 records Part 4 of the Chronicle branches (the writers and the tree) and the defaults it took. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -2375,3 +2375,30 @@ Check B matched all five texts CI built, the grants, and an empty, deny-all `chr
 with nothing filed. Production's md5 of what it ran is the record file's body. No member can make
 a branch until Part 4's writers ship, so nobody sees a change yet. Next: Part 4, the branch
 management RPCs, with `chronicle_branch_set_private` last and on its own.
+
+## 35. Chronicle branches, Part 4: the writers and the tree (21 Dec 2026)
+
+Part 4 of §34: members get to build a tree and file things in it. Built as stacked drafts, one per
+part, and nothing is applied or merged. Each migration needs Evan's yes, and
+`chronicle_branch_set_private` (4B) ships last and on its own.
+
+**4A, the writers** (`docs/2026-12-21-chronicle-branch-writers.DRAFT.sql`): read your tree,
+create, rename and describe, keywords, move, archive, drop, and file or unfile an activity, goal,
+routine or day note. Every branch stays private, so the only change anybody else can see is less:
+a shared activity filed in a branch stops reaching friends. Unfiling and dropping would make it
+reach them again, so both report how many things would start showing and change nothing until the
+app confirms. Every writer refuses a suspended member and another member's things, and takes a
+per-member lock. Without the lock, two moves at once can loop two branches into each other, and
+two creates at once can pass the 100 cap. db guards proves both with two real sessions, with and
+without the lock.
+
+It also takes EXECUTE away from members on `chronicle_terms_ok` and the two trigger functions,
+which closes §34's second finding.
+
+| #   | What                                                        | State                                                                                                                                                                                                                                                                             |
+| --- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 35a | Can something new go into an archived branch?               | **Default taken: no.** Nothing is filed into an archived branch, and no branch is created or moved under one or anything below one ("bring it back first"). Things already there stay, and can be taken out. Archiving still never touches privacy (§34a). Evan's call to loosen. |
+| 35b | What "would start showing" counts when unfiling or dropping | **Default taken: over-count.** Every activity and goal whose own level is wider than Only me, including archived activities, finished goals and browsing activities that the readers leave out anyway. Asking once too often is safe; under-counting would not be.                |
+| 35c | `narrowed` (filing something shared into a hidden branch)   | **Default taken:** it means it stops reaching people now. Moving between two private branches says nothing, because nothing changed for anybody else.                                                                                                                             |
+| 35d | Archiving a branch with branches inside                     | **Default taken:** it archives that one row. The room shows everything below it as put away too, and bringing it back restores each child's own state. Nothing below is changed in the database, so nothing is lost.                                                              |
+| 35e | A suspended member's own tree                               | **Default taken:** they can still read it (`chronicle_branches_mine`, `chronicle_filed_mine`), like `chronicle_activities_mine`. Every writer refuses them.                                                                                                                       |
