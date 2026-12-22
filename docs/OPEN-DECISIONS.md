@@ -2382,12 +2382,13 @@ management RPCs, with `chronicle_branch_set_private` last and on its own.
 
 **What is built.** Both catches from Evan's audit of step 6 are fixed on
 `claude/lab-live-catches-fix`, as the plan's subsection "Two catches from Evan's audit" (#563)
-describes. Every new test was red on the unfixed code first. The plan's step 6 defaults 33 to 37
-say what changed.
+describes. Every new test of a changed behaviour was red on the unfixed code first; the others pin
+what must not change, passed before and after, and were each made to fail by taking away the rule
+they are for. The plan's step 6 defaults 33 to 37 say what changed.
 
-- Catch 1: before a tab starts a round, it keeps a claim to that round only from the claimant's
-  own socket. Claims are kept per claimant, and the winner among the starters is chosen at the
-  start.
+- Catch 1: before a tab starts a round, it keeps a claim to that round only from a socket of the
+  claimant's own account. Claims are kept per claimant, and the winner among the starters is
+  chosen at the start.
 - Catch 2: a game moving between one account's tabs after the countdown, with no snapshot heard,
   loses the round instead of starting again from nothing. With nobody else's account in the room
   nothing moves, and each tab runs a copy of its own as before. A runner that hides with no other
@@ -2397,25 +2398,42 @@ None of it is reachable yet: `LIVE_TOYS` is empty, and only the DEV probe mounts
 nothing below costs anybody anything until the step that turns live tables on. Each item is a
 call to make before that step, or to leave as the default says.
 
-| #   | What                                                                 | State                                                                           |
-| --- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 35a | Refuse a third party's honest relay of a claim before the start?     | **Default 33: yes.** The refinement that would keep it is untested.             |
-| 35b | Close the same forged frames after the start                         | **Open.** A design change: claims that can be checked.                          |
-| 35c | Keep an early `go`, or carry its remaining time on the wire          | **Open.** Narrows or closes three measured cases; carrying it is a wire change. |
-| 35d | A slow tab starting under its own account's claim, with no snapshot  | **Open, measured, predates the fix.** No test: it would pin a loss.             |
-| 35e | Two runners in one account after a hidden older tab is shown again   | **Open, measured, predates the fix.**                                           |
-| 35f | One person alone: handing the game to a tab it cannot know is hidden | **Open, measured.** Lost now; before the fix the toy restarted from 0.          |
+| #   | What                                                                 | State                                                                            |
+| --- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| 35a | Refuse a third party's honest relay of a claim before the start?     | **Default 33: yes.** The refinement that would keep it is untested.              |
+| 35b | Close the same forged frames after the start                         | **Open.** A design change: claims that can be checked.                           |
+| 35c | Keep an early `go`, or carry its remaining time on the wire          | **Open.** Keeping it narrows one case; carrying it closes three (a wire change). |
+| 35d | A slow tab starting under its own account's claim, with no snapshot  | **Open, measured, predates the fix.** No test: it would pin a loss.              |
+| 35e | Two runners in one account after a hidden older tab is shown again   | **Open, measured, predates the fix.**                                            |
+| 35f | One person alone: handing the game to a tab it cannot know is hidden | **Open, measured.** Lost now; before the fix the toy restarted from 0.           |
+| 35g | A start claiming at once, its link back in and its call slow         | **Open, measured, predates the fix.** Restarts the game, with nothing said.      |
 
 **35a. The uid rule's cost.** Before the start a tab cannot tell a forged `tell` or `back` from an
 honest one, so it keeps neither. Measured in the hook test's harness: with the relay dropping
 Dee's handover claim {2, Dee} to a slow Cy, the only frame that carried it to Cy was Eve's honest
 `tell`. Under the fix Cy refuses it, claims {2, Cy} herself with no snapshot, and every tab
 reports the round lost. Before the fix that round played on. Without Eve the round was lost
-either way. The refinement in the plan would let a third party's relay choose whom the tab
-follows, but never what it holds as its own claim. It is untested, it would leave the forged tell
-to a watcher blinding her until the beat, and `r.heard` would no longer be bounded by the uid
-rule. **If it waits:** a round is lost only when the relay drops a handover claim to a tab whose
-start is still on its way, and a third party happens to tell it.
+either way.
+
+A second honest path is refused the same way, measured too, and it ends worse. Ann, the lowest
+starter, has her link out of the room as Cy starts round 1, and her call is slow. Cy claims
+{1, Cy} and two steps are played. Ann's link comes back before her start does, and Dee's link
+blips, so Dee's labin tells the room {1, Cy}: the only frame that carries Cy's claim to Ann before
+her start. Under the fix Ann refuses it. Her start then claims {1, Ann} at once, wins the equal
+epoch on her lower id, and has no snapshot, so it is a first run: `onClaim(1, null)`, a second
+`go` (delivered three more times), every tab follows Ann, and Cy's game is thrown away with
+`stopped` null everywhere. Nothing is reported: it is the silent restart catch 2 is about. Before
+the fix every tab kept {1, Cy} and Ann followed. Without Dee's tell it restarts the same way on
+main and with the fix, so the hole is 35g's and predates this; the gate removes a repair that
+happened to cover it.
+
+The refinement in the plan would let a third party's relay choose whom the tab follows, but never
+what it holds as its own claim, and so would keep both repairs. It is untested, it would leave a
+forged tell from a watcher to a seated player blinding her until the beat, and `r.heard` would no
+longer be bounded by the uid rule. **If it waits:** a round is lost when the relay drops a
+handover claim to a tab whose start is still on its way and a third party's tell was its only
+carrier; and a round starts again from nothing when 35g's start would have been repaired by a
+third party's tell.
 
 **35b. After the start.** `believeRef` has to accept a third party's `tell`, because that is how
 a dropped claim is repaired. So the forged tell the pre-start gate now refuses still works a moment
@@ -2426,8 +2444,8 @@ modified client can spoil a round. It cannot read or change anybody's data.
 
 **35c. The `go` a tab never believed.** A tab believes a `go` only after its own start, and the
 `go` crosses the relay while the start crosses the call. So a tab whose call lags misses it, and
-the fix for catch 2 counts the game as begun once it has seen the game on another tab of its own
-account. Three cases, measured:
+the fix for catch 2 counts the game as begun once the tab has followed another tab of its own
+account this round, whether or not that tab had started the game. Three cases, measured:
 
 - **A sibling that missed the `go` takes over during the countdown** (2.8 s of it left). The
   round is reported lost. Before the fix it sent a second `go`, every tab counted down again, and
@@ -2438,9 +2456,11 @@ account. Three cases, measured:
 - **A tab opened after the runner hid, with nobody able to take over.** It never saw the game
   anywhere, so it starts it again from nothing with a second `go`, the same as before the fix.
 
-Keeping an early `go`, the way `r.heard` keeps an early claim, narrows the first two. It also
-gives a friend whose call lags the countdown they miss today. Carrying the `go`'s remaining time
-in `tell` and `back` closes all three, at the price of a wire change. **If it waits:** each is a
+Keeping an early `go`, the way `r.heard` keeps an early claim, narrows the first. It cannot help
+the second, where no `go` was ever sent and rule (b) still fires, nor the third, whose tab did not
+exist when the `go` went. It also gives a friend whose call lags the countdown they miss today.
+Carrying the `go`'s remaining time in `tell` and `back` closes all three, at the price of a wire
+change. **If it waits:** each is a
 lag or a hide landing inside a few seconds' window, and the first two are said as a lost round
 rather than played wrong.
 
@@ -2464,8 +2484,10 @@ for its start.
 **35e. Two runners in one account.** Measured with the third case of 35c: once the late tab is
 running, the first tab shown again runs as well, because nothing makes a running tab give the
 round back to an older sibling that returns. Both run on main too. With the fix, the older one
-goes on with its own game where it was, and the newer one with the one it started again. **If it
-waits:** the room hears two games from one person until one of the tabs hides or closes.
+goes on with its own game where it was only while no snapshot from the newer one has reached it;
+once one has, which is the usual case for a toy that snapshots from its first step, it resumes
+from that snapshot (a hook test pins this). The newer one goes on with the game it started again.
+**If it waits:** the room hears two games from one person until one of the tabs hides or closes.
 
 **35f. One person alone, then somebody let in.** While nobody else's account is in the room, the
 relay carries nothing between one person's tabs, so a tab cannot know its sibling is hidden. Once
@@ -2475,3 +2497,20 @@ before it, the toy started again from nothing. With a snapshot heard it resumes 
 likely fix, untested: keep the newer tab's own game paused when it stops, and go on with it if it
 runs again before any snapshot is heard. **If it waits:** it needs one person on two tabs, the
 older one hidden, and a watcher let in after the countdown, before the first snapshot.
+
+**35g. A round's own start, claiming at once after its link came back.** Found while measuring 35a,
+and identical on main and with both fixes. Ann, the lowest starter, has her link out of the room
+as Cy starts round 1, and her call is slow. Cy claims {1, Cy} and the game plays. Ann's link comes
+back before her start does, so her labin tells the room nothing (her own round is not on yet) and
+nobody answers it with a back. When her start lands it claims {1, Ann} at once, as a round's own
+start always does (the 1 s wait after a labin is for handovers only). Her lower id wins the equal
+epoch and she has no snapshot, so it is a first run: a second `go`, every tab counts down again,
+and Cy's game is thrown away, with nothing reported. Measured: every tab follows Ann, her toy is
+handed `onClaim(1, null)`, the `go` is delivered three more times, and `stopped` is null
+everywhere. The test that does not hold her call back, "the lowest starter, out of the room when
+the round was told", stays green because her start lands while her link is still out. No test is
+committed: it would pin a restart. Likely fixes, untested: a start whose link came into the room
+during the round waits a back's round trip, as a handover does; or a labin asks who holds the
+role even when its own round is not on yet. **If it waits:** it needs the lowest starter's link
+out as the round starts and back before her call delivers the start, which one bad network can
+do to both.

@@ -169,12 +169,13 @@ export function readStopped(x: unknown): { stopped: Stopped } | null {
 export type LiveGame = {
   /**
    * The toy's referee starts running the round on this tab: the round's first run (`snap` null),
-   * which a sibling tab of my account taking over in the countdown also is, or the game moving
-   * here — a claim after the round's first, or a sibling tab taking over once the game has begun —
-   * with the latest snapshot heard. A move with no snapshot heard is not called at all: the round
-   * is reported stopped, so a toy should snapshot from its first step and regularly after. Nor is a
-   * tab that hid or lost its link and runs again with the game never having left it: its game
-   * goes on in place. False: it cannot resume, and the round is reported stopped
+   * which a sibling tab of my account taking over in the countdown also is, and so is each tab's
+   * own copy while nobody else's account is in the room; or the game moving here — a claim after
+   * the round's first, or a sibling tab taking over once the game has begun — with the latest
+   * snapshot heard. A move with no snapshot heard is not called at all: the round is reported
+   * stopped, so a toy should snapshot from its first step and regularly after. Nor is a tab that
+   * hid or lost its link and runs again with the game never having left it: its game goes on in
+   * place. False: it cannot resume, and the round is reported stopped
    */
   onClaim?: (round: number, snap: unknown | null) => boolean
   /** every game body believed: `from` is the relay's socket id, `uid` its account */
@@ -263,8 +264,9 @@ type Ref = {
   held: { n: number; ep: Epoch } | null
   /**
    * claims to a round I have not started: round → claimant → the highest epoch they claimed. Each
-   * kept only from its claimant's own socket, so a claimant is an account in the room, at most
-   * eight (labDoor.mjs's LAB), and only this round and the next are kept
+   * kept only from a socket of the claimant's own account (the relay's `uid` is an account), so a
+   * claimant is an account in the room, at most eight (labDoor.mjs's LAB), and only this round and
+   * the next are kept
    */
   heard: Map<number, Map<string, number>>
   /** socket → what it said of itself */
@@ -276,9 +278,9 @@ type Ref = {
   /** the socket my account's game runs on, as far as this tab can tell; null: not settled */
   runner: string | null
   /**
-   * the round this tab has seen my account's game go to another socket of mine, with somebody
-   * else in the room; kept by round, since `runner` is reset at a round's start, at a claim and
-   * at every claim heard
+   * the round in which this tab followed another socket of mine, with somebody else in the room,
+   * whether or not that socket had started the game yet (OPEN-DECISIONS 35c); kept by round,
+   * since `runner` is reset at a round's start, at a claim and at every claim heard
    */
   sibling: number
   /**
@@ -637,10 +639,11 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
         if (next !== undefined && others) toSibling(next)
         else {
           /* ⚠️ A GAME THAT STOPS HERE WITH NO OTHER SOCKET OF MINE TO TAKE IT IS STILL IN
-             MEMORY: my link dropped under it, or my tab hid with nobody else able to take the
-             round. It waits, and goes on in place if this tab runs it again under the same
-             claim. A tab that hid and came back used to claim again from nothing, its score back
-             at 0 (Evan's audit, catch 2) */
+             MEMORY: my link dropped under it, or my tab hid with no other socket of mine able to
+             take the round. It waits, and goes on in place if this tab runs it again under the
+             same claim; another account taking the round on changes the claim, which lets go of
+             it. A tab that hid and came back used to claim again from nothing, its score back at
+             0 (Evan's audit, catch 2) */
           r.runner = next ?? null
           r.paused = `${n}:${held.ep.e}`
         }
@@ -681,12 +684,13 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
        round's first run: the toy started again from nothing in the middle of play, and nothing
        was reported or said. A tab that had not believed the `go` sent a second one as well, and
        every tab counted down again (Evan's audit, catch 2). So the game has begun once the `go`
-       this tab believed is over, or, believing none, once this tab has seen it on another
-       socket of mine. A move with nothing to resume from is then lost, as when another account
-       takes over. ⚠️ NEVER WITH NOBODY ELSE IN THE ROOM: then nothing crosses between my tabs,
-       each runs a copy of its own, and a tab that starts running is starting its own copy, not
-       taking the game over. Counted as begun there, a tab left alone when the only other account
-       blipped or closed its toy reported lost the round my other tab was still playing */
+       this tab believed is over, or, believing none, once this tab has followed another socket
+       of mine this round, which may not have started it yet (OPEN-DECISIONS 35c). A move with
+       nothing to resume from is then lost, as when another account takes over. ⚠️ NEVER WITH
+       NOBODY ELSE IN THE ROOM: then nothing crosses between my tabs, each runs a copy of its own,
+       and a tab that starts running is starting its own copy, not taking the game over. Counted
+       as begun there, a tab left alone when the only other account blipped or closed its toy
+       reported lost the round my other tab was still playing */
     const go = r.go?.n === n ? r.go : null
     const begun = others && (go ? performance.now() >= go.at + go.ms : r.sibling === n)
     const fresh = held.ep.e === 1 && r.snap === null && !begun
@@ -780,8 +784,10 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
            until her beat; {2, Ann} sent to Ann herself, or {1, Dee} naming a starter who is away,
            made her start holding a claim she never made and report the round lost. An epoch test
            does not close it and drops a real handover claim at e=2 to a slow tab. What this
-           refuses with it is a third party's honest relay of somebody's claim, the one repair
-           when the relay had dropped that claim to me (the doc's step 6, For Evan 33) */
+           refuses with it is a third party's honest relay of somebody's claim: the one repair
+           when the relay had dropped that claim to me, or when my link was out of the room as
+           it was made and my start then claims at once (the doc's step 6, For Evan 33;
+           OPEN-DECISIONS 35a, 35g) */
         if (uid !== b.by) return
         /* each claimant's highest epoch; one of 0 is UNCLAIMED's, kept by nobody */
         const by = r.heard.get(b.r) ?? new Map<string, number>()
