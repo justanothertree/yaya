@@ -8371,6 +8371,16 @@ html:has(.lab-chat.is-floating) .match-send {
 .morph-removed {
   font-size: 0.85rem;
 }
+/* the stage's look: its word, then four switches, wrapping as the Lab's groups do — at 320 the
+   word and four buttons are wider than the room's 272 px, and the last ones take a second line */
+.morph-looks {
+  align-items: center;
+  min-width: 0;
+}
+.morph-looks > .muted {
+  margin-right: 0.25rem;
+  font-size: 0.85rem;
+}
 .morph-removed {
   display: inline-flex;
   flex-wrap: wrap;

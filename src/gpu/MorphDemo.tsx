@@ -26,6 +26,7 @@ import {
   type Brush,
   type Drawing,
   type Easing,
+  type Look,
   type Pair,
   type Pt,
   type Stroke,
@@ -66,6 +67,7 @@ import {
   type Key,
   type Removed,
 } from './morphKeys'
+import { LOOKS } from './morphLook'
 import { GHOST, ghostDash, ghostsOf } from './morphOnion'
 import {
   addStrokes,
@@ -162,6 +164,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const ids = useRef(OPENING.shapes.length)
   const [brush, setBrush] = useState<Brush>('Medium')
   const [style, setStyle] = useState<Style>('glide')
+  /* how the stage draws: Soft, the stage as it always was, until another is chosen (38h) */
+  const [look, setLook] = useState<Look>('soft')
   const [easing, setEasing] = useState<Easing>('smooth')
   const [playback, setPlayback] = useState<Playback>(START)
   /* the playhead is changed in place by the loop (morphClock's Clock); `at` is its frame, for
@@ -188,8 +192,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const engine = useRef<MorphEngine | null>(null)
   /** the steps the engine was last handed, so a new frame — or a new tint — uploads nothing */
   const sent = useRef<readonly Pair[] | null>(null)
-  const now = useRef({ pairs, drawings, step, t, style, colour })
-  now.current = { pairs, drawings, step, t, style, colour }
+  const now = useRef({ pairs, drawings, step, t, style, colour, look })
+  now.current = { pairs, drawings, step, t, style, colour, look }
   const playbackRef = useRef(playback)
   playbackRef.current = playback
   const keysRef = useRef(keys)
@@ -213,8 +217,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   }, [])
 
   /**
-   * The stage follows the drawings, the frame, the style and the tint; the engine draws only if
-   * one moved.
+   * The stage follows the drawings, the frame, the style, the tint and the look; the engine draws
+   * only if one moved.
    *
    * ⚠️ ONLY WHILE THE STAGE IS RUNNING. This draws from React, outside LabStage's loop, and
    * LabStage keeps its "stop feeding a broken device" promise only in that loop — so when the
@@ -230,9 +234,9 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       e.setPairs(pairs, drawings)
       sent.current = pairs
     }
-    e.show(step, t, style, colour)
+    e.show(step, t, style, colour, look)
     e.frame()
-  }, [pairs, drawings, step, t, style, colour, live])
+  }, [pairs, drawings, step, t, style, colour, look, live])
 
   /**
    * ⚠️ THE PLAYHEAD HAS A LOOP OF ITS OWN, NOT THE STAGE'S. LabStage's loop runs only once a GPU
@@ -513,7 +517,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
           const n = now.current
           e.setPairs(n.pairs, n.drawings)
           sent.current = n.pairs
-          e.show(n.step, n.t, n.style, n.colour)
+          e.show(n.step, n.t, n.style, n.colour, n.look)
           engine.current = e
           return {
             /* the clock moves on its own loop; the stage's only asks for a drawing, if one is due
@@ -586,6 +590,25 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
             Melt
           </button>
         </div>
+        {/* ⚠️ OFF WITHOUT A STAGE, AND SAYS WHY: a look is only how the stage draws, and the
+            filmstrip and the export have their one look of their own (38i) */}
+        <div className="lab-group morph-looks" role="group" aria-labelledby="morph-look-word">
+          <span className="muted" id="morph-look-word">
+            Look
+          </span>
+          {LOOKS.map((l) => (
+            <button
+              key={l.id}
+              className="btn btn-ghost"
+              aria-pressed={look === l.id}
+              disabled={noGpu}
+              aria-describedby={noGpu ? 'morph-look-why' : undefined}
+              onClick={() => setLook(l.id)}
+            >
+              {l.name}
+            </button>
+          ))}
+        </div>
         <div className="lab-group" role="group" aria-label="At the end">
           <button
             className="btn btn-ghost"
@@ -615,6 +638,13 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         <button className="btn btn-ghost" aria-pressed={strip} onClick={() => setStrip((v) => !v)}>
           Filmstrip
         </button>
+        {/* at the row's end, so its controls stay together on a wide screen */}
+        {noGpu && (
+          <span className="muted morph-why" id="morph-look-why">
+            A look is how the stage draws, so it waits for the stage; the filmstrip and the export
+            have one look of their own.
+          </span>
+        )}
       </div>
 
       <div className="lab-controls">
@@ -941,7 +971,7 @@ const ExportPanel = memo(function ExportPanel(m: Morph) {
         <p className="muted morph-export-about">
           A PNG sheet of every frame, or a GIF of the morph playing. Both are drawn on this device’s
           CPU, exactly as the filmstrip draws its frames — not captured from the stage, so they look
-          like the filmstrip, without the stage’s glow.
+          like the filmstrip, plain ink, whichever look the stage is in.
         </p>
         <ul className="muted morph-export-plan">
           <li>

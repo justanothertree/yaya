@@ -674,6 +674,7 @@ export function packPairs(
  *     step: u32,      // which step is showing: its points start at step · 2 · POINTS
  *     layerA: u32,    // melt: the field layer this step starts from (meltLayers)
  *     layerB: u32,    // and the one it ends on
+ *     look: u32,      // LOOK_CODE
  *   }
  *
  * — morph.test.ts reads that struct out of morph.wgsl and lays it out by WGSL's own rules, as
@@ -692,7 +693,9 @@ export const MORPH = {
   step: 52,
   layerA: 56,
   layerB: 60,
-  bytes: 64,
+  look: 64,
+  /* ⚠️ 80, NOT 68: a struct with a vec4f in it is a multiple of 16 bytes long (WGSL's own rule) */
+  bytes: 80,
 } as const
 
 export type MorphParams = {
@@ -708,6 +711,7 @@ export type MorphParams = {
   step: number
   layerA: number
   layerB: number
+  look: Look
 }
 
 /**
@@ -741,6 +745,7 @@ export function packMorph(p: MorphParams, into = new ArrayBuffer(MORPH.bytes)): 
   u[MORPH.step / 4] = p.step
   u[MORPH.layerA / 4] = p.layerA
   u[MORPH.layerB / 4] = p.layerB
+  u[MORPH.look / 4] = LOOK_CODE[p.look]
   return into
 }
 

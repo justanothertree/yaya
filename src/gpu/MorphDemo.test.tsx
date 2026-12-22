@@ -237,6 +237,45 @@ describe('with no WebGPU', () => {
     expect(screen.getByText(/all work without it/)).toBeTruthy()
   })
 
+  /**
+   * ⚠️ OFF, NOT GONE (38i): a look is how the stage draws, and there is no stage — but a visitor
+   * who reads about the looks should find them, see that they wait for something, and be told
+   * what in words, not by a tooltip a phone never shows. And the room under them still works.
+   */
+  it('shows the four looks off, Soft chosen, each saying in words why, and the rest still works', async () => {
+    const { marks } = recordCanvases()
+    open()
+    expect(await screen.findByText(/This browser does not offer WebGPU/)).toBeTruthy()
+    const group = screen.getByRole('group', { name: 'Look' })
+    const looks = [...group.querySelectorAll('button')]
+    expect(looks.map((b) => [b.textContent, b.getAttribute('aria-pressed'), b.disabled])).toEqual([
+      ['Soft', 'true', true],
+      ['Clean', 'false', true],
+      ['Neon', 'false', true],
+      ['Liquid', 'false', true],
+    ])
+    for (const b of looks) {
+      const why = document.getElementById(b.getAttribute('aria-describedby')!)
+      expect(why?.textContent).toMatch(/waits for the stage/)
+      /* on the page, not in a tooltip */
+      expect(b.hasAttribute('title')).toBe(false)
+    }
+    fireEvent.click(looks[2])
+    expect(looks[0].getAttribute('aria-pressed')).toBe('true')
+
+    /* the pads draw, the filmstrip opens and paints, and the export is there to fold open */
+    const a = sized(pad('Shape A'))
+    fireEvent.pointerDown(a, at(1, 20, 20))
+    fireEvent.pointerMove(a, at(1, 60, 30))
+    fireEvent.pointerUp(a, at(1, 60, 30))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 2 strokes')
+    fireEvent.click(button('Filmstrip'))
+    expect(thumbs()).toHaveLength(24)
+    expect(marks(thumbs()[23].querySelector('canvas')!).length).toBeGreaterThan(0)
+    expect(button('⬇ PNG sheet').disabled).toBe(false)
+    expect(button('⬇ GIF').disabled).toBe(false)
+  })
+
   it('opens paused on the middle frame, because frame one is only drawing A', async () => {
     open(false)
     await screen.findByText(/all work without it/)
@@ -1987,6 +2026,31 @@ describe('at 320 px', () => {
       'solid',
       'dashed',
     ])
+  })
+
+  it('fits the looks: a word and four switches that wrap, each a fingertip tall, and why they wait', () => {
+    const group = screen.getByRole('group', { name: 'Look' })
+    expect(group.classList.contains('lab-group')).toBe(true)
+    const box = style(group)
+    expect([box.display, box.flexWrap]).toEqual(['inline-flex', 'wrap'])
+    /* ⚠️ DECLARED, NOT DEFAULTED: px() reads 'auto' as 0 too, and a flex item's auto is its
+       widest content — so ask for the value itself */
+    expect(box.minWidth).toMatch(/^0(px)?$/)
+    const looks = group.querySelectorAll('button')
+    expect(looks).toHaveLength(4)
+    for (const b of looks) {
+      expect(px(style(b).minHeight)).toBeGreaterThanOrEqual(FINGER)
+      expect(px(style(b).minWidth)).toBeLessThanOrEqual(ROOM)
+    }
+    /* the word is smaller than the switches' and takes no more room than its own letters */
+    const word = style(group.querySelector('#morph-look-word'))
+    expect(px(word.fontSize)).toBeLessThan(REM)
+    expect(px(word.minWidth)).toBe(0)
+    /* the reason is a sentence that wraps inside the room, in a row that wraps, not a line that
+       pushes the room wider */
+    const why = document.getElementById('morph-look-why')!
+    expect(style(why).whiteSpace).not.toBe('nowrap')
+    expect(style(why.parentElement).flexWrap).toBe('wrap')
   })
 
   it('lays the ghosts and the mirror’s line over the pad’s own box, and leaves both untouchable', () => {
