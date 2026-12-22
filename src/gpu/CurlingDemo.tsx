@@ -160,8 +160,8 @@ export function CurlingDemo() {
   gameRef.current = game
   const lieRef = useRef(lie)
   lieRef.current = lie
-  const aimRef = useRef({ mark, spin, weight, busy })
-  aimRef.current = { mark, spin, weight, busy }
+  /** what the frame draws the aim from — set below, once whose turn it is is known */
+  const aimRef = useRef({ mark, spin, weight, yourTurn: false })
   const savedRef = useRef(saved)
   savedRef.current = saved
   const live = useRef<Live | null>(null)
@@ -202,6 +202,7 @@ export function CurlingDemo() {
     : room
       ? lab.live && myTurn(curlingRules, room) && !busy && !game.over
       : mode === 'bot' && !busy && !game.over && toThrow(game) === 0
+  aimRef.current = { mark, spin, weight, yourTurn }
   const callName = (t: Team) =>
     inMatch && lm.view
       ? lm.view.mode === 'together'
@@ -815,7 +816,8 @@ export function CurlingDemo() {
                 const sv = savedRef.current
                 const a = aimRef.current
                 const stones = now ? now.stones : lieRef.current
-                const key = `${c.width}x${c.height}|${sv.ice}|${sv.line}|${a.mark.x},${a.mark.y},${a.spin},${a.weight},${a.busy}|${cam.current.toFixed(3)}|${sweepRef.current}|${stones.map((s) => `${s.x.toFixed(3)},${s.y.toFixed(3)}`).join(';')}`
+                // every stone's side too: carrying on from red turns them all round, moving none
+                const key = `${c.width}x${c.height}|${sv.ice}|${sv.line}|${a.mark.x},${a.mark.y},${a.spin},${a.weight},${a.yourTurn}|${cam.current.toFixed(3)}|${sweepRef.current}|${stones.map((s) => `${s.team}:${s.x.toFixed(3)},${s.y.toFixed(3)}`).join(';')}`
                 if (key === last) return
                 last = key
                 const w = c.width
@@ -856,8 +858,12 @@ export function CurlingDemo() {
                 ctx.moveTo(X(HOG), 0)
                 ctx.lineTo(X(HOG), h)
                 ctx.stroke()
-                // where you are aiming, and where it would rest on an empty sheet
-                if (!a.busy && !gameRef.current.over && toThrow(gameRef.current) === 0) {
+                /* where you are aiming, and where it would rest on an empty sheet — drawn when the
+                   mark can be moved, which is your turn. ⚠️ NOT `toThrow(game) === 0`: that was
+                   the solo toy's rule (you are always yellow there), and a match or a call keeps
+                   its seats as they are, so the player in red aimed blind on every turn of theirs
+                   and on yellow's saw a mark that was not theirs. */
+                if (a.yourTurn) {
                   const shot = shotFor(a.mark, a.spin, a.weight)
                   if (sv.line) {
                     const pts = lineOf(shot)
