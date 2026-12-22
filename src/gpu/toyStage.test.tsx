@@ -21,6 +21,7 @@ import type { Gpu, Running } from './LabStage'
 import { INKS, recipe, type MarbleOp } from './marble'
 import { OPS_PER_FRAME } from './marbleEngine'
 import { boardFor } from './marbles'
+import { delayMap, historyFor } from './mirror'
 import { preset } from './sand'
 
 /** the stage, the canvas it made and every engine call, shared with the mocks below */
@@ -103,6 +104,7 @@ vi.mock('./marbleEngine', async (orig) => ({
   createMarbling: async () => edge.recorder('marble'),
 }))
 vi.mock('../audio/synth', () => ({ noteOn: () => {}, noteOff: () => {} }))
+vi.mock('./glassEngine', () => ({ createGlass: async () => edge.recorder('glass') }))
 vi.mock('./slimeEngine', () => ({ createSlime: async () => edge.recorder('slime') }))
 vi.mock('./clayEngine', () => ({ createClay: async () => edge.recorder('clay') }))
 vi.mock('./loomEngine', () => ({ createLoom: async () => edge.recorder('loom') }))
@@ -182,7 +184,7 @@ describe('a resize keeps what is on the stage', () => {
     const { MarblesDemo } = await import('./MarblesDemo')
     edge.box = { w: 1000, h: 560, dpr: 1 }
     await open(<MarblesDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
-    /* the board is cut from the box's shape, so two px narrower is the same board */
+    /* the board is cut from the box's shape, so two px wider is the same board */
     expect(boardFor(1002, 560)).toEqual(boardFor(1000, 560))
     const loads = asked('marbles', 'load').length
     const pours = asked('marbles', 'pour').length
@@ -195,6 +197,58 @@ describe('a resize keeps what is on the stage', () => {
     await resizeTo(985, 560)
     expect(asked('marbles', 'load').length).toBe(loads + 1)
     expect(asked('marbles', 'load').at(-1)![0]).toEqual(boardFor(985, 560))
+  })
+
+  /* ⚠️ THESE THREE KEEP THE WORK ONLY WHILE THE GRID IS THE SAME. A grid of another size still
+     starts again, as before: carrying a grid into one of another size is its own piece of work */
+  it('Stained glass: a size that keeps the grid keeps the window', async () => {
+    const { GlassDemo } = await import('./GlassDemo')
+    await open(<GlassDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    /* N: an empty window, so the rose it opens on is not what a reload would look like */
+    fireEvent.keyDown(screen.getByLabelText('Stained glass'), { key: 'n' })
+    const [grid, lead] = asked('glass', 'load').at(-1) as [number[], Uint8Array]
+    expect(lead.every((cell) => cell === 0)).toBe(true)
+    const loads = asked('glass', 'load').length
+    /* a pixel narrower and a denser screen: the same 320 cells across, the same rows down */
+    await resizeTo(599, 400)
+    await resizeTo(599, 400, 1.5)
+    expect(asked('glass', 'load').length).toBe(loads)
+    await resizeTo(900, 400)
+    expect(asked('glass', 'load').length).toBe(loads + 1)
+    expect(asked('glass', 'load').at(-1)![0]).not.toEqual(grid)
+  })
+
+  it('Mirror: a size that keeps the history keeps the painted time and the past', async () => {
+    const { MirrorDemo } = await import('./MirrorDemo')
+    await open(<MirrorDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Ripple' }))
+    const delays = asked('mirror', 'setDelay').length
+    const fills = asked('mirror', 'fill').length
+    /* the history is shaped by the box's aspect alone: a pixel wider, or twice the pixels, is it */
+    await resizeTo(601, 400)
+    await resizeTo(601, 400, 2)
+    expect(asked('mirror', 'setDelay').length).toBe(delays)
+    expect(asked('mirror', 'fill').length).toBe(fills)
+    expect(asked('mirror', 'resize')).toEqual([])
+    /* a new shape starts the past again, from the map that was chosen */
+    await resizeTo(900, 400)
+    const shape = historyFor(900 / 400)
+    expect(asked('mirror', 'resize')).toEqual([[shape]])
+    expect(asked('mirror', 'setDelay').at(-1)![0]).toEqual(delayMap('ripple', ...shape))
+  })
+
+  it('Slime: a size that keeps the grid keeps the grown network', async () => {
+    const { SlimeDemo } = await import('./SlimeDemo')
+    await open(<SlimeDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Maze' }))
+    const loads = asked('slime', 'load').length
+    /* two CSS px a cell: a pixel narrower rounds to the same grid, and so does a denser screen */
+    await resizeTo(599, 400)
+    await resizeTo(599, 400, 2)
+    expect(asked('slime', 'load').length).toBe(loads)
+    await resizeTo(900, 400)
+    expect(asked('slime', 'load').length).toBe(loads + 1)
+    expect(asked('slime', 'load').at(-1)!.slice(2)).toEqual([450, 200])
   })
 })
 

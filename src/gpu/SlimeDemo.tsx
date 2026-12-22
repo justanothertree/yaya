@@ -99,9 +99,12 @@ export function SlimeDemo({ running, setRunning, onAdapter }: Props) {
         make={async ({ device, context, format, canvas }) => {
           const v = await createSlime(device, context, format)
           viewRef.current = v
+          const gridNow = () => [
+            Math.max(32, Math.round((canvas.clientWidth || canvas.width) / CELL)),
+            Math.max(32, Math.round((canvas.clientHeight || canvas.height) / CELL)),
+          ]
           const fit = () => {
-            const w = Math.max(32, Math.round((canvas.clientWidth || canvas.width) / CELL))
-            const h = Math.max(32, Math.round((canvas.clientHeight || canvas.height) / CELL))
+            const [w, h] = gridNow()
             grid.current = [w, h]
             v.load(
               seedAgents(Math.round(w * h * DENSITY), w, h, Math.random),
@@ -126,7 +129,11 @@ export function SlimeDemo({ running, setRunning, onAdapter }: Props) {
               clock.current += dt
               draw(dt > 0 ? STEPS : 0)
             },
-            resize: fit,
+            /* a grid the same size keeps the network grown on it, and the food and walls laid */
+            resize: () => {
+              const [w, h] = gridNow()
+              if (w !== grid.current[0] || h !== grid.current[1]) fit()
+            },
             destroy: () => {
               v.destroy()
               viewRef.current = null
