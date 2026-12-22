@@ -265,6 +265,32 @@ describe('the pads', () => {
     expect(a.getAttribute('aria-label')).toBe('Shape A, 3 strokes')
   })
 
+  it('keeps a stroke whose pad moved under it, rather than leaving its ink uncounted', () => {
+    const { marks } = recordCanvases()
+    open()
+    fireEvent.click(screen.getByRole('button', { name: '+ Add keyframe' }))
+    const b = sized(pad('Shape B'))
+    /* the star is one stroke, so B starts at one */
+    expect(strokesIn(b)).toBe(1)
+    fireEvent.pointerDown(b, at(1, 20, 20))
+    fireEvent.pointerMove(b, at(1, 40, 30))
+    fireEvent.pointerMove(b, at(1, 60, 40))
+    /* the pad moves while the pen is down: its node moves with it, the browser lets go of the
+       pointer, and the lift lands on the pad that now sits under it — C, with no pen for it */
+    fireEvent.click(screen.getByRole('button', { name: 'Move Shape B later' }))
+    const moved = pad('Shape C')
+    expect(moved).toBe(b)
+    fireEvent.lostPointerCapture(moved, at(1, 60, 40))
+    fireEvent.pointerUp(pad('Shape B'), at(1, 60, 40))
+    /* what was drawn up to then joins the drawing, counted and shown alike */
+    expect(strokesIn(moved)).toBe(2)
+    /* and no pen is left down on it: a repaint shows the drawing and nothing besides */
+    fireEvent.click(screen.getByRole('button', { name: 'Shape C tint: Gold' }))
+    expect(marks(moved)).toHaveLength(strokesIn(moved))
+    /* the pad the lift landed on drew nothing of it */
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, empty')
+  })
+
   it('shows on each pad what the drawing holds — ink and strokes agree once a pen lifts', () => {
     const { marks } = recordCanvases()
     open()

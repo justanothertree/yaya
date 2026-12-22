@@ -1072,6 +1072,23 @@ const PadView = memo(function PadView({
     ;(e.currentTarget.children[k] as HTMLElement | undefined)?.focus()
   }
 
+  /**
+   * A pen lifted: its stroke joins the drawing, or — refused, because another finger filled the
+   * pad first — its ink goes with it.
+   * ⚠️ AND THE BROWSER LETTING GO OF THE POINTER IS A LIFT TOO. A pad moved with ← or → while a
+   * stroke is on it is a DOM node moved, which releases its capture, and the pointerup then goes
+   * to whichever pad now sits under the finger, with no pen for it. Measured in the review
+   * (Chromium, mouse and touch): the stroke never joined the drawing, and since every repaint
+   * paints the pens still down, its half-drawn ink stayed on the pad under a label that did not
+   * count it. So what was drawn up to that moment is kept; after an ordinary pointerup the pen is
+   * gone already, and the capture's release finds nothing to do.
+   */
+  const lift = (pointer: number) => {
+    const s = penUp(pens.current, pointer)
+    if (s && !onStroke(id, s) && ref.current)
+      paintPad(ref.current, strokes.current, pens.current, inkNow.current)
+  }
+
   return (
     <figure className="morph-pad">
       <figcaption>
@@ -1112,12 +1129,8 @@ const PadView = memo(function PadView({
           const ctx = c.getContext('2d')
           if (ctx) paintStroke(ctx, [from, p], pen.radius, c.width, c.height, ink)
         }}
-        onPointerUp={(e) => {
-          const s = penUp(pens.current, e.pointerId)
-          /* refused — another finger filled the pad first — so its ink goes with it */
-          if (s && !onStroke(id, s) && ref.current)
-            paintPad(ref.current, strokes.current, pens.current, inkNow.current)
-        }}
+        onPointerUp={(e) => lift(e.pointerId)}
+        onLostPointerCapture={(e) => lift(e.pointerId)}
         onPointerCancel={(e) => {
           /* the browser took the pointer away mid-stroke: that stroke was never finished, so it
              goes, and the pad is redrawn without it */
