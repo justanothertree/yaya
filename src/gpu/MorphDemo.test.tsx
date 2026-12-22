@@ -1208,6 +1208,16 @@ describe('at 320 px', () => {
       expect(px(style(t).minWidth)).toBeGreaterThanOrEqual(FINGER)
   })
 
+  it('folds the export away behind a fingertip-tall summary, and wraps it inside the room', () => {
+    const fold = document.querySelector('details.morph-export')!
+    expect(fold.hasAttribute('open')).toBe(false)
+    expect(px(style(fold.querySelector('summary')).minHeight)).toBeGreaterThanOrEqual(FINGER)
+    /* its buttons wrap, and its lines are indented a bullet's width, not a column's */
+    const row = style(fold.querySelector('.lab-controls'))
+    expect([row.display, row.flexWrap]).toEqual(['flex', 'wrap'])
+    expect(px(style(fold.querySelector('.morph-export-plan')).paddingLeft)).toBeLessThan(FINGER)
+  })
+
   it('leaves the stage to scroll the page on a phone, and the pads to draw', () => {
     expect(style(document.querySelector('.morph .lab-canvas')).touchAction).toBe('auto')
     for (const c of document.querySelectorAll('.morph-pad canvas'))

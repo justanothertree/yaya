@@ -8340,6 +8340,28 @@ html:has(.lab-chat.is-floating) .match-send {
   display: block;
   font-weight: 600;
 }
+/* the export, folded until asked for: what each file will be, its buttons, how far it has got.
+   Every line wraps — at 320 the room is 272 px and the GIF's line is the longest in the toy */
+.morph-export-about,
+.morph-export-status {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.morph-export-plan {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.85rem;
+}
+/* ⚠️ index.css sizes every `li` itself (`p, li { font-size: clamp(…) }`), so without this the
+   list's own size never reaches its lines: measured 18.9 px under a 15.3 px paragraph at 1440 */
+.morph-export-plan li {
+  font-size: inherit;
+}
+.morph-export-status {
+  font-variant-numeric: tabular-nums;
+}
 /* ⚠️ LARGER WHERE A THUMB IS LIKELY — a width OR a coarse pointer, as everywhere in the Lab — and
    HERE, AFTER the 24 px above: at the same weight the later rule wins, and a touch rule written
    first is a rule that never applies */

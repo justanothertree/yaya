@@ -78,6 +78,19 @@ import {
   type Pad,
   type Pens,
 } from './morphPad'
+import {
+  GIF_FPS_MOST,
+  GIF_MOST,
+  GIF_SIZE,
+  fileName,
+  gifPlan,
+  makeGif,
+  makeSheet,
+  save,
+  sheetLayout,
+  sizeLabel,
+  type Morph,
+} from './morphExport'
 import { DARK, meltSource, paintFrame, stepFields, type Fields } from './morphPaint'
 import { PALETTE, swatch, tintCss } from './morphTint'
 
@@ -453,8 +466,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       />
       {noGpu && (
         <p className="muted morph-fallback">
-          The pads, the presets, the playback and the filmstrip all work without it — open the
-          Filmstrip to see every frame of the morph.
+          The pads, the presets, the playback, the filmstrip and the export all work without it —
+          open the Filmstrip to see every frame of the morph.
         </p>
       )}
 
@@ -666,6 +679,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       <p className="sr-only" aria-live="polite">
         {said}
       </p>
+      {/* after the room's own announcer, which stays the toy's first live region */}
+      <ExportPanel keys={keys} pairs={pairs} playback={playback} easing={easing} style={style} />
     </div>
   )
 }
@@ -689,6 +704,152 @@ function hintFor(keys: readonly Key[], pairs: readonly Pair[]): string {
     return `${inWords(empty)} ${empty.length === 1 ? 'is' : 'are'} empty, so the morph fades there instead of changing shape — draw in ${empty.length === 1 ? 'it' : 'them'} to morph through something.`
   return 'Draw in any pad: each stroke you finish joins the morph, and a pad’s Undo takes back its own last change — a stroke, a Clear, or its part of a preset or a reverse. Glide slides the ink from each drawing to the next; Melt blends each outline into the next.'
 }
+
+/* ------------------------------------------------------------------------------- export -- */
+
+type ExportKind = 'sheet' | 'gif'
+const NOUN: Record<ExportKind, string> = { sheet: 'sheet', gif: 'GIF' }
+
+/** seconds, for people: "3.8 s", "1 min 9.5 s" */
+const secondsLabel = (s: number) => {
+  const r = Math.round(s * 10) / 10
+  return r < 60 ? `${r} s` : `${Math.floor(r / 60)} min ${Math.round((r % 60) * 10) / 10} s`
+}
+
+/**
+ * The morph as a file: a PNG sheet of every frame, or a GIF of it playing.
+ *
+ * ⚠️ IT SAYS WHAT EACH FILE WILL BE BEFORE IT IS MADE — its size, its frames, how long it runs,
+ * and, when the morph has more frames than a GIF here can hold or plays faster than a GIF can,
+ * exactly what gives — so nobody finds out from the file that it is not what they asked for.
+ *
+ * ⚠️ AND IT NEVER FREEZES THE PAGE OR CATCHES SOMEBODY OUT: making one takes seconds at the most
+ * frames, so it hands the page back every few milliseconds (morphExport.ts), says how far it has
+ * got in words a screen reader hears, can be cancelled, and turns its buttons off until it is
+ * done. It is made from the morph as it stood when the button was pressed; drawing on meanwhile
+ * changes the next export, not this one.
+ */
+const ExportPanel = memo(function ExportPanel(m: Morph) {
+  const [busy, setBusy] = useState<ExportKind | null>(null)
+  const [status, setStatus] = useState('')
+  const stop = useRef<AbortController | null>(null)
+  const from = useRef<HTMLButtonElement | null>(null)
+  const cancelRef = useRef<HTMLButtonElement | null>(null)
+  /* leaving the Lab mid-export stops it: nothing is downloaded from a room nobody is in */
+  useEffect(() => () => stop.current?.abort(), [])
+
+  /* focus to Cancel when the button pressed turns itself off, and back to that button once the
+     export is over — unless it has been taken somewhere else meanwhile */
+  useLayoutEffect(() => {
+    const on = document.activeElement
+    /* Cancel taken away while it had focus leaves it nowhere — the page, or a node now gone */
+    const lost = !on || on === document.body || !on.isConnected
+    if (busy && (lost || on === from.current)) cancelRef.current?.focus()
+    else if (!busy && lost) from.current?.focus()
+  }, [busy])
+
+  const { keys, playback, style } = m
+  const total = totalFrames(playback)
+  const sheet = sheetLayout(total)
+  const plan = gifPlan(playback)
+
+  const run = async (kind: ExportKind, button: HTMLButtonElement) => {
+    if (busy) return
+    const job = new AbortController()
+    stop.current?.abort()
+    stop.current = job
+    from.current = button
+    const noun = NOUN[kind]
+    setBusy(kind)
+    setStatus(`Making the ${noun}… 0%`)
+    /* in tens: a polite region read out at every percent would still be reading when it is done */
+    let said = 0
+    const onProgress = (done: number, of: number) => {
+      const tenth = done >= of ? 100 : Math.floor((done / of) * 10) * 10
+      if (tenth === said) return
+      said = tenth
+      setStatus(tenth === 100 ? `Making the ${noun}… finishing` : `Making the ${noun}… ${tenth}%`)
+    }
+    const name =
+      kind === 'sheet'
+        ? fileName('sheet', keys.length, total, style, playback.mode)
+        : fileName('gif', keys.length, plan.kept, style, playback.mode)
+    try {
+      const blob = await (kind === 'sheet' ? makeSheet : makeGif)(m, {
+        signal: job.signal,
+        onProgress,
+      })
+      if (job.signal.aborted || !blob) {
+        setStatus(`Cancelled — no ${noun} was made.`)
+        return
+      }
+      save(blob, name)
+      setStatus(`Saved ${name}, ${sizeLabel(blob.size)}.`)
+    } catch (e) {
+      setStatus(`Could not make the ${noun}: ${e instanceof Error ? e.message : String(e)}.`)
+    } finally {
+      if (stop.current === job) stop.current = null
+      setBusy(null)
+    }
+  }
+
+  const thinned = plan.kept < plan.total
+  const fast = playback.fps > GIF_FPS_MOST
+  return (
+    <details className="lab-fold morph-export">
+      <summary>Export</summary>
+      <p className="muted morph-export-about">
+        A PNG sheet of every frame, or a GIF of the morph playing. Both are drawn on this device’s
+        CPU, exactly as the filmstrip draws its frames — not captured from the stage, so they look
+        like the filmstrip, without the stage’s glow.
+      </p>
+      <ul className="muted morph-export-plan">
+        <li>
+          Sheet: {total} frames in {sheet.columns} × {sheet.rows}, {sheet.cell} px each —{' '}
+          {sheet.width} × {sheet.height} px.
+        </li>
+        <li>
+          GIF: {GIF_SIZE} × {GIF_SIZE} px, {plan.kept} frames
+          {playback.mode === 'pingpong' ? ' there and back' : ''}, {secondsLabel(plan.seconds)} a
+          lap, looping for ever.
+          {thinned &&
+            ` ${total} frames is more than a GIF here holds (${GIF_MOST} pictures), so it keeps ${plan.kept}: every drawing, and frames spread evenly between, each held longer so it runs as long.`}
+          {fast &&
+            ` A GIF plays at ${GIF_FPS_MOST} fps at most, so at ${playback.fps} fps it runs slower than the stage.`}
+        </li>
+      </ul>
+      <div className="lab-controls">
+        <button
+          className="btn btn-ghost"
+          disabled={busy !== null}
+          onClick={(e) => void run('sheet', e.currentTarget)}
+        >
+          ⬇ PNG sheet
+        </button>
+        <button
+          className="btn btn-ghost"
+          disabled={busy !== null}
+          onClick={(e) => void run('gif', e.currentTarget)}
+        >
+          ⬇ GIF
+        </button>
+        {busy && (
+          <button
+            ref={cancelRef}
+            className="btn btn-ghost"
+            aria-label={`Cancel the ${NOUN[busy]}`}
+            onClick={() => stop.current?.abort()}
+          >
+            Cancel
+          </button>
+        )}
+      </div>
+      <p className="morph-export-status" aria-live="polite">
+        {status}
+      </p>
+    </details>
+  )
+})
 
 /* ------------------------------------------------------------------------------ the pads -- */
 
