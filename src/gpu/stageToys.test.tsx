@@ -26,6 +26,7 @@ import { LightningDemo } from './LightningDemo'
 import { PALETTES } from './palettes'
 import { PondDemo } from './PondDemo'
 import { SnowflakeDemo } from './SnowflakeDemo'
+import { StrutDemo } from './StrutDemo'
 import { WEATHERS } from './snowflake'
 
 type Call = { of: string; what: string; args: unknown[] }
@@ -58,6 +59,7 @@ vi.mock('./pondEngine', () => ({ createPond: async () => rec.engine('pond') }))
 vi.mock('./snowflakeEngine', () => ({ createSnowflake: async () => rec.engine('snowflake') }))
 vi.mock('./bubblesEngine', () => ({ createBubbles: async () => rec.engine('bubbles') }))
 vi.mock('./jigsawEngine', () => ({ createJigsaw: async () => rec.engine('jigsaw') }))
+vi.mock('./strutEngine', () => ({ createStrut: async () => rec.engine('strut') }))
 vi.mock('./harmonographEngine', () => ({
   createHarmonograph: async () => rec.engine('harmonograph'),
 }))
@@ -357,6 +359,55 @@ describe('with motion allowed, today’s opening is kept (a product call, parked
   it.each(OPENERS)('$name lifts a carried-over pause', async ({ Toy }) => {
     const { setRunning } = await open(Toy, false)
     expect(started(setRunning)).toBe(true)
+  })
+})
+
+describe('Strut: a still frame asked again is the same picture', () => {
+  /* ⚠️ LabStage ASKS A PAUSED TOY FOR frame(0) AFTER EVERY RENDER, and its contract says that
+     must be safe to ask any number of times. Strut's follow camera eased toward the creature on
+     every call, dt = 0 included, so each unrelated render panned a paused walk another 6% — its
+     own Sound toggle, ten presses, moved the creature 40 px across a still stage */
+  type View = { cam: [number, number] }
+  const cams = () => callsOf('strut', 'frame').map((c) => (c.args[0] as View).cam)
+  const sound = () => fireEvent.click(screen.getByRole('button', { name: 'Sound' }))
+
+  it('opened still, re-renders and Sound presses leave the camera where it was', async () => {
+    reduceMotion()
+    const { run } = await open(StrutDemo, false)
+    for (let i = 0; i < 4; i++) {
+      run(false)
+      await wait(30)
+      sound()
+      await wait(30)
+    }
+    /* the stage asked again each time, and every answer stood in the same place */
+    expect(cams().length).toBeGreaterThanOrEqual(9)
+    expect(new Set(cams().map(([x, y]) => `${x} ${y}`)).size).toBe(1)
+  })
+
+  it('stopped mid-follow, it stays mid-follow; the editor still snaps to the body', async () => {
+    const { run } = await open(StrutDemo, true)
+    await wait(150)
+    run(false)
+    await wait(30)
+    const [x] = cams().at(-1)!
+    /* walking, the camera was moving and had not caught up: a still frame that eased would show */
+    const moving = cams()
+      .slice(-4)
+      .map(([cx]) => cx)
+    expect(new Set(moving).size).toBeGreaterThan(1)
+    rec.calls.length = 0
+    for (let i = 0; i < 4; i++) {
+      sound()
+      await wait(30)
+    }
+    expect(cams().length).toBeGreaterThanOrEqual(4)
+    expect(cams().every(([cx]) => cx === x)).toBe(true)
+
+    /* ✏️ Body draws the creature where it is being built, at once, still or not */
+    fireEvent.click(screen.getByRole('button', { name: '✏️ Body' }))
+    await wait(30)
+    expect(cams().at(-1)).toEqual([0, 1])
   })
 })
 

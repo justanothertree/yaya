@@ -248,10 +248,14 @@ export function StrutDemo({ running, setRunning, onAdapter }: Props) {
                 }
               }
               t += dt
-              // in the editor the body is drawn where it is being built; walking, it is followed
+              /* in the editor the body is drawn where it is being built; walking, it is followed —
+                 and only as time passes. ⚠️ A STILL FRAME DOES NOT EASE: LabStage asks a paused
+                 toy for frame(0) after every render of it, so an ease there panned a paused walk
+                 another 6% on each unrelated render, its own Sound toggle included */
               const editJoints = ed || s.x.length !== b.joints.length
               const target = editJoints ? 0 : middleOf(s) + 0.5
-              cam += (target - cam) * (editJoints ? 1 : 1 - Math.exp(-4 * Math.max(dt, 0.016)))
+              const follow = dt > 0 ? 1 - Math.exp(-4 * Math.max(dt, 0.016)) : 0
+              cam += (target - cam) * (editJoints ? 1 : follow)
               const joints = editJoints
                 ? b.joints.flat()
                 : Array.from(s.x).flatMap((x, i) => [x, s.y[i]])
