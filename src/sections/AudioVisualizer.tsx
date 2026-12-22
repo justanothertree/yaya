@@ -2487,6 +2487,23 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               </div>
             </div>
           )}
+
+          {/* ⚠️ INSIDE THE SURFACE TOO (22 Dec 2026). Against the stage these sat on the last row of
+              modes in the tray wherever the tray is under the picture, which is always beside the
+              Instrument. */}
+          {reduced && (
+            <p className="viz-still muted">
+              Paused — animations are off. Turn Reduce motion off in the ⚙ menu to watch it move.
+              {stillErr && ` ${stillErr}`}
+            </p>
+          )}
+          {!reduced && nothingOn && doors.length === 0 && (
+            <p className="viz-still muted">
+              {stillSays}
+              {stillErr && ` ${stillErr}`}
+            </p>
+          )}
+          {!reduced && !nothingOn && stillErr && <p className="viz-still muted">{stillErr}</p>}
         </div>
 
         {/* ⚠️ OUT HERE, NOT IN THE 🔊 SOUND TAB WHERE ITS BUTTON IS. The picker is opened by
@@ -2504,20 +2521,6 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
             e.target.value = ''
           }}
         />
-
-        {reduced && (
-          <p className="viz-still muted">
-            Paused — animations are off. Turn Reduce motion off in the ⚙ menu to watch it move.
-            {stillErr && ` ${stillErr}`}
-          </p>
-        )}
-        {!reduced && nothingOn && doors.length === 0 && (
-          <p className="viz-still muted">
-            {stillSays}
-            {stillErr && ` ${stillErr}`}
-          </p>
-        )}
-        {!reduced && !nothingOn && stillErr && <p className="viz-still muted">{stillErr}</p>}
 
         {/* Floating over the picture rather than below it, so hiding the panel gives the visuals
             the whole pane instead of leaving a gap where the controls were. */}

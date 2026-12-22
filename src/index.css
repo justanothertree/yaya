@@ -22310,6 +22310,16 @@ button.chron-runnote-n {
     display: none;
   }
 }
+/* ⚠️ AND AT 320 IT TAKES THIS TOO: the four came to 293px on a 272px row, so ⚙ Sound was back on a
+   line of its own and the rest of the room 45px further down. The buttons keep their height. */
+@media (max-width: 350px) {
+  .inst-playbar-hands {
+    gap: 0.3rem;
+  }
+  .inst-playbar-hands .btn {
+    padding-inline: 0.35rem;
+  }
+}
 
 /* a control whose face is one glyph, named in its aria-label: Panic, mute, ⋯, undo, redo.
    ⚠️ TWO CLASSES, because `.inst-layers .btn` sets a 24px floor on a touch screen at two classes'
