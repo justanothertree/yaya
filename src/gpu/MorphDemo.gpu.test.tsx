@@ -774,7 +774,8 @@ describe('the engine over several drawings', () => {
     const target = (label: string) => {
       const found = pipelines.filter((p) => p.label === label)
       expect(found, label).toHaveLength(1)
-      return found[0].fragment!.targets[0]
+      /* `targets` is any iterable to WebGPU's types; the engine hands an array of one */
+      return [...found[0].fragment!.targets][0]
     }
     expect(target('morph splat')).toEqual({
       format: 'r16float',
