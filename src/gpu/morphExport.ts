@@ -85,7 +85,8 @@ export const gifDelay = (fps: number) => Math.max(2, Math.round(100 / fps))
 
 /**
  * How far a GIF's lap sits from the stage's at `fps`, in percent of the stage's: positive is
- * slower. The rounding in `gifDelay` moves it: 4% at 12 fps, 20% at 40, 13% faster at 29.
+ * slower. The rounding in `gifDelay` moves it: 4% faster at 12 fps, 20% slower at 40, 13% faster
+ * at 29.
  */
 export const gifOff = (fps: number) => gifDelay(fps) * fps - 100
 

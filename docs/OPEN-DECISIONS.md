@@ -2437,7 +2437,7 @@ the brief; each has a default that is built, and each can be changed without tou
 | 37p | A still stretch past 655 s in a GIF          | **Built: cut to 655 s, said after.** Open.               |
 | 37q | Drawing on while an export runs              | **Default: the file is the morph at the press.** Open.   |
 | 37r | When a GIF's speed is worth a sentence       | **Default: more than 5% from the stage's.** Open.        |
-| 37s | Where the pads' ← → ✕ are explained          | **Default: once, in the hint, from three keys.** Open.   |
+| 37s | Where the pads' ← → ✕ are explained          | **Default: once, in the hint, at every count.** Open.    |
 
 **37a.** B opens in Sky so the toy opens exactly as it did. Every new keyframe takes the swatch
 after the last pad's (C Coral, D Gold, …), so the blend shows the moment there are three. The
@@ -2574,9 +2574,16 @@ or make the GIF keep time by varying each frame's hundredths so the lap adds up,
 frames unevenly.
 
 **37s.** The ← → ✕ under each pad are glyphs with names only for a screen reader, in columns too
-narrow for a word at 320 px, and the room's own hint uses ← and → for stepping a frame. The hint now
-says once, from three keyframes on (when the row first does something), that the ← and → under a pad
-move its drawing earlier or later and its ✕ takes it out, with Put it back to bring it back. At two
-keyframes the hint is unchanged and ⇄ Swap is the way to change the order. **Alternatives:** a word
-on each button where the pad is wide enough ("✕ Remove" at 160 px and up), or a visible caption
-over the row; both cost room on the 38 px columns of a phone at eight drawings.
+narrow for a word at 320 px, and the room's own hint uses ← and → for stepping a frame. So the hint
+says it once, on screen. From three keyframes on, it says that the ← and → under a pad move its
+drawing earlier or later and its ✕ takes it out, with Put it back to bring it back. At two it says
+that ← and → move that drawing, with its tint and its Undo, to the other place, and leaves the ✕
+out because it is off there. **Corrected the same night:** this first said the row "first does
+something" at three and left the two-pad hint as v1's. That was wrong: the row is drawn at two, its
+arrows act there, and v1 had no row at all, so the opening room showed bare arrows with no word on
+screen. ⇄ Swap does the same reorder at two, but differently: it leaves each pad its own Undo,
+where an arrow carries the drawing's Undo and tint with it. **Alternatives:** hide the row at two,
+since ⇄ Swap already reorders two drawings and ✕ is off there, which would open the room exactly as
+v1 did; a word on each button where the pad is wide enough ("✕ Remove" at 160 px and up); or a
+visible caption over the row. The last two cost room on the 38 px columns of a phone at eight
+drawings.

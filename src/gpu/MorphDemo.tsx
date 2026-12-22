@@ -731,17 +731,24 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   )
 }
 
-/** what to draw next: for two drawings, the words the toy has always used */
+/** what to draw next: for two drawings, the words the toy has always used, then its row's */
 function hintFor(keys: readonly Key[], pairs: readonly Pair[]): string {
   if (keys.length === 2) {
     const pair = pairs[0]
-    return pair.n === 0
-      ? 'Both pads are empty — draw a shape in each, or pick a preset, to watch one become the other.'
-      : pair.inkA === 0
-        ? 'Shape A is empty, so Shape B fades in as it plays — draw in A to morph from something.'
-        : pair.inkB === 0
-          ? 'Shape B is empty, so Shape A fades out as it plays — draw in B to morph into something.'
-          : 'Draw in either pad: each stroke you finish joins the morph, and a pad’s Undo takes back its own last change — a stroke, a Clear, or its half of a pair or a swap. Glide slides the ink from one drawing to the other; Melt blends one outline into the other.'
+    const hint =
+      pair.n === 0
+        ? 'Both pads are empty — draw a shape in each, or pick a preset, to watch one become the other.'
+        : pair.inkA === 0
+          ? 'Shape A is empty, so Shape B fades in as it plays — draw in A to morph from something.'
+          : pair.inkB === 0
+            ? 'Shape B is empty, so Shape A fades out as it plays — draw in B to morph into something.'
+            : 'Draw in either pad: each stroke you finish joins the morph, and a pad’s Undo takes back its own last change — a stroke, a Clear, or its half of a pair or a swap. Glide slides the ink from one drawing to the other; Melt blends one outline into the other.'
+    /* the row under each pad is drawn at two as well, and its arrows act there — so it is
+       explained there too (37s); its ✕ is off until a third drawing, so it goes unmentioned */
+    return (
+      hint +
+      ' Under each pad, ← and → move that drawing, with its tint and its Undo, to the other place.'
+    )
   }
   const empty = keys.flatMap((k, i) => (k.pad.strokes.length ? [] : [keyName(i)]))
   return (

@@ -885,11 +885,26 @@ describe('playback', () => {
     expect(hint()).toMatch(/^Draw in any pad: .* Under each pad, ← and → move that drawing/)
   })
 
-  it('keeps the opening hint as it was, two pads and no word on the row under them', () => {
+  it('says what the arrows under two pads do, since they act there, and leaves out the ✕', () => {
     open()
-    const hint = document.querySelector('.morph .lab-hint')!.textContent
-    expect(hint).toMatch(/^Draw in either pad: .*Melt blends one outline into the other\. Paused/)
-    expect(hint).not.toContain('Under each pad')
+    const hint = () => document.querySelector('.morph .lab-hint')!.textContent
+    expect(hint()).toMatch(
+      /^Draw in either pad: .*Melt blends one outline into the other\. Under each pad, ← and → move that drawing, with its tint and its Undo, to the other place\. Paused/,
+    )
+    /* the ✕ is off at two, so the hint does not offer it */
+    expect(button('Remove Shape A').disabled).toBe(true)
+    expect(hint()).not.toContain('✕')
+    /* and what it says is so: A's arrow sends its Coral, and an Undo holding the square, to B */
+    fireEvent.click(button('Shape A tint: Coral'))
+    fireEvent.click(button('Clear Shape A'))
+    fireEvent.click(button('Move Shape A later'))
+    expect(padNames()).toEqual(['Shape A, 1 stroke', 'Shape B, empty'])
+    expect(pressed('Shape B tint: Coral')).toBe('true')
+    fireEvent.click(button('Undo in Shape B'))
+    expect(padNames()).toEqual(['Shape A, 1 stroke', 'Shape B, 1 stroke'])
+    /* with an empty pad the opening words change, and the row's sentence stays */
+    fireEvent.click(button('Clear Shape B'))
+    expect(hint()).toMatch(/^Shape B is empty, .* Under each pad, ← and → move that drawing/)
   })
 })
 
