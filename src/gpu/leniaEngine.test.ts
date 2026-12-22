@@ -19,7 +19,13 @@ beforeAll(() => {
 type Buf = { label: string; size: number; dead: boolean; destroy(): void }
 type Group = { reads?: Buf; writes?: Buf; shows?: Buf }
 
-function ledger() {
+/**
+ * `hold`: the GPU is slow, and finishes submitted work only when `land()` says so. Otherwise it
+ * finishes at once — onSubmittedWorkDone answers synchronously, so a test can run frame after
+ * frame without awaiting anything.
+ */
+function ledger(hold = false) {
+  const waiting: (() => void)[] = []
   const buffers: Buf[] = []
   const writes: { label: string; bytes: number; data: Uint8Array }[] = []
   /** what each submitted frame did, in order */
@@ -90,9 +96,13 @@ function ledger() {
         })
       },
       submit: (list: (typeof frames)[number][]) => frames.push(...list),
+      onSubmittedWorkDone: () => ({
+        then: (done: () => void) => (hold ? waiting.push(done) : done()),
+      }),
     },
   }
-  return { device: device as unknown as GPUDevice, buffers, writes, frames }
+  const land = () => waiting.splice(0).forEach((f) => f())
+  return { device: device as unknown as GPUDevice, buffers, writes, frames, land }
 }
 
 const context = { getCurrentTexture: () => ({ createView: () => ({}) }) }
@@ -108,8 +118,8 @@ function lcg(seed: number) {
   }
 }
 
-async function engine(first = SPECIES.knots) {
-  const l = ledger()
+async function engine(first = SPECIES.knots, hold = false) {
+  const l = ledger(hold)
   const e = await createLenia(
     l.device,
     context as unknown as GPUCanvasContext,
@@ -307,6 +317,33 @@ describe('the Lenia engine, counted', () => {
     expect(f(LENIA.dt)).toBeCloseTo(1 / SPECIES.cogs.T, 6)
     expect([f(LENIA.view), f(LENIA.view + 4)]).toEqual([640, 480])
     expect(f(LENIA.c2 + 4)).toBeCloseTo(PALETTES[3].stops[2][1], 6)
+  })
+
+  it('queues no second running frame until the GPU has finished the one before', async () => {
+    const { e, frames, land } = await engine(SPECIES.knots, true)
+    e.frame(true, input({ steps: 2 }))
+    e.frame(true, input({ steps: 2 }))
+    e.frame(true, input({ steps: 2 }))
+    expect(frames.length).toBe(1)
+    land()
+    e.frame(true, input({ steps: 2 }))
+    expect(frames.length).toBe(2)
+  })
+
+  it('still draws a press while paused, and loses nothing a skipped frame would have carried', async () => {
+    const { e, frames, land } = await engine(SPECIES.knots, true)
+    e.frame(true, input({ steps: 2 }))
+    e.paint([{ x: 1, y: 2, r: 3, kind: 'disc', seed: 9 }])
+    e.stepOnce()
+    // the GPU is behind: the running frame waits, and the dab and the step wait with it …
+    e.frame(true, input({ steps: 2 }))
+    expect(frames.length).toBe(1)
+    // … for a press while paused, which always goes, behind or not
+    e.frame(false, input())
+    expect(frames.length).toBe(2)
+    expect(paints(frames[1])).toBe(1)
+    expect(grows(frames[1])).toBe(1)
+    land()
   })
 
   it('draws nothing to a canvas with no size, and keeps the step it owes for later', async () => {

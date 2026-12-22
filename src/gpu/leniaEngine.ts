@@ -178,6 +178,18 @@ export async function createLenia(
   let cur = 0
   let pendingSteps = 0
   let pendingClear = false
+  /* ⚠️ ONE RUNNING FRAME IN FLIGHT AT A TIME. A Lenia step reads ~530 cells for every cell — about
+     a hundred times a Gray-Scott step — so a slow GPU can fall behind a 60 Hz loop, and nothing
+     here may assume the browser holds the loop back for it. Measured in headless Chromium on
+     SwiftShader, where the canvas is not presented and so nothing does: two seconds of running
+     queued more than six minutes of work, and the next toy's requestAdapter waited behind all of
+     it. So a running frame is skipped while the last one is still on the GPU; what it would have
+     carried (dabs, an owed Step, a clear) waits in the queue for the next. A frame while paused
+     always goes, because nothing else would draw the press that asked for it. */
+  let inFlight = false
+  const landed = () => {
+    inFlight = false
+  }
 
   function takeSpecies(s: Species) {
     if (s === species) return
@@ -214,6 +226,7 @@ export async function createLenia(
     },
     frame(running, input) {
       if (canvas.width === 0 || canvas.height === 0) return
+      if (running && inFlight) return
       takeSpecies(input.species)
       const taken = Math.min(queue.length, MAX_DABS)
       const steps = (running ? input.steps : 0) + pendingSteps
@@ -273,6 +286,8 @@ export async function createLenia(
       out.draw(3)
       out.end()
       device.queue.submit([encoder.finish()])
+      inFlight = true
+      device.queue.onSubmittedWorkDone().then(landed, landed)
     },
     destroy() {
       fields.forEach((f) => f.destroy())
