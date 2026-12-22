@@ -9008,9 +9008,21 @@ a.cz-msg-author:focus-visible {
    block list came to 713px of mostly-black canvas. A block whose height is decided by whatever
    happens to sit beside it cannot be laid out. */
 .profile-visual {
+  position: relative;
   padding: 0;
   overflow: hidden;
   height: 12rem;
+}
+/* what a silent visualiser is for — see VisualBlock; without it the card is a blank box */
+.profile-visual-idle {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0.5rem;
+  text-align: center;
+  font-size: 0.85rem;
+  pointer-events: none;
 }
 .profile-block.profile-visual.is-small {
   height: 8rem;
@@ -9831,9 +9843,42 @@ a.cz-msg-author:focus-visible {
   bottom: calc(var(--bottom-guard, 0px) + 0.6rem);
   z-index: 600;
   pointer-events: none;
+}
+.pet-corner-body {
   display: flex;
   align-items: flex-start;
   gap: 0.1rem;
+  transition:
+    transform 0.25s ease,
+    opacity 0.25s ease;
+}
+/* ⚠️ STEPPED ASIDE: something a person can press is under the corner (PetCompanion, cornerClear).
+   The BODY slides off the edge and the frame stays put, because the frame is what the pet is
+   measured by — moving it would change the answer and bring the pet straight back. */
+.pet-corner.is-aside .pet-corner-body {
+  transform: translateX(calc(100% + 1rem));
+  opacity: 0;
+}
+.pet-corner.is-aside .pet-corner-poke,
+.pet-corner.is-aside .pet-corner-away {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-corner-body {
+    transition: none;
+  }
+}
+/* ⚠️ ONE GAP ABOVE BACK TO TOP, while it is there. It appears on every page scrolled far enough,
+   in this same corner; without this the pet would sit on it, step aside, and so be gone from
+   every long page on a desktop, where the corner is otherwise empty margin. The numbers are
+   .back-to-top's own: 14px and 44px on a desktop, 84px and 48px below 820. */
+:root:has(.back-to-top) .pet-corner {
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px) + 44px + var(--pin-gap, 0.75rem));
+}
+@media (max-width: 819.98px) {
+  :root:has(.back-to-top) .pet-corner {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px) + 48px + var(--pin-gap, 0.75rem));
+  }
 }
 /* ⚠️ AND IN A CALL, ONE GAP ABOVE THE DOCK, which the guard leaves out. The dock is centred, 92%
    of a phone's width and at z-index 900000 over the pet's 600: at 375 in a call of two the pet sat
@@ -9844,6 +9889,13 @@ a.cz-msg-author:focus-visible {
   bottom: calc(
     var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
       var(--pin-gap, 0.75rem)
+  );
+}
+/* in a call Back to top stands one gap above the dock, so the pet stands one gap above that */
+:root[data-in-call='1']:has(.back-to-top) .pet-corner {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem) + 48px + var(--pin-gap, 0.75rem)
   );
 }
 .pet-corner-poke {
@@ -13142,12 +13194,21 @@ a.cz-msg-author:focus-visible {
    The editor renders the real .profile-blocks-grid, so everything below is only
    the handles laid over it. Nothing here may change how a block SIZES, or the
    thing being composed would stop being the thing that gets published. */
+/* the editor's buttons: one wrapping row with a real gap — see the note in ProfileBlocks */
+.profile-editor-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
 /* the page's own shape, in the editor head — the one row there that is not about a block */
 .profile-pageshape {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
+  /* its own cluster: a label and six choices, set off from the buttons either side */
+  margin-inline: 0.4rem;
 }
 .profile-pageshape .btn {
   font-size: 0.78rem;
