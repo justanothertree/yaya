@@ -190,8 +190,10 @@ select pg_temp.expect_view('A unconfirmed', 'asked', array[]::text[],
 
 -- ── B. confirmed: exactly what P holds directly, at its own level ─────────────────────────────
 :be_owner
-insert into seen values ('open_p', public.chronicle_branch_set_private(pg_temp.id('P'), false, true)),
-                        ('sharing_open_p', public.chronicle_sharing_mine());
+insert into seen values ('open_p', public.chronicle_branch_set_private(pg_temp.id('P'), false, true));
+-- its own statement: the panel is STABLE, so in the same statement it reads the snapshot from
+-- before the switch ran
+insert into seen values ('sharing_open_p', public.chronicle_sharing_mine());
 :be_friend
 select pg_temp.friend_view('opened');
 :be_stranger
