@@ -279,7 +279,7 @@ export function MobiusDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <span className="lab-score" aria-live="polite">
+          <span className="lab-score lab-sentence" aria-live="polite">
             {status}
           </span>
           {phase === 'in' && holeIx < HOLES.length - 1 && (

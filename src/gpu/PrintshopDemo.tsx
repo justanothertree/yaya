@@ -231,7 +231,7 @@ export function PrintshopDemo({ running, setRunning, onAdapter }: Props) {
               </button>
             ))}
           </div>
-          <span className="lab-score" aria-live="polite">
+          <span className="lab-score lab-sentence" aria-live="polite">
             {status}
           </span>
         </div>

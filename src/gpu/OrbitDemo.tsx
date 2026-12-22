@@ -308,7 +308,7 @@ export function OrbitDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn" aria-keyshortcuts="ArrowLeft" {...hold(-1)}>
             ◀ Slow down
           </button>
-          <span className="lab-score" aria-live="off">
+          <span className="lab-score lab-sentence" aria-live="off">
             Δv left {shown.fuel.toFixed(3)} · orbit {f3(shown.peri)}–{f3(shown.apo)}
             {shown.met ? ' · on target' : ''}
           </span>
