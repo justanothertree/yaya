@@ -71,6 +71,14 @@ const EmbeddedVisualizer = lazyRetry(
   (m) => m.AudioVisualizer,
 )
 const SHOW_VIZ_KEY = 'inst_show_viz_v1'
+/**
+ * A key pressed with no pointer: Enter or Space on a focused key, or a screen reader's press.
+ * -1 is the id the browser itself gives a click that no pointing device made, so no finger, pen
+ * or mouse can own the same note. The length is a short played note, since nothing says when
+ * such a press ends.
+ */
+const TAP_POINTER = -1
+const TAP_MS = 280
 import { Toast } from '../circuit/ui/Toast'
 import { AlsoTogether } from '../ui/AlsoTogether'
 import { together } from '../party/together'
@@ -844,6 +852,24 @@ export function InstrumentRoom({
   }))
   const hush = hands.hush
   useEffect(() => hands.listen(window, document), [hands])
+  /**
+   * ⚠️ EVERY KEY IS A NAMED TAB STOP, AND UNTIL 22 Dec 2026 PRESSING ONE THAT WAY PLAYED NOTHING.
+   * The keys answer pointerdown, and a click made by Enter, Space or a screen reader's press has
+   * no pointerdown in front of it. So "C4, button" was announced and did not work. It goes
+   * through `hands.pointer` like a finger, so chords, Hold and recording treat it as one; leaving
+   * the room or the window losing focus ends it early, as they end any press.
+   */
+  const tapTimer = useRef(0)
+  const tapKey = useCallback(
+    (midi: number) => {
+      window.clearTimeout(tapTimer.current)
+      hands.pointer(TAP_POINTER, null)
+      hands.pointer(TAP_POINTER, midi)
+      tapTimer.current = window.setTimeout(() => hands.pointer(TAP_POINTER, null), TAP_MS)
+    },
+    [hands],
+  )
+  useEffect(() => () => window.clearTimeout(tapTimer.current), [])
 
   /**
    * Computer keyboard.
@@ -1166,6 +1192,16 @@ export function InstrumentRoom({
               }
             }}
             onPointerUp={(e) => hands.pointer(e.pointerId, null)}
+            /* a click no pointer made: see tapKey. A finger's or a mouse's click has a count
+               and has already played on the way down. */
+            onClick={(e) => {
+              if (e.detail === 0) tapKey(midi)
+            }}
+            /* a held Enter repeats the click, which would re-strike the note thirty times a
+               second */
+            onKeyDown={(e) => {
+              if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault()
+            }}
             onPointerEnter={(e) => {
               if (e.buttons > 0) hands.pointer(e.pointerId, midi)
             }}

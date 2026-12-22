@@ -34,6 +34,7 @@ export const PLAYING_KEYS: ReadonlyArray<Line> = [
   ['− =', 'an octave down or up'],
   ['Shift', 'hold it and notes ring on after you let go'],
   ['Space', 'play or stop the song'],
+  ['Tab then Enter', 'play the key you tabbed to'],
   ['Ctrl+Z', 'undo'],
   ['Ctrl+Y', 'redo'],
 ]
