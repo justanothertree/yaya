@@ -71,6 +71,9 @@ export const GIF_MOST = 240
 /** the fastest a GIF plays: two hundredths of a second a frame */
 export const GIF_FPS_MOST = 50
 
+/** the longest a GIF can hold one picture: its delay is 16 bits of hundredths, 655.35 s */
+export const GIF_HOLD_MOST = 0xffff
+
 /**
  * Hundredths of a second a frame is held at `fps`. ⚠️ NEVER UNDER 2: a GIF's delay is a whole
  * number of hundredths, and browsers play 0 or 1 as 10 — five times SLOWER, not faster
@@ -312,11 +315,14 @@ export async function makeSheet(m: Morph, job: Job = {}): Promise<Blob | null> {
 
 /** An animated GIF of the morph playing, looping for ever — or null if it was stopped. `plan` is
  *  the playback's own (gifPlan); a test hands in one thinned to a smaller ceiling. */
+/** a GIF, and the hundredths of its lap the format could not hold (see `makeGif`) */
+export type Gif = { blob: Blob; short: number }
+
 export async function makeGif(
   m: Morph,
   job: Job = {},
   plan: GifPlan = gifPlan(m.playback),
-): Promise<Blob | null> {
+): Promise<Gif | null> {
   const make = job.canvas ?? canvasOf
   try {
     /* ⚠️ FETCHED WHEN ASKED FOR: the encoder is the paint room's (src/draw/gif.ts), and the Lab
@@ -331,9 +337,33 @@ export async function makeGif(
 
     const fields = await fieldsAt(m, GIF_SIZE, tick, step)
     const enc = new GifEncoder(GIF_SIZE, GIF_SIZE)
+    /* ⚠️ A STILL STRETCH CAN OUTLAST WHAT A GIF CAN SAY. GifEncoder folds a picture identical to
+       the last into it, adding their delays, and writes the sum in 16 bits — so one drawing and
+       seven empty pads at 1 fps made 725 s of dark, 72,500 hundredths, which wrapped round and
+       played as 69.6 s: the room said a 13 min 54 s lap and the file ran 2 min 59 s (measured in
+       Chromium, 22 Dec 2026). Only the pixels know whether a picture folds, and only once it is
+       in. So where folding could pass the limit, it goes in held for nothing first — `count`
+       then says whether it folded — and again, folding now for certain, held for what still
+       fits. What does not is counted, and the room says so. Every other picture goes in once,
+       so a file that never comes near the limit is byte for byte what it was. */
+    let held = 0
+    let short = 0
     for (let i = 0; i < plan.frames.length; i++) {
       paintFrame(ctx, GIF_SIZE, artAt(m, plan.frames[i], fields))
-      enc.add(ctx.getImageData(0, 0, GIF_SIZE, GIF_SIZE).data, plan.delays[i])
+      const rgba = ctx.getImageData(0, 0, GIF_SIZE, GIF_SIZE).data
+      const want = plan.delays[i]
+      const was = enc.count
+      if (held + want <= GIF_HOLD_MOST) {
+        enc.add(rgba, want)
+        held = enc.count === was ? held + want : want
+      } else {
+        enc.add(rgba, 0)
+        const folded = enc.count === was
+        const give = Math.min(want, folded ? GIF_HOLD_MOST - held : GIF_HOLD_MOST)
+        enc.add(rgba, give)
+        held = folded ? held + give : give
+        short += want - give
+      }
       step()
       await tick()
     }
@@ -342,7 +372,7 @@ export async function makeGif(
     if (job.signal?.aborted) return null
     const bytes = enc.finish(0)
     if (!bytes.length) throw new Error('there were no frames to put in it')
-    return new Blob([bytes], { type: 'image/gif' })
+    return { blob: new Blob([bytes], { type: 'image/gif' }), short }
   } catch (e) {
     if (e === STOPPED) return null
     throw e

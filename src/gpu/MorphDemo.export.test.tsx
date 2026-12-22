@@ -15,7 +15,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MorphDemo } from './MorphDemo'
-import type { Job, Morph } from './morphExport'
+import type { Gif, Job, Morph } from './morphExport'
 import { testCanvas, type TestCanvas } from './morphTestCanvas'
 
 type Run = {
@@ -23,7 +23,8 @@ type Run = {
   morph: Morph
   job: Job
   progress: (done: number, of: number) => void
-  finish: (b: Blob) => void
+  /** `short`: a GIF's hundredths the format could not hold, as the real one reports them */
+  finish: (b: Blob, short?: number) => void
   fail: (e: Error) => void
 }
 const runs = vi.hoisted(() => ({ real: false, all: [] as Run[] }))
@@ -32,7 +33,7 @@ vi.mock('./morphExport', async (importActual) => {
   const actual = await importActual<typeof import('./morphExport')>()
   const standIn =
     (kind: Run['kind']) =>
-    (morph: Morph, job: Job = {}): Promise<Blob | null> => {
+    (morph: Morph, job: Job = {}): Promise<Blob | Gif | null> => {
       if (runs.real) return (kind === 'gif' ? actual.makeGif : actual.makeSheet)(morph, job)
       return new Promise((resolve, reject) => {
         /* aborted, the real one stops at its next pause and resolves null */
@@ -42,7 +43,8 @@ vi.mock('./morphExport', async (importActual) => {
           morph,
           job,
           progress: (done, of) => job.onProgress?.(done, of),
-          finish: (b) => resolve(job.signal?.aborted ? null : b),
+          finish: (b, short = 0) =>
+            resolve(job.signal?.aborted ? null : kind === 'gif' ? { blob: b, short } : b),
           fail: reject,
         })
       })
@@ -217,6 +219,19 @@ describe('the export', () => {
     expect(run.job.signal?.aborted).toBe(true)
     await act(async () => run.finish(new Blob([new Uint8Array(10)])))
     expect(made).toHaveLength(0)
+  })
+
+  it('says so when a still stretch was longer than one GIF picture can be held', async () => {
+    const { clicked } = downloads()
+    fireEvent.click(button('⬇ GIF'))
+    /* 725 s of one picture: a GIF can hold it 655.35 s, so 69.65 s of the lap is gone */
+    await act(async () =>
+      runs.all[0].finish(new Blob([new Uint8Array(2048)], { type: 'image/gif' }), 72500 - 65535),
+    )
+    expect(clicked).toHaveLength(1)
+    expect(status()?.textContent).toBe(
+      'Saved morph-2keys-24f-glide.gif, 2 KB. A GIF holds one picture for 10 min 55.4 s at most, so a still stretch longer than that is cut to it, and the file runs 1 min 9.7 s shorter a lap than the stage.',
+    )
   })
 
   it('says why a file could not be made, and can be asked again', async () => {

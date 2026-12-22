@@ -80,6 +80,7 @@ import {
 } from './morphPad'
 import {
   GIF_FPS_MOST,
+  GIF_HOLD_MOST,
   GIF_MOST,
   GIF_SIZE,
   fileName,
@@ -775,16 +776,21 @@ const ExportPanel = memo(function ExportPanel(m: Morph) {
         ? fileName('sheet', keys.length, total, style, playback.mode)
         : fileName('gif', keys.length, plan.kept, style, playback.mode)
     try {
-      const blob = await (kind === 'sheet' ? makeSheet : makeGif)(m, {
-        signal: job.signal,
-        onProgress,
-      })
+      const opts = { signal: job.signal, onProgress }
+      const made = kind === 'sheet' ? await makeSheet(m, opts) : await makeGif(m, opts)
+      const blob = made instanceof Blob ? made : (made?.blob ?? null)
       if (job.signal.aborted || !blob) {
         setStatus(`Cancelled — no ${noun} was made.`)
         return
       }
       save(blob, name)
-      setStatus(`Saved ${name}, ${sizeLabel(blob.size)}.`)
+      const short = made instanceof Blob ? 0 : (made?.short ?? 0)
+      setStatus(
+        `Saved ${name}, ${sizeLabel(blob.size)}.` +
+          (short > 0
+            ? ` A GIF holds one picture for ${secondsLabel(GIF_HOLD_MOST / 100)} at most, so a still stretch longer than that is cut to it, and the file runs ${secondsLabel(short / 100)} shorter a lap than the stage.`
+            : ''),
+      )
     } catch (e) {
       setStatus(`Could not make the ${noun}: ${e instanceof Error ? e.message : String(e)}.`)
     } finally {

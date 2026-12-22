@@ -16,6 +16,7 @@ import { PRESETS, pairsOf, type Drawing } from './morph'
 import { FPS, FRAMES, KEYS, totalFrames, type Playback } from './morphClock'
 import {
   GIF_FPS_MOST,
+  GIF_HOLD_MOST,
   GIF_MOST,
   GIF_SIZE,
   SHEET_CELL,
@@ -28,6 +29,7 @@ import {
   makeGif,
   makeSheet,
   sheetLayout,
+  type Gif as Made,
   type Morph,
 } from './morphExport'
 import { keyOf } from './morphKeys'
@@ -158,7 +160,8 @@ function morph(
 /** everything a job needs, made here: the test canvas, a pause that is a resolved promise */
 const quick = { canvas: testCanvas, pause: () => Promise.resolve() }
 
-const bytesOf = async (b: Blob | null) => new Uint8Array(await b!.arrayBuffer())
+const bytesOf = async (b: Blob | Made | null) =>
+  new Uint8Array(await (b instanceof Blob ? b : b!.blob).arrayBuffer())
 
 /* ---------------------------------------------------------------------------- the sheet -- */
 
@@ -400,6 +403,28 @@ describe('the files', () => {
       expect(d % 5).toBe(0)
       expect(d).toBeGreaterThan(5)
     }
+  })
+
+  it('holds a still stretch as long as a GIF can, and counts what it could not hold', async () => {
+    /* one drawing, then seven empty pads at the slowest speed and the most frames: six steps
+       between empty pads are all the stage's dark, 6 × 119 frames of a second each — 714 s of
+       one picture, where a GIF's delay is 16 bits of hundredths and holds 655.35 s at most */
+    const empty: Drawing = []
+    const m = morph([across, empty, empty, empty, empty, empty, empty, empty], {
+      frames: FRAMES.max,
+      fps: FPS.min,
+    })
+    expect(FPS.min).toBe(1)
+    const lap = totalFrames(m.playback) * 100
+    const made = await makeGif(m, quick)
+    const gif = readGif(await bytesOf(made))
+    /* nothing wrapped round: the longest hold is the format's own limit, and the lap is whole
+       but for what did not fit, which the room is told */
+    expect(Math.max(...gif.delays)).toBe(GIF_HOLD_MOST)
+    expect(made!.short).toBeGreaterThanOrEqual(714 * 100 - GIF_HOLD_MOST)
+    expect(gif.delays.reduce((a, b) => a + b, 0) + made!.short).toBe(lap)
+    /* and a morph that never comes near it loses nothing */
+    expect((await makeGif(morph([across, down], { fps: FPS.min }), quick))!.short).toBe(0)
   })
 
   it('stops when its job is aborted, and makes nothing', async () => {
