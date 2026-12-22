@@ -2375,3 +2375,231 @@ Check B matched all five texts CI built, the grants, and an empty, deny-all `chr
 with nothing filed. Production's md5 of what it ran is the record file's body. No member can make
 a branch until Part 4's writers ship, so nobody sees a change yet. Next: Part 4, the branch
 management RPCs, with `chronicle_branch_set_private` last and on its own.
+
+---
+
+## 39. The Lab's WebGPU audit (22 Dec 2026)
+
+An audit of every toy in the Lab at `177d306c`: 133 toys, of which 68 draw on `LabStage`
+(WebGPU), 26 on `CanvasStage` (2D) and 39 on neither, plus `GpuLab` that hosts them. It asked what
+each toy does with a device it loses, a canvas that changes size or density, a room that is still,
+a tab that is hidden, a throw, a 320 px screen, and anything it starts and does not stop. The fixes
+are integrated on the local branch `claude/lab-gpu-audit`; nothing here is live, and the
+**product calls at the end (39a–39y) each took the conservative default** and wait for Evan.
+
+### How it was audited
+
+1. **A map first.** A static pass with the TypeScript compiler API (symbols resolved by the
+   checker, not by name) listed every GPU object, loop, timer, listener, observer and sound in
+   `src/gpu/` and `GpuLab.tsx`: 208 entries. Beside it, a written contract of `LabStage` with line
+   numbers, ending in nine leads it does not handle. Both were reasoned, and treated as leads.
+2. **Seven static batches**, each one auditor over 1,300–13,500 lines: the stages and host, three
+   WebGPU batches of 22–23 toys and three games batches of 21–22. Every finding carried
+   `file:line` evidence and a proposed fix.
+3. **An adversarial verifier for every finding**, told to prove it wrong: happy-dom with the real
+   components and doubles at the edges, or headless Chromium with WebGPU on SwiftShader. **50
+   findings were verified: 49 confirmed, 1 refuted**, and several confirmed only in a narrower form
+   than the auditor wrote (below).
+4. **Three browser sweeps**, each cut off before the end: a lifecycle sweep (open, resize churn,
+   every button) that reached 34 of the 68 WebGPU toys; a device-loss sweep that reached the same
+   34; and a 320 px sweep that loaded all 68 WebGPU toys, drove one action in 23 of them and
+   measured every score line it could reach. The 320 px sweep found **two more**, measured in the
+   browser, so **51 in all**.
+5. **Eight fix groups**, each in its own worktree: stage, canvas, sound, resize, motion, two games
+   groups and the 320 px sweep. Each fix: the verifier's reproduction written as a test and seen
+   red, the smallest change that removes the cause, green, the bug put back to watch the test go
+   red again, and the file restored by md5. **47 of the 51 are fixed** (some only in the part that
+   was confirmed); 4 are product calls with no code change (39a, 39s, 39u, 39v).
+6. **Integration** merged the eight branches with no textual conflict and then asked what each
+   branch could not: what the fixes do together (the next part).
+
+### What the integration measured
+
+- `npm run typecheck` (`tsc -b`) clean; `eslint --max-warnings 0` on the 82 TypeScript files the
+  audit touched, clean; `prettier --check` on all 84 touched files, this one included, clean.
+- Vitest on 83 files: every test the branches added or changed, every test that mounts a toy on
+  either stage, `fit320`, `catalog`, `names`, and the module tests of every toy touched. **1,057
+  passed, 1 skipped.** The full suite and `npm run build` were not run here.
+- **Headless Chromium on the merged tree, all 68 WebGPU toys under emulated reduced motion:** each
+  came up live, drew **0 frames in 2 idle seconds**, showed no fps badge and raised no page error.
+  On the stage branch alone six still started moving (Fluid, Kaleido, Marble, Pond, Bubbles,
+  Harmonograph); the motion and resize groups' fixes are what stopped them.
+- **All 26 canvas toys** opened with a painted board (every pixel opaque on 24; Pool 95.7%, Putt
+  99.8%), no page error and the page boundary never shown. 23 paint nothing at rest; Fireworks,
+  Keepy and Stackfall paint every frame, about 60 a second, which no finding covered.
+- **320 px, the nine toys whose score line turns into a sentence:** every longest line inside the
+  room, canvas 270 px, nothing sideways. Only Strut's sequencer reaches past, and it scrolls inside
+  its own box by design.
+
+Three things only the merge could show:
+
+- **Level maker, Peg drop, Lander and Time trial now depend on the canvas group's rebuild.** The
+  second games group taught them to skip a frame that has not changed; before that they painted
+  every frame, so a lost 2D context could not leave them blank. They come back only because the
+  stage builds a game again on `contextrestored`. A test of the pair was added to
+  `CanvasStage.test.tsx` (`ded6f0ee`): red for all four with the listener removed, green with it.
+- **A paused edit in Slime, Clay, Mirror, Loom, Black hole, Pond and Snowflake is drawn twice**,
+  once by the toy itself and once on the stage's next frame. Measured on Pond with the real
+  `LabStage`: 0 frames idle, then two after a floor press, both of the new floor. Both are kept:
+  each draws the state on screen, the toy's effect is the house pattern, and the stage's covers
+  every toy without one.
+- **Topple, reasoned and not run:** a paint or erase while paused, with a finished run still on the
+  table, now replays that run's bells once, because the stage's still frame reaches Topple's
+  `dirty` path, which resets `rangSeen` (`ToppleDemo.tsx`, the `frame` in `make`). In a running
+  room the same replay already happened at base, on the next frame.
+
+### The fixes, one line each
+
+| Finding                                            | What changed                                                                                                            | Commit                             |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `stage-make-overwrites-veil`                       | A fault reported while a toy is being built keeps its veil                                                              | `375983a0`                         |
+| `stage-throw-from-frame-no-veil`                   | A throw from a frame, a still frame or a resize raises the failed veil; on a 2D stage it is logged and the loop goes on | `375983a0`, `8721b533`             |
+| `stage-drives-demo-behind-veil`                    | Nothing more is asked of a toy behind a veil                                                                            | `375983a0`                         |
+| `B2`, `webgpu-c-1`, `paused-controls-draw-nothing` | Every render of a paused toy marks it unseen and the next frame draws it once, inside `flushSync`                       | `375983a0`                         |
+| `stage-resize-while-running-not-redrawn`           | A resize is drawn before the paint, running or not                                                                      | `375983a0`                         |
+| `stage-dpr-only-change-ignored`                    | Both stages watch `(resolution: Ndppx)` and refit on a change                                                           | `375983a0`, `585810db`             |
+| `B6`                                               | A changed `maxDpr` re-fits the canvas instead of building a second device                                               | `375983a0`                         |
+| `stage-fps-badge-zero-after-hidden`                | The fps count starts again after a gap of more than a second                                                            | `375983a0`                         |
+| `stage-no-adapter-dead-end-after-retry`            | The no-adapter veil has Try again                                                                                       | `375983a0`                         |
+| `gpulab-adapter-info-fails-every-toy`              | An adapter with no `info` is reported as saying nothing, and the report can no longer fail a toy                        | `756b2a19`, `375983a0`             |
+| `focusrescue-checkvisibility-unguarded`            | Focus rescue falls back to `getClientRects()` without `checkVisibility`                                                 | `70756a0d`                         |
+| `swarm-galaxy-dot-size-uses-window-dpr`            | Swarm's and Galaxy's dots are sized by the canvas's own ratio                                                           | `50ab09be`                         |
+| `veil-long-error-clipped-small-stage`              | A long error wraps and scrolls on a small stage; the ghost Try again is legible on the veil                             | `7dd0bd5e`                         |
+| `games-a-1`, `canvasstage-ignores-2d-context-loss` | A 2D game is built again when its context comes back (Putt needs one more line, deferred)                               | `f62cd1c6`                         |
+| `games-a-2`                                        | A 2D stage refits on a density change                                                                                   | `585810db`                         |
+| `music-mic-outlives-toy`                           | A microphone yes that arrives after Music has gone is let go                                                            | `60de2785`                         |
+| `webgpu-c-4`                                       | Voiceprint plays one sound per press and destroys its readback buffer on every path                                     | `5c92b4d2`                         |
+| `B1`                                               | Colour sight shows the chosen picture again after Try again                                                             | `235158d0`                         |
+| `orbit-key-burn-survives-blur`                     | A stage-key burn is let go when focus leaves the stage                                                                  | `87088c29`                         |
+| `palette-paint-unhandled-rejection`                | A failed paint is caught and puts the menu and the stage back                                                           | `0c8eefb4`                         |
+| `studio-shoot-size-after-await`                    | Save picture pins the size it copied at                                                                                 | `a29c4ee2`                         |
+| `sand-resize-reloads-first-room`                   | Sand reloads the room chosen, and nothing when the grid is the same                                                     | `923b2395`                         |
+| `marbles-resize-resets-game`                       | Marbles keeps its game through a resize that leaves the board as it was                                                 | `bfa42edd`                         |
+| `webgpu-c-3`                                       | Glass, Slime and Mirror keep their work when the grid comes out the same; Marble carries a finished sheet               | `ea3a698c`, `45174241`             |
+| `webgpu-c-2`                                       | Slime, Clay, Mirror, Loom and Black hole redraw from an effect on the state their picture reads                         | `d9526783`                         |
+| `webgpu-c-5`                                       | Marble no longer starts a still room when it opens                                                                      | `9cb8c929`                         |
+| `B5`                                               | Growth carries its dish to a new grid; Kaleido keeps its painting; Lightning keeps its rods                             | `60505f5f`, `8789a16b`, `b83274fc` |
+| `B3`                                               | A paused Pond and Snowflake draw the setting just pressed                                                               | `19eff033`                         |
+| `B4`, `make-starts-motion`                         | Pond, Kaleido, Fluid, Bubbles, Harmonograph and Lightning start nothing under reduced motion                            | `8c973731`, `b83274fc`             |
+| `B7`                                               | Jigsaw's arming timer is kept and cleared; Skip prunes its note timers; Lightning's dead ref is gone                    | `662d8f11`                         |
+| `games-c-1`                                        | A second press of Let it guess cannot start a second chain                                                              | `f5f4f4cf`                         |
+| `games-c-3`                                        | A hint that fills Sudoku's last cell finishes the puzzle                                                                | `4993f6d6`                         |
+| `games-c-2`                                        | Towers measures against the record kept now, under its field's day                                                      | `c5f1b06f`                         |
+| `games-b-3`                                        | Curling draws the aim for whoever is to throw                                                                           | `1989ba4b`                         |
+| `games-b-4`                                        | Your own curling stone slides in the same seconds at any refresh rate                                                   | `61ab96a5`                         |
+| `games-b-9`                                        | Rocks keeps outlines only for the rocks on the field                                                                    | `bcc9d439`                         |
+| `games-b-1`                                        | Four in a row, Dots and Light trails repaint a board that has been replaced                                             | `c7ef8721`                         |
+| `games-b-2`                                        | In two players, player two sees their column                                                                            | `879c568b`                         |
+| `games-b-5`                                        | Level maker, Peg drop, Lander and Time trial stop repainting a picture that has not changed                             | `a7cc98d4`                         |
+| `games-a-4`                                        | A swaying bonsai builds no redraw key                                                                                   | `c0bcd60e`                         |
+| `games-b-10`                                       | Light trails loses a timer it never set                                                                                 | `956f59dd`                         |
+| `lab-score-sentence-widens-toy-on-phones`          | `.lab-score.lab-sentence` wraps, on the nine toys measured past the room at 320 px                                      | `0017348a`                         |
+| `crossing-helm-wider-than-room-at-320`             | Crossing's helm goes two pads a row below 375 px                                                                        | `19968f11`                         |
+
+### Found and not confirmed, or confirmed only in part
+
+- **`games-b-8`, refuted.** The claim was that a Peg drop ball's 160 ms `noteOff` could silence a
+  later ball's note on the same id. Peg drop only ever plays `bell`, a one-shot shape (`s: 0` in
+  `SHAPES.bell`), and a `noteOff` without `force` returns before it touches a one-shot voice.
+  Nothing to fix.
+- **Narrower than written:** `focusrescue-checkvisibility-unguarded` throws only once focus has
+  moved inside the toy region, not on almost every focus change. `marbles-resize-resets-game`'s
+  scrollbar example usually does change the board, so a same-board guard cannot stop that reset
+  (39l), and its URL-bar example is unverified. `palette-paint-unhandled-rejection` is a nit: with
+  the toy still open, a lost device already raises the stage's own veil, so the cost is the
+  unhandled rejection and no word for a readback that fails while the device survives.
+- **Confirmed by code, consequence reasoned:** the blank frame `stage-resize-while-running` would
+  paint; that a real Chrome hands back no adapter just after a GPU crash
+  (`stage-no-adapter-dead-end-after-retry`); a really hidden tab for the fps badge (a main-thread
+  stall stood in).
+- **A tool finding worth keeping.** In this headless Chromium a DevTools device-metrics override
+  that changes only the density moves `devicePixelRatio` and fires **neither** a resolution
+  media-query change nor a resize. So a density-only move cannot be shown here at all: the
+  verifiers' 1× to 2× reproductions tested only the observer's half, and a fixed stage reads the
+  same under them. The canvas group measured its fix through zoom emulation (width and density
+  together); `LabStage`'s is covered by a unit test with a stubbed `matchMedia`.
+
+### Deferred: small, known, and not done here
+
+- **Putt after a lost context** keeps its tiles on a detached canvas in a component ref, which also
+  comes back blank: one line, `tileCache.current = null` at the top of Putt's `make`. Measured by
+  serving that line through request interception: 218,886 of 218,886 pixels came back.
+- **Paused edits that never render**, which the stage's fix cannot see because nothing re-renders:
+  Growth's Reseed (button and R), Kaleido's Clear and Strut's From the start, measured stale while
+  paused; Kaleido's C key, Ferro's C key and Fluid's Clear and C key, by reading. Each is one line:
+  call the toy's redraw, or bump a state.
+- **`here` refs never reset under StrictMode** in Ferro, Rain and Snowflake, as Music's and
+  Voiceprint's were: dev only, reasoned.
+- **A `make` that resolves after Try again** is destroyed late, and in toys whose `destroy` sets
+  `engine.current = null` that can clear the new build's engine. Reasoned, many toys.
+- **A throwing `demo.destroy()`** skips `context.unconfigure()` and `device.destroy()`
+  (pre-existing).
+- **Light trails' pillars** inherit the alpha of the rider trail drawn before them: 0.85 measured,
+  0.35 after that rider crashes reasoned. `globalAlpha = 1` would make them look more solid than
+  anybody has seen them, so it is a design call.
+- **Lightning's Clear rods** leaves the drawn rods until the next sky reset (pre-existing).
+- **Lander's ghost flame** now holds still with the rest of a finished picture, a side effect of
+  `games-b-5`.
+- **Topple's bell on a paused edit**, above.
+- **The cut-off sweeps** did not reach 34 of the 68 WebGPU toys, for the lifecycle and the
+  device-loss questions both.
+
+### Not verified
+
+- **Firefox and Safari: none of it was run there; all of it needs a look.** In particular the
+  `(resolution: Ndppx)` watches, `place-content: safe center` (older Safari falls back to plain
+  `center`), focus rescue's fallback in Safari 17.0–17.3, Web Audio timing in Voiceprint,
+  Harmonograph and Skip, WebGPU copies and readbacks on a real driver, and 2D context loss and
+  restore.
+- A real move between screens of different density; a real GPU, where the blank-frame flash on a
+  running resize and a real `chrome://gpucrash` would show; a really hidden tab; a real phone's
+  fonts at 360 and 375 for Crossing's helm; two real tabs for Curling's seats.
+- Studio's resize during Save (a fake device only: SwiftShader's `mapAsync` never resolves on its
+  print), Sand's and Marbles' same-grid keep, Mirror's same-shape keep, and Towers: unit tests only.
+- Only the dev server was used, never the production build (`yaya-prod`), and `npm run build` and
+  the full suite were not run in the integration.
+
+### Corrections to the record
+
+The fix branches' commits cannot be amended, so three of their messages are corrected here:
+
+- `bfa42edd` says "the score went from 118 marbles to 49"; it is the marble count (0 of 118
+  became 0 of 49).
+- `879c568b` quotes "219 canvas calls", the verifier's figure; the fixer's own red run read 0
+  waiting discs and 0 frames.
+- `235158d0` is the sound group's `e3093020` with two colours no longer written as a hash and hex
+  digits, which the commit rules forbid. It and the three commits after it were picked again onto
+  `5c92b4d2`; the tree is the original branch's own (`eb0427b5`).
+
+### The product calls
+
+Each one took the default in the third column. None is urgent: every default is today's
+behaviour, or a rule the code already states.
+
+| #   | What                                                                                                         | Default taken                                                                                                                                                            | Alternatives                                                                                                                                                                                                                                                             |
+| --- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 39a | A running toy scrolled out of view                                                                           | Keeps running, as today                                                                                                                                                  | (a) `LabStage` skips frames while offscreen and resumes with `dt = 0`, which silences frame-driven sound in Harp and Loom, so it needs an opt-out; (b) the same only for toys that declare themselves silent; (c) pause the room, which changes the Run/Pause people see |
+| 39b | The no-adapter veil reached by Try again after a lost GPU                                                    | Try again added, copy unchanged                                                                                                                                          | Its own wording there, such as "The GPU has not come back yet"                                                                                                                                                                                                           |
+| 39c | A throw while running uses the failed veil, "Something went wrong setting it up"                             | Kept                                                                                                                                                                     | A separate phase or wording for a fault mid-run, such as "Something went wrong while it ran"                                                                                                                                                                             |
+| 39d | Tunnel's `maxDpr` follows the live pointer-kind query                                                        | Still follows it, by re-fitting the canvas rather than rebuilding the device                                                                                             | Pin the cap at its first value for the life of the stage                                                                                                                                                                                                                 |
+| 39e | What a 2D stage shows when a game throws                                                                     | Nothing visible: the loop goes on, one console line; a `make` that throws leaves an empty stage and the page                                                             | (a) a veil with Try again as `LabStage` has, which would likely throw again since the state lives in the toy's refs; (b) keep the loop and add a small notice; (c) for a throwing `make`, a sentence on the empty stage                                                  |
+| 39f | Voiceprint's render fails (device lost, toy left)                                                            | Quiet: nothing plays, Play stays usable                                                                                                                                  | A note like Colour sight's "could not be played just now — try it again"                                                                                                                                                                                                 |
+| 39g | Palette's and Colour sight's "try it again" note after Try again                                             | Stays until the next action, in both                                                                                                                                     | Clear the note in `make`, or reword it                                                                                                                                                                                                                                   |
+| 39h | Palette's failure sentence                                                                                   | Colour sight's: "That picture could not be painted just now — try it again."                                                                                             | A GPU-specific sentence like Studio's "could not be read back from the GPU"                                                                                                                                                                                              |
+| 39i | Orbit: a burn held with the pointer when the window loses focus                                              | Not let go: each source stops only its own                                                                                                                               | Let every burn go on window blur, or on `pointercancel`/`lostpointercapture`                                                                                                                                                                                             |
+| 39j | Marble in a still room                                                                                       | Shows the finished sheet at once (also when somebody paused rather than chose reduced motion); no Run of its own; a held drop grows a frame at a time; the hint reworded | Play back on an internal clock without starting the room; give Marble its own Run/Pause; make a press count as asking, as Sand, Slime and Mirror do                                                                                                                      |
+| 39k | Marble's sheet carried into a new size                                                                       | A uv resample: it stretches to the new aspect, and repeated resizes soften it (contrast 4.57 → 3.75)                                                                     | Crop or pad keeping the aspect (a `marble.wgsl` change); keep a full-resolution master and carry from that                                                                                                                                                               |
+| 39l | Marbles when the board really changes (a scrollbar, 240×134 to 240×136)                                      | Resets the game, as today                                                                                                                                                | Tolerate a small aspect drift and keep the board; resample the kind grid on the GPU                                                                                                                                                                                      |
+| 39m | Stained glass, Slime, Mirror and Sand at a really new size                                                   | Start again, as today (for Mirror and Slime that is most resizes)                                                                                                        | Resample each: Glass's lead and colour plus a relabel; Slime's agents and grids in its WGSL; Mirror's delay map by readback or a WGSL pass. Sand cannot conserve grains under a resample                                                                                 |
+| 39n | Growth's dish at a new grid                                                                                  | Carried centred and wrapped round the torus, a cell for a cell                                                                                                           | Reseed as Life does; stretch it, which brings back the blur; pad with bare dish and crop                                                                                                                                                                                 |
+| 39o | With motion allowed, opening Pond, Kaleido, Fluid, Bubbles or Harmonograph                                   | Starts the room, lifting a pause carried over from the toy before; Harmonograph plays its two notes on open                                                              | (1) never wake the room from `make`, so a carried-over pause holds; (2) keep the wake, drop Harmonograph's notes                                                                                                                                                         |
+| 39p | Under reduced motion, the opening drops, doodle, bursts and bubbles                                          | Wait, silently, for Run; Harmonograph's paper stays blank until the first flick, key or ratio                                                                            | Pre-step a still first frame; for Harmonograph, show the opening figure drawn out in full                                                                                                                                                                                |
+| 39q | Kaleido's painting at a new size                                                                             | Carried centred at pixel scale: narrower crops the sides, wider gains a black border                                                                                     | Rescale with a shader pass, keeping the whole picture but softening or stretching it                                                                                                                                                                                     |
+| 39r | Lightning's bolt in flight on a resize                                                                       | Lost; a fresh one grows once the room moves                                                                                                                              | Go idle after a resize until the next strike                                                                                                                                                                                                                             |
+| 39s | Stackfall in a window that is visible but not focused                                                        | Keeps playing; held keys are let go on blur (measured: 0 shifts after against 13)                                                                                        | (a) pause a live game on window blur, as Keepy does; (b) pause only on a hidden tab, which changes little since frames stop there anyway; (c) both                                                                                                                       |
+| 39t | A Towers game on Today's field that runs past midnight                                                       | Kept under the field's day, as base did, while "Best here" reads the calendar day, so it can say "a new best here!" beside Best here 0                                   | (a) leave it; (b) "Best here" reads the day of the field on screen; (c) keep it under the day it ended                                                                                                                                                                   |
+| 39u | Lander has no pause                                                                                          | None: a hidden tab freezes the descent and it carries on when shown, with no jump                                                                                        | (a) say so in the hint; (b) a paused phase on `visibilitychange`, as Time trial has; (c) also on Escape or when the landing area loses focus                                                                                                                             |
+| 39v | Bridges, Cages and Pipes time a solve by the wall clock (Sudoku, Tents, Tiles and Mines are said to as well) | Kept: time on another tab counts, toward today's best and challenges too                                                                                                 | (a) say so in each hint; (b) subtract hidden spans, which changes what a challenge time means between two people; (c) stop the clock and cover the board while hidden                                                                                                    |
+| 39w | Crossing's helm breakpoint                                                                                   | Below 375 px, where four pads first hold "Starboard"; 360-wide Android phones now see two rows (+64 px)                                                                  | (a) the usual 360, accepting about 4 px of overflow at 360–374; (b) less inline padding, so one row fits from about 340; (c) about 390, which changes 375-wide iPhones; or shorten the word, or show only the glyph                                                      |
+| 39x | The helm's order below 375                                                                                   | DOM order: Port and Full ahead over Slow and Starboard, so focus order matches the screen                                                                                | Port and Starboard over Full ahead and Slow, which keeps each thumb on the same two pads but zigzags the tab order                                                                                                                                                       |
+| 39y | Where `.lab-sentence` applies                                                                                | The nine toys measured past the room                                                                                                                                     | Make `.lab-score` wrap everywhere, which also covers lines nobody measured but lets a figure and its unit part                                                                                                                                                           |
