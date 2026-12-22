@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import shader from './morph.wgsl?raw'
 import {
   BRUSHES,
   BULGE_MAX,
@@ -586,15 +587,9 @@ describe('easing', () => {
 })
 
 describe('what the GPU is handed', () => {
-  /* ⚠️ The struct text below is what morph.ts prescribes. When morph.wgsl is written, these two
-     tests should lay out the structs from the shader itself, as kaleido.test.ts does — a second
-     opinion is only worth having if it is the shader's. */
-  const STRUCTS = `
-    struct Point { p: vec2f, radius: f32, down: f32 }
-    struct Morph {
-      colour: vec4f, scale: vec2f, t: f32, bulge: f32, inkA: f32, inkB: f32, px: f32,
-      style: u32, n: u32,
-    }`
+  /* the structs as the shader declares them, laid out by WGSL's own rules — a second opinion is
+     only worth having if it is the shader's */
+  const STRUCTS = shader
 
   it('lays a point out where WGSL will look for it', () => {
     const w = wgslLayout(STRUCTS, 'Point')
@@ -660,6 +655,35 @@ describe('what the GPU is handed', () => {
     ])
     expect([u('style'), u('n')]).toEqual([1, 256])
     expect(new DataView(packMorph({ ...p, style: 'glide' })).getUint32(MORPH.style, true)).toBe(0)
+  })
+
+  it("packs into the same buffer frame after frame, each time with that frame's values", () => {
+    const p: MorphParams = {
+      colour: [0.75, 0.5, 0.25],
+      scale: [0.625, 0.875],
+      t: 0.25,
+      bulge: 0.125,
+      inkA: 1,
+      inkB: 0,
+      px: 0.0078125,
+      style: 'glide',
+      n: 256,
+    }
+    const into = new ArrayBuffer(MORPH.bytes)
+    packMorph(p, into)
+    const again = packMorph({ ...p, t: 0.75, n: 0, style: 'melt' }, into)
+    const v = new DataView(into)
+    expect(again).toBe(into)
+    expect([v.getFloat32(MORPH.t, true), v.getUint32(MORPH.n, true)]).toEqual([0.75, 0])
+    expect(v.getUint32(MORPH.style, true)).toBe(1)
+    /* and a second buffer is its own, not the first one's views */
+    const other = packMorph({ ...p, t: 0.5 }, new ArrayBuffer(MORPH.bytes))
+    expect(new DataView(other).getFloat32(MORPH.t, true)).toBe(0.5)
+    expect(v.getFloat32(MORPH.t, true)).toBe(0.75)
+  })
+
+  it('bakes with the same FAR as the field on the CPU, so an empty drawing reads the same', () => {
+    expect(Number(/const FAR = ([\d.]+);/.exec(shader)?.[1])).toBe(FAR)
   })
 
   it('fits the square on any stage, centred, a unit across as many pixels as a unit down', () => {

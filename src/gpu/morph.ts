@@ -582,8 +582,8 @@ export function packPoints(
  *     n: u32,         // points per side: where B starts in the storage buffer
  *   }
  *
- * — morph.test.ts lays that struct out by WGSL's own rules and compares; once morph.wgsl exists
- * the test should read the struct from it instead, as kaleido.test.ts does.
+ * — morph.test.ts reads that struct out of morph.wgsl and lays it out by WGSL's own rules, as
+ * kaleido.test.ts does, so the shader and this table cannot drift apart unnoticed.
  */
 export const MORPH = {
   colour: 0,
@@ -610,9 +610,21 @@ export type MorphParams = {
   n: number
 }
 
+/**
+ * The two views `packMorph` writes through, made once per buffer. ⚠️ IT RUNS ON EVERY FRAME THE
+ * STAGE CHANGES, and a fresh Float32Array and Uint32Array each time were garbage of the engine's
+ * own making (a frame's command encoder and the screen's texture view are WebGPU's, and cannot be
+ * kept). Keyed weakly, so a buffer nobody holds takes its views with it.
+ */
+const views = new WeakMap<ArrayBuffer, { f: Float32Array; u: Uint32Array }>()
+function viewsOf(b: ArrayBuffer) {
+  let v = views.get(b)
+  if (!v) views.set(b, (v = { f: new Float32Array(b), u: new Uint32Array(b) }))
+  return v
+}
+
 export function packMorph(p: MorphParams, into = new ArrayBuffer(MORPH.bytes)): ArrayBuffer {
-  const f = new Float32Array(into)
-  const u = new Uint32Array(into)
+  const { f, u } = viewsOf(into)
   f[MORPH.colour / 4] = p.colour[0]
   f[MORPH.colour / 4 + 1] = p.colour[1]
   f[MORPH.colour / 4 + 2] = p.colour[2]
