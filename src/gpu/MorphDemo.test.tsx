@@ -1,0 +1,341 @@
+// @vitest-environment happy-dom
+/**
+ * The Morph toy as a person meets it, with no GPU — happy-dom has no `navigator.gpu`, which is
+ * exactly the visitor whose browser has no WebGPU. Everything but the stage must work for them:
+ * the pads, the pairs, the playback and the filmstrip are plain canvases and DOM.
+ *
+ * ⚠️ HAPPY-DOM HAS NO 2D CANVAS EITHER (`getContext('2d')` is null), so no pixel is read here. What
+ * can be asked is WHEN a canvas is painted, by counting the calls that ask for its context — the
+ * claim "thumbnails repaint when the drawings, F, easing or style change, never per frame" is a
+ * claim about exactly that. What the pixels look like is the browser's question (the morph-work
+ * Playwright runs measure the stage's ink moving from A's shape to B's).
+ */
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import labCss from './lab.css?raw'
+import { MorphDemo } from './MorphDemo'
+
+type SetRunning = (r: boolean | ((r: boolean) => boolean)) => void
+
+/** the room's own `running`, as GpuLab keeps it, with every value it is set to written down */
+function Room({ start, seen }: { start: boolean; seen: boolean[] }) {
+  const [running, setRunningState] = useState(start)
+  const setRunning: SetRunning = (r) =>
+    setRunningState((was) => {
+      const next = typeof r === 'function' ? r(was) : r
+      seen.push(next)
+      return next
+    })
+  return <MorphDemo running={running} setRunning={setRunning} onAdapter={() => {}} />
+}
+
+function open(start = false) {
+  const seen: boolean[] = []
+  const view = render(<Room start={start} seen={seen} />)
+  return { seen, root: view.container.querySelector<HTMLElement>('.morph')! }
+}
+
+const pad = (name: 'Shape A' | 'Shape B') =>
+  screen.getByRole('img', { name: new RegExp(`^${name}, `) })
+const scrub = () => screen.getByRole('slider', { name: 'Scrub through the morph' })
+/** the words beside the slider: where the playhead is */
+const readout = () => document.querySelector('.morph-scrub-at')?.textContent
+const thumbs = () => screen.queryAllByRole('button', { name: /^frame \d+ of \d+$/ })
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('with no WebGPU', () => {
+  it('says so in the stage, says what still works under it, and shows all of that', async () => {
+    expect('gpu' in navigator).toBe(false)
+    open()
+    expect(await screen.findByText(/This browser does not offer WebGPU/)).toBeTruthy()
+    expect(screen.getByText(/all work without it/)).toBeTruthy()
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, 1 stroke')
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, 1 stroke')
+    for (const name of ['Square → Star', 'Circle → Heart', 'Triangle → Spiral', '⇄ Swap'])
+      expect(screen.getByRole('button', { name })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '▶ Play' })).toBeTruthy()
+    expect(scrub()).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Filmstrip' })).toBeTruthy()
+  })
+
+  it('opens paused on the middle frame, because frame one is only drawing A', async () => {
+    open(false)
+    await screen.findByText(/all work without it/)
+    expect(readout()).toBe('frame 12 of 24')
+    expect(screen.getByText(/Paused on frame 12 of 24/)).toBeTruthy()
+  })
+})
+
+describe('the pads', () => {
+  it('a pair sets both pads at once, and starts the morph from its first frame', () => {
+    const { seen } = open(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Shape A' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Shape B' }))
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, empty')
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, empty')
+    expect(screen.getByText(/Both pads are empty/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Circle → Heart' }))
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, 1 stroke')
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, 1 stroke')
+    expect(seen).toEqual([true])
+    expect(readout()).toBe('frame 1 of 24')
+  })
+
+  it('brings a drawing back with Undo after Clear, and has nothing to undo at first', () => {
+    open()
+    const undoA = screen.getByRole('button', { name: 'Undo in Shape A' }) as HTMLButtonElement
+    expect(undoA.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Shape A' }))
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, empty')
+    expect(screen.getByText(/Shape A is empty, so Shape B fades in/)).toBeTruthy()
+    fireEvent.click(undoA)
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, 1 stroke')
+    expect(undoA.disabled).toBe(true)
+  })
+
+  it('swaps the two drawings, each pad able to undo its own half', () => {
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Shape B' }))
+    fireEvent.click(screen.getByRole('button', { name: '⇄ Swap' }))
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, empty')
+    expect(pad('Shape B').getAttribute('aria-label')).toBe('Shape B, 1 stroke')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo in Shape A' }))
+    expect(pad('Shape A').getAttribute('aria-label')).toBe('Shape A, 1 stroke')
+  })
+
+  it('draws one stroke per finger: two fingers down together are two strokes, not one', () => {
+    open()
+    const a = pad('Shape A')
+    a.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect
+    const at = (id: number, x: number, y: number) => ({ pointerId: id, clientX: x, clientY: y })
+    fireEvent.pointerDown(a, at(1, 10, 10))
+    fireEvent.pointerDown(a, at(2, 90, 90))
+    fireEvent.pointerMove(a, at(1, 30, 10))
+    fireEvent.pointerMove(a, at(2, 90, 70))
+    fireEvent.pointerUp(a, at(1, 30, 10))
+    fireEvent.pointerUp(a, at(2, 90, 70))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 3 strokes')
+    /* a cancelled stroke was never finished, so it does not join the drawing */
+    fireEvent.pointerDown(a, at(3, 50, 50))
+    fireEvent.pointerMove(a, at(3, 60, 60))
+    fireEvent.pointerCancel(a, at(3, 60, 60))
+    fireEvent.pointerUp(a, at(3, 60, 60))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 3 strokes')
+  })
+})
+
+describe('playback', () => {
+  it('plays and pauses through the room’s own running', () => {
+    const { seen } = open(false)
+    fireEvent.click(screen.getByRole('button', { name: '▶ Play' }))
+    expect(screen.getByRole('button', { name: '⏸ Pause' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '⏸ Pause' }))
+    expect(screen.getByRole('button', { name: '▶ Play' })).toBeTruthy()
+    expect(seen).toEqual([true, false])
+  })
+
+  it('pauses when scrubbed, and says which frame it is on, the ends being the drawings', () => {
+    const { seen } = open(true)
+    fireEvent.change(scrub(), { target: { value: '1' } })
+    expect(seen).toEqual([false])
+    expect(screen.getByRole('button', { name: '▶ Play' })).toBeTruthy()
+    expect(readout()).toBe('frame 24 of 24')
+    expect(scrub().getAttribute('aria-valuetext')).toBe('frame 24 of 24')
+    fireEvent.change(scrub(), { target: { value: '0' } })
+    expect(readout()).toBe('frame 1 of 24')
+    expect(scrub().getAttribute('aria-valuetext')).toBe('frame 1 of 24')
+  })
+
+  it('offers Loop or Ping-pong and Glide or Melt as switches that say which is on', () => {
+    open()
+    for (const [on, off] of [
+      ['Loop', 'Ping-pong'],
+      ['Glide', 'Melt'],
+    ]) {
+      expect(screen.getByRole('button', { name: on }).getAttribute('aria-pressed')).toBe('true')
+      expect(screen.getByRole('button', { name: off }).getAttribute('aria-pressed')).toBe('false')
+      fireEvent.click(screen.getByRole('button', { name: off }))
+      expect(screen.getByRole('button', { name: on }).getAttribute('aria-pressed')).toBe('false')
+      expect(screen.getByRole('button', { name: off }).getAttribute('aria-pressed')).toBe('true')
+    }
+  })
+
+  it('answers its keys once it has focus, and not keys meant for a control inside it', () => {
+    const { root, seen } = open(false)
+    fireEvent.keyDown(root, { key: 'ArrowRight' })
+    expect(readout()).toBe('frame 13 of 24')
+    /* said aloud: a step by hand is the one move nothing else announces */
+    expect(root.querySelector('[aria-live="polite"]')?.textContent).toBe('frame 13 of 24')
+    fireEvent.keyDown(root, { key: 'ArrowLeft' })
+    fireEvent.keyDown(root, { key: 'ArrowLeft' })
+    expect(readout()).toBe('frame 11 of 24')
+    fireEvent.keyDown(root, { key: 'm' })
+    expect(screen.getByRole('button', { name: 'Melt' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.keyDown(root, { key: 'L' })
+    expect(screen.getByRole('button', { name: 'Ping-pong' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+    fireEvent.keyDown(root, { key: 'f' })
+    expect(thumbs()).toHaveLength(24)
+    fireEvent.keyDown(root, { key: ' ' })
+    expect(seen.at(-1)).toBe(true)
+    /* Space on the Play button is the button's, not the wrapper's as well */
+    const before = seen.length
+    fireEvent.keyDown(screen.getByRole('button', { name: '⏸ Pause' }), { key: ' ' })
+    expect(seen).toHaveLength(before)
+    /* nor a key held with a modifier, which belongs to the browser */
+    fireEvent.keyDown(root, { key: 'f', ctrlKey: true })
+    expect(thumbs()).toHaveLength(24)
+  })
+})
+
+describe('the filmstrip', () => {
+  it('shows every frame, follows the frame count, and jumps where a thumbnail is tapped', () => {
+    open()
+    expect(thumbs()).toHaveLength(0)
+    const toggle = screen.getByRole('button', { name: 'Filmstrip' })
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(thumbs()).toHaveLength(24)
+    expect(
+      screen.getByRole('button', { name: 'frame 12 of 24' }).getAttribute('aria-current'),
+    ).toBe('true')
+
+    fireEvent.change(screen.getByRole('slider', { name: /Frames/ }), { target: { value: '5' } })
+    expect(thumbs()).toHaveLength(5)
+    fireEvent.click(screen.getByRole('button', { name: 'frame 5 of 5' }))
+    expect(screen.getByRole('button', { name: 'frame 5 of 5' }).getAttribute('aria-current')).toBe(
+      'true',
+    )
+    expect(thumbs().filter((b) => b.getAttribute('aria-current') === 'true')).toHaveLength(1)
+    expect(scrub().getAttribute('aria-valuetext')).toBe('frame 5 of 5')
+  })
+
+  it('repaints a thumbnail when its frame changes, and never because the playhead moved', () => {
+    const asked = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+    const paintedIn = (selector: string) =>
+      asked.mock.contexts.filter((c) => (c as HTMLElement).closest(selector)).length
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    expect(paintedIn('.morph-thumb')).toBe(24)
+
+    const thumbsBefore = paintedIn('.morph-thumb')
+    const padsBefore = paintedIn('.morph-pad')
+    for (let k = 0; k < 3; k++) fireEvent.click(screen.getByRole('button', { name: 'Next frame' }))
+    fireEvent.change(scrub(), { target: { value: '1' } })
+    expect(paintedIn('.morph-thumb')).toBe(thumbsBefore)
+    expect(paintedIn('.morph-pad')).toBe(padsBefore)
+
+    /* a new style is a new picture in every frame */
+    fireEvent.click(screen.getByRole('button', { name: 'Melt' }))
+    expect(paintedIn('.morph-thumb')).toBe(thumbsBefore + 24)
+    /* a new easing moves every frame but the two ends, which are the drawings whatever the curve */
+    const melted = paintedIn('.morph-thumb')
+    fireEvent.change(screen.getByRole('combobox', { name: /Easing/ }), {
+      target: { value: 'linear' },
+    })
+    expect(paintedIn('.morph-thumb')).toBe(melted + 22)
+    fireEvent.click(screen.getByRole('button', { name: 'Back a frame' }))
+    expect(paintedIn('.morph-thumb')).toBe(melted + 22)
+  })
+})
+
+/* ------------------------------------------------------------------------------- at 320 -- */
+
+/**
+ * The toy on a 320 px phone, in the style of fit320.test.tsx: happy-dom lays nothing out, so this
+ * asks what a layout is MADE of — the lengths lab.css declares — against the phone's own shape:
+ *   - 272 px of room: `.lab`'s content box at 320 (fit320 measured it: the page keeps 24 a side);
+ *   - 24 px, a fingertip: WCAG 2.5.8's floor.
+ * Whether the browser then lays it out that way is Playwright's question (morph-work's runs at
+ * 320, 375 and 1440 measure the page's scrollWidth against the viewport).
+ */
+type HappyWindow = { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }
+const viewport = (width: number) =>
+  (window as unknown as HappyWindow).happyDOM.setViewport({ width, height: 812 })
+const ROOM = 272
+const FINGER = 24
+const REM = 16
+
+function px(v: string): number {
+  if (v === '' || v === 'auto' || v === 'normal' || v === '0') return 0
+  const m = /^(-?\d*\.?\d+)(px|rem)$/.exec(v.trim())
+  if (!m) throw new Error(`not a plain length: ${v}`)
+  return parseFloat(m[1]) * (m[2] === 'rem' ? REM : 1)
+}
+const style = (e: Element | null) => {
+  if (!e) throw new Error('not rendered')
+  return getComputedStyle(e)
+}
+
+describe('at 320 px', () => {
+  let sheet: HTMLStyleElement
+  beforeEach(() => {
+    sheet = document.head.appendChild(document.createElement('style'))
+    /* ⚠️ on one line: happy-dom drops a declaration that breaks across lines (fit320's note) */
+    sheet.textContent = labCss.replace(/\s+/g, ' ')
+    document.documentElement.style.fontSize = `${REM}px`
+    viewport(320)
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+  })
+  afterEach(() => {
+    sheet.remove()
+    document.documentElement.removeAttribute('style')
+    viewport(1024)
+  })
+
+  it('puts the two pads side by side in the room, with Undo and Clear under each', () => {
+    const row = style(document.querySelector('.morph-pads'))
+    const cols = row.gridTemplateColumns
+    const least = /^repeat\(2, minmax\((\d+px), (\d+px)\)\)$/.exec(cols)
+    expect(least, cols).not.toBeNull()
+    const pad = px(least![1])
+    expect(2 * pad + px(row.columnGap || row.gap)).toBeLessThanOrEqual(ROOM)
+    /* a pad you can draw in with a finger: more than five fingertips across */
+    expect(pad).toBeGreaterThan(5 * FINGER)
+    const tools = document.querySelectorAll('.morph-pad .btn')
+    expect(tools).toHaveLength(4)
+    for (const b of tools) expect(px(style(b).minWidth)).toBe(0)
+  })
+
+  it('fits the playhead row: where it is in words, and a slider a thumb can use', () => {
+    const row = style(document.querySelector('.morph-scrub'))
+    const words = px(style(document.querySelector('.morph-scrub-at')).minWidth)
+    const track = px(style(document.querySelector('.morph-scrub input')).minWidth)
+    expect(words + px(row.gap) + track).toBeLessThanOrEqual(ROOM)
+    expect(track).toBeGreaterThanOrEqual(5 * FINGER)
+    for (const s of document.querySelectorAll('.morph .lab-flow'))
+      expect(px(style(s).minWidth)).toBeLessThanOrEqual(ROOM)
+  })
+
+  it('scrolls the filmstrip inside itself, so the page never goes sideways for it', () => {
+    const strip = style(document.querySelector('.morph-strip'))
+    expect(strip.overflowX).toBe('auto')
+    expect(px(strip.minWidth)).toBe(0)
+    expect(style(document.querySelector('.morph')).gridTemplateColumns).toBe('minmax(0, 1fr)')
+  })
+
+  it('makes every control at least a fingertip tall, and a thumbnail a fingertip wide', () => {
+    const controls = document.querySelectorAll('.morph button, .morph input, .morph select')
+    expect(controls.length).toBeGreaterThan(30)
+    for (const c of controls) {
+      const h = px(style(c).minHeight)
+      expect(h, c.outerHTML.slice(0, 80)).toBeGreaterThanOrEqual(FINGER)
+    }
+    for (const t of document.querySelectorAll('.morph-thumb'))
+      expect(px(style(t).minWidth)).toBeGreaterThanOrEqual(FINGER)
+  })
+
+  it('leaves the stage to scroll the page on a phone, and the pads to draw', () => {
+    expect(style(document.querySelector('.morph .lab-canvas')).touchAction).toBe('auto')
+    for (const c of document.querySelectorAll('.morph-pad canvas'))
+      expect(style(c).touchAction).toBe('none')
+  })
+})
