@@ -446,6 +446,25 @@ describe('the playhead, as time passes', () => {
     wait(1050)
     expect(readout()).toBe('frame 13 of 24')
   })
+
+  it('keeps the filmstrip’s one tab stop where focus is while it plays, so Tab can leave it', () => {
+    open(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    const stops = () => thumbs().filter((b) => b.tabIndex === 0)
+    const current = () => thumbs().find((b) => b.getAttribute('aria-current') === 'true')
+    stops()[0].focus()
+    const focused = document.activeElement
+    expect(focused?.getAttribute('aria-label')).toBe('frame 1 of 24')
+    /* ⚠️ MEASURED 22 Dec 2026 in Chromium: with the stop on the playhead, each Tab from a focused
+       thumbnail landed on whichever thumbnail the playhead had reached since, 39 presses at 120
+       frames before one left the strip. Focusing does not pause, so the playhead moves on */
+    wait(1000)
+    expect(current()?.getAttribute('aria-label')).not.toBe('frame 1 of 24')
+    expect(stops()).toEqual([focused])
+    /* once focus has left the row, the stop goes back to the frame on show */
+    act(() => screen.getByRole('button', { name: 'Filmstrip' }).focus())
+    expect(stops()).toEqual([current()])
+  })
 })
 
 describe('the filmstrip', () => {

@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type PointerEvent,
   type RefObject,
@@ -742,6 +743,8 @@ type ThumbProps = {
   style: Style
   fields: readonly [Float32Array, Float32Array] | null
   current: boolean
+  /** the strip's one tab stop: the focused thumbnail while focus is in the row, else the current */
+  stop: boolean
   onPick: (k: number) => void
 }
 
@@ -753,6 +756,7 @@ const Thumb = memo(function Thumb({
   style,
   fields,
   current,
+  stop,
   onPick,
 }: ThumbProps) {
   const ref = useRef<HTMLCanvasElement | null>(null)
@@ -783,7 +787,7 @@ const Thumb = memo(function Thumb({
       className="morph-thumb"
       aria-label={frameLabel(k, frames)}
       aria-current={current || undefined}
-      tabIndex={current ? 0 : -1}
+      tabIndex={stop ? 0 : -1}
       onClick={() => onPick(k)}
     >
       <canvas ref={ref} aria-hidden />
@@ -828,13 +832,26 @@ function Filmstrip({ pair, frames, easing, style, at, onPick }: FilmstripProps) 
   }, [at, frames])
 
   /**
-   * ⚠️ ONE TAB STOP, NOT ONE PER FRAME: only the current thumbnail takes Tab (the rest are -1), and
-   * the arrows, Home and End move inside the row. At 120 frames a thumbnail apiece was 120 presses
+   * ⚠️ ONE TAB STOP, NOT ONE PER FRAME: only one thumbnail takes Tab (the rest are -1), and the
+   * arrows, Home and End move inside the row. The stop is the current frame until focus comes in,
+   * and then the FOCUSED one until it leaves: kept on the playhead while the morph played, it ran
+   * ahead of focus, so each Tab landed on whichever frame the playhead had reached (measured 22 Dec
+   * 2026: 39 presses at 120 frames before one left the strip). At 120 frames a thumbnail apiece was 120 presses
    * between Play and the pads. The keys are TAKEN (preventDefault), because App.tsx walks between
    * rooms on any arrow nobody answered: ArrowRight on a thumbnail went from the Lab to #contact.
    * The row has ends — the last frame is a wall, not a way round to the first — and focus moves
    * without scrolling the page; the effect above brings the frame into the strip's own view.
    */
+  const [focused, setFocused] = useState<number | null>(null)
+  const stop = focused === null ? at : Math.min(focused, frames - 1)
+  const onFocus = (e: FocusEvent<HTMLDivElement>) => {
+    const k = ref.current ? [...ref.current.children].indexOf(e.target as Element) : -1
+    if (k >= 0) setFocused(k)
+  }
+  const onBlur = (e: FocusEvent<HTMLDivElement>) => {
+    if (!ref.current?.contains(e.relatedTarget as Node | null)) setFocused(null)
+  }
+
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const box = ref.current
@@ -861,6 +878,8 @@ function Filmstrip({ pair, frames, easing, style, at, onPick }: FilmstripProps) 
       role="toolbar"
       aria-label="Filmstrip: every frame"
       onKeyDown={onKey}
+      onFocus={onFocus}
+      onBlur={onBlur}
     >
       {Array.from({ length: frames }, (_, k) => (
         <Thumb
@@ -872,6 +891,7 @@ function Filmstrip({ pair, frames, easing, style, at, onPick }: FilmstripProps) 
           style={style}
           fields={fields}
           current={k === at}
+          stop={k === stop}
           onPick={onPick}
         />
       ))}
