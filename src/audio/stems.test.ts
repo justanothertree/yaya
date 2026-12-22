@@ -41,7 +41,8 @@ const fake = vi.hoisted(() => {
     },
   }
 })
-vi.mock('./context', () => ({ sharedCtx: () => fake.ctx, resumeAudio: () => {} }))
+const woken = vi.hoisted(() => vi.fn())
+vi.mock('./context', () => ({ sharedCtx: () => fake.ctx, resumeAudio: woken }))
 vi.mock('./takeBus', () => ({ takeBus: () => fake.takes }))
 vi.mock('./synth', async (real) => ({
   ...(await real<typeof import('./synth')>()),
@@ -185,5 +186,47 @@ describe('a stem bounce', () => {
     await pass(30)
     await got
     expect([fake.synth.to.length, fake.takes.to.length]).toEqual([0, 0])
+  })
+})
+
+describe('a phone call in the middle of a bounce', () => {
+  /** time passing with the audio stopped: the wall clock goes on and the audio's does not */
+  const stopped = async (seconds: number, state: string) => {
+    fake.ctx.state = state
+    await vi.advanceTimersByTimeAsync(seconds * 1000)
+  }
+  afterEach(() => void (fake.ctx.state = 'running'))
+
+  it.each(['suspended', 'interrupted'])(
+    '%s: the part waits for the rest of the song',
+    async (s) => {
+      let over = false
+      const got = bounce().then((x) => ((over = true), x))
+      await pass(1)
+      woken.mockClear()
+      /* longer than all three parts together would take */
+      await stopped(20, s)
+      expect(over).toBe(false)
+      /* and it asks for the clock back, because nobody is pressing anything */
+      expect(woken).toHaveBeenCalled()
+
+      fake.ctx.state = 'running'
+      /* the first part has three of its four seconds still to play */
+      await pass(2.5)
+      expect(loop.loopState().layers.map((l) => l.muted)).toEqual([false, true, true])
+      await pass(12)
+      expect(over).toBe(true)
+      expect(await got).toHaveLength(3)
+    },
+  )
+
+  it('can still be stopped while the clock is', async () => {
+    const ctl = new AbortController()
+    const got = bounce(undefined, undefined, ctl.signal)
+    await pass(1)
+    await stopped(1, 'suspended')
+    ctl.abort()
+    expect(await got).toEqual([])
+    expect(fake.synth.to).toEqual([])
   })
 })

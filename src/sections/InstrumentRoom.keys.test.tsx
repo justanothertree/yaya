@@ -183,3 +183,69 @@ describe('a hand that never says it came up', () => {
     expect(ringing.size).toBe(0)
   })
 })
+
+it('twenty quick visits leave no listener, no timer and no note behind', () => {
+  /* React's own listeners, and anything a module sets up once, are paid for by the first visit */
+  render(<InstrumentRoom />).unmount()
+
+  const live = new Map<string, number>()
+  const undo: Array<() => void> = []
+  for (const [name, on] of [
+    ['window', window],
+    ['document', document],
+  ] as const) {
+    const add = on.addEventListener
+    const drop = on.removeEventListener
+    const seen = new Map<unknown, Set<string>>()
+    const key = (t: string, o: unknown) =>
+      `${name} ${t} ${typeof o === 'object' ? !!(o as AddEventListenerOptions)?.capture : !!o}`
+    on.addEventListener = function (this: EventTarget, t: string, f: never, o: never) {
+      const k = key(t, o)
+      const had = seen.get(f) ?? new Set<string>()
+      if (!had.has(k)) live.set(k, (live.get(k) ?? 0) + 1)
+      seen.set(f, had.add(k))
+      add.call(this, t, f, o)
+    } as never
+    on.removeEventListener = function (this: EventTarget, t: string, f: never, o: never) {
+      const k = key(t, o)
+      if (seen.get(f)?.delete(k)) live.set(k, live.get(k)! - 1)
+      drop.call(this, t, f, o)
+    } as never
+    undo.push(() => {
+      on.addEventListener = add
+      on.removeEventListener = drop
+    })
+  }
+  const ticking = new Set<unknown>()
+  const set = window.setInterval
+  const clear = window.clearInterval
+  window.setInterval = ((f: () => void, ms: number) => {
+    const id = set.call(window, f, ms)
+    ticking.add(id)
+    return id
+  }) as never
+  window.clearInterval = ((id: never) => {
+    ticking.delete(id)
+    clear.call(window, id)
+  }) as never
+  undo.push(() => {
+    window.setInterval = set
+    window.clearInterval = clear
+  })
+
+  try {
+    for (let i = 0; i < 20; i++) {
+      const { unmount } = render(<InstrumentRoom />)
+      /* a visit that did nothing would prove nothing */
+      expect([...live.values()].reduce((a, b) => a + b, 0)).toBeGreaterThan(5)
+      if (i % 2) press('z', 'KeyZ')
+      if (i % 3 === 0) fireEvent.click(light())
+      unmount()
+    }
+    expect([...live].filter(([, n]) => n > 0)).toEqual([])
+    expect(ticking.size).toBe(0)
+    expect(ringing.size).toBe(0)
+  } finally {
+    undo.forEach((f) => f())
+  }
+})

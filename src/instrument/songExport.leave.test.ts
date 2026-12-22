@@ -29,7 +29,8 @@ const fake = vi.hoisted(() => {
     },
   }
 })
-vi.mock('../audio/context', () => ({ sharedCtx: () => fake.ctx, resumeAudio: () => {} }))
+const woken = vi.hoisted(() => vi.fn())
+vi.mock('../audio/context', () => ({ sharedCtx: () => fake.ctx, resumeAudio: woken }))
 vi.mock('../audio/takeBus', () => ({ takeBus: () => fake.ctx.createGain() }))
 vi.mock('../audio/synth', async (real) => ({
   ...(await real<typeof import('../audio/synth')>()),
@@ -91,4 +92,24 @@ describe('an export that is stopped, of a song that was playing', () => {
     expect(await got).toBeNull()
     expect(loop.loopState().playing).toBe(false)
   })
+})
+
+it('an export whose clock stops asks for it back, and stops asking once it runs', async () => {
+  const ctl = new AbortController()
+  const got = exportSong(undefined, ctl.signal)
+  await pass(0.5)
+  woken.mockClear()
+  await pass(0.5)
+  expect(woken).not.toHaveBeenCalled()
+  fake.ctx.state = 'interrupted'
+  await vi.advanceTimersByTimeAsync(300)
+  expect(woken).toHaveBeenCalled()
+  fake.ctx.state = 'running'
+  await pass(0.1)
+  woken.mockClear()
+  await pass(0.5)
+  expect(woken).not.toHaveBeenCalled()
+  ctl.abort()
+  await pass(0.2)
+  expect(await got).toBeNull()
 })

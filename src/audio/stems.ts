@@ -1,4 +1,4 @@
-import { sharedCtx } from './context'
+import { resumeAudio, sharedCtx } from './context'
 import { hasLyrics } from './lyricLines'
 import {
   endPassAt,
@@ -94,7 +94,20 @@ function capture(
   quiet.gain.value = 0
   node.connect(quiet).connect(ctx.destination)
 
+  /* ⚠️ BY THE AUDIO CLOCK, NOT THE WALL'S (22 Dec 2026). A phone call, Siri or a sleeping screen
+     stops the audio clock and the song with it, and a timer goes on counting: measured, one second
+     stopped inside a two-second part gave a file of 1.1 seconds with nothing to say it was short.
+     So it waits for the song to have been played, and asks for the clock back while it is stopped,
+     because nobody is pressing anything during a bounce that would. */
+  const until = ctx.currentTime + seconds + 0.12
   return new Promise((done) => {
+    let timer = 0
+    const wait = () => {
+      const left = until - ctx.currentTime
+      if (left <= 0) return finish()
+      if (ctx.state !== 'running') resumeAudio()
+      timer = window.setTimeout(wait, Math.min(250, left * 1000 + 5))
+    }
     const finish = () => {
       window.clearTimeout(timer)
       signal?.removeEventListener('abort', finish)
@@ -116,8 +129,8 @@ function capture(
       }
       done(all)
     }
-    const timer = window.setTimeout(finish, seconds * 1000 + 120)
     signal?.addEventListener('abort', finish)
+    wait()
   })
 }
 

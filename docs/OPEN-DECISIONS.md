@@ -2493,3 +2493,29 @@ need to be.** The scaler makes room after a note has started, so the first few h
 of a chord go in at full level. On Keys, 4 notes together took the limiter 1 to 5dB down and 8 took
 it 6dB down; the same 8 rolled over 22ms each took it nowhere. Making room before the note would keep
 a chord's attack clean and would also make it quieter.
+
+## 39. The Instrument waking up, being left and exporting (22 Dec 2026)
+
+Built on `instrument/lifecycle-hardening`. Measured in the browser before and after:
+
+|                                                      | before               | after        |
+| ---------------------------------------------------- | -------------------- | ------------ |
+| audio left plugged into the speakers after 5 visits  | about 2 nodes each   | none         |
+| a 15ms first tap, while audio is still waking        | 0.002, silent        | 0.375        |
+| a 2-second stem with the audio stopped for 1s inside | 1.11s, no warning    | 2.05s, whole |
+| an export with the audio stopped partway             | stood still, waiting | whole        |
+| the play row at 320px                                | two lines            | one line     |
+
+Two nodes a visit is development, where every effect runs twice; the live site left one.
+
+Looked for and not found: 22 fast visits leave no listener, timer or note behind, every blob address
+an export makes is let go of, and nothing at 320 or on a phone held sideways is off the edge,
+clipped or under 24px.
+
+**One default to overturn if you disagree:** only taps in the first half second of stopped audio are
+kept. Anything played after that, while it is still stopped, stays silent, because it would all sound
+at once when the audio came back.
+
+**Not covered:** a real phone call on a real iPhone. The stop was made by suspending the audio, and
+whether iOS lets a page start it again by itself afterwards can only be seen there. If it does not,
+the next tap does it, and the stem or export carries on from where it stopped.
