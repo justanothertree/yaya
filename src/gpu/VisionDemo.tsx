@@ -223,10 +223,21 @@ export function VisionDemo({ running, setRunning, onAdapter }: Props) {
         make={async ({ device, context, format, canvas }) => {
           const v = await createVision(device, context, format, canvas)
           engine.current = v
-          const c = drawChart()
-          if (c) {
-            v.photo(c.data, c.w, c.h)
-            pixels.current = c
+          /* ⚠️ A NEW DEVICE SHOWS WHAT THE ROOM SAYS IT IS SHOWING. After a lost device and Try
+             again this put the test card back whatever had been chosen, while the picture menu,
+             the stage's label and the A/B marks still named the garden — and a tap picked the
+             card's colours and called them the garden's, the same disagreement the failed paint
+             in show() was fixed for. The picture is already in `pixels`, the very bytes a tap
+             reads, whether it was painted, drawn or your own, so it goes back up from there;
+             only the first build draws the card. */
+          const p = pixels.current
+          if (p) v.photo(Uint8ClampedArray.from(p.data), p.w, p.h)
+          else {
+            const c = drawChart()
+            if (c) {
+              v.photo(c.data, c.w, c.h)
+              pixels.current = c
+            }
           }
           return {
             frame: () => {
