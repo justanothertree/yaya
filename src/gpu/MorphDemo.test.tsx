@@ -939,6 +939,9 @@ describe('the filmstrip through several drawings', () => {
     open()
     fireEvent.click(button('+ Add keyframe'))
     fireEvent.click(button('Circle → Square → Star'))
+    /* ⚠️ THREE TINTS, NO TWO ALIKE — A Sky, B Gold, C Coral — or B's own frame cannot tell its
+       own tint from A's, which is what the opening's Sky and Sky would leave it */
+    fireEvent.click(button('Shape B tint: Gold'))
     fireEvent.click(button('Filmstrip'))
     expect(thumbs()).toHaveLength(47)
     /* 25 frames a step, so one frame sits exactly halfway: B is frame 24, C frame 48 */
@@ -947,18 +950,22 @@ describe('the filmstrip through several drawings', () => {
     })
     expect(thumbs()).toHaveLength(49)
     const ink = (k: number) => marks(thumbs()[k].querySelector('canvas')!)[0]?.colour
-    /* A and B in Sky, C in Coral: on its own frame each drawing is its own tint, and halfway
-       from B to C — Smooth is symmetric (4 · ½³ = ½), so halfway in frames is halfway in t —
-       the blend */
-    expect(ink(0)).toBe(tintCss(swatch(0)))
-    expect(ink(24)).toBe(tintCss(swatch(0)))
-    expect(ink(48)).toBe(tintCss(swatch(1)))
-    expect(ink(36)).toBe(tintCss(mixTint(swatch(0), swatch(1), 0.5)))
+    const [sky, coral, gold] = [0, 1, 2].map(swatch)
+    /* on its own frame each drawing is its own tint, and between, the blend at the EASED t: a
+       quarter of the way from B to C in frames is Smooth's 4 · (¼)³ = 1/16 of the way in t, and
+       halfway is halfway either way (Smooth is symmetric), so only the quarter tells them apart */
+    expect(ink(0)).toBe(tintCss(sky))
+    expect(ink(24)).toBe(tintCss(gold))
+    expect(ink(48)).toBe(tintCss(coral))
+    expect(ink(30)).toBe(tintCss(mixTint(gold, coral, 1 / 16)))
+    expect(ink(36)).toBe(tintCss(mixTint(gold, coral, 0.5)))
     expect(ink(36)).not.toBe(ink(24))
     /* and Melt's, the same blend on its most inked pixel */
     fireEvent.click(button('Melt'))
-    expect(ink(48)).toBe(tintCss(swatch(1)))
-    expect(ink(36)).toBe(tintCss(mixTint(swatch(0), swatch(1), 0.5)))
+    expect(ink(24)).toBe(tintCss(gold))
+    expect(ink(48)).toBe(tintCss(coral))
+    expect(ink(30)).toBe(tintCss(mixTint(gold, coral, 1 / 16)))
+    expect(ink(36)).toBe(tintCss(mixTint(gold, coral, 0.5)))
   })
 
   it('repaints only the frames a tint reaches: those of the steps beside its drawing', () => {

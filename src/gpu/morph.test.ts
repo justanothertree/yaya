@@ -827,6 +827,31 @@ describe('what the GPU is handed', () => {
     expect(Number(/const POINTS = (\d+)u;/.exec(shader)?.[1])).toBe(POINTS)
   })
 
+  /**
+   * ⚠️ AND READS THE STEP IT IS TOLD, IN THE PLACES packPairs AND keySource PUT IT. The engine's
+   * tests read the uniform and the draws it asks for; nothing there runs this file, so a shader
+   * that took step 1's A from step 0's B, melted from its two layers the wrong way round, or baked
+   * every drawing from the uniform's step would pass all of them and draw the wrong drawing on the
+   * stage. Each line here is one of those reads, as the CPU side lays the buffer out: step s's A
+   * at 2·s·POINTS and its B the POINTS after (packPairs), layerA the end the step starts from
+   * (meltLayers), and a bake's drawing where its first instance says (keySource). What the stage
+   * then looks like is a browser's question, read back from an unpresented texture.
+   */
+  it('reads each step at 2·step·POINTS, melts layerA into layerB, and bakes from the instance', () => {
+    const src = shader.replace(/\s+/g, ' ')
+    for (const line of [
+      'let a0 = 2u * M.step * POINTS;',
+      'let b0 = a0 + POINTS;',
+      'let pa = points[a0 + i];',
+      'let pb = points[b0 + i];',
+      'mix(points[a0 + j].p, points[b0 + j].p, M.t)',
+      'mix(fieldAt(M.layerA, p), fieldAt(M.layerB, p), M.t)',
+      'let base = v.firstPoint;',
+      'let a = points[base + k];',
+    ])
+      expect(src, line).toContain(line)
+  })
+
   it('fits the square on any stage, centred, a unit across as many pixels as a unit down', () => {
     for (const [w, h] of [
       [800, 400],

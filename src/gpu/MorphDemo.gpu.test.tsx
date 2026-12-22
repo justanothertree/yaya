@@ -230,6 +230,9 @@ describe('the morph on a GPU, through several drawings', () => {
     fireEvent.click(button('+ Add keyframe'))
     fireEvent.click(button('Circle → Square → Star'))
     fireEvent.click(button('⏸ Pause'))
+    /* ⚠️ THREE TINTS, NO TWO ALIKE: A Sky, B Gold, C Coral. The opening's B is Sky like A, and
+       with it B's own frame reads the same whether the stage takes B's tint there or A's */
+    fireEvent.click(button('Shape B tint: Gold'))
     fireEvent.change(screen.getByRole('slider', { name: /Frames per step/ }), {
       target: { value: '25' },
     })
@@ -238,11 +241,15 @@ describe('the morph on a GPU, through several drawings', () => {
       fireEvent.change(scrub, { target: { value: String(frame / 48) } })
       return e.drawn.at(-1)!.colour
     }
-    /* A and B in Sky, C in Coral; halfway from B to C, Smooth's t is ½ */
-    expect(at(0)).toEqual([...swatch(0)])
-    expect(at(24)).toEqual([...swatch(0)])
-    expect(at(48)).toEqual([...swatch(1)])
-    expect(at(36)).toEqual([...mixTint(swatch(0), swatch(1), 0.5)])
+    const [sky, coral, gold] = [0, 1, 2].map(swatch)
+    expect(at(0)).toEqual([...sky])
+    expect(at(24)).toEqual([...gold])
+    expect(at(48)).toEqual([...coral])
+    /* ⚠️ AND THE BLEND IS THE EASED t, which only a frame off the middle can show: Smooth is
+       symmetric, so halfway in frames is halfway in t either way. A quarter of the way from B to
+       C in frames is Smooth's 4 · (¼)³ = 1/16 of the way in t */
+    expect(at(30)).toEqual([...mixTint(gold, coral, 1 / 16)])
+    expect(at(36)).toEqual([...mixTint(gold, coral, 0.5)])
   })
 
   it('makes no GPU object as drawings come and go, and frees every one when it goes', async () => {
@@ -441,6 +448,56 @@ describe('the engine over several drawings', () => {
     expect(uniform(writes)).toMatchObject({ step: 1, n: POINTS, red: 1 })
     /* a glide draws a segment per point but the last, of the step on show */
     expect(passes.at(-1)!.draws).toEqual([[6, POINTS - 1]])
+  })
+
+  it('melts each step from its own first drawing into its own second, never the other way', async () => {
+    const { e, writes } = await real()
+    const drawn = () => writes.filter((w) => w.label === 'morph params').length
+    /* ⚠️ THREE DRAWINGS, ALL INKED, so each end of each step is its own layer and no two are the
+       same number. An empty pad between (as above) gives [0, 0] and [2, 2], where the two ends
+       swapped read exactly as before — and Melt would show B on A's frame, every keyframe over */
+    e.setPairs(pairsOf([PRESETS.square, PRESETS.star, PRESETS.circle]))
+    e.show(1, 0.5, 'melt', SKY)
+    e.frame()
+    expect(uniform(writes)).toMatchObject({ step: 1, layers: [1, 2] })
+    e.show(0, 0.5, 'melt', SKY)
+    e.frame()
+    expect(uniform(writes)).toMatchObject({ step: 0, layers: [0, 1] })
+    /* ⚠️ AND THE SAME t, STYLE AND TINT ON ANOTHER STEP IS ANOTHER PICTURE: scrubbed across a
+       keyframe between two drawings in one tint, only the step moved, and a stage that waited for
+       anything else kept the old step's frame under a readout naming the new one */
+    const before = drawn()
+    e.show(1, 0.5, 'melt', SKY)
+    e.frame()
+    expect(drawn()).toBe(before + 1)
+    expect(uniform(writes)).toMatchObject({ step: 1, layers: [1, 2] })
+    /* the room's own case: A and B in Sky, scrubbed from A (step 0, t 0) to B (step 1, t 0) */
+    e.show(0, 0, 'glide', SKY)
+    e.frame()
+    e.show(1, 0, 'glide', SKY)
+    e.frame()
+    expect(drawn()).toBe(before + 3)
+    expect(uniform(writes)).toMatchObject({ step: 1, t: 0 })
+  })
+
+  it('draws a new drawing on its own: a paused stage, its frame and tint unchanged, after Clear', async () => {
+    const { e, writes } = await real()
+    e.setPairs(pairsOf([PRESETS.square, PRESETS.star]))
+    e.show(0, 0.5, 'glide', SKY)
+    e.frame()
+    expect(uniform(writes)).toMatchObject({ n: POINTS, inkA: 1, inkB: 1 })
+    /* ⚠️ B cleared with the room paused on the same frame in the same tint: `show` has nothing new
+       to say, so the drawing reaches the stage through `setPairs` alone — and a stage that waited
+       for `show` would go on drawing the cleared star at full ink */
+    e.setPairs(pairsOf([PRESETS.square, []]))
+    e.show(0, 0.5, 'glide', SKY)
+    e.frame()
+    expect(uniform(writes)).toMatchObject({ n: POINTS, inkA: 1, inkB: 0 })
+    /* and both cleared: nothing at all to draw */
+    e.setPairs(pairsOf([[], []]))
+    e.show(0, 0.5, 'glide', SKY)
+    e.frame()
+    expect(uniform(writes)).toMatchObject({ n: 0, inkA: 0, inkB: 0 })
   })
 
   it('draws again when only the tint moves, and not at all when nothing does', async () => {
