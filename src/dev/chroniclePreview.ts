@@ -1330,6 +1330,16 @@ export const pvSaveActivity = (
          mention it is not asking for anything, and an older bundle does not mention it — so a
          double that read undefined as false would invent a loss the live site does not have. */
       shared: shared === undefined ? found.shared : shared,
+      /* ⚠️ AND THE TIER MOVES WITH IT, as chronicle_tier_sync does on the server: when `shared`
+         changes and `visibility` was not named, it becomes friends or Only me. This set `shared`
+         alone, so an activity shared from its editor stayed Only me here and was friends on the
+         live site — which hid exactly the thing the Root Bed's triage asks about (Part 4E). */
+      visibility:
+        shared === undefined || shared === found.shared
+          ? found.visibility
+          : shared
+            ? 'friends'
+            : 'private',
       /* ⚠️ THE SESSION IS DELIBERATELY NOT THAT RULE. null is its only way to say "clear", because
          the box is a number and `asMins('')` answers null — see the doc for why changing it needs
          the client to move first. The server agrees: `when p_session is null then null`. */
@@ -2079,6 +2089,8 @@ export const pvImport = (doc: unknown): Putback | { why: string } => {
     notes: 0,
     sets: 0,
     links: 0,
+    branches: 0,
+    held: 0,
     skipped: 0,
   }
   /** the goals THIS import created — the only ones a schedule may arrive with */
