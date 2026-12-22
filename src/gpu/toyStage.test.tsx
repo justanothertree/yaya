@@ -18,6 +18,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Gpu, Running } from './LabStage'
+import { INKS, recipe, type MarbleOp } from './marble'
+import { OPS_PER_FRAME } from './marbleEngine'
 import { boardFor } from './marbles'
 import { preset } from './sand'
 
@@ -94,6 +96,10 @@ vi.mock('./sandEngine', () => ({ createSand: async () => edge.recorder('sand') }
 vi.mock('./marblesEngine', () => ({
   createMarbles: async () => edge.recorder('marbles', { score: async () => null }),
 }))
+vi.mock('./marbleEngine', async (orig) => ({
+  ...(await orig<typeof import('./marbleEngine')>()),
+  createMarbling: async () => edge.recorder('marble'),
+}))
 vi.mock('../audio/synth', () => ({ noteOn: () => {}, noteOff: () => {} }))
 vi.mock('../ui/pointerKind', () => ({ touchOnly: () => false }))
 
@@ -167,5 +173,46 @@ describe('a resize keeps what is on the stage', () => {
     await resizeTo(985, 560)
     expect(asked('marbles', 'load').length).toBe(loads + 1)
     expect(asked('marbles', 'load').at(-1)![0]).toEqual(boardFor(985, 560))
+  })
+})
+
+describe('a still room stays still until somebody asks', () => {
+  /* GpuLab: STILL UNTIL ASKED under reduced motion, and `running` is one switch for the room, so a
+     toy that sets it from its own start moves every toy opened after it as well */
+  it('Marble: opening the tray in a still room leaves the room still, on the finished sheet', async () => {
+    const { MarbleDemo } = await import('./MarbleDemo')
+    const setRunning = vi.fn()
+    edge.box = { w: 700, h: 400, dpr: 1 }
+    await open(<MarbleDemo running={false} setRunning={setRunning} onAdapter={() => {}} />)
+    expect(setRunning).not.toHaveBeenCalled()
+    /* nothing will play it, so the still tray is the recipe already laid down, for this tray's
+       shape, and in batches the engine can take */
+    const frames = asked('marble', 'frame').map(([ops]) => ops as MarbleOp[])
+    expect(frames.every((ops) => ops.length <= OPS_PER_FRAME)).toBe(true)
+    expect(frames.flat()).toEqual(recipe(700 / 400, INKS.ebru.inks).map((step) => step.o))
+    /* and a held drop only grows while the room moves, so the still tray does not promise it */
+    expect(screen.getByText(/Tap to float a drop/).textContent).not.toMatch(/spreading/)
+  })
+
+  it('Marble: ✨ Marble is somebody asking, so it plays', async () => {
+    const { MarbleDemo } = await import('./MarbleDemo')
+    const setRunning = vi.fn()
+    await open(<MarbleDemo running={false} setRunning={setRunning} onAdapter={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '✨ Marble' }))
+    expect(setRunning).toHaveBeenCalledWith(true)
+  })
+
+  it('Marble: in a moving room it plays the recipe as it always has', async () => {
+    const { MarbleDemo } = await import('./MarbleDemo')
+    const setRunning = vi.fn()
+    await open(<MarbleDemo running={true} setRunning={setRunning} onAdapter={() => {}} />)
+    /* a step at a time, each when it is due: the first frame has only what is due at once */
+    const steps = recipe(600 / 400, INKS.ebru.inks)
+    const applied = () => asked('marble', 'frame').flatMap(([ops]) => ops as MarbleOp[])
+    expect(applied()).toEqual(steps.filter((s) => s.t <= 0).map((s) => s.o))
+    act(() => edge.demo!.frame(0.5))
+    expect(applied()).toEqual(steps.filter((s) => s.t <= 0.5).map((s) => s.o))
+    expect(applied().length).toBeLessThan(steps.length)
+    expect(setRunning).not.toHaveBeenCalled()
   })
 })
