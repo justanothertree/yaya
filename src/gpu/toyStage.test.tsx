@@ -28,6 +28,8 @@ const edge = vi.hoisted(() => {
   const calls: { engine: string; method: string; args: unknown[] }[] = []
   return {
     demo: null as Running | null,
+    /** whether the device only has a touch screen, for the toys that offer 📱 Tilt there */
+    touch: false,
     canvas: null as HTMLCanvasElement | null,
     /** the box the canvas opens in, CSS px, and its pixel ratio */
     box: { w: 600, h: 400, dpr: 1 },
@@ -101,10 +103,30 @@ vi.mock('./marbleEngine', async (orig) => ({
   createMarbling: async () => edge.recorder('marble'),
 }))
 vi.mock('../audio/synth', () => ({ noteOn: () => {}, noteOff: () => {} }))
-vi.mock('../ui/pointerKind', () => ({ touchOnly: () => false }))
+vi.mock('./slimeEngine', () => ({ createSlime: async () => edge.recorder('slime') }))
+vi.mock('./clayEngine', () => ({ createClay: async () => edge.recorder('clay') }))
+vi.mock('./loomEngine', () => ({ createLoom: async () => edge.recorder('loom') }))
+vi.mock('./blackholeEngine', () => ({ createBlackHole: async () => edge.recorder('blackhole') }))
+vi.mock('./mirrorEngine', () => ({
+  createMirror: async (_d: unknown, _c: unknown, _f: unknown, size0: readonly number[]) => {
+    let size = size0
+    return edge.recorder('mirror', {
+      get size() {
+        return size
+      },
+      resize(next: readonly number[]) {
+        size = next
+        edge.calls.push({ engine: 'mirror', method: 'resize', args: [next] })
+      },
+    })
+  },
+}))
+vi.mock('../ui/pointerKind', () => ({ touchOnly: () => edge.touch }))
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
+  edge.touch = false
   edge.calls.length = 0
   edge.box = { w: 600, h: 400, dpr: 1 }
 })
@@ -214,5 +236,96 @@ describe('a still room stays still until somebody asks', () => {
     expect(applied()).toEqual(steps.filter((s) => s.t <= 0.5).map((s) => s.o))
     expect(applied().length).toBeLessThan(steps.length)
     expect(setRunning).not.toHaveBeenCalled()
+  })
+})
+
+describe('a still room draws the change that was asked for', () => {
+  /* still, nothing draws but the toy's own redraw — and a redraw made in the same breath as the
+     setState that asked for it reads the ref the NEXT render refreshes, so the picture showed the
+     choice before last: the verifier clicked Moss and saw Neon, Neon and saw Moss */
+  const drawn = (engine: string) => asked(engine, 'frame').at(-1)![0] as Record<string, unknown>
+  const key = (label: string, k: string) =>
+    fireEvent.keyDown(screen.getByLabelText(label), { key: k })
+  const DEG = Math.PI / 180
+
+  it('Slime: the colour chosen is the colour drawn', async () => {
+    const { SlimeDemo } = await import('./SlimeDemo')
+    await open(<SlimeDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    expect(drawn('slime').palette).toBe('gold')
+    fireEvent.click(screen.getByRole('button', { name: 'Neon' }))
+    expect(drawn('slime').palette).toBe('neon')
+    fireEvent.click(screen.getByRole('button', { name: 'Moss' }))
+    expect(drawn('slime').palette).toBe('moss')
+  })
+
+  it('Clay: the glaze chosen is the glaze drawn, by button and by key', async () => {
+    const { ClayDemo } = await import('./ClayDemo')
+    await open(<ClayDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    expect(drawn('clay').glaze).toBe('terracotta')
+    fireEvent.click(screen.getByRole('button', { name: 'Porcelain' }))
+    expect(drawn('clay').glaze).toBe('porcelain')
+    key('Clay', '3')
+    expect(drawn('clay').glaze).toBe('jade')
+  })
+
+  it('Mirror: 🎨 Show time shows what it says, by button and by key', async () => {
+    const { MirrorDemo } = await import('./MirrorDemo')
+    await open(<MirrorDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    expect(drawn('mirror').tint).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: '🎨 Show time' }))
+    expect(drawn('mirror').tint).toBe(true)
+    key('Mirror', 't')
+    expect(drawn('mirror').tint).toBe(false)
+  })
+
+  it('Loom: the thread size and the floats asked for are the ones drawn', async () => {
+    const { LoomDemo } = await import('./LoomDemo')
+    await open(<LoomDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    /* one canvas pixel a CSS pixel here, so a cell is exactly the Size slider's value */
+    expect(drawn('loom').cell).toBe(11)
+    const [, sizeSlider] = document.querySelectorAll<HTMLInputElement>('input[type=range]')
+    fireEvent.change(sizeSlider, { target: { value: '15' } })
+    expect(drawn('loom').cell).toBe(15)
+    key('Loom', '-')
+    expect(drawn('loom').cell).toBe(14)
+    expect(drawn('loom').floats).toBe(0)
+    key('Loom', 'f')
+    expect(drawn('loom').floats).toBe(3)
+    fireEvent.click(screen.getByRole('button', { name: '🔍 Long floats' }))
+    expect(drawn('loom').floats).toBe(0)
+  })
+
+  it('Black hole: the sky, the disk and the view chosen are the ones drawn', async () => {
+    const { BlackHoleDemo } = await import('./BlackHoleDemo')
+    await open(<BlackHoleDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    expect(drawn('blackhole')).toMatchObject({ sky: 'stars', disk: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Grid' }))
+    expect(drawn('blackhole').sky).toBe('grid')
+    fireEvent.click(screen.getByRole('button', { name: '💫 Disk' }))
+    expect(drawn('blackhole').disk).toBe(false)
+    fireEvent.change(document.querySelector('input[type=range]')!, { target: { value: '40' } })
+    expect(drawn('blackhole').tilt).toBeCloseTo(40 * DEG)
+    key('Black hole', 'ArrowUp')
+    expect(drawn('blackhole').tilt).toBeCloseTo(45 * DEG)
+  })
+
+  it('Black hole: the phone held still is the view drawn', async () => {
+    edge.touch = true
+    vi.stubGlobal('DeviceOrientationEvent', class extends Event {})
+    const { BlackHoleDemo } = await import('./BlackHoleDemo')
+    await open(<BlackHoleDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '📱 Tilt' })))
+    const tip = (beta: number, gamma = 0) =>
+      act(() => {
+        window.dispatchEvent(Object.assign(new Event('deviceorientation'), { beta, gamma }))
+      })
+    /* the first reading is where it was held; twenty degrees further back looks twenty further down */
+    await tip(30)
+    await tip(50)
+    expect(drawn('blackhole').tilt).toBeCloseTo((8 + 20) * DEG)
+    /* and turned sideways without tipping, the disk rolls: 0.6° of roll a degree */
+    await tip(50, 10)
+    expect(drawn('blackhole')).toMatchObject({ tilt: expect.closeTo(28 * DEG) })
+    expect(drawn('blackhole').roll).toBeCloseTo(6 * DEG)
   })
 })

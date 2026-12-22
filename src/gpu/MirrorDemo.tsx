@@ -46,6 +46,9 @@ export function MirrorDemo({ running, setRunning, onAdapter }: Props) {
   const fingers = useRef(new Map<number, readonly [number, number]>())
   const frameNo = useRef(0)
   const redraw = useRef<() => void>(() => {})
+  /* ⚠️ A STILL MIRROR REDRAWS ONCE THE TINT HAS RENDERED: a redraw in the click itself reads `now`
+     before the render that refreshes it, and showed time when it had just been hidden */
+  useEffect(() => redraw.current(), [tint])
   /** false once the toy has unmounted, so a prompt that resolves late cannot turn the camera back on */
   const here = useRef(true)
 
@@ -248,14 +251,7 @@ export function MirrorDemo({ running, setRunning, onAdapter }: Props) {
               </button>
             ))}
           </div>
-          <button
-            className="btn btn-ghost"
-            aria-pressed={tint}
-            onClick={() => {
-              setTint((t) => !t)
-              redraw.current()
-            }}
-          >
+          <button className="btn btn-ghost" aria-pressed={tint} onClick={() => setTint((t) => !t)}>
             🎨 Show time
           </button>
         </div>

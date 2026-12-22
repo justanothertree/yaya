@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { touchOnly } from '../ui/pointerKind'
 import { LabStage } from './LabStage'
 import {
@@ -56,6 +56,9 @@ export function SlimeDemo({ running, setRunning, onAdapter }: Props) {
   const fingers = useRef(new Map<number, readonly [number, number]>())
   const clock = useRef(0)
   const redraw = useRef<() => void>(() => {})
+  /* ⚠️ A STILL DISH REDRAWS ONCE THE CHOICE HAS RENDERED: a redraw in the click itself reads `now`
+     before the render that refreshes it, and drew the colour before last */
+  useEffect(() => redraw.current(), [palette])
 
   const start = (id: Layout) => {
     setLayout(id)
@@ -190,10 +193,7 @@ export function SlimeDemo({ running, setRunning, onAdapter }: Props) {
                 key={p}
                 className="btn btn-ghost"
                 aria-pressed={palette === p}
-                onClick={() => {
-                  setPalette(p)
-                  redraw.current()
-                }}
+                onClick={() => setPalette(p)}
               >
                 {PALETTES[p]}
               </button>
