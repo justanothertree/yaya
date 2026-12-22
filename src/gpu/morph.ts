@@ -361,8 +361,9 @@ export function fieldAt(s: Float32Array, x: number, y: number): number {
 /** the field across a `size` × `size` grid, row by row from the top; texel (i, j)'s centre is at
  *  -1 + (i + ½)·2/size across and the same down — the GPU's texel centres, so the two agree.
  *  `from` and `to` fill only those rows of `out`, so a big field can be worked out a slice at a
- *  time: at 240² one drawing's field is a single block of up to 141 ms (measured 22 Dec 2026 in
- *  headless Chromium), which the export (morphExport.ts) hands back to the page in pieces */
+ *  time: at 240² one drawing's field is a single block of 110 to 127 ms (five pairs of 256
+ *  segments, headless Chromium, 22 Dec 2026; 130 to 148 at 256²), which the export
+ *  (morphExport.ts) hands back to the page in pieces */
 export function inkField(
   s: Float32Array,
   size: number,

@@ -2427,6 +2427,15 @@ the brief; each has a default that is built, and each can be changed without tou
 | 37f | Whether choosing a tint is undoable          | **Default: no, it is not in a pad's Undo.** Open.          |
 | 37g | The melt fields on the GPU                   | **Built: one texture array sized for eight.**              |
 | 37h | The filmstrip at 834 frames                  | **Built: lazy painting. Opening it still costs.** Open.    |
+| 37i | The GIF's size and its frame ceiling         | **Default: 240 px, at most 240 pictures.** Open.           |
+| 37j | Which frames a thinned GIF keeps             | **Default: every drawing, the rest evenly.** Open.         |
+| 37k | A GIF of a morph faster than 50 fps          | **Default: it plays at 50, and says so.** Open.            |
+| 37l | The sheet's cell size and frame order        | **Default: 128 px, every frame once.** Open.               |
+| 37m | What the files are called                    | **Default: keys, frames, style, mode.** Open.              |
+| 37n | Drawn on the CPU, not read from the stage    | **Default: the filmstrip's look, no glow.** Open.          |
+| 37o | On the main thread, not in a worker          | **Built: sliced; finish() still blocks.** Open.            |
+| 37p | A still stretch past 655 s in a GIF          | **Built: cut to 655 s, said after.** Open.                 |
+| 37q | Drawing on while an export runs              | **Default: the file is the morph at the press.** Open.     |
 
 **37a.** B opens in Sky so the toy opens exactly as it did. Every new keyframe takes the swatch
 after the last pad's (C Coral, D Gold, …), so the blend shows the moment there are three. The
@@ -2470,3 +2479,68 @@ while playing is the same as the default (median 16.7 ms, p95 16.8 ms). The cost
 174 ms task building 834 buttons, then 121 ms painting the 49 near ones, against 76 ms in all for
 the default's 24. **If it matters:** render only the thumbnails near the view (virtualise), which
 must keep the strip's one roving tab stop and its "frame k of N" names.
+
+**The export (37i to 37q).** An Export fold under the stage makes a PNG sheet of every frame, or a
+GIF of the morph playing, drawn on the CPU by the filmstrip's own painter (`morphPaint.ts`) and
+handed to the browser as a download. Nothing is uploaded or stored, and the encoder is the paint
+room's GifEncoder, imported unchanged and fetched only when a GIF is asked for.
+
+**37i.** GifEncoder keeps two bytes a pixel for every picture until `finish()`, and `finish()` is
+one call nothing can interrupt. Measured at the largest morph in headless Chromium on 22 Dec 2026:
+at 240 px, 239 pictures held 25.9 MB and `finish()` took 228 ms; 834 pictures held 91.7 MB and took
+708 ms; at 256 px a Melt of 834 held 104 MB and took 1,038 ms. So 240 px and at most 240 pictures,
+about 26 MB here. A ping-pong of the largest morph would otherwise be 1,666 pictures, about 192 MB.
+**Alternatives:** a bigger GIF (320 px costs 1.8 times the memory and time a picture), a higher
+ceiling, or a size the person chooses.
+
+**37j.** When a morph has more frames than the ceiling, each step keeps the same number of frames,
+spread evenly with both ends always kept, so every drawing is in the file. Each kept frame is held
+until the next would show, so the file runs exactly as long as the stage at that speed. The room
+says so before anything is made, and a sweep of every K, F and mode checks all of it. The
+alternative, every n-th frame, misses a drawing wherever n does not divide a step: at the largest
+morph the stride would be 4, and frames 0, 119, 238 … 833 are 0, 3, 2, 1, 0, 3, 2, 1 mod 4, so
+only A and E would be in the file. (The commit that built this, 38bc6abb, says "every drawing but
+A"; the arithmetic here is the right one.)
+
+**37k.** A GIF's delay is whole hundredths and browsers play 0 or 1 as 10, so a GIF plays at 50 fps
+at most. Above that the file is made at 50 and the room says it runs slower than the stage. Below
+it the delay is rounded: 12 fps holds each frame 8 hundredths, which plays at 12.5. **Alternative:**
+keep the stage's speed above 50 by showing fewer frames, which drops frames the person asked for.
+
+**37l.** The sheet is 128 px cells, `ceil(sqrt(n))` columns and as many rows as that needs, every
+frame once in reading order whatever Loop or Ping-pong says: a sheet is the frames, not a
+performance of them. 128 because the largest morph's 834 frames make 29 × 29 cells, 3,712 px a
+side, 13.8 million pixels, under the 16.7 million iOS Safari allows one canvas; 160 px would be
+21.5 million. Measured at that size in headless Chromium: 3.7 to 4.8 MB, made in 1.1 to 1.7 s with
+no main-thread task over 73 ms. **Alternative:** a cell that grows for a short morph.
+
+**37m.** Names say what is in the file: `morph-<K>keys-<frames>f-<style>.gif`, with `-pingpong`
+before the extension when it goes both ways, and `-sheet.png` for a sheet. The frame count is what
+the file shows: the kept count for a thinned GIF, every frame for a sheet.
+
+**37n.** Both files are drawn on the CPU as the filmstrip draws its thumbnails, so they match the
+filmstrip and work with no WebGPU at all: with it removed, the GIFs came out the same bytes. They do
+not carry the stage's glow, and Canvas 2D anti-aliases its own way; the panel says so.
+**Alternative:** read each frame back from the stage, which would match it, but needs WebGPU and a
+GPU round trip a frame, and a room without WebGPU could not export at all.
+
+**37o.** The work runs on the main thread in 12 ms slices with a turn for the page between, and
+Melt's fields are worked out eight rows at a time (one at 240² is a block of 110 to 127 ms,
+measured over five pairs; commit 38bc6abb's "up to 141 ms" was the 256² figure). What cannot be
+sliced is GifEncoder's `finish()`: at the ceiling it is the page's one long task, measured 271 to
+332 ms in headless Chromium, and likely around a second on a phone several times slower; the room
+says "finishing" first. **Alternative:** a worker with an OffscreenCanvas, which frees the page
+during `finish()` at the cost of running the painter and the encoder in a second bundle.
+
+**37p.** A GIF can hold one picture 655.35 s at most (16 bits of hundredths). A still stretch longer
+than that is reachable only at the slowest speeds with several identical or empty drawings in a
+row, for example one drawing and seven empty pads at 1 fps and 120 frames a step. It is cut to the
+limit, and the room says after making the file how much shorter it runs, because only the pixels
+say whether two pictures are the same. Before this was handled, the stretch wrapped round silently:
+725 s of dark played as 69.6 s. **Alternatives:** warn before making, by predicting still
+stretches from empty pads and repeated drawings (exact for those, not for a melt that stops
+changing); or teach the encoder to write a long hold as two pictures, which is gif.ts's to decide.
+
+**37q.** A file is made from the morph as it stood when the button was pressed. Drawing, changing
+the speed or adding a keyframe while it is being made changes the next export, not this one. The
+alternative, restarting on every change, would never finish while somebody draws.
