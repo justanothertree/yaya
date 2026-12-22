@@ -128,6 +128,8 @@ type Live = {
   mine?: boolean
   /** steps slid so far, and the swept ones, for sending a throw to the call */
   k?: number
+  /** time not yet slid: less than a step, carried to the next frame */
+  acc?: number
   spans?: Spans
   /** in a match, the most sweeps this throw may carry (curlingRoom.ts's MATCH_SPANS) */
   cap?: number
@@ -773,8 +775,14 @@ export function CurlingDemo() {
                       else restedRef.current(lv.final ?? lv.stones, 1)
                     }
                   } else {
-                    const n = Math.min(30, Math.round(dt / STEP))
-                    for (let k = 0; k < n && moving(lv.stones); k++) {
+                    /* ⚠️ THE REMAINDER IS CARRIED, so a slide takes the same seconds on any screen.
+                       It was `Math.round(dt / STEP)` steps a frame with the rest thrown away: 1 at
+                       90 Hz (1.33 rounded), so the same throw slid for 8.33 s where 60 Hz took
+                       6.25, and 1 at 144 Hz (0.83), 5.21 s. Where it stopped was the same — the
+                       slide is counted in steps — but not the time there was to sweep it. */
+                    lv.acc = (lv.acc ?? 0) + dt
+                    for (let k = 0; k < 30 && lv.acc >= STEP && moving(lv.stones); k++) {
+                      lv.acc -= STEP
                       const last = lv.spans?.[lv.spans.length - 1]
                       // in a match the sweepers are spent after MATCH_SPANS sweeps: a new one
                       // does not start, so the throw sent is the one that slid here

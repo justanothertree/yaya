@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * Curling's aim mark, in a game SHARED with somebody — a versus match, or a versus game at a call's
+ * Curling's ice: what is drawn on it, and how long a stone takes to cross it.
+ *
+ * The aim mark, in a game SHARED with somebody — a versus match, or a versus game at a call's
  * table. The broom-head mark and the dashed line to where the stone would rest were drawn when
  * `toThrow(game) === 0`, which was the solo toy's rule: you are always yellow against the computer.
  * A shared game keeps its seats as they are, so the player in seat 1 (red) aimed blind on every one
@@ -16,6 +18,13 @@
  * `sendMove` never answers. A call's table is Ann's tab and Bo's, each a room made and moved by
  * room.ts's own openRoom, present, act and receive, and the toy is handed Ann's. The canvas is a
  * recording context 600×400, and its frames are stepped by hand.
+ *
+ * And your own stone's slide, at the refresh rate of the screen it is on. It advanced a whole number
+ * of the physics' fixed steps a frame — `Math.round(dt / STEP)` — and threw the rest away, so at
+ * 90 Hz (1.33 steps a frame, rounded to 1) the same throw slid for 8.33 s where 60 Hz took 6.25,
+ * and at 144 Hz (0.83, rounded to 1) 5.21. Where it stopped was the same — the slide is counted in
+ * steps — but the time there was to sweep it was not, and the computer's and a friend's slides,
+ * played back in real time, disagreed with your own on the same screen.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -171,9 +180,9 @@ afterEach(() => {
   if (real.cw) Object.defineProperty(HTMLElement.prototype, 'clientWidth', real.cw)
   if (real.ch) Object.defineProperty(HTMLElement.prototype, 'clientHeight', real.ch)
 })
-const frames = (n: number) => {
+const frames = (n: number, gapMs = 16) => {
   for (let i = 0; i < n; i++) {
-    rec.now += 16
+    rec.now += gapMs
     const q = rec.queue
     rec.queue = []
     act(() => q.forEach((cb) => cb(rec.now)))
@@ -383,4 +392,40 @@ describe('Curling — the aim is drawn for whoever is to throw, in whichever sea
     tap()
     expect(aim()).toEqual({ marks: [TAP], dashed: 1 })
   })
+})
+
+describe('Curling — your own stone slides in the same seconds on any screen', () => {
+  /** throw with the hand held still (no stray), sweeping all the way or not, frames `1000 / hz`
+     apart; the seconds until it rests, and the lie it leaves */
+  const slide = (hz: number, sweep: boolean) => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    render(<CurlingDemo />)
+    frames(3, 1000 / hz)
+    if (sweep) {
+      // aimed short, at 268 px: the sweep is what brings it to the house
+      fireEvent.pointerDown(screen.getByRole('img'), { pointerId: 1, clientX: 268, clientY: 200 })
+      fireEvent.pointerUp(screen.getByRole('img'), { pointerId: 1 })
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Throw/ }))
+    if (sweep)
+      fireEvent.pointerDown(screen.getByRole('button', { name: /sweep/i }), { pointerId: 1 })
+    let n = 0
+    for (; screen.queryByRole('button', { name: /sweep/i }) && n < 5000; n++) frames(1, 1000 / hz)
+    vi.restoreAllMocks()
+    const lie = screen.getByRole('img').getAttribute('aria-label')
+    cleanup()
+    return { seconds: n / hz, lie }
+  }
+  for (const sweep of [false, true])
+    it(sweep ? 'swept all the way' : 'left alone', () => {
+      const at60 = slide(60, sweep)
+      // a stone that rests short of the hog line is not in play: this one is in the house
+      expect(at60.lie).toMatch(/You lie 1 — your best stone \d\.\d m from the button/)
+      for (const hz of [90, 120, 144]) {
+        const at = slide(hz, sweep)
+        expect(at.lie).toBe(at60.lie)
+        // the same seconds, give or take the frame each ends on
+        expect(Math.abs(at.seconds - at60.seconds)).toBeLessThanOrEqual(1 / 60 + 1 / hz)
+      }
+    })
 })
