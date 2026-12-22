@@ -4,7 +4,8 @@ name: db guards
 # supabase/tests/lab-nudge-guards.sql, then the profile page version checks and race, then the chat
 # songs checks, then the phone alerts checks, then the cron log trim checks, then the Lounge presence
 # id checks, then the map compare-and-swap checks and race, then the library body size checks, then
-# the database speed tidy-up checks, against a throwaway local database on every push.
+# the database speed tidy-up checks, then the Chronicle branch checks, then the Chronicle branch
+# writer checks and race, against a throwaway local database on every push.
 #
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
@@ -632,6 +633,157 @@ jobs:
             echo "::error title=The rollback is not a way back::see above"; exit 1
           fi
           echo "rolled back: the readers are production's again, and nothing the draft made is left"
+
+      # Part 4A, the branch writers: docs/2026-12-21-chronicle-branch-writers.DRAFT.sql, NOT applied
+      # (OPEN-DECISIONS §35). A fresh database is brought to production as it is now — every
+      # migration after the dump replayed, 20261220065946 included — and the five functions that
+      # migration left are checked against its Check B before the draft goes on top. Then the test,
+      # the race with real sessions, and the readers' own test again with the writers in place.
+      # Each check is made to speak: the test fails against a writer that stopped asking first,
+      # the race fails against writers without their lock, the census names a stray grant and a
+      # lost lock, the standing guards name an unguarded writer, and the rollback is compared with
+      # the catalogue as it was.
+      - name: Run the Chronicle branch writer checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          W=docs/2026-12-21-chronicle-branch-writers.DRAFT.sql
+          WRB=docs/2026-12-21-chronicle-branch-writers.ROLLBACK.sql
+          WT=supabase/tests/chronicle-branch-writers.sql
+          supabase db reset
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q \
+            -c "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role"
+          ok=0; failed=""
+          for f in $(ls supabase/migrations/2*.sql | sort); do
+            v=$(basename "$f" | cut -d_ -f1)
+            if [ "$v" \< "20261104171729" ]; then continue; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
+          done
+          echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"
+
+          # 1. production as it is now: the helper and the four readers as Check B read them
+          now="$(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select string_agg(w.fn || ' ' || md5(pg_get_functiondef(p.oid)), ',' order by w.fn)
+              from (values ('chronicle_branch_is_hidden'), ('chronicle_friends_log'), ('chronicle_sharing_mine'),
+                           ('feed_recent'), ('get_member_chronicle')) as w(fn)
+              join pg_proc p on p.proname = w.fn and p.pronamespace = 'public'::regnamespace and p.prokind = 'f'")"
+          want="chronicle_branch_is_hidden ab824061ccc56bad2cfee7a524c4bc80,chronicle_friends_log 2b19f7c6f90260b119c640f318447255,chronicle_sharing_mine d933d0c64d6aecdb80884d7008acfedb,feed_recent cfa59aaed478322ec2b983f583fe341c,get_member_chronicle 6639e3616423d2bc152e689f69f10631"
+          echo "production's branch helper and readers: $now"
+          if [ "$now" != "$want" ]; then
+            echo "::error title=Not production as it is now::the replay did not rebuild what 20261220065946 left"; exit 1
+          fi
+          fingerprint() {
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+              select string_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ') '
+                                || md5(pg_get_functiondef(p.oid)) || ' anon=' || has_function_privilege('anon', p.oid, 'execute')
+                                || ' member=' || has_function_privilege('authenticated', p.oid, 'execute'), E'\n'
+                                order by p.proname, pg_get_function_identity_arguments(p.oid))
+                from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname like 'chronicle%'"
+          }
+          fingerprint > /tmp/fp-before.txt
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/wg-before.out 2>&1 || true
+          grep -q "all visibility guards hold\|VISIBILITY GUARDS FAILED" /tmp/wg-before.out \
+            || { cat /tmp/wg-before.out; echo "::error title=The standing guards did not run::see above"; exit 1; }
+          { grep '^  - ' /tmp/wg-before.out || true; } | sort > /tmp/wg-before.txt
+
+          # 2. the test cannot pass against a writer that stopped asking before it widens
+          sed -n '/^-- ── 4\. THE WRITERS/,/^-- ── 5\. THE CENSUS/p' "$W" > /tmp/writers.sql
+          sed 's/if v_widens and not coalesce(p_confirm, false) then/if false then/' /tmp/writers.sql > /tmp/writers-no-ask.sql
+          [ "$(grep -c 'if false then' /tmp/writers-no-ask.sql)" = 1 ] || { echo "::error title=The perturbation did not apply::"; exit 1; }
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f "$W" -f /tmp/writers-no-ask.sql -f "$WT" > /tmp/wt.out 2>&1; then
+            echo "::error title=The writer test cannot fail::it passed with chronicle_file no longer asking first"; exit 1
+          fi
+          grep -q "chronicle branch writers: .*D unfile_run answered" /tmp/wt.out \
+            || { cat /tmp/wt.out; echo "::error title=The control failed for another reason::see above"; exit 1; }
+          echo "with chronicle_file not asking first the test says: $(grep -o 'D unfile_run answered[^;]*' /tmp/wt.out | head -1)"
+
+          # 3. the draft, its test, the race, and the readers' own test with the writers in place
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$W"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$WT"
+          bash supabase/tests/chronicle-branch-race.sh "$DB_URL"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/chronicle-reader-branch-check.sql
+          after="$(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select string_agg(p.proname || ' ' || md5(pg_get_functiondef(p.oid)), ', ' order by p.proname)
+              from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+               and p.proname in ('chronicle_branches_mine', 'chronicle_filed_mine', 'chronicle_terms_clean',
+                                 'chronicle_branch_is_archived', 'chronicle_branch_save', 'chronicle_branch_move',
+                                 'chronicle_branch_archive', 'chronicle_branch_drop', 'chronicle_file')")"
+          echo "after the writers: $after"
+
+          # 4. applying it again is refused by its own guard
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$W" > /tmp/wa.out 2>&1; then
+            echo "::error title=The draft ran twice::its guard did not refuse"; exit 1
+          fi
+          grep -q "already there: " /tmp/wa.out \
+            || { cat /tmp/wa.out; echo "::error title=The second apply failed for another reason::see above"; exit 1; }
+
+          # 5. the race cannot pass without the lock: the writers without it, then put back
+          grep -v "pg_advisory_xact_lock(hashtextextended('chronicle_branches/'" /tmp/writers.sql > /tmp/writers-no-lock.sql
+          [ "$(grep -c 'pg_advisory_xact_lock' /tmp/writers-no-lock.sql)" = 0 ] || { echo "::error title=The lock perturbation did not apply::"; exit 1; }
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f /tmp/writers-no-lock.sql
+          if bash supabase/tests/chronicle-branch-race.sh "$DB_URL" > /tmp/race.out 2>&1; then
+            cat /tmp/race.out; echo "::error title=The race cannot fail::it passed with no lock"; exit 1
+          fi
+          grep -q "a cycle" /tmp/race.out && grep -q "the cap was passed" /tmp/race.out \
+            || { cat /tmp/race.out; echo "::error title=The race failed for another reason::see above"; exit 1; }
+          echo "without the lock the race says: $(grep '^FAIL' /tmp/race.out | tr '\n' ' ')"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f /tmp/writers.sql
+          back="$(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select string_agg(p.proname || ' ' || md5(pg_get_functiondef(p.oid)), ', ' order by p.proname)
+              from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+               and p.proname in ('chronicle_branches_mine', 'chronicle_filed_mine', 'chronicle_terms_clean',
+                                 'chronicle_branch_is_archived', 'chronicle_branch_save', 'chronicle_branch_move',
+                                 'chronicle_branch_archive', 'chronicle_branch_drop', 'chronicle_file')")"
+          [ "$back" = "$after" ] || { echo "$back"; echo "::error title=The writers did not come back as applied::"; exit 1; }
+
+          # 6. the census speaks: a stray grant, and writers that lost their lock
+          sed -n '/^-- ── 5\. THE CENSUS/,$p' "$W" > /tmp/wcensus.sql
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" \
+               -c "grant execute on function public.chronicle_terms_clean(text[]) to authenticated" \
+               -f /tmp/wcensus.sql -c "rollback" > /tmp/wc.out 2>&1; then
+            echo "::error title=The census cannot fail::a member-callable helper passed"; exit 1
+          fi
+          grep -q "wrong grants: chronicle_terms_clean must not be callable" /tmp/wc.out \
+            || { cat /tmp/wc.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/writers-no-lock.sql -f /tmp/wcensus.sql -c "rollback" > /tmp/wc.out 2>&1; then
+            echo "::error title=The census cannot fail::writers without the lock passed"; exit 1
+          fi
+          grep -q "lost its suspension check or its lock: " /tmp/wc.out \
+            || { cat /tmp/wc.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c "begin" -f /tmp/wcensus.sql -c "rollback"
+          echo "the census names a stray grant and a lost lock, and passes the draft as applied"
+
+          # 7. the standing guards: nothing added, and the comparison can fail
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/wg-after.out 2>&1 || true
+          grep -q "all visibility guards hold\|VISIBILITY GUARDS FAILED" /tmp/wg-after.out \
+            || { cat /tmp/wg-after.out; echo "::error title=The standing guards did not run::see above"; exit 1; }
+          { grep '^  - ' /tmp/wg-after.out || true; } | sort > /tmp/wg-after.txt
+          added="$(comm -13 /tmp/wg-before.txt /tmp/wg-after.txt)"
+          if [ -n "$added" ]; then
+            echo "$added"; echo "::error title=The writers trip a standing guard::see above"; exit 1
+          fi
+          echo "standing guards: $(wc -l < /tmp/wg-before.txt) finding(s) before the writers, $(wc -l < /tmp/wg-after.txt) after, none added"
+          printf '%s\n' "create function public.zz_unguarded_branch_writer() returns void language plpgsql security definer" \
+            "set search_path = public, pg_temp as 'begin update public.chronicle_branches set sort = sort where false; end';" > /tmp/unguarded.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/unguarded.sql \
+            -f supabase/tests/visibility-guards.sql > /tmp/wg-perturbed.out 2>&1 || true
+          { grep '^  - ' /tmp/wg-perturbed.out || true; } | sort > /tmp/wg-perturbed.txt
+          caught="$(comm -13 /tmp/wg-before.txt /tmp/wg-perturbed.txt)"
+          echo "$caught" | grep -q "zz_unguarded_branch_writer" \
+            || { cat /tmp/wg-perturbed.out; echo "::error title=The guard comparison cannot fail::an unguarded writer went unnoticed"; exit 1; }
+          echo "the comparison names an unguarded writer: $(echo "$caught" | tr '\n' ' ')"
+
+          # 8. the rollback is the way back: the chronicle functions exactly as before the draft
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$WRB"
+          fingerprint > /tmp/fp-after.txt
+          if ! diff /tmp/fp-before.txt /tmp/fp-after.txt; then
+            echo "::error title=The writers' rollback is not a way back::see the diff above"; exit 1
+          fi
+          echo "rolled back: $(wc -l < /tmp/fp-after.txt) chronicle functions exactly as before the writers"
 
       - name: Stop the database
         if: always()
