@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { touchOnly } from '../ui/pointerKind'
 import { LabStage } from './LabStage'
 import { FLOORS, FLOOR_IDS, raindrop, type Drop, type Floor } from './pond'
@@ -33,6 +33,11 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
   const fingers = useRef(new Map<number, readonly [number, number]>())
   const clock = useRef(0)
   const redraw = useRef<() => void>(() => {})
+  /* a still pond is drawn again when its floor or its depth changes. ⚠️ FROM AN EFFECT, once the
+     render has written `now`: the redraw used to run in the click itself, which reads `now` before
+     React has, so a paused pond showed every floor one press late — and the keys and the depth
+     not at all, since they never asked */
+  useEffect(() => redraw.current(), [floor, depth])
 
   const drop = (d: Drop) => {
     pending.current.push(d)
@@ -161,10 +166,7 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
                 key={f}
                 className="btn btn-ghost"
                 aria-pressed={floor === f}
-                onClick={() => {
-                  setFloor(f)
-                  redraw.current()
-                }}
+                onClick={() => setFloor(f)}
               >
                 {FLOORS[f]}
               </button>
