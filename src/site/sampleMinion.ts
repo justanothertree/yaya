@@ -81,6 +81,19 @@ export const SAMPLE_MINION: Drawing = {
 }
 
 /**
+ * How tall the sample is drawn on a sheet of paper `paper` css pixels wide, beside its switches.
+ *
+ * A share of the paper, between a size at which its eye can still be seen to blink and the size
+ * it has when there is room to spare. The share is what leaves the longest switch its one line on
+ * the narrowest sheets the page makes — measured in the pane, see MinionParts.tsx. Before the
+ * paper has been measured there is nothing to take a share of, and it is the full size.
+ */
+export const MINION_SMALL = 84
+export const MINION_BIG = 124
+export const minionSize = (paper: number): number =>
+  paper > 0 ? Math.max(MINION_SMALL, Math.min(MINION_BIG, Math.round(paper * 0.38))) : MINION_BIG
+
+/**
  * The same creature in other colours — the friends it meets in the park.
  *
  * ⚠️ RECOLOURED, NOT REDRAWN. Three hand-written creatures would be three things to keep
@@ -132,8 +145,9 @@ export function withLayers(d: Drawing, keep: readonly string[]): Drawing {
  * keeps the box, keeps the rig, and draws nothing.
  *
  * ⚠️ AND REMEMBERED, because every new drawing object is measured from scratch: `poseRoom` walks
- * every stance of a creature it has not seen, 30 to 70ms each. Four parts are sixteen pictures;
- * each is built once and handed back after that.
+ * every stance of a creature it has not seen, which is the most expensive thing the front door
+ * does (inTurn.ts has the figures). Four parts are sixteen pictures; each is built once and
+ * handed back after that, so each is measured once.
  */
 const HIDDEN = new WeakMap<Drawing, Map<string, Drawing>>()
 export function hideLayers(d: Drawing, hidden: readonly string[]): Drawing {

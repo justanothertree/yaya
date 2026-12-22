@@ -27,6 +27,14 @@ export const COMPANY = 5
 /** a held bubble stops growing at this share of the sky's height: the Lab's 140px is a bigger room */
 export const BIGGEST = 0.42
 
+/**
+ * A touch the browser takes back within this many seconds of landing was the start of a scroll,
+ * and is undone. ⚠️ SHORTER THAN A BURST (the Lab's POP_TIME, 0.25s), so the bubble such a touch
+ * burst is still in the sky to be made whole again; after it, the bubble is gone, and bringing it
+ * back would be a bubble appearing from nowhere under a thumb.
+ */
+export const TAKEN_BACK = 0.2
+
 /** the bubbles that are whole: not in the middle of bursting */
 export const whole = (list: readonly Bubble[]): number => list.filter((b) => !b.popping).length
 
@@ -87,6 +95,34 @@ export function press(
     return { list: list.map((b, i) => (i === at ? { ...b, popping: 1e-6 } : b)), held: null }
   }
   return { list: [...makeRoom(list), blow(x, y, seed)], held: seed }
+}
+
+/**
+ * The press never happened. A phone that takes a touch back to scroll the page with has already
+ * told the sky about it — the bubble under the thumb is bursting, or a new one is on it — and the
+ * visitor meant neither. So what the press burst is whole again, what it pushed out to make room
+ * is back, and what it started is gone.
+ *
+ * `before` is the sky as the press found it and `made` is the seed of the bubble it started, if
+ * it started one. Every other bubble is left where it has drifted to since.
+ */
+export function unpress(
+  now: readonly Bubble[],
+  before: readonly Bubble[],
+  made: number | null,
+): Bubble[] {
+  const here = new Set(now.map((b) => b.seed))
+  const was = new Map(before.map((b) => [b.seed, b]))
+  const kept = now
+    .filter((b) => b.seed !== made)
+    .map((b) => {
+      const then = was.get(b.seed)
+      /* whole when the press landed and bursting now: that is the one it burst */
+      return then && !then.popping && b.popping ? { ...b, popping: 0 } : b
+    })
+  /* whole then and not here now: pushed out for the new one. Oldest first, as they were. */
+  const back = before.filter((b) => !b.popping && !here.has(b.seed))
+  return [...back, ...kept]
 }
 
 /** the held bubble goes where the finger goes */

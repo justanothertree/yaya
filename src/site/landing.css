@@ -39,9 +39,25 @@
 .home-page .demo-go {
   color: var(--lp-ink);
 }
+/* ⚠️ AND A LINK IN A SENTENCE IS UNDERLINED. The site takes the underline off every link, which
+   is right for a button or a door and leaves a word in the middle of a paragraph marked by its
+   colour alone. A link told apart only by colour needs 3:1 against the words either side of it,
+   and the ink is nowhere near that against muted text in any theme — to somebody who does not
+   see green well it is not a link at all. Only the links with no class of their own: the ones
+   that are words in a line. */
+.home-page a:not([class]) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
 /* and the ring round whatever has the keyboard: a 2px line needs 3:1 to be seen, and the accent
-   is under that on the same panels (2.63:1 and 2.29:1) */
-.home-page :focus-visible {
+   is under that on the same panels (2.63:1 and 2.29:1).
+   ⚠️ `.home-page` TWICE, ON PURPOSE. index.css gives several of this page's controls a ring of
+   their own in the bare accent (`.demo-go:focus-visible`, `.hag-board:focus-visible`), and one
+   class and a pseudo-class is exactly what `.home-page :focus-visible` weighs: a tie, which goes
+   to whichever sheet loads later. This file's header says not to lean on that. Naming the page
+   twice outweighs any one-class rule wherever it is written. */
+.home-page.home-page :focus-visible {
   outline-color: var(--lp-ink);
 }
 
@@ -291,13 +307,34 @@
     margin-top: 0;
   }
 }
+/* ⚠️ AT LEAST THIS SHAPE, AND TALLER WHEN WHAT IS ON IT NEEDS TO BE. This box had
+   `aspect-ratio: 1.6` and `overflow: hidden`, and step 1's sheet was pinned inside it — so
+   whenever the sheet's contents were taller than the shape allowed they were simply cut, top and
+   bottom. Measured in the pane at 600, 660 and 880px wide: the four switches 163 to 168px tall in
+   a box of 147 to 152. The shape is held by a strut in the same grid cell instead, so the box is
+   the larger of the shape and its contents, and nothing inside can be cut by it. */
 .lp-step-art {
   border-radius: var(--r-md, 12px);
   border: 1px solid var(--border);
   overflow: hidden;
-  aspect-ratio: 1.6;
   position: relative;
   background: var(--b1);
+  display: grid;
+  /* ⚠️ THE COLUMN IS THE BOX'S WIDTH, SAID OUT LOUD. Left to size itself, the one column took
+     its width from what was in it — and what was in it was a strut whose width came from its
+     height, in a row whose height came from the strut. Measured: a sheet 296px wide in a box of
+     242, sticking 21 to 32px out of each side and staying that way through every resize. */
+  grid-template-columns: minmax(0, 1fr);
+}
+.lp-step-art::before {
+  content: '';
+  grid-area: 1 / 1;
+  /* as wide as the column and as tall as that makes it: never stretched to the row, or the row's
+     height would set its width and the shape would follow the contents instead of the box */
+  width: 100%;
+  aspect-ratio: 1.6;
+  align-self: start;
+  pointer-events: none;
 }
 .lp-step-title {
   display: flex;
@@ -347,8 +384,9 @@
 
 /* ─ step 1: the creature, and what each of its layers is called ───────────────────────────── */
 .lp-sheet {
-  position: absolute;
-  inset: 0;
+  /* in the flow, in the strut's cell: as tall as the box, and able to make the box taller */
+  grid-area: 1 / 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
