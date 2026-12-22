@@ -457,6 +457,8 @@ function ledgerDevice() {
   let made = 0
   const writes: { label: string; at: number; bytes: number; data: ArrayBuffer }[] = []
   const passes: { label: string; pipeline?: string; draws: number[][]; scissor?: number[] }[] = []
+  /** every pipeline asked for, whole: what it draws into and how it blends is only in here */
+  const pipelines: GPURenderPipelineDescriptor[] = []
   const object = (label: string) => {
     const o = {
       label,
@@ -473,7 +475,10 @@ function ledgerDevice() {
     createShaderModule: () => ({}),
     createBindGroupLayout: () => ({}),
     createPipelineLayout: () => ({}),
-    createRenderPipelineAsync: async (d: { label: string }) => ({ label: d.label }),
+    createRenderPipelineAsync: async (d: GPURenderPipelineDescriptor) => {
+      pipelines.push(d)
+      return { label: d.label }
+    },
     createSampler: () => ({}),
     createBindGroup: () => ({}),
     createBuffer: (d: { label: string }) => object(d.label),
@@ -510,7 +515,14 @@ function ledgerDevice() {
       submit() {},
     },
   }
-  return { device: device as unknown as GPUDevice, live, made: () => made, writes, passes }
+  return {
+    device: device as unknown as GPUDevice,
+    live,
+    made: () => made,
+    writes,
+    passes,
+    pipelines,
+  }
 }
 
 /** fakeGpu's browser, over a ledger device: the real LabStage and the real engine, counted */
@@ -744,6 +756,37 @@ describe('the engine over several drawings', () => {
     put([PRESETS.square, line, PRESETS.star])
     e.frame()
     expect(bakes()).toEqual([0, 512, 768, 512, 768])
+  })
+
+  /**
+   * ⚠️ LIQUID IS A SUM, AND THE SUM IS THE SPLAT PIPELINE'S BLEND — nothing in the shader adds. Each
+   * segment writes only its own share of the pool (a line is cut into per-segment integrals that
+   * are whole only once they are added), and two strokes merge only because their shares meet in
+   * one texel and are added there. With the blend at max, every test above stayed green while
+   * Glide in Liquid read back with nothing lit at all (22 Dec 2026, 13,952 lit pixels to 0), and
+   * no GPU error said so. The screen's passes are the other way round: max, so a joint or a
+   * crossing is as bright as one stroke and never doubled to white.
+   */
+  it('adds every segment’s share into the pool, and lays the screen’s passes by the brightest', async () => {
+    const { pipelines } = await real()
+    const sum = { operation: 'add', srcFactor: 'one', dstFactor: 'one' }
+    const brightest = { operation: 'max', srcFactor: 'one', dstFactor: 'one' }
+    const target = (label: string) => {
+      const found = pipelines.filter((p) => p.label === label)
+      expect(found, label).toHaveLength(1)
+      return found[0].fragment!.targets[0]
+    }
+    expect(target('morph splat')).toEqual({
+      format: 'r16float',
+      blend: { color: sum, alpha: sum },
+    })
+    for (const label of ['morph glide', 'morph melt', 'morph liquid'])
+      expect(target(label), label).toEqual({
+        format: 'rgba8unorm',
+        blend: { color: brightest, alpha: brightest },
+      })
+    /* a bake writes its field as it is, over a cleared layer: no blend at all */
+    expect(target('morph bake')).toEqual({ format: 'r16float' })
   })
 
   it('draws once for a new look and not again for the same one, each look by its own number', async () => {
