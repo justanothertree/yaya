@@ -358,6 +358,20 @@ describe('Scatter', () => {
     expect(new Set(dabs.map((d) => d.seed)).size).toBe(dabs.length)
   })
 
+  it('plants three patches on a phone’s field, closer than on a big one but never overlapping', () => {
+    // about half of all patches die (§40c), so two at arm's length left a phone's field empty
+    // now and then; three fit if they may come as close as rim to rim
+    const s = SPECIES.drifters
+    for (let k = 1; k <= 20; k++) {
+      const dabs = scatterDabs(90, 131, s, lcg(k))
+      expect(dabs.length).toBeGreaterThanOrEqual(3)
+      for (const a of dabs)
+        for (const b of dabs)
+          if (a !== b)
+            expect(torusGap([a.x, a.y], [b.x, b.y], 90, 131)).toBeGreaterThanOrEqual(2 * s.seed)
+    }
+  })
+
   it('still plants something on a phone’s field and on the smallest field there is', () => {
     const s = SPECIES.coral
     expect(scatterDabs(90, 137, s, lcg(8)).length).toBeGreaterThanOrEqual(2)

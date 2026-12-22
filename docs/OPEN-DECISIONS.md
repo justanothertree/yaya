@@ -2432,6 +2432,24 @@ The four kept, all R 13, T 10:
 bounded, travelling or staying). About half of all patches die, so Scatter plants several. The
 copy does not promise that every seed hatches.
 
+**On a phone's field, three patches, not two.** Scatter plants one patch for every (4 × seed)²
+cells, at least two, and keeps them far enough apart that no cell of one feels another. A 320 px
+phone's 90 × 131 field holds only two Drifters patches that far apart, and a review saw one of six
+Scatters there hatch nothing at all on the GPU, under a hint promising creatures. So a field that
+takes fewer than three at arm's length now takes the rest closer, as near as rim to rim. Measured
+on the CPU (`applyDabs` then `leniaStep`, 200 steps), the same seeded fields under each rule:
+
+| Species  | Fields | Two at arm's length                  | Three, the third as near as rim to rim |
+| -------- | ------ | ------------------------------------ | -------------------------------------- |
+| Drifters | 16     | 1 empty; 11 with one creature, 4 two | none empty; 8 one, 6 two, 2 three      |
+| Cogs     | 12     | 1 empty, none burst                  | none empty, 1 burst (13% of the field) |
+| Knots    | 8      | not run                              | none empty, none burst                 |
+
+The Cogs burst is the cost, and one in twelve is too few to say whether the nearer patch caused it
+or it is the one patch in forty that bursts anyway. Clear or Scatter recovers it. A field of more
+than about 2.5 × (4 × seed)² cells (21,000 for Drifters; a 1440 room has 65,000) already asks for
+three or more at arm's length, and the nearer rule applies only if fewer than three fit.
+
 On the GPU (headless Chromium, SwiftShader) the engine agreed with the CPU step to **4.8e-7 after
 one step and 2.8e-6 after ten**. That was Cogs on a 183 × 156 field from a known state, with one
 patch straddling the corner and a blob across the left edge. One press of Step made exactly one

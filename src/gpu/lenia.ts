@@ -357,8 +357,15 @@ export function torusGap(
 
 /**
  * What Scatter plants: patches of seed noise at the species' own seed size, at random places,
- * one for every (4 × seed)² cells and never fewer than two — kept far enough apart that two
- * patches hatch as two creatures rather than one tangle. A small field takes what fits.
+ * one for every (4 × seed)² cells — kept far enough apart that no cell of one patch feels
+ * another, so two patches hatch as two creatures rather than one tangle.
+ *
+ * ⚠️ NEVER FEWER THAN THREE WHERE THREE FIT. About half of all patches die (docs/OPEN-DECISIONS.md
+ * §40c), and a phone's 90 × 131 field holds only two at arm's length: on the CPU, 1 in 16 of those
+ * fields came out empty, and a review saw 1 in 6 on the GPU, with the hint promising creatures. So
+ * a field that took fewer than three takes the rest closer, as near as rim to rim, which still
+ * never lays one patch over another. Measured on the same 16 fields: none empty, and no burst for
+ * Drifters or Knots. A field too small for even that takes what fits.
  */
 export function scatterDabs(
   cols: number,
@@ -366,14 +373,19 @@ export function scatterDabs(
   s: Species,
   rand: () => number = Math.random,
 ): Dab[] {
-  const want = Math.min(MAX_DABS, Math.max(2, Math.round((cols * rows) / (4 * s.seed) ** 2)))
-  const apart = 2 * s.seed + s.R
   const out: Dab[] = []
-  for (let tries = 0; out.length < want && tries < want * 40; tries++) {
-    const at: [number, number] = [rand() * cols, rand() * rows]
-    if (out.some((d) => torusGap(at, [d.x, d.y], cols, rows) < apart)) continue
-    out.push({ x: at[0], y: at[1], r: s.seed, kind: 'seed', seed: Math.floor(rand() * 2 ** 32) })
+  const place = (want: number, apart: number) => {
+    for (let tries = 0; out.length < want && tries < want * 40; tries++) {
+      const at: [number, number] = [rand() * cols, rand() * rows]
+      if (out.some((d) => torusGap(at, [d.x, d.y], cols, rows) < apart)) continue
+      out.push({ x: at[0], y: at[1], r: s.seed, kind: 'seed', seed: Math.floor(rand() * 2 ** 32) })
+    }
   }
+  place(
+    Math.min(MAX_DABS, Math.max(2, Math.round((cols * rows) / (4 * s.seed) ** 2))),
+    2 * s.seed + s.R,
+  )
+  if (out.length < 3) place(3, 2 * s.seed)
   return out
 }
 
