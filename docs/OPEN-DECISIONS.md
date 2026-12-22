@@ -2409,3 +2409,64 @@ outline can be seen for about four frames.
 Whatever is chosen, measure the middle frame of all three presets, not only the opening one.
 **If it waits:** Glide is what the toy opens on, so Melt is one press away, and only the third
 preset looks like a blob rather than a morph.
+
+## 37. The Morph toy v2: keyframes and tints (22 Dec 2026)
+
+**What is built.** On `claude/lab-morph-v2`, stacked on PR 577: Morph holds two to eight drawings
+(Shape A to Shape H), morphs through them in order, and gives each its own tint. The opening is
+unchanged, Square → Star, until somebody presses + Add keyframe. The calls below were ambiguous in
+the brief; each has a default that is built, and each can be changed without touching the others.
+
+| #   | What                                         | State                                                      |
+| --- | -------------------------------------------- | ---------------------------------------------------------- |
+| 37a | Shape B's default tint                       | **Default: Sky, the same as A.** Open.                     |
+| 37b | Swap, once there are more than two           | **Default: it becomes ⇄ Reverse.** Open.                   |
+| 37c | How long "Put it back" is offered            | **Default: until the next change to the keyframes.** Open. |
+| 37d | What a preset may change                     | **Default: drawings only, and it only ever adds.** Open.   |
+| 37e | The colour of a step to or from an empty pad | **Default: the inked side's tint, all the way.** Open.     |
+| 37f | Whether choosing a tint is undoable          | **Default: no, it is not in a pad's Undo.** Open.          |
+| 37g | The melt fields on the GPU                   | **Built: one texture array sized for eight.**              |
+| 37h | The filmstrip at 834 frames                  | **Built: lazy painting. Opening it still costs.** Open.    |
+
+**37a.** B opens in Sky so the toy opens exactly as it did. Every new keyframe takes the swatch
+after the last pad's (C Coral, D Gold, …), so the blend shows the moment there are three. The
+alternative is B in Coral from the start, which shows the blend at once and changes the opening.
+
+**37b.** ⇄ Swap at two drawings, ⇄ Reverse at more, and it is the same operation: the order turns
+round, each drawing taking its tint and its Undo. "Swap" for eight drawings would not say which.
+
+**37c.** Removing a keyframe offers "Shape C removed — Put it back" after the pads, which restores
+the drawing, its Undo, its tint and its place. It lasts until the next add, move, remove, put back
+or a preset that adds a keyframe; drawing, Undo, tints and Reverse do not end it. Focus moves to
+Put it back after a removal, to the pad's ✕ after putting back, to the same arrow after a move (the
+other once it hits the end), and to the new pad's ✕ when + Add keyframe switches itself off at
+eight. The alternative is an offer that lasts until the room is left, which can restore a drawing
+into a place that has changed under it.
+
+**37d.** A preset sets the drawings from A on and adds keyframes when it needs more. It never
+removes one and never changes a tint: a tint is the person's choice, a preset is a drawing.
+
+**37e.** A step from an inked drawing to an empty pad keeps the inked one's tint at every frame,
+because the morph fades there rather than changing shape, and a fade that also changes colour reads
+as the ink becoming something nobody drew.
+
+**37f.** A pad's Undo takes back strokes, Clear and a preset's drawing. A tint is one press to
+change back, so it stays out of the history rather than mixing two kinds of step in one Undo.
+
+**37g.** A fixed allocation for eight: an `r16float` 256² texture array of eight layers (1 MB), a
+57,344-byte points buffer and a 64-byte uniform, with one bind group. Adding or removing a keyframe
+makes and frees no GPU object; a layer is baked only when its drawing changed, and an empty pad is
+never baked. Measured in headless Chromium: three live objects from opening, through eight drawings,
+back to two; a three-shape preset baked three layers. **K separate textures** would hold 256 KB
+at two drawings rather than 1 MB, but would allocate and free a texture on every add and remove and
+rebuild bind groups with them. That alternative was reasoned, not measured.
+
+**37h.** 8 drawings × 120 frames a step is 834 thumbnails. A thumbnail paints only within 640 px of
+the strip's view (an IntersectionObserver rooted at the strip), with every thumbnail painted at
+once where there is no observer, and after 1.5 s where the observer never answers. HomeSnake.tsx
+records an embedded view where it does not, and happy-dom's `observe` is a stub that never calls
+back. Measured headless (SwiftShader, so the absolute numbers are that machine's): frame pacing
+while playing is the same as the default (median 16.7 ms, p95 16.8 ms). The cost is at opening: a
+174 ms task building 834 buttons, then 121 ms painting the 49 near ones, against 76 ms in all for
+the default's 24. **If it matters:** render only the thumbnails near the view (virtualise), which
+must keep the strip's one roving tab stop and its "frame k of N" names.
