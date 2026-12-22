@@ -2418,8 +2418,9 @@ either way.
 A second honest path is refused the same way, measured too, and it ends worse. Ann, the lowest
 starter, has her link out of the room as Cy starts round 1, and her call is slow. Cy claims
 {1, Cy} and two steps are played. Ann's link comes back before her start does, and Dee's link
-blips, so Dee's labin tells the room {1, Cy}: the only frame that carries Cy's claim to Ann before
-her start. Under the fix Ann refuses it. Her start then claims {1, Ann} at once, wins the equal
+blips, so Dee's labin tells the room {1, Cy}. If Ann's start lands within one beat of her link
+coming back (`BEAT_MS`, 10 s), before Cy's own re-told claim reaches her, Dee's is the only frame
+that carries Cy's claim to Ann before her start. Under the fix Ann refuses it. Her start then claims {1, Ann} at once, wins the equal
 epoch on her lower id, and has no snapshot, so it is a first run: `onClaim(1, null)`, a second
 `go` (delivered three more times), every tab follows Ann, and Cy's game is thrown away with
 `stopped` null everywhere. Nothing is reported: it is the silent restart catch 2 is about. Before
@@ -2432,8 +2433,8 @@ what it holds as its own claim, and so would keep both repairs. It is untested, 
 forged tell from a watcher to a seated player blinding her until the beat, and `r.heard` would no
 longer be bounded by the uid rule. **If it waits:** a round is lost when the relay drops a
 handover claim to a tab whose start is still on its way and a third party's tell was its only
-carrier; and a round starts again from nothing when 35g's start would have been repaired by a
-third party's tell.
+carrier; and a round starts again from nothing when 35g's start, landing inside its beat, would
+have been repaired by a third party's tell.
 
 **35b. After the start.** `believeRef` has to accept a third party's `tell`, because that is how
 a dropped claim is repaired. So the forged tell the pre-start gate now refuses still works a moment
@@ -2509,8 +2510,11 @@ and Cy's game is thrown away, with nothing reported. Measured: every tab follows
 handed `onClaim(1, null)`, the `go` is delivered three more times, and `stopped` is null
 everywhere. The test that does not hold her call back, "the lowest starter, out of the room when
 the round was told", stays green because her start lands while her link is still out. No test is
-committed: it would pin a restart. Likely fixes, untested: a start whose link came into the room
-during the round waits a back's round trip, as a handover does; or a labin asks who holds the
-role even when its own round is not on yet. **If it waits:** it needs the lowest starter's link
-out as the round starts and back before her call delivers the start, which one bad network can
-do to both.
+committed: it would pin a restart. The window is bounded by the referee's beat: Cy re-tells his
+claim every `BEAT_MS` (10 s), and his own `tell` passes the uid gate, so a start that lands more
+than one beat after Ann's link came back finds {1, Cy} already heard and follows it (measured:
+green with the start held 10.5 s, red at 1.5 s). Likely fixes, untested: a start whose link came
+into the room during the round waits a back's round trip, as a handover does; or a labin asks
+who holds the role even when its own round is not on yet. **If it waits:** it needs the lowest
+starter's link out as the round starts, and back less than one beat before her call delivers the
+start, which one bad network can do to both.

@@ -95,8 +95,9 @@ import type { Body } from './wire'
  * take the round, keeps its game and goes on in place when shown again, as after its own link
  * blips. ⚠️ ONE EDGE: WITH NOBODY ELSE'S ACCOUNT IN THE ROOM (one person alone with computers),
  * the relay forwards nothing between that person's tabs (labDoor.mjs's reachesAnother), so no away
- * and no snapshot crosses, and each visible tab runs its own copy, which is never a move: with
- * nothing paused and no snapshot it is a first run, whatever the countdown. The call takes the
+ * and no snapshot crosses, and each visible tab runs its own copy, which is never reported lost:
+ * with nothing paused and no snapshot it is a first run, whatever the countdown, and with one
+ * heard before the others left it resumes from that one. The call takes the
  * first `over`. Once anybody else is let in, only the oldest keeps running.
  *
  * ⚠️ A TAB WHOSE LINK HAS JUST COME INTO THE ROOM HANDS NOTHING OVER FOR BACK_WAIT_MS (1 s). That
@@ -170,7 +171,8 @@ export type LiveGame = {
   /**
    * The toy's referee starts running the round on this tab: the round's first run (`snap` null),
    * which a sibling tab of my account taking over in the countdown also is, and so is each tab's
-   * own copy while nobody else's account is in the room; or the game moving here — a claim after
+   * own copy while nobody else's account is in the room unless a snapshot was heard before they
+   * left (then it resumes from that one); or the game moving here — a claim after
    * the round's first, or a sibling tab taking over once the game has begun — with the latest
    * snapshot heard. A move with no snapshot heard is not called at all: the round is reported
    * stopped, so a toy should snapshot from its first step and regularly after. Nor is a tab that
