@@ -2511,6 +2511,13 @@ same landing also keeps a paused room drawing until its brush queue is empty. A 
 dabs, a fast swipe at a small brush can lay more, and the tail used to wait, undrawn, for some
 unrelated press to draw it.
 
+Measured after, in the same headless Chromium at 1440 (393 × 166 cells; load average near 5 rather
+than the review's 18, so relative only): 90 presses of N in 9.8 s made 10 submits carrying 46
+steps, and the GPU was idle 2.3 s after the last press. A 600 px swipe at brush 6, in two pointer
+moves, drew to its end in 4 frames, with none of 101 samples along it left dark. The "nine presses
+of N made nine" in 40c was with the GPU keeping up. Pressed faster than SwiftShader frees,
+presses now share a frame, 6 at most.
+
 **40h.** `src/lab/names.ts` said `labDemos.tsx` imports "all 133 toys". It now says "every toy",
 so the next toy cannot make it wrong. Three more sentences call the Lab "a 133-button picker" or
 "the 133-toy catalog": `src/lab/social/BusPanel.tsx`, `src/lab/social/TourStrip.tsx` and
@@ -2524,4 +2531,5 @@ fps at 1440 and 2x while 24 frames reached it in 30 s. That misleads anybody jud
 is set too high. A review pointed out the fix needs no other toy to change. A toy's `frame` may now
 answer `false` for a frame it skipped, and the badge counts only the rest. Every other toy answers
 nothing and is counted exactly as before. A temporary type that refused any answer but nothing or
-`false` showed only Lenia's `frame` answering anything at all.
+`false` showed only Lenia's `frame` answering anything at all. Measured after, at 1440 on
+SwiftShader: 16 frames reached the GPU in 10.4 s, 1.5 a second, and the badge read 0 to 2 fps.

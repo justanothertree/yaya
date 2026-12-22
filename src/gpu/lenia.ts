@@ -364,8 +364,9 @@ export function torusGap(
  * §40c), and a phone's 90 × 131 field holds only two at arm's length: on the CPU, 1 in 16 of those
  * fields came out empty, and a review saw 1 in 6 on the GPU, with the hint promising creatures. So
  * a field that took fewer than three takes the rest closer, as near as rim to rim, which still
- * never lays one patch over another. Measured on the same 16 fields: none empty, and no burst for
- * Drifters or Knots. A field too small for even that takes what fits.
+ * never lays one patch over another. Measured again with three, no field came out empty (16 of
+ * Drifters, 12 of Cogs, 8 of Knots) and one Cogs field burst; §40c has the table. A field too
+ * small for even that takes what fits.
  */
 export function scatterDabs(
   cols: number,
