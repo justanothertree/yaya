@@ -406,6 +406,17 @@ describe('the pads', () => {
       /* and it now waits on the new ratio, having let go of the old */
       const live = asked.filter((l) => l.on.size > 0).map((l) => l.query)
       expect(new Set(live)).toEqual(new Set(['(resolution: 2dppx)']))
+      /* one listener a pad, and a pad that goes takes its own with it: kept, the next change
+         would re-arm it for ever and size a canvas nobody can see */
+      const listening = () =>
+        asked.filter((l) => l.query.startsWith('(resolution')).reduce((n, l) => n + l.on.size, 0)
+      expect(listening()).toBe(2)
+      fireEvent.click(button('+ Add keyframe'))
+      expect(listening()).toBe(3)
+      fireEvent.click(button('Remove Shape C'))
+      expect(listening()).toBe(2)
+      cleanup()
+      expect(listening()).toBe(0)
     } finally {
       if (had) Object.defineProperty(window, 'devicePixelRatio', had)
       else delete (window as { devicePixelRatio?: number }).devicePixelRatio
@@ -621,6 +632,26 @@ describe('the keyframes', () => {
     ])
     expect(line()).toBeNull()
     expect(screen.queryByRole('button', { name: 'Put it back' })).toBeNull()
+  })
+
+  it('keeps a drawing waiting across a move, and across a preset that adds a keyframe', () => {
+    open()
+    fireEvent.click(button('+ Add keyframe'))
+    draw(pad('Shape C'), 40)
+    fireEvent.click(button('+ Add keyframe'))
+    const line = () => document.querySelector('.morph-removed')?.textContent ?? null
+    fireEvent.click(button('Remove Shape C'))
+    expect(line()).toBe('Shape C removed — Put it back')
+    /* a move is a change to the keyframes, and the drawing still waits */
+    fireEvent.click(button('Move Shape A later'))
+    expect(line()).toBe('Shape C removed — Put it back')
+    /* the empty pad goes without an offer, so two remain, and three shapes need a third pad */
+    fireEvent.click(button('Remove Shape C'))
+    fireEvent.click(button('Circle → Square → Star'))
+    expect(padNames()).toHaveLength(3)
+    expect(line()).toBe('Shape C removed — Put it back')
+    fireEvent.click(button('Put it back'))
+    expect(padNames()).toContain('Shape C, 1 stroke')
   })
 
   it('hides the way back while the morph is full, and reaches a drawing behind it', () => {
