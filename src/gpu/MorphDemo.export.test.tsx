@@ -70,6 +70,12 @@ const exports = () => [button('⬇ PNG sheet'), button('⬇ GIF')] as HTMLButton
 function downloads() {
   const made: Blob[] = []
   const freed: string[] = []
+  /* ⚠️ WHAT HAD BEEN LET GO OF WHEN THE CLICK'S OWN TICK ENDED, read there rather than later:
+     the real let-go is a one-second timer, and a check made after the status line has been
+     polled for lands an unknown time after the click — on a loaded machine, past that second.
+     A microtask runs after everything the click's tick does synchronously and before any timer,
+     so it sees a let-go in the same tick and never one that waited. */
+  const freedByTickEnd: string[][] = []
   const clicked: { href: string; download: string }[] = []
   vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => {
     made.push(b as Blob)
@@ -82,8 +88,9 @@ function downloads() {
     this: HTMLAnchorElement,
   ) {
     clicked.push({ href: this.getAttribute('href') ?? '', download: this.download })
+    queueMicrotask(() => freedByTickEnd.push([...freed]))
   })
-  return { made, freed, clicked }
+  return { made, freed, freedByTickEnd, clicked }
 }
 
 let view: ReturnType<typeof render>
@@ -192,7 +199,7 @@ describe('the export', () => {
 
   it('makes a real GIF, hands it to the browser by name, and lets go of it afterwards', async () => {
     runs.real = true
-    const { made, freed, clicked } = downloads()
+    const { made, freed, freedByTickEnd, clicked } = downloads()
     /* the export's canvases are its own, never in the page: those get pixels; the pads keep
        happy-dom's (none) */
     const real = HTMLCanvasElement.prototype.getContext as (
@@ -219,7 +226,7 @@ describe('the export', () => {
     expect(String.fromCharCode(...head)).toBe('GIF89a')
     expect(clicked).toEqual([{ href: 'blob:morph-1', download: 'morph-2keys-24f-glide.gif' }])
     /* ⚠️ let go of — but not in the same tick as the click, which can beat the download */
-    expect(freed).toEqual([])
+    expect(freedByTickEnd).toEqual([[]])
     await waitFor(() => expect(freed).toEqual(['blob:morph-1']), { timeout: 3000 })
   })
 
