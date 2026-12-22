@@ -15,15 +15,18 @@ import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LabStage } from './LabStage'
 import {
+  LOOK_CODE,
   MORPH,
   POINTS,
   PRESETS,
   TRANSITION_FLOATS,
   pairsOf,
   type Drawing,
+  type Look,
   type Pair,
 } from './morph'
 import { MorphDemo } from './MorphDemo'
+import { POOL_SPAN } from './morphLook'
 import { mixTint, swatch } from './morphTint'
 
 type Stub = {
@@ -31,7 +34,7 @@ type Stub = {
   /** every set of steps handed over, in order */
   uploads: (readonly Pair[])[]
   /** what each drawn frame showed */
-  drawn: { step: number; t: number; colour: readonly number[] }[]
+  drawn: { step: number; t: number; colour: readonly number[]; look: string }[]
   frame(): void
 }
 const engines = vi.hoisted(() => [] as Stub[])
@@ -46,7 +49,7 @@ vi.mock('./morphEngine', async (importActual) => {
       if (realEngine.on) return actual.createMorph(...args)
       let due = false
       let shown: string | null = null
-      let now = { step: 0, t: 0, colour: [] as readonly number[] }
+      let now = { step: 0, t: 0, colour: [] as readonly number[], look: '' }
       const e = {
         draws: 0,
         uploads: [] as (readonly Pair[])[],
@@ -55,11 +58,11 @@ vi.mock('./morphEngine', async (importActual) => {
           e.uploads.push(pairs)
           due = true
         },
-        show(step: number, t: number, style: string, colour: readonly number[]) {
-          const key = JSON.stringify([step, t, style, colour])
+        show(step: number, t: number, style: string, colour: readonly number[], look: string) {
+          const key = JSON.stringify([step, t, style, colour, look])
           if (shown === key) return
           shown = key
-          now = { step, t, colour: [...colour] }
+          now = { step, t, colour: [...colour], look }
           due = true
         },
         frame() {
@@ -359,6 +362,76 @@ describe('the morph on a GPU, through several drawings', () => {
     view.unmount()
     expect(g.live.size).toBe(0)
   })
+
+  it('draws the stage once for a new look and not for the one it has, and keeps it across Try again', async () => {
+    const gpu = fakeGpu()
+    render(<Room start={false} />)
+    await waitFor(() => expect(veil()).toBeNull())
+    const e = engines.at(-1)!
+    const looks = ['Soft', 'Clean', 'Neon', 'Liquid'].map(button)
+    /* with a stage, every look can be chosen, and the stage opens on Soft */
+    expect(looks.map((b) => b.disabled)).toEqual([false, false, false, false])
+    expect(looks.map((b) => b.getAttribute('aria-pressed'))).toEqual([
+      'true',
+      'false',
+      'false',
+      'false',
+    ])
+    expect(e.drawn.at(-1)!.look).toBe('soft')
+    const drew = e.draws
+    fireEvent.click(button('Neon'))
+    expect([e.draws, e.drawn.at(-1)!.look]).toEqual([drew + 1, 'neon'])
+    fireEvent.click(button('Neon'))
+    expect(e.draws).toBe(drew + 1)
+    fireEvent.click(button('Liquid'))
+    expect([e.draws, e.drawn.at(-1)!.look]).toEqual([drew + 2, 'liquid'])
+    expect(button('Liquid').getAttribute('aria-pressed')).toBe('true')
+    /* a new device is a new engine, and it opens on the look the room is in */
+    await act(async () => gpu.lose('the driver let go'))
+    await waitFor(() => expect(veil()?.textContent).toMatch(/taken away/))
+    /* lost, the looks wait for the stage, which Try again can bring back */
+    expect(button('Neon').disabled).toBe(true)
+    expect(document.getElementById('morph-look-why')!.textContent).toBe(
+      'A look is how the stage draws, so it waits for the stage; the filmstrip and the export draw plain ink.',
+    )
+    fireEvent.click(button('Try again'))
+    await waitFor(() => expect(veil()).toBeNull())
+    expect(document.getElementById('morph-look-why')).toBeNull()
+    expect(engines.at(-1)).not.toBe(e)
+    expect(engines.at(-1)!.drawn.map((d) => d.look)).toEqual(['liquid'])
+  })
+
+  /**
+   * ⚠️ LIQUID'S POOL IS THE ONE THING THE ENGINE MAKES AFTER IT STARTS, so it is the one thing a
+   * lost device could leak or a new one forget. Counted over the real engine: made once on the
+   * first Liquid frame, still there after looks come and go, freed when the lost device's engine
+   * goes, made once more for the new one — still Liquid — and gone with the room.
+   */
+  it('makes Liquid’s pool once a device, freeing it with the rest after a loss and when it goes', async () => {
+    realEngine.on = true
+    const g = ledgerGpu()
+    const view = render(<Room start={false} />)
+    await waitFor(() => expect(veil()).toBeNull())
+    const opened = g.live.size
+    const pools = () => [...g.live].filter((o) => o.label === 'morph pool').length
+    expect(pools()).toBe(0)
+    fireEvent.click(button('Liquid'))
+    expect([g.live.size, pools()]).toEqual([opened + 1, 1])
+    for (const name of ['Soft', 'Liquid', 'Melt', 'Neon', 'Glide', 'Liquid'])
+      fireEvent.click(button(name))
+    expect([g.live.size, pools()]).toEqual([opened + 1, 1])
+    const made = g.made()
+
+    await act(async () => g.lose('the driver let go'))
+    await waitFor(() => expect(veil()?.textContent).toMatch(/taken away/))
+    fireEvent.click(button('Try again'))
+    await waitFor(() => expect(veil()).toBeNull())
+    /* the old engine's objects, pool and all, freed; the new one's the same number, pool and all */
+    expect([g.live.size, pools()]).toEqual([opened + 1, 1])
+    expect(g.made()).toBe(made + opened + 1)
+    view.unmount()
+    expect(g.live.size).toBe(0)
+  })
 })
 
 describe('LabStage', () => {
@@ -389,7 +462,9 @@ function ledgerDevice() {
   const live = new Set<{ label: string }>()
   let made = 0
   const writes: { label: string; at: number; bytes: number; data: ArrayBuffer }[] = []
-  const passes: { label: string; pipeline?: string; draws: number[][] }[] = []
+  const passes: { label: string; pipeline?: string; draws: number[][]; scissor?: number[] }[] = []
+  /** every pipeline asked for, whole: what it draws into and how it blends is only in here */
+  const pipelines: GPURenderPipelineDescriptor[] = []
   const object = (label: string) => {
     const o = {
       label,
@@ -406,7 +481,10 @@ function ledgerDevice() {
     createShaderModule: () => ({}),
     createBindGroupLayout: () => ({}),
     createPipelineLayout: () => ({}),
-    createRenderPipelineAsync: async (d: { label: string }) => ({ label: d.label }),
+    createRenderPipelineAsync: async (d: GPURenderPipelineDescriptor) => {
+      pipelines.push(d)
+      return { label: d.label }
+    },
     createSampler: () => ({}),
     createBindGroup: () => ({}),
     createBuffer: (d: { label: string }) => object(d.label),
@@ -418,6 +496,7 @@ function ledgerDevice() {
         return {
           setPipeline: (x: { label: string }) => (p.pipeline = x.label),
           setBindGroup() {},
+          setScissorRect: (...a: number[]) => (p.scissor = a),
           draw: (...a: number[]) => p.draws.push(a),
           end() {},
         }
@@ -442,7 +521,14 @@ function ledgerDevice() {
       submit() {},
     },
   }
-  return { device: device as unknown as GPUDevice, live, made: () => made, writes, passes }
+  return {
+    device: device as unknown as GPUDevice,
+    live,
+    made: () => made,
+    writes,
+    passes,
+    pipelines,
+  }
 }
 
 /** fakeGpu's browser, over a ledger device: the real LabStage and the real engine, counted */
@@ -451,11 +537,15 @@ function ledgerGpu() {
   vi.stubGlobal('GPUBufferUsage', { UNIFORM: 64, STORAGE: 128, COPY_DST: 8 })
   vi.stubGlobal('GPUTextureUsage', { RENDER_ATTACHMENT: 16, TEXTURE_BINDING: 4 })
   const g = ledgerDevice()
-  const device = Object.assign(new EventTarget(), g.device, {
-    lost: new Promise<never>(() => {}),
-    destroy() {},
-  })
-  const adapter = { requestDevice: async () => device }
+  /* a device per request, as a browser hands out — one ledger for all of them, so what a lost
+     device's engine made and freed is counted with what Try again's makes */
+  let lose: (info: { reason: string; message: string }) => void = () => {}
+  const fresh = () =>
+    Object.assign(new EventTarget(), g.device, {
+      lost: new Promise<{ reason: string; message: string }>((r) => (lose = r)),
+      destroy() {},
+    })
+  const adapter = { requestDevice: async () => fresh() }
   Object.defineProperty(navigator, 'gpu', {
     configurable: true,
     value: { requestAdapter: async () => adapter, getPreferredCanvasFormat: () => 'rgba8unorm' },
@@ -474,7 +564,7 @@ function ledgerGpu() {
       }
     return (plain as (...a: unknown[]) => unknown).call(this, kind, ...rest)
   } as typeof plain)
-  return g
+  return { ...g, lose: (message: string) => lose({ reason: 'unknown', message }) }
 }
 
 describe('the engine over several drawings', () => {
@@ -489,13 +579,11 @@ describe('the engine over several drawings', () => {
     const { createMorph } = await vi.importActual<typeof import('./morphEngine')>('./morphEngine')
     const g = ledgerDevice()
     const context = { getCurrentTexture: () => ({ createView: () => ({}) }) }
-    const e = await createMorph(g.device, context as never, 'rgba8unorm', {
-      width: 400,
-      height: 300,
-    })
+    const canvas = { width: 400, height: 300 }
+    const e = await createMorph(g.device, context as never, 'rgba8unorm', canvas)
     /** the drawings, as the room hands them over: their pairs, and the drawings themselves */
     const put = (drawings: readonly Drawing[]) => e.setPairs(pairsOf(drawings), drawings)
-    return { e, put, ...g }
+    return { e, put, canvas, ...g }
   }
   const SKY = [140 / 255, 217 / 255, 1] as const
   /** the uniform as the shader will read it, from the last write */
@@ -509,6 +597,7 @@ describe('the engine over several drawings', () => {
       inkB: v.getFloat32(MORPH.inkB, true),
       layers: [v.getUint32(MORPH.layerA, true), v.getUint32(MORPH.layerB, true)],
       red: v.getFloat32(MORPH.colour, true),
+      look: v.getUint32(MORPH.look, true),
     }
   }
 
@@ -518,7 +607,7 @@ describe('the engine over several drawings', () => {
     put([PRESETS.square, PRESETS.star, PRESETS.circle, PRESETS.heart])
     expect(pointWrites().map((w) => [w.at, w.bytes])).toEqual([[0, 3 * TRANSITION_FLOATS * 4]])
     for (let k = 0; k < 30; k++) {
-      e.show(Math.floor(k / 10), (k % 10) / 9, k % 2 ? 'melt' : 'glide', SKY)
+      e.show(Math.floor(k / 10), (k % 10) / 9, k % 2 ? 'melt' : 'glide', SKY, 'soft')
       e.frame()
     }
     expect(pointWrites()).toHaveLength(1)
@@ -530,13 +619,13 @@ describe('the engine over several drawings', () => {
     const { e, put, writes, passes } = await real()
     /* a square, an empty pad, a heart: step 0 fades the square out, step 1 fades the heart in */
     put([PRESETS.square, [], PRESETS.heart])
-    e.show(0, 1, 'melt', SKY)
+    e.show(0, 1, 'melt', SKY, 'soft')
     e.frame()
     expect(uniform(writes)).toMatchObject({ step: 0, t: 1, inkA: 1, inkB: 0, layers: [0, 0] })
-    e.show(1, 0, 'melt', SKY)
+    e.show(1, 0, 'melt', SKY, 'soft')
     e.frame()
     expect(uniform(writes)).toMatchObject({ step: 1, t: 0, inkA: 0, inkB: 1, layers: [2, 2] })
-    e.show(1, 0.5, 'glide', [1, 0.5, 0.25])
+    e.show(1, 0.5, 'glide', [1, 0.5, 0.25], 'soft')
     e.frame()
     expect(uniform(writes)).toMatchObject({ step: 1, n: POINTS, red: 1 })
     /* a glide draws a segment per point but the last, of the step on show */
@@ -550,24 +639,24 @@ describe('the engine over several drawings', () => {
        same number. An empty pad between (as above) gives [0, 0] and [2, 2], where the two ends
        swapped read exactly as before — and Melt would show B on A's frame, every keyframe over */
     put([PRESETS.square, PRESETS.star, PRESETS.circle])
-    e.show(1, 0.5, 'melt', SKY)
+    e.show(1, 0.5, 'melt', SKY, 'soft')
     e.frame()
     expect(uniform(writes)).toMatchObject({ step: 1, layers: [1, 2] })
-    e.show(0, 0.5, 'melt', SKY)
+    e.show(0, 0.5, 'melt', SKY, 'soft')
     e.frame()
     expect(uniform(writes)).toMatchObject({ step: 0, layers: [0, 1] })
     /* ⚠️ AND THE SAME t, STYLE AND TINT ON ANOTHER STEP IS ANOTHER PICTURE: scrubbed across a
        keyframe between two drawings in one tint, only the step moved, and a stage that waited for
        anything else kept the old step's frame under a readout naming the new one */
     const before = drawn()
-    e.show(1, 0.5, 'melt', SKY)
+    e.show(1, 0.5, 'melt', SKY, 'soft')
     e.frame()
     expect(drawn()).toBe(before + 1)
     expect(uniform(writes)).toMatchObject({ step: 1, layers: [1, 2] })
     /* the room's own case: A and B in Sky, scrubbed from A (step 0, t 0) to B (step 1, t 0) */
-    e.show(0, 0, 'glide', SKY)
+    e.show(0, 0, 'glide', SKY, 'soft')
     e.frame()
-    e.show(1, 0, 'glide', SKY)
+    e.show(1, 0, 'glide', SKY, 'soft')
     e.frame()
     expect(drawn()).toBe(before + 3)
     expect(uniform(writes)).toMatchObject({ step: 1, t: 0 })
@@ -576,19 +665,19 @@ describe('the engine over several drawings', () => {
   it('draws a new drawing on its own: a paused stage, its frame and tint unchanged, after Clear', async () => {
     const { e, put, writes } = await real()
     put([PRESETS.square, PRESETS.star])
-    e.show(0, 0.5, 'glide', SKY)
+    e.show(0, 0.5, 'glide', SKY, 'soft')
     e.frame()
     expect(uniform(writes)).toMatchObject({ n: POINTS, inkA: 1, inkB: 1 })
     /* ⚠️ B cleared with the room paused on the same frame in the same tint: `show` has nothing new
        to say, so the drawing reaches the stage through `setPairs` alone — and a stage that waited
        for `show` would go on drawing the cleared star at full ink */
     put([PRESETS.square, []])
-    e.show(0, 0.5, 'glide', SKY)
+    e.show(0, 0.5, 'glide', SKY, 'soft')
     e.frame()
     expect(uniform(writes)).toMatchObject({ n: POINTS, inkA: 1, inkB: 0 })
     /* and both cleared: nothing at all to draw */
     put([[], []])
-    e.show(0, 0.5, 'glide', SKY)
+    e.show(0, 0.5, 'glide', SKY, 'soft')
     e.frame()
     expect(uniform(writes)).toMatchObject({ n: 0, inkA: 0, inkB: 0 })
   })
@@ -597,23 +686,23 @@ describe('the engine over several drawings', () => {
     const { e, put, writes } = await real()
     const frames = () => writes.filter((w) => w.label === 'morph params').length
     put([PRESETS.square, PRESETS.star])
-    e.show(0, 0.5, 'glide', SKY)
+    e.show(0, 0.5, 'glide', SKY, 'soft')
     e.frame()
     const drawn = frames()
-    e.show(0, 0.5, 'glide', [SKY[0], SKY[1], SKY[2]])
+    e.show(0, 0.5, 'glide', [SKY[0], SKY[1], SKY[2]], 'soft')
     e.frame()
     expect(frames()).toBe(drawn)
     /* the same shape in a blended tint is a different picture — one channel moving is enough */
     for (const c of [0, 1, 2]) {
       const tint: [number, number, number] = [SKY[0], SKY[1], SKY[2]]
       tint[c] = 0.25
-      e.show(0, 0.5, 'glide', tint)
+      e.show(0, 0.5, 'glide', tint, 'soft')
       e.frame()
       expect(frames(), `channel ${c}`).toBe(drawn + 1 + 2 * c)
-      e.show(0, 0.5, 'glide', SKY)
+      e.show(0, 0.5, 'glide', SKY, 'soft')
       e.frame()
     }
-    e.show(0, 0.5, 'glide', [1, 0.5, 0.44])
+    e.show(0, 0.5, 'glide', [1, 0.5, 0.44], 'soft')
     e.frame()
     expect(uniform(writes).red).toBe(1)
   })
@@ -622,16 +711,16 @@ describe('the engine over several drawings', () => {
     const { e, put, passes } = await real()
     const bakes = () => passes.filter((p) => p.label === 'morph bake').map((p) => p.draws[0][3])
     put([PRESETS.square, PRESETS.star, [], PRESETS.circle])
-    e.show(0, 0.5, 'glide', SKY)
+    e.show(0, 0.5, 'glide', SKY, 'soft')
     e.frame()
     /* a person who never opens Melt never pays for a field */
     expect(bakes()).toEqual([])
-    e.show(0, 0.5, 'melt', SKY)
+    e.show(0, 0.5, 'melt', SKY, 'soft')
     e.frame()
     /* where each drawing's own points start (keySource): A at 0, B at 2·256, D at 2·(2·256) + 256;
        C, the empty pad, has none */
     expect(bakes()).toEqual([0, 512, 1280])
-    e.show(1, 0.5, 'melt', SKY)
+    e.show(1, 0.5, 'melt', SKY, 'soft')
     e.frame()
     expect(bakes()).toHaveLength(3)
     /* a new last drawing: its field and nobody else's */
@@ -661,7 +750,7 @@ describe('the engine over several drawings', () => {
     expect(after.every((v, k) => v === before[k])).toBe(false)
 
     put([PRESETS.square, PRESETS.star, []])
-    e.show(0, 0.5, 'melt', SKY)
+    e.show(0, 0.5, 'melt', SKY, 'soft')
     e.frame()
     expect(bakes()).toEqual([0, 512])
     /* a stroke in C: C's field, where its own points start (keySource: the last step's B side,
@@ -675,6 +764,151 @@ describe('the engine over several drawings', () => {
     expect(bakes()).toEqual([0, 512, 768, 512, 768])
   })
 
+  /**
+   * ⚠️ LIQUID IS A SUM, AND THE SUM IS THE SPLAT PIPELINE'S BLEND — nothing in the shader adds. Each
+   * segment writes only its own share of the pool (a line is cut into per-segment integrals that
+   * are whole only once they are added), and two strokes merge only because their shares meet in
+   * one texel and are added there. With the blend at max, every test above stayed green while
+   * Glide in Liquid read back with nothing lit at all (22 Dec 2026, 13,952 lit pixels to 0), and
+   * no GPU error said so. The screen's passes are the other way round: max, so a joint or a
+   * crossing is as bright as one stroke and never doubled to white.
+   */
+  it('adds every segment’s share into the pool, and lays the screen’s passes by the brightest', async () => {
+    const { pipelines } = await real()
+    const sum = { operation: 'add', srcFactor: 'one', dstFactor: 'one' }
+    const brightest = { operation: 'max', srcFactor: 'one', dstFactor: 'one' }
+    const target = (label: string) => {
+      const found = pipelines.filter((p) => p.label === label)
+      expect(found, label).toHaveLength(1)
+      /* `targets` is any iterable to WebGPU's types; the engine hands an array of one */
+      return [...found[0].fragment!.targets][0]
+    }
+    expect(target('morph splat')).toEqual({
+      format: 'r16float',
+      blend: { color: sum, alpha: sum },
+    })
+    for (const label of ['morph glide', 'morph melt', 'morph liquid'])
+      expect(target(label), label).toEqual({
+        format: 'rgba8unorm',
+        blend: { color: brightest, alpha: brightest },
+      })
+    /* a bake writes its field as it is, over a cleared layer: no blend at all */
+    expect(target('morph bake')).toEqual({ format: 'r16float' })
+  })
+
+  it('draws once for a new look and not again for the same one, each look by its own number', async () => {
+    const { e, put, writes } = await real()
+    const drawn = () => writes.filter((w) => w.label === 'morph params').length
+    put([PRESETS.square, PRESETS.star])
+    e.show(0, 0.5, 'glide', SKY, 'soft')
+    e.frame()
+    expect(uniform(writes).look).toBe(0)
+    const before = drawn()
+    const looks: Look[] = ['clean', 'neon', 'liquid', 'soft', 'liquid']
+    for (const look of looks) {
+      e.show(0, 0.5, 'glide', SKY, look)
+      e.frame()
+      e.show(0, 0.5, 'glide', SKY, look)
+      e.frame()
+      expect(uniform(writes).look, look).toBe(LOOK_CODE[look])
+    }
+    expect(drawn()).toBe(before + looks.length)
+  })
+
+  it('makes Liquid’s pool on its first Glide frame and never again, and pools every segment', async () => {
+    const { e, put, passes, made, live } = await real()
+    put([PRESETS.square, PRESETS.star])
+    const opened = made()
+    for (const look of ['soft', 'clean', 'neon'] as const)
+      for (const style of ['glide', 'melt'] as const) {
+        e.show(0, 0.5, style, SKY, look)
+        e.frame()
+      }
+    /* Melt in Liquid lights the melt's own fields, and needs no pool either */
+    e.show(0, 0.5, 'melt', SKY, 'liquid')
+    e.frame()
+    expect(made()).toBe(opened)
+    expect(passes.at(-1)).toMatchObject({ label: 'morph', pipeline: 'morph melt', draws: [[3]] })
+    e.show(0, 0.5, 'glide', SKY, 'liquid')
+    e.frame()
+    expect(made()).toBe(opened + 1)
+    expect([...live].filter((o) => o.label === 'morph pool')).toHaveLength(1)
+    /* every segment of the step into the pool, then one pass over the screen from it */
+    expect(passes.slice(-2)).toMatchObject([
+      { label: 'morph pool', pipeline: 'morph splat', draws: [[6, POINTS - 1]] },
+      { label: 'morph', pipeline: 'morph liquid', draws: [[3]] },
+    ])
+    for (let k = 0; k < 12; k++) {
+      e.show(k % 2, 0.25 * (k % 4), k % 3 ? 'glide' : 'melt', SKY, k % 2 ? 'liquid' : 'neon')
+      e.frame()
+    }
+    expect(made()).toBe(opened + 1)
+    e.destroy()
+    expect(live.size).toBe(0)
+  })
+
+  /**
+   * ⚠️ LIQUID'S PASS OVER THE SCREEN IS THE ONLY GLIDE PASS AS BIG AS THE STAGE, and a wide stage
+   * is mostly sides. The pool is POOL_SPAN drawing units each way of the middle, where the drawing
+   * square's ±1 is 0.9 of the stage's short side — so its square on screen is 1.35 short sides
+   * across, centred, and nothing outside it can be ink. Written from that, not from the engine's
+   * own sum, at a wide stage and then a tall one; the other passes are never cut.
+   */
+  it('cuts Liquid’s pass to the pool’s square on the stage, and follows the stage’s size', async () => {
+    const { e, put, canvas, passes } = await real()
+    const square = (w: number, h: number) => {
+      const half = POOL_SPAN * 0.9 * (Math.min(w, h) / 2)
+      const lo = (size: number) => Math.max(0, Math.floor(size / 2 - half))
+      const hi = (size: number) => Math.min(size, Math.ceil(size / 2 + half))
+      return [lo(w), lo(h), hi(w) - lo(w), hi(h) - lo(h)]
+    }
+    put([PRESETS.square, PRESETS.star])
+    canvas.width = 1000
+    canvas.height = 300
+    e.resize()
+    e.show(0, 0.5, 'glide', SKY, 'liquid')
+    e.frame()
+    expect(passes.at(-1)).toMatchObject({ pipeline: 'morph liquid', scissor: square(1000, 300) })
+    /* 405 px across, from 297 to 703: the middle of a wide stage, and all of its height */
+    expect(passes.at(-1)!.scissor).toEqual([297, 0, 406, 300])
+    canvas.width = 300
+    canvas.height = 1000
+    e.resize()
+    e.frame()
+    expect(passes.at(-1)!.scissor).toEqual(square(300, 1000))
+    expect(passes.at(-1)!.scissor).toEqual([0, 297, 300, 406])
+    for (const [style, look] of [
+      ['glide', 'soft'],
+      ['glide', 'neon'],
+      ['melt', 'liquid'],
+    ] as const) {
+      e.show(0, 0.5, style, SKY, look)
+      e.frame()
+      expect(passes.at(-1)!.scissor, `${style} in ${look}`).toBeUndefined()
+    }
+  })
+
+  it('draws again at a new size in every look, and makes nothing for it', async () => {
+    const { e, put, canvas, writes, made } = await real()
+    const drawn = () => writes.filter((w) => w.label === 'morph params').length
+    put([PRESETS.square, PRESETS.star])
+    e.show(0, 0.5, 'glide', SKY, 'liquid')
+    e.frame()
+    const opened = made()
+    for (const look of ['soft', 'clean', 'neon', 'liquid'] as const)
+      for (const style of ['glide', 'melt'] as const) {
+        e.show(0, 0.5, style, SKY, look)
+        e.frame()
+        const before = drawn()
+        canvas.width += 37
+        canvas.height += 11
+        e.resize()
+        e.frame()
+        expect(drawn(), `${look}, ${style}`).toBe(before + 1)
+      }
+    expect(made()).toBe(opened)
+  })
+
   it('makes and frees nothing as drawings come and go, and frees all it made when it goes', async () => {
     const { e, put, live, made } = await real()
     const opened = made()
@@ -683,7 +917,7 @@ describe('the engine over several drawings', () => {
     for (const k of [2, 3, 5, 8, 4, 2, 8, 3]) {
       put(Array.from({ length: k }, (_, i) => all[i % 4]))
       for (let s = 0; s < k - 1; s++) {
-        e.show(s, 0.5, s % 2 ? 'melt' : 'glide', SKY)
+        e.show(s, 0.5, s % 2 ? 'melt' : 'glide', SKY, 'soft')
         e.frame()
       }
     }

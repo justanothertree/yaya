@@ -2602,6 +2602,13 @@ down the middle of the pad. Neither reaches the stage, the filmstrip or a file; 
 Mirror adds do, because they are strokes. The calls below were ambiguous in the brief; each has a
 default that is built, and each can be changed without touching the others.
 
+**And the looks (38h onward).** A row of four switches under the stage, beside Glide and Melt,
+chooses how the stage draws the ink: Soft, Clean, Neon or Liquid. Only the stage changes; the
+drawings, the timing and the tints are the same in every look, Soft, Clean and Neon draw the same
+shape, and Liquid runs close strokes together and rounds corners (38l). The filmstrip and both
+files keep the plain ink they have always had (37n). The room opens on Soft, which is the stage as
+it was.
+
 | #   | What                                         | State                                                   |
 | --- | -------------------------------------------- | ------------------------------------------------------- |
 | 38a | Onion skin when the room opens               | **Default: off.** Open.                                 |
@@ -2611,6 +2618,12 @@ default that is built, and each can be changed without touching the others.
 | 38e | How a ghost looks                            | **Default: before solid, after dashed, faint.** Open.   |
 | 38f | Where the switches are explained             | **Default: a line of words while either is on.** Open.  |
 | 38g | Turning Mirror off in the middle of a stroke | **Default: that stroke stays mirrored.** Open.          |
+| 38h | Which looks, their names, the first          | **Default: four; opens on Soft, not kept.** Open.       |
+| 38i | The looks where there is no stage            | **Default: shown, off, with a reason.** Open.           |
+| 38j | Melt in Liquid                               | **Default: Melt's shape, lit; no merging.** Open.       |
+| 38k | A drawing fading in Liquid                   | **Default: it dims; a lifting pen thins.** Open.        |
+| 38l | How near strokes must be to merge            | **Default: under about 1.4 pens of gap.** Open.         |
+| 38m | What Liquid may cost                         | **Default: about Soft's; 3× Clean at 1440.** Open.      |
 
 **38a.** Onion skin opens off, so the room opens as v2 did. At two drawings each pad would ghost the
 other, which on the opening Square → Star is a star under the square and a square under the star:
@@ -2635,16 +2648,25 @@ honest about what was pressed but spends a stroke of the 128 on nothing; mirror 
 both ways (four strokes per stroke, which halves the room again).
 
 **38c.** A pad holds 128 strokes, and a mirrored stroke is two. Where a pad has room for one, the
-press is refused and the note says why ("Shape C has room for one more stroke, and a mirrored
-stroke is two — turn Mirror off to draw it there, or Undo or Clear to make room."), aloud as well,
-because a pad that is not full has nothing on it to explain the refusal. Refused at the touch
-rather than at the lift, so no ink is painted that the drawing will not keep. A second finger
-whose stroke was begun while the first was still drawing, and finds the pad filled at its lift,
-has both halves taken back from the pad and the same sentence said. Never half of it: a stroke
-kept without its reflection would look exactly like Mirror failing. **Alternatives:** draw the
-stroke unmirrored with a note saying so (the brief allowed it; it keeps the press, and makes a
-drawing that is not symmetric while the switch says Mirror); or refuse every mirrored stroke from
-127 on with no exception for a stroke on the line, which `onAxis` cannot know until the lift.
+press is refused and the note says why ("Shape C has room for one more stroke, and a mirrored stroke
+is two — turn Mirror off to draw it there, or Undo or Clear to make room."), aloud as well, because
+a pad that is not full has nothing on it to explain the refusal. Refused at the touch rather than at
+the lift, so no ink is painted that the drawing will not keep. A second finger whose stroke was
+begun while the first was still drawing, and finds at its lift that the pad cannot hold both halves,
+has both taken back from the pad and is told why aloud: the same sentence if one place is left, or
+the pad's own "Shape C is full — 128 strokes is as many as a morph can follow" if the first finger
+took the last two. Never half of it: a stroke kept without its reflection would look exactly like
+Mirror failing. Every refusal is said aloud, the full pad's included, and said again when it happens
+again: a live region speaks only when its text changes, so a second identical refusal was silent
+until a repeat started carrying a zero-width space (found by a review on 22 Dec 2026, a
+MutationObserver counting no change). Switching Mirror takes the note down, on screen and in the
+live region, since it answered a press made the other way. The sentence says "a mirrored stroke is
+two" to a press on the centre line as well, which would have been kept once (38b) and would have
+fitted: `onAxis` cannot be known at the press, and the press is refused all the same, so the
+sentence is left to describe the rule. **Alternatives:** draw the stroke unmirrored with a note
+saying so (the brief allowed it; it keeps the press, and makes a drawing that is not symmetric while
+the switch says Mirror); or refuse every mirrored stroke from 127 on with no exception for a stroke
+on the line, which `onAxis` cannot know until the lift.
 
 **38d.** The pad's label counts both halves ("Shape A, 2 strokes" after one press), because both
 are strokes the morph follows, both count toward the 128, and Undo takes back both. Nothing else is
@@ -2652,26 +2674,132 @@ said at the lift, since the live line already says what a stroke did. **Alternat
 1 stroke, mirrored"; or count presses rather than strokes, which would make 64 presses read as a
 full pad of 64.
 
-**38e.** The drawing before is drawn as it was, at 30 percent; the drawing after is dashed, at 42
+**38e.** The drawing before is drawn as it was, at 40 percent; the drawing after is dashed, at 50
 percent (a dash is less ink than a line, so it is given more to read as equal), each in its own
-keyframe's tint. A tap after is a dashed ring where a tap before is a disc. The difference is a
-shape so it survives two neighbours in the same tint and a reader who cannot tell the tints apart.
-Ghosts sit UNDER the pad's own ink, which covers them; the mirror's line sits under it too. Both
-are canvases or spans of their own, aria-hidden and untouchable, and the pad canvas paints on a
-clear background now, with the dark on the sheet behind. **Alternatives:** the after ghost in a
-lighter alpha only (colour alone, which is what the brief ruled out); ghosts over the ink, which
-read better on a busy pad and hide the stroke being drawn; the line over the ink.
+keyframe's tint. They were 30 and 42 until a review on 22 Dec 2026 measured the drawing before under
+2:1 against the pad for Coral (1.65), Rose and Lilac, too faint to line a shape up with on a phone
+in daylight; now every tint's ghost is 2.1:1 to 4.7:1 against the pad's dark, and under half its own
+ink's 8.3:1 to 17.3:1, which `morphOnion.test.ts` asks of each tint. A tap after is a dashed ring
+where a tap before is a disc. The difference is a shape so it survives two neighbours in the same
+tint and a reader who cannot tell the tints apart. Ghosts sit UNDER the pad's own ink, which covers
+them; the mirror's line sits under it too. Both are canvases or spans of their own, aria-hidden and
+untouchable, and the pad canvas paints on a clear background now, with the dark on the sheet behind.
+**Alternatives:** the after ghost in a lighter alpha only (colour alone, which is what the brief
+ruled out); ghosts over the ink, which read better on a busy pad and hide the stroke being drawn;
+the line over the ink; the first 30 and 42 percent, further from the ink and lost in daylight for
+the warm tints.
 
 **38f.** While either switch is on, a line of words under them says what each does: "Ghosts under
-each pad: [a line] solid is the drawing before it, [a dashed line] dashed the drawing after." and "Mirror draws every
-stroke again, reflected across the line down the middle of the pad, and one Undo takes back
-both." The hint is unchanged, because it already runs long at 320 px and is about what a pad does,
-which neither switch changes. The two samples are drawn in CSS and hidden from a screen
-reader, which reads "solid" and "dashed". **Alternatives:** the hint carries it; a title on the
-switch, which does not exist on a phone; nothing, since each switch's name says what it does.
+each pad: [a line] solid is the drawing before it, [a dashed line] dashed the drawing after." and
+"Mirror draws every stroke again, reflected across the line down the middle of the pad, and one Undo
+takes back both (a stroke on the line itself is kept once)." The bracket is there because the
+sentence was untrue without it for a stroke on the line (38b). The hint is unchanged, because it
+already runs long at 320 px and is about what a pad does, which neither switch changes. The two
+samples are drawn in CSS and hidden from a screen reader, which reads "solid" and "dashed".
+**Alternatives:** the hint carries it; a title on the switch, which does not exist on a phone;
+nothing, since each switch's name says what it does.
 
 **38g.** Whether a stroke is mirrored is decided at the press and kept to the lift. Turning Mirror
 off while a finger is down leaves that stroke mirrored and the next one not; the reverse is the
 same. Each finger decides for itself, so two fingers can draw one mirrored and one not if the
 switch is pressed between them. **Alternative:** the switch acts at once, which reflects the rest
 of a stroke and not its start, giving a drawing nobody drew.
+
+**38h.** Four looks: **Soft**, **Clean**, **Neon** and **Liquid**. Soft is the stage as it was
+before there was a choice, ink with a faint glow, and the room opens on it. Its branch in
+`morph.wgsl` is the code the stage always ran, bracketed the same way, and the stage opens on the
+same bytes: read back on 22 Dec 2026 at 1440 × 1000 and at 375 × 800 at 2×, thirty frames (the
+opening, Glide and Melt at four places on the scrub, and three drawings in three tints at two
+frames in each style), every one identical to the stage before the looks existed. The readback is
+the proof, not the brackets: a review the same day re-bracketed Soft as (colour · shade) · ink and
+66 frames at both sizes still read back identical on this machine's SwiftShader, because at the
+opening the ink is exactly 1 and a last-bit difference mid-step is lost in the 8-bit canvas. The
+brackets stay, as cheap insurance for a GPU that rounds differently.
+`scripts/morph-looks-readback.mjs` prints Soft's opening md5s in Glide and Melt, and checks every
+look against what this section says of it; run it before and after any change to the shader.
+It is called Soft for what it looks like; "Default" or "Classic" says nothing to someone who has not
+seen the others. Clean is the ink alone, anti-aliased, nothing past its edge, which is also how the
+filmstrip and the files draw it. Neon is a core gone most of the way to white inside a halo in the
+tint, twice as bright as Soft's glow at the ink's edge and reaching nearly three times as far.
+Liquid adds every stroke's share into a texture and inks where the sum reaches 1, so strokes close
+together run into one (38l), lit from the top left with one highlight. Four, not three, because
+Clean is the one that shows the stage as the files will be. The choice is not kept: every visit
+opens on Soft. **Alternatives:** three looks, Clean dropped; remember the choice in the browser;
+call Soft "Glow".
+
+**38i.** With no WebGPU, or a stage that failed or was lost, the four switches stay on screen, off,
+and a sentence under the row of Easing and Filmstrip says why, worded by why there is no stage.
+Where the browser has no WebGPU, or has it and will not hand this machine a GPU, no stage is coming:
+"The looks are for the stage, which this browser cannot show; the filmstrip and the export draw
+plain ink." Where the stage failed or was lost, Try again can bring it back: "A look is how the
+stage draws, so it waits for the stage; the filmstrip and the export draw plain ink." Until a review
+on 22 Dec 2026 the second was said in every case, so a browser without WebGPU was promised a stage
+beside a notice telling it to open the page somewhere else, and "one look of their own" never said
+which. Each sentence starts by naming the looks, because at 375 px the row wraps and it lands under
+Filmstrip, where it read as being about the filmstrip; it stays at the row's end rather than moving,
+so on a wide screen the row's controls stay together. Each switch points at that sentence
+(`aria-describedby`), and none has a tooltip, which a phone never shows. Shown rather than hidden,
+so someone who has read about the looks finds them and is told why they are off; the pads, onion
+skin, Mirror, the filmstrip and both exports go on working, and a test and a browser run with WebGPU
+removed both hold that. The Export fold's note now says the files are "plain ink, whichever look the
+stage is in", since "without the stage's glow" stopped being the whole truth. **Alternatives:** hide
+the row; leave the switches on, choosing a look for a stage that may come back after Try again; move
+the sentence to just after the Look group on a narrow screen.
+
+**38j.** Melt in Liquid is Melt's own shape, lit as a liquid: the light's slope is the melt field's,
+read three field texels either side. One texel drew every crease of the mixed field, where its
+nearest stroke changes, as a hard fold in the light; three soften the folds but do not remove them,
+and in the middle of Square → Star they show as faint ridges running from each notch of the star
+towards the hole. It does not merge. A field is a distance to the nearest stroke, and the nearest is
+all a distance knows, so two strokes side by side stay two. **Alternative:** a pool for Melt as
+well, splatting the melt's points as Glide does, which would make Melt in Liquid no longer Melt's
+shape.
+
+**38k.** A drawing fading to or from an empty pad dims, as it does in every other look; only a
+stroke whose pen lifts in the other drawing fades by sharing less, so a bridge between two strokes
+thins and parts as a liquid does. Measured before the change, with Shape B cleared: at the middle of
+the step Soft, Clean, Neon and Melt in Liquid all showed the drawing at about half its brightness,
+and Glide in Liquid showed nothing. A pool scaled by the fade sinks below 1 everywhere once the fade
+is under about 0.75 (a lone line's peaks at 1.34), so it was gone from a quarter of the way. After
+it, Glide in Liquid's brightest pixel at the middle is 182 against Melt in Liquid's 184.
+**Alternative:** let the whole drawing dry up, which is liquid-like and leaves the stage blank for
+most of a step to an empty pad.
+
+**38l.** A stroke's share reaches three pens from its line (`LIQUID_SPREAD`), so two parallel
+strokes run together when the gap between their ink is under about 1.43 pens, and stay apart at 2;
+the same holds at every brush. Away from other strokes a Liquid stroke is exactly as wide as its
+ink, ends a pen past its last point and a tap is a round dot of the pen's own size, all held by
+`morphLook.test.ts` against a CPU copy of the pool. Nothing in vitest runs the shader itself, so
+`morph.test.ts` pins its lines as text and `scripts/morph-looks-readback.mjs` reads the stage back
+to ask the same of the GPU: a lone Liquid stroke as wide as Clean's and starting where it does, a
+merge at a pen apart and none at two, and no lump at a loop's join. It is the check to run before
+touching any of it. The pool is one 512² `r16float` texture over
+±1.5 drawing units (a Bold stroke at a pad's edge carried past it by Overshoot fits), made the first
+time a Glide frame is drawn in Liquid, kept for the engine's life and freed with it; a resize makes
+nothing. `r16float` is renderable and blendable in core WebGPU, so no optional feature is needed and
+there is no fallback for its absence: an adapter that refused it would fail the stage's setup like
+any other pipeline, behind the stage's "Something went wrong". **Alternatives:** a wider reach,
+which merges from further apart and rounds every corner more; a pool the stage's size, sharper on a
+big screen and remade on every resize.
+
+**38m.** Liquid is not kept within twice Clean's frame on a wide stage, and the reason is Clean
+rather than Liquid. Measured on 22 Dec 2026 in this machine's SwiftShader, with eight drawings,
+paused, one frame at a time with the queue drained before each (median of nine; a software GPU on a
+shared machine at a load average near 30, so only the ratios mean anything): at 1440 Glide in Clean
+took 37 ms, Soft 102, Liquid 111 and Neon 213; at 375, Clean 31, Soft 44, Liquid 52 and Neon 84.
+Melt in Liquid took 123 ms against Melt in Clean's 116 at 1440, and 35 against 29 at 375, though
+Melt's figures swing by more than the gaps between its looks (Melt in Neon read faster than Melt in
+Clean). Playing, Glide in Liquid finished 11.2 frames a second at 1440 and 10.7 at 375, against the
+12 a second the playback asks for. So Liquid costs about what Soft, the look the room opens on,
+already costs; it is three times Clean at 1440 because Clean is the cheapest pass the stage has,
+lighting only the ink's own pixels and one more, a few percent of a wide stage. Liquid has to fill
+its pool with every stroke's three-pen reach and then read the pool over the pool's square, work
+that follows the stage's size rather than the ink's. Two changes made it so, both read back as the
+same bytes over thirty Liquid frames at two sizes: the pass over the screen is cut to the pool's
+square (outside it nothing can be ink), and a pixel where the pool is 0, or a melt pixel past the
+anti-aliased edge, stops after one read instead of five. In an earlier run of the same measure,
+before them, Glide in Liquid was 5.8 times Clean at 1440 and Melt in Liquid 2.5 times. Neon, which
+the brief did not bound, is the dearest look: its halo reaches out from every segment nearly three
+times as far as Soft's, and every pixel of that is asked. **Alternatives:** cut the pass further, to
+each step's own bounds worked out on the CPU per edit; a 256² pool, a quarter of the splatting and
+visibly softer edges on a Fine pen.

@@ -26,6 +26,7 @@ import {
   type Brush,
   type Drawing,
   type Easing,
+  type Look,
   type Pair,
   type Pt,
   type Stroke,
@@ -66,6 +67,7 @@ import {
   type Key,
   type Removed,
 } from './morphKeys'
+import { LOOKS } from './morphLook'
 import { GHOST, ghostDash, ghostsOf } from './morphOnion'
 import {
   addStrokes,
@@ -162,6 +164,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const ids = useRef(OPENING.shapes.length)
   const [brush, setBrush] = useState<Brush>('Medium')
   const [style, setStyle] = useState<Style>('glide')
+  /* how the stage draws: Soft, the stage as it always was, until another is chosen (38h) */
+  const [look, setLook] = useState<Look>('soft')
   const [easing, setEasing] = useState<Easing>('smooth')
   const [playback, setPlayback] = useState<Playback>(START)
   /* the playhead is changed in place by the loop (morphClock's Clock); `at` is its frame, for
@@ -175,6 +179,15 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' })
   /* said aloud after a step by hand or a change to the keyframes; the slider says its own frame */
   const [said, setSaid] = useState('')
+  /**
+   * ⚠️ SAID AGAIN WHEN IT IS THE SAME. A live region speaks when its text changes, so the same
+   * sentence twice in a row — a second refused press on a pad — changed nothing and was heard
+   * once. A repeat carries a zero-width space, which changes the text and nothing anyone hears.
+   */
+  const say = useCallback(
+    (words: string) => setSaid((was) => (was === words ? `${words}\u200b` : words)),
+    [],
+  )
   const [note, setNote] = useState<string | null>(null)
 
   /* ⚠️ ONCE PER EDIT, AND ONLY THE STEPS AN EDIT TOUCHED: pairsOf keeps a step's Pair while both
@@ -188,8 +201,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const engine = useRef<MorphEngine | null>(null)
   /** the steps the engine was last handed, so a new frame — or a new tint — uploads nothing */
   const sent = useRef<readonly Pair[] | null>(null)
-  const now = useRef({ pairs, drawings, step, t, style, colour })
-  now.current = { pairs, drawings, step, t, style, colour }
+  const now = useRef({ pairs, drawings, step, t, style, colour, look })
+  now.current = { pairs, drawings, step, t, style, colour, look }
   const playbackRef = useRef(playback)
   playbackRef.current = playback
   const keysRef = useRef(keys)
@@ -213,8 +226,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   }, [])
 
   /**
-   * The stage follows the drawings, the frame, the style and the tint; the engine draws only if
-   * one moved.
+   * The stage follows the drawings, the frame, the style, the tint and the look; the engine draws
+   * only if one moved.
    *
    * ⚠️ ONLY WHILE THE STAGE IS RUNNING. This draws from React, outside LabStage's loop, and
    * LabStage keeps its "stop feeding a broken device" promise only in that loop — so when the
@@ -230,9 +243,9 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       e.setPairs(pairs, drawings)
       sent.current = pairs
     }
-    e.show(step, t, style, colour)
+    e.show(step, t, style, colour, look)
     e.frame()
-  }, [pairs, drawings, step, t, style, colour, live])
+  }, [pairs, drawings, step, t, style, colour, look, live])
 
   /**
    * ⚠️ THE PLAYHEAD HAS A LOOP OF ITS OWN, NOT THE STAGE'S. LabStage's loop runs only once a GPU
@@ -280,13 +293,13 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     setRunning(false)
     seek(clock, playback, k)
     setAt(clock.frame)
-    if (announce) setSaid(placeWords(clock.frame, playback))
+    if (announce) say(placeWords(clock.frame, playback))
   }
   const stepFrame = (delta: number) => {
     setRunning(false)
     stepBy(clock, playback, delta)
     setAt(clock.frame)
-    setSaid(placeWords(clock.frame, playback))
+    say(placeWords(clock.frame, playback))
   }
   /* stable, so the filmstrip's thumbnails are not handed a new function every frame */
   const pick = useCallback(
@@ -294,9 +307,9 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       setRunning(false)
       seek(clock, playbackRef.current, k)
       setAt(clock.frame)
-      setSaid(placeWords(clock.frame, playbackRef.current))
+      say(placeWords(clock.frame, playbackRef.current))
     },
-    [clock, setRunning],
+    [clock, setRunning, say],
   )
   /** frames, speed or mode: the playhead keeps its place in the morph, not its number */
   const retime = (change: Partial<Playback>) => {
@@ -330,7 +343,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     setAt(clock.frame)
     setKeys(next)
     setRemoved(waiting)
-    setSaid(words)
+    say(words)
     setNote(null)
     aim.current = focus
   }
@@ -419,7 +432,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     /* and anything waiting to be put back comes back into the turned order, not the old one */
     setRemoved(reverseRemoved(removed, keys.length))
     setNote(null)
-    setSaid(
+    say(
       keys.length === 2
         ? 'Shape A and Shape B swapped.'
         : `Order reversed: ${keyName(0)} is what ${keyName(keys.length - 1)} was.`,
@@ -433,21 +446,20 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       setKeys((ks) => ks.map((k) => (k.id === id ? { ...k, pad: f(k.pad) } : k)))
     /**
      * Why a pad will not take what is being drawn: it is full, or — Mirror on — it has room for
-     * one stroke and a mirrored stroke is two. ⚠️ THE SECOND IS SAID ALOUD AS WELL: it refuses a
-     * pad that is not full, which nothing on the pad itself explains (38c).
+     * one stroke and a mirrored stroke is two. ⚠️ EVERY REFUSAL IS SAID ALOUD, EACH TIME (38c).
+     * The second refuses a pad that is not full, which nothing on the pad explains; and a pad
+     * found full — by a press, or at a second finger's lift after the first filled it — said so
+     * only in its label, which nobody is told has changed.
      */
     const full = (id: number, need = 1) => {
       const k = keysRef.current.find((x) => x.id === id)
       const left = k ? roomIn(k.pad) : 0
-      if (left === 0 || need <= left) {
-        setNote(
-          `${nameOf(id)} is full — ${MAX_STROKES} strokes is as many as a morph can follow. Undo or Clear to draw more.`,
-        )
-        return
-      }
-      const why = `${nameOf(id)} has room for one more stroke, and a mirrored stroke is two — turn Mirror off to draw it there, or Undo or Clear to make room.`
+      const why =
+        left === 0 || need <= left
+          ? `${nameOf(id)} is full — ${MAX_STROKES} strokes is as many as a morph can follow. Undo or Clear to draw more.`
+          : `${nameOf(id)} has room for one more stroke, and a mirrored stroke is two — turn Mirror off to draw it there, or Undo or Clear to make room.`
       setNote(why)
-      setSaid(why)
+      say(why)
     }
     return {
       full,
@@ -477,7 +489,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       move: (id: number, by: -1 | 1) => latest.current.moveOne(id, by),
       remove: (id: number) => latest.current.removeOne(id),
     }
-  }, [])
+  }, [say])
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
@@ -513,7 +525,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
           const n = now.current
           e.setPairs(n.pairs, n.drawings)
           sent.current = n.pairs
-          e.show(n.step, n.t, n.style, n.colour)
+          e.show(n.step, n.t, n.style, n.colour, n.look)
           engine.current = e
           return {
             /* the clock moves on its own loop; the stage's only asks for a drawing, if one is due
@@ -586,6 +598,25 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
             Melt
           </button>
         </div>
+        {/* ⚠️ OFF WITHOUT A STAGE, AND SAYS WHY: a look is only how the stage draws, and the
+            filmstrip and the export draw plain ink whichever it is (38i) */}
+        <div className="lab-group morph-looks" role="group" aria-labelledby="morph-look-word">
+          <span className="muted" id="morph-look-word">
+            Look
+          </span>
+          {LOOKS.map((l) => (
+            <button
+              key={l.id}
+              className="btn btn-ghost"
+              aria-pressed={look === l.id}
+              disabled={noGpu}
+              aria-describedby={noGpu ? 'morph-look-why' : undefined}
+              onClick={() => setLook(l.id)}
+            >
+              {l.name}
+            </button>
+          ))}
+        </div>
         <div className="lab-group" role="group" aria-label="At the end">
           <button
             className="btn btn-ghost"
@@ -615,6 +646,18 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         <button className="btn btn-ghost" aria-pressed={strip} onClick={() => setStrip((v) => !v)}>
           Filmstrip
         </button>
+        {/* at the row's end, so its controls stay together on a wide screen. ⚠️ WORDED BY WHY
+            THERE IS NO STAGE: a browser without WebGPU, or with no GPU to give it, will never
+            show one, and "waits for the stage" promised one beside a notice saying to open the
+            page somewhere else; a stage that failed or was lost can come back with Try again.
+            Each sentence names the looks first, since at 375 it wraps to under Filmstrip (38i) */}
+        {noGpu && (
+          <span className="muted morph-why" id="morph-look-why">
+            {phase.kind === 'no-webgpu' || phase.kind === 'no-adapter'
+              ? 'The looks are for the stage, which this browser cannot show; the filmstrip and the export draw plain ink.'
+              : 'A look is how the stage draws, so it waits for the stage; the filmstrip and the export draw plain ink.'}
+          </span>
+        )}
       </div>
 
       <div className="lab-controls">
@@ -694,7 +737,16 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         <button
           className="btn btn-ghost"
           aria-pressed={mirror}
-          onClick={() => setMirror((v) => !v)}
+          onClick={() => {
+            setMirror((v) => !v)
+            /* ⚠️ A NOTE ANSWERS THE PRESS BEFORE IT, and this switch changes what a press does:
+               "turn Mirror off to draw it there" stayed up, on screen and in the live region,
+               once Mirror was off (38c) */
+            if (note) {
+              setNote(null)
+              setSaid('')
+            }
+          }}
         >
           Mirror
         </button>
@@ -714,7 +766,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
           {mirror && (
             <span>
               Mirror draws every stroke again, reflected across the line down the middle of the pad,
-              and one Undo takes back both.
+              and one Undo takes back both (a stroke on the line itself is kept once).
             </span>
           )}
         </p>
@@ -790,7 +842,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         {!touchOnly() &&
           ' Keys, once it has focus: Space plays and pauses, ← and → step a frame, L loops or ping-pongs, F opens the filmstrip, G glides, M melts.'}
       </p>
-      <p className="sr-only" aria-live="polite">
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
         {said}
       </p>
       {/* after the room's own announcer, which stays the toy's first live region */}
@@ -941,7 +993,7 @@ const ExportPanel = memo(function ExportPanel(m: Morph) {
         <p className="muted morph-export-about">
           A PNG sheet of every frame, or a GIF of the morph playing. Both are drawn on this device’s
           CPU, exactly as the filmstrip draws its frames — not captured from the stage, so they look
-          like the filmstrip, without the stage’s glow.
+          like the filmstrip, plain ink, whichever look the stage is in.
         </p>
         <ul className="muted morph-export-plan">
           <li>
