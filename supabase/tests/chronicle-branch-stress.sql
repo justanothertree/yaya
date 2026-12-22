@@ -4,7 +4,7 @@
 --
 -- ⛔ NEEDS THE BRANCH MIGRATIONS (move fix, 4A writers, 4B switch, 4E travel) IN PLACE, and refuses
 -- to run otherwise. It runs only on a throwaway database (the `db guards` job) and rolls back.
--- NEVER against production: it writes 100 branches, 300 activities and their sittings, 300 goals
+-- NEVER against production: it writes 100 branches, 180 activities and their sittings, 420 goals
 -- and day notes for the seeded owner.
 --
 -- WHAT IT ASKS:
@@ -88,9 +88,10 @@ begin
   if to_regprocedure('public.chronicle_file(text, uuid, uuid, boolean)') is null
      or to_regprocedure('public.chronicle_branch_set_private(uuid, boolean, boolean)') is null
      or position('''branches'', coalesce((' in pg_get_functiondef('public.chronicle_export()'::regprocedure)) = 0
+     /* only that the trigger is there: WHAT it fires on is section D's question, and the workflow
+        runs this file once against the trigger as it was before the move fix to see D say so */
      or not exists (select 1 from pg_trigger where tgrelid = 'public.chronicle_branches'::regclass
-                     and tgname = 'chronicle_branches_private_down'
-                     and pg_get_triggerdef(oid) ~* 'update of parent_id, private') then
+                     and tgname = 'chronicle_branches_private_down') then
     raise exception 'apply the move fix, 4A, 4B and 4E before this file';
   end if;
   if exists (select 1 from public.chronicle_branches where owner = (select owner from who)) then
@@ -119,11 +120,24 @@ begin
     made := '{}';
     for k in 0..shape[lvl] - 1 loop
       words := array(select format('stress%s word%s', i, w) from generate_series(1, 20) w);
+      /* the fifth level is asked at 99 branches: at 100 the writer refuses for the count first,
+         and a refusal for the wrong reason proves nothing about depth */
+      if i = 99 then
+        begin
+          perform public.chronicle_branch_save(null, made[1], 'Too deep');
+          insert into fails values ('A a fifth level', 'went through');
+        exception when others then
+          if sqlerrm !~* 'nest at most 4' then
+            insert into fails values ('A a fifth level', 'refused for another reason: ' || sqlerrm);
+          end if;
+        end;
+      end if;
       v := public.chronicle_branch_save(
         null,
         case when lvl = 1 then null else parents[1 + k % array_length(parents, 1)] end,
         format('Stress branch #%s.', lpad(i::text, 3, '0')),
-        repeat('A life area at its ceiling. ', 18),
+        /* exactly the 500 characters a description may be */
+        rpad('', 500, 'A life area at its ceiling. '),
         words, words, array(select format('root%s', w) from generate_series(1, 20) w),
         '#3a7d44', (i % 5) * 10);
       insert into ids values ('b' || i, v);
@@ -134,7 +148,6 @@ begin
   end loop;
 end $$;
 select pg_temp.refused('A a 101st branch', format('select public.chronicle_branch_save(null, null, %L)', 'One too many'), '100 branches');
-select pg_temp.refused('A a fifth level', format('select public.chronicle_branch_save(null, %L, %L)', pg_temp.id('b99'), 'Too deep'), 'nest at most 4');
 reset role;
 insert into fails select 'A the tree is not 100 branches', count(*)::text
   from public.chronicle_branches where owner = (select owner from who) having count(*) <> 100;
@@ -172,7 +185,9 @@ insert into fails select 'B a branch under a private one opened', count(*)::text
 do $$
 declare v uuid; j int;
 begin
-  for j in 0..299 loop
+  /* 180, not 300: chronicle_activity_save stops a member at 200 activities, and the goals make
+     the 600 up (they have no writer-side ceiling to meet here) */
+  for j in 0..179 loop
     v := public.chronicle_activity_save(null, format('Stress act #%s.', lpad(j::text, 3, '0')), 'life', null, null, null, null);
     insert into ids values ('a' || j, v);
     /* two in three reach friends on their own level */
@@ -188,7 +203,7 @@ select (select owner from who), i.v,
 insert into public.chronicle_goals (owner, title, scope, activity, target, unit, visibility, shared)
 select (select owner from who), format('Stress goal #%s.', lpad(j::text, 3, '0')), 'life', null, null, null,
        case when j % 3 <> 2 then 'friends' else 'private' end, j % 3 <> 2
-  from generate_series(0, 299) j;
+  from generate_series(0, 419) j;
 insert into ids select 'g' || substr(title, 14, 3)::int, id from public.chronicle_goals
  where owner = (select owner from who) and title like 'Stress goal #%';
 :be_owner
@@ -196,9 +211,11 @@ do $$
 declare j int;
 begin
   /* every tenth thing stays unfiled, in the Root Bed; the rest spread over all 100 branches */
-  for j in 0..299 loop
+  for j in 0..419 loop
     if j % 10 <> 9 then
-      perform public.chronicle_file('activity', pg_temp.id('a' || j), pg_temp.id('b' || ((j * 37) % 100)), true);
+      if j < 180 then
+        perform public.chronicle_file('activity', pg_temp.id('a' || j), pg_temp.id('b' || ((j * 37) % 100)), true);
+      end if;
       perform public.chronicle_file('goal', pg_temp.id('g' || j), pg_temp.id('b' || ((j * 53 + 11) % 100)), true);
     end if;
   end loop;
