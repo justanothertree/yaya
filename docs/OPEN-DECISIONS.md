@@ -2425,3 +2425,21 @@ chosen option is now the accent mixed into the control background, with an accen
 page's own text; actions keep the solid fill, and an unchosen option keeps the hollow 0.7. The
 side panel has no actions in it, so its options keep the fill. **The ask:** keep it, or name
 another look.
+
+### 36d. What a declined run and a saved run's rank say — default taken
+
+Found in review of this branch. Both problems predate it, but both are the same kind of claim this
+branch exists to remove.
+
+- **A null from `submit_score` was always told as "that name belongs to a member".** The function
+  answers null for every refusal it chooses itself, including the hourly caps (40 a name, 200 for
+  the whole board). It now reads "Score not saved. If "Zed" is a member's name, sign in as them to
+  post under it." The reason a person can act on is offered as an "if", and never asserted.
+- **"Your rank: N" was asked of the tab being viewed, not the board the run was filed on.** For a
+  save below your own best, it named a place for a run the board does not show. It is now asked of
+  the filed board and reads "This run would place #N", with "on the race board" added when that is
+  not the tab open.
+
+**The ask:** keep these, or give the server distinct answers for the caps (a code or a raised
+reason) so the words can say which one it was. That would be a function change, so it would need
+its own draft.

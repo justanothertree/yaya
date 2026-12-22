@@ -31,9 +31,9 @@
 -- nothing known reaches that line; it is there so that a future way of reaching it is a refusal
 -- the game already says out loud, not a 400.
 --
--- The same shape is likely in other functions that compare a citext column (`profiles.username`,
--- `player_registry.player_name`) under a pinned `public` search path. They are NOT changed here;
--- §36b lists them and the query that finds them.
+-- The same shape could be in any function that compares a citext column (`profiles.username`,
+-- `player_registry.player_name`) under a pinned `public` search path. Swept read-only on 21 Dec:
+-- these two are the only ones that compare (§36b; the query is in the PR).
 --
 -- ⚠️ IT EDITS THE LIVE TEXT, AND REFUSES IF THAT TEXT IS NOT WHAT IT EXPECTS. Each change is a
 -- replace() on `pg_get_functiondef`, the way 20261103192810_a_suspended_member_posts_no_scores
@@ -72,7 +72,10 @@ begin
   if v_out = v_src then
     raise exception 'submit_score: the history insert was not found';
   end if;
-  select count(*) into v_n from regexp_matches(v_out, 'if v_player_id is null then', 'g');
+  /* ⚠️ COUNT THE GUARD BY ITS RETURN. `if v_player_id is null then` alone is already in this
+     function, opening the registry insert, so counting that line counted 2 and this refused to
+     apply at all (found in review, before it ever ran) */
+  select count(*) into v_n from regexp_matches(v_out, 'if v_player_id is null then\s+return null;', 'g');
   if v_n <> 1 then
     raise exception 'submit_score: expected one guard before the history insert, found %', v_n;
   end if;

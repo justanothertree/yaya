@@ -27,7 +27,7 @@ import {
 import type { LeaderboardEntry, Mode, Point, Settings, TrophyCounts } from './types'
 import { ChallengeFriend } from './ChallengeFriend'
 import { beatTargetOf, tellBeat } from './challenge'
-import { scoreSaid } from './scoreSaid'
+import { afterRun, type Placed } from './scoreSaid'
 import { BeatWonBanner } from './BeatWonBanner'
 import { autoPlayerName } from './playerId'
 import { getSupabaseClient } from '../finance/client'
@@ -155,7 +155,7 @@ export function GameManager({
   const startRef = useRef<number | null>(null)
   const [leaders, setLeaders] = useState<LeaderboardEntry[]>([])
   const [trophyMap, setTrophyMap] = useState<Record<number, TrophyCounts>>({})
-  const [myRank, setMyRank] = useState<number | null>(null)
+  const [myRank, setMyRank] = useState<Placed | null>(null)
   const [period, setPeriod] = useState<LeaderboardPeriod>('all')
   /**
    * Which board is on screen. Race and tron are not comparable with survival — a race ends the
@@ -593,24 +593,25 @@ export function GameManager({
     try {
       // Tag the run with the mode it was actually played in, so a race or a tron round stops
       // being filed onto the classic board alongside runs it can't be compared with.
+      const filed = modeKeyFor(settingsRef.current)
       const outcome = await submitScore({
         username: nm,
         score: sc,
         date: new Date().toISOString(),
-        gameMode: modeKeyFor(settingsRef.current),
+        gameMode: filed,
       })
-      // Only a save is "Score saved!" and only a save has a rank — see scoreSaid. Silence here is
-      // how a forged-score fix turns into "the game lost my run", and a toast that says saved
-      // over a refusal is how a 400 turns into a run that vanishes from Today.
-      const said = scoreSaid(nm, outcome)
+      // Only a save is "Score saved!" and only a save has a place, on the board it was filed on —
+      // see afterRun. Silence here is how a forged-score fix turns into "the game lost my run",
+      // and a toast that says saved over a refusal is how a 400 turns into a run that vanishes
+      // from Today.
       if (outcome.outcome === 'refused')
         console.warn('[snake] the board refused a run: ' + outcome.why)
-      const [top, rank] = await Promise.all([
+      const [top, said] = await Promise.all([
         fetchLeaderboard(periodRef.current, 15, boardRef.current),
-        said.rank ? fetchRankForScore(sc, periodRef.current, boardRef.current) : null,
+        afterRun(nm, outcome, filed, (b) => fetchRankForScore(sc, periodRef.current, b)),
       ])
       setLeaders(top)
-      setMyRank(rank)
+      setMyRank(said.placed)
       setToast(said.text)
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
       // "your run wasn't recorded" needs longer on screen than "saved!" does
@@ -2774,29 +2775,37 @@ export function GameManager({
       {/* Live region stays mounted; only the card inside comes and goes. Assistive tech watches
           an EXISTING region for changes — one that appears already-populated is usually missed,
           which is what would have happened here. These messages are worth hearing: "Score
-          saved!", the name-belongs-to-a-member refusal, and both "continuing solo" warnings. */}
-      <div
-        role="status"
-        aria-live="polite"
-        /* ⚠️ BELOW THE NAV, NOT AT THE WINDOW'S CORNER. It sat at top 12 / right 12, which is
-           where the nav keeps the bell and the account menu, and covered them for as long as it
-           was up — five seconds for anything that is not a save. `--nav-h` is kept exact by App. */
-        style={{
-          position: 'fixed',
-          top: 'calc(var(--nav-h, 54px) + 8px)',
-          right: 12,
-          zIndex: 400,
-          pointerEvents: 'none',
-        }}
-      >
-        {toast && (
-          <div className="card" style={{ padding: '6px 10px' }}>
-            <div className="muted" style={{ fontWeight: 600 }}>
-              {toast}
+          saved!", every "Score not saved", and both "continuing solo" warnings. */}
+      {createPortal(
+        <div
+          role="status"
+          aria-live="polite"
+          /* ⚠️ BELOW THE NAV, NOT AT THE WINDOW'S CORNER. It sat at top 12 / right 12, which is
+             where the nav keeps the bell and the account menu, and covered them for as long as it
+             was up — five seconds for anything that is not a save. `--nav-h` is kept exact by
+             App. ⚠️ AND UNDER WHAT THE NAV OPENS: the bell's panel and the account menu are drawn
+             inside the nav's z-index 100, at this same height on a phone, so the toast sits at
+             99 and anything opened from the nav covers it rather than the other way round.
+             Portalled to the body because the games card lifts on hover with a transform, and a
+             transformed ancestor makes `fixed` mean "fixed to the card" (found in review). */
+          style={{
+            position: 'fixed',
+            top: 'calc(var(--nav-h, 54px) + 8px)',
+            right: 12,
+            zIndex: 99,
+            pointerEvents: 'none',
+          }}
+        >
+          {toast && (
+            <div className="card" style={{ padding: '6px 10px' }}>
+              <div className="muted" style={{ fontWeight: 600 }}>
+                {toast}
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>,
+        document.body,
+      )}
       {/* You came here from someone's profile to beat their score. Stays up while it stands, so
           the number you're chasing is on screen rather than remembered. */}
       {beatTarget && !beatWon && (
@@ -2897,7 +2906,8 @@ export function GameManager({
                   className="btn btn--stable"
                   /* a switch: "Spectating" said what was true rather than what pressing does, so
                      the name stays "Spectate" and pressed says whether; the toolbar's own
-                     `data-active` is what fills it while you watch */
+                     `data-active` tints it while you watch, as a chosen option rather than an
+                     action (game.css) */
                   aria-pressed={spectate}
                   onClick={() => {
                     const next = !spectate
@@ -4383,7 +4393,8 @@ export function GameManager({
         </div>
         {myRank != null && (
           <div className="muted" style={{ marginTop: 6 }}>
-            Your rank: <strong style={{ color: 'var(--text)' }}>{myRank}</strong>
+            This run would place <strong style={{ color: 'var(--text)' }}>#{myRank.n}</strong>
+            {myRank.board !== board ? ` on the ${myRank.board} board` : ''}
           </div>
         )}
         {!showMine &&

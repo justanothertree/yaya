@@ -6,8 +6,12 @@
 -- step runs it against TODAY's functions first and requires it to go red, then against the draft,
 -- then against wrong versions made from the draft, each of which must go red for its own reason.
 --
--- ⚠️ A REFUSAL COUNTS ONLY FOR ITS OWN REASON, and a call that went through counts only if it
--- wrote what it says: every case reads the rows back as postgres.
+-- ⚠️ A CALL THAT WENT THROUGH COUNTS ONLY IF IT WROTE WHAT IT SAYS: every case reads the rows
+-- back as postgres. A refusal is harder to pin, because submit_score answers EVERY refusal with
+-- null — a claimed name, a rate cap and the new no-player guard look the same from outside. So a
+-- refusal here is pinned by its neighbour: the owner's own differently-cased post landing on the
+-- claimed row proves the lookup found it, which leaves the claim check as the only way anybody
+-- else's post of that name comes back null. rename_my_handle raises, and is pinned by message.
 --
 -- ⚠️ IT REFUSES TO PASS BY ASKING NOTHING: block 0 checks the functions and the seed's members
 -- are there, and the verdict fails any section that recorded nothing.
@@ -38,14 +42,19 @@ end $$;
    last_answer), or 'SQLSTATE: message' when it raised */
 create temp table answered(id bigint);
 grant select, insert, delete on answered to anon, authenticated;
+/* ⚠️ THE DELETE IS OUTSIDE THE BLOCK THAT CATCHES. Inside it, a call that raised rolled the
+   delete back with it, and last_answer() handed back the PREVIOUS call's id — so "onto the same
+   row" could pass on a call that wrote nothing (found in review) */
 create function pg_temp.try_post(p_name text, p_score int) returns text
 language plpgsql as $$
 begin
   delete from pg_temp.answered;
-  insert into pg_temp.answered select public.submit_score(p_name, p_score);
+  begin
+    insert into pg_temp.answered select public.submit_score(p_name, p_score);
+  exception when others then
+    return sqlstate || ': ' || sqlerrm;
+  end;
   return null;
-exception when others then
-  return sqlstate || ': ' || sqlerrm;
 end $$;
 create function pg_temp.last_answer() returns bigint
 language sql as $$ select id from pg_temp.answered limit 1 $$;

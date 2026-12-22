@@ -72,11 +72,11 @@ describe('submitScore', () => {
     expect(await submitScore(RUN)).toEqual({ outcome: 'refused', why: 'your account is suspended' })
   })
 
-  it('an id is a save, and a null is a claimed name', async () => {
+  it('an id is a save, and a null is the board declining it', async () => {
     rpcAnswer = { data: 17, error: null, status: 200 }
     expect(await submitScore(RUN)).toEqual({ outcome: 'saved' })
     rpcAnswer = { data: null, error: null, status: 200 }
-    expect(await submitScore(RUN)).toEqual({ outcome: 'claimed' })
+    expect(await submitScore(RUN)).toEqual({ outcome: 'declined' })
     expect(kept()).toBe(null)
   })
 
@@ -93,7 +93,7 @@ describe('submitScore', () => {
   it('a server error asks again over REST, which can still answer', async () => {
     rpcAnswer = { data: null, error: { message: 'upstream timeout' }, status: 503 }
     rest.mockImplementation(() => Promise.resolve(new Response('null', { status: 200 })))
-    expect(await submitScore(RUN)).toEqual({ outcome: 'claimed' })
+    expect(await submitScore(RUN)).toEqual({ outcome: 'declined' })
     rest.mockImplementation(() => Promise.resolve(new Response('17', { status: 200 })))
     expect(await submitScore(RUN)).toEqual({ outcome: 'saved' })
   })

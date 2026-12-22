@@ -154,21 +154,24 @@ export function modeKeyFor(settings?: { race?: boolean; tron?: boolean }): Board
 /**
  * What became of a submitted score.
  *
- * `claimed` is the one that needs saying out loud: the name belongs to a member, and only they
- * can post under it. Signed-out play on an unclaimed name still saves normally.
+ * `declined` is submit_score answering null, which it does for EVERY refusal it chooses itself: a
+ * name that belongs to a member (only they can post under it), the hourly caps per name and across
+ * the board, a score it does not believe. Signed-out play on an unclaimed name still saves
+ * normally. ⚠️ It was called `claimed` and told as "that name belongs to a member" — true of one
+ * of those reasons, and said to a guest whose own new name had only hit the hourly cap.
  *
  * ⚠️ `refused` IS THE BOARD SAYING NO, AND IT USED TO BE TOLD AS A SAVE. The function answered
  * HTTP 400 (a name differing only in case from a registered one, `null value in column
  * "player_id"`; docs/2026-12-21-a-name-in-any-case.DRAFT.sql), the REST retry got the same 400,
  * and the run fell through to the local copy, which came back as `local`. The game read anything
- * that was not `claimed` as "Score saved!" and looked up where the score WOULD rank: a toast and
+ * that was not a refusal by name as "Score saved!" and looked up where the score WOULD rank: a toast and
  * a rank for a run the board never held, with Today and My runs empty underneath. An answer from
  * the server is not a lost connection, so it is not retried and nothing is kept on this device.
  * `local` is only what it says: the board could not be reached.
  */
 export type SubmitResult =
   | { outcome: 'saved' }
-  | { outcome: 'claimed' }
+  | { outcome: 'declined' }
   | { outcome: 'refused'; why: string }
   | { outcome: 'local' }
 
@@ -237,7 +240,7 @@ export async function submitScore(
   if (name && client && url && anon) {
     try {
       const { data, error, status } = await client.rpc('submit_score', params)
-      if (!error) return data != null ? { outcome: 'saved' } : { outcome: 'claimed' }
+      if (!error) return data != null ? { outcome: 'saved' } : { outcome: 'declined' }
       /* the server answered and said no: asking again says no again */
       if (!transientStatus(status)) return { outcome: 'refused', why: messageOf(error) }
     } catch {
@@ -259,7 +262,7 @@ export async function submitScore(
         const body = (await res.text()).trim()
         // same contract over REST: a bare `null` body is a refusal, not a save
         if (body && body !== 'null') return { outcome: 'saved' }
-        return { outcome: 'claimed' }
+        return { outcome: 'declined' }
       }
       if (!transientStatus(res.status)) return { outcome: 'refused', why: await reasonOf(res) }
     } catch {
