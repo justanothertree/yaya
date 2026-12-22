@@ -54,12 +54,26 @@ export function CanvasStage({
       }
     }
     fit()
-    const game = makeRef.current(ctx, canvas)
+    let game = makeRef.current(ctx, canvas)
     const observer = new ResizeObserver(() => {
       fit()
       game.frame(0)
     })
     observer.observe(canvas)
+    /* ⚠️ A 2D CANVAS CAN LOSE ITS CONTEXT TOO, AND COMES BACK BLANK. A GPU process that crashes
+       takes the 2D bitmap with it (measured in Chromium even where 2D is software); the browser
+       hands it back on its own, transparent black, and says `contextrestored`. A game that draws
+       only when its key moves has nothing moving on a still board, so it would stay blank until
+       somebody touched it — and on a phone there is no hover to do that. The key lives inside the
+       closure `make` returned, so the game is built again, and the loop's next frame is a fresh
+       closure's first. Every game keeps what matters in its own refs; a closure holds only what
+       it last drew. `contextlost` is left alone, and never cancelled: cancelling it is how a page
+       asks the browser NOT to restore the context. */
+    const restored = () => {
+      game.destroy?.()
+      game = makeRef.current(ctx, canvas)
+    }
+    canvas.addEventListener('contextrestored', restored)
     let raf = 0
     let prev: number | null = null
     const tick = (now: number) => {
@@ -72,6 +86,7 @@ export function CanvasStage({
     return () => {
       cancelAnimationFrame(raf)
       observer.disconnect()
+      canvas.removeEventListener('contextrestored', restored)
       game.destroy?.()
     }
   }, [])
