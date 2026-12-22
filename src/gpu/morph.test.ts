@@ -728,6 +728,21 @@ describe('what the GPU is handed', () => {
   /* the structs as the shader declares them, laid out by WGSL's own rules — a second opinion is
      only worth having if it is the shader's */
   const STRUCTS = shader
+  /** a constant's value as the shader declares it */
+  const num = (name: string) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(shader)?.[1])
+  /** a function's own text: from its name to the brace that closes it at the line's start */
+  const body = (name: string) => {
+    const from = shader.indexOf(`fn ${name}(`)
+    expect(from, name).toBeGreaterThan(0)
+    return shader.slice(from, shader.indexOf('\n}', from)).replace(/\s+/g, ' ')
+  }
+  /** one look's branch of a function, `if (M.look == …) { … }` as written */
+  const branch = (fn: string, look: string) => {
+    const all = body(fn)
+    const from = all.indexOf(`if (M.look == ${look}) {`)
+    expect(from, `${fn} in ${look}`).toBeGreaterThan(0)
+    return all.slice(from, all.indexOf('}', from) + 1)
+  }
 
   it('lays a point out where WGSL will look for it', () => {
     const w = wgslLayout(STRUCTS, 'Point')
@@ -856,7 +871,6 @@ describe('what the GPU is handed', () => {
   it('names the looks as the CPU numbers them, Soft first, and pools by morphLook.ts’s numbers', () => {
     expect(LOOK_CODE.soft).toBe(0)
     expect(new Set(Object.values(LOOK_CODE)).size).toBe(LOOKS.length)
-    const num = (name: string) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(shader)?.[1])
     expect(num('LIQUID_SPREAD')).toBe(LIQUID_SPREAD)
     for (const [name, v] of [
       ['LIQUID_EDGE', LIQUID_EDGE],
@@ -905,17 +919,69 @@ describe('what the GPU is handed', () => {
    * liquid pass dims by the drawing's, as Melt in Liquid does.
    */
   it('fades a whole drawing by its colour in Liquid, never by drying its pool up', () => {
-    /* a function's own text: from its name to the brace that closes it at the line's start */
-    const body = (name: string) => {
-      const from = shader.indexOf(`fn ${name}(`)
-      expect(from, name).toBeGreaterThan(0)
-      return shader.slice(from, shader.indexOf('\n}', from)).replace(/\s+/g, ' ')
-    }
     const fade = 'clamp(mix(M.inkA, M.inkB, M.t), 0.0, 1.0)'
     expect(body('splat')).not.toContain('M.inkA')
     expect(body('splat')).toContain('let ink = clamp(mix(pa.down, pb.down, M.t), 0.0, 1.0);')
     expect(body('liquid')).toContain(`bead(d, -slope) * ${fade}`)
     expect(body('melt')).toContain(`let ink = ${fade};`)
+  })
+
+  /**
+   * ⚠️ WHAT MAKES EACH LOOK ITSELF IS ONLY IN THE SHADER, AND NOTHING HERE RUNS THE SHADER.
+   * morphLook.test.ts asks a CPU copy of the pool what Liquid draws, and the engine's tests what it
+   * is asked to draw — and a shader that gave Clean Soft's glow, took Neon's white away, put a lump
+   * back at a loop's join or stopped carrying a stroke on past its start kept every one of them
+   * green, while Chromium read each back as exactly that change (22 Dec 2026): a lone Clean line
+   * 14 px thick to 16, Neon's near-white pixels 6,227 to 0, 384 px of lump on the opening square,
+   * and a line's left end 13 px short. So the lines that make each look what it is are held here as
+   * text, and the claims made of Neon's numbers as numbers. What they DRAW is
+   * scripts/morph-looks-readback.mjs's to measure, and it is the check to run before changing any
+   * of them (38h, 38l).
+   */
+  it('keeps Clean to the ink’s own edge, and Neon a white core in a halo well past Soft’s', () => {
+    const clean = branch('paint', 'CLEAN')
+    expect(clean).toContain('return M.colour.rgb * (clamp(0.5 - d / M.px, 0.0, 1.0) * ink);')
+    for (const glow of ['shade(', 'GLOW', 'REACH']) expect(clean, glow).not.toContain(glow)
+    /* and a segment's box stops a pixel past its ink, where Clean has nothing left to light */
+    expect(branch('glowReach', 'CLEAN')).toContain('return 0.0;')
+    expect(body('segment')).toContain('let e = r + glowReach() + M.px;')
+
+    const neon = branch('paint', 'NEON')
+    expect(neon).toContain(
+      'mix(M.colour.rgb, vec3f(1.0), NEON_WHITE * smoothstep(0.0, NEON_CORE, -d))',
+    )
+    expect(neon).toContain('let g = 1.0 - clamp(d / NEON_REACH, 0.0, 1.0);')
+    expect(neon).toContain('M.colour.rgb * (NEON_GLOW * g * g)')
+    expect(branch('glowReach', 'NEON')).toContain('return NEON_REACH;')
+    /* what the shader's note and 38h say of them: twice as bright as Soft's glow at the ink's
+       edge, nearly three times as far, and a core most of the way to white */
+    expect(num('NEON_GLOW')).toBeGreaterThanOrEqual(2 * num('GLOW'))
+    expect(num('NEON_REACH')).toBeGreaterThanOrEqual(2.5 * num('REACH'))
+    expect(num('NEON_REACH')).toBeLessThan(3 * num('REACH'))
+    expect(num('NEON_WHITE')).toBeGreaterThanOrEqual(0.8)
+    expect(num('NEON_WHITE')).toBeLessThan(1)
+  })
+
+  it('carries a Liquid stroke on past both its ends, and never through a loop’s own join', () => {
+    /* each end's reach is the splat's to work out and the pool's to sum along */
+    const splat = body('splat')
+    expect(splat).toContain('let spread = r * LIQUID_SPREAD;')
+    expect(splat).toContain('let before = first.x * LIQUID_EXTEND;')
+    expect(splat).toContain('let after = last.x * LIQUID_EXTEND;')
+    expect(splat).toContain('o.ends = vec3f(before, after, first.y);')
+    const pool = body('pool')
+    expect(pool).toContain('let lo = max(-s0 - s.ends.x, -sqrt(c));')
+    expect(pool).toContain('let hi = min(len - s0 + s.ends.y, sqrt(c));')
+    /* an end that meets the stroke's other end is carried on by none of its reach: the join */
+    const loose = body('loose').trim()
+    expect(loose).toContain(
+      'let met = 1.0 - smoothstep(0.0, r, distance(at(a0, b0, k), at(a0, b0, j)));',
+    )
+    expect(loose.endsWith('return vec2f(1.0 - met, met * (1.0 - smoothstep(0.0, r, len)));')).toBe(
+      true,
+    )
+    /* and Melt in Liquid's light takes the field's slope three texels either side (38j) */
+    expect(body('melt')).toContain('let e = vec2f(3.0 * FIELD_TEXEL, 0.0);')
   })
 
   /**
