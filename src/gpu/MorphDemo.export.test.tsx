@@ -66,9 +66,20 @@ const plan = () =>
   [...document.querySelectorAll('.morph-export-plan li')].map((l) => l.textContent ?? '')
 const exports = () => [button('⬇ PNG sheet'), button('⬇ GIF')] as HTMLButtonElement[]
 
+/**
+ * ⚠️ EVERY TEST'S URLS ARE NAMED AFRESH, AND ONLY ITS OWN ARE COUNTED AS LET GO OF. A test that
+ * saves leaves its one-second let-go behind it, and that timer fires in whichever test is running
+ * a second later. While every test called its first URL blob:morph-1, the first test's leftover
+ * let-go was indistinguishable from the GIF test's own: it could satisfy "let go of afterwards" on
+ * the GIF's behalf, and on a loaded machine, arriving before the GIF's click, fail "not in the
+ * same tick" for something the GIF never did.
+ */
+let named = 0
+
 /** the browser's side of a download: object URLs made and let go of, and the links clicked */
 function downloads() {
   const made: Blob[] = []
+  const urls: string[] = []
   const freed: string[] = []
   /* ⚠️ WHAT HAD BEEN LET GO OF WHEN THE CLICK'S OWN TICK ENDED, read there rather than later:
      the real let-go is a one-second timer, and a check made after the status line has been
@@ -79,10 +90,11 @@ function downloads() {
   const clicked: { href: string; download: string }[] = []
   vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => {
     made.push(b as Blob)
-    return `blob:morph-${made.length}`
+    urls.push(`blob:morph-${++named}`)
+    return urls[urls.length - 1]
   })
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation((u) => {
-    freed.push(u)
+    if (urls.includes(u)) freed.push(u)
   })
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
     this: HTMLAnchorElement,
@@ -90,7 +102,7 @@ function downloads() {
     clicked.push({ href: this.getAttribute('href') ?? '', download: this.download })
     queueMicrotask(() => freedByTickEnd.push([...freed]))
   })
-  return { made, freed, freedByTickEnd, clicked }
+  return { made, urls, freed, freedByTickEnd, clicked }
 }
 
 let view: ReturnType<typeof render>
@@ -199,7 +211,7 @@ describe('the export', () => {
 
   it('makes a real GIF, hands it to the browser by name, and lets go of it afterwards', async () => {
     runs.real = true
-    const { made, freed, freedByTickEnd, clicked } = downloads()
+    const { made, urls, freed, freedByTickEnd, clicked } = downloads()
     /* the export's canvases are its own, never in the page: those get pixels; the pads keep
        happy-dom's (none) */
     const real = HTMLCanvasElement.prototype.getContext as (
@@ -224,10 +236,11 @@ describe('the export', () => {
     expect(made[0].type).toBe('image/gif')
     const head = new Uint8Array(await made[0].slice(0, 6).arrayBuffer())
     expect(String.fromCharCode(...head)).toBe('GIF89a')
-    expect(clicked).toEqual([{ href: 'blob:morph-1', download: 'morph-2keys-24f-glide.gif' }])
+    expect(urls).toHaveLength(1)
+    expect(clicked).toEqual([{ href: urls[0], download: 'morph-2keys-24f-glide.gif' }])
     /* ⚠️ let go of — but not in the same tick as the click, which can beat the download */
     expect(freedByTickEnd).toEqual([[]])
-    await waitFor(() => expect(freed).toEqual(['blob:morph-1']), { timeout: 3000 })
+    await waitFor(() => expect(freed).toEqual(urls), { timeout: 3000 })
   })
 
   it('says how far it has got in tens, turns both buttons off, and puts Cancel in reach', async () => {
