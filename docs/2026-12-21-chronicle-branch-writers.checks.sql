@@ -38,7 +38,8 @@ select (select count(*) from public.chronicle_branches) as branches,
 -- Expect the nine functions as CI built them (db guards run 50966148519 on chronicle/branch-writers,
 -- e6635b77, printed by the "Run the Chronicle branch writer checks" step as "after the writers: …"),
 -- except chronicle_branch_drop and chronicle_file, which Part 4F changed (they lock the rows they
--- count; chronicle/branch-hardening, the same step), and the five above unchanged:
+-- count: db guards run 50990633420 on chronicle/branch-hardening, 9f5d03af, the same step), and
+-- the five above unchanged:
 --   chronicle_branch_archive      7f5f1f95150a8809900f2099d6f369c8
 --   chronicle_branch_drop         777e1f6bf741f6c994adaf7c88687488
 --   chronicle_branch_is_archived  7d18c6b0ad00b599fd18e054ef3e30c4

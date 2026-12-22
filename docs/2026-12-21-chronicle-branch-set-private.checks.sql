@@ -20,9 +20,10 @@ select to_regprocedure('public.chronicle_branch_set_private(uuid, boolean, boole
        (select count(*) from public.chronicle_branches where not private) as open_branches;
 
 -- ── CHECK B, after applying ─────────────────────────────────────────────────────────────────
--- Expect the switch as db guards built it (run 50970983344 on chronicle/branch-set-private,
--- be86a232, printed by the "Run the Chronicle branch privacy switch checks" step as "the switch: …"):
---   chronicle_branch_set_private  0e1de62abde25bf3a1ca83bb769382de
+-- Expect the switch as db guards built it (run 50990633420 on chronicle/branch-hardening,
+-- 9f5d03af, printed by the "Run the Chronicle branch privacy switch checks" step as "the switch: …";
+-- Part 4F made it lock the rows it counts, which moved it from 0e1de62a…):
+--   chronicle_branch_set_private  0ad74cd8c424e2956b6b8c959e5ec628
 -- with anon false and member true; and the fourteen above unchanged. If the draft changes, take the
 -- figure from the newest green run.
 select p.proname, md5(pg_get_functiondef(p.oid)) as def_md5,

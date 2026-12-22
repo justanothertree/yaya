@@ -17,8 +17,12 @@ select p.proname, md5(pg_get_functiondef(p.oid)) as def_md5
 
 -- ── CHECK B, after applying ─────────────────────────────────────────────────────────────────
 -- Expect the two functions as db guards built them (printed by the "Run the Chronicle branch
--- export and import checks" step as "the export and import: …"; take the figures from the newest
--- green run), anon false and member true on both, and the markers below all true.
+-- export and import checks" step as "the export and import: …"; run 50990633420 on
+-- chronicle/branch-hardening, 9f5d03af):
+--   chronicle_export  8c80155eaf8cd196cacf0be9bb0a33f4
+--   chronicle_import  05f104133f6ccd622662701c35ebf3a4
+-- anon false and member true on both, and the markers below all true. If the draft changes, take
+-- the figures from the newest green run.
 select p.proname, md5(pg_get_functiondef(p.oid)) as def_md5,
        has_function_privilege('anon', p.oid, 'execute') as anon,
        has_function_privilege('authenticated', p.oid, 'execute') as member
