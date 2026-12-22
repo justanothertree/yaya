@@ -568,6 +568,7 @@ export function DotsDemo() {
           }}
           make={(ctx, c) => {
             let key = ''
+            let lastGame: Game | null = null
             return {
               frame: () => {
                 const s = savedRef.current
@@ -577,8 +578,13 @@ export function DotsDemo() {
                   : Math.min(1, (performance.now() - last.current.at) / 180)
                 const sw = secondRef.current
                 const k = `${c.width}x${c.height}|${gm.moves}|${ghost.current}|${s.mine}${s.theirs}${s.fill}${s.initial}${s.initial2}|${modeRef.current}${togetherRef.current}${sw}|${grow}`
-                if (k === key) return
+                /* ⚠️ A NEW BOARD IS A NEW GAME OBJECT (play only ever adds to one, and counts it
+                   in moves), so the object says whether it is the one on screen. The key alone
+                   cannot: a new size picked before the first line has the same moves as the old
+                   board, so the old dots stayed drawn and taps were aimed through them. */
+                if (k === key && gm === lastGame) return
                 key = k
+                lastGame = gm
                 view.current = draw(ctx, c.width, c.height, {
                   g: gm,
                   colours: sw

@@ -1,0 +1,251 @@
+// @vitest-environment happy-dom
+/**
+ * What the Lab's 2D games put on their canvas, frame by frame (CanvasStage.tsx): that a board
+ * changed before the first move is the board on screen, and that a tap lands where the board on
+ * screen says it will.
+ *
+ * ⚠️ HAPPY-DOM HAS NO CANVAS, so the 2D context here is a stand-in that records every call, and
+ * frames are stepped by hand through a queued requestAnimationFrame. A "picture" is everything
+ * from one whole-canvas fill to the next, which is how each of these games starts a frame. What it
+ * cannot show is a pixel: the expectations are about what was drawn and where, read off the calls.
+ *
+ * Every expectation comes from the world rather than from the drawing code's arithmetic: the
+ * columns and rows a size button names, the dots an n-by-n board has, the colour the scoreboard
+ * gives a player, the proportions of the arena chosen. The geometry a tap is aimed with is read
+ * back off the picture itself, so the test shares no sum with the code that maps the tap.
+ */
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DotsDemo } from './DotsDemo'
+import { FourRowDemo } from './FourRowDemo'
+import { TrailsDemo } from './TrailsDemo'
+import { ARENAS, COLOURS } from './trails'
+
+/* ── the stand-in canvas ─────────────────────────────────────────────────────────────────── */
+
+type Call = { fn: string; args: unknown[]; fill: unknown; stroke: unknown; alpha: unknown }
+const rec = { calls: [] as Call[], queue: [] as FrameRequestCallback[], now: 1000 }
+/** the canvas's box, in CSS pixels and (at a devicePixelRatio of 1) in backing pixels */
+const W = 600
+const H = 400
+
+function recorder(canvas: HTMLCanvasElement) {
+  const state: Record<string, unknown> = {
+    canvas,
+    fillStyle: '#000',
+    strokeStyle: '#000',
+    globalAlpha: 1,
+    lineWidth: 1,
+    font: '10px x',
+    textAlign: 'start',
+    textBaseline: 'alphabetic',
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    shadowBlur: 0,
+    shadowColor: '#000',
+  }
+  const note = (fn: string, args: unknown[]) =>
+    rec.calls.push({
+      fn,
+      args,
+      fill: state.fillStyle,
+      stroke: state.strokeStyle,
+      alpha: state.globalAlpha,
+    })
+  return new Proxy(state, {
+    get(t, p) {
+      if (typeof p !== 'string') return undefined
+      if (p in t) return t[p]
+      if (p === 'measureText') return () => ({ width: 10 })
+      if (p === 'getLineDash') return () => []
+      if (p === 'createLinearGradient' || p === 'createRadialGradient')
+        return (...args: unknown[]) => {
+          note(p, args)
+          return { addColorStop() {} }
+        }
+      return (...args: unknown[]) => note(p, args)
+    },
+    set(t, p, v) {
+      t[p as string] = v
+      return true
+    },
+  })
+}
+
+beforeEach(() => {
+  rec.calls = []
+  rec.queue = []
+  localStorage.clear()
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement) {
+    return this.classList.contains('lab-canvas') ? recorder(this) : null
+  } as never
+  HTMLCanvasElement.prototype.getBoundingClientRect = function () {
+    return { left: 0, top: 0, right: W, bottom: H, width: W, height: H, x: 0, y: 0, toJSON() {} }
+  }
+  for (const [prop, size] of [
+    ['clientWidth', W],
+    ['clientHeight', H],
+  ] as const)
+    Object.defineProperty(HTMLElement.prototype, prop, {
+      configurable: true,
+      get() {
+        return (this as HTMLElement).classList?.contains('lab-canvas') ? size : 0
+      },
+    })
+  window.requestAnimationFrame = (cb) => rec.queue.push(cb)
+  window.cancelAnimationFrame = () => {}
+  ;(globalThis as unknown as { Path2D: unknown }).Path2D = class {
+    moveTo() {}
+    lineTo() {}
+    closePath() {}
+    arc() {}
+    rect() {}
+    bezierCurveTo() {}
+    quadraticCurveTo() {}
+  }
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+
+/** step `n` animation frames, `gapMs` apart */
+const frames = (n: number, gapMs = 16) => {
+  for (let i = 0; i < n; i++) {
+    rec.now += gapMs
+    const q = rec.queue
+    rec.queue = []
+    act(() => q.forEach((cb) => cb(rec.now)))
+  }
+}
+const whole = (c: Call) =>
+  (c.fn === 'fillRect' || c.fn === 'clearRect') &&
+  c.args[0] === 0 &&
+  c.args[1] === 0 &&
+  c.args[2] === W &&
+  c.args[3] === H
+/** the pictures begun since call `from`, each as the calls that drew it */
+const pictures = (from = 0) => {
+  const out: Call[][] = []
+  for (const c of rec.calls.slice(from)) {
+    if (whole(c)) out.push([])
+    out[out.length - 1]?.push(c)
+  }
+  return out
+}
+/** the picture on the canvas now: the last one begun since the start */
+const onScreen = () => pictures().at(-1) ?? []
+const arcs = (p: Call[]) => p.filter((c) => c.fn === 'arc')
+/** a touch on the canvas at a point in its backing pixels (the box is the same size) */
+const tap = (x: number, y: number) =>
+  fireEvent.pointerDown(screen.getByRole('img'), {
+    pointerId: 1,
+    pointerType: 'touch',
+    clientX: x,
+    clientY: y,
+  })
+/** the colour each scoreboard card is edged in: what the page tells you each player is */
+const scoreColours = () =>
+  [...document.querySelectorAll<HTMLElement>('.dice-score')].map(
+    (d) => /#[0-9a-f]{6}/i.exec(d.getAttribute('style') ?? '')?.[0]?.toLowerCase() ?? '',
+  )
+const sameColour = (a: unknown, b: string) => String(a).toLowerCase() === b
+
+/* ── a board changed before the first move (audit games-b-1) ──────────────────────────────── */
+
+describe('a board changed before the first move is the board on screen', () => {
+  it('Four in a row: a wider grid shows its columns, and a tap on the last one drops there', () => {
+    render(<FourRowDemo />)
+    frames(3)
+    const wide = screen.getByRole('button', { name: /^Wide/ })
+    const [cols, rows] = /(\d+)×(\d+)/
+      .exec(wide.textContent ?? '')!
+      .slice(1)
+      .map(Number)
+    // the grid it starts on is not the one being chosen, or there would be nothing to change
+    expect(arcs(onScreen()).filter((c) => c.args[5] === true)).not.toHaveLength(cols * rows)
+
+    fireEvent.click(wide)
+    frames(3)
+    // a hole is cut out of the frame for every space in the grid
+    const holes = arcs(onScreen()).filter((c) => c.args[5] === true)
+    expect(holes).toHaveLength(cols * rows)
+    const across = [...new Set(holes.map((h) => h.args[0] as number))].sort((a, b) => a - b)
+    expect(across).toHaveLength(cols)
+
+    // touch the right-most column of the grid on screen; your disc falls down that column
+    const mine = scoreColours()[0]
+    tap(across[cols - 1], H / 2)
+    frames(2)
+    const discs = arcs(onScreen()).filter((c) => sameColour(c.fill, mine))
+    expect(discs.length).toBeGreaterThan(0)
+    expect(discs[0].args[0]).toBeCloseTo(across[cols - 1], 6)
+  })
+
+  it('Dots and boxes: a smaller board shows its dots, and a tap on its last line draws it', () => {
+    render(<DotsDemo />)
+    frames(3)
+    const group = screen.getByRole('group', { name: 'Board size' })
+    const three = within(group).getByRole('button', { name: '3 by 3 boxes' })
+    expect(three.getAttribute('aria-pressed')).toBe('false')
+    const n = 3
+    // n boxes across take n + 1 dots, and as many down
+    expect(arcs(onScreen())).not.toHaveLength((n + 1) ** 2)
+
+    fireEvent.click(three)
+    frames(3)
+    const dots = arcs(onScreen())
+    expect(dots).toHaveLength((n + 1) ** 2)
+
+    // touch halfway between the bottom row's last two dots: the line between them is drawn
+    const bottom = Math.max(...dots.map((d) => d.args[1] as number))
+    const row = dots
+      .filter((d) => d.args[1] === bottom)
+      .map((d) => d.args[0] as number)
+      .sort((a, b) => a - b)
+    tap((row[n - 1] + row[n]) / 2, bottom)
+    frames(2)
+    expect(screen.getByRole('group', { name: /^The board/ }).getAttribute('aria-label')).toContain(
+      `Now on: Across from row ${n + 1}, column ${n} to row ${n + 1}, column ${n + 1}, already drawn.`,
+    )
+  })
+
+  it('Light trails: a new arena, layout or number of rivals shows before the first ride', () => {
+    render(<TrailsDemo />)
+    frames(3)
+    /** the arena's floor: the first thing drawn after the whole-canvas fill */
+    const floor = () => onScreen().find((c, i) => i > 0 && c.fn === 'fillRect')!
+    /** the riders: each a white square on the floor */
+    const riders = () => onScreen().filter((c) => c.fn === 'fillRect' && c.fill === '#ffffff')
+    /** the blocks: squares in no rider's colour and no trail's (a banner is wide, not square) */
+    const blocks = () =>
+      onScreen().filter(
+        (c) =>
+          c.fn === 'fillRect' &&
+          c.args[2] === c.args[3] &&
+          c.fill !== '#ffffff' &&
+          !(COLOURS as readonly string[]).includes(String(c.fill)),
+      )
+
+    const large = within(screen.getByRole('group', { name: 'Arena size' })).getByRole('button', {
+      name: 'Large',
+    })
+    const [across, down] = ARENAS.large
+    const shape = (c: Call) => (c.args[2] as number) / (c.args[3] as number)
+    expect(shape(floor())).not.toBeCloseTo(across / down, 3)
+    fireEvent.click(large)
+    frames(3)
+    expect(shape(floor())).toBeCloseTo(across / down, 3)
+
+    expect(blocks()).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Pillars' }))
+    frames(3)
+    expect(blocks().length).toBeGreaterThan(0)
+
+    expect(riders()).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: '3 rivals' }))
+    frames(3)
+    // you, and three
+    expect(riders()).toHaveLength(4)
+  })
+})

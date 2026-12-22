@@ -605,14 +605,20 @@ export function FourRowDemo() {
           }}
           make={(ctx, c) => {
             let key = ''
+            let lastGrid: Grid | null = null
             return {
               frame: () => {
                 const gm = game.current
                 const s = savedRef.current
                 const now = performance.now()
                 const k = `${c.width}x${c.height}|${gm.moves}|${hover.current}|${s.discs}${s.frame}|${gm.turn}|${gm.line?.length}|${gm.falling ? now : ''}`
-                if (k === key) return
+                /* ⚠️ A GRID IS REPLACED, NEVER CHANGED (fourrow.ts's drop returns a new one), so
+                   the object says whether it is the one on screen. The key alone cannot: a new
+                   size picked before the first disc has the same moves, hover and turn as the
+                   old one, so the old grid stayed drawn — and taps were aimed through it. */
+                if (k === key && gm.g === lastGrid) return
                 key = k
+                lastGrid = gm.g
                 view.current = draw(
                   ctx,
                   c.width,
