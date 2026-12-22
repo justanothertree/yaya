@@ -6,14 +6,20 @@
  * what is asserted is what a toy hands its engine and the room — never a pixel. The pictures were
  * read in a browser; the commits say where.
  *
- * The first question asked of it is what a PAUSED toy draws: GpuLab starts the room still under
- * reduced motion ("STILL UNTIL ASKED"), and one `running` carries a pause from toy to toy, so a
- * still picture has to follow its controls. Pond's floor and Snowflake's weather were drawn from a
- * ref that is only written on the NEXT render, so a paused press showed the press before.
+ * Most of it is GpuLab's rule for reduced motion, "STILL UNTIL ASKED … Run is somebody choosing
+ * to watch it move", and the two things a paused toy owes it:
+ *   - it does not start itself. Five toys started the room from `make` (Harmonograph with two
+ *     notes as well).
+ *   - its still picture follows its controls. Pond's floor and Snowflake's weather were drawn from
+ *     a ref that is only written on the NEXT render, so a paused press showed the press before.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentType } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BubblesDemo } from './BubblesDemo'
+import { FluidDemo } from './FluidDemo'
+import { HarmonographDemo } from './HarmonographDemo'
+import { KaleidoDemo } from './KaleidoDemo'
 import { PondDemo } from './PondDemo'
 import { SnowflakeDemo } from './SnowflakeDemo'
 import { WEATHERS } from './snowflake'
@@ -46,14 +52,46 @@ const rec = vi.hoisted(() => {
 
 vi.mock('./pondEngine', () => ({ createPond: async () => rec.engine('pond') }))
 vi.mock('./snowflakeEngine', () => ({ createSnowflake: async () => rec.engine('snowflake') }))
+vi.mock('./bubblesEngine', () => ({ createBubbles: async () => rec.engine('bubbles') }))
+vi.mock('./harmonographEngine', () => ({
+  createHarmonograph: async () => rec.engine('harmonograph'),
+}))
+/* these two engines take the frame's stroke or splat and clear it, which a toy relies on */
+vi.mock('./kaleidoEngine', () => ({
+  createKaleido: async () =>
+    rec.engine('kaleido', {
+      frame: (dt: number, input: { stroke: unknown }) => {
+        rec.log('kaleido', 'frame', [dt, input])
+        input.stroke = null
+      },
+    }),
+}))
+vi.mock('./fluidEngine', () => ({
+  createFluid: async () =>
+    rec.engine('fluid', {
+      frame: (dt: number, input: { splat: unknown }) => {
+        rec.log('fluid', 'frame', [dt, input])
+        input.splat = null
+      },
+    }),
+}))
+vi.mock('../audio/synth', async (original) => ({
+  ...(await original<typeof import('../audio/synth')>()),
+  noteOn: (...args: unknown[]) => rec.log('synth', 'noteOn', args),
+  noteOff: () => {},
+}))
 
 /* ── the stand-in GPU: enough for LabStage to boot, nothing for anything to draw with */
+/** take the newest device away, as a driver reset does */
+let loseDevice = () => {}
 Object.defineProperty(navigator, 'gpu', {
   configurable: true,
   value: {
     requestAdapter: async () => ({
       requestDevice: async () => ({
-        lost: new Promise(() => {}),
+        lost: new Promise((lost) => {
+          loseDevice = () => lost({ reason: 'unknown', message: 'a test took it' })
+        }),
         addEventListener: () => {},
         destroy: () => {},
       }),
@@ -117,6 +155,12 @@ async function open(Toy: Toy, running: boolean) {
 const callsOf = (of: string, what: string) =>
   rec.calls.filter((c) => c.of === of && c.what === what)
 const last = <T,>(of: string, what: string) => callsOf(of, what).at(-1)?.args as T
+/** GpuLab's own answer for reduced motion: the site switch, which motionReduced() also reads */
+const reduceMotion = () => localStorage.setItem('reduce_motion_v1', '1')
+/** did anything start the room? A toggle counts only if it would turn a still room on */
+const started = (s: ReturnType<typeof vi.fn>) =>
+  s.mock.calls.some(([r]) => r === true || (typeof r === 'function' && r(false) === true))
+
 beforeEach(() => {
   rec.calls.length = 0
   observers.length = 0
@@ -170,5 +214,101 @@ describe('a paused toy draws the setting it was just given', () => {
       expect((f.args[0] as Flake).weather.name).toBe(WEATHERS.feather.name)
       expect((f.args[0] as Flake).weather.beta).toBe(air)
     }
+  })
+})
+
+/**
+ * Each toy's opening content, and the control that asks for motion. `opening` is read once Run is
+ * pressed, so a fix that quietly dropped the opening splash (or doodle, or swing) would fail it.
+ */
+const OPENERS: {
+  name: string
+  Toy: Toy
+  ask: string | RegExp
+  opening: (c: Call) => boolean
+}[] = [
+  {
+    name: 'Pond',
+    Toy: PondDemo,
+    ask: /Splash/,
+    opening: (c) =>
+      c.of === 'pond' && c.what === 'frame' && (c.args[0] as { drops: unknown[] }).drops.length > 0,
+  },
+  {
+    name: 'Kaleido',
+    Toy: KaleidoDemo,
+    ask: /Doodle/,
+    opening: (c) =>
+      c.of === 'kaleido' &&
+      c.what === 'frame' &&
+      (c.args[1] as { stroke: unknown }).stroke !== null,
+  },
+  {
+    name: 'Fluid',
+    Toy: FluidDemo,
+    ask: /Splash/,
+    opening: (c) =>
+      c.of === 'fluid' && c.what === 'frame' && (c.args[1] as { splat: unknown }).splat !== null,
+  },
+  {
+    name: 'Bubbles',
+    Toy: BubblesDemo,
+    ask: /Blow some/,
+    opening: (c) => c.of === 'bubbles' && c.what === 'draw' && (c.args[0] as []).length > 0,
+  },
+  {
+    name: 'Harmonograph',
+    Toy: HarmonographDemo,
+    ask: '1:2',
+    opening: (c) =>
+      c.of === 'harmonograph' &&
+      c.what === 'frame' &&
+      (c.args[0] as { segments: number }).segments > 0,
+  },
+]
+
+describe('under reduced motion a toy opens still, and moves when asked', () => {
+  it.each(OPENERS)('$name', async ({ Toy, ask, opening }) => {
+    reduceMotion()
+    const { setRunning, run } = await open(Toy, false)
+    await wait(50)
+    expect(started(setRunning)).toBe(false)
+    expect(callsOf('synth', 'noteOn')).toHaveLength(0)
+
+    /* Run: what it opened with is still there to watch */
+    run(true)
+    await wait(120)
+    expect(rec.calls.some(opening)).toBe(true)
+
+    /* paused again, the toy's own control still asks for motion */
+    run(false)
+    await wait(20)
+    setRunning.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: ask }))
+    expect(started(setRunning)).toBe(true)
+  })
+
+  it('and so does a Try again, which builds the toy afresh', async () => {
+    /* `make` runs again on a Try again, and Fluid splashed in every one */
+    reduceMotion()
+    const { setRunning } = await open(FluidDemo, false)
+    expect(started(setRunning)).toBe(false)
+    await act(async () => loseDevice())
+    setRunning.mockClear()
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    for (let i = 0; i < 50 && !document.querySelector('.lab-controls'); i++) await wait(10)
+    expect(document.querySelector('.lab-controls')).not.toBeNull()
+    await wait(50)
+    expect(started(setRunning)).toBe(false)
+  })
+})
+
+describe('with motion allowed, today’s opening is kept (a product call, parked)', () => {
+  /* GpuLab starts the room running when motion is allowed, so a toy opening on a still room means
+     a pause carried over from the toy before it. These toys lift it, as they always have — kept
+     here so a change to it is a decision rather than a side effect. */
+  it.each(OPENERS)('$name lifts a carried-over pause', async ({ Toy }) => {
+    const { setRunning } = await open(Toy, false)
+    expect(started(setRunning)).toBe(true)
   })
 })

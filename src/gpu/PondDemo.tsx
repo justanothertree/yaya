@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { motionReduced } from '../ui/motion'
 import { touchOnly } from '../ui/pointerKind'
 import { LabStage } from './LabStage'
 import { FLOORS, FLOOR_IDS, raindrop, type Drop, type Floor } from './pond'
@@ -39,13 +40,13 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
      not at all, since they never asked */
   useEffect(() => redraw.current(), [floor, depth])
 
-  const drop = (d: Drop) => {
+  const drop = (d: Drop, wake = true) => {
     pending.current.push(d)
-    if (!runningRef.current) setRunning(true)
+    if (wake && !runningRef.current) setRunning(true)
   }
-  const splash = () => {
+  const splash = (wake = true) => {
     const [w, h] = grid.current
-    for (let k = 0; k < 6; k++) drop(raindrop(w, h, Math.random))
+    for (let k = 0; k < 6; k++) drop(raindrop(w, h, Math.random), wake)
   }
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -83,8 +84,11 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
             pond.fill(w, h)
           }
           fit()
-          /* it opens with a few drops already spreading, so it is never a still blue card */
-          splash()
+          /* it opens with a few drops already spreading, so it is never a still blue card.
+             ⚠️ NOT UNDER REDUCED MOTION, where the room is still until somebody asks (GpuLab): the
+             drops wait for Run rather than starting it. With motion allowed, a still room here is
+             a pause carried over from the toy before, and the splash lifts it as it always has */
+          splash(!motionReduced())
           const draw = (steps: number) => {
             const n = now.current
             pond.frame({
@@ -157,7 +161,7 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn btn-ghost" aria-pressed={rain} onClick={() => setRain((r) => !r)}>
             🌧 Rain
           </button>
-          <button className="btn btn-ghost" onClick={splash}>
+          <button className="btn btn-ghost" onClick={() => splash()}>
             💦 Splash
           </button>
           <div className="lab-group" role="group" aria-label="Floor">
