@@ -3,11 +3,9 @@ import { MAX_STROKES, PRESETS, padPixel, padPoint, sample, type Pt, type Stroke 
 import {
   HISTORY,
   MIN_STEP,
-  addStroke,
   addStrokes,
   canUndo,
   clearPad,
-  isFull,
   mirrorPoint,
   mirrorStroke,
   onAxis,
@@ -37,7 +35,7 @@ const stroke = (k: number): Stroke => ({
 
 describe('a pad’s history', () => {
   it('adds a stroke, and Undo takes it back', () => {
-    const pad = addStroke(addStroke(padOf(), stroke(1)), stroke(2))
+    const pad = addStrokes(addStrokes(padOf(), [stroke(1)]), [stroke(2)])
     expect(pad.strokes).toEqual([stroke(1), stroke(2)])
     expect(undo(pad).strokes).toEqual([stroke(1)])
     expect(undo(undo(pad)).strokes).toEqual([])
@@ -45,7 +43,7 @@ describe('a pad’s history', () => {
   })
 
   it('takes back a Clear: Undo after Clear brings the drawing back', () => {
-    const drawn = addStroke(addStroke(padOf(), stroke(3)), stroke(4))
+    const drawn = addStrokes(addStrokes(padOf(), [stroke(3)]), [stroke(4)])
     const cleared = clearPad(drawn)
     expect(cleared.strokes).toEqual([])
     expect(undo(cleared).strokes).toBe(drawn.strokes)
@@ -56,12 +54,12 @@ describe('a pad’s history', () => {
   it('makes no change of clearing an empty pad, so Undo is never a press that does nothing', () => {
     const empty = padOf()
     expect(clearPad(empty)).toBe(empty)
-    const once = clearPad(addStroke(padOf(), stroke(5)))
+    const once = clearPad(addStrokes(padOf(), [stroke(5)]))
     expect(clearPad(once)).toBe(once)
   })
 
   it('takes back a preset, with the drawing it replaced exactly as it was', () => {
-    const mine = addStroke(addStroke(padOf(), stroke(6)), stroke(7))
+    const mine = addStrokes(addStrokes(padOf(), [stroke(6)]), [stroke(7)])
     const preset = setStrokes(mine, PRESETS.circle)
     expect(preset.strokes).toBe(PRESETS.circle)
     expect(undo(preset).strokes).toBe(mine.strokes)
@@ -82,7 +80,7 @@ describe('a pad’s history', () => {
 
   it(`remembers the last ${HISTORY} changes and no more`, () => {
     let pad = padOf()
-    for (let k = 0; k < 60; k++) pad = addStroke(pad, stroke(k))
+    for (let k = 0; k < 60; k++) pad = addStrokes(pad, [stroke(k)])
     expect(pad.strokes).toHaveLength(60)
     expect(pad.past).toHaveLength(HISTORY)
     for (let k = 0; k < HISTORY; k++) pad = undo(pad)
@@ -93,7 +91,7 @@ describe('a pad’s history', () => {
   })
 
   it('swaps the two pads as one change on each, which each pad’s Undo takes back', () => {
-    const a = addStroke(padOf(), stroke(8))
+    const a = addStrokes(padOf(), [stroke(8)])
     const b = setStrokes(padOf(), PRESETS.heart)
     const [a2, b2] = swapPads(a, b)
     expect(a2.strokes).toBe(PRESETS.heart)
@@ -104,11 +102,11 @@ describe('a pad’s history', () => {
 
   it('refuses a stroke with no points, and a stroke past what the morph can show', () => {
     const none = padOf()
-    expect(addStroke(none, { points: [], radius: 0.04 })).toBe(none)
+    expect(addStrokes(none, [{ points: [], radius: 0.04 }])).toBe(none)
     let pad = padOf()
-    for (let k = 0; k < MAX_STROKES; k++) pad = addStroke(pad, stroke(k))
-    expect(isFull(pad)).toBe(true)
-    expect(addStroke(pad, stroke(999))).toBe(pad)
+    for (let k = 0; k < MAX_STROKES; k++) pad = addStrokes(pad, [stroke(k)])
+    expect(roomIn(pad)).toBe(0)
+    expect(addStrokes(pad, [stroke(999)])).toBe(pad)
     /* everything it holds is still drawn: as many strokes as the sampled drawing has */
     expect(sample(pad.strokes).strokes).toBe(MAX_STROKES)
   })
@@ -208,7 +206,7 @@ describe('a stroke drawn with Mirror on', () => {
   })
 
   it('leaves the stroke and its reflection as two strokes, which one Undo takes back together', () => {
-    const before = addStroke(padOf(), stroke(9))
+    const before = addStrokes(padOf(), [stroke(9)])
     const s = stroke(4)
     const both = withMirror(s)
     expect(both).toEqual([s, mirrorStroke(s)])
@@ -258,7 +256,7 @@ describe('a stroke drawn with Mirror on', () => {
 
   it('refuses both halves when there is room for only one, never keeping half', () => {
     let pad = padOf()
-    for (let k = 0; k < MAX_STROKES - 1; k++) pad = addStroke(pad, stroke(k))
+    for (let k = 0; k < MAX_STROKES - 1; k++) pad = addStrokes(pad, [stroke(k)])
     expect(roomIn(pad)).toBe(1)
     const both = withMirror(stroke(500))
     expect(addStrokes(pad, both)).toBe(pad)
@@ -270,7 +268,7 @@ describe('a stroke drawn with Mirror on', () => {
   })
 
   it('leaves out a stroke with no points, and makes no change of nothing', () => {
-    const pad = addStroke(padOf(), stroke(2))
+    const pad = addStrokes(padOf(), [stroke(2)])
     expect(addStrokes(pad, [])).toBe(pad)
     expect(addStrokes(pad, [{ points: [], radius: 0.04 }])).toBe(pad)
     const kept = addStrokes(pad, [{ points: [], radius: 0.04 }, stroke(3)])

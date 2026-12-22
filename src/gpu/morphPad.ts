@@ -27,25 +27,19 @@ const change = (pad: Pad, strokes: Drawing): Pad => ({
 })
 
 /**
- * One more stroke — unless it has no points, or the pad is full. ⚠️ FULL IS REFUSED, NOT TRIMMED:
- * a pad cut into POINTS points cannot show more than MAX_STROKES strokes, and quietly dropping
- * the first would change a drawing nobody touched. `isFull` lets the demo say so.
- */
-export const addStroke = (pad: Pad, stroke: Stroke): Pad => addStrokes(pad, [stroke])
-
-/**
- * Several strokes as ONE change, which one Undo takes back: a mirrored stroke's two halves
+ * A stroke, or several as ONE change, which one Undo takes back: a mirrored stroke's two halves
  * (`withMirror`). Strokes with no points are left out.
+ * ⚠️ A FULL PAD REFUSES, IT DOES NOT TRIM: a pad cut into POINTS points cannot show more than
+ * MAX_STROKES strokes, and quietly dropping the first would change a drawing nobody touched.
  * ⚠️ ALL OR NONE: refused whole when the pad has not room for every one of them, never trimmed to
  * fit — half a mirrored stroke is a drawing nobody drew, and the pad would say nothing about it.
+ * `roomIn` lets the demo say so before the pen goes down.
  */
 export function addStrokes(pad: Pad, strokes: Drawing): Pad {
   const drawn = strokes.filter((s) => s.points.length > 0)
   if (drawn.length === 0 || drawn.length > roomIn(pad)) return pad
   return change(pad, [...pad.strokes, ...drawn])
 }
-
-export const isFull = (pad: Pad) => pad.strokes.length >= MAX_STROKES
 
 /** how many more strokes the pad can take */
 export const roomIn = (pad: Pad) => Math.max(0, MAX_STROKES - pad.strokes.length)
@@ -154,7 +148,8 @@ export function penMove(pens: Pens, id: number, p: Pt): boolean {
   return true
 }
 
-/** the pointer lifted: its stroke, ready for `addStroke` — or null if it was never down here */
+/** the pointer lifted: its stroke as drawn, which `penLift` mirrors — or null if it was never
+ *  down here */
 export function penUp(pens: Pens, id: number): Stroke | null {
   const pen = pens.get(id)
   if (!pen) return null

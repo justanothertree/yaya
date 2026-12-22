@@ -14,7 +14,7 @@ import {
   type Key,
   type Removed,
 } from './morphKeys'
-import { addStroke, clearPad, padOf, undo } from './morphPad'
+import { addStrokes, clearPad, padOf, undo } from './morphPad'
 import { PALETTE, mixTint, swatch } from './morphTint'
 
 /* strokes that differ in every field, so a mix-up between two of them cannot pass for a match */
@@ -34,8 +34,8 @@ const stroke = (k: number): Stroke => ({
 function keysOf(count: number): Key[] {
   return Array.from({ length: count }, (_, i) => {
     let pad = padOf([stroke(i * 3)])
-    pad = addStroke(pad, stroke(i * 3 + 1))
-    pad = addStroke(pad, stroke(i * 3 + 2))
+    pad = addStrokes(pad, [stroke(i * 3 + 1)])
+    pad = addStrokes(pad, [stroke(i * 3 + 2)])
     return { id: 40 + i * 7, pad, tint: (i * 3 + 2) % PALETTE.length }
   })
 }
