@@ -2531,14 +2531,6 @@ recheck):
   Growth's Reseed (button and R) and Kaleido's Clear, measured stale while paused; Kaleido's C key,
   Ferro's C key and Fluid's Clear and C key, by reading. Each is one line: call the toy's redraw,
   or bump a state.
-- **Strut's From the start, paused after a walk**, does re-render (the distance goes back to 0)
-  and so is drawn, but with the camera where the walk left it: the creature is back at the start,
-  out of view to the left, until Play. Measured after `3b7caf0b`: 0 joint pixels paused, four Sound
-  presses later still 0, and the creature on screen again 300 ms into Play. On `957efd95` it also
-  read 0, and then every unrelated render panned the camera 6% of the way back (four Sound presses
-  brought it to the left edge). The fix is a line in Strut's frame, placing the camera when the
-  walk is a new one; not done here because, reasoned, a running From the start would then cut
-  where it now pans back.
 - **Light gathers 24 more path-trace passes on every still frame** (`room.draw(STILL_PASSES)` in
   `LightDemo`'s frame), so each render of a paused Light, a filter click in the room included, is
   24 passes of work. It is a running average, so the picture only converges: read back on this
@@ -2637,10 +2629,22 @@ they had never been asked), one wrong hash and one stale comment.
   still frame per click and Fold, Printshop and Palette drew none (they draw only on a change, as
   on `957efd95`); only Light's picture changed (deferred, above), as on `957efd95`, where Fluid's
   and Strut's did too. No page errors.
-- **Gates on this head**: `npm run typecheck` clean; `eslint --max-warnings 0` on the four
+- **The fixes were verified in turn**, by another agent putting each back and measuring again, and
+  it found one more thing the camera fix left behind. A Strut paused after a walk, with ✏️ Body
+  opened and closed and nothing changed, was drawn with the camera still on the start, where the
+  editor had put it: 0 of the creature's pixels on the stage until Play (on `957efd95` the same,
+  until each unrelated render panned it back 6%). From the start while paused, which this section
+  had first deferred as a design call, was the same shape. Fixed together in `e456ee79`: a still
+  frame whose target has moved since the frame before goes straight to it; asked again, the target
+  has not moved, so the picture is the same; a running frame still eases, so a running From the
+  start still pans back (a test holds that too). Measured: editor closed after a 6 s walk, 2,863
+  joint pixels at mean x 446.1, unchanged after four Sound presses; From the start after a 3 s walk,
+  2,894 at 446.0. It also corrected two figures here: five TypeScript files were touched, not four,
+  and how far out of view From the start left the creature depended on how far it had walked.
+- **Gates on this head**: `npm run typecheck` clean; `eslint --max-warnings 0` on the five
   TypeScript files touched and `prettier --check` on those and this file, clean; Vitest on the
-  eight files that mount Fluid, Strut or the stage or test their modules, 94 passed. The full
-  suite and `npm run build` were not run.
+  eight files that mount Fluid, Strut or the stage or test their modules, 97 passed. The full
+  suite and `npm run build` run in the pre-push hook.
 
 ### The product calls
 
