@@ -2383,8 +2383,8 @@ management RPCs, with `chronicle_branch_set_private` last and on its own.
 **What is built.** Both catches from Evan's audit of step 6 are fixed on
 `claude/lab-live-catches-fix`, as the plan's subsection "Two catches from Evan's audit" (#563)
 describes. Every new test of a changed behaviour was red on the unfixed code first; the others pin
-what must not change, passed before and after, and were each made to fail by taking away the rule
-they are for. The plan's step 6 defaults 33 to 37 say what changed.
+what must not change, and passed before and after. The plan's step 6 defaults 33 to 37 say what
+changed.
 
 - Catch 1: before a tab starts a round, it keeps a claim to that round only from a socket of the
   claimant's own account. Claims are kept per claimant, and the winner among the starters is
