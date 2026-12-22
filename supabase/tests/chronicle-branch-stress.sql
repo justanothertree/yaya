@@ -202,7 +202,7 @@ select (select owner from who), i.v,
   from ids i where i.k ~ '^a\d+$';
 insert into public.chronicle_goals (owner, title, scope, activity, target, unit, visibility, shared)
 select (select owner from who), format('Stress goal #%s.', lpad(j::text, 3, '0')), 'life', null, null, null,
-       case when j % 3 <> 2 then 'friends' else 'private' end, j % 3 <> 2
+       (case when j % 3 <> 2 then 'friends' else 'private' end)::public.visibility_tier, j % 3 <> 2
   from generate_series(0, 419) j;
 insert into ids select 'g' || substr(title, 14, 3)::int, id from public.chronicle_goals
  where owner = (select owner from who) and title like 'Stress goal #%';
