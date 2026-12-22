@@ -105,6 +105,20 @@ export function reverseKeys(keys: readonly Key[]): readonly Key[] {
 }
 
 /**
+ * The keyframes waiting to be put back (oldest first, so the newest comes back first), their
+ * places mirrored for `count` keyframes turned round by reverseKeys — so that putting them all
+ * back after ⇄ Reverse gives the turned order of putting them back without it, not a guess.
+ * The newest goes back into a list `count` long, the one before it into a list one longer, and
+ * so on: in a list n long, place `at` turned round is `n − at`.
+ */
+export function reverseRemoved(removed: readonly Removed[], count: number): readonly Removed[] {
+  return removed.map((r, i) => ({
+    ...r,
+    at: Math.max(0, count + (removed.length - 1 - i) - r.at),
+  }))
+}
+
+/**
  * The ink's colour at `t` of step `step`: each keyframe's own tint on its own frame, blended in
  * OKLab between (mixTint). ⚠️ AN EMPTY PAD LENDS NO COLOUR, as it lends no ink: pairUp gives an
  * empty side the other's points with no ink, so a drawing fades out — or in — where it stands,

@@ -59,6 +59,7 @@ import {
   keyOf,
   moveKey,
   putBack,
+  reverseRemoved,
   removeKey,
   reverseKeys,
   tintAt,
@@ -150,8 +151,8 @@ type Aim = { id?: number; tools: readonly string[] }
 /** Two drawings or more, and every frame of each becoming the next — on the GPU, a frame at a time. */
 export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const [keys, setKeys] = useState<readonly Key[]>(openingKeys)
-  /* the last keyframe taken out, until the next change to how many there are or their order */
-  const [removed, setRemoved] = useState<Removed | null>(null)
+  /* every keyframe taken out and not put back, the newest last: each can come back */
+  const [removed, setRemoved] = useState<readonly Removed[]>([])
   const ids = useRef(OPENING.shapes.length)
   const [brush, setBrush] = useState<Brush>('Medium')
   const [style, setStyle] = useState<Style>('glide')
@@ -299,13 +300,18 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
 
   /**
    * A change to how many keyframes there are, or to their order: the playhead keeps its place
-   * (refit, in steps), it is said aloud, and focus goes where `focus` says. ⚠️ AND IT ENDS THE
-   * OFFER TO PUT BACK the last keyframe removed — `gone` is the only one kept — because "its
-   * place" means the place among THESE keyframes, and after another change that is a guess.
+   * (refit, in steps), it is said aloud, and focus goes where `focus` says. `waiting` is every
+   * keyframe that can still be put back.
+   * ⚠️ NO CHANGE ENDS THAT OFFER. It used to end at the next add, move, remove or preset, which
+   * made a removed drawing unrecoverable the moment anything else happened, with nothing said:
+   * measured in the review, a pad of two strokes removed and then + Add keyframe left a new
+   * empty Shape C and no way back to the old one. A place that has changed since is clamped by
+   * putBack, and Reverse turns the places round (reverseRemoved); a drawing in the wrong place
+   * is one arrow away, where a drawing lost is gone.
    */
   const restructure = (
     next: readonly Key[],
-    gone: Removed | null,
+    waiting: readonly Removed[],
     words: string,
     focus: Aim | null,
   ) => {
@@ -314,7 +320,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     setPlayback(to)
     setAt(clock.frame)
     setKeys(next)
-    setRemoved(gone)
+    setRemoved(waiting)
     setSaid(words)
     setNote(null)
     aim.current = focus
@@ -326,7 +332,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     const i = next.length - 1
     restructure(
       next,
-      null,
+      removed,
       `${keyName(i)} added at the end: an empty pad, drawing in ${PALETTE[next[i].tint].name}.`,
       /* the Add button stays, and focus with it — unless that was the last there is room for and
          it has just turned disabled */
@@ -338,7 +344,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     const next = moveKey(keys, i, by)
     if (next === keys) return
     const way = by < 0 ? 'earlier' : 'later'
-    restructure(next, null, `${keyName(i)} moved ${way}: it is ${keyName(i + by)} now.`, {
+    restructure(next, removed, `${keyName(i)} moved ${way}: it is ${keyName(i + by)} now.`, {
       id,
       /* the same arrow again, to go on moving it — or, at the end it has reached, the other */
       tools: [way, by < 0 ? 'later' : 'earlier'],
@@ -348,20 +354,34 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     const i = keys.findIndex((k) => k.id === id)
     const out = removeKey(keys, i)
     if (!out) return
+    /* ⚠️ A PAD NOBODY DREW IN IS NOT KEPT: it has nothing to lose, and kept, it would stand on
+       top of the drawings waiting under it. A full morph makes room by removing an empty pad, and
+       Put it back then brought back the empty pad, never the drawing behind it */
+    const keep = out.removed.key.pad.strokes.length > 0 || canUndo(out.removed.key.pad)
     /* ⚠️ FOCUS TO "PUT IT BACK", NOT TO THE NEXT PAD'S REMOVE: a second press of a Remove under
-       the finger would take a second keyframe, and only the last one taken can come back */
-    restructure(out.keys, out.removed, `${keyName(i)} removed. Put it back is after the pads.`, {
-      tools: ['put-back'],
-    })
+       the finger would take a second keyframe without the person meaning to */
+    restructure(
+      out.keys,
+      keep ? [...removed, out.removed] : removed,
+      keep
+        ? `${keyName(i)} removed. Put it back is after the pads.`
+        : `${keyName(i)} removed: nothing was drawn in it, so there is nothing to put back.`,
+      { tools: ['put-back', 'add'] },
+    )
   }
+  /** the newest keyframe taken out, back in its place (clamped to the end) */
   const putBackOne = () => {
-    if (!removed) return
-    const next = putBack(keys, removed)
+    const last = removed.at(-1)
+    if (!last) return
+    const next = putBack(keys, last)
     if (next === keys) return
-    restructure(next, null, `${keyName(removed.at)} put back, with its drawing and its Undo.`, {
-      id: removed.key.id,
-      tools: ['remove', 'earlier', 'later'],
-    })
+    const at = next.indexOf(last.key)
+    restructure(
+      next,
+      removed.slice(0, -1),
+      `${keyName(at)} put back, with its drawing and its Undo.`,
+      { id: last.key.id, tools: ['remove', 'earlier', 'later'] },
+    )
   }
   /* the pads' structural buttons reach the latest of these through a stable function */
   const latest = useRef({ moveOne, removeOne })
@@ -376,7 +396,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     const added = next.length - keys.length
     if (added > 0) {
       const names = Array.from({ length: added }, (_, j) => keyName(keys.length + j))
-      restructure(next, null, `${run.name}: ${inWords(names)} added for it.`, null)
+      restructure(next, removed, `${run.name}: ${inWords(names)} added for it.`, null)
     } else setKeys(next)
     setNote(null)
     seek(clock, { ...playback, keys: next.length }, 0)
@@ -387,6 +407,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
    *  its own part, and each drawing keeping its tint */
   const reverse = () => {
     setKeys(reverseKeys(keys))
+    /* and anything waiting to be put back comes back into the turned order, not the old one */
+    setRemoved(reverseRemoved(removed, keys.length))
     setNote(null)
     setSaid(
       keys.length === 2
@@ -449,6 +471,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
 
   const count = keys.length
   const full = count >= MAX_KEYS
+  const waitingTop = removed.at(-1)
   const noGpu = phase.kind !== 'starting' && phase.kind !== 'running'
   const hint = hintFor(keys, pairs)
   const stageLabel = `The morph: ${keyName(0)} becoming ${Array.from({ length: count - 1 }, (_, i) => keyName(i + 1)).join(', then ')}, frame by frame`
@@ -676,9 +699,11 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
             Eight drawings is as many as one morph holds — remove one to add another.
           </span>
         )}
-        {removed && (
+        {/* hidden while the morph is full, where there is no room to put one back */}
+        {waitingTop && !full && (
           <span className="morph-removed">
-            {keyName(removed.at)} removed —{' '}
+            {keyName(Math.min(keys.length, waitingTop.at))} removed
+            {removed.length > 1 && ` (${removed.length} waiting)`} —{' '}
             <button className="btn btn-ghost" data-tool="put-back" onClick={putBackOne}>
               Put it back
             </button>

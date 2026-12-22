@@ -577,21 +577,101 @@ describe('the keyframes', () => {
     expect([readout(), step()]).toEqual(['frame 31 of 70B → C', 'B → C'])
   })
 
-  it('offers the way back until the next change to the keyframes, and no further', () => {
+  it('keeps every keyframe taken out until it is put back, whatever changes in between', () => {
     open()
     fireEvent.click(button('+ Add keyframe'))
     fireEvent.click(button('+ Add keyframe'))
-    fireEvent.click(button('Remove Shape B'))
-    /* a stroke, an Undo or a tint is not a change to the keyframes: the offer stands */
+    /* two drawings somebody made: C one line, D two */
     draw(pad('Shape C'), 40)
-    fireEvent.click(button('Shape A tint: Rose'))
-    expect(button('Put it back')).toBeTruthy()
-    /* a second removal: only the last can come back, and it says which */
+    draw(pad('Shape D'), 30)
+    draw(pad('Shape D'), 60)
+    const line = () => document.querySelector('.morph-removed')?.textContent ?? null
     fireEvent.click(button('Remove Shape C'))
-    expect(document.querySelector('.morph-removed')?.textContent).toMatch(/^Shape C removed/)
+    fireEvent.click(button('Shape A tint: Rose'))
+    /* D stands third now, so it is Shape C that goes: both are waiting, the newest named */
+    fireEvent.click(button('Remove Shape C'))
+    expect(padNames()).toEqual(['Shape A, 1 stroke', 'Shape B, 1 stroke'])
+    expect(line()).toBe('Shape C removed (2 waiting) — Put it back')
+    /* ⚠️ THE CHANGE THAT USED TO END THE OFFER, and both drawings with it: a new pad */
     fireEvent.click(button('+ Add keyframe'))
+    expect(line()).toBe('Shape C removed (2 waiting) — Put it back')
+
+    /* the newest first, back in its place */
+    fireEvent.click(button('Put it back'))
+    expect(said()).toBe('Shape C put back, with its drawing and its Undo.')
+    expect(padNames()).toEqual([
+      'Shape A, 1 stroke',
+      'Shape B, 1 stroke',
+      'Shape C, 2 strokes',
+      'Shape D, empty',
+    ])
+    expect(line()).toBe('Shape C removed — Put it back')
+    /* and the one before it, in front of it again: C and D as drawn, the new pad after them */
+    fireEvent.click(button('Put it back'))
+    expect(padNames()).toEqual([
+      'Shape A, 1 stroke',
+      'Shape B, 1 stroke',
+      'Shape C, 1 stroke',
+      'Shape D, 2 strokes',
+      'Shape E, empty',
+    ])
+    expect(line()).toBeNull()
     expect(screen.queryByRole('button', { name: 'Put it back' })).toBeNull()
+  })
+
+  it('hides the way back while the morph is full, and reaches a drawing behind it', () => {
+    open()
+    fireEvent.click(button('+ Add keyframe'))
+    draw(pad('Shape C'), 40)
+    fireEvent.click(button('Remove Shape C'))
+    for (let i = 0; i < 6; i++) fireEvent.click(button('+ Add keyframe'))
+    expect(padNames()).toHaveLength(8)
+    /* no room to put one back: the offer is not made, rather than made and refused */
     expect(document.querySelector('.morph-removed')).toBeNull()
+    /* making room with a pad nobody drew in: that pad has nothing to lose, so it does not stand
+       in front of the drawing waiting — which is the one that comes back */
+    fireEvent.click(button('Remove Shape H'))
+    expect(said()).toBe(
+      'Shape H removed: nothing was drawn in it, so there is nothing to put back.',
+    )
+    expect(document.querySelector('.morph-removed')?.textContent).toBe(
+      'Shape C removed — Put it back',
+    )
+    expect(document.activeElement).toBe(button('Put it back'))
+    fireEvent.click(button('Put it back'))
+    expect(padNames()).toHaveLength(8)
+    expect(padNames()[2]).toBe('Shape C, 1 stroke')
+    expect(document.querySelector('.morph-removed')).toBeNull()
+    /* and with nothing waiting, focus after removing an empty pad goes to + Add keyframe, never
+       to the next pad's ✕ */
+    fireEvent.click(button('Remove Shape H'))
+    expect(document.activeElement).toBe(button('+ Add keyframe'))
+  })
+
+  it('puts a keyframe taken out back where it stands in the order turned round', () => {
+    const { marks } = recordCanvases()
+    open()
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('+ Add keyframe'))
+    draw(pad('Shape C'), 40)
+    draw(pad('Shape D'), 30)
+    draw(pad('Shape D'), 60)
+    /* A the square in Sky, B the star in Sky, C a line in Coral, D two lines in Gold */
+    fireEvent.click(button('Remove Shape B'))
+    fireEvent.click(button('⇄ Reverse'))
+    fireEvent.click(button('Put it back'))
+    /* A B C D turned round is D C B A: the star third, not second where it stood before */
+    expect(padNames()).toEqual([
+      'Shape A, 2 strokes',
+      'Shape B, 1 stroke',
+      'Shape C, 1 stroke',
+      'Shape D, 1 stroke',
+    ])
+    expect(marks(pad('Shape C'))[0].points).toBe(PRESETS.star[0].points.length)
+    expect(marks(pad('Shape D'))[0].points).toBe(PRESETS.square[0].points.length)
+    expect(
+      ['Gold', 'Coral', 'Sky', 'Sky'].map((c, i) => pressed(`Shape ${'ABCD'[i]} tint: ${c}`)),
+    ).toEqual(['true', 'true', 'true', 'true'])
   })
 
   it('runs a preset from A on, adding keyframes it needs and never taking one away', () => {

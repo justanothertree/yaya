@@ -2417,25 +2417,25 @@ preset looks like a blob rather than a morph.
 unchanged, Square → Star, until somebody presses + Add keyframe. The calls below were ambiguous in
 the brief; each has a default that is built, and each can be changed without touching the others.
 
-| #   | What                                         | State                                                      |
-| --- | -------------------------------------------- | ---------------------------------------------------------- |
-| 37a | Shape B's default tint                       | **Default: Sky, the same as A.** Open.                     |
-| 37b | Swap, once there are more than two           | **Default: it becomes ⇄ Reverse.** Open.                   |
-| 37c | How long "Put it back" is offered            | **Default: until the next change to the keyframes.** Open. |
-| 37d | What a preset may change                     | **Default: drawings only, and it only ever adds.** Open.   |
-| 37e | The colour of a step to or from an empty pad | **Default: the inked side's tint, all the way.** Open.     |
-| 37f | Whether choosing a tint is undoable          | **Default: no, it is not in a pad's Undo.** Open.          |
-| 37g | The melt fields on the GPU                   | **Built: one texture array sized for eight.**              |
-| 37h | The filmstrip at 834 frames                  | **Built: lazy painting. Opening it still costs.** Open.    |
-| 37i | The GIF's size and its frame ceiling         | **Default: 240 px, at most 240 pictures.** Open.           |
-| 37j | Which frames a thinned GIF keeps             | **Default: every drawing, the rest evenly.** Open.         |
-| 37k | A GIF of a morph faster than 50 fps          | **Default: it plays at 50, and says so.** Open.            |
-| 37l | The sheet's cell size and frame order        | **Default: 128 px, every frame once.** Open.               |
-| 37m | What the files are called                    | **Default: keys, frames, style, mode.** Open.              |
-| 37n | Drawn on the CPU, not read from the stage    | **Default: the filmstrip's look, no glow.** Open.          |
-| 37o | On the main thread, not in a worker          | **Built: sliced; finish() still blocks.** Open.            |
-| 37p | A still stretch past 655 s in a GIF          | **Built: cut to 655 s, said after.** Open.                 |
-| 37q | Drawing on while an export runs              | **Default: the file is the morph at the press.** Open.     |
+| #   | What                                         | State                                                    |
+| --- | -------------------------------------------- | -------------------------------------------------------- |
+| 37a | Shape B's default tint                       | **Default: Sky, the same as A.** Open.                   |
+| 37b | Swap, once there are more than two           | **Default: it becomes ⇄ Reverse.** Open.                 |
+| 37c | How long "Put it back" is offered            | **Default: until it is put back.** Open.                 |
+| 37d | What a preset may change                     | **Default: drawings only, and it only ever adds.** Open. |
+| 37e | The colour of a step to or from an empty pad | **Default: the inked side's tint, all the way.** Open.   |
+| 37f | Whether choosing a tint is undoable          | **Default: no, it is not in a pad's Undo.** Open.        |
+| 37g | The melt fields on the GPU                   | **Built: one texture array sized for eight.**            |
+| 37h | The filmstrip at 834 frames                  | **Built: lazy painting. Opening it still costs.** Open.  |
+| 37i | The GIF's size and its frame ceiling         | **Default: 240 px, at most 240 pictures.** Open.         |
+| 37j | Which frames a thinned GIF keeps             | **Default: every drawing, the rest evenly.** Open.       |
+| 37k | A GIF of a morph faster than 50 fps          | **Default: it plays at 50, and says so.** Open.          |
+| 37l | The sheet's cell size and frame order        | **Default: 128 px, every frame once.** Open.             |
+| 37m | What the files are called                    | **Default: keys, frames, style, mode.** Open.            |
+| 37n | Drawn on the CPU, not read from the stage    | **Default: the filmstrip's look, no glow.** Open.        |
+| 37o | On the main thread, not in a worker          | **Built: sliced; finish() still blocks.** Open.          |
+| 37p | A still stretch past 655 s in a GIF          | **Built: cut to 655 s, said after.** Open.               |
+| 37q | Drawing on while an export runs              | **Default: the file is the morph at the press.** Open.   |
 
 **37a.** B opens in Sky so the toy opens exactly as it did. Every new keyframe takes the swatch
 after the last pad's (C Coral, D Gold, …), so the blend shows the moment there are three. The
@@ -2445,12 +2445,20 @@ alternative is B in Coral from the start, which shows the blend at once and chan
 round, each drawing taking its tint and its Undo. "Swap" for eight drawings would not say which.
 
 **37c.** Removing a keyframe offers "Shape C removed — Put it back" after the pads, which restores
-the drawing, its Undo, its tint and its place. It lasts until the next add, move, remove, put back
-or a preset that adds a keyframe; drawing, Undo, tints and Reverse do not end it. Focus moves to
-Put it back after a removal, to the pad's ✕ after putting back, to the same arrow after a move (the
-other once it hits the end), and to the new pad's ✕ when + Add keyframe switches itself off at
-eight. The alternative is an offer that lasts until the room is left, which can restore a drawing
-into a place that has changed under it.
+the drawing, its Undo, its tint and its place. Every keyframe removed waits, newest first ("Shape C
+removed (2 waiting) — Put it back"), until it is put back or the room is left; nothing else ends
+the offer. Its place is clamped to the end if the list has shrunk, ⇄ Reverse turns the waiting
+places round with the pads, and the line is hidden while the morph holds eight, returning when one
+is removed. A pad nobody drew in, with nothing to undo, is not kept: it has nothing to lose, and
+kept, it would stand in front of a drawing waiting behind a full morph. Focus moves to Put it back
+after a removal (+ Add keyframe if nothing is waiting), to the pad's ✕ after putting back, to the
+same arrow after a move (the other once it hits the end), and to the new pad's ✕ when + Add
+keyframe switches itself off at eight. **This replaced** an offer that ended at the next add, move,
+remove or preset, on the reasoning that a place among other keyframes is a guess: the review
+measured a drawing of two strokes removed and then + Add keyframe pressed, which left no way back
+to it and said nothing. A drawing put back in a changed place is one arrow from where it belongs;
+a drawing lost is gone. **Alternatives:** a list naming each removed drawing to choose from; or a
+cap on how many wait (none is set: a removed pad is its strokes and its Undo, which is small).
 
 **37d.** A preset sets the drawings from A on and adds keyframes when it needs more. It never
 removes one and never changes a tint: a tint is the person's choice, a preset is a drawing.

@@ -314,6 +314,8 @@ describe('the morph on a GPU, through several drawings', () => {
     expect(opened).toBeGreaterThan(0)
     for (let i = 0; i < 6; i++) fireEvent.click(button('+ Add keyframe'))
     fireEvent.click(button('Melt'))
+    /* a drawing to put back: a pad nobody drew in is not kept */
+    draw('Shape C')
     for (let i = 0; i < 6; i++) fireEvent.click(button('Remove Shape C'))
     fireEvent.click(button('Put it back'))
     expect(g.made()).toBe(opened)

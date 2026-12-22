@@ -9,8 +9,10 @@ import {
   putBack,
   removeKey,
   reverseKeys,
+  reverseRemoved,
   tintAt,
   type Key,
+  type Removed,
 } from './morphKeys'
 import { addStroke, clearPad, padOf, undo } from './morphPad'
 import { PALETTE, mixTint, swatch } from './morphTint'
@@ -146,6 +148,39 @@ describe('reversing the order', () => {
     expect(undo(back[2].pad).strokes).toEqual(keys[2].pad.strokes)
     /* the middle of an odd number swaps with itself: no change, nothing to undo for it */
     expect(back[1]).toBe(keys[1])
+  })
+
+  it('turns the places of keyframes waiting to be put back round with them', () => {
+    /* what stands where: the drawing and its tint, which is what reverseKeys moves */
+    const look = (keys: readonly Key[]) => keys.map((k) => [k.pad.strokes, k.tint])
+    const allBack = (keys: readonly Key[], waiting: readonly Removed[]) =>
+      waiting.reduceRight((ks, r) => putBack(ks, r), keys)
+    let tried = 0
+    /* every way of taking one, two or three keyframes out of three to eight — with a new
+       keyframe drawn in between, or not — then Reverse, then putting them all back: the order
+       must be the turned round order of putting them back without Reverse */
+    for (let count = 3; count <= MAX_KEYS; count++) {
+      const walk = (keys: readonly Key[], waiting: readonly Removed[], added: boolean) => {
+        if (waiting.length > 0) {
+          const turned = allBack(reverseKeys(keys), reverseRemoved(waiting, keys.length))
+          expect(look(turned)).toEqual(look(allBack(keys, waiting)).reverse())
+          tried++
+        }
+        if (waiting.length === 3) return
+        for (let i = 0; i < keys.length; i++) {
+          const out = removeKey(keys, i)
+          if (out) walk(out.keys, [...waiting, out.removed], added)
+        }
+        /* a drawing added after the first removal, its own ink and tint, so it cannot pass for
+           anything else */
+        if (!added && waiting.length === 1 && keys.length < MAX_KEYS) {
+          const fresh: Key = { id: 900 + tried, pad: padOf([stroke(60 + tried)]), tint: 5 }
+          walk([...keys, fresh], waiting, true)
+        }
+      }
+      walk(keysOf(count), [], false)
+    }
+    expect(tried).toBeGreaterThan(1000)
   })
 
   it('is a swap of two', () => {
