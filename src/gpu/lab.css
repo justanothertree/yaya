@@ -89,6 +89,16 @@ html:has(.lab) {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* ⚠️ A SCORE THAT CAN TURN INTO A SENTENCE WRAPS. nowrap keeps a figure in one piece, and a line
+   that cannot wrap is as wide as its words however narrow the phone: the toy's column takes its
+   width from it, the canvas follows the column, and the page scrolls sideways (a touch phone zooms
+   out to fit it instead). At 320 Crossing's wreck took the toy 371 px past the room and its canvas
+   from 270 to 641, and eight more toys' longest lines ran 17 to 76 px past (fitNarrow.test.tsx
+   lists them). In a row that wraps this changes nothing until the line alone is wider than the
+   row, which is the one case nowrap got wrong. As .nono-score, further down. */
+.lab-score.lab-sentence {
+  white-space: normal;
+}
 .lab-text input {
   min-width: 9rem;
   max-width: 100%;

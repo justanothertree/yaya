@@ -319,7 +319,7 @@ export function CrittersDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
-          <span className="lab-score" aria-live="polite">
+          <span className="lab-score lab-sentence" aria-live="polite">
             {mode === 'race'
               ? `Generation ${generation} · leader ${leader.toFixed(2)} m${best !== null ? ` · record ${best.toFixed(2)} m` : ''}`
               : `👑 The champion${best !== null ? ` · ${best.toFixed(2)} m` : ''}`}

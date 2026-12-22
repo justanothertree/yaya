@@ -331,7 +331,7 @@ export function StrutDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn btn-ghost" onClick={restart}>
             ⏮ From the start
           </button>
-          <span className="lab-score" aria-live="polite">
+          <span className="lab-score lab-sentence" aria-live="polite">
             {finished !== null
               ? `🏁 the flag in ${finished.toFixed(1)} bars`
               : `${Math.max(0, walked).toFixed(1)} / ${FINISH} m`}

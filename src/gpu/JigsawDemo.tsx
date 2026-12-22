@@ -520,7 +520,7 @@ export function JigsawDemo({ running, setRunning, onAdapter }: Props) {
       )}
       {live && (
         <div className="lab-controls">
-          <span className="lab-score" aria-live="polite">
+          <span className="lab-score lab-sentence" aria-live="polite">
             {shown.placed}/{shown.total} in place · ⏱ {clock(shown.seconds)}
             {best ? ` · best ${clock(best)}` : ''}
           </span>

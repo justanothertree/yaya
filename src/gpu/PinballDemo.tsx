@@ -361,7 +361,7 @@ export function PinballDemo({ running, setRunning, onAdapter }: Props) {
             </button>
           </div>
           {mode === 'play' && (
-            <span className="lab-score" aria-live="polite">
+            <span className="lab-score lab-sentence" aria-live="polite">
               {s.over
                 ? `Game over: ${s.score.toLocaleString()}${s.score > 0 && s.score >= record ? ' — a best for this table!' : ''}`
                 : `${s.score.toLocaleString()} · ball ${4 - s.balls} of 3`}
