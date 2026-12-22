@@ -54,6 +54,10 @@ type Props = {
   /** every change of phase, for a demo with controls that work without a GPU and want to say so
    *  under the stage (the Morph's pads and filmstrip) */
   onPhase?: (phase: Phase) => void
+  /** the corner's frame rate, on unless a demo says otherwise. ⚠️ It counts this loop's ticks, which
+   *  is the drawing rate only for a demo that draws on every one; the Morph draws when its frame
+   *  changes, so on its stage it read "60 fps" beside a Speed control saying "12 fps". */
+  showFps?: boolean
   onPointerDown?: PointerEventHandler<HTMLCanvasElement>
   onPointerMove?: PointerEventHandler<HTMLCanvasElement>
   onPointerUp?: PointerEventHandler<HTMLCanvasElement>
@@ -68,6 +72,7 @@ export function LabStage({
   onAdapter,
   onLive,
   onPhase,
+  showFps = true,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -247,7 +252,7 @@ export function LabStage({
           <Explain phase={phase} onRetry={() => setBoot((b) => b + 1)} />
         </div>
       )}
-      {live && running && fps !== null && (
+      {showFps && live && running && fps !== null && (
         <span className="lab-fps" aria-hidden>
           {fps} fps
         </span>

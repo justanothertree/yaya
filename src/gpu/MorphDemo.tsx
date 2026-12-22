@@ -282,6 +282,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         running={running}
         onAdapter={onAdapter}
         onPhase={setPhase}
+        showFps={false}
         make={async ({ device, context, format, canvas }) => {
           const e = await createMorph(device, context, format, canvas, INK)
           const { pair: p, t: tNow, style: s } = now.current

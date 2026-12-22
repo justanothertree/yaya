@@ -10,9 +10,10 @@
  * one is due. Counting `frame()` calls instead would count LabStage's own loop asking sixty times a
  * second, which draws nothing and is not what the veil is about.
  */
-import { act, cleanup, render, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LabStage } from './LabStage'
 import { MorphDemo } from './MorphDemo'
 
 type Stub = { draws: number; frame(): void }
@@ -130,5 +131,30 @@ describe('the morph on a GPU', () => {
     expect(readout()).not.toBe(at)
     /* … and nothing more is put to a device that has said it is broken */
     expect(e.draws).toBe(drawn)
+  })
+
+  it('carries no fps badge, because it draws when its frame changes and its Speed says how often', async () => {
+    fakeGpu()
+    render(<Room start />)
+    await waitFor(() => expect(veil()).toBeNull())
+    wait(1000)
+    expect(document.querySelector('.lab-fps')).toBeNull()
+    expect(screen.getByText('12 fps')).toBeTruthy()
+  })
+})
+
+describe('LabStage', () => {
+  it('still shows the loop’s rate for a toy that draws every frame', async () => {
+    fakeGpu()
+    render(
+      <LabStage
+        label="a toy that draws every frame"
+        running
+        make={async () => ({ frame() {}, destroy() {} })}
+      />,
+    )
+    await waitFor(() => expect(veil()).toBeNull())
+    wait(1000)
+    expect(document.querySelector('.lab-fps')?.textContent).toMatch(/^\d+ fps$/)
   })
 })
