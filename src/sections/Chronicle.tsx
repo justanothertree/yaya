@@ -59,6 +59,8 @@ import { daysText, maskOn } from '../chronicle/weekdays'
 import { Timer } from '../chronicle/Timer'
 import { latestOnly } from '../chronicle/latest'
 import { dayAsked } from '../chronicle/dayLink'
+import { TREE_OPEN, treeAsked } from '../chronicle/treeLink'
+import { TreeOfLife } from '../chronicle/TreeOfLife'
 import { Friends } from '../chronicle/Friends'
 import { Sharing } from '../chronicle/Sharing'
 import { Looking } from '../chronicle/Looking'
@@ -142,7 +144,7 @@ type View = {
  * see docs/2026-10-23-chronicle-friends-timeline.sql. The Journal is the newest, and the only one
  * that is a way into the others: each row opens its sitting on the Day half.
  */
-type Half = 'day' | 'aims' | 'journal' | 'friends'
+type Half = 'day' | 'aims' | 'journal' | 'friends' | 'tree'
 
 /**
  * The questions the room answers, which used to be answered at once.
@@ -162,7 +164,14 @@ const HALVES: Array<[Half, string, string]> = [
    */
   ['journal', 'Journal', 'what you wrote'],
   ['friends', 'Friends', 'what they have been up to'],
+  /**
+   * ⚠️ LAST, AND ONLY WHERE `TREE_OPEN` SAYS SO: the development build, until the branch writers
+   * and the switch are applied (OPEN-DECISIONS §35l). Filtered out below rather than added here
+   * conditionally, so the list reads the same either way.
+   */
+  ['tree', 'Tree', 'where it all grows'],
 ]
+const SHOWN = TREE_OPEN ? HALVES : HALVES.filter(([id]) => id !== 'tree')
 
 const VIEWS: View[] = [
   {
@@ -329,9 +338,13 @@ export function Chronicle({
    * Read again on a hash change, so a second link works while the room is already open.
    */
   const [asked, setAsked] = useState<string | null>(() => dayAsked(window.location.hash))
-  const [half, setHalf] = useState<Half>(() => (asked ? 'day' : 'aims'))
+  const [half, setHalf] = useState<Half>(() =>
+    asked ? 'day' : TREE_OPEN && treeAsked(window.location.hash) ? 'tree' : 'aims',
+  )
   useEffect(() => {
     const onHash = () => {
+      /* the tree's address names no branch, and nothing else is read from it (treeLink.ts) */
+      if (TREE_OPEN && treeAsked(window.location.hash)) return setHalf('tree')
       const d = dayAsked(window.location.hash)
       if (!d) return
       setAsked(d)
@@ -1280,8 +1293,8 @@ export function Chronicle({
        * for a screen reader and lies to it about what it holds. Two pressed buttons is what this
        * is, so that is what it says.
        */}
-      <div className="chron-halves">
-        {HALVES.map(([id, label, hint]) => {
+      <div className={'chron-halves' + (SHOWN.length > 4 ? ' is-five' : '')}>
+        {SHOWN.map(([id, label, hint]) => {
           /**
            * ⚠️ WHAT IS DUE, ON THE BUTTON THAT LEADS TO IT. This is the Today tab's own count,
            * moved up one level: the same `counts` the horizon strip draws, never a second sum,
@@ -1367,6 +1380,8 @@ export function Chronicle({
        * filter rather than a second navigation. Splitting them would leave a horizon chooser on
        * screen with nothing on screen for it to choose between.
        */}
+      {TREE_OPEN && half === 'tree' && <TreeOfLife />}
+
       {half === 'friends' && (
         <>
           {/* ⚠️ THE SWITCH SITS ABOVE THE LIST IT GOVERNS. This is the screen that is empty
