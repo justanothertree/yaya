@@ -2397,7 +2397,7 @@ finish; each is Evan's to change.
 | 40f | Step only while paused                                        | **Default kept: yes**, as Life does.                                                                    |
 | 40g | How hard it works a GPU                                       | **Default kept: 65,536 cells at most, 2 steps a frame**, up to 6; one frame on the GPU at a time.       |
 | 40h | "133 toys" in three files outside this change                 | **Left alone (out of scope)**; one short now. See below.                                                |
-| 40i | The fps badge counts the loop, not frames the GPU got         | **Left alone**: LabStage is shared. On a GPU that cannot keep up, it reads high. See below.             |
+| 40i | The fps badge, on a GPU that cannot keep up                   | **Fixed, additively**: a toy may say a frame was skipped; only Lenia does. See below.                   |
 
 **40a.** The brief's example was a Gray-Scott coral painter, and Growth already is one: coral,
 cells, worms and mazes, a feed/kill map, palettes, seed and erase dabs. A second would duplicate
@@ -2517,8 +2517,11 @@ so the next toy cannot make it wrong. Three more sentences call the Lab "a 133-b
 `src/lab/social/gate.ts`. They are outside this change's scope and are now one short. The Lab's
 own "All" button counts for itself and reads 134.
 
-**40i.** LabStage's fps badge counts how often its loop calls the toy, and since 40g a running frame
-is skipped while the last is still on the GPU. On a GPU that cannot keep up, the badge therefore
-reads high. On SwiftShader it said 28 fps while 4 frames reached the GPU in 5 s. Two fixes are
-possible. A toy's `frame` could say whether it drew, which changes LabStage's contract, shared by
-every toy. Or the badge could go. Both are out of this change's scope.
+**40i.** LabStage's fps badge counted how often its loop called the toy, and since 40g a running
+frame is skipped while the last is still on the GPU. On a GPU that cannot keep up, the badge
+therefore read high: on SwiftShader it said 28 fps while 4 frames reached the GPU in 5 s, and 19
+fps at 1440 and 2x while 24 frames reached it in 30 s. That misleads anybody judging whether Speed
+is set too high. A review pointed out the fix needs no other toy to change. A toy's `frame` may now
+answer `false` for a frame it skipped, and the badge counts only the rest. Every other toy answers
+nothing and is counted exactly as before. A temporary type that refused any answer but nothing or
+`false` showed only Lenia's `frame` answering anything at all.

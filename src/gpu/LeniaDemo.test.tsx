@@ -38,6 +38,8 @@ type Stub = {
   destroyed: boolean
 }
 const engines = vi.hoisted(() => [] as Stub[])
+/** when set, the stub's GPU is behind: every other running frame is skipped, as the engine does */
+const behind = vi.hoisted(() => ({ on: false }))
 const GRID = { cols: 100, rows: 80 }
 
 vi.mock('./leniaEngine', () => ({
@@ -64,6 +66,7 @@ vi.mock('./leniaEngine', () => ({
       frame: (running: boolean, input: LeniaInput) => {
         s.frames.push({ running, input: { ...input } })
         s.log.push(running ? 'frame+' : 'frame')
+        return !(behind.on && running && s.frames.length % 2 === 0)
       },
       destroy: () => (s.destroyed = true),
     }
@@ -119,6 +122,7 @@ async function open(start = false) {
 
 beforeEach(() => {
   engines.length = 0
+  behind.on = false
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
 })
 afterEach(() => {
@@ -390,6 +394,24 @@ describe('the Lenia room', () => {
     )
     await open()
     expect(hint()).not.toMatch(/Keys/)
+  })
+
+  it('counts in its fps the frames that reached the GPU, not the loop’s ticks', async () => {
+    // the clock the loop is stamped with and the one it measures by must be the same fake one
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] })
+    const fps = async () => {
+      await open(true)
+      act(() => vi.advanceTimersByTime(1200))
+      const n = Number(/\d+/.exec(document.querySelector('.lab-fps')!.textContent!)![0])
+      cleanup()
+      return n
+    }
+    const all = await fps()
+    behind.on = true
+    const half = await fps()
+    // a loop at the display's rate, and a GPU that took every other frame of it
+    expect(all).toBeGreaterThan(50)
+    expect(half / all).toBeCloseTo(0.5, 1)
   })
 
   it('lets go of its engine when it leaves', async () => {
