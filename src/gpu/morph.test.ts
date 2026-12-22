@@ -741,6 +741,7 @@ describe('what the GPU is handed', () => {
   })
 
   it('writes every field of the uniform where the shader will look for it', () => {
+    /* every field something other than its default, so a field written nowhere cannot pass */
     const p: MorphParams = {
       colour: [0.75, 0.5, 0.25],
       scale: [0.625, 0.875],
@@ -751,6 +752,9 @@ describe('what the GPU is handed', () => {
       px: 0.0078125,
       style: 'melt',
       n: 256,
+      step: 5,
+      layerA: 3,
+      layerB: 7,
     }
     const v = new DataView(packMorph(p))
     const f = (name: keyof typeof MORPH, k = 0) => v.getFloat32(MORPH[name] + 4 * k, true)
@@ -760,7 +764,7 @@ describe('what the GPU is handed', () => {
     expect([f('t'), f('bulge'), f('inkA'), f('inkB'), f('px')]).toEqual([
       -0.0625, 0.1875, 0.5, 0.25, 0.0078125,
     ])
-    expect([u('style'), u('n')]).toEqual([1, 256])
+    expect([u('style'), u('n'), u('step'), u('layerA'), u('layerB')]).toEqual([1, 256, 5, 3, 7])
     expect(new DataView(packMorph({ ...p, style: 'glide' })).getUint32(MORPH.style, true)).toBe(0)
   })
 
@@ -775,6 +779,9 @@ describe('what the GPU is handed', () => {
       px: 0.0078125,
       style: 'glide',
       n: 256,
+      step: 0,
+      layerA: 0,
+      layerB: 1,
     }
     const into = new ArrayBuffer(MORPH.bytes)
     packMorph(p, into)
@@ -791,6 +798,10 @@ describe('what the GPU is handed', () => {
 
   it('bakes with the same FAR as the field on the CPU, so an empty drawing reads the same', () => {
     expect(Number(/const FAR = ([\d.]+);/.exec(shader)?.[1])).toBe(FAR)
+  })
+
+  it('steps through the buffer by the same POINTS a side as the CPU packs', () => {
+    expect(Number(/const POINTS = (\d+)u;/.exec(shader)?.[1])).toBe(POINTS)
   })
 
   it('fits the square on any stage, centred, a unit across as many pixels as a unit down', () => {

@@ -4,30 +4,48 @@ import {
   MORPH_POINT,
   POINTS,
   POINT_FLOATS,
+  TRANSITION_FLOATS,
   fitSquare,
+  keySource,
+  meltLayers,
   packMorph,
   packPairs,
   type MorphParams,
   type Pair,
   type Style,
 } from './morph'
+import { MAX_KEYS } from './morphClock'
+import type { Rgb } from './morphTint'
 
 /**
- * The morph on the GPU. Everything it is shown arrives through two calls — `setPair` when a
- * drawing changes and `show` when the frame or the style does — and `frame` draws only if one of
- * them (or the stage's size) changed anything, so a paused morph, or a playing one between its
- * frames, costs a comparison and nothing else.
+ * The morph on the GPU. Everything it is shown arrives through two calls — `setPairs` when a
+ * drawing changes and `show` when the frame does — and `frame` draws only if one of them (or the
+ * stage's size) changed anything, so a paused morph, or a playing one between its frames, costs a
+ * comparison and nothing else.
  *
  * ⚠️ NOTHING HERE OUTLIVES A DEVICE, AND NOTHING NEEDS TO. The drawings live in React state
- * (morphPad.ts), so LabStage's Try again builds a new one of these from the same pair and nobody
+ * (morphPad.ts), so LabStage's Try again builds a new one of these from the same pairs and nobody
  * loses a stroke.
+ *
+ * ⚠️ AND EVERYTHING IT ALLOCATES, IT ALLOCATES ONCE, FOR THE MOST DRAWINGS A MORPH CAN HAVE. Room
+ * for MAX_KEYS − 1 steps of points (56 KB) and a field for each of MAX_KEYS drawings (one texture
+ * array, eight 256² r16float layers: 1 MB). Adding or taking away a keyframe makes and frees
+ * nothing on the GPU — it changes what is written into those, and which step a frame reads — so
+ * there is no way for a keyframe to leak a texture, and `destroy` frees the same three objects
+ * whatever happened before it. The price is the memory of eight fields with two in use; a megabyte,
+ * against a stage whose own canvas is several.
+ *
+ * ⚠️ ONE TEXTURE ARRAY, NOT A TEXTURE PER DRAWING, so one bind group serves every step: the step
+ * picks its two layers with two numbers in the uniform. A texture per drawing needs either eight
+ * bindings (two of them read) or a bind group per step, rebuilt whenever the drawings change.
  */
 export type MorphEngine = {
-  /** the drawings changed: both sides' points go up once, and melt's fields are re-baked the next
-   *  time melt is drawn */
-  setPair(pair: Pair): void
-  /** the frame to show (t, eased) and how; a change of either is what makes the next frame draw */
-  show(t: number, style: Style): void
+  /** the drawings changed: every step's points go up at once, and each drawing whose points moved
+   *  has its field re-baked the next time melt is drawn */
+  setPairs(pairs: readonly Pair[]): void
+  /** the frame to show — a step, its t (eased), the style and the tint — and a change of any of
+   *  them is what makes the next frame draw */
+  show(step: number, t: number, style: Style, colour: Rgb): void
   /** draw, if anything has changed since the last time */
   frame(): void
   /** the canvas changed size; its width and height are already the new ones */
@@ -39,8 +57,10 @@ export type MorphEngine = {
  *  is not without a feature; half floats hold a distance of up to 4 to about a 2,000th. */
 export const FIELD = 256
 const FIELD_FORMAT: GPUTextureFormat = 'r16float'
+/** the most steps a morph has, and so the room the points buffer is made with */
+const MAX_STEPS = MAX_KEYS - 1
 
-/** the stage's own dark (lab.css, `.lab-stage`'s #05050d), so a clear and the box behind agree */
+/** the stage's own dark (lab.css, `.lab-stage`'s 5,5,13), so a clear and the box behind agree */
 export const STAGE = { r: 5 / 255, g: 5 / 255, b: 13 / 255, a: 1 } as const
 
 /**
@@ -58,7 +78,6 @@ export async function createMorph(
   context: Pick<GPUCanvasContext, 'getCurrentTexture'>,
   format: GPUTextureFormat,
   canvas: Pick<HTMLCanvasElement, 'width' | 'height'>,
-  colour: readonly [number, number, number],
 ): Promise<MorphEngine> {
   const module = device.createShaderModule({ label: 'morph', code })
   const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT
@@ -68,15 +87,18 @@ export async function createMorph(
   ]
   /* ⚠️ TWO LAYOUTS, because a bake writes INTO a field: binding that field's texture to the same
      pass as well is a usage conflict, and the pass fails validation. So the bake sees only the
-     points, and the draws see the points and both fields. */
+     points, and the draws see the points and the fields. */
   const bakeLayout = device.createBindGroupLayout({ label: 'morph bake', entries: shared })
   const drawLayout = device.createBindGroupLayout({
     label: 'morph draw',
     entries: [
       ...shared,
       { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-      { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      {
+        binding: 3,
+        visibility: GPUShaderStage.FRAGMENT,
+        texture: { sampleType: 'float', viewDimension: '2d-array' },
+      },
     ],
   })
   const pipeline = (
@@ -104,25 +126,26 @@ export async function createMorph(
     size: MORPH.bytes,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   })
-  /* room for the most points a pair can have, both sides: 8 KB, sized once */
+  /* room for every step a morph can have, both sides of each: 56 KB, sized once */
   const points = device.createBuffer({
     label: 'morph points',
-    size: 2 * POINTS * MORPH_POINT.bytes,
+    size: MAX_STEPS * 2 * POINTS * MORPH_POINT.bytes,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
   })
-  const fieldTexture = (side: string) =>
-    device.createTexture({
-      label: `morph field ${side}`,
-      size: [FIELD, FIELD],
-      format: FIELD_FORMAT,
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-    })
-  const fields = [fieldTexture('A'), fieldTexture('B')]
-  const fieldViews = fields.map((f) => f.createView())
+  const fields = device.createTexture({
+    label: 'morph fields',
+    size: [FIELD, FIELD, MAX_KEYS],
+    format: FIELD_FORMAT,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+  })
+  /* one view per layer to bake into, and one of the whole array to read from */
+  const layerViews = Array.from({ length: MAX_KEYS }, (_, j) =>
+    fields.createView({ dimension: '2d', baseArrayLayer: j, arrayLayerCount: 1 }),
+  )
   const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' })
 
-  /* ⚠️ BOTH BIND GROUPS ARE BUILT HERE, ONCE: nothing they hold depends on the canvas's size or on
-     the drawings, which change only the buffers' contents. (The Kaleidoscope builds one a frame.) */
+  /* ⚠️ BOTH BIND GROUPS ARE BUILT HERE, ONCE: nothing they hold depends on the canvas's size, on
+     the drawings or on how many there are, which change only what is written into the buffers. */
   const bakeGroup = device.createBindGroup({
     layout: bakeLayout,
     entries: [
@@ -136,19 +159,18 @@ export async function createMorph(
       { binding: 0, resource: { buffer: uniform } },
       { binding: 1, resource: { buffer: points } },
       { binding: 2, resource: sampler },
-      { binding: 3, resource: fieldViews[0] },
-      { binding: 4, resource: fieldViews[1] },
+      { binding: 3, resource: fields.createView({ dimension: '2d-array' }) },
     ],
   })
 
   /* the passes' descriptors, kept and reused: only the screen's view is new each frame, and that
-     is WebGPU's to hand out. It starts as a field's view only to have the right type until then. */
-  const bakePasses: GPURenderPassDescriptor[] = fieldViews.map((view) => ({
+     is WebGPU's to hand out. It starts as a layer's view only to have the right type until then. */
+  const bakePasses: GPURenderPassDescriptor[] = layerViews.map((view) => ({
     label: 'morph bake',
     colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }],
   }))
   const screen: GPURenderPassColorAttachment = {
-    view: fieldViews[0],
+    view: layerViews[0],
     clearValue: STAGE,
     loadOp: 'clear',
     storeOp: 'store',
@@ -156,6 +178,7 @@ export async function createMorph(
   const screenPass: GPURenderPassDescriptor = { label: 'morph', colorAttachments: [screen] }
 
   /* the uniform's values, changed in place, and the one buffer they are packed into */
+  const colour: [number, number, number] = [0, 0, 0]
   const params: MorphParams = {
     colour,
     scale: [1, 1],
@@ -166,13 +189,23 @@ export async function createMorph(
     px: 0,
     style: 'glide',
     n: 0,
+    step: 0,
+    layerA: 0,
+    layerB: 1,
   }
   const staging = new ArrayBuffer(MORPH.bytes)
-  const pointStaging = new Float32Array(2 * POINTS * POINT_FLOATS)
+  const pointStaging = new Float32Array(MAX_STEPS * TRANSITION_FLOATS)
+
+  /* every step's numbers, per edit, so `show` only copies: no allocation per frame */
+  let pairs: readonly Pair[] = []
+  const layers = new Uint32Array(MAX_STEPS * 2)
+  /** each layer's drawing as last baked — a drawing whose points match is not baked again — where
+   *  it is in the buffer (-1: an empty pad, never melted from), and whether it is out of date */
+  const baked = Array.from({ length: MAX_KEYS }, () => new Float32Array(POINTS * POINT_FLOATS))
+  const source = new Int32Array(MAX_KEYS).fill(-1)
+  const stale = new Uint8Array(MAX_KEYS).fill(1)
 
   let dirty = true
-  /** the fields are of an older pair than the points: bake before melt next draws */
-  let stale = true
   let gone = false
 
   function fit() {
@@ -182,22 +215,38 @@ export async function createMorph(
   }
   fit()
 
+  /** the step on show's own numbers into the uniform's values */
+  function aim(step: number) {
+    const s = Math.max(0, Math.min(pairs.length - 1, step))
+    const p = pairs[s]
+    params.step = s
+    params.n = p ? p.n : 0
+    params.inkA = p ? p.inkA : 0
+    params.inkB = p ? p.inkB : 0
+    params.bulge = p ? p.bulge : 0
+    params.layerA = layers[2 * s]
+    params.layerB = layers[2 * s + 1]
+  }
+
   function frame() {
     if (gone || !dirty || canvas.width === 0 || canvas.height === 0) return
     dirty = false
     device.queue.writeBuffer(uniform, 0, packMorph(params, staging))
     const encoder = device.createCommandEncoder({ label: 'morph frame' })
-    /* baked lazily: a person who never opens Melt never pays for a field */
-    if (params.style === 'melt' && stale) {
-      bakePasses.forEach((desc, side) => {
-        const pass = encoder.beginRenderPass(desc)
+    /* baked lazily, and only the drawings whose points moved: a person who never opens Melt never
+       pays for a field, and a stroke on one pad re-bakes that pad's field and no other */
+    if (params.style === 'melt') {
+      for (let j = 0; j < MAX_KEYS; j++) {
+        if (!stale[j] || source[j] < 0) continue
+        const pass = encoder.beginRenderPass(bakePasses[j])
         pass.setPipeline(bake)
         pass.setBindGroup(0, bakeGroup)
-        /* the first instance says which drawing: the shader reads it as the side */
-        pass.draw(3, 1, 0, side)
+        /* ⚠️ THE FIRST INSTANCE SAYS WHICH DRAWING: where its points start in the buffer. The
+           uniform holds the step on show, one value for every pass in this submit */
+        pass.draw(3, 1, 0, source[j])
         pass.end()
-      })
-      stale = false
+        stale[j] = 0
+      }
     }
     screen.view = context.getCurrentTexture().createView()
     const pass = encoder.beginRenderPass(screenPass)
@@ -217,20 +266,45 @@ export async function createMorph(
   }
 
   return {
-    setPair(pair) {
+    setPairs(next) {
       if (gone) return
-      device.queue.writeBuffer(points, 0, packPairs([pair], pointStaging))
-      params.inkA = pair.inkA
-      params.inkB = pair.inkB
-      params.n = pair.n
-      params.bulge = pair.bulge
-      stale = true
+      pairs = next.slice(0, MAX_STEPS)
+      packPairs(pairs, pointStaging)
+      /* only the steps there are: the rest of the buffer is never read */
+      device.queue.writeBuffer(points, 0, pointStaging, 0, pairs.length * TRANSITION_FLOATS)
+      pairs.forEach((p, s) => layers.set(meltLayers(p, s), 2 * s))
+      for (let j = 0; j < MAX_KEYS; j++) {
+        const at = j <= pairs.length && pairs.length > 0 ? keySource(pairs, j) : -1
+        source[j] = at
+        if (at < 0) continue
+        const now = pointStaging.subarray(at * POINT_FLOATS, (at + POINTS) * POINT_FLOATS)
+        const was = baked[j]
+        let same = !stale[j]
+        for (let k = 0; same && k < now.length; k++) same = now[k] === was[k]
+        if (same) continue
+        was.set(now)
+        stale[j] = 1
+      }
+      aim(params.step)
       dirty = true
     },
-    show(t, style) {
-      if (t === params.t && style === params.style) return
+    show(step, t, style, c) {
+      const s = Math.max(0, Math.min(pairs.length - 1, step))
+      if (
+        s === params.step &&
+        t === params.t &&
+        style === params.style &&
+        c[0] === colour[0] &&
+        c[1] === colour[1] &&
+        c[2] === colour[2]
+      )
+        return
       params.t = t
       params.style = style
+      colour[0] = c[0]
+      colour[1] = c[1]
+      colour[2] = c[2]
+      aim(s)
       dirty = true
     },
     frame,
@@ -244,7 +318,7 @@ export async function createMorph(
       gone = true
       uniform.destroy()
       points.destroy()
-      for (const f of fields) f.destroy()
+      fields.destroy()
     },
   }
 }

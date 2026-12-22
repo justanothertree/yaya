@@ -6,14 +6,15 @@
  * EventTarget. Only the engine is a stand-in, because it is the thing being counted.
  *
  * ⚠️ THE STAND-IN DRAWS ON THE REAL ENGINE'S RULE, in its words (morphEngine.ts): `show` makes the
- * next frame due only if t or the style moved, `setPair` always does, and `frame` draws only if
- * one is due. Counting `frame()` calls instead would count LabStage's own loop asking sixty times a
+ * next frame due only if the step, t, the style or the tint moved, `setPairs` always does, and
+ * `frame` draws only if one is due. Counting `frame()` calls instead would count LabStage's own loop asking sixty times a
  * second, which draws nothing and is not what the veil is about.
  */
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LabStage } from './LabStage'
+import { MORPH, POINTS, PRESETS, TRANSITION_FLOATS, pairsOf } from './morph'
 import { MorphDemo } from './MorphDemo'
 
 type Stub = { draws: number; frame(): void }
@@ -22,15 +23,16 @@ const engines = vi.hoisted(() => [] as Stub[])
 vi.mock('./morphEngine', () => ({
   createMorph: async () => {
     let due = false
-    let shown: [number, string] | null = null
+    let shown: string | null = null
     const e = {
       draws: 0,
-      setPair() {
+      setPairs() {
         due = true
       },
-      show(t: number, style: string) {
-        if (shown && shown[0] === t && shown[1] === style) return
-        shown = [t, style]
+      show(step: number, t: number, style: string, colour: readonly number[]) {
+        const now = JSON.stringify([step, t, style, colour])
+        if (shown === now) return
+        shown = now
         due = true
       },
       frame() {
@@ -156,5 +158,203 @@ describe('LabStage', () => {
     await waitFor(() => expect(veil()).toBeNull())
     wait(1000)
     expect(document.querySelector('.lab-fps')?.textContent).toMatch(/^\d+ fps$/)
+  })
+})
+
+/* ------------------------------------------------------------------ the real engine, counted -- */
+
+/**
+ * The REAL engine (the stand-in above is only for the demo's timing), over a device that keeps a
+ * ledger: every buffer and texture made and freed, every write and what it held, every pass and
+ * what it drew. Nothing is drawn — the question is what the engine ASKS a GPU for, which is the
+ * thing a leak or a per-frame upload would be.
+ */
+function ledgerDevice() {
+  const live = new Set<{ label: string }>()
+  let made = 0
+  const writes: { label: string; at: number; bytes: number; data: ArrayBuffer }[] = []
+  const passes: { label: string; pipeline?: string; draws: number[][] }[] = []
+  const object = (label: string) => {
+    const o = {
+      label,
+      destroy() {
+        live.delete(o)
+      },
+      createView: (d?: object) => ({ of: label, ...d }),
+    }
+    live.add(o)
+    made++
+    return o
+  }
+  const device = {
+    createShaderModule: () => ({}),
+    createBindGroupLayout: () => ({}),
+    createPipelineLayout: () => ({}),
+    createRenderPipelineAsync: async (d: { label: string }) => ({ label: d.label }),
+    createSampler: () => ({}),
+    createBindGroup: () => ({}),
+    createBuffer: (d: { label: string }) => object(d.label),
+    createTexture: (d: { label: string }) => object(d.label),
+    createCommandEncoder: () => ({
+      beginRenderPass(d: { label: string }) {
+        const p: (typeof passes)[number] = { label: d.label, draws: [] }
+        passes.push(p)
+        return {
+          setPipeline: (x: { label: string }) => (p.pipeline = x.label),
+          setBindGroup() {},
+          draw: (...a: number[]) => p.draws.push(a),
+          end() {},
+        }
+      },
+      finish: () => ({}),
+    }),
+    queue: {
+      writeBuffer(
+        buf: { label: string },
+        offset: number,
+        data: ArrayBuffer | Float32Array,
+        from = 0,
+        size?: number,
+      ) {
+        /* a copy, as the real queue takes one: the engine reuses its staging */
+        const bytes =
+          data instanceof ArrayBuffer
+            ? data.slice(0)
+            : new Float32Array(data.subarray(from, from + (size ?? data.length - from))).buffer
+        writes.push({ label: buf.label, at: offset, bytes: bytes.byteLength, data: bytes })
+      },
+      submit() {},
+    },
+  }
+  return { device: device as unknown as GPUDevice, live, made: () => made, writes, passes }
+}
+
+describe('the engine over several drawings', () => {
+  beforeEach(() => {
+    vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2 })
+    vi.stubGlobal('GPUBufferUsage', { UNIFORM: 64, STORAGE: 128, COPY_DST: 8 })
+    vi.stubGlobal('GPUTextureUsage', { RENDER_ATTACHMENT: 16, TEXTURE_BINDING: 4 })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const real = async () => {
+    const { createMorph } = await vi.importActual<typeof import('./morphEngine')>('./morphEngine')
+    const g = ledgerDevice()
+    const context = { getCurrentTexture: () => ({ createView: () => ({}) }) }
+    const e = await createMorph(g.device, context as never, 'rgba8unorm', {
+      width: 400,
+      height: 300,
+    })
+    return { e, ...g }
+  }
+  const SKY = [140 / 255, 217 / 255, 1] as const
+  /** the uniform as the shader will read it, from the last write */
+  const uniform = (writes: { label: string; data: ArrayBuffer }[]) => {
+    const v = new DataView(writes.filter((w) => w.label === 'morph params').at(-1)!.data)
+    return {
+      step: v.getUint32(MORPH.step, true),
+      n: v.getUint32(MORPH.n, true),
+      t: v.getFloat32(MORPH.t, true),
+      inkA: v.getFloat32(MORPH.inkA, true),
+      inkB: v.getFloat32(MORPH.inkB, true),
+      layers: [v.getUint32(MORPH.layerA, true), v.getUint32(MORPH.layerB, true)],
+      red: v.getFloat32(MORPH.colour, true),
+    }
+  }
+
+  it('uploads every step of K drawings in one write per edit, and none as the frame moves', async () => {
+    const { e, writes } = await real()
+    const pointWrites = () => writes.filter((w) => w.label === 'morph points')
+    e.setPairs(pairsOf([PRESETS.square, PRESETS.star, PRESETS.circle, PRESETS.heart]))
+    expect(pointWrites().map((w) => [w.at, w.bytes])).toEqual([[0, 3 * TRANSITION_FLOATS * 4]])
+    for (let k = 0; k < 30; k++) {
+      e.show(Math.floor(k / 10), (k % 10) / 9, k % 2 ? 'melt' : 'glide', SKY)
+      e.frame()
+    }
+    expect(pointWrites()).toHaveLength(1)
+    e.setPairs(pairsOf([PRESETS.square, PRESETS.star]))
+    expect(pointWrites().map((w) => w.bytes)).toEqual([3, 1].map((s) => s * TRANSITION_FLOATS * 4))
+  })
+
+  it('reads the step on show: across a keyframe, the next step’s points, ink and fields', async () => {
+    const { e, writes, passes } = await real()
+    /* a square, an empty pad, a heart: step 0 fades the square out, step 1 fades the heart in */
+    e.setPairs(pairsOf([PRESETS.square, [], PRESETS.heart]))
+    e.show(0, 1, 'melt', SKY)
+    e.frame()
+    expect(uniform(writes)).toMatchObject({ step: 0, t: 1, inkA: 1, inkB: 0, layers: [0, 0] })
+    e.show(1, 0, 'melt', SKY)
+    e.frame()
+    expect(uniform(writes)).toMatchObject({ step: 1, t: 0, inkA: 0, inkB: 1, layers: [2, 2] })
+    e.show(1, 0.5, 'glide', [1, 0.5, 0.25])
+    e.frame()
+    expect(uniform(writes)).toMatchObject({ step: 1, n: POINTS, red: 1 })
+    /* a glide draws a segment per point but the last, of the step on show */
+    expect(passes.at(-1)!.draws).toEqual([[6, POINTS - 1]])
+  })
+
+  it('draws again when only the tint moves, and not at all when nothing does', async () => {
+    const { e, writes } = await real()
+    const frames = () => writes.filter((w) => w.label === 'morph params').length
+    e.setPairs(pairsOf([PRESETS.square, PRESETS.star]))
+    e.show(0, 0.5, 'glide', SKY)
+    e.frame()
+    const drawn = frames()
+    e.show(0, 0.5, 'glide', [SKY[0], SKY[1], SKY[2]])
+    e.frame()
+    expect(frames()).toBe(drawn)
+    /* the same shape in a blended tint is a different picture — one channel moving is enough */
+    for (const c of [0, 1, 2]) {
+      const tint: [number, number, number] = [SKY[0], SKY[1], SKY[2]]
+      tint[c] = 0.25
+      e.show(0, 0.5, 'glide', tint)
+      e.frame()
+      expect(frames(), `channel ${c}`).toBe(drawn + 1 + 2 * c)
+      e.show(0, 0.5, 'glide', SKY)
+      e.frame()
+    }
+    e.show(0, 0.5, 'glide', [1, 0.5, 0.44])
+    e.frame()
+    expect(uniform(writes).red).toBe(1)
+  })
+
+  it('bakes each drawing’s field once per edit, only those whose points moved, none for an empty pad', async () => {
+    const { e, passes } = await real()
+    const bakes = () => passes.filter((p) => p.label === 'morph bake').map((p) => p.draws[0][3])
+    e.setPairs(pairsOf([PRESETS.square, PRESETS.star, [], PRESETS.circle]))
+    e.show(0, 0.5, 'glide', SKY)
+    e.frame()
+    /* a person who never opens Melt never pays for a field */
+    expect(bakes()).toEqual([])
+    e.show(0, 0.5, 'melt', SKY)
+    e.frame()
+    /* where each drawing's own points start (keySource): A at 0, B at 2·256, D at 2·(2·256) + 256;
+       C, the empty pad, has none */
+    expect(bakes()).toEqual([0, 512, 1280])
+    e.show(1, 0.5, 'melt', SKY)
+    e.frame()
+    expect(bakes()).toHaveLength(3)
+    /* a new last drawing: its field and nobody else's */
+    e.setPairs(pairsOf([PRESETS.square, PRESETS.star, [], PRESETS.heart]))
+    e.frame()
+    expect(bakes()).toEqual([0, 512, 1280, 1280])
+  })
+
+  it('makes and frees nothing as drawings come and go, and frees all it made when it goes', async () => {
+    const { e, live, made } = await real()
+    const opened = made()
+    expect(live.size).toBe(opened)
+    const all = [PRESETS.square, PRESETS.star, PRESETS.circle, PRESETS.heart]
+    for (const k of [2, 3, 5, 8, 4, 2, 8, 3]) {
+      e.setPairs(pairsOf(Array.from({ length: k }, (_, i) => all[i % 4])))
+      for (let s = 0; s < k - 1; s++) {
+        e.show(s, 0.5, s % 2 ? 'melt' : 'glide', SKY)
+        e.frame()
+      }
+    }
+    expect(made()).toBe(opened)
+    expect(live.size).toBe(opened)
+    e.destroy()
+    expect(live.size).toBe(0)
   })
 })

@@ -653,7 +653,10 @@ export function packPairs(
  *     inkB: f32,
  *     px: f32,        // one backing pixel, in drawing units, for anti-aliasing
  *     style: u32,     // STYLE_CODE
- *     n: u32,         // points per side: where B starts in the storage buffer
+ *     n: u32,         // points per side this step: POINTS, or 0 when both its pads are empty
+ *     step: u32,      // which step is showing: its points start at step · 2 · POINTS
+ *     layerA: u32,    // melt: the field layer this step starts from (meltLayers)
+ *     layerB: u32,    // and the one it ends on
  *   }
  *
  * — morph.test.ts reads that struct out of morph.wgsl and lays it out by WGSL's own rules, as
@@ -669,6 +672,9 @@ export const MORPH = {
   px: 40,
   style: 44,
   n: 48,
+  step: 52,
+  layerA: 56,
+  layerB: 60,
   bytes: 64,
 } as const
 
@@ -682,6 +688,9 @@ export type MorphParams = {
   px: number
   style: Style
   n: number
+  step: number
+  layerA: number
+  layerB: number
 }
 
 /**
@@ -712,6 +721,9 @@ export function packMorph(p: MorphParams, into = new ArrayBuffer(MORPH.bytes)): 
   f[MORPH.px / 4] = p.px
   u[MORPH.style / 4] = STYLE_CODE[p.style]
   u[MORPH.n / 4] = p.n
+  u[MORPH.step / 4] = p.step
+  u[MORPH.layerA / 4] = p.layerA
+  u[MORPH.layerB / 4] = p.layerB
   return into
 }
 

@@ -154,10 +154,10 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     const e = engine.current
     if (!e || !live) return
     if (sent.current !== pair) {
-      e.setPair(pair)
+      e.setPairs([pair])
       sent.current = pair
     }
-    e.show(t, style)
+    e.show(0, t, style, INK)
     e.frame()
   }, [pair, t, style, live])
 
@@ -295,11 +295,11 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         onPhase={setPhase}
         showFps={false}
         make={async ({ device, context, format, canvas }) => {
-          const e = await createMorph(device, context, format, canvas, INK)
+          const e = await createMorph(device, context, format, canvas)
           const { pair: p, t: tNow, style: s } = now.current
-          e.setPair(p)
+          e.setPairs([p])
           sent.current = p
-          e.show(tNow, s)
+          e.show(0, tNow, s, INK)
           engine.current = e
           return {
             /* the clock moves on its own loop; the stage's only asks for a drawing, if one is due */
