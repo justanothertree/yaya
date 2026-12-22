@@ -2533,6 +2533,7 @@ with a right mouse button, both measured in the browser before and after:
 | Enter or Space on a piano key you tabbed to                   | nothing         | a short note |
 | the pop-out Visualiser after a right-click on its bar         | follows a mouse | stays put    |
 | the same window, one pass of the mouse with no button pressed | moved 200 × 100 | 0            |
+| the Visualiser's pin after a right-click on it                | follows a mouse | stays put    |
 
 Every piano key is a named button a keyboard or a screen reader can land on, and pressing one that
 way played nothing: the keys answered a pointer going down, and such a press has none.
@@ -2547,3 +2548,7 @@ way played nothing: the keys answered a pointer going down, and such a press has
 which is what TalkBack and VoiceOver send; neither was run. And the pop-out window still cannot be
 moved or resized from the keyboard. It always stays on screen and its ✕ is a real button, so
 nothing is out of reach, and a keyboard move is a design call rather than a fix.
+
+**Seen and left alone:** a recording's picture (`TakeEditor`) starts a selection on any mouse
+button too, so it has the same fault. It needs a recorded take to drive and has no component test
+to hold a fix, so it is named here instead of changed blind.

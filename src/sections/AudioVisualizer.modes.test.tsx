@@ -381,3 +381,91 @@ describe('H and F', () => {
     expect(document.querySelector('[title*="(H)"], [title*="(F)"]')).toBeNull()
   })
 })
+
+describe('the pin on the picture', () => {
+  /** the pin, on a picture 400 by 200 with its corner at the page's */
+  function pinned() {
+    played()
+    render(<AudioVisualizer />)
+    const pin = document.querySelector<HTMLElement>('.viz-anchor')!
+    vi.spyOn(pin.closest('.viz-surface')!, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 400,
+      height: 200,
+    } as DOMRect)
+    return pin
+  }
+  const at = (pin: HTMLElement) => [pin.style.left, pin.style.top]
+  const mouse = (clientX: number, clientY: number, more: object = {}) => ({
+    pointerId: 1,
+    pointerType: 'mouse',
+    button: 0,
+    buttons: 1,
+    clientX,
+    clientY,
+    ...more,
+  })
+
+  it('goes where it is dragged, and stays when the button comes up', () => {
+    const pin = pinned()
+    const start = at(pin)
+    fireEvent.pointerDown(pin, mouse(200, 100))
+    fireEvent.pointerMove(pin, mouse(100, 50))
+    expect(at(pin)).toEqual(['25%', '25%'])
+    expect(at(pin)).not.toEqual(start)
+    fireEvent.pointerUp(pin, mouse(100, 50, { buttons: 0 }))
+    fireEvent.pointerMove(pin, mouse(300, 150))
+    expect(at(pin)).toEqual(['25%', '25%'])
+  })
+
+  it('is not picked up by a right-click, whose menu takes the pointerup with it', () => {
+    const pin = pinned()
+    const start = at(pin)
+    fireEvent.pointerDown(pin, mouse(200, 100, { button: 2, buttons: 2 }))
+    fireEvent.pointerMove(pin, mouse(100, 50, { buttons: 2 }))
+    expect(at(pin)).toEqual(start)
+  })
+
+  it('stops following a mouse that was let go of somewhere else', () => {
+    const pin = pinned()
+    const start = at(pin)
+    fireEvent.pointerDown(pin, mouse(200, 100))
+    fireEvent.pointerMove(pin, mouse(100, 50, { buttons: 0 }))
+    fireEvent.pointerMove(pin, mouse(100, 50))
+    expect(at(pin)).toEqual(start)
+  })
+
+  it('stops when the browser takes the pointer away, and for no other pointer', () => {
+    const pin = pinned()
+    const start = at(pin)
+    fireEvent.pointerDown(pin, mouse(200, 100))
+    fireEvent.pointerMove(pin, mouse(100, 50, { pointerId: 7 }))
+    expect(at(pin)).toEqual(start)
+    fireEvent.lostPointerCapture(pin, { pointerId: 7 })
+    fireEvent.pointerMove(pin, mouse(300, 150))
+    expect(at(pin)).toEqual(['75%', '75%'])
+    fireEvent.lostPointerCapture(pin, { pointerId: 1 })
+    fireEvent.pointerMove(pin, mouse(100, 50))
+    expect(at(pin)).toEqual(['75%', '75%'])
+  })
+
+  it('still moves when the browser refuses the capture', () => {
+    const pin = pinned()
+    const refuse = vi.spyOn(HTMLElement.prototype, 'setPointerCapture').mockImplementation(() => {
+      throw new DOMException('no such pointer', 'NotFoundError')
+    })
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const hush = (e: Event) => e.preventDefault()
+    window.addEventListener('error', hush)
+    try {
+      fireEvent.pointerDown(pin, mouse(200, 100, { pointerId: 99 }))
+      fireEvent.pointerMove(pin, mouse(100, 50, { pointerId: 99 }))
+      expect(at(pin)).toEqual(['25%', '25%'])
+    } finally {
+      window.removeEventListener('error', hush)
+      said.mockRestore()
+      refuse.mockRestore()
+    }
+  })
+})
