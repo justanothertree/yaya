@@ -431,7 +431,7 @@ describe('the GIF’s timing', () => {
     expect(gifPlan({ keys: 2, frames: 2, fps: 10, mode: 'loop' }).frames).toEqual([0, 1])
   })
 
-  it('keeps every drawing when it must thin, spread evenly, and runs exactly as long', () => {
+  it('keeps every drawing when it must thin, spread evenly, and takes nothing off the lap', () => {
     let thinned = 0
     for (let keys = KEYS.min; keys <= KEYS.max; keys++)
       for (let frames = FRAMES.min; frames <= FRAMES.max; frames++)
@@ -448,7 +448,8 @@ describe('the GIF’s timing', () => {
           for (let j = 0; j < keys; j++) expect(p.frames, at).toContain(j * (frames - 1))
 
           /* a lap of the morph is `total` frames once through, or out and back with neither end
-             twice; the file runs exactly that long at this speed */
+             twice; the file runs exactly that many frames, each the GIF's own frame time — which
+             is the stage's only where 100 / fps is whole (gifOff says how far it is off) */
           const lap = mode === 'loop' ? total : 2 * (total - 1)
           expect(
             p.delays.reduce((a, b) => a + b, 0),
