@@ -7,6 +7,7 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type RefObject,
 } from 'react'
 import { touchOnly } from '../ui/pointerKind'
 import { LabStage, type Phase } from './LabStage'
@@ -474,6 +475,31 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
 
 /* ------------------------------------------------------------------------------ the pads -- */
 
+/**
+ * How many times the browser has handed this canvas back blank.
+ *
+ * ⚠️ A 2D CANVAS CAN LOSE ITS PIXELS AND NOTHING ELSE. Chrome keeps 2D canvases on the GPU, and
+ * when the GPU process resets — a driver reset or a crash, the same event that puts the stage
+ * into "lost" — it drops them (`contextlost`) and gives each back empty (`contextrestored`). The
+ * drawings are in React state and survive; only the picture goes, and a canvas that paints "when
+ * the drawing changes" would not paint again until it did. So a canvas that paints from an effect
+ * counts this among its reasons. Measured 22 Dec 2026 in headless Chromium on SwiftShader, which
+ * resets on the stage's first present: both 310 px pads were lost and restored inside two seconds
+ * and stayed blank under labels saying "1 stroke". The 112 px thumbnails were not lost in that run
+ * (a canvas that small may not be on the GPU at all); theirs is the same guard, for when one is.
+ */
+function useRestored(ref: RefObject<HTMLCanvasElement | null>): number {
+  const [restored, setRestored] = useState(0)
+  useEffect(() => {
+    const c = ref.current
+    if (!c) return
+    const again = () => setRestored((n) => n + 1)
+    c.addEventListener('contextrestored', again)
+    return () => c.removeEventListener('contextrestored', again)
+  }, [ref])
+  return restored
+}
+
 /** one stroke on a pad's canvas: a dot for a tap, a round-ended line for anything longer */
 function paintStroke(
   ctx: CanvasRenderingContext2D,
@@ -541,6 +567,7 @@ const PadView = memo(function PadView({ side, pad, radius, onStroke, onUndo, onC
   const pens = useRef<Pens>(new Map())
   const strokes = useRef(pad.strokes)
   strokes.current = pad.strokes
+  const restored = useRestored(ref)
 
   /* the backing store follows the box, at the screen's own pixels (a 3× phone capped at 2×) */
   useEffect(() => {
@@ -564,7 +591,7 @@ const PadView = memo(function PadView({ side, pad, radius, onStroke, onUndo, onC
      plays, and the pen in progress is painted a segment at a time as it goes */
   useEffect(() => {
     if (ref.current) paintPad(ref.current, pad.strokes, pens.current)
-  }, [pad.strokes])
+  }, [pad.strokes, restored])
 
   const at = (e: PointerEvent<HTMLCanvasElement>): Pt => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -707,6 +734,7 @@ const Thumb = memo(function Thumb({
   onPick,
 }: ThumbProps) {
   const ref = useRef<HTMLCanvasElement | null>(null)
+  const restored = useRestored(ref)
   /* ⚠️ PAINTED WHEN ITS FRAME CHANGES — the drawings, the count, the easing or the style — and
      never because the playhead moved: that only moves the highlight */
   useEffect(() => {
@@ -725,7 +753,7 @@ const Thumb = memo(function Thumb({
     if (pair.n === 0) return
     if (melt) paintMelt(ctx, melt, pair, t)
     else paintGlide(ctx, pair, t, size)
-  }, [pair, t, style, fields])
+  }, [pair, t, style, fields, restored])
 
   return (
     <button

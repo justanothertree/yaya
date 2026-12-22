@@ -48,6 +48,79 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** a press at (x, y) in a 100 px pad's own pixels, as one pointer */
+const at = (id: number, x: number, y: number) => ({ pointerId: id, clientX: x, clientY: y })
+/** a pad of 100 × 100 px at the page's corner, so `at` lands where it says */
+function sized(c: HTMLElement) {
+  c.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect
+  return c
+}
+
+type Mark = { kind: 'line' | 'dot' | 'image'; width: number }
+
+/**
+ * A 2D context that remembers what is ON its canvas, which happy-dom's (null) cannot. It keeps
+ * every mark laid down since the canvas was last cleared — a full-size `fillRect` — so "what is on
+ * the pad" can be put beside "what is in the drawing". A mark is a stroke or a fill in an opaque
+ * colour, or an image put whole; the pad's centring cross is drawn translucent and is not ink.
+ * `wipe` is the browser dropping a canvas's pixels, which is what a lost 2D context does.
+ */
+function recordCanvases() {
+  const marks = new Map<HTMLCanvasElement, Mark[]>()
+  const contexts = new Map<HTMLCanvasElement, object>()
+  const opaque = (colour: string) => {
+    const rgba = /^rgba\((.*)\)$/.exec(colour)
+    return !rgba || Number(rgba[1].split(',').at(-1)) >= 1
+  }
+  const on = (c: HTMLCanvasElement) => {
+    if (!marks.has(c)) marks.set(c, [])
+    return marks.get(c)!
+  }
+  const fake = (c: HTMLCanvasElement) => ({
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    globalAlpha: 1,
+    fillRect(x: number, y: number, w: number, h: number) {
+      if (x <= 0 && y <= 0 && x + w >= c.width && y + h >= c.height) marks.set(c, [])
+    },
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    stroke() {
+      if (opaque(this.strokeStyle)) on(c).push({ kind: 'line', width: this.lineWidth })
+    },
+    fill() {
+      if (opaque(this.fillStyle)) on(c).push({ kind: 'dot', width: 0 })
+    },
+    createImageData: (w: number, h: number) => ({
+      width: w,
+      height: h,
+      data: new Uint8ClampedArray(w * h * 4),
+    }),
+    putImageData(image: { width: number }) {
+      on(c).push({ kind: 'image', width: image.width })
+    },
+  })
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+    this: HTMLCanvasElement,
+    kind: string,
+  ) {
+    if (kind !== '2d') return null
+    if (!contexts.has(this)) contexts.set(this, fake(this))
+    return contexts.get(this)
+  } as never)
+  return {
+    marks: (c: Element) => marks.get(c as HTMLCanvasElement) ?? [],
+    wipe: (c: Element) => marks.set(c as HTMLCanvasElement, []),
+  }
+}
+/** how many strokes a pad's own label says it holds */
+const strokesIn = (c: Element) => Number(/(\d+) stroke/.exec(c.getAttribute('aria-label')!)![1])
+
 describe('with no WebGPU', () => {
   it('says so in the stage, says what still works under it, and shows all of that', async () => {
     expect('gpu' in navigator).toBe(false)
@@ -111,9 +184,7 @@ describe('the pads', () => {
 
   it('draws one stroke per finger: two fingers down together are two strokes, not one', () => {
     open()
-    const a = pad('Shape A')
-    a.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect
-    const at = (id: number, x: number, y: number) => ({ pointerId: id, clientX: x, clientY: y })
+    const a = sized(pad('Shape A'))
     fireEvent.pointerDown(a, at(1, 10, 10))
     fireEvent.pointerDown(a, at(2, 90, 90))
     fireEvent.pointerMove(a, at(1, 30, 10))
@@ -127,6 +198,32 @@ describe('the pads', () => {
     fireEvent.pointerCancel(a, at(3, 60, 60))
     fireEvent.pointerUp(a, at(3, 60, 60))
     expect(a.getAttribute('aria-label')).toBe('Shape A, 3 strokes')
+  })
+
+  it('shows on each pad what the drawing holds — ink and strokes agree once a pen lifts', () => {
+    const { marks } = recordCanvases()
+    open()
+    const a = sized(pad('Shape A'))
+    /* the check every test below leans on: the opening square is one stroke and one mark */
+    expect(marks(a)).toHaveLength(strokesIn(a))
+    fireEvent.pointerDown(a, at(1, 20, 20))
+    fireEvent.pointerMove(a, at(1, 40, 20))
+    fireEvent.pointerUp(a, at(1, 40, 20))
+    expect(strokesIn(a)).toBe(2)
+    expect(marks(a)).toHaveLength(2)
+  })
+
+  it('repaints a pad the browser hands back blank, from the drawing it still has', () => {
+    const { marks, wipe } = recordCanvases()
+    open()
+    for (const name of ['Shape A', 'Shape B'] as const) {
+      const c = pad(name)
+      expect(marks(c)).toHaveLength(1)
+      /* a GPU reset: Chrome drops every 2D canvas's pixels and gives each back empty */
+      wipe(c)
+      fireEvent(c, new Event('contextrestored'))
+      expect(marks(c)).toHaveLength(strokesIn(c))
+    }
   })
 })
 
@@ -243,6 +340,18 @@ describe('the filmstrip', () => {
     expect(paintedIn('.morph-thumb')).toBe(melted + 22)
     fireEvent.click(screen.getByRole('button', { name: 'Back a frame' }))
     expect(paintedIn('.morph-thumb')).toBe(melted + 22)
+  })
+
+  it('repaints a thumbnail the browser hands back blank, as it was', () => {
+    const { marks, wipe } = recordCanvases()
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmstrip' }))
+    const c = screen.getByRole('button', { name: 'frame 12 of 24' }).querySelector('canvas')!
+    const before = [...marks(c)]
+    expect(before.length).toBeGreaterThan(0)
+    wipe(c)
+    fireEvent(c, new Event('contextrestored'))
+    expect(marks(c)).toEqual(before)
   })
 })
 
