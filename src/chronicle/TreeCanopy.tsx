@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { CANOPY, leavesOn, type Canopy, type Limb as LimbShape } from './canopy'
+import { CANOPY, leavesOn, ringAround, type Canopy, type Limb as LimbShape } from './canopy'
 import type { Season } from './vitality'
 
 /**
@@ -10,6 +10,10 @@ import type { Season } from './vitality'
  * is the natural thing to do, but nothing here takes focus: the keyboard and a screen reader use
  * the list of branches beside it, which says the same things in words. An SVG made of focusable
  * groups would be a second, worse list that announces coordinates.
+ *
+ * ⚠️ SO THE KEYBOARD MOVES THROUGH THE PICTURE BY WAY OF THE LIST (TreeBranches): the limb the
+ * list's keyboard is on is ringed here (`cursor`), and the pot when the Root Bed is, so arrowing
+ * through the list walks a ring over the tree. A search dims every limb it did not find (`lit`).
  *
  * ⚠️ AND NO NAME IS DRAWN. A limb is a line; the branch's name is in the list and the inspector.
  * Names painted into the canopy would be on screen for anybody looking over a shoulder at a phone,
@@ -25,6 +29,8 @@ export function TreeCanopy({
   leaves,
   seasons,
   selected,
+  cursor,
+  lit,
   bed,
   onPick,
 }: {
@@ -34,6 +40,10 @@ export function TreeCanopy({
   seasons: ReadonlyMap<string, Season>
   /** a branch id, '' for the Root Bed, or null */
   selected: string | null
+  /** where the list's keyboard is: a branch id, '' for the Root Bed, or null */
+  cursor: string | null
+  /** what a search found, the rest drawn faint; null when nothing is being searched */
+  lit: ReadonlySet<string> | null
   /** how many things wait in the Root Bed */
   bed: number
   onPick: (id: string) => void
@@ -63,10 +73,17 @@ export function TreeCanopy({
           leaves={leaves.get(l.id) ?? 0}
           season={seasons.get(l.id) ?? 'spring'}
           on={selected === l.id}
+          ring={cursor === l.id}
+          faint={lit != null && !lit.has(l.id)}
           onPick={onPick}
         />
       ))}
-      <g className={'tree-pot' + (selected === '' ? ' is-on' : '')} onClick={() => onPick('')}>
+      <g
+        className={
+          'tree-pot' + (selected === '' ? ' is-on' : '') + (cursor === '' ? ' is-ring' : '')
+        }
+        onClick={() => onPick('')}
+      >
         <path
           className="tree-bowl"
           d={`M ${x - POT.half + 14} ${POT.top + POT.rim} Q ${x} ${POT.top + POT.rim + POT.deep * 1.6} ${x + POT.half - 14} ${POT.top + POT.rim} Z`}
@@ -113,16 +130,32 @@ const Limb = memo(function Limb({
   leaves,
   season,
   on,
+  ring,
+  faint,
   onPick,
 }: {
   limb: LimbShape
   leaves: number
   season: Season
   on: boolean
+  /** the list's keyboard is on this branch */
+  ring: boolean
+  /** a search is on and did not find this branch */
+  faint: boolean
   onPick: (id: string) => void
 }) {
   return (
-    <g className={'tree-limb is-' + season + (on ? ' is-on' : '')} onClick={() => onPick(l.id)}>
+    <g
+      className={
+        'tree-limb is-' +
+        season +
+        (on ? ' is-on' : '') +
+        (ring ? ' is-ring' : '') +
+        (faint ? ' is-faint' : '')
+      }
+      onClick={() => onPick(l.id)}
+    >
+      {ring && <path className="tree-limb-ring" d={ringAround(l)} />}
       {on && (
         <line
           className="tree-limb-halo"

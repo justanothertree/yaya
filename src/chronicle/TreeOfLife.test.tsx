@@ -15,15 +15,15 @@ const { pvBranchReset, pvBranchesMine, pvFile, pvFiledMine } = await import('../
 const { TreeOfLife } = await import('./TreeOfLife')
 
 const branch = (name: string) => pvBranchesMine().find((b) => b.name === name)!
-/** the list's button for a branch, by its name rather than its glyphs (CLAUDE.md §2) */
+/**
+ * the list's line for a branch (or the Root Bed's button), by its name rather than its glyphs
+ * (CLAUDE.md §2). A branch's line sits inside its tree item, which is what takes the keyboard.
+ */
 const item = (name: string) =>
-  screen
-    .getAllByRole('button')
-    .find(
-      (b) =>
-        b.classList.contains('tree-item') &&
-        b.querySelector('.tree-item-name')?.textContent === name,
-    )!
+  [...document.querySelectorAll<HTMLElement>('.tree-side .tree-item')].find(
+    (b) => b.querySelector('.tree-item-name')?.textContent === name,
+  )!
+const treeitem = (name: string) => item(name).closest<HTMLElement>('[role="treeitem"]')!
 const inspector = () => screen.getByRole('region', { name: /./ })
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))))
 
@@ -94,8 +94,8 @@ describe('what the tree shows', () => {
     pvFile('goal', goal.id, branch('Work').id, true)
     await mount()
     await pick('Work')
-    expect(item('Work').getAttribute('aria-current')).toBe('true')
-    expect(item('Music').getAttribute('aria-current')).toBeNull()
+    expect(treeitem('Work').getAttribute('aria-selected')).toBe('true')
+    expect(treeitem('Music').getAttribute('aria-selected')).toBe('false')
     expect(within(inspector()).getByText(goal.title)).toBeTruthy()
     expect(within(inspector()).getByText('Private')).toBeTruthy()
   })
