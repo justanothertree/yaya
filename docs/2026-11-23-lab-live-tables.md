@@ -2287,9 +2287,15 @@ production fills it. It was built to a plan written the same day, which is not i
   start still claims at once, from a claim heard before it if one came over the relay first.
 - **One account's tabs: the oldest visible one runs the round.** The relay carries nothing between
   one account's tabs, so the lowest id cannot decide between them; seniority in the room can, and
-  a reload never takes the round over. A hidden runner hands it to the other, which carries on from
-  the last snapshot. A move from the account's other tab is sent to the whole room, never to its
-  own account: the relay drops a frame that reaches only its sender's own tabs, without a word.
+  a reload never takes the round over. A hidden runner hands it to the other, which resumes from
+  the last snapshot heard. With none heard, it starts the game during the countdown it believed,
+  or with a countdown of its own if it believed none and has followed no other tab of the
+  account; otherwise the round is reported lost, as when another account takes over (a move
+  inside one account keeps e=1, so the epoch cannot tell a start from a move; defaults 35 and
+  37). A runner that hides with no other tab of the account able to take over keeps its game,
+  and goes on in place when shown again (default 36). A move from the account's other tab is
+  sent to the whole room, never to its own account: the relay drops a frame that reaches only its
+  sender's own tabs, without a word.
 - **A tab whose link gives up reports nothing.** It cannot hear the room, so it cannot know whether
   the others still can; reporting would end a round that everybody else is still playing. It ends
   the round on its own screen with `LOST_ROUND` and Try again. If every starter is down, the round
@@ -2830,3 +2836,19 @@ Each one line to overturn.
     your tab saw it played with its link in; "The game server didn't come back…" is kept for a
     loss that lands while your link is out, in a round your tab saw with its link in (or whose
     loss your own line had already said).
+33. **Before a tab starts a round, it keeps a claim to that round only from a socket of the
+    claimant's own account**, whatever frame carried it and at any epoch. A third party's honest
+    relay of the claim is refused with the forgeries: where it was the only carrier the round can
+    be lost, or, for a start that claims at once, started again from nothing (OPEN-DECISIONS
+    §35a, §35g).
+34. **A round's start takes the winning claim among its starters' own**, chosen at the start and
+    not as each arrived; a watcher's claim is never taken.
+35. **A game moving between one account's tabs after the countdown, with no snapshot heard, loses
+    the round**, as when another account takes over; during the countdown it starts under it. With
+    nobody else's account in the room nothing moves: each tab runs a copy of its own, as before.
+36. **A runner that hides with no other tab of its account able to take over keeps its game**, and
+    goes on in place when shown again, as after its own link blips.
+37. **A tab that believed no countdown counts the game as begun once it has followed another tab
+    of its account this round**, whether or not that tab had started it: taking over then with no
+    snapshot, even mid-countdown, it reports the round lost rather than counting down a second
+    time (OPEN-DECISIONS §35c).

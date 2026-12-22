@@ -86,11 +86,19 @@ import type { Body } from './wire'
  * a socket in my own labin's `who` is older than mine, one that arrives as `lab-here` is newer.
  * Socket ids are random, so "the lowest id" would hand a running game to a reload, which has no
  * snapshot. A change of runner inside my account is a local handover: the new runner resumes from
- * the snapshots it has been hearing like everybody else. ⚠️ ONE EDGE: WITH NOBODY ELSE'S ACCOUNT
- * IN THE ROOM (one person alone with computers), the relay forwards nothing between that person's
- * tabs (labDoor.mjs's reachesAnother), so no away and no snapshot crosses, and each visible tab
- * runs its own copy; the call takes the first `over`. Once anybody else is let in, only the oldest
- * keeps running.
+ * the latest snapshot it has heard, like everybody else. With none heard, the game has begun once
+ * the `go` this tab believed is over, or, believing none, once this tab has followed another
+ * socket of mine this round; a move then has nothing to resume from and the round is reported
+ * lost, as when another account takes over with no snapshot. Before that it is a first run: under
+ * the `go` it believed, or, believing none and having followed no socket of mine, with a `go` of
+ * its own (OPEN-DECISIONS 35c). A tab that hides while it runs, with no other socket of mine to
+ * take the round, keeps its game and goes on in place when shown again, as after its own link
+ * blips. ⚠️ ONE EDGE: WITH NOBODY ELSE'S ACCOUNT IN THE ROOM (one person alone with computers),
+ * the relay forwards nothing between that person's tabs (labDoor.mjs's reachesAnother), so no away
+ * and no snapshot crosses, and each visible tab runs its own copy, which is never reported lost:
+ * with nothing paused and no snapshot it is a first run, whatever the countdown, and with one
+ * heard before the others left it resumes from that one. The call takes the
+ * first `over`. Once anybody else is let in, only the oldest keeps running.
  *
  * ⚠️ A TAB WHOSE LINK HAS JUST COME INTO THE ROOM HANDS NOTHING OVER FOR BACK_WAIT_MS (1 s). That
  * is the timer referee.ts leaves to step 6 ("waiting a back's round trip first"), and the code
@@ -161,9 +169,15 @@ export function readStopped(x: unknown): { stopped: Stopped } | null {
 
 export type LiveGame = {
   /**
-   * The toy's referee starts running the round on this tab: its own first claim (`snap` null), or
-   * the game moving here — a claim after the round's first, or from a sibling tab of my account —
-   * with the latest snapshot heard. False: it cannot resume, and the round is reported stopped
+   * The toy's referee starts running the round on this tab: the round's first run (`snap` null),
+   * which a sibling tab of my account taking over in the countdown also is, and so is each tab's
+   * own copy while nobody else's account is in the room unless a snapshot was heard before they
+   * left (then it resumes from that one); or the game moving here — a claim after
+   * the round's first, or a sibling tab taking over once the game has begun — with the latest
+   * snapshot heard. A move with no snapshot heard is not called at all: the round is reported
+   * stopped, so a toy should snapshot from its first step and regularly after. Nor is a tab that
+   * hid or lost its link and runs again with the game never having left it: its game goes on in
+   * place. False: it cannot resume, and the round is reported stopped
    */
   onClaim?: (round: number, snap: unknown | null) => boolean
   /** every game body believed: `from` is the relay's socket id, `uid` its account */
@@ -250,8 +264,13 @@ export function believeGame(
 /** what the relay side keeps between frames */
 type Ref = {
   held: { n: number; ep: Epoch } | null
-  /** claims to a round I have not started, by round */
-  heard: Map<number, Epoch>
+  /**
+   * claims to a round I have not started: round → claimant → the highest epoch they claimed. Each
+   * kept only from a socket of the claimant's own account (the relay's `uid` is an account), so a
+   * claimant is an account in the room, at most eight (labDoor.mjs's LAB), and only this round and
+   * the next are kept
+   */
+  heard: Map<number, Map<string, number>>
   /** socket → what it said of itself */
   away: Map<string, boolean>
   hidden: boolean
@@ -261,10 +280,17 @@ type Ref = {
   /** the socket my account's game runs on, as far as this tab can tell; null: not settled */
   runner: string | null
   /**
-   * `round:epoch` of a game this tab was running when its own link dropped: still here, so it goes
-   * on from where it was if the link comes back holding the same claim and nobody else's snapshot
-   * has been heard since — rather than counting down again (a first claim) or rewinding to its
-   * own last snapshot
+   * the round in which this tab followed another socket of mine, with somebody else in the room,
+   * whether or not that socket had started the game yet (OPEN-DECISIONS 35c); kept by round,
+   * since `runner` is reset at a round's start, at a claim and at every claim heard
+   */
+  sibling: number
+  /**
+   * `round:epoch` of a game this tab was running when its own link dropped or it hid, with no
+   * other socket of mine to take it: still here, so it goes on from where it was if this tab runs
+   * again holding the same claim and nobody else's snapshot has been heard since, and no other
+   * socket of mine has taken the game — rather than counting down again (a first claim) or
+   * rewinding to its own last snapshot
    */
   paused: string | null
   snap: { n: number; s: unknown } | null
@@ -463,6 +489,7 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
       running: false,
       alone: false,
       runner: null,
+      sibling: 0,
       paused: null,
       snap: null,
       go: null,
@@ -547,9 +574,13 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
     const linked = linkedOf(room.links, mine)
     const away = awayNow()
     if (r.held?.n !== n) {
-      /* a round starting on my tab, holding whatever claim to it I have heard */
-      const pre = r.heard.get(n)
-      const from = pre && starters.includes(pre.by) ? pre : UNCLAIMED
+      /* a round starting on my tab, holding the claim to it I have heard that wins among its
+         starters. ⚠️ CHOSEN ONLY NOW, WHEN THE STARTERS ARE KNOWN: choosing as each arrived let a
+         watcher's own claim at e=1 with a lower id displace the referee's, and the start then
+         fell back to UNCLAIMED and followed nobody until the referee's beat */
+      let from = UNCLAIMED
+      for (const [by, e] of r.heard.get(n) ?? [])
+        if (starters.includes(by) && takes(from, { e, by })) from = { e, by }
       for (const k of [...r.heard.keys()]) if (k <= n) r.heard.delete(k)
       const s = startRound(mine, from, starters, linked, away)
       r.held = { n, ep: s.held }
@@ -584,16 +615,44 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
     const up = (s: string) => links.has(s) && r.away.get(s) !== true
     const olders = [...room.before].filter((s) => links.get(s) === mine)
     const newers = [...links.keys()].filter((s) => links.get(s) === mine && !room.before.has(s))
+    const others = [...links.values()].some((u) => u !== mine)
+    /* following another socket of mine that has said it is shown: my account's game is on it,
+       so whatever this tab paused is not the game any more. ⚠️ SAID, NOT MERELY UP: back in the
+       room every away is forgotten until it is said again, so for a round trip a hidden sibling
+       reads as up and is followed while my paused game is still the only one. Let go then, it
+       came back when the sibling's away did, as a move: lost with no snapshot heard, rewound to
+       the last one with some */
+    const seen = (s: string) => {
+      if (r.away.get(s) === false) r.paused = null
+    }
+    /* follow another socket of mine. Only with somebody else in the room: alone, the relay
+       carries nothing between my tabs, and each runs a copy of its own */
+    const toSibling = (s: string) => {
+      r.runner = s
+      r.sibling = n
+      seen(s)
+    }
     if (!ours || sock === null || r.hidden) {
-      if (r.running) r.runner = olders.find(up) ?? newers.find(up) ?? null
-      if (!ours) r.runner = null
-      /* my own link dropped under a game running here: it waits, and the next settle keeps it */
-      if (r.running && ours && sock === null && !r.hidden) r.paused = `${n}:${held.ep.e}`
-      else if (r.running || !ours || r.hidden) r.paused = null
+      if (!ours) {
+        r.runner = null
+        r.paused = null
+      } else if (r.running) {
+        const next = olders.find(up) ?? newers.find(up)
+        if (next !== undefined && others) toSibling(next)
+        else {
+          /* ⚠️ A GAME THAT STOPS HERE WITH NO OTHER SOCKET OF MINE TO TAKE IT IS STILL IN
+             MEMORY: my link dropped under it, or my tab hid with no other socket of mine able to
+             take the round. It waits, and goes on in place if this tab runs it again under the
+             same claim; another account taking the round on changes the claim, which lets go of
+             it. A tab that hid and came back used to claim again from nothing, its score back at
+             0 (Evan's audit, catch 2) */
+          r.runner = next ?? null
+          r.paused = `${n}:${held.ep.e}`
+        }
+      }
       r.running = false
       return show()
     }
-    const others = [...links.values()].some((u) => u !== mine)
     if (r.running) {
       if (r.alone && others) {
         /* somebody else let in: only the oldest of mine keeps running */
@@ -607,10 +666,13 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
       return show()
     }
     if (others) {
-      if (r.runner !== null && r.runner !== sock && up(r.runner)) return show()
+      if (r.runner !== null && r.runner !== sock && up(r.runner)) {
+        seen(r.runner)
+        return show()
+      }
       const older = olders.find(up)
       if (older !== undefined) {
-        r.runner = older
+        toSibling(older)
         return show()
       }
     }
@@ -619,9 +681,24 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
     r.alone = !others
     r.runner = sock
     const g = gameRef.current
-    const fresh = held.ep.e === 1 && r.snap === null
+    /* ⚠️ THE EPOCH DOES NOT SAY WHETHER THE GAME HAS BEGUN. A move inside my account claims
+       nothing, so it stays at 1, and with no snapshot heard yet this tab read the move as the
+       round's first run: the toy started again from nothing in the middle of play, and nothing
+       was reported or said. A tab that had not believed the `go` sent a second one as well, and
+       every tab counted down again (Evan's audit, catch 2). So the game has begun once the `go`
+       this tab believed is over, or, believing none, once this tab has followed another socket
+       of mine this round, which may not have started it yet (OPEN-DECISIONS 35c). A move with
+       nothing to resume from is then lost, as when another account takes over. ⚠️ NEVER WITH
+       NOBODY ELSE IN THE ROOM: then nothing crosses between my tabs, each runs a copy of its own,
+       and a tab that starts running is starting its own copy, not taking the game over. Counted
+       as begun there, a tab left alone when the only other account blipped or closed its toy
+       reported lost the round my other tab was still playing */
+    const go = r.go?.n === n ? r.go : null
+    const begun = others && (go ? performance.now() >= go.at + go.ms : r.sibling === n)
+    const fresh = held.ep.e === 1 && r.snap === null && !begun
     if (r.paused === `${n}:${held.ep.e}`) {
-      /* my own link came back with nobody else having taken the round: the game never left */
+      /* my own link came back, or my tab was shown again, with nobody else having taken the
+         round: the game never left */
       r.paused = null
     } else if (fresh) {
       if (r.go?.n !== n) {
@@ -699,12 +776,24 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
           else if (h.say === 'tell') sayRef('tell', h.held)
           return settle()
         }
-        /* a claim to a round I have not started yet: kept until I start it */
+        /* a claim to a round I have not started yet: kept until I start it, the next round's or
+           the one my own table holds for the pace */
         if (b.r !== round.n + 1 && !(on && b.r === round.n)) return
-        if (b.e < 1 || b.by === '') return
-        if (b.said === 'claim' && uid !== b.by) return
-        const prev = r.heard.get(b.r) ?? UNCLAIMED
-        if (takes(prev, { e: b.e, by: b.by })) r.heard.set(b.r, { e: b.e, by: b.by })
+        /* ⚠️ ONLY ITS CLAIMANT'S OWN WORD, WHATEVER WAS SAID AND AT ANY EPOCH. Nothing here can
+           check a frame against the starters or what I hold, and `takes` ranks a higher epoch
+           first, so a tell or back from anybody else naming anybody was kept ahead of the real
+           claim (Evan's audit, catch 1): {5, Ann} from a watcher blinded the tab to Ann's game
+           until her beat; {2, Ann} sent to Ann herself, or {1, Dee} naming a starter who is away,
+           made her start holding a claim she never made and report the round lost. An epoch test
+           does not close it and drops a real handover claim at e=2 to a slow tab. What this
+           refuses with it is a third party's honest relay of somebody's claim: the one repair
+           when the relay had dropped that claim to me, or when my link was out of the room as
+           it was made and my start then claims at once (the doc's step 6, For Evan 33;
+           OPEN-DECISIONS 35a, 35g) */
+        if (uid !== b.by) return
+        /* each claimant's highest epoch; one of 0 is UNCLAIMED's, kept by nobody */
+        const by = r.heard.get(b.r) ?? new Map<string, number>()
+        if (b.e > (by.get(b.by) ?? 0)) r.heard.set(b.r, by.set(b.by, b.e))
         return
       }
       if (b.t === 'in') {
