@@ -2375,3 +2375,39 @@ Check B matched all five texts CI built, the grants, and an empty, deny-all `chr
 with nothing filed. Production's md5 of what it ran is the record file's body. No member can make
 a branch until Part 4's writers ship, so nobody sees a change yet. Next: Part 4, the branch
 management RPCs, with `chronicle_branch_set_private` last and on its own.
+
+## 41. What the first download holds, and what waits (22 Dec 2026, Wave 2 Part 2)
+
+Every room was already fetched on demand. What was left in the entry chunk was mostly the shell
+rendering nothing: a call dock with no call, a corner pet nobody had put out, and four dialogs and
+a form nobody had opened. Seven of those pieces now load when they are wanted:
+
+| Piece                                | When it loads now                                             | About how much left the entry |
+| ------------------------------------ | ------------------------------------------------------------- | ----------------------------- |
+| Call dock (with the call's chat)     | When a call starts. Prefetched on idle for anybody signed in. | 39 kB                         |
+| Corner pet (with the stroke painter) | When a pet is put out.                                        | 38 kB                         |
+| Music dock (with the synth)          | At first render, just after the entry runs instead of before. | 32 kB                         |
+| Appearance dialog                    | When opened. Prefetched on idle.                              | 19 kB                         |
+| Contact form                         | On the Contact page.                                          | 3.5 kB                        |
+| Keyboard help, bug report            | When opened. Prefetched on idle.                              | 2.6 kB, 2.3 kB                |
+
+The figures are attributed minified bytes from the entry's sourcemap. The built entry went from
+**442,100 to 307,177 bytes** (148,245 → 101,393 gzipped). Everything that has to run before the first
+render went from **843,354 to 708,431 bytes**, measured in the pane as the JS fetched before
+DOMContentLoaded on a cold home visit. Total JS after the page settles is about the same:
+**1,210,339 → 1,199,286 bytes, in 33 → 56 files**, because the idle prefetch still fetches most
+of it, just later. `scripts/boot-graph.test.mjs` keeps all seven out of the entry.
+
+Defaults taken, each easy to change:
+
+- **41a. The music dock is deferred, not gated.** It only appears once something is playing, but
+  what it watches (the synth's live voices) is a module store that the dock itself imports, so a
+  gate would have to import it anyway. It loads straight after the first render instead.
+- **41b. The call dock loads when a call starts**, and is prefetched on idle only for somebody
+  signed in, because nobody else can be in a call. The volume the dock used to apply when it
+  mounted is still applied at boot, by the gate.
+- **41c. A shell piece that fails to load costs only itself.** Before, a chunk that failed (an old
+  tab after a deploy, a dropped connection) would have reached main.tsx's last-resort boundary and
+  replaced the whole site. Now the call dock, the pet and the music dock disappear quietly, and a
+  dialog someone asked for shows "That didn't load" with Refresh and Close. Nothing is retried
+  beyond what lazyRetry already does, because `retryLazyPages()` would remount the room you are in.
