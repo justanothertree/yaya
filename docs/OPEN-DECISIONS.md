@@ -2648,16 +2648,25 @@ honest about what was pressed but spends a stroke of the 128 on nothing; mirror 
 both ways (four strokes per stroke, which halves the room again).
 
 **38c.** A pad holds 128 strokes, and a mirrored stroke is two. Where a pad has room for one, the
-press is refused and the note says why ("Shape C has room for one more stroke, and a mirrored
-stroke is two — turn Mirror off to draw it there, or Undo or Clear to make room."), aloud as well,
-because a pad that is not full has nothing on it to explain the refusal. Refused at the touch
-rather than at the lift, so no ink is painted that the drawing will not keep. A second finger
-whose stroke was begun while the first was still drawing, and finds the pad filled at its lift,
-has both halves taken back from the pad and the same sentence said. Never half of it: a stroke
-kept without its reflection would look exactly like Mirror failing. **Alternatives:** draw the
-stroke unmirrored with a note saying so (the brief allowed it; it keeps the press, and makes a
-drawing that is not symmetric while the switch says Mirror); or refuse every mirrored stroke from
-127 on with no exception for a stroke on the line, which `onAxis` cannot know until the lift.
+press is refused and the note says why ("Shape C has room for one more stroke, and a mirrored stroke
+is two — turn Mirror off to draw it there, or Undo or Clear to make room."), aloud as well, because
+a pad that is not full has nothing on it to explain the refusal. Refused at the touch rather than at
+the lift, so no ink is painted that the drawing will not keep. A second finger whose stroke was
+begun while the first was still drawing, and finds at its lift that the pad cannot hold both halves,
+has both taken back from the pad and is told why aloud: the same sentence if one place is left, or
+the pad's own "Shape C is full — 128 strokes is as many as a morph can follow" if the first finger
+took the last two. Never half of it: a stroke kept without its reflection would look exactly like
+Mirror failing. Every refusal is said aloud, the full pad's included, and said again when it happens
+again: a live region speaks only when its text changes, so a second identical refusal was silent
+until a repeat started carrying a zero-width space (found by a review on 22 Dec 2026, a
+MutationObserver counting no change). Switching Mirror takes the note down, on screen and in the
+live region, since it answered a press made the other way. The sentence says "a mirrored stroke is
+two" to a press on the centre line as well, which would have been kept once (38b) and would have
+fitted: `onAxis` cannot be known at the press, and the press is refused all the same, so the
+sentence is left to describe the rule. **Alternatives:** draw the stroke unmirrored with a note
+saying so (the brief allowed it; it keeps the press, and makes a drawing that is not symmetric while
+the switch says Mirror); or refuse every mirrored stroke from 127 on with no exception for a stroke
+on the line, which `onAxis` cannot know until the lift.
 
 **38d.** The pad's label counts both halves ("Shape A, 2 strokes" after one press), because both
 are strokes the morph follows, both count toward the 128, and Undo takes back both. Nothing else is
@@ -2676,12 +2685,14 @@ lighter alpha only (colour alone, which is what the brief ruled out); ghosts ove
 read better on a busy pad and hide the stroke being drawn; the line over the ink.
 
 **38f.** While either switch is on, a line of words under them says what each does: "Ghosts under
-each pad: [a line] solid is the drawing before it, [a dashed line] dashed the drawing after." and "Mirror draws every
-stroke again, reflected across the line down the middle of the pad, and one Undo takes back
-both." The hint is unchanged, because it already runs long at 320 px and is about what a pad does,
-which neither switch changes. The two samples are drawn in CSS and hidden from a screen
-reader, which reads "solid" and "dashed". **Alternatives:** the hint carries it; a title on the
-switch, which does not exist on a phone; nothing, since each switch's name says what it does.
+each pad: [a line] solid is the drawing before it, [a dashed line] dashed the drawing after." and
+"Mirror draws every stroke again, reflected across the line down the middle of the pad, and one Undo
+takes back both (a stroke on the line itself is kept once)." The bracket is there because the
+sentence was untrue without it for a stroke on the line (38b). The hint is unchanged, because it
+already runs long at 320 px and is about what a pad does, which neither switch changes. The two
+samples are drawn in CSS and hidden from a screen reader, which reads "solid" and "dashed".
+**Alternatives:** the hint carries it; a title on the switch, which does not exist on a phone;
+nothing, since each switch's name says what it does.
 
 **38g.** Whether a stroke is mirrored is decided at the press and kept to the lift. Turning Mirror
 off while a finger is down leaves that stroke mirrored and the next one not; the reverse is the

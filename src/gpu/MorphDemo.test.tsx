@@ -415,7 +415,9 @@ describe('the pads', () => {
     expect(marks(a)).toHaveLength(128)
 
     fireEvent.pointerDown(a, at(1, 30, 50))
-    expect(screen.getByText(/Shape A is full/)).toBeTruthy()
+    /* on the page, and said aloud (38c) */
+    expect(document.querySelector('.morph .lab-warn')!.textContent).toMatch(/Shape A is full/)
+    expect(said()).toMatch(/Shape A is full/)
     fireEvent.pointerMove(a, at(1, 50, 50))
     fireEvent.pointerMove(a, at(1, 70, 50))
     /* nothing drawn while the finger is down, either: ink that vanishes on lifting is a lie too */
@@ -1694,7 +1696,7 @@ describe('mirror', () => {
       expect(line.getAttribute('aria-hidden')).toBe('true')
     }
     expect(document.querySelector('.morph-aids-say')!.textContent).toMatch(
-      /Mirror draws every stroke again, reflected across the line down the middle of the pad, and one Undo takes back both\./,
+      /Mirror draws every stroke again, reflected across the line down the middle of the pad, and one Undo takes back both \(a stroke on the line itself is kept once\)\./,
     )
     fireEvent.click(button('Mirror'))
     expect(document.querySelectorAll('.morph-pad-axis')).toHaveLength(0)
@@ -1800,6 +1802,82 @@ describe('mirror', () => {
     expect(strokesIn(a)).toBe(127)
     expect(marks(a)).toHaveLength(127)
     expect(said()).toMatch(/room for one more stroke, and a mirrored stroke is two/)
+  })
+
+  /** a pad holding the square and `taps` taps, each a stroke of its own */
+  const filled = (taps: number) => {
+    const a = sized(pad('Shape A'))
+    for (let i = 0; i < taps; i++) {
+      const p = at(1, 4 + (i % 30) * 3, 4 + Math.floor(i / 30) * 3)
+      fireEvent.pointerDown(a, p)
+      fireEvent.pointerUp(a, p)
+    }
+    expect(strokesIn(a)).toBe(1 + taps)
+    return a
+  }
+  const press = (c: HTMLElement, x: number, y: number, id = 1) => {
+    fireEvent.pointerDown(c, at(id, x, y))
+    fireEvent.pointerUp(c, at(id, x, y))
+  }
+
+  /**
+   * ⚠️ A LIVE REGION SPEAKS WHEN ITS TEXT CHANGES, so the same refusal twice was heard once: a
+   * second refused press set the same sentence and nothing changed (a MutationObserver counted
+   * none, 22 Dec 2026). And a pad found full said nothing aloud at all — only the room-for-one
+   * sentence was spoken. Every refused press is now heard, the same one again included.
+   */
+  it('says every refused press aloud, the same refusal again too, and a full pad’s as well', () => {
+    open()
+    const a = filled(126)
+    fireEvent.click(button('Mirror'))
+    const room = /Shape A has room for one more stroke, and a mirrored stroke is two/
+    press(a, 20, 80)
+    const first = said()
+    expect(first).toMatch(room)
+    press(a, 20, 80)
+    expect(said()).toMatch(room)
+    expect(said()).not.toBe(first)
+    /* one more, and it changes again: a third press is heard as well as the second */
+    const second = said()
+    press(a, 20, 80)
+    expect(said()).not.toBe(second)
+    /* a single stroke fills it; then a press on the full pad is said aloud, each time */
+    fireEvent.click(button('Mirror'))
+    press(a, 30, 80)
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 128 strokes, full')
+    press(a, 40, 80)
+    const full = said()
+    expect(full).toMatch(/Shape A is full/)
+    press(a, 40, 80)
+    expect(said()).toMatch(/Shape A is full/)
+    expect(said()).not.toBe(full)
+  })
+
+  it('tells a second mirrored finger aloud that the first one filled the pad', () => {
+    open()
+    const a = filled(125)
+    fireEvent.click(button('Mirror'))
+    /* room for two: each finger finds a mirrored stroke's room at the touch */
+    fireEvent.pointerDown(a, at(1, 20, 80))
+    fireEvent.pointerDown(a, at(2, 70, 90))
+    fireEvent.pointerMove(a, at(1, 30, 80))
+    fireEvent.pointerMove(a, at(2, 80, 90))
+    fireEvent.pointerUp(a, at(1, 30, 80))
+    fireEvent.pointerUp(a, at(2, 80, 90))
+    expect(a.getAttribute('aria-label')).toBe('Shape A, 128 strokes, full')
+    expect(said()).toMatch(/Shape A is full/)
+  })
+
+  it('takes a refusal down when Mirror is switched, since it was about the press before', () => {
+    open()
+    const a = filled(126)
+    fireEvent.click(button('Mirror'))
+    press(a, 20, 80)
+    expect(document.querySelector('.morph .lab-warn')!.textContent).toMatch(/turn Mirror off/)
+    fireEvent.click(button('Mirror'))
+    expect(pressed('Mirror')).toBe('false')
+    expect(document.querySelector('.morph .lab-warn')).toBeNull()
+    expect(said()).not.toMatch(/turn Mirror off/)
   })
 
   it('keeps a stroke on the middle line once, since its reflection would be the same ink', () => {

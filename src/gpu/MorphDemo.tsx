@@ -179,6 +179,15 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' })
   /* said aloud after a step by hand or a change to the keyframes; the slider says its own frame */
   const [said, setSaid] = useState('')
+  /**
+   * ⚠️ SAID AGAIN WHEN IT IS THE SAME. A live region speaks when its text changes, so the same
+   * sentence twice in a row — a second refused press on a pad — changed nothing and was heard
+   * once. A repeat carries a zero-width space, which changes the text and nothing anyone hears.
+   */
+  const say = useCallback(
+    (words: string) => setSaid((was) => (was === words ? `${words}\u200b` : words)),
+    [],
+  )
   const [note, setNote] = useState<string | null>(null)
 
   /* ⚠️ ONCE PER EDIT, AND ONLY THE STEPS AN EDIT TOUCHED: pairsOf keeps a step's Pair while both
@@ -284,13 +293,13 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     setRunning(false)
     seek(clock, playback, k)
     setAt(clock.frame)
-    if (announce) setSaid(placeWords(clock.frame, playback))
+    if (announce) say(placeWords(clock.frame, playback))
   }
   const stepFrame = (delta: number) => {
     setRunning(false)
     stepBy(clock, playback, delta)
     setAt(clock.frame)
-    setSaid(placeWords(clock.frame, playback))
+    say(placeWords(clock.frame, playback))
   }
   /* stable, so the filmstrip's thumbnails are not handed a new function every frame */
   const pick = useCallback(
@@ -298,9 +307,9 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       setRunning(false)
       seek(clock, playbackRef.current, k)
       setAt(clock.frame)
-      setSaid(placeWords(clock.frame, playbackRef.current))
+      say(placeWords(clock.frame, playbackRef.current))
     },
-    [clock, setRunning],
+    [clock, setRunning, say],
   )
   /** frames, speed or mode: the playhead keeps its place in the morph, not its number */
   const retime = (change: Partial<Playback>) => {
@@ -334,7 +343,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     setAt(clock.frame)
     setKeys(next)
     setRemoved(waiting)
-    setSaid(words)
+    say(words)
     setNote(null)
     aim.current = focus
   }
@@ -423,7 +432,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     /* and anything waiting to be put back comes back into the turned order, not the old one */
     setRemoved(reverseRemoved(removed, keys.length))
     setNote(null)
-    setSaid(
+    say(
       keys.length === 2
         ? 'Shape A and Shape B swapped.'
         : `Order reversed: ${keyName(0)} is what ${keyName(keys.length - 1)} was.`,
@@ -437,21 +446,20 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       setKeys((ks) => ks.map((k) => (k.id === id ? { ...k, pad: f(k.pad) } : k)))
     /**
      * Why a pad will not take what is being drawn: it is full, or — Mirror on — it has room for
-     * one stroke and a mirrored stroke is two. ⚠️ THE SECOND IS SAID ALOUD AS WELL: it refuses a
-     * pad that is not full, which nothing on the pad itself explains (38c).
+     * one stroke and a mirrored stroke is two. ⚠️ EVERY REFUSAL IS SAID ALOUD, EACH TIME (38c).
+     * The second refuses a pad that is not full, which nothing on the pad explains; and a pad
+     * found full — by a press, or at a second finger's lift after the first filled it — said so
+     * only in its label, which nobody is told has changed.
      */
     const full = (id: number, need = 1) => {
       const k = keysRef.current.find((x) => x.id === id)
       const left = k ? roomIn(k.pad) : 0
-      if (left === 0 || need <= left) {
-        setNote(
-          `${nameOf(id)} is full — ${MAX_STROKES} strokes is as many as a morph can follow. Undo or Clear to draw more.`,
-        )
-        return
-      }
-      const why = `${nameOf(id)} has room for one more stroke, and a mirrored stroke is two — turn Mirror off to draw it there, or Undo or Clear to make room.`
+      const why =
+        left === 0 || need <= left
+          ? `${nameOf(id)} is full — ${MAX_STROKES} strokes is as many as a morph can follow. Undo or Clear to draw more.`
+          : `${nameOf(id)} has room for one more stroke, and a mirrored stroke is two — turn Mirror off to draw it there, or Undo or Clear to make room.`
       setNote(why)
-      setSaid(why)
+      say(why)
     }
     return {
       full,
@@ -481,7 +489,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       move: (id: number, by: -1 | 1) => latest.current.moveOne(id, by),
       remove: (id: number) => latest.current.removeOne(id),
     }
-  }, [])
+  }, [say])
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
@@ -724,7 +732,16 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         <button
           className="btn btn-ghost"
           aria-pressed={mirror}
-          onClick={() => setMirror((v) => !v)}
+          onClick={() => {
+            setMirror((v) => !v)
+            /* ⚠️ A NOTE ANSWERS THE PRESS BEFORE IT, and this switch changes what a press does:
+               "turn Mirror off to draw it there" stayed up, on screen and in the live region,
+               once Mirror was off (38c) */
+            if (note) {
+              setNote(null)
+              setSaid('')
+            }
+          }}
         >
           Mirror
         </button>
@@ -744,7 +761,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
           {mirror && (
             <span>
               Mirror draws every stroke again, reflected across the line down the middle of the pad,
-              and one Undo takes back both.
+              and one Undo takes back both (a stroke on the line itself is kept once).
             </span>
           )}
         </p>
@@ -820,7 +837,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         {!touchOnly() &&
           ' Keys, once it has focus: Space plays and pauses, ← and → step a frame, L loops or ping-pongs, F opens the filmstrip, G glides, M melts.'}
       </p>
-      <p className="sr-only" aria-live="polite">
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
         {said}
       </p>
       {/* after the room's own announcer, which stays the toy's first live region */}
