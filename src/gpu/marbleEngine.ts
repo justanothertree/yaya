@@ -60,20 +60,6 @@ export async function createMarbling(
   let read: GPUTexture | null = null
   let write: GPUTexture | null = null
   let fresh = true
-  function build() {
-    read?.destroy()
-    write?.destroy()
-    const make = () =>
-      device.createTexture({
-        size: [Math.max(1, canvas.width), Math.max(1, canvas.height)],
-        format: FORMAT,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-      })
-    read = make()
-    write = make()
-    fresh = true
-  }
-  build()
 
   const group = (from: GPUTexture) =>
     device.createBindGroup({
@@ -84,6 +70,43 @@ export async function createMarbling(
         { binding: 2, resource: from.createView() },
       ],
     })
+  /** a stroke from a point to itself: `act` then moves no ink, so it is a plain copy of the tray */
+  const still = (aspect: number) =>
+    packMarble({ op: 'stroke', from: [0, 0], to: [0, 0], sharp: 0, spacing: 0 }, aspect)
+
+  /* ⚠️ THE SHEET IS CARRIED, NOT CLEARED: the tray follows the canvas, and a resize used to start
+     it on clean paper — a rotated phone or a dragged window took a finished sheet with it. One
+     `act` pass of the still stroke draws the old tray into the new one, sampled by uv, so the
+     whole sheet is kept, stretched to the new shape as the picture on screen already is. */
+  function build() {
+    const old = fresh ? null : read
+    const make = () =>
+      device.createTexture({
+        size: [Math.max(1, canvas.width), Math.max(1, canvas.height)],
+        format: FORMAT,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      })
+    const next = make()
+    if (old) {
+      const aspect = Math.max(1, canvas.width) / Math.max(1, canvas.height)
+      device.queue.writeBuffer(uniform, OPS_PER_FRAME * SLOT, still(aspect))
+      const encoder = device.createCommandEncoder({ label: 'marble carry' })
+      const rp = encoder.beginRenderPass({
+        colorAttachments: [{ view: next.createView(), loadOp: 'clear', storeOp: 'store' }],
+      })
+      rp.setPipeline(act)
+      rp.setBindGroup(0, group(old), [OPS_PER_FRAME * SLOT])
+      rp.draw(3)
+      rp.end()
+      device.queue.submit([encoder.finish()])
+    }
+    read?.destroy()
+    write?.destroy()
+    read = next
+    write = make()
+    fresh = !old
+  }
+  build()
 
   return {
     frame(ops) {
@@ -96,12 +119,7 @@ export async function createMarbling(
       const bytes = new Uint8Array(staging)
       bytes.fill(0)
       todo.forEach((o, i) => bytes.set(new Uint8Array(packMarble(o, aspect)), i * SLOT))
-      bytes.set(
-        new Uint8Array(
-          packMarble({ op: 'stroke', from: [0, 0], to: [0, 0], sharp: 0, spacing: 0 }, aspect),
-        ),
-        OPS_PER_FRAME * SLOT,
-      )
+      bytes.set(new Uint8Array(still(aspect)), OPS_PER_FRAME * SLOT)
       device.queue.writeBuffer(uniform, 0, staging)
 
       const encoder = device.createCommandEncoder({ label: 'marble frame' })

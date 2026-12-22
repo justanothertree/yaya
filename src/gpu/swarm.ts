@@ -149,6 +149,16 @@ export const dotSize = (devicePx: number, heightPx: number) => devicePx / height
 export const dotPixels = (dpr: number) => Math.max(1.5, 2 * dpr)
 
 /**
+ * Device pixels to a CSS pixel on THIS canvas — what `dotPixels` wants.
+ *
+ * ⚠️ NOT `window.devicePixelRatio`: LabStage caps the backing store at `maxDpr`, 2 unless a toy
+ * says otherwise, so on a 3x phone a dot sized from the window was drawn for pixels the canvas does
+ * not have — three CSS pixels across rather than two, on the commonest phones there are.
+ */
+export const backingRatio = (canvas: Pick<HTMLCanvasElement, 'width' | 'clientWidth'>) =>
+  canvas.clientWidth > 0 ? canvas.width / canvas.clientWidth : 1
+
+/**
  * Per-dot brightness, so the field reads about as bright at two million as at thirty thousand.
  *
  * Dots add together, so the screen's average is roughly count × a dot's lit area × glow ÷ the

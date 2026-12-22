@@ -253,6 +253,9 @@ export function TimeTrialDemo() {
           make={(ctx, c) => {
             let path: { t: Track; p: Path2D } | null = null
             let hudKey = ''
+            let key = ''
+            let lastRun: Run | null = null
+            let lastGhost: Sample[] | null = null
             return {
               frame: (dt) => {
                 const t = trackRef.current
@@ -312,6 +315,16 @@ export function TimeTrialDemo() {
                 // the camera follows the car, a little ahead of it when it is quick
                 const w = c.width
                 const hgt = c.height
+                /* only a car being driven moves: parked, a frame is painted once, and again when
+                   the size, the track, the look or the ghost changes, or Back to the line makes a
+                   new run */
+                const g = ghostRef.current
+                const k = `${w}x${hgt}|${phaseRef.current}|${t.id}|${s.colour}|${s.ghost}|${still}`
+                if (phaseRef.current !== 'driving' && k === key && r === lastRun && g === lastGhost)
+                  return
+                key = k
+                lastRun = r
+                lastGhost = g
                 const scale = Math.min(w, hgt) / 110
                 const car = r.car
                 const lead = still ? 0 : 0.35
@@ -354,7 +367,6 @@ export function TimeTrialDemo() {
                 ctx.fillStyle = 'rgba(20,20,20,0.35)'
                 for (const k2 of r.skids) ctx.fillRect(k2.x - 0.4, k2.y - 0.4, 0.8, 0.8)
                 // the ghost of the best lap, where it was at this point in its lap
-                const g = ghostRef.current
                 if (s.ghost && g.length && r.lap.started !== null) {
                   const gi = Math.min(g.length - 1, Math.floor((r.time - r.lap.started) * GHOST_HZ))
                   carShape(ctx, g[gi], '#ffffff', 0.45)

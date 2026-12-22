@@ -178,6 +178,10 @@ export function FourRowDemo() {
   const timer = useRef(0)
   const savedRef = useRef(saved)
   savedRef.current = saved
+  /* the draw loop is set up once, so it reads this through a ref: read directly it is the first
+     render's 'bot' for ever, and in Two players the second player's column went undrawn */
+  const modeRef = useRef(mode)
+  modeRef.current = mode
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
@@ -605,14 +609,25 @@ export function FourRowDemo() {
           }}
           make={(ctx, c) => {
             let key = ''
+            let lastGrid: Grid | null = null
             return {
               frame: () => {
                 const gm = game.current
                 const s = savedRef.current
                 const now = performance.now()
-                const k = `${c.width}x${c.height}|${gm.moves}|${hover.current}|${s.discs}${s.frame}|${gm.turn}|${gm.line?.length}|${gm.falling ? now : ''}`
-                if (k === key) return
+                // whose disc waits over the column: either player's in Two players, else yours
+                const turn =
+                  gm.turn !== null && (modeRef.current === 'two' || gm.turn === gm.you)
+                    ? gm.turn
+                    : null
+                const k = `${c.width}x${c.height}|${gm.moves}|${hover.current}|${s.discs}${s.frame}|${turn}|${gm.line?.length}|${gm.falling ? now : ''}`
+                /* ⚠️ A GRID IS REPLACED, NEVER CHANGED (fourrow.ts's drop returns a new one), so
+                   the object says whether it is the one on screen. The key alone cannot: a new
+                   size picked before the first disc has the same moves, hover and turn as the
+                   old one, so the old grid stayed drawn — and taps were aimed through it. */
+                if (k === key && gm.g === lastGrid) return
                 key = k
+                lastGrid = gm.g
                 view.current = draw(
                   ctx,
                   c.width,
@@ -620,7 +635,7 @@ export function FourRowDemo() {
                   gm.g,
                   s,
                   hover.current,
-                  gm.turn !== null && (mode === 'two' || gm.turn === gm.you) ? gm.turn : null,
+                  turn,
                   gm.falling,
                   gm.line,
                   now,

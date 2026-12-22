@@ -4,6 +4,7 @@ import drawCode from './swarm-draw.wgsl?raw'
 import {
   PARAMS,
   PARTICLE_BYTES,
+  backingRatio,
   dotPixels,
   dotSize,
   glowFor,
@@ -53,7 +54,7 @@ export async function createSwarm(
      checked on a machine whose browser could not present a WebGPU canvas */
   context: Pick<GPUCanvasContext, 'getCurrentTexture'>,
   format: GPUTextureFormat,
-  canvas: Pick<HTMLCanvasElement, 'width' | 'height'>,
+  canvas: Pick<HTMLCanvasElement, 'width' | 'height' | 'clientWidth'>,
   initialCount: number,
 ): Promise<Swarm> {
   const stepModule = device.createShaderModule({ label: 'swarm step', code: types + stepCode })
@@ -158,7 +159,7 @@ export async function createSwarm(
     if (!particles || !computeGroup || !drawGroup || canvas.width === 0 || canvas.height === 0)
       return
     time += dt
-    const px = dotPixels(window.devicePixelRatio || 1)
+    const px = dotPixels(backingRatio(canvas))
     const params: Params = {
       pointer: input.pointer ?? [0, 0],
       aspect: canvas.width / canvas.height,

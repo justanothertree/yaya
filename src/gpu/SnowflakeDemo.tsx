@@ -58,6 +58,9 @@ export function SnowflakeDemo({ running, setRunning, onAdapter }: Props) {
 
   const fresh = (id = now.current.weather) => {
     setWeather(id)
+    /* ⚠️ `now` is written by the next render and the redraw below is this moment, so it is told
+       the weather here — or a still flake is shaded with the air of the weather before it */
+    now.current = { ...now.current, weather: id }
     engine.current?.reset(WEATHERS[id].beta)
     redraw.current()
   }

@@ -31,7 +31,7 @@ html:has(.lab) {
 }
 
 /* ⚠️ THE STAGE HAS A HEIGHT OF ITS OWN, not one taken from the canvas. The backing store is set
-   from the box (see the ResizeObserver in GpuLab), so a canvas sized by its own width/height
+   from the box (see the ResizeObserver in LabStage), so a canvas sized by its own width/height
    attributes would grow each time it was measured. Capped in px rather than rem — the root
    size is fluid here — and by the viewport, so a phone keeps some page to scroll by. */
 .lab-stage {
@@ -56,6 +56,16 @@ html:has(.lab) {
   inset: 0;
   display: grid;
   place-content: center;
+  /* ⚠️ A FAILED VEIL SAYS THE BROWSER'S OWN ERROR, and Dawn's run to hundreds of characters with
+     tokens that do not break ("[Device].CreateShaderModule([ShaderModuleDescriptor])."). Centred
+     in a stage with overflow hidden, one ran 428 px wide in a 272 px stage at 320, and 400
+     characters put Try again below its bottom edge (600 its opening above the top, in landscape
+     as well). So the words break anywhere, the veil scrolls, and once it has to scroll it starts
+     at the first word: a plain `center` overflows upward, where no scroll can reach. A browser
+     without `safe` keeps the centring above. */
+  place-content: safe center;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   justify-items: center;
   gap: 0.75rem;
   padding: 1.25rem;
@@ -67,6 +77,17 @@ html:has(.lab) {
 }
 .lab-veil .muted {
   color: #a0a0c0;
+}
+/* and so are its quiet buttons: a ghost takes the theme's own text colour, near-black in the light
+   theme — measured rgb(15, 23, 42) on the stage's rgb(5, 5, 13), about 1.1:1 */
+.lab-veil .btn-ghost {
+  color: inherit;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(230, 230, 242, 0.3);
+}
+.lab-veil .btn-ghost:hover:where(:not(:disabled)) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(230, 230, 242, 0.5);
 }
 .lab-fps {
   position: absolute;
@@ -88,6 +109,16 @@ html:has(.lab) {
   align-self: center;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* ⚠️ A SCORE THAT CAN TURN INTO A SENTENCE WRAPS. nowrap keeps a figure in one piece, and a line
+   that cannot wrap is as wide as its words however narrow the phone: the toy's column takes its
+   width from it, the canvas follows the column, and the page scrolls sideways (a touch phone zooms
+   out to fit it instead). At 320 Crossing's wreck took the toy 371 px past the room and its canvas
+   from 270 to 641, and eight more toys' longest lines ran 17 to 76 px past (fitNarrow.test.tsx
+   lists them). In a row that wraps this changes nothing until the line alone is wider than the
+   row, which is the one case nowrap got wrong. As .nono-score, further down. */
+.lab-score.lab-sentence {
+  white-space: normal;
 }
 .lab-text input {
   min-width: 9rem;
@@ -993,6 +1024,19 @@ html:has(.lab-bus-line.is-pinned) {
 /* night crossing: the pilot's four helm buttons in one row, a thumb's width each */
 .crossing-helm {
   flex-wrap: nowrap;
+}
+/* ⚠️ BELOW 375 PX, TWO A ROW. A pad narrower than its word starts the word at its start padding
+   and runs it out of the far side, and the row could not shrink below the words: at 320 it took
+   the toy 14 px past the room, the canvas with it and the Beam's value to the card's edge; at 360
+   "Starboard" ran 4 px out of its pad. Four in a row first hold that word (62.95 px in the
+   button's own font, Arial at 13⅓ px in Chromium) at 375, exactly. Two a row, in the order they
+   are read, keeps port on the left and starboard on the right, full ahead in the top row and slow
+   in the bottom one. */
+@media (max-width: 374.98px) {
+  .crossing-helm {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 /* ── shadow box ──────────────────────────────────────────────────── */

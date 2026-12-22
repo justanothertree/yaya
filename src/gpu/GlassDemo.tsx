@@ -155,9 +155,14 @@ export function GlassDemo({ running, onAdapter }: Props) {
           redraw.current = draw
           return {
             frame: draw,
+            /* ⚠️ ONLY A NEW GRID STARTS THE WINDOW AGAIN: the grid is cut from the box's shape, so a
+               small drag usually gives the same one, and the lead and glass somebody laid stay
+               where they are. A grid of another size still reloads the rose window: carrying the
+               panes into it is a resample, and not done */
             resize: () => {
+              const [w, h] = grid.current
               fit()
-              load(false)
+              if (grid.current[0] !== w || grid.current[1] !== h) load(false)
             },
             destroy: () => {
               v.destroy()

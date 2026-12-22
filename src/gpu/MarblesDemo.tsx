@@ -188,11 +188,16 @@ export function MarblesDemo({ running, setRunning, onAdapter }: Props) {
           redraw.current = () => draw(0)
           return {
             frame: draw,
+            /* the board is cut from the box's SHAPE, so most small changes — a pixel ratio, a
+               drag of a few pixels — give the same board, and the game on it goes on; only a new
+               board starts the maze again, since walls and holes cannot keep their cells */
             resize: () => {
-              board.current = boardFor(
+              const next = boardFor(
                 canvas.clientWidth || canvas.width,
                 canvas.clientHeight || canvas.height,
               )
+              if (next[0] === board.current[0] && next[1] === board.current[1]) return
+              board.current = next
               newMaze(seed.current)
             },
             destroy: () => {

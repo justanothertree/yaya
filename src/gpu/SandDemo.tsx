@@ -28,8 +28,10 @@ export function SandDemo({ running, setRunning, onAdapter }: Props) {
   const [room, setRoom] = useState<Preset>('hourglass')
   const [gravity, setGravity] = useState(0)
   const [tilt, setTilt] = useState<'off' | 'on' | 'refused' | 'silent'>('off')
-  const now = useRef({ tool, gravity })
-  now.current = { tool, gravity }
+  /* ⚠️ THE ROOM TOO: `make` runs once a device, so a `room` it closed over is the one the toy
+     opened on — and every resize brought the Hourglass back under a pressed Shelves button */
+  const now = useRef({ tool, gravity, room })
+  now.current = { tool, gravity, room }
   const runningRef = useRef(running)
   runningRef.current = running
 
@@ -112,14 +114,19 @@ export function SandDemo({ running, setRunning, onAdapter }: Props) {
         make={async ({ device, context, format, canvas }) => {
           const box = await createSand(device, context, format)
           boxRef.current = box
-          const fit = () => {
+          const gridNow = () => {
             const css = canvas.clientWidth || canvas.width
             const cssH = canvas.clientHeight || canvas.height
             /* even sizes: a Margolus grid is cut into 2×2 blocks */
-            const w = Math.max(16, Math.floor(css / CELL / 2) * 2)
-            const h = Math.max(16, Math.floor(cssH / CELL / 2) * 2)
+            return [
+              Math.max(16, Math.floor(css / CELL / 2) * 2),
+              Math.max(16, Math.floor(cssH / CELL / 2) * 2),
+            ] as [number, number]
+          }
+          const fit = () => {
+            const [w, h] = gridNow()
             grid.current = [w, h]
-            box.load(preset(room, w, h, 1), w, h)
+            box.load(preset(now.current.room, w, h, 1), w, h)
           }
           fit()
           const draw = (steps: number) => {
@@ -137,7 +144,11 @@ export function SandDemo({ running, setRunning, onAdapter }: Props) {
               clock.current += dt
               draw(dt > 0 ? STEPS : 0)
             },
-            resize: fit,
+            /* a box the same size in cells keeps its sand: only a new grid starts the room again */
+            resize: () => {
+              const [w, h] = gridNow()
+              if (w !== grid.current[0] || h !== grid.current[1]) fit()
+            },
             destroy: () => {
               box.destroy()
               boxRef.current = null
