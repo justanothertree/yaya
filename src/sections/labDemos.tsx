@@ -971,7 +971,7 @@ export const DEMOS: readonly {
   {
     id: 'morph',
     name: 'Morph',
-    line: 'Morph — draw two shapes, or up to eight, and watch each become the next, frame by frame, on the GPU, each in its own colour. Keep it as a looping GIF or a sheet of every frame.',
+    line: 'Morph — draw two shapes, or up to eight, and watch each become the next, frame by frame, on the GPU, each in a colour you choose. Keep it as a looping GIF or a sheet of every frame.',
     Demo: MorphDemo,
   },
 ]

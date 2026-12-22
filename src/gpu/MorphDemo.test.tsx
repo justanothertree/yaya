@@ -931,6 +931,10 @@ describe('playback', () => {
     fireEvent.click(button('Move Shape A later'))
     expect(padNames()).toEqual(['Shape A, 1 stroke', 'Shape B, empty'])
     expect(pressed('Shape B tint: Coral')).toBe('true')
+    /* ⚠️ BOTH DRAWINGS ARE ONE STROKE, so the counts below cannot tell whose Undo is whose: the
+       star, now in A, came with no history, which ⇄ Swap's way (each pad keeping its own) would
+       not give — A's Undo would still hold the Clear */
+    expect(button('Undo in Shape A').disabled).toBe(true)
     fireEvent.click(button('Undo in Shape B'))
     expect(padNames()).toEqual(['Shape A, 1 stroke', 'Shape B, 1 stroke'])
     /* with an empty pad the opening words change, and the row's sentence stays */

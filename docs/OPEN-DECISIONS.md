@@ -2413,9 +2413,11 @@ preset looks like a blob rather than a morph.
 ## 37. The Morph toy v2: keyframes and tints (22 Dec 2026)
 
 **What is built.** On `claude/lab-morph-v2`, stacked on PR 577: Morph holds two to eight drawings
-(Shape A to Shape H), morphs through them in order, and gives each its own tint. The opening is
-unchanged, Square → Star, until somebody presses + Add keyframe. The calls below were ambiguous in
-the brief; each has a default that is built, and each can be changed without touching the others.
+(Shape A to Shape H), morphs through them in order, and gives each its own tint. The stage opens
+as it did, Square → Star in one ink, until somebody presses + Add keyframe; the room around it is
+new in places (the ← → ✕ row and the swatches under each pad, + Add keyframe, a fourth preset,
+"Frames per step" and the Export fold). The calls below were ambiguous in the brief; each has a
+default that is built, and each can be changed without touching the others.
 
 | #   | What                                         | State                                                    |
 | --- | -------------------------------------------- | -------------------------------------------------------- |
@@ -2439,12 +2441,14 @@ the brief; each has a default that is built, and each can be changed without tou
 | 37r | When a GIF's speed is worth a sentence       | **Default: more than 5% from the stage's.** Open.        |
 | 37s | Where the pads' ← → ✕ are explained          | **Default: once, in the hint, at every count.** Open.    |
 
-**37a.** B opens in Sky so the toy opens exactly as it did. Every new keyframe takes the swatch
+**37a.** B opens in Sky so the stage opens in v1's single ink. Every new keyframe takes the swatch
 after the last pad's (C Coral, D Gold, …), so the blend shows the moment there are three. The
 alternative is B in Coral from the start, which shows the blend at once and changes the opening.
 
 **37b.** ⇄ Swap at two drawings, ⇄ Reverse at more, and it is the same operation: the order turns
-round, each drawing taking its tint and its Undo. "Swap" for eight drawings would not say which.
+round, each drawing taking its tint, and each pad keeping its Undo, which takes the swap back (the
+arrows under a pad differ there: they carry the drawing's Undo with it, 37s). "Swap" for eight
+drawings would not say which.
 
 **37c.** Removing a keyframe offers "Shape C removed — Put it back" after the pads, which restores
 the drawing, its Undo, its tint and its place. Every keyframe removed waits, newest first ("Shape C
@@ -2583,7 +2587,8 @@ something" at three and left the two-pad hint as v1's. That was wrong: the row i
 arrows act there, and v1 had no row at all, so the opening room showed bare arrows with no word on
 screen. ⇄ Swap does the same reorder at two, but differently: it leaves each pad its own Undo,
 where an arrow carries the drawing's Undo and tint with it. **Alternatives:** hide the row at two,
-since ⇄ Swap already reorders two drawings and ✕ is off there, which would open the room exactly as
-v1 did; a word on each button where the pad is wide enough ("✕ Remove" at 160 px and up); or a
-visible caption over the row. The last two cost room on the 38 px columns of a phone at eight
-drawings.
+since ⇄ Swap already reorders two drawings and ✕ is off there, which takes the bare arrows and their
+sentence out of the opening (the swatches, + Add keyframe, the fourth preset and the Export fold
+would still be new); a word on each button where the pad is wide enough ("✕ Remove" at 160 px and
+up); or a visible caption over the row. The last two cost room on the 38 px columns of a phone at
+eight drawings.
