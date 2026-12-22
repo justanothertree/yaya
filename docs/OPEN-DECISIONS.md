@@ -2428,3 +2428,22 @@ alternative is to finish quietly, which has to play the song out loud over where
 **Not verified:** sound coming back on an iPhone after a phone call or Siri. Safari has its own word
 for a context stopped that way, and a press now wakes it from that as well; only a real iPhone can
 show it.
+
+## 37. The Visualiser's clean looks (22 Dec 2026)
+
+Built on `instrument/visualiser-modes`. The Visualiser already had 35 modes, Bars and Wave among
+them, so another waveform and another set of bars would have been the same two pictures twice. What
+was missing was a calm one, and a way to see any of them without the effects left over from last
+time:
+
+- **Glow** is new: soft pools of light with a little dust in them. It never answers a beat.
+- **Clean** is a row above the modes with Bars, Wave and Glow. It turns every effect off and keeps
+  your settings, so picking any mode from the grid, or moving an effect, brings them back.
+
+**Three defaults to overturn if you disagree:**
+
+- Colour, brightness, sensitivity and zoom still apply in Clean. They are how you like a picture to
+  look, not something on top of it.
+- Glow also appears in the profile's mode pickers, because they draw the same list. A browser still
+  on an older build shows Bars in its place.
+- With animations off the stage stays paused, whichever look is picked, as it did before.

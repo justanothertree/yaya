@@ -39,6 +39,7 @@ import {
   type VisualId,
 } from '../audio/visualModes'
 import { makeFeatureReader } from '../audio/audioFeatures'
+import { CLEAN_MODES, EFFECTS_OFF, readKept, writeKept } from '../audio/cleanLook'
 import {
   PALETTES,
   morphLabel,
@@ -293,12 +294,18 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
    * that never lands there is a setting the background can never follow. A stored value wins over
    * the mode's default, or picking a mode would silently undo a choice you had made by hand.
    */
+  /* while clean is on, your own mirror and trails wait here and the usual keys hold what is shown */
+  const [kept] = useState(() => readKept(MIRRORS.map(([n]) => n)))
+  const [clean, setClean] = useState(kept !== null)
   const [trail, setTrail] = useState(
     () =>
-      storedNumber(TRAIL_KEY, 0, 0.97) ?? defaultTrail(readStored(MODE_KEY, VISUAL_IDS, 'bars')),
+      kept?.trail ??
+      storedNumber(TRAIL_KEY, 0, 0.97) ??
+      defaultTrail(readStored(MODE_KEY, VISUAL_IDS, 'bars')),
   )
   const [palette, setPalette] = useState(() => readStored(PALETTE_KEY, PALETTE_IDS, 'theme'))
   const [mirror, setMirror] = useState(() => {
+    if (kept) return kept.mirror
     const v = Number(localStorage.getItem(MIRROR_KEY))
     return MIRRORS.some(([n]) => n === v) ? v : 1
   })
@@ -514,7 +521,10 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
      filter a list of twenty-seven every frame to find out where it is */
   const morphTour = useMemo(() => morphOrder(morphPick), [morphPick])
   /* the swatches change job while the tour runs — one flag, read in three places */
-  const touring = morph > 0
+  const touring = morph > 0 && !clean
+  /* what the picture is drawn with: your own two, or none of either while clean is on */
+  const mirrorShown = clean ? 1 : mirror
+  const trailShown = clean ? defaultTrail(mode) : trail
   const [tab, setTab] = useState<VizTab>(() => readStored(TAB_KEY, TAB_IDS, 'modes'))
   /* ⚠️ `useId`, not a written-in name: this component draws in three places — its own section, a
      pinned canvas window and a profile block — and two of those can be on screen at once, which
@@ -580,9 +590,11 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
        * window, their picture, which is exactly what the visualiser already does with audio.
        */
       artStyle,
+      clean,
     }),
     [
       mode,
+      clean,
       src,
       gain,
       mirror,
@@ -614,6 +626,8 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
     // peer cannot put this window into a state it has no controls for
     if (typeof v.mode === 'string' && VISUAL_IDS.includes(v.mode as VisualId))
       setMode(v.mode as VisualId)
+    /* a look saved before clean existed was never clean, so absent is off */
+    setClean(v.clean === true)
     if (v.artStyle === 'swarm' || v.artStyle === 'totem' || v.artStyle === 'bars')
       setArtStyle(v.artStyle)
     if (typeof v.src === 'string' && TAP_IDS.includes(v.src as SrcChoice))
@@ -688,6 +702,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
     stamp,
     stamp,
     artStyle,
+    clean,
     sharingViz,
     pushViz,
   ])
@@ -760,6 +775,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
     anchor,
     shake,
     split,
+    ...(clean ? EFFECTS_OFF : null),
   }
 
   const ptr = useRef({
@@ -818,7 +834,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
       localStorage.setItem(MODE_KEY, mode)
       localStorage.setItem(SRC_KEY, src)
       localStorage.setItem(GAIN_KEY, String(gain))
-      localStorage.setItem(MIRROR_KEY, String(mirror))
+      localStorage.setItem(MIRROR_KEY, String(mirrorShown))
       localStorage.setItem(PALETTE_KEY, palette)
       localStorage.setItem(ZOOM_KEY, String(zoom))
       localStorage.setItem(DEPTH_KEY, String(depth))
@@ -842,7 +858,8 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
       localStorage.setItem(STAMP_KEY, String(stamp))
       localStorage.setItem(MORPH_KEY, String(morph))
       localStorage.setItem(MORPH_PICK_KEY, JSON.stringify(morphPick))
-      localStorage.setItem(TRAIL_KEY, String(trail))
+      localStorage.setItem(TRAIL_KEY, String(trailShown))
+      writeKept(clean ? { mirror, trail } : null)
       localStorage.setItem(PANEL_KEY, panel ? '1' : '0')
     } catch {
       /* private mode — the choices still hold for this visit */
@@ -853,8 +870,11 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
     mode,
     src,
     gain,
+    clean,
     mirror,
+    mirrorShown,
     trail,
+    trailShown,
     palette,
     sway,
     swayOn,
@@ -1423,7 +1443,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
        * look identical on a dark page and leave an opaque slab on a light one.
        */
       if (!owns) {
-        const fade = 1 - Math.max(0, Math.min(0.97, trail))
+        const fade = 1 - Math.max(0, Math.min(0.97, trailShown))
         ctx.globalCompositeOperation = 'destination-out'
         ctx.fillStyle = `rgba(0,0,0,${fade})`
         // ⚠️ vw/vh, not w/h. This runs under the zoom transform, so a rect of w would only
@@ -1612,8 +1632,8 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
        * that was there before. Making it truly seamless means "3" drawing six wedges, which is a
        * different picture and somebody's decision rather than a fix.
        */
-      if (mirror > 1) {
-        const wedge = (Math.PI * 2) / mirror
+      if (mirrorShown > 1) {
+        const wedge = (Math.PI * 2) / mirrorShown
         const rx = seen.x - vw / 2
         const ry = seen.y - vh / 2
         const k = Math.round(Math.atan2(ry, rx) / wedge)
@@ -1622,7 +1642,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
         /* ⚠️ the parity of the WEDGE the compositor will draw, not of the raw sector count. They
            differ once k wraps past the last wedge, and with an odd mirror count that disagreement
            is a whole-sector jump — caught by sweeping the angle and watching for one. */
-        const i = ((k % mirror) + mirror) % mirror
+        const i = ((k % mirrorShown) + mirrorShown) % mirrorShown
         const flip = i % 2 !== 0 ? -1 : 1
         const cx2 = seen.clickX - vw / 2
         const cy2 = seen.clickY - vh / 2
@@ -1731,7 +1751,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
        * With the mirror off this is `buf` and nothing extra happens at all.
        */
       const source = (() => {
-        if (mirror <= 1) return buf
+        if (mirrorShown <= 1) return buf
         if (mir.width !== buf.width || mir.height !== buf.height) {
           mir.width = buf.width
           mir.height = buf.height
@@ -1743,9 +1763,9 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
         mctx.scale(dpr, dpr)
         const cx = w / 2
         const cy = h / 2
-        const seg = (Math.PI * 2) / mirror
+        const seg = (Math.PI * 2) / mirrorShown
         const reach = Math.hypot(w, h)
-        for (let i = 0; i < mirror; i++) {
+        for (let i = 0; i < mirrorShown; i++) {
           mctx.save()
           mctx.translate(cx, cy)
           /* this wedge's angle, then the flip that makes it a MIRROR of its neighbour rather
@@ -2124,13 +2144,33 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
        `embedded` -- so this costs nothing today. What it buys is that the double-tap-to-
        fullscreen gesture cannot be left switched the wrong way by a prop change nobody
        expected, which is a thing no screen would show. */
-  }, [mode, src, gain, reduced, trail, mirror, palette, embedded])
+  }, [mode, src, gain, reduced, trailShown, mirrorShown, palette, embedded])
 
   const pickMode = (id: VisualId) => {
+    setClean(false)
     setMode(id)
     // each mode's own default, because the right amount of trail is a property of the drawing —
     // and it stays a dial, so this is a starting point rather than a decision
     setTrail(defaultTrail(id))
+  }
+
+  /** One of the clean looks. It leaves every slider where it is — see cleanLook.ts. */
+  const pickClean = (id: VisualId) => {
+    setClean(true)
+    setMode(id)
+  }
+
+  /**
+   * ⚠️ MOVING AN EFFECT IS ASKING FOR IT, so it ends clean — otherwise every slider on two tabs
+   * moves and nothing happens. Read from the press and not from the values, because a shared
+   * visualiser changes the values too, and being sent a clean look must not undo it. Rows marked
+   * `data-keeps-clean` are colour, brightness and zoom, which a clean picture obeys.
+   */
+  const onEffectTouched = (e: { target: EventTarget }) => {
+    if (!clean || (tab !== 'look' && tab !== 'motion')) return
+    const t = e.target
+    if (!(t instanceof Element) || t.closest('[data-keeps-clean]')) return
+    if (t.closest('button, input, select')) setClean(false)
   }
 
   // the key handler is bound once, so it reaches the current goFull through a ref
@@ -2249,7 +2289,9 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
           : src === 'ring'
             ? ' Try the ringtone below.'
             : src === 'music'
-              ? ' Drop a track anywhere on this page.'
+              ? doors.length
+                ? null
+                : ' Drop a track anywhere on this page.'
               : src === 'instrument'
                 ? ' Open the Instrument page and play something.'
                 : ' Join a call and it will appear here.'}
@@ -2303,7 +2345,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
            * cannot be used without a mouse — which on this particular one would be an odd thing
            * to ship, since the whole point is standing in for a pointer.
            */}
-          {anchor && showAnchor && (
+          {anchor && showAnchor && !clean && (
             <div
               className="viz-anchor"
               style={{ left: `${anchor.x * 100}%`, top: `${anchor.y * 100}%` }}
@@ -2634,14 +2676,40 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               id={panelId}
               role="tabpanel"
               aria-labelledby={`${tabsId}-${tabAt}`}
+              onChangeCapture={onEffectTouched}
+              onClickCapture={(e) => {
+                /* a button only: a press on a slider's label or track that moves nothing is not one */
+                if (e.target instanceof Element && e.target.closest('button')) onEffectTouched(e)
+              }}
             >
+              {clean && (tab === 'look' || tab === 'motion') && (
+                <p className="muted viz-note">
+                  Clean is on, so effects are off. Change one to use it.
+                </p>
+              )}
+              {tab === 'modes' && (
+                <div className="viz-row viz-row-wide viz-clean" role="group" aria-label="Clean">
+                  <span className="muted viz-tool-label">Clean</span>
+                  {VISUALS.filter(([id]) => CLEAN_MODES.includes(id)).map(([id, icon, label]) => (
+                    <button
+                      key={id}
+                      className={'btn' + (clean && mode === id ? ' is-on' : ' btn-ghost')}
+                      aria-pressed={clean && mode === id}
+                      onClick={() => pickClean(id)}
+                      title={`${label} with every effect off. Your settings are kept`}
+                    >
+                      <span aria-hidden>{icon}</span> {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               {tab === 'modes' && (
                 <div className="viz-modes" role="group" aria-label="Visual style">
                   {VISUALS.map(([id, icon, label]) => (
                     <button
                       key={id}
-                      className={'fx-style-btn' + (mode === id ? ' is-on' : '')}
-                      aria-pressed={mode === id}
+                      className={'fx-style-btn' + (mode === id && !clean ? ' is-on' : '')}
+                      aria-pressed={mode === id && !clean}
                       onClick={() => pickMode(id)}
                     >
                       <span aria-hidden>{icon}</span>
@@ -2865,7 +2933,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                     meaning at a time — so the row has to say which, or it is a grid that silently
                     changed what it does. */}
                   <span className="muted viz-tool-label">{touring ? 'In the tour' : 'Colour'}</span>
-                  <div className={'viz-palettes' + (touring ? ' is-touring' : '')}>
+                  <div className={'viz-palettes' + (touring ? ' is-touring' : '')} data-keeps-clean>
                     {PALETTES.map((p) => {
                       /* Theme has no colours of its own, so it cannot be blended with anything — it
                        is simply not a stop on a tour. See MORPH_LIST. */
@@ -2923,7 +2991,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               )}
               {tab === 'motion' && (
                 <div className="viz-row viz-row-wide">
-                  <label className="appearance-slider">
+                  <label className="appearance-slider" data-keeps-clean>
                     <span className="muted" title="Or spin the wheel over the picture">
                       Zoom
                     </span>
@@ -3222,7 +3290,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                   )}
                   {/* ⚠️ before Bloom deliberately: this is the one that costs nothing, so it
                     should be the one you try first when the picture looks dark */}
-                  <label className="appearance-slider">
+                  <label className="appearance-slider" data-keeps-clean>
                     <span
                       className="muted"
                       title="Lifts the dark end of the palette — costs nothing, unlike Bloom"

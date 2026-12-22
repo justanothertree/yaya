@@ -4666,6 +4666,29 @@ section[id] {
     height: 304px;
   }
 }
+/* ⚠️ AND THE PICTURE KEEPS A FLOOR, on the page where it is stacked over the tray. At 320x640 the
+   tray took 288px of a 395px stage and left 105: the empty stage's own words then ran underneath
+   the two corner buttons, on the smallest screen and the first visit. 150 is the pair, a line that
+   has wrapped once, and the row of ways out. The tray already scrolls; the picture cannot. */
+@media (max-width: 63.99rem) {
+  #visualizer .viz-stage:not([data-full]) .viz-controls {
+    max-height: calc(100% - 150px);
+  }
+}
+/* three buttons that go together stay on one line, so on a narrow tray their label gets its own */
+@media (max-width: 26rem) {
+  .viz-clean {
+    gap: 0.4rem;
+  }
+  .viz-clean .viz-tool-label {
+    flex-basis: 100%;
+  }
+  .viz-clean .btn {
+    flex: 1 1 0;
+    padding-inline: 0.3rem;
+    white-space: nowrap;
+  }
+}
 /* one row of small tabs, so the panel is a strip rather than a wall */
 /**
  * ⚠️ THE TABS DO NOT SCROLL WITH WHAT THEY SWITCH. They sit INSIDE the panel's scroller, so
