@@ -18,6 +18,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Gpu, Running } from './LabStage'
+import { boardFor } from './marbles'
 import { preset } from './sand'
 
 /** the stage, the canvas it made and every engine call, shared with the mocks below */
@@ -90,6 +91,9 @@ vi.mock('./LabStage', async () => {
   }
 })
 vi.mock('./sandEngine', () => ({ createSand: async () => edge.recorder('sand') }))
+vi.mock('./marblesEngine', () => ({
+  createMarbles: async () => edge.recorder('marbles', { score: async () => null }),
+}))
 vi.mock('../audio/synth', () => ({ noteOn: () => {}, noteOff: () => {} }))
 vi.mock('../ui/pointerKind', () => ({ touchOnly: () => false }))
 
@@ -144,5 +148,24 @@ describe('a resize keeps what is on the stage', () => {
     await resizeTo(601, 400)
     await resizeTo(601, 400, 2)
     expect(asked('sand', 'load').length).toBe(loads)
+  })
+
+  it('Marbles: a size that keeps the board keeps the game', async () => {
+    const { MarblesDemo } = await import('./MarblesDemo')
+    edge.box = { w: 1000, h: 560, dpr: 1 }
+    await open(<MarblesDemo running={false} setRunning={() => {}} onAdapter={() => {}} />)
+    /* the board is cut from the box's shape, so two px narrower is the same board */
+    expect(boardFor(1002, 560)).toEqual(boardFor(1000, 560))
+    const loads = asked('marbles', 'load').length
+    const pours = asked('marbles', 'pour').length
+    await resizeTo(1002, 560)
+    await resizeTo(1002, 560, 1.5)
+    expect(asked('marbles', 'load').length).toBe(loads)
+    expect(asked('marbles', 'pour').length).toBe(pours)
+    /* a box of another shape is another board: the walls cannot stay where they were */
+    expect(boardFor(985, 560)).not.toEqual(boardFor(1002, 560))
+    await resizeTo(985, 560)
+    expect(asked('marbles', 'load').length).toBe(loads + 1)
+    expect(asked('marbles', 'load').at(-1)![0]).toEqual(boardFor(985, 560))
   })
 })
