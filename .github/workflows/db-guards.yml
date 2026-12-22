@@ -1306,6 +1306,73 @@ jobs:
           fi
           echo "rolled back: the branch triggers exactly as 4A left them"
 
+      # The branches at their ceiling (Wave 2, Part 1): production as it is now, every migration
+      # replayed, then a tree built to 100 branches 4 deep with 600 things filed, opened, archived
+      # and moved, and every reader a friend or stranger uses asked about it. The test is made to
+      # speak twice: against a friends log that stopped asking the branch helper, and against the
+      # downhill trigger without the move fix.
+      - name: Run the Chronicle branch stress checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          ST=supabase/tests/chronicle-branch-stress.sql
+          supabase db reset
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q \
+            -c "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role"
+          ok=0; failed=""
+          for f in $(ls supabase/migrations/2*.sql | sort); do
+            v=$(basename "$f" | cut -d_ -f1)
+            if [ "$v" \< "20261104171729" ]; then continue; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
+          done
+          echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"
+          for v in 20261222102728 20261222102935 20261222103006 20261222103111; do
+            case "$failed" in *"$v"*) echo "::error title=A branch migration did not replay::$v"; exit 1;; esac
+          done
+
+          # 1. the test cannot pass against a friends log that no longer asks about branches
+          {
+            echo "create function public.chronicle_branch_never_hidden(uuid) returns boolean language sql as 'select false';"
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+              select pg_get_functiondef(p.oid) from pg_proc p
+               where p.pronamespace = 'public'::regnamespace and p.proname = 'chronicle_friends_log'" \
+              | sed 's/chronicle_branch_is_hidden(/chronicle_branch_never_hidden(/g'
+            echo ";"
+          } > /tmp/log-blind.sql
+          [ "$(grep -c 'chronicle_branch_never_hidden(' /tmp/log-blind.sql)" -ge 2 ] \
+            || { cat /tmp/log-blind.sql; echo "::error title=The perturbation did not apply::the friends log names no branch helper"; exit 1; }
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/log-blind.sql -f "$ST" > /tmp/st.out 2>&1; then
+            echo "::error title=The stress test passed against a blind friends log::it proves nothing"; exit 1
+          fi
+          grep -q "E the friend sees something filed under a hidden branch" /tmp/st.out \
+            || { cat /tmp/st.out; echo "::error title=The stress test failed for another reason::see above"; exit 1; }
+          echo "against a friends log blind to branches: $(grep -o 'E the friend sees something filed under a hidden branch[^;]*' /tmp/st.out | head -1)"
+
+          # 2. nor against the downhill trigger as it was before the move fix
+          {
+            echo "drop trigger chronicle_branches_private_down on public.chronicle_branches;"
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+              select pg_get_triggerdef(t.oid) from pg_trigger t
+               where t.tgrelid = 'public.chronicle_branches'::regclass and t.tgname = 'chronicle_branches_private_down'" \
+              | sed 's/UPDATE OF parent_id, private/UPDATE OF private/'
+            echo ";"
+          } > /tmp/trigger-old.sql
+          [ "$(grep -c 'UPDATE OF private ' /tmp/trigger-old.sql)" = 1 ] \
+            || { cat /tmp/trigger-old.sql; echo "::error title=The perturbation did not apply::"; exit 1; }
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/trigger-old.sql -f "$ST" > /tmp/st.out 2>&1; then
+            echo "::error title=The stress test passed without the move fix::it proves nothing"; exit 1
+          fi
+          grep -q "D a moved branch or one inside it is still open" /tmp/st.out \
+            || { cat /tmp/st.out; echo "::error title=The stress test failed for another reason::see above"; exit 1; }
+          echo "without the move fix: $(grep -o 'D a moved branch or one inside it is still open[^;]*' /tmp/st.out | head -1)"
+
+          # 3. production as it is: every check holds, and the reads are timed at this size
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$ST"
+
       - name: Stop the database
         if: always()
         run: supabase stop --no-backup || true

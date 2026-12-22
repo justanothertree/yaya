@@ -1,8 +1,8 @@
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { localISO } from '../circuit/dates'
 import { addDayNote, dayNotesBetween, saveGoal, saveRoutine } from './cloud'
 import { fileThing, isWhy } from './branchCloud'
-import { suggestBranches } from './branchSuggest'
+import { branchMatcher } from './branchSuggest'
 import { btrim, chars, fileTargets, type ChronicleBranch, type FileKind } from './branches'
 
 /**
@@ -80,11 +80,13 @@ export function TreeComposer({
   const [busy, setBusy] = useState(false)
   const [say, setSay] = useState<{ ok: boolean; text: string } | null>(null)
   const p = PILLS.find((x) => x.id === pill)!
-  const targets = fileTargets(rows as ChronicleBranch[])
+  const targets = useMemo(() => fileTargets(rows as ChronicleBranch[]), [rows])
+  /* the tree's words are read once, not on every keystroke (branchMatcher) */
+  const match = useMemo(() => branchMatcher(rows as ChronicleBranch[]), [rows])
   const words = btrim(text)
   const long = chars(words) > p.most
-  const hints = suggestBranches(text, rows as ChronicleBranch[], to || null)
-  const named = new Map(targets.map((t) => [t.id, t.name]))
+  const hints = match(text, to || null)
+  const named = useMemo(() => new Map(targets.map((t) => [t.id, t.name])), [targets])
 
   const plant = async () => {
     if (!words || long) return

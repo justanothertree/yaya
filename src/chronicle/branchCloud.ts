@@ -11,7 +11,7 @@ import {
   pvFiledMine,
 } from '../dev/branchPreview'
 import {
-  hiddenHere,
+  treeWalks,
   type ChronicleBranch,
   type DropResult,
   type FileKind,
@@ -77,8 +77,9 @@ export function toBranches(data: unknown): ChronicleBranch[] | null {
   )
   const rows = raw.map(toBranch)
   /* a row the server sent without `hidden` gets the same walk the readers use, which fails closed */
+  const walks = treeWalks(rows)
   return rows.map((r, i) =>
-    raw[i].hidden === undefined ? { ...r, hidden: hiddenHere(rows, r.id) } : r,
+    raw[i].hidden === undefined ? { ...r, hidden: walks.hiddenHere(r.id) } : r,
   )
 }
 

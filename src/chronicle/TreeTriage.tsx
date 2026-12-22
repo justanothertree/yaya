@@ -1,7 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { fileThing, isWhy } from './branchCloud'
-import { suggestBranches } from './branchSuggest'
-import { fileTargets, hiddenHere, type ChronicleBranch } from './branches'
+import { branchMatcher } from './branchSuggest'
+import { fileTargets, hiddenHere, type BranchNode, type ChronicleBranch } from './branches'
 import { KIND_SAYS, type BedLeaf } from './treeWords'
 
 /** rows offered at once; the rest wait behind "Show more", so a long Root Bed stays reviewable */
@@ -45,22 +45,38 @@ export function TreeTriage({
   const [held, setHeld] = useState<BedLeaf[] | null>(null)
 
   const visible = useMemo(() => bed.slice(0, shown), [bed, shown])
+  /** the tree's words, read once for every row (branchMatcher) */
+  const match = useMemo(() => branchMatcher(rows as ChronicleBranch[]), [rows])
   /**
-   * the best suggestion for each thing ON SCREEN, only ever a branch it could be filed in.
-   * ⚠️ NOT FOR THE WHOLE BED: measured, 2,000 things against a full tree of 100 branches took 9.3
-   * seconds, a frozen tab, where the twenty shown take about 95ms. Nothing off screen needs one,
-   * and "Use the suggestions" only ever fills the rows on screen.
+   * one thing's best suggestion, only ever a branch it could be filed in. Each answer is kept while
+   * the tree is the same, so Show more and the filters ask only about rows not asked about yet.
+   */
+  const hintOf = useMemo(() => {
+    const asked = new Map<string, string | null>()
+    return (l: BedLeaf) => {
+      const k = `${keyOf(l)}\n${l.text}`
+      let best = asked.get(k)
+      if (best === undefined) {
+        best = match(l.text).find((s) => named.has(s.branch))?.branch ?? null
+        asked.set(k, best)
+      }
+      return best
+    }
+  }, [match, named])
+  /**
+   * the suggestions for the things ON SCREEN.
+   * ⚠️ NOT FOR THE WHOLE BED. Nothing off screen needs one, and "Use the suggestions" only ever
+   * fills the rows on screen. Measured on the stress tree (treeStress.fixture.ts), the whole bed of
+   * 2,000 things still takes about half a second with the tree read once, where twenty take 5ms.
    */
   const hint = useMemo(() => {
     const out = new Map<string, string>()
     for (const l of visible) {
-      const best = suggestBranches(l.text, rows as ChronicleBranch[]).find((s) =>
-        named.has(s.branch),
-      )
-      if (best) out.set(keyOf(l), best.branch)
+      const best = hintOf(l)
+      if (best) out.set(keyOf(l), best)
     }
     return out
-  }, [visible, rows, named])
+  }, [visible, hintOf])
 
   /* only what is still in the Root Bed, going to a branch that can still take it, is chosen */
   const chosen = bed.filter((l) => to[keyOf(l)] && named.has(to[keyOf(l)]))
@@ -70,10 +86,11 @@ export function TreeTriage({
     if (held) askRef.current?.focus()
   }, [held])
 
-  const choose = (l: BedLeaf, branch: string) => {
+  /* the same function every draw, so a row that did not change is not drawn again (TriageRow) */
+  const choose = useCallback((l: BedLeaf, branch: string) => {
     setSay(null)
     setTo((t) => ({ ...t, [keyOf(l)]: branch }))
-  }
+  }, [])
 
   /** file each in turn; the ones that went in are no longer chosen, the ones that did not say why */
   const fileAll = async (list: readonly BedLeaf[]): Promise<{ done: number; why: string[] }> => {
@@ -169,41 +186,17 @@ export function TreeTriage({
             {visible.map((l) => {
               const k = keyOf(l)
               const h = hint.get(k)
-              const pick = to[k] && named.has(to[k]) ? to[k] : ''
               return (
-                <li key={k} className="tree-triage-row">
-                  <span className="tree-triage-what">
-                    <span className="tree-kind">{KIND_SAYS[l.kind]}</span>{' '}
-                    <span className="tree-triage-name">{l.name}</span>
-                    {l.wide && <span className="tree-badge">Shared</span>}
-                  </span>
-                  <span className="tree-row">
-                    {h && !pick && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost tree-hint"
-                        disabled={busy || held != null}
-                        aria-label={`File ${l.name} in ${named.get(h)}`}
-                        onClick={() => choose(l, h)}
-                      >
-                        Maybe: {named.get(h)}
-                      </button>
-                    )}
-                    <select
-                      aria-label={`Where ${l.name} grows`}
-                      value={pick}
-                      disabled={busy || held != null}
-                      onChange={(e) => choose(l, e.target.value)}
-                    >
-                      <option value="">Leave it here</option>
-                      {targets.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {'– '.repeat(t.depth - 1) + t.name}
-                        </option>
-                      ))}
-                    </select>
-                  </span>
-                </li>
+                <TriageRow
+                  key={k}
+                  leaf={l}
+                  hint={h ?? ''}
+                  hintName={h ? (named.get(h) ?? '') : ''}
+                  pick={to[k] && named.has(to[k]) ? to[k] : ''}
+                  locked={busy || held != null}
+                  targets={targets}
+                  onChoose={choose}
+                />
               )
             })}
           </ul>
@@ -264,3 +257,66 @@ export function TreeTriage({
     </section>
   )
 }
+
+/**
+ * One thing in the Root Bed: what it is, the suggestion, and where it grows.
+ *
+ * ⚠️ MEMOISED, BECAUSE EVERY ROW CARRIES THE WHOLE TREE. Each row's list offers every branch that
+ * can take something, so a hundred rows on a full tree is over seven thousand options, and Show
+ * more, a choice or a suggestion tapped used to draw every one of them again. Its props are its own
+ * answers, so only the rows that changed are drawn.
+ */
+const TriageRow = memo(function TriageRow({
+  leaf: l,
+  hint,
+  hintName,
+  pick,
+  locked,
+  targets,
+  onChoose,
+}: {
+  leaf: BedLeaf
+  /** the suggested branch's id and name, or '' for none: words, so a row that did not change is equal */
+  hint: string
+  hintName: string
+  pick: string
+  locked: boolean
+  targets: readonly BranchNode[]
+  onChoose: (l: BedLeaf, branch: string) => void
+}) {
+  return (
+    <li className="tree-triage-row">
+      <span className="tree-triage-what">
+        <span className="tree-kind">{KIND_SAYS[l.kind]}</span>{' '}
+        <span className="tree-triage-name">{l.name}</span>
+        {l.wide && <span className="tree-badge">Shared</span>}
+      </span>
+      <span className="tree-row">
+        {hint && !pick && (
+          <button
+            type="button"
+            className="btn btn-ghost tree-hint"
+            disabled={locked}
+            aria-label={`File ${l.name} in ${hintName}`}
+            onClick={() => onChoose(l, hint)}
+          >
+            Maybe: {hintName}
+          </button>
+        )}
+        <select
+          aria-label={`Where ${l.name} grows`}
+          value={pick}
+          disabled={locked}
+          onChange={(e) => onChoose(l, e.target.value)}
+        >
+          <option value="">Leave it here</option>
+          {targets.map((t) => (
+            <option key={t.id} value={t.id}>
+              {'– '.repeat(t.depth - 1) + t.name}
+            </option>
+          ))}
+        </select>
+      </span>
+    </li>
+  )
+})

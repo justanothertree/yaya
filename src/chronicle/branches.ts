@@ -196,59 +196,145 @@ export function flatten(tree: readonly BranchNode[]): BranchNode[] {
 
 const index = <T extends BranchShape>(rows: readonly T[]) => new Map(rows.map((r) => [r.id, r]))
 
+/**
+ * One read of the tree, for asking it many questions: who is where, and who is directly inside
+ * whom, each found by a lookup instead of a pass over every row.
+ *
+ * ⚠️ EVERY ANSWER IS THE ONE THE ROW-BY-ROW WALK GAVE, MALFORMED ROWS INCLUDED. The walks below
+ * were written over the flat list and a question such as "where can this branch move" asks them a
+ * hundred times each: measured on the stress tree (treeStress.fixture.ts), that was up to 8.6ms on
+ * every keystroke in the inspector. So the lists they scanned are read once, in the same order, and
+ * where the walk took the FIRST row with an id (`rows.find`) this does too, where it took the last
+ * (`index`) this does too. treeStress.test.ts holds the earlier walks as the oracle, over trees with
+ * loops, missing parents and repeated ids as well as the full-size one.
+ */
+export type Walks<T extends BranchShape> = {
+  ancestors: (id: string) => T[]
+  descendants: (id: string) => Set<string>
+  depthOf: (id: string) => number
+  heightOf: (id: string) => number
+  shutHere: (id: string | null) => boolean
+  hiddenHere: (id: string | null) => boolean
+  whyNotMove: (id: string, parent: string | null) => string | null
+}
+
+export function treeWalks<T extends BranchShape>(rows: readonly T[]): Walks<T> {
+  const by = index(rows)
+  const first = new Map<string, T>()
+  /* each branch's rows directly inside it, and the trunk's, in the list's order */
+  const kids = new Map<string, T[]>()
+  const trunk: T[] = []
+  for (const r of rows) {
+    if (!first.has(r.id)) first.set(r.id, r)
+    if (r.parent === null) trunk.push(r)
+    else if (r.parent != null) {
+      const k = kids.get(r.parent)
+      if (k) k.push(r)
+      else kids.set(r.parent, [r])
+    }
+  }
+  const below = new Map<string, Set<string>>()
+  const tall = new Map<string, number>()
+
+  const ancestors = (id: string): T[] => {
+    const out: T[] = []
+    const seen = new Set([id])
+    let at = by.get(id)?.parent ?? null
+    while (at != null && !seen.has(at) && by.has(at)) {
+      seen.add(at)
+      out.push(by.get(at)!)
+      at = by.get(at)!.parent
+    }
+    return out
+  }
+  const descendants = (id: string): Set<string> => {
+    let out = below.get(id)
+    if (out) return out
+    out = new Set<string>()
+    let frontier = [id]
+    while (frontier.length) {
+      const next: string[] = []
+      for (const f of frontier)
+        for (const r of kids.get(f) ?? [])
+          if (!out.has(r.id) && r.id !== id) {
+            out.add(r.id)
+            next.push(r.id)
+          }
+      frontier = next
+    }
+    below.set(id, out)
+    return out
+  }
+  const depthOf = (id: string) => Math.min(1 + ancestors(id).length, 8)
+  const heightOf = (id: string): number => {
+    const known = tall.get(id)
+    if (known != null) return known
+    const seen = new Set<string>()
+    const h = (at: string, lvl: number): number => {
+      if (seen.has(at) || lvl >= 8) return lvl
+      seen.add(at)
+      return Math.max(lvl, ...(kids.get(at) ?? []).map((k) => h(k.id, lvl + 1)))
+    }
+    const out = h(id, 1)
+    tall.set(id, out)
+    return out
+  }
+  const shutHere = (id: string | null) => {
+    if (id == null) return false
+    const me = by.get(id)
+    if (!me) return true
+    return me.archived || ancestors(id).some((a) => a.archived)
+  }
+  const hiddenHere = (id: string | null) => {
+    if (id == null) return false
+    const me = by.get(id)
+    if (!me) return true
+    return me.private || ancestors(id).some((a) => a.private)
+  }
+  const siblingTaken = (parent: string | null, name: string, except?: string) =>
+    (parent === null ? trunk : (kids.get(parent) ?? [])).some(
+      (r) => r.id !== except && nameKey(r.name) === nameKey(name),
+    )
+  const whyNotMove = (id: string, parent: string | null): string | null => {
+    const me = first.get(id)
+    if (!me) return SAYS.noSuch
+    if (parent != null && (parent === id || descendants(id).has(parent))) return SAYS.insideItself
+    let above = 0
+    if (parent != null) {
+      if (!first.has(parent)) return SAYS.noTarget
+      if (shutHere(parent)) return SAYS.archived
+      above = depthOf(parent)
+    }
+    if (above + heightOf(id) > BRANCH_LIMIT.depth) return SAYS.tooDeepMove
+    if (siblingTaken(parent, me.name, id)) return SAYS.sibling(me.name)
+    return null
+  }
+  return { ancestors, descendants, depthOf, heightOf, shutHere, hiddenHere, whyNotMove }
+}
+
 /** The branches above this one, nearest first. Stops at a loop or a missing row. */
 export function ancestors<T extends BranchShape>(rows: readonly T[], id: string): T[] {
-  const by = index(rows)
-  const out: T[] = []
-  const seen = new Set([id])
-  let at = by.get(id)?.parent ?? null
-  while (at != null && !seen.has(at) && by.has(at)) {
-    seen.add(at)
-    out.push(by.get(at)!)
-    at = by.get(at)!.parent
-  }
-  return out
+  return treeWalks(rows).ancestors(id)
 }
 
 /** The ids of every branch below this one. */
 export function descendants(rows: readonly BranchShape[], id: string): Set<string> {
-  const out = new Set<string>()
-  let frontier = [id]
-  while (frontier.length) {
-    const next: string[] = []
-    for (const r of rows)
-      if (r.parent != null && frontier.includes(r.parent) && !out.has(r.id) && r.id !== id) {
-        out.add(r.id)
-        next.push(r.id)
-      }
-    frontier = next
-  }
-  return out
+  return treeWalks(rows).descendants(id)
 }
 
 /** How deep this branch sits: 1 on the trunk. The server's walk up, which stops at 8. */
 export function depthOf(rows: readonly BranchShape[], id: string): number {
-  return Math.min(1 + ancestors(rows, id).length, 8)
+  return treeWalks(rows).depthOf(id)
 }
 
 /** How many levels this branch and everything below it take: 1 for a branch with nothing inside. */
 export function heightOf(rows: readonly BranchShape[], id: string): number {
-  const kidsOf = (p: string) => rows.filter((r) => r.parent === p)
-  const seen = new Set<string>()
-  const h = (at: string, lvl: number): number => {
-    if (seen.has(at) || lvl >= 8) return lvl
-    seen.add(at)
-    return Math.max(lvl, ...kidsOf(at).map((k) => h(k.id, lvl + 1)))
-  }
-  return h(id, 1)
+  return treeWalks(rows).heightOf(id)
 }
 
 /** chronicle_branch_is_archived: this branch or one above it. Null is false; a missing row is true. */
 export function shutHere(rows: readonly BranchShape[], id: string | null): boolean {
-  if (id == null) return false
-  const me = index(rows).get(id)
-  if (!me) return true
-  return me.archived || ancestors(rows, id).some((a) => a.archived)
+  return treeWalks(rows).shutHere(id)
 }
 
 /**
@@ -257,10 +343,7 @@ export function shutHere(rows: readonly BranchShape[], id: string | null): boole
  * server's.
  */
 export function hiddenHere(rows: readonly BranchShape[], id: string | null): boolean {
-  if (id == null) return false
-  const me = index(rows).get(id)
-  if (!me) return true
-  return me.private || ancestors(rows, id).some((a) => a.private)
+  return treeWalks(rows).hiddenHere(id)
 }
 
 /* ── the rules, in the order the server checks them ────────────────────────────────────────── */
@@ -336,19 +419,7 @@ export function whyNotMove(
   id: string,
   parent: string | null,
 ): string | null {
-  const me = rows.find((r) => r.id === id)
-  if (!me) return SAYS.noSuch
-  if (parent != null && (parent === id || descendants(rows, id).has(parent)))
-    return SAYS.insideItself
-  let above = 0
-  if (parent != null) {
-    if (!rows.some((r) => r.id === parent)) return SAYS.noTarget
-    if (shutHere(rows, parent)) return SAYS.archived
-    above = depthOf(rows, parent)
-  }
-  if (above + heightOf(rows, id) > BRANCH_LIMIT.depth) return SAYS.tooDeepMove
-  if (siblingTaken(rows, parent, me.name, id)) return SAYS.sibling(me.name)
-  return null
+  return treeWalks(rows).whyNotMove(id, parent)
 }
 
 /** Can branch `id` be dropped? Only the structural refusal; what it would start showing is the server's answer. */
@@ -358,14 +429,17 @@ export function whyNotDrop(rows: readonly BranchShape[], id: string): string | n
   return null
 }
 
-/** Where a branch could move to: every place `whyNotMove` allows, the trunk (null) first. */
+/**
+ * Where a branch could move to: every place `whyNotMove` allows, the trunk (null) first. The tree is
+ * read once for all of them (see `treeWalks`), which is what keeps the inspector quick to type in.
+ */
 export function moveTargets(rows: readonly ChronicleBranch[], id: string): (string | null)[] {
+  const w = treeWalks(rows)
+  const now = rows.find((r) => r.id === id)?.parent
   const out: (string | null)[] = []
-  if (whyNotMove(rows, id, null) == null && rows.find((r) => r.id === id)?.parent != null)
-    out.push(null)
+  if (w.whyNotMove(id, null) == null && now != null) out.push(null)
   for (const n of flatten(branchTree(rows)))
-    if (n.id !== rows.find((r) => r.id === id)?.parent && whyNotMove(rows, id, n.id) == null)
-      out.push(n.id)
+    if (n.id !== now && w.whyNotMove(id, n.id) == null) out.push(n.id)
   return out
 }
 

@@ -2472,3 +2472,33 @@ on each thing, and nothing else changes, because the tree is not offered (`TREE_
 Evan's: turning the tree on, merging the stack (#578 brings 4A–4F), and the defaults above marked
 his to change. If any of it is ever rolled back, 4E's and 4B's rollbacks go before 4A's; the move
 fix's stands alone.
+
+## 36. The Tree of Life at its ceiling (Wave 2, Part 1, 22 Dec 2026)
+
+A stress and speed pass on the tree as it is, built to the most a member can have: 100 branches
+(8 archived, 69 private) four deep, 20 keywords, 20 synonyms and 20 root words on every branch,
+3,250 things (1,250 filed, 2,000 in the Root Bed) and 1,500 sittings. Nothing about what a member
+sees or may do changed; every faster function is checked against a frozen copy of the slower one
+(`src/chronicle/treeStress.oracle.ts`), on the full tree and on 300 malformed ones.
+
+Measured in node, before → after:
+
+| Work                                    | Before     | After                               |
+| --------------------------------------- | ---------- | ----------------------------------- |
+| A Root Bed page of 20 suggestions       | 97–117 ms  | 5.5–9 ms (the tree read once, held) |
+| The seasons of 100 branches             | 24–28 ms   | 2.4–3 ms                            |
+| Where each of the 100 branches can move | 365–393 ms | 12–18 ms                            |
+| One branch's move list (a keystroke)    | 6.6–8.6 ms | 0.1–0.2 ms                          |
+
+And in Chrome (the Browser pane, the dev store filled to 100 branches and 507 filings, timings to
+the moment React has finished): picking a branch 8–43 ms, an inspector keystroke 2 ms, opening the
+Root Bed 41 ms, each Show more 25 ms, Use the suggestions 58 ms, a composer keystroke 2 ms.
+
+| #   | What                                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 36a | The Root Bed's pickers at 100 rows  | **Parked, a UX call.** Every row's "Where it grows" is a full `<select>` of every open branch, so 100 rows hold 9,500 options. It costs ~25 ms a page in Chrome, which is fine, but a picker with 95 names in it is long to scroll on a phone. A searchable picker is Part 2's quick filter's natural home; left alone here because it changes what the person sees.                                                                                                                                                                            |
+| 36b | A whole Root Bed suggested at once  | **Measured, left:** suggestions are asked only for the rows on screen. Asking all 2,000 would take ~0.5 s in node even with the held matcher, and nothing asks for that.                                                                                                                                                                                                                                                                                                                                                                        |
+| 36c | One filter in Chrome took 145 ms    | **Measured, left:** the type filter that redraws the most leaves. It is a single click, not typing, and under the 200 ms a press can take before it reads as slow.                                                                                                                                                                                                                                                                                                                                                                              |
+| 36d | How the stress tests hold their bar | **Default taken:** speed is asserted as a ratio against the frozen old code (seasons faster than ×2, every move list faster than ×4) and, for the matcher, as a count of `String.prototype.normalize` calls (20 for a page, against at least 61 per open branch for the old code). A millisecond budget fails on a busy machine; a ratio and a count do not. The milliseconds themselves are in `src/chronicle/treeStress.bench.test.ts`, run with `TREE_BENCH=1`.                                                                              |
+| 36e | The database at 100 branches        | **Added to db guards** (`supabase/tests/chronicle-branch-stress.sql`): production's migrations replayed, the tree built through the real writers to the ceiling (100 branches, the 101st and a fifth level refused), 600 things filed, opened, archived and moved under a private branch, then every reader a friend or a stranger uses asked about it. The test is made to fail twice before it runs green: against a friends log that no longer asks the branch helper, and against the downhill trigger as it was before the move fix (35u). |
+| 36f | No visit, no address, no storage    | **Held at the ceiling:** browsing the whole tree (every branch picked, every filter, the Root Bed paged to the end, the suggestions used) makes no Supabase call, no fetch, writes nothing to storage and changes neither the address nor the history. Archived private branches stay hidden in every reader and are never offered as a place to file or move.                                                                                                                                                                                  |

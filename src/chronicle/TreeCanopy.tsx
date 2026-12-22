@@ -1,4 +1,5 @@
-import { CANOPY, leavesOn, type Canopy } from './canopy'
+import { memo } from 'react'
+import { CANOPY, leavesOn, type Canopy, type Limb as LimbShape } from './canopy'
 import type { Season } from './vitality'
 
 /**
@@ -56,54 +57,14 @@ export function TreeCanopy({
         strokeWidth={trunk.width}
       />
       {shape.limbs.map((l) => (
-        <g
+        <Limb
           key={l.id}
-          className={
-            'tree-limb is-' + (seasons.get(l.id) ?? 'spring') + (selected === l.id ? ' is-on' : '')
-          }
-          onClick={() => onPick(l.id)}
-        >
-          {selected === l.id && (
-            <line
-              className="tree-limb-halo"
-              x1={l.x1}
-              y1={l.y1}
-              x2={l.x2}
-              y2={l.y2}
-              strokeWidth={l.width + 14}
-            />
-          )}
-          <line
-            className="tree-wood"
-            x1={l.x1}
-            y1={l.y1}
-            x2={l.x2}
-            y2={l.y2}
-            strokeWidth={l.width}
-          />
-          {/* a fat invisible line, so a thin twig can still be hit with a finger */}
-          <line
-            className="tree-hit"
-            x1={l.x1}
-            y1={l.y1}
-            x2={l.x2}
-            y2={l.y2}
-            strokeWidth={Math.max(l.width, 34)}
-          />
-          {(seasons.get(l.id) === 'winter' ? [] : leavesOn(l, leaves.get(l.id) ?? 0)).map(
-            (p, i) => (
-              <ellipse
-                key={i}
-                className="tree-leaf"
-                cx={p.x}
-                cy={p.y}
-                rx={15}
-                ry={9}
-                transform={`rotate(${l.angle + p.side * 35} ${p.x} ${p.y})`}
-              />
-            ),
-          )}
-        </g>
+          limb={l}
+          leaves={leaves.get(l.id) ?? 0}
+          season={seasons.get(l.id) ?? 'spring'}
+          on={selected === l.id}
+          onPick={onPick}
+        />
       ))}
       <g className={'tree-pot' + (selected === '' ? ' is-on' : '')} onClick={() => onPick('')}>
         <path
@@ -138,3 +99,61 @@ export function TreeCanopy({
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/**
+ * One limb and its leaves.
+ *
+ * ⚠️ MEMOISED, SO PICKING A BRANCH REDRAWS TWO LIMBS AND NOT A HUNDRED. A full tree is 100 limbs
+ * and up to 900 leaves, and every pick, filter and season used to rebuild all of them. Each limb's
+ * props are its own numbers and words, so only the one that was picked and the one that was let go
+ * change. It needs `onPick` to stay the same function between draws, which TreeOfLife keeps.
+ */
+const Limb = memo(function Limb({
+  limb: l,
+  leaves,
+  season,
+  on,
+  onPick,
+}: {
+  limb: LimbShape
+  leaves: number
+  season: Season
+  on: boolean
+  onPick: (id: string) => void
+}) {
+  return (
+    <g className={'tree-limb is-' + season + (on ? ' is-on' : '')} onClick={() => onPick(l.id)}>
+      {on && (
+        <line
+          className="tree-limb-halo"
+          x1={l.x1}
+          y1={l.y1}
+          x2={l.x2}
+          y2={l.y2}
+          strokeWidth={l.width + 14}
+        />
+      )}
+      <line className="tree-wood" x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} strokeWidth={l.width} />
+      {/* a fat invisible line, so a thin twig can still be hit with a finger */}
+      <line
+        className="tree-hit"
+        x1={l.x1}
+        y1={l.y1}
+        x2={l.x2}
+        y2={l.y2}
+        strokeWidth={Math.max(l.width, 34)}
+      />
+      {(season === 'winter' ? [] : leavesOn(l, leaves)).map((p, i) => (
+        <ellipse
+          key={i}
+          className="tree-leaf"
+          cx={p.x}
+          cy={p.y}
+          rx={15}
+          ry={9}
+          transform={`rotate(${l.angle + p.side * 35} ${p.x} ${p.y})`}
+        />
+      ))}
+    </g>
+  )
+})
