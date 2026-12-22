@@ -1061,8 +1061,25 @@ jobs:
           fi
           grep -q "holding back what was hidden" /tmp/ec.out \
             || { cat /tmp/ec.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          # the census COUNTS, so losing one of two copies is named too (the 4F review): the goals'
+          # tally of what was held, and the owner on the day notes' lookup of a branch
+          swap "$E" /tmp/travel-uncounted.sql \
+            "v_goals := v_goals + 1; n_held := n_held + v_held::int;" "v_goals := v_goals + 1;" 1
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/travel-uncounted.sql -c "rollback" > /tmp/ec.out 2>&1; then
+            echo "::error title=The census cannot fail::an import that stopped counting held goals passed"; exit 1
+          fi
+          grep -q "holding back what was hidden" /tmp/ec.out \
+            || { cat /tmp/ec.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          swap "$E" /tmp/travel-ownerless.sql \
+            "                  where b.owner = me and b.id::text = x->>'branch'));" \
+            "                  where b.id::text = x->>'branch'));" 1
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/travel-ownerless.sql -c "rollback" > /tmp/ec.out 2>&1; then
+            echo "::error title=The census cannot fail::an import that files a note by id without asking whose branch passed"; exit 1
+          fi
+          grep -q "holding back what was hidden" /tmp/ec.out \
+            || { cat /tmp/ec.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$E"
-          echo "the census names a stray grant, an import that holds nothing back and one that trusts a branch opened since, and passes the draft as applied"
+          echo "the census names a stray grant, an import that holds nothing back, one that trusts a branch opened since, one that stopped counting held goals and one that files a note without asking whose branch, and passes the draft as applied"
 
           # 6. the standing guards: nothing added by the draft
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/eg-after.out 2>&1 || true
@@ -1084,6 +1101,138 @@ jobs:
           fi
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$ET0"
           echo "rolled back: $(wc -l < /tmp/fp4e-after.txt) chronicle functions exactly as 4A left them"
+
+      - name: Run the Chronicle branch move checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          W=docs/2026-12-21-chronicle-branch-writers.DRAFT.sql
+          M=docs/2026-12-22-chronicle-branch-move-closes-down.DRAFT.sql
+          MRB=docs/2026-12-22-chronicle-branch-move-closes-down.ROLLBACK.sql
+          MT=supabase/tests/chronicle-branch-move-closes.sql
+          supabase db reset
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q \
+            -c "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role"
+          ok=0; failed=""
+          for f in $(ls supabase/migrations/2*.sql | sort); do
+            v=$(basename "$f" | cut -d_ -f1)
+            if [ "$v" \< "20261104171729" ]; then continue; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
+          done
+          echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$W"
+          triggers() {
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+              select string_agg(tgname || ' ' || pg_get_triggerdef(oid), E'\n' order by tgname)
+                from pg_trigger where tgrelid = 'public.chronicle_branches'::regclass and not tgisinternal"
+          }
+          swap() { # $1 in, $2 out, $3 old, $4 new, $5 how many times old must appear
+            python3 - "$1" "$2" "$3" "$4" "$5" <<'PY'
+          import sys
+          src, dst, old, new, n = sys.argv[1:6]
+          s = open(src, encoding='utf-8').read()
+          if s.count(old) != int(n):
+              sys.exit("::error title=A perturbation did not apply::%r appears %d times, not %s" % (old, s.count(old), n))
+          open(dst, 'w', encoding='utf-8').write(s.replace(old, new))
+          PY
+          }
+          triggers > /tmp/trig-before.txt
+          echo "the branch triggers with 4A:"; cat /tmp/trig-before.txt
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/mg-before.out 2>&1 || true
+          grep -q "all visibility guards hold\|VISIBILITY GUARDS FAILED" /tmp/mg-before.out \
+            || { cat /tmp/mg-before.out; echo "::error title=The standing guards did not run::see above"; exit 1; }
+          { grep '^  - ' /tmp/mg-before.out || true; } | sort > /tmp/mg-before.txt
+
+          # 0. without the draft the test names the gap: that is the bug, asked of the real database
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$MT" > /tmp/mt.out 2>&1; then
+            echo "::error title=The move test cannot fail::it passed with 4A alone, where a move leaves an open branch inside a private one"; exit 1
+          fi
+          grep -qF "M Move: open child stayed open under a private branch" /tmp/mt.out \
+            || { cat /tmp/mt.out; echo "::error title=The move test failed for another reason::see above"; exit 1; }
+          echo "with 4A alone the test says: $(grep -o 'chronicle branch move closes down: [^"]*' /tmp/mt.out | head -1)"
+
+          # 1. the guard refuses a trigger it was not written against, and a tree that is already wrong
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" \
+               -c "drop trigger chronicle_branches_private_down on public.chronicle_branches" \
+               -c "create trigger chronicle_branches_private_down after update of private, sort on public.chronicle_branches for each row when (new.private and not old.private) execute function public.chronicle_branch_private_down()" \
+               -f "$M" -c "rollback" > /tmp/mg.out 2>&1; then
+            echo "::error title=The draft's guard cannot fail::it went on top of a changed trigger"; exit 1
+          fi
+          grep -q "not the trigger this was written against: chronicle_branches_private_down on {private,sort}" /tmp/mg.out \
+            || { cat /tmp/mg.out; echo "::error title=The guard failed for another reason::see above"; exit 1; }
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" \
+               -c "alter table public.chronicle_branches disable trigger chronicle_branches_private_sync" \
+               -c "insert into public.chronicle_branches (id, owner, parent_id, name, private) values ('00000000-0000-4000-b000-0000000000b1', '00000000-0000-4000-a000-000000000001', null, 'Guard: shut', true), ('00000000-0000-4000-b000-0000000000b2', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-0000000000b1', 'Guard: open inside', false)" \
+               -c "alter table public.chronicle_branches enable trigger chronicle_branches_private_sync" \
+               -f "$M" -c "rollback" > /tmp/mg.out 2>&1; then
+            echo "::error title=The draft's guard cannot fail::it went on top of a tree with a branch open inside a private one"; exit 1
+          fi
+          grep -q "a branch is already open inside a private one (1)" /tmp/mg.out \
+            || { cat /tmp/mg.out; echo "::error title=The guard failed for another reason::see above"; exit 1; }
+          echo "the guard refuses a changed trigger and a tree that is already wrong"
+
+          # 2. the test cannot pass against two wrong drafts (census left off: the TEST must notice)
+          sed -n '1,/^-- ── 2\. THE CENSUS/p' "$M" > /tmp/move.sql
+          wrong() { # $1 what the wrong draft does, $2 old, $3 new, $4 times, $5 the failure the test must name
+            swap /tmp/move.sql /tmp/move-wrong.sql "$2" "$3" "$4"
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/move-wrong.sql -f "$MT" > /tmp/mt.out 2>&1; then
+              echo "::error title=The move test cannot fail::it passed against a draft that $1"; exit 1
+            fi
+            grep -qF "$5" /tmp/mt.out \
+              || { cat /tmp/mt.out; echo "::error title=The control failed for another reason::a draft that $1"; exit 1; }
+            echo "against a draft that $1 the test says: $5"
+          }
+          wrong "leaves the trigger as it was" \
+            "after update of parent_id, private on" "after update of private on" 1 \
+            "M Move: open child stayed open under a private branch"
+          wrong "closes down on every move" \
+            "  for each row when (new.private and not old.private)" "  for each row" 1 \
+            "K Move: open guest child was closed by a move under an open branch"
+
+          # 3. the draft, and its test with it in place
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$M"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$MT"
+          echo "the branch triggers with the draft:"; triggers
+
+          # 4. a second apply is refused by the guard, not half-done
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$M" > /tmp/ma.out 2>&1; then
+            echo "::error title=The draft applied twice::its guard did not notice it was already there"; exit 1
+          fi
+          grep -q "already there: a move closes down" /tmp/ma.out \
+            || { cat /tmp/ma.out; echo "::error title=The second apply failed for another reason::see above"; exit 1; }
+
+          # 5. the census speaks: a draft whose trigger is not the one it says
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$MRB"
+          swap "$M" /tmp/move-census.sql "after update of parent_id, private on" "after update of private on" 1
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/move-census.sql -c "rollback" > /tmp/mc.out 2>&1; then
+            echo "::error title=The census cannot fail::a draft that left the trigger as it was passed"; exit 1
+          fi
+          grep -q "the trigger is not the one this draft makes" /tmp/mc.out \
+            || { cat /tmp/mc.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$M"
+          echo "the census names a trigger that was not changed, and passes the draft as applied"
+
+          # 6. the standing guards: nothing added by the draft
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/mg-after.out 2>&1 || true
+          grep -q "all visibility guards hold\|VISIBILITY GUARDS FAILED" /tmp/mg-after.out \
+            || { cat /tmp/mg-after.out; echo "::error title=The standing guards did not run::see above"; exit 1; }
+          { grep '^  - ' /tmp/mg-after.out || true; } | sort > /tmp/mg-after.txt
+          added="$(comm -13 /tmp/mg-before.txt /tmp/mg-after.txt)"
+          if [ -n "$added" ]; then
+            echo "$added"; echo "::error title=The draft trips a standing guard::see above"; exit 1
+          fi
+
+          # 7. the rollback is the way back: the triggers exactly as 4A left them
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$MRB"
+          triggers > /tmp/trig-after.txt
+          if ! diff /tmp/trig-before.txt /tmp/trig-after.txt; then
+            echo "::error title=The draft's rollback is not a way back::see the diff above"; exit 1
+          fi
+          echo "rolled back: the branch triggers exactly as 4A left them"
 
       - name: Stop the database
         if: always()

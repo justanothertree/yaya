@@ -327,19 +327,26 @@ end $mig$;
 -- (members execute, anon does not), the import still refuses a suspended member, takes the
 -- branches' lock before it counts them, and holds back a thing the file had hidden.
 do $mig$
-declare v_bad text;
+declare v_bad text; v_src text;
 begin
   select string_agg(fn, ', ') into v_bad
     from unnest(array['public.chronicle_export()', 'public.chronicle_import(jsonb)']) as fn
    where has_function_privilege('anon', fn::regprocedure, 'execute')
       or not has_function_privilege('authenticated', fn::regprocedure, 'execute');
   if v_bad is not null then raise exception 'the wrong grants on: %', v_bad; end if;
-  if (select regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', ' ', 'gs'), '--[^' || chr(10) || ']*', ' ', 'g')
-        from pg_proc p where p.oid = 'public.chronicle_import(jsonb)'::regprocedure)
-     !~ ('is_suspended\(auth\.uid\(\)\).*pg_advisory_xact_lock\(hashtextextended\(''chronicle_branches/''.*'
+  select regexp_replace(regexp_replace(p.prosrc, '/\*.*?\*/', ' ', 'gs'), '--[^' || chr(10) || ']*', ' ', 'g')
+    into v_src from pg_proc p where p.oid = 'public.chronicle_import(jsonb)'::regprocedure;
+  /* in order, once: then COUNTED, because a pattern that has to match once cannot tell the goals'
+     hold from the activities' (the 4F review): both holds, both counts, both questions about this
+     account, and the owner on every lookup of a branch by the file's id */
+  if v_src !~ ('is_suspended\(auth\.uid\(\)\).*pg_advisory_xact_lock\(hashtextextended\(''chronicle_branches/''.*'
          || 'select count\(\*\) into v_branches.*if v_branches >= 100.*v_depth >= 4.*'
          || 'not coalesce\(\(select public\.chronicle_branch_is_hidden\(b\.id\).*'
-         || 'if v_held then\s+x := x \|\| ''\{"visibility": "private"') then
+         || 'if v_held then\s+x := x \|\| ''\{"visibility": "private"')
+     or regexp_count(v_src, 'if v_held then\s+x := x \|\| ''\{"visibility": "private"') <> 2
+     or regexp_count(v_src, 'n_held := n_held \+ v_held::int') <> 2
+     or regexp_count(v_src, 'not coalesce\(\(select public\.chronicle_branch_is_hidden\(b\.id\)') <> 2
+     or regexp_count(v_src, 'b\.owner = me and b\.id::text = x->>''branch''') <> 6 then
     raise exception 'chronicle_import lost its suspension check, its lock, a branch rule or holding back what was hidden';
   end if;
   if (select pg_get_functiondef(p.oid) from pg_proc p where p.oid = 'public.chronicle_export()'::regprocedure)
