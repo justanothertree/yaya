@@ -10,7 +10,9 @@ import { stepSeconds } from './swarm'
  * different fixes and "WebGPU unavailable" covers all of them badly. No `navigator.gpu` is the
  * browser; no adapter is the browser refusing THIS machine (a blocklisted driver, or a GPU
  * process that crashed earlier); a pipeline error is the demo's code; a lost device is the OS or
- * the driver taking the GPU back, which is the one case worth a Try again button.
+ * the driver taking the GPU back. Every one but the first offers Try again: a lost GPU comes back,
+ * a GPU process restarts and has an adapter again, and a fault may not happen twice. Only a
+ * browser with no WebGPU at all has nothing to try.
  *
  * ⚠️ ONE DEVICE PER DEMO, NOT ONE FOR THE ROOM. Switching demo unmounts this and asks for a new
  * device. Sharing one would save ~100ms on a switch and cost a demo's leaked buffer or error
@@ -37,7 +39,9 @@ export type Gpu = {
 /** What a demo hands back: something to draw a frame and something to let go. */
 export type Running = {
   /** advance by `dt` seconds and draw; 0 draws where it stands — and is asked again whenever the
-      toy re-renders while paused, so it must be safe to ask any number of times */
+      toy re-renders while paused, so it must be safe to ask any number of times: asked again,
+      it draws the same picture — no queued burst lands, no camera eases (stillFrame.test.tsx
+      asks every toy twice) */
   frame(dt: number): void
   /** the canvas changed size (its width and height are already the new ones) */
   resize?(): void
