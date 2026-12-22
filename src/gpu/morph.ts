@@ -1,8 +1,7 @@
 /**
  * The arithmetic of the Lab's morph: two drawings or more, and every frame between each and the
- * next. Pure, so
- * morph.test.ts can ask it questions without a GPU — and so the filmstrip, which draws on a plain
- * canvas, draws exactly what the stage draws, from the same numbers.
+ * next. Pure, so morph.test.ts can ask it questions without a GPU — and so the filmstrip, which
+ * draws on a plain canvas, draws exactly what the stage draws, from the same numbers.
  *
  * ⚠️ ONE SPACE FOR EVERYTHING: a square from -1 to 1 on both axes, (0, 0) its middle, x to the
  * right and **y DOWN**, as on the screen. A pad's pixel goes straight across (`padPoint`), and

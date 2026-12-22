@@ -95,6 +95,9 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 export function mixTint(a: Rgb, b: Rgb, t: number): Rgb {
   if (!(t > 0)) return a
   if (t >= 1) return b
+  /* one colour at both ends is that colour all the way, not one the round trip through OKLab
+     leaves 1e-8 away (the matrices are each other's inverse only to about that) */
+  if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) return a
   const p = oklab(a)
   const q = oklab(b)
   const lin = oklabToLinear([

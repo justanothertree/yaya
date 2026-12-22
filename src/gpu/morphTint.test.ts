@@ -114,13 +114,26 @@ describe('mixing two tints', () => {
     }
   })
 
-  it('comes back to the same colour when both ends are it, well inside a byte', () => {
-    /* the published matrices are each other's inverse to about 1e-8, so "the same" is to within
-       a thousandth of one of a byte's 255 steps — measured 4.3e-8 at worst */
+  it('comes back from OKLab to the colour it left, well inside a byte', () => {
+    /* the published matrices are each other's inverse to about 1e-8 per coefficient; the round
+       trip, in linear light (what oklabToLinear answers in), was 2.3e-7 at worst over the palette
+       (measured 22 Dec 2026), so "the same" is within twice that. ⚠️ NOT "within a thousandth of
+       a byte", which this said first: that is 3.9e-6, and a coefficient typed to five places
+       instead of ten stayed green under it */
+    const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
     for (let i = 0; i < PALETTE.length; i++)
-      mixTint(swatch(i), swatch(i), 0.37).forEach((v, c) =>
-        expect(Math.abs(v - swatch(i)[c])).toBeLessThan(0.001 / 255),
+      oklabToLinear(oklab(swatch(i))).forEach((v, c) =>
+        expect(Math.abs(v - linear(swatch(i)[c]))).toBeLessThan(5e-7),
       )
+  })
+
+  it('is exactly the colour, all the way, when both ends are that colour', () => {
+    /* a step between two drawings of one tint — the toy's opening, Sky to Sky — or a drawing
+       fading where it stands (morphKeys' tintAt) is that tint on every frame, not a colour 1e-8
+       away that a test or a byte boundary can tell apart */
+    for (let i = 0; i < PALETTE.length; i++)
+      for (const t of [0.001, 0.37, 0.5, 0.999])
+        expect(mixTint(swatch(i), swatch(i), t)).toEqual(swatch(i))
   })
 
   it('never leaves sRGB — Coral to Gold would, through the middle, and is held inside', () => {

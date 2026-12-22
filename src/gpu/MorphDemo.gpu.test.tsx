@@ -7,48 +7,69 @@
  *
  * ⚠️ THE STAND-IN DRAWS ON THE REAL ENGINE'S RULE, in its words (morphEngine.ts): `show` makes the
  * next frame due only if the step, t, the style or the tint moved, `setPairs` always does, and
- * `frame` draws only if one is due. Counting `frame()` calls instead would count LabStage's own loop asking sixty times a
- * second, which draws nothing and is not what the veil is about.
+ * `frame` draws only if one is due. Counting `frame()` calls instead would count LabStage's own
+ * loop asking sixty times a second, which draws nothing and is not what the veil is about.
  */
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LabStage } from './LabStage'
-import { MORPH, POINTS, PRESETS, TRANSITION_FLOATS, pairsOf } from './morph'
+import { MORPH, POINTS, PRESETS, TRANSITION_FLOATS, pairsOf, type Pair } from './morph'
 import { MorphDemo } from './MorphDemo'
+import { mixTint, swatch } from './morphTint'
 
-type Stub = { draws: number; frame(): void }
+type Stub = {
+  draws: number
+  /** every set of steps handed over, in order */
+  uploads: (readonly Pair[])[]
+  /** what each drawn frame showed */
+  drawn: { step: number; t: number; colour: readonly number[] }[]
+  frame(): void
+}
 const engines = vi.hoisted(() => [] as Stub[])
+/** on: the demo gets the REAL engine, for the tests that count what it asks a device for */
+const realEngine = vi.hoisted(() => ({ on: false }))
 
-vi.mock('./morphEngine', () => ({
-  createMorph: async () => {
-    let due = false
-    let shown: string | null = null
-    const e = {
-      draws: 0,
-      setPairs() {
-        due = true
-      },
-      show(step: number, t: number, style: string, colour: readonly number[]) {
-        const now = JSON.stringify([step, t, style, colour])
-        if (shown === now) return
-        shown = now
-        due = true
-      },
-      frame() {
-        if (!due) return
-        due = false
-        e.draws++
-      },
-      resize() {
-        due = true
-      },
-      destroy() {},
-    }
-    engines.push(e)
-    return e
-  },
-}))
+vi.mock('./morphEngine', async (importActual) => {
+  const actual = await importActual<typeof import('./morphEngine')>()
+  return {
+    ...actual,
+    createMorph: async (...args: Parameters<typeof actual.createMorph>) => {
+      if (realEngine.on) return actual.createMorph(...args)
+      let due = false
+      let shown: string | null = null
+      let now = { step: 0, t: 0, colour: [] as readonly number[] }
+      const e = {
+        draws: 0,
+        uploads: [] as (readonly Pair[])[],
+        drawn: [] as Stub['drawn'],
+        setPairs(pairs: readonly Pair[]) {
+          e.uploads.push(pairs)
+          due = true
+        },
+        show(step: number, t: number, style: string, colour: readonly number[]) {
+          const key = JSON.stringify([step, t, style, colour])
+          if (shown === key) return
+          shown = key
+          now = { step, t, colour: [...colour] }
+          due = true
+        },
+        frame() {
+          if (!due) return
+          due = false
+          e.draws++
+          e.drawn.push(now)
+        },
+        resize() {
+          due = true
+        },
+        destroy() {},
+      }
+      engines.push(e)
+      return e
+    },
+  }
+})
 
 /**
  * What LabStage asks of a browser with WebGPU, and nothing more: an adapter, a device that can
@@ -98,12 +119,14 @@ function wait(ms: number) {
 
 beforeEach(() => {
   engines.length = 0
+  realEngine.on = false
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] })
 })
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   delete (navigator as { gpu?: unknown }).gpu
 })
 
@@ -142,6 +165,101 @@ describe('the morph on a GPU', () => {
     wait(1000)
     expect(document.querySelector('.lab-fps')).toBeNull()
     expect(screen.getByText('12 fps')).toBeTruthy()
+  })
+})
+
+describe('the morph on a GPU, through several drawings', () => {
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+  /** a drag across a pad: one finished stroke */
+  function draw(name: string) {
+    const c = screen.getByRole('img', { name: new RegExp(`^${name}, `) })
+    c.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect
+    fireEvent.pointerDown(c, { pointerId: 1, clientX: 20, clientY: 40 })
+    fireEvent.pointerMove(c, { pointerId: 1, clientX: 70, clientY: 40 })
+    fireEvent.pointerUp(c, { pointerId: 1, clientX: 70, clientY: 40 })
+  }
+
+  it('hands the engine every step once per edit, and nothing as it plays or changes tint', async () => {
+    fakeGpu()
+    render(<Room start={false} />)
+    await waitFor(() => expect(veil()).toBeNull())
+    const e = engines.at(-1)!
+    expect(e.uploads.map((u) => u.length)).toEqual([1])
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('+ Add keyframe'))
+    expect(e.uploads.map((u) => u.length)).toEqual([1, 2, 3])
+    /* a stroke on D: one upload, and the steps it does not touch are the very same Pairs */
+    draw('Shape D')
+    expect(e.uploads).toHaveLength(4)
+    const [was, now] = e.uploads.slice(-2)
+    expect([now[0] === was[0], now[1] === was[1], now[2] === was[2]]).toEqual([true, true, false])
+    /* playing, scrubbing and tinting move the frame and the colour, never the points */
+    fireEvent.click(button('Shape B tint: Gold'))
+    fireEvent.click(button('▶ Play'))
+    wait(1000)
+    fireEvent.click(button('Next frame'))
+    expect(e.uploads).toHaveLength(4)
+  })
+
+  it('shows the step a frame is in: across a keyframe, the next step from that frame on', async () => {
+    fakeGpu()
+    render(<Room start={false} />)
+    await waitFor(() => expect(veil()).toBeNull())
+    const e = engines.at(-1)!
+    fireEvent.click(button('+ Add keyframe'))
+    const scrub = screen.getByRole('slider', { name: 'Scrub through the morph' })
+    /* frame 23 is B: the last of A → B at its end and the first of B → C at its start are the
+       same picture, and it is shown as the start of the step it begins */
+    for (const [frame, step, t] of [
+      [22, 0, 1 - 4 / 23 ** 3],
+      [23, 1, 0],
+      [24, 1, 4 / 23 ** 3],
+    ] as const) {
+      fireEvent.change(scrub, { target: { value: String(frame / 46) } })
+      const last = e.drawn.at(-1)!
+      expect(last.step, `frame ${frame}`).toBe(step)
+      expect(last.t).toBeCloseTo(t, 9)
+    }
+  })
+
+  it('blends the tint on the stage per frame, each drawing in its own on its own frame', async () => {
+    fakeGpu()
+    render(<Room start={false} />)
+    await waitFor(() => expect(veil()).toBeNull())
+    const e = engines.at(-1)!
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('Circle → Square → Star'))
+    fireEvent.click(button('⏸ Pause'))
+    fireEvent.change(screen.getByRole('slider', { name: /Frames per step/ }), {
+      target: { value: '25' },
+    })
+    const scrub = screen.getByRole('slider', { name: 'Scrub through the morph' })
+    const at = (frame: number) => {
+      fireEvent.change(scrub, { target: { value: String(frame / 48) } })
+      return e.drawn.at(-1)!.colour
+    }
+    /* A and B in Sky, C in Coral; halfway from B to C, Smooth's t is ½ */
+    expect(at(0)).toEqual([...swatch(0)])
+    expect(at(24)).toEqual([...swatch(0)])
+    expect(at(48)).toEqual([...swatch(1)])
+    expect(at(36)).toEqual([...mixTint(swatch(0), swatch(1), 0.5)])
+  })
+
+  it('makes no GPU object as drawings come and go, and frees every one when it goes', async () => {
+    realEngine.on = true
+    const g = ledgerGpu()
+    const view = render(<Room start={false} />)
+    await waitFor(() => expect(veil()).toBeNull())
+    const opened = g.made()
+    expect(opened).toBeGreaterThan(0)
+    for (let i = 0; i < 6; i++) fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('Melt'))
+    for (let i = 0; i < 6; i++) fireEvent.click(button('Remove Shape C'))
+    fireEvent.click(button('Put it back'))
+    expect(g.made()).toBe(opened)
+    expect(g.live.size).toBe(opened)
+    view.unmount()
+    expect(g.live.size).toBe(0)
   })
 })
 
@@ -227,6 +345,38 @@ function ledgerDevice() {
     },
   }
   return { device: device as unknown as GPUDevice, live, made: () => made, writes, passes }
+}
+
+/** fakeGpu's browser, over a ledger device: the real LabStage and the real engine, counted */
+function ledgerGpu() {
+  vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2 })
+  vi.stubGlobal('GPUBufferUsage', { UNIFORM: 64, STORAGE: 128, COPY_DST: 8 })
+  vi.stubGlobal('GPUTextureUsage', { RENDER_ATTACHMENT: 16, TEXTURE_BINDING: 4 })
+  const g = ledgerDevice()
+  const device = Object.assign(new EventTarget(), g.device, {
+    lost: new Promise<never>(() => {}),
+    destroy() {},
+  })
+  const adapter = { requestDevice: async () => device }
+  Object.defineProperty(navigator, 'gpu', {
+    configurable: true,
+    value: { requestAdapter: async () => adapter, getPreferredCanvasFormat: () => 'rgba8unorm' },
+  })
+  const plain = HTMLCanvasElement.prototype.getContext
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+    this: HTMLCanvasElement,
+    kind: string,
+    ...rest: unknown[]
+  ) {
+    if (kind === 'webgpu')
+      return {
+        configure() {},
+        unconfigure() {},
+        getCurrentTexture: () => ({ createView: () => ({}) }),
+      }
+    return (plain as (...a: unknown[]) => unknown).call(this, kind, ...rest)
+  } as typeof plain)
+  return g
 }
 
 describe('the engine over several drawings', () => {

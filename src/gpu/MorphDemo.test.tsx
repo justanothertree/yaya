@@ -18,7 +18,9 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import labCss from './lab.css?raw'
+import { PRESETS } from './morph'
 import { MorphDemo } from './MorphDemo'
+import { PALETTE, mixTint, swatch, tintCss } from './morphTint'
 
 type SetRunning = (r: boolean | ((r: boolean) => boolean)) => void
 
@@ -40,16 +42,27 @@ function open(start = false) {
   return { seen, root: view.container.querySelector<HTMLElement>('.morph')! }
 }
 
-const pad = (name: 'Shape A' | 'Shape B') =>
-  screen.getByRole('img', { name: new RegExp(`^${name}, `) })
+const pad = (name: string) => screen.getByRole('img', { name: new RegExp(`^${name}, `) })
 const scrub = () => screen.getByRole('slider', { name: 'Scrub through the morph' })
 /** the words beside the slider: where the playhead is */
 const readout = () => document.querySelector('.morph-scrub-at')?.textContent
 const thumbs = () => screen.queryAllByRole('button', { name: /^frame \d+ of \d+$/ })
 
+/**
+ * ⚠️ HAPPY-DOM HAS AN IntersectionObserver, AND IT NEVER SPEAKS: in 21.0 `observe` is a TODO.
+ * That is the embedded view HomeSnake.tsx measured, and the filmstrip's backstop case — nothing
+ * painted until SILENT_MS has passed. Most tests here are about WHAT a thumbnail paints, so they
+ * run as a browser with no observer at all runs, every frame painted at once; 'the filmstrip,
+ * painted as it comes into view' puts each kind of observer back in turn.
+ */
+const silentObserver = globalThis.IntersectionObserver
+beforeEach(() => {
+  vi.stubGlobal('IntersectionObserver', undefined)
+})
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 /** a press at (x, y) in a 100 px pad's own pixels, as one pointer */
@@ -60,7 +73,9 @@ function sized(c: HTMLElement) {
   return c
 }
 
-type Mark = { kind: 'line' | 'dot' | 'image'; width: number }
+/** a mark: what kind, how wide, in what colour, and through how many points — so a pad holding
+ *  the circle (97 points) can be told from one holding the square (5) without a pixel */
+type Mark = { kind: 'line' | 'dot' | 'image'; width: number; colour: string; points: number }
 
 /**
  * A 2D context that remembers what is ON its canvas, which happy-dom's (null) cannot. It keeps
@@ -87,26 +102,50 @@ function recordCanvases() {
     lineCap: 'butt',
     lineJoin: 'miter',
     globalAlpha: 1,
+    path: 0,
     fillRect(x: number, y: number, w: number, h: number) {
       if (x <= 0 && y <= 0 && x + w >= c.width && y + h >= c.height) marks.set(c, [])
     },
-    beginPath() {},
-    moveTo() {},
-    lineTo() {},
-    arc() {},
+    beginPath() {
+      this.path = 0
+    },
+    moveTo() {
+      this.path++
+    },
+    lineTo() {
+      this.path++
+    },
+    arc() {
+      this.path++
+    },
     stroke() {
-      if (opaque(this.strokeStyle)) on(c).push({ kind: 'line', width: this.lineWidth })
+      if (opaque(this.strokeStyle))
+        on(c).push({
+          kind: 'line',
+          width: this.lineWidth,
+          colour: this.strokeStyle,
+          points: this.path,
+        })
     },
     fill() {
-      if (opaque(this.fillStyle)) on(c).push({ kind: 'dot', width: 0 })
+      if (opaque(this.fillStyle))
+        on(c).push({ kind: 'dot', width: 0, colour: this.fillStyle, points: this.path })
     },
     createImageData: (w: number, h: number) => ({
       width: w,
       height: h,
       data: new Uint8ClampedArray(w * h * 4),
     }),
-    putImageData(image: { width: number }) {
-      on(c).push({ kind: 'image', width: image.width })
+    /* an image's colour is its most inked pixel's: full ink is the tint itself */
+    putImageData(image: { width: number; data: Uint8ClampedArray }) {
+      let best = 0
+      for (let k = 0; k < image.data.length; k += 4) {
+        const sum = image.data[k] + image.data[k + 1] + image.data[k + 2]
+        const was = image.data[best] + image.data[best + 1] + image.data[best + 2]
+        if (sum > was) best = k
+      }
+      const rgb = [0, 1, 2].map((ch) => image.data[best + ch]).join(' ')
+      on(c).push({ kind: 'image', width: image.width, colour: `rgb(${rgb})`, points: 0 })
     },
   })
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
@@ -319,6 +358,281 @@ describe('the pads', () => {
       fireEvent(c, new Event('contextrestored'))
       expect(marks(c)).toHaveLength(strokesIn(c))
     }
+  })
+})
+
+/* ---------------------------------------------------------------------------- keyframes -- */
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
+const pressed = (name: string) => button(name).getAttribute('aria-pressed')
+const said = () => document.querySelector('.morph [aria-live="polite"]')?.textContent
+const padNames = () =>
+  screen.getAllByRole('img', { name: /^Shape [A-H], / }).map((c) => c.getAttribute('aria-label'))
+/** a drag across a pad: one finished stroke */
+function draw(c: HTMLElement, y: number) {
+  sized(c)
+  fireEvent.pointerDown(c, at(1, 20, y))
+  fireEvent.pointerMove(c, at(1, 70, y))
+  fireEvent.pointerUp(c, at(1, 70, y))
+}
+const step = () => document.querySelector('.morph-scrub-step')?.textContent ?? null
+
+describe('the keyframes', () => {
+  it('opens on two, Square → Star, as it always has, with one button to add a third', () => {
+    const { marks } = recordCanvases()
+    open(false)
+    expect(padNames()).toEqual(['Shape A, 1 stroke', 'Shape B, 1 stroke'])
+    expect(marks(pad('Shape A'))[0].points).toBe(PRESETS.square[0].points.length)
+    expect(marks(pad('Shape B'))[0].points).toBe(PRESETS.star[0].points.length)
+    expect(readout()).toBe('frame 12 of 24')
+    expect(step()).toBeNull()
+    expect(screen.getByRole('img', { name: /^The morph:/ }).getAttribute('aria-label')).toBe(
+      'The morph: Shape A becoming Shape B, frame by frame',
+    )
+    expect(button('⇄ Swap')).toBeTruthy()
+    expect(button('+ Add keyframe').disabled).toBe(false)
+    /* the two can change places, but neither can go: a morph is two drawings at least */
+    expect(button('Remove Shape A').disabled).toBe(true)
+    expect(button('Remove Shape B').disabled).toBe(true)
+    expect(button('Move Shape A earlier').disabled).toBe(true)
+    expect(button('Move Shape B later').disabled).toBe(true)
+  })
+
+  it('adds an empty pad after the last, in the next tint, says so, and plays through it', () => {
+    open(false)
+    fireEvent.click(button('+ Add keyframe'))
+    expect(padNames()).toEqual(['Shape A, 1 stroke', 'Shape B, 1 stroke', 'Shape C, empty'])
+    expect(pressed('Shape C tint: Coral')).toBe('true')
+    expect(said()).toBe('Shape C added at the end: an empty pad, drawing in Coral.')
+    /* 24 frames a step, the shared one counted once: 47, and the playhead stays where it was */
+    expect(readout()).toBe('frame 12 of 47A → B')
+    expect(step()).toBe('A → B')
+    expect(scrub().getAttribute('aria-valuetext')).toBe('frame 12 of 47, Shape A becoming Shape B')
+    expect(screen.getByRole('img', { name: /^The morph:/ }).getAttribute('aria-label')).toBe(
+      'The morph: Shape A becoming Shape B, then Shape C, frame by frame',
+    )
+    expect(document.querySelector('.morph .lab-hint')!.textContent).toMatch(
+      /^Shape C is empty, so the morph fades there/,
+    )
+    expect(button('⇄ Reverse')).toBeTruthy()
+    for (const name of ['Shape A', 'Shape B', 'Shape C'])
+      expect(button(`Remove ${name}`).disabled).toBe(false)
+  })
+
+  it('stops at eight, saying why where it can be read, and takes focus off the button it turns off', () => {
+    open()
+    const add = button('+ Add keyframe')
+    for (let i = 0; i < 5; i++) fireEvent.click(add)
+    add.focus()
+    fireEvent.click(add)
+    expect(padNames().map((n) => n!.slice(0, 7))).toEqual(
+      ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((l) => `Shape ${l}`),
+    )
+    expect(add.disabled).toBe(true)
+    const why = document.getElementById(add.getAttribute('aria-describedby')!)
+    expect(why?.textContent).toMatch(/^Eight drawings is as many as one morph holds/)
+    /* a disabled button cannot hold focus: it goes to the pad that was just added */
+    expect(document.activeElement).toBe(button('Remove Shape H'))
+    /* each new pad the swatch after the last pad's: C to H are Coral to Lime, after B's Sky */
+    expect(pressed('Shape C tint: Coral')).toBe('true')
+    expect(pressed('Shape H tint: Lime')).toBe('true')
+  })
+
+  it('moves a keyframe whole — its drawing, its Undo and its tint — with focus following it', () => {
+    open()
+    fireEvent.click(button('+ Add keyframe'))
+    draw(pad('Shape C'), 30)
+    draw(pad('Shape C'), 60)
+    fireEvent.click(button('Shape C tint: Gold'))
+    const moving = button('Move Shape C earlier')
+    moving.focus()
+    fireEvent.click(moving)
+    expect(padNames()).toEqual(['Shape A, 1 stroke', 'Shape B, 2 strokes', 'Shape C, 1 stroke'])
+    expect(pressed('Shape B tint: Gold')).toBe('true')
+    expect(pressed('Shape C tint: Sky')).toBe('true')
+    expect(said()).toBe('Shape C moved earlier: it is Shape B now.')
+    expect(document.activeElement).toBe(button('Move Shape B earlier'))
+    /* its Undo is its own: the stroke it was given last comes off, not the star's history */
+    fireEvent.click(button('Undo in Shape B'))
+    expect(padNames()).toEqual(['Shape A, 1 stroke', 'Shape B, 1 stroke', 'Shape C, 1 stroke'])
+    fireEvent.click(button('Undo in Shape B'))
+    expect(padNames()[1]).toBe('Shape B, empty')
+    expect(button('Undo in Shape C').disabled).toBe(true)
+
+    /* to the front, where "earlier" is a wall: focus to the arrow that still goes somewhere */
+    fireEvent.click(button('Move Shape B earlier'))
+    expect(padNames()[0]).toBe('Shape A, empty')
+    expect(button('Move Shape A earlier').disabled).toBe(true)
+    expect(document.activeElement).toBe(button('Move Shape A later'))
+  })
+
+  it('takes a keyframe out with a way back that restores its drawing, Undo, tint and place', () => {
+    open()
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('+ Add keyframe'))
+    draw(pad('Shape C'), 30)
+    draw(pad('Shape C'), 60)
+    fireEvent.click(button('Shape C tint: Mint'))
+    fireEvent.click(button('Remove Shape C'))
+    expect(padNames()).toEqual(['Shape A, 1 stroke', 'Shape B, 1 stroke', 'Shape C, empty'])
+    expect(document.querySelector('.morph-removed')?.textContent).toBe(
+      'Shape C removed — Put it back',
+    )
+    expect(said()).toBe('Shape C removed. Put it back is after the pads.')
+    /* focus where a second press cannot take a second keyframe */
+    expect(document.activeElement).toBe(button('Put it back'))
+
+    fireEvent.click(button('Put it back'))
+    expect(padNames()).toEqual([
+      'Shape A, 1 stroke',
+      'Shape B, 1 stroke',
+      'Shape C, 2 strokes',
+      'Shape D, empty',
+    ])
+    expect(pressed('Shape C tint: Mint')).toBe('true')
+    expect(said()).toBe('Shape C put back, with its drawing and its Undo.')
+    expect(document.activeElement).toBe(button('Remove Shape C'))
+    expect(screen.queryByRole('button', { name: 'Put it back' })).toBeNull()
+    fireEvent.click(button('Undo in Shape C'))
+    expect(padNames()[2]).toBe('Shape C, 1 stroke')
+  })
+
+  it('keeps the playhead inside the morph when the drawing it stood on is taken away', () => {
+    open()
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.change(scrub(), { target: { value: '1' } })
+    expect([readout(), step()]).toEqual(['frame 70 of 70D', 'D'])
+    fireEvent.click(button('Remove Shape D'))
+    /* the end it was on has gone: it is on the new end, not on a frame the morph has not got */
+    expect([readout(), step()]).toEqual(['frame 47 of 47C', 'C'])
+    /* and a drawing added after the playhead leaves it on the very picture it was showing */
+    fireEvent.change(scrub(), { target: { value: String(30 / 46) } })
+    fireEvent.click(button('+ Add keyframe'))
+    expect([readout(), step()]).toEqual(['frame 31 of 70B → C', 'B → C'])
+  })
+
+  it('offers the way back until the next change to the keyframes, and no further', () => {
+    open()
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('Remove Shape B'))
+    /* a stroke, an Undo or a tint is not a change to the keyframes: the offer stands */
+    draw(pad('Shape C'), 40)
+    fireEvent.click(button('Shape A tint: Rose'))
+    expect(button('Put it back')).toBeTruthy()
+    /* a second removal: only the last can come back, and it says which */
+    fireEvent.click(button('Remove Shape C'))
+    expect(document.querySelector('.morph-removed')?.textContent).toMatch(/^Shape C removed/)
+    fireEvent.click(button('+ Add keyframe'))
+    expect(screen.queryByRole('button', { name: 'Put it back' })).toBeNull()
+    expect(document.querySelector('.morph-removed')).toBeNull()
+  })
+
+  it('runs a preset from A on, adding keyframes it needs and never taking one away', () => {
+    const { marks } = recordCanvases()
+    const { seen } = open(false)
+    const shows = (name: string) => marks(pad(name))[0]?.points
+    fireEvent.click(button('Circle → Square → Star'))
+    expect(padNames()).toEqual(['Shape A, 1 stroke', 'Shape B, 1 stroke', 'Shape C, 1 stroke'])
+    expect([shows('Shape A'), shows('Shape B'), shows('Shape C')]).toEqual(
+      [PRESETS.circle, PRESETS.square, PRESETS.star].map((d) => d[0].points.length),
+    )
+    expect(said()).toBe('Circle → Square → Star: Shape C added for it.')
+    expect(seen).toEqual([true])
+    expect(readout()).toBe('frame 1 of 47A')
+    /* a new pad takes a new tint, and a preset leaves the tints alone */
+    expect(pressed('Shape C tint: Coral')).toBe('true')
+
+    /* a shorter run sets A and B and leaves C as it stands */
+    fireEvent.click(button('Circle → Heart'))
+    expect([shows('Shape A'), shows('Shape B'), shows('Shape C')]).toEqual(
+      [PRESETS.circle, PRESETS.heart, PRESETS.star].map((d) => d[0].points.length),
+    )
+    expect(padNames()).toHaveLength(3)
+    /* each pad it changed can take its own part back: B the square, A nothing (it was already
+       the circle, which is no change at all), C the empty pad it was added as */
+    fireEvent.click(button('Undo in Shape B'))
+    expect(shows('Shape B')).toBe(PRESETS.square[0].points.length)
+    fireEvent.click(button('Undo in Shape A'))
+    expect(shows('Shape A')).toBe(PRESETS.square[0].points.length)
+    fireEvent.click(button('Undo in Shape C'))
+    expect(padNames()[2]).toBe('Shape C, empty')
+  })
+
+  it('turns the order round for more than two, each drawing taking its tint, each pad its Undo', () => {
+    const { marks } = recordCanvases()
+    open()
+    fireEvent.click(button('Circle → Square → Star'))
+    fireEvent.click(button('Shape A tint: Lilac'))
+    fireEvent.click(button('⇄ Reverse'))
+    const shows = (name: string) => marks(pad(name))[0]?.points
+    expect([shows('Shape A'), shows('Shape B'), shows('Shape C')]).toEqual(
+      [PRESETS.star, PRESETS.square, PRESETS.circle].map((d) => d[0].points.length),
+    )
+    expect(
+      ['A', 'B', 'C'].map(
+        (l) => PALETTE.find((p) => pressed(`Shape ${l} tint: ${p.name}`) === 'true')?.name,
+      ),
+    ).toEqual(['Coral', 'Sky', 'Lilac'])
+    expect(said()).toBe('Order reversed: Shape A is what Shape C was.')
+    fireEvent.click(button('Undo in Shape A'))
+    expect(shows('Shape A')).toBe(PRESETS.circle[0].points.length)
+  })
+
+  it('draws each pad in its own tint, chosen from named swatches with one tab stop', () => {
+    const { marks } = recordCanvases()
+    open()
+    const b = pad('Shape B')
+    const sky = 'rgb(140 217 255)'
+    expect(marks(b)[0].colour).toBe(sky)
+    fireEvent.click(button('Shape B tint: Coral'))
+    expect(marks(b)[0].colour).toBe('rgb(255 128 112)')
+    expect(marks(pad('Shape A'))[0].colour).toBe(sky)
+    /* one of eight pressed, and only it in the Tab order */
+    const group = screen.getByRole('group', { name: 'Shape B tint' })
+    const swatches = [...group.querySelectorAll('button')]
+    expect(swatches.map((s) => s.getAttribute('aria-label'))).toEqual(
+      PALETTE.map((p) => `Shape B tint: ${p.name}`),
+    )
+    expect(swatches.filter((s) => s.getAttribute('aria-pressed') === 'true')).toEqual([swatches[1]])
+    expect(swatches.filter((s) => s.tabIndex === 0)).toEqual([swatches[1]])
+    /* ← and → choose the next and are taken, so the page's own arrows do not leave the Lab */
+    swatches[1].focus()
+    expect(fireEvent.keyDown(swatches[1], { key: 'ArrowRight' })).toBe(false)
+    expect(pressed('Shape B tint: Gold')).toBe('true')
+    expect(document.activeElement).toBe(button('Shape B tint: Gold'))
+    expect(marks(b)[0].colour).toBe('rgb(255 204 77)')
+    fireEvent.keyDown(document.activeElement!, { key: 'End' })
+    expect(pressed('Shape B tint: Snow')).toBe('true')
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' })
+    expect(pressed('Shape B tint: Snow')).toBe('true')
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' })
+    expect(pressed('Shape B tint: Sky')).toBe('true')
+    /* a tint is not a drawing: nothing to undo for it */
+    expect(button('Undo in Shape B').disabled).toBe(true)
+  })
+
+  it('scrubs and steps the whole sequence, saying which drawing or which two it is between', () => {
+    const { seen } = open(true)
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.change(scrub(), { target: { value: String(23 / 46) } })
+    expect(seen).toEqual([false])
+    expect([readout(), step()]).toEqual(['frame 24 of 47B', 'B'])
+    expect(scrub().getAttribute('aria-valuetext')).toBe('frame 24 of 47, Shape B')
+    fireEvent.click(button('Next frame'))
+    expect(step()).toBe('B → C')
+    expect(said()).toBe('frame 25 of 47, Shape B becoming Shape C')
+    fireEvent.click(button('Back a frame'))
+    fireEvent.click(button('Back a frame'))
+    expect([readout(), step()]).toEqual(['frame 23 of 47A → B', 'A → B'])
+    fireEvent.change(scrub(), { target: { value: '1' } })
+    expect([readout(), step()]).toEqual(['frame 47 of 47C', 'C'])
+    /* the Frames control is per step now, and says the whole as well */
+    const frames = screen.getByRole('slider', { name: /Frames per step/ })
+    fireEvent.change(frames, { target: { value: '5' } })
+    expect(frames.getAttribute('aria-valuetext')).toBe('5 frames a step, 9 in all')
+    expect(readout()).toBe('frame 9 of 9C')
   })
 })
 
@@ -619,6 +933,151 @@ describe('the filmstrip', () => {
   })
 })
 
+describe('the filmstrip through several drawings', () => {
+  it('shows every frame of the whole sequence, each in the tint the stage blends for it', () => {
+    const { marks } = recordCanvases()
+    open()
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('Circle → Square → Star'))
+    fireEvent.click(button('Filmstrip'))
+    expect(thumbs()).toHaveLength(47)
+    /* 25 frames a step, so one frame sits exactly halfway: B is frame 24, C frame 48 */
+    fireEvent.change(screen.getByRole('slider', { name: /Frames per step/ }), {
+      target: { value: '25' },
+    })
+    expect(thumbs()).toHaveLength(49)
+    const ink = (k: number) => marks(thumbs()[k].querySelector('canvas')!)[0]?.colour
+    /* A and B in Sky, C in Coral: on its own frame each drawing is its own tint, and halfway
+       from B to C — Smooth is symmetric (4 · ½³ = ½), so halfway in frames is halfway in t —
+       the blend */
+    expect(ink(0)).toBe(tintCss(swatch(0)))
+    expect(ink(24)).toBe(tintCss(swatch(0)))
+    expect(ink(48)).toBe(tintCss(swatch(1)))
+    expect(ink(36)).toBe(tintCss(mixTint(swatch(0), swatch(1), 0.5)))
+    expect(ink(36)).not.toBe(ink(24))
+    /* and Melt's, the same blend on its most inked pixel */
+    fireEvent.click(button('Melt'))
+    expect(ink(48)).toBe(tintCss(swatch(1)))
+    expect(ink(36)).toBe(tintCss(mixTint(swatch(0), swatch(1), 0.5)))
+  })
+
+  it('repaints only the frames a tint reaches: those of the steps beside its drawing', () => {
+    const asked = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+    const paints = () =>
+      thumbs().map(
+        (b) =>
+          asked.mock.contexts.filter((c) => (c as HTMLElement).closest('.morph-thumb') === b)
+            .length,
+      )
+    open()
+    fireEvent.click(button('+ Add keyframe'))
+    fireEvent.click(button('Circle → Square → Star'))
+    fireEvent.click(button('Filmstrip'))
+    const before = paints()
+    fireEvent.click(button('Shape C tint: Mint'))
+    const again = paints().flatMap((n, k) => (n > before[k] ? [k] : []))
+    /* C's tint reaches from just after B (frame 23) to C (frame 46). ⚠️ NOT frame 24: Smooth
+       (4x³ at the start) puts it 4/23³ = 0.0003 of the way from B, and a blend of Sky that far
+       towards Coral or towards Mint is Sky to the byte either way — the same picture, so it
+       keeps it. A to B is untouched */
+    expect(again).toEqual(Array.from({ length: 22 }, (_, j) => 25 + j))
+  })
+})
+
+describe('the filmstrip, painted as it comes into view', () => {
+  /** an observer that answers when asked: `show` says which frames are near the strip's view */
+  function speakingObserver() {
+    const all: { told: IntersectionObserverCallback; watched: Set<Element> }[] = []
+    class Fake {
+      watched = new Set<Element>()
+      told: IntersectionObserverCallback
+      constructor(told: IntersectionObserverCallback) {
+        this.told = told
+        all.push(this)
+      }
+      observe(el: Element) {
+        this.watched.add(el)
+      }
+      unobserve(el: Element) {
+        this.watched.delete(el)
+      }
+      disconnect() {
+        this.watched.clear()
+      }
+    }
+    vi.stubGlobal('IntersectionObserver', Fake)
+    return {
+      show(near: (k: number) => boolean) {
+        const live = all.at(-1)!
+        const entries = thumbs()
+          .filter((b) => live.watched.has(b))
+          .map((b, k) => ({ target: b, isIntersecting: near(k) }))
+        act(() => live.told(entries as unknown as IntersectionObserverEntry[], live as never))
+      },
+    }
+  }
+  const paintedNow = (marks: (c: Element) => Mark[]) =>
+    thumbs().map((b) => marks(b.querySelector('canvas')!).length > 0)
+
+  it('paints the frames near the view, and each frame further on as it comes near', () => {
+    const { marks } = recordCanvases()
+    const io = speakingObserver()
+    open()
+    fireEvent.click(button('Filmstrip'))
+    fireEvent.change(screen.getByRole('slider', { name: /Frames per step/ }), {
+      target: { value: '120' },
+    })
+    /* nothing yet: nothing has said where the view is */
+    expect(paintedNow(marks).filter(Boolean)).toHaveLength(0)
+    io.show((k) => k < 10)
+    expect(paintedNow(marks).map((p, k) => p === k < 10)).not.toContain(false)
+    io.show((k) => k >= 30 && k < 40)
+    expect(paintedNow(marks).filter(Boolean)).toHaveLength(20)
+    /* one tab stop however few are painted */
+    expect(thumbs().filter((b) => b.tabIndex === 0)).toHaveLength(1)
+  })
+
+  it('repaints a frame that changed while it was away only when it comes back', () => {
+    const asked = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+    const painted = (k: number) =>
+      asked.mock.contexts.filter((c) => (c as HTMLElement).closest('.morph-thumb') === thumbs()[k])
+        .length
+    const io = speakingObserver()
+    open()
+    fireEvent.click(button('Filmstrip'))
+    io.show((k) => k < 5)
+    expect([painted(2), painted(20)]).toEqual([1, 0])
+    io.show(() => false)
+    fireEvent.click(button('Melt'))
+    /* away: nothing painted for a change nobody can see */
+    expect([painted(2), painted(20)]).toEqual([1, 0])
+    io.show((k) => k < 5)
+    expect(painted(2)).toBe(2)
+    /* back again with nothing new: the picture it has is the right one */
+    io.show(() => false)
+    io.show((k) => k < 5)
+    expect(painted(2)).toBe(2)
+  })
+
+  it('paints every frame once its observer has stayed silent too long, as happy-dom’s does', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { marks } = recordCanvases()
+      /* happy-dom's own: `observe` is a TODO, so it never says a word — HomeSnake.tsx's case */
+      vi.stubGlobal('IntersectionObserver', silentObserver)
+      open()
+      fireEvent.click(button('Filmstrip'))
+      expect(paintedNow(marks).filter(Boolean)).toHaveLength(0)
+      act(() => vi.advanceTimersByTime(1400))
+      expect(paintedNow(marks).filter(Boolean)).toHaveLength(0)
+      act(() => vi.advanceTimersByTime(200))
+      expect(paintedNow(marks)).not.toContain(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 /* ------------------------------------------------------------------------------- at 320 -- */
 
 /**
@@ -653,8 +1112,14 @@ describe('at 320 px', () => {
   let sheet: HTMLStyleElement
   beforeEach(() => {
     sheet = document.head.appendChild(document.createElement('style'))
-    /* ⚠️ on one line: happy-dom drops a declaration that breaks across lines (fit320's note) */
-    sheet.textContent = labCss.replace(/\s+/g, ' ')
+    /* ⚠️ on one line: happy-dom drops a declaration that breaks across lines (fit320's note).
+       ⚠️ AND THE LAB'S TOUCH QUERY AS ITS WIDTH HALF: happy-dom (21.0) answers a single media
+       query but never a list — `(max-width: 640px), (pointer: coarse)` matched nothing here at
+       320, where a browser matches it by its width — so every touch size was invisible to this
+       suite, and a test of one was a test of the desktop size (measured 22 Dec 2026) */
+    sheet.textContent = labCss
+      .replace(/\s+/g, ' ')
+      .replaceAll('@media (max-width: 640px), (pointer: coarse)', '@media (max-width: 640px)')
     document.documentElement.style.fontSize = `${REM}px`
     viewport(320)
     open()
@@ -668,16 +1133,51 @@ describe('at 320 px', () => {
 
   it('puts the two pads side by side in the room, with Undo and Clear under each', () => {
     const row = style(document.querySelector('.morph-pads'))
-    const cols = row.gridTemplateColumns
-    const least = /^repeat\(2, minmax\((\d+px), (\d+px)\)\)$/.exec(cols)
-    expect(least, cols).not.toBeNull()
-    const pad = px(least![1])
+    expect([row.display, row.flexWrap]).toEqual(['flex', 'wrap'])
+    const one = style(document.querySelector('.morph-pad'))
+    const pad = px(one.minWidth)
     expect(2 * pad + px(row.columnGap || row.gap)).toBeLessThanOrEqual(ROOM)
     /* a pad you can draw in with a finger: more than five fingertips across */
     expect(pad).toBeGreaterThan(5 * FINGER)
-    const tools = document.querySelectorAll('.morph-pad .btn')
+    /* and no bigger than a comfortable drawing, however wide the screen */
+    expect(px(one.maxWidth)).toBe(260)
+    expect(screen.getAllByRole('img', { name: /^Shape [AB], / })).toHaveLength(2)
+    const tools = document.querySelectorAll('.morph-pad-tools .btn')
     expect(tools).toHaveLength(4)
     for (const b of tools) expect(px(style(b).minWidth)).toBe(0)
+  })
+
+  it('fits eight pads two a row, each with its tools and its tints a fingertip each', () => {
+    const add = screen.getByRole('button', { name: '+ Add keyframe' })
+    for (let i = 0; i < 6; i++) fireEvent.click(add)
+    expect(screen.getAllByRole('img', { name: /^Shape [A-H], / })).toHaveLength(8)
+    const pad = px(style(document.querySelector('.morph-pad')).minWidth)
+    const row = style(document.querySelector('.morph-pads'))
+    expect(2 * pad + px(row.columnGap || row.gap)).toBeLessThanOrEqual(ROOM)
+
+    /* ←, → and ✕ share a pad's width: a third each, less the gaps between */
+    const order = style(document.querySelector('.morph-pad-order'))
+    const third = (pad - 2 * px(order.columnGap || order.gap)) / 3
+    expect(third).toBeGreaterThanOrEqual(FINGER)
+    for (const b of document.querySelectorAll('.morph-pad-order .btn')) {
+      expect(px(style(b).minWidth)).toBe(0)
+      expect(px(style(b).minHeight)).toBeGreaterThanOrEqual(FINGER)
+    }
+
+    /* eight tints a pad, wrapping at the pad's width, every one a fingertip and more here (a
+       phone's width is the Lab's touch query) — and four of them a row fit the narrowest pad */
+    const swatches = document.querySelectorAll('.morph-swatch')
+    expect(swatches).toHaveLength(8 * 8)
+    const tints = style(document.querySelector('.morph-swatches'))
+    expect(tints.flexWrap).toBe('wrap')
+    for (const b of swatches) {
+      const box = style(b)
+      expect(px(box.minWidth), b.getAttribute('aria-label')!).toBeGreaterThan(FINGER)
+      expect(px(box.minHeight)).toBeGreaterThan(FINGER)
+      expect(px(box.width)).toBe(px(box.minWidth))
+    }
+    const size = px(style(swatches[0]).width)
+    expect(4 * size + 3 * px(tints.columnGap || tints.gap)).toBeLessThanOrEqual(pad)
   })
 
   it('fits the playhead row: where it is in words, and a slider a thumb can use', () => {

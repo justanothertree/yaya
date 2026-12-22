@@ -8233,23 +8233,41 @@ html:has(.lab-chat.is-floating) .match-send {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-/* ⚠️ TWO PADS SIDE BY SIDE EVEN AT 320 px: two of 124 px and a 12 px gap are 260 of the 272.
-   They stop growing at 260 px each, a comfortable drawing size on a desktop. */
+/* ⚠️ TWO PADS A ROW AT 320 px, FOUR AT A DESKTOP'S WIDTH, WRAPPING FOR UP TO EIGHT. A pad is a
+   quarter of the row less the gaps, but never under 124 px — two of those and a 12 px gap are 260
+   of the 272 — nor over 260, a comfortable drawing size; two pads open at 260 each, as they always
+   have. FLEX, NOT AN auto-fit GRID: a grid counts its columns by their MAXIMUM where that is a
+   length, so 260 px columns in 272 px of room is ONE a row, and a phone would get a column of
+   eight pads, each the width of the screen. */
 .morph-pads {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(124px, 260px));
+  display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 12px;
 }
 .morph-pad {
   display: grid;
+  align-content: start;
   gap: 6px;
-  min-width: 0;
+  flex: 0 1 auto;
+  width: max(124px, calc(25% - 9px));
+  min-width: 124px;
+  max-width: 260px;
   margin: 0;
 }
 .morph-pad figcaption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 600;
   font-size: 0.9rem;
+}
+/* the pad's tint beside its name, so the filmstrip's colours can be traced back to a pad */
+.morph-pad-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
 }
 .morph-pad canvas {
   display: block;
@@ -8263,14 +8281,73 @@ html:has(.lab-chat.is-floating) .match-send {
   cursor: crosshair;
 }
 /* ⚠️ HALF A 124 px PAD EACH: "Undo" and "Clear" share the row, with the padding of a Lab button
-   trimmed so neither word is squeezed at 320 */
-.morph-pad-tools {
+   trimmed so neither word is squeezed at 320 — and a third each for ←, → and ✕ below them:
+   (124 − 2 × 4) / 3 is 38 px, a finger's width and more */
+.morph-pad-tools,
+.morph-pad-order {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
 }
-.morph-pad-tools .btn {
+.morph-pad-order {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.morph-pad-tools .btn,
+.morph-pad-order .btn {
   min-width: 0;
   min-height: 36px;
   padding: 6px 4px;
+}
+/* a pad's eight tints, wrapping: four a row in a 124 px pad at 28 px each and 4 between —
+   exactly 124 — and a single row of eight once the pad is wide enough */
+.morph-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* a colour is a button that is its colour, with its name as its label; the chosen one wears a
+   ring, a second signal in SHAPE for anyone who cannot tell two swatches' colours apart. Named by
+   its GHOST class, as the studio's swatches are: a ghost has a border of its own and never gets
+   the shared off look's inset edge (scripts/pressed-state.test.mjs) */
+.morph-swatches .btn-ghost.morph-swatch {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+}
+.morph-swatches .btn-ghost.morph-swatch[aria-pressed='true'] {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.morph-keys {
+  align-items: center;
+}
+.morph-why,
+.morph-removed {
+  font-size: 0.85rem;
+}
+.morph-removed {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+/* where in a morph of several drawings: the one it is on, or "B → C", under the frame */
+.morph-scrub-step {
+  display: block;
+  font-weight: 600;
+}
+/* ⚠️ LARGER WHERE A THUMB IS LIKELY — a width OR a coarse pointer, as everywhere in the Lab — and
+   HERE, AFTER the 24 px above: at the same weight the later rule wins, and a touch rule written
+   first is a rule that never applies */
+@media (max-width: 640px), (pointer: coarse) {
+  .morph-swatches .btn-ghost.morph-swatch {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+  }
 }

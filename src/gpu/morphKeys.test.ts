@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PRESETS, type Stroke } from './morph'
+import { PRESETS, pairsOf, type Stroke } from './morph'
 import { MAX_KEYS } from './morphClock'
 import {
   addKey,
@@ -9,10 +9,11 @@ import {
   putBack,
   removeKey,
   reverseKeys,
+  tintAt,
   type Key,
 } from './morphKeys'
-import { addStroke, padOf, undo } from './morphPad'
-import { PALETTE } from './morphTint'
+import { addStroke, clearPad, padOf, undo } from './morphPad'
+import { PALETTE, mixTint, swatch } from './morphTint'
 
 /* strokes that differ in every field, so a mix-up between two of them cannot pass for a match */
 const stroke = (k: number): Stroke => ({
@@ -152,5 +153,34 @@ describe('reversing the order', () => {
     const [a, b] = reverseKeys(keys)
     expect([a.pad.strokes, b.pad.strokes]).toEqual([keys[1].pad.strokes, keys[0].pad.strokes])
     expect([a.tint, b.tint]).toEqual([keys[1].tint, keys[0].tint])
+  })
+})
+
+describe('the tint on show', () => {
+  const at = (keys: readonly Key[], step: number, t: number) =>
+    tintAt(keys, pairsOf(keys.map((k) => k.pad.strokes)), step, t)
+
+  it('is each keyframe’s own tint on its own frame, and a blend between', () => {
+    const keys = keysOf(3)
+    const [a, b, c] = keys.map((k) => swatch(k.tint))
+    /* the three tints differ, or "exact at each end" says nothing */
+    expect(new Set([a, b, c].map(String)).size).toBe(3)
+    expect(at(keys, 0, 0)).toEqual(a)
+    expect(at(keys, 0, 1)).toEqual(b)
+    expect(at(keys, 1, 0)).toEqual(b)
+    expect(at(keys, 1, 1)).toEqual(c)
+    expect(at(keys, 1, 0.5)).toEqual(mixTint(b, c, 0.5))
+    expect(at(keys, 0, 0.25)).toEqual(mixTint(a, b, 0.25))
+  })
+
+  it('stays the drawing’s own where the pad beside it is empty, as its ink does', () => {
+    const keys = keysOf(3).map((k, i) => (i === 1 ? { ...k, pad: clearPad(k.pad) } : k))
+    const [a, , c] = keys.map((k) => swatch(k.tint))
+    /* A fades out in place in A's colour, and C fades in in C's: an empty pad has no colour on
+       the stage, because it has no ink there */
+    for (const t of [0, 0.3, 0.7, 1]) {
+      expect(at(keys, 0, t), `A at ${t}`).toEqual(a)
+      expect(at(keys, 1, t), `C at ${t}`).toEqual(c)
+    }
   })
 })

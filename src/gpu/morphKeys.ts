@@ -7,10 +7,10 @@
  * third; move it and it is "Shape B". The id goes with it, so React keeps its canvas (and its
  * pen in progress) and focus can follow it to the place it went.
  */
-import type { Drawing } from './morph'
+import type { Drawing, Pair } from './morph'
 import { MAX_KEYS, keyLetter } from './morphClock'
 import { padOf, setStrokes, type Pad } from './morphPad'
-import { nextSwatch } from './morphTint'
+import { mixTint, nextSwatch, swatch, type Rgb } from './morphTint'
 
 /** one drawing of the morph: its pad (the drawing and its Undo), its tint (a PALETTE index), and
  *  who it is */
@@ -102,4 +102,21 @@ export function reverseKeys(keys: readonly Key[]): readonly Key[] {
     if (o === k) return k
     return { ...k, pad: setStrokes(k.pad, o.pad.strokes), tint: o.tint }
   })
+}
+
+/**
+ * The ink's colour at `t` of step `step`: each keyframe's own tint on its own frame, blended in
+ * OKLab between (mixTint). ⚠️ AN EMPTY PAD LENDS NO COLOUR, as it lends no ink: pairUp gives an
+ * empty side the other's points with no ink, so a drawing fades out — or in — where it stands,
+ * and it does so in its OWN tint. Blending towards the empty pad's swatch would tint a fading
+ * drawing with a colour nothing on the stage is drawn in.
+ */
+export function tintAt(keys: readonly Key[], pairs: readonly Pair[], step: number, t: number): Rgb {
+  const p = pairs[step]
+  const a = keys[step]
+  const b = keys[step + 1]
+  if (!p || !a || !b) return swatch(keys[0]?.tint ?? 0)
+  const from = swatch(p.inkA ? a.tint : b.tint)
+  const to = swatch(p.inkB ? b.tint : a.tint)
+  return mixTint(from, to, t)
 }
