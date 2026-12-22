@@ -271,17 +271,17 @@ describe('the clean looks', () => {
 describe('switching modes', () => {
   it('leaves one picture running however many are tried, and none once the room is left', () => {
     const held = { added: 0, removed: 0 }
-    for (const at of [window, document]) {
+    for (const at of [window, document] as EventTarget[]) {
       const add = at.addEventListener.bind(at)
       const drop = at.removeEventListener.bind(at)
-      vi.spyOn(at, 'addEventListener').mockImplementation(((...a: Parameters<typeof add>) => {
+      vi.spyOn(at, 'addEventListener').mockImplementation((type, fn, how) => {
         held.added++
-        add(...a)
-      }) as never)
-      vi.spyOn(at, 'removeEventListener').mockImplementation(((...a: Parameters<typeof drop>) => {
+        add(type, fn, how)
+      })
+      vi.spyOn(at, 'removeEventListener').mockImplementation((type, fn, how) => {
         held.removed++
-        drop(...a)
-      }) as never)
+        drop(type, fn, how)
+      })
     }
     try {
       const { unmount } = render(<AudioVisualizer />)
