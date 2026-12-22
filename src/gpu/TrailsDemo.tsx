@@ -157,8 +157,6 @@ export function TrailsDemo() {
   winsRef.current = wins
   const swipe = useRef<{ x: number; y: number } | null>(null)
   const view = useRef<View | null>(null)
-  const timer = useRef(0)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
   useEffect(() => {
     const hide = () => {
       if (document.hidden && phaseRef.current === 'play') setPhase('paused')
@@ -176,7 +174,6 @@ export function TrailsDemo() {
     m.round = round
   }
   const newMatch = (s: Saved = saved) => {
-    window.clearTimeout(timer.current)
     match.current = {
       level: s.level,
       size: s.size,
