@@ -1,30 +1,17 @@
--- ⛔ DRAFT — NOT APPLIED. Part 4B of the Chronicle branches (OPEN-DECISIONS §34, §35):
--- chronicle_branch_set_private, the one switch that can make a branch open. It ships LAST and ON
--- ITS OWN, after the readers (20261220065946) and the writers (Part 4A,
--- docs/2026-12-21-chronicle-branch-writers.DRAFT.sql) are live and green. Applying it needs Evan's
--- explicit yes; nothing here has touched production.
+-- ✅ APPLIED to production 22 Dec 2026 at 5:30 AM EST as migration `chronicle_branch_set_private`,
+-- version 20261222103006. Production recorded md5(statements[1]) = cdcf9eb57b447f8b283745a8f6538345,
+-- this file's body byte for byte. Evan, 22 Dec 2026: "Apply all four", the third of the four, after
+-- 20261222102935_chronicle_branch_writers had passed its Check B.
 --
--- WHAT IT DOES. chronicle_branch_set_private(p_id, p_private, p_confirm default false) returns
--- { ok, private, widens }:
---   * ON (p_private true) is always immediate, and everything below follows: the downhill trigger
---     makes every branch inside it private in the same statement. Nothing asks, because hiding more
---     never needs asking.
---   * OFF (p_private false) is the only thing in Chronicle that can make a branch's things reach
---     people again, so it asks first. `widens` counts the activities and goals filed DIRECTLY in
---     this branch whose own level is wider than Only me: those, and only those, would start showing.
---     With widens > 0 and no p_confirm nothing changes and ok is false. The app sends
---     p_confirm = true only after the person has seen that count and said yes.
---   * OFF never opens anything else. The branches inside stay private (un-privating is the one
---     direction the trigger does not carry), so their things stay hidden. An item's own level is
---     never touched: Only me stays Only me, certain friends stays its list. And under a private
---     parent nothing can open at all — the trigger keeps it private — so the answer is
---     { ok: true, private: true, widens: 0 } without asking and without changing anything.
---   * Archiving is not asked about, either way (§34a): an archived branch is opened or closed like
---     any other.
+-- Part 4B of the Chronicle branches (OPEN-DECISIONS §34, §35): the one switch that can make a
+-- branch open, asking first when that would start showing something. The reasoning and the proof
+-- are in docs/applied/2026-12-21-chronicle-branch-set-private.DRAFT.sql and db guards on #568 and
+-- #578 (Part 4F made it lock the rows it counts).
 --
--- Rollback: docs/2026-12-21-chronicle-branch-set-private.ROLLBACK.sql (drops the switch; branches
--- members opened stay open, and the ROLLBACK says how to close them again if that is wanted).
--- Checks: docs/2026-12-21-chronicle-branch-set-private.checks.sql.
+-- Check A before it: the fourteen functions its guard names were the md5s written in that guard, and
+-- the switch was not there. Check B after it: the switch is the text db guards built (run
+-- 50990633420), anon cannot execute it and members can, the fourteen are unchanged, and no branch is
+-- open, inside a private one or anywhere.
 
 -- ── 0. THE GUARD ───────────────────────────────────────────────────────────────────────────────
 -- Written against production with Part 4A applied: the helper, the four readers and the nine 4A

@@ -22,10 +22,9 @@ import {
   type ChronicleBranch,
 } from './branches'
 import table from '../../supabase/migrations/20261220065946_chronicle_branches_and_readers.sql?raw'
-/* ⚠️ THE WRITERS ARE A DRAFT UNTIL EVAN SAYS YES. When they are applied this file moves to
-   supabase/migrations and docs/applied, and this import fails loudly, which is the point: the
-   sentences must then be read from what actually ran. */
-import writers from '../../docs/2026-12-21-chronicle-branch-writers.DRAFT.sql?raw'
+/* The writers as production ran them (applied 22 Dec 2026): the sentences are read from what
+   actually ran, not from the draft it came from. */
+import writers from '../../supabase/migrations/20261222102935_chronicle_branch_writers.sql?raw'
 
 /** A row with every field set to something other than its default, so a dropped field shows. */
 const b = (

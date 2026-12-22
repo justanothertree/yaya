@@ -1,10 +1,10 @@
 -- A move under a private branch closes everything inside it (Part 4F, OPEN-DECISIONS §35u).
 --
--- ⛔ NEEDS docs/2026-12-21-chronicle-branch-writers.DRAFT.sql APPLIED FIRST (it calls 4A's move),
+-- ⛔ NEEDS docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql APPLIED FIRST (it calls 4A's move),
 -- and refuses to run otherwise. It runs only on a throwaway database (the `db guards` job) and
 -- rolls back. NEVER against production: it writes branches.
 --
--- Without docs/2026-12-22-chronicle-branch-move-closes-down.DRAFT.sql it FAILS, naming M: that is
+-- Without docs/applied/2026-12-22-chronicle-branch-move-closes-down.DRAFT.sql it FAILS, naming M: that is
 -- the gap the draft closes, and db guards asks it of the database before the draft goes on.
 --
 -- WHAT IT ASKS:

@@ -1,8 +1,8 @@
 -- The privacy switch (Part 4B, OPEN-DECISIONS §35): chronicle_branch_set_private, asked as the seeded
 -- owner, friend and stranger, through the four readers that decide what anybody else sees.
 --
--- ⛔ NEEDS docs/2026-12-21-chronicle-branch-writers.DRAFT.sql AND
--- docs/2026-12-21-chronicle-branch-set-private.DRAFT.sql APPLIED FIRST, and refuses to run otherwise.
+-- ⛔ NEEDS docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql AND
+-- docs/applied/2026-12-21-chronicle-branch-set-private.DRAFT.sql APPLIED FIRST, and refuses to run otherwise.
 -- It runs only on a throwaway database (the `db guards` job) and rolls back. NEVER against
 -- production: it writes branches, activities, sittings and goals, and suspends a member.
 --

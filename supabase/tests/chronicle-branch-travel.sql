@@ -1,7 +1,7 @@
 -- The export and the import carry branches (Part 4E, OPEN-DECISIONS §35p–r).
 --
--- ⛔ NEEDS docs/2026-12-21-chronicle-branch-writers.DRAFT.sql AND
--- docs/2026-12-22-chronicle-branches-travel.DRAFT.sql APPLIED FIRST, and refuses to run otherwise.
+-- ⛔ NEEDS docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql AND
+-- docs/applied/2026-12-22-chronicle-branches-travel.DRAFT.sql APPLIED FIRST, and refuses to run otherwise.
 -- It runs only on a throwaway database (the `db guards` job) and rolls back. NEVER against
 -- production: it makes a member, writes branches and things, and deletes them.
 --

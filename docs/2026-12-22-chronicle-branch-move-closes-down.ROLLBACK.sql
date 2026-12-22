@@ -1,5 +1,6 @@
--- ROLLBACK for docs/2026-12-22-chronicle-branch-move-closes-down.DRAFT.sql (Part 4F, §35u).
--- ⛔ Run only with Evan's yes, and only if that draft was applied. It puts the trigger back as
+-- ROLLBACK for docs/applied/2026-12-22-chronicle-branch-move-closes-down.DRAFT.sql (Part 4F, §35u).
+-- The draft is applied (migration `chronicle_branch_move_closes_down`, 22 Dec 2026); this is not.
+-- ⛔ Run only with Evan's yes. It puts the trigger back as
 -- Part 2 made it: AFTER UPDATE OF private. No member's data is touched.
 --
 -- ⚠️ THAT REOPENS THE GAP the draft closed: with 4A applied, a move under a private branch can

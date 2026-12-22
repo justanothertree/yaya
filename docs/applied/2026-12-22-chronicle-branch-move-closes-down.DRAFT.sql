@@ -1,7 +1,10 @@
--- A MOVE UNDER A PRIVATE BRANCH CLOSES EVERYTHING INSIDE IT (Part 4F, OPEN-DECISIONS §35u).
--- ⛔ DRAFT. NOT APPLIED. Apply only with Evan's yes, in the same sitting as Part 4A
--- (docs/2026-12-21-chronicle-branch-writers.DRAFT.sql) or before it: 4A's move is the first
--- writer that can reach the gap this closes.
+-- ✅ APPLIED to production 22 Dec 2026 as migration `chronicle_branch_move_closes_down`, version
+-- 20261222102728: md5(statements[1]) = 6904b458a2a6d5fbd95524617a37834d, this file's body. The
+-- record is supabase/migrations/20261222102728_chronicle_branch_move_closes_down.sql.
+--
+-- (as drafted) A MOVE UNDER A PRIVATE BRANCH CLOSES EVERYTHING INSIDE IT (Part 4F, OPEN-DECISIONS
+-- §35u). It went on before Part 4A (docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql),
+-- whose move is the first writer that can reach the gap this closes.
 --
 -- WHY. The tree's one privacy rule is that nothing is open inside a private branch. Part 2 keeps it
 -- with two triggers on chronicle_branches:

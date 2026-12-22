@@ -2382,7 +2382,7 @@ Part 4 of §34: members get to build a tree and file things in it. Built as stac
 part, and nothing is applied or merged. Each migration needs Evan's yes, and
 `chronicle_branch_set_private` (4B) ships last and on its own.
 
-**4A, the writers** (`docs/2026-12-21-chronicle-branch-writers.DRAFT.sql`): read your tree,
+**4A, the writers** (`docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql`): read your tree,
 create, rename and describe, keywords, move, archive, drop, and file or unfile an activity, goal,
 routine or day note. Every branch stays private, so the only change anybody else can see is less:
 a shared activity filed in a branch stops reaching friends. Unfiling and dropping would make it
@@ -2406,7 +2406,7 @@ which closes §34's second finding.
 | 35g | Opening a branch under a private one                        | **Default taken:** nothing happens and nothing is asked. The answer is `{ ok: true, private: true, widens: 0 }`, so the app can explain that the branch above is private. It is not an error.                                                                                     |
 | 35h | Opening or closing an archived branch                       | **Default taken: allowed, like any other branch** (§34a: archiving is not about privacy). Opening still asks first when something would start showing.                                                                                                                            |
 
-**4B, the switch** (`docs/2026-12-21-chronicle-branch-set-private.DRAFT.sql`):
+**4B, the switch** (`docs/applied/2026-12-21-chronicle-branch-set-private.DRAFT.sql`):
 `chronicle_branch_set_private`, the only way a branch becomes open, in its own migration so it can
 ship after 4A is live and green. Closing is immediate and closes everything inside. Opening asks
 first with the count from 35f, never touches an item's own level, never opens the branches inside,
@@ -2434,7 +2434,7 @@ branches.test.ts reads those sentences back out of the draft.
 | 35o | The picture and the keyboard   | **Default taken:** the canopy answers a click but takes no focus; the list of branches beside it is the control, with the same facts in words. Seasons are colour only, and said in words in the list for a screen reader.                                                                                                             |
 
 **4E, a copy carries the tree, and the Root Bed is sorted in a batch**
-(`docs/2026-12-22-chronicle-branches-travel.DRAFT.sql`, NOT applied; needs 4A first). ⬇ Save a copy
+(`docs/applied/2026-12-22-chronicle-branches-travel.DRAFT.sql`, applied 22 Dec 2026 after 4A). ⬇ Save a copy
 and ⬆ Put one back learn about branches; the Root Bed's triage is in the Tree room, which is still
 development-only.
 
@@ -2451,8 +2451,24 @@ and the Root Bed, fixed where it found something, with a test that was made to f
 
 | #   | What                                               | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | --- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 35u | A move under a private branch                      | **Fixed, in its own draft** (`docs/2026-12-22-chronicle-branch-move-closes-down.DRAFT.sql`, NOT applied). Moving an open branch under a private one made it private and left the open branches inside it open, because Part 2's downhill trigger fires on `UPDATE OF private` and a move names only `parent_id`. Moving one of those out again then showed what was filed in it, with nobody asked. The fix is one word in that trigger: it now fires on `parent_id` too. Apply it before 4B, or with 4A.                              |
+| 35u | A move under a private branch                      | **Fixed, in its own migration** (`docs/applied/2026-12-22-chronicle-branch-move-closes-down.DRAFT.sql`, applied 22 Dec 2026). Moving an open branch under a private one made it private and left the open branches inside it open, because Part 2's downhill trigger fires on `UPDATE OF private` and a move names only `parent_id`. Moving one of those out again then showed what was filed in it, with nobody asked. The fix is one word in that trigger: it now fires on `parent_id` too. It went on first, before 4A.             |
 | 35v | The 4E census                                      | **Fixed:** it counted nothing, so losing the goals' copy of the hold, or the owner on one lookup of a branch, still passed. It now counts both holds, both tallies, both "opened since" questions and all six owner checks, and db guards shows it naming each loss.                                                                                                                                                                                                                                                                   |
 | 35w | A hand-edited copy                                 | **Default taken:** only the JSON value `false` opens a branch; the word "false" is private, as the app's double already read it (the server had said open). A word list longer than 50 refuses its branch before anything is tidied, because a copy writes at most 20 and tidying a hand-made million was work the file's size never counted. An upper-case id in a hand-edited file is left as it is: the thing comes back Only me and unfiled, which is the safe side, and only the filing is lost.                                  |
 | 35x | Another tab changing a level while this one counts | **Fixed (in the 4A and 4B drafts):** dropping a branch, unfiling a thing and opening a branch count what would start showing, and the level setters never take the branch lock. So another tab could make a thing friends between the count and the change: counted Only me, out at friends, nobody asked. Each now locks the rows it counts first, so that change is counted or waits. A two-session race in db guards shows each one failing without the locks. 4B's guard pins 4A's drop and file, so its two pins moved with them. |
 | 35y | A yes is a yes, not a number                       | **Default taken, Evan's to change:** `p_confirm` stays a yes. If a second tab files another shared thing into a branch between the question and the yes, dropping or opening it shows both where the person agreed to one. Making the yes carry the count it answered (and refusing when it no longer matches) changes the three calls the app makes, so it is parked rather than done overnight. Both things are the person's own, at levels they set.                                                                                |
+
+✅ **APPLIED to production, 22 Dec 2026, 5:27–5:31 AM EST**, with Evan's yes ("Apply all four"),
+in this order, each from the tip of #578, each with its read-only Check A before and Check B after:
+
+1. `chronicle_branch_move_closes_down` (20261222102728), 35u
+2. `chronicle_branch_writers` (20261222102935), 4A
+3. `chronicle_branch_set_private` (20261222103006), 4B
+4. `chronicle_branches_travel` (20261222103111), 4E
+
+Production's md5 of what it ran is each record file's body, byte for byte. Every function matched
+the text db guards built (run 50990633420), anon executes no chronicle function, and there are still
+no branches. What a member can see today: ⬇ Keep a copy now writes `branches` (empty) and a `branch`
+on each thing, and nothing else changes, because the tree is not offered (`TREE_OPEN`, 35l). Still
+Evan's: turning the tree on, merging the stack (#578 brings 4A–4F), and the defaults above marked
+his to change. If any of it is ever rolled back, 4E's and 4B's rollbacks go before 4A's; the move
+fix's stands alone.

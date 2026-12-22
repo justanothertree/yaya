@@ -4,7 +4,7 @@
 #
 #   supabase/tests/chronicle-branch-race.sh "$DB_URL"
 #
-# Needs a THROWAWAY database with docs/2026-12-21-chronicle-branch-writers.DRAFT.sql applied.
+# Needs a THROWAWAY database with docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql applied.
 # db-guards.yml runs it on the stack it builds and throws away. It commits — a race needs committed
 # rows — and takes away every branch it made at the end, pass or fail.
 #

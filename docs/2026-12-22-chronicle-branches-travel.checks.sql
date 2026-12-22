@@ -1,7 +1,7 @@
--- Read-only checks for docs/2026-12-22-chronicle-branches-travel.DRAFT.sql (Part 4E). Nothing here
--- writes, and nothing here simulates a member: in production only the catalogue is asked. Not run
--- against production yet: the draft is not applied, and it goes on only after Part 4A is applied and
--- Check B of 4A has passed.
+-- Read-only checks for docs/applied/2026-12-22-chronicle-branches-travel.DRAFT.sql (Part 4E). Nothing here
+-- writes, and nothing here simulates a member: in production only the catalogue is asked. ✅ Both
+-- were read on 22 Dec 2026, before and after `chronicle_branches_travel` (20261222103111), with 4A
+-- and 4B already on, and every value matched.
 
 -- ── CHECK A, before applying: production is what the draft was written against ────────────────
 -- Expect exactly the md5s written in the draft's guard:

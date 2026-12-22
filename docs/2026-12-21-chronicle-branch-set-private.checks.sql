@@ -1,6 +1,6 @@
--- Read-only checks for docs/2026-12-21-chronicle-branch-set-private.DRAFT.sql (Part 4B). Nothing here
--- writes. Not run against production yet: the draft is not applied, and it goes on only after
--- Part 4A is applied and Check B of 4A has passed.
+-- Read-only checks for docs/applied/2026-12-21-chronicle-branch-set-private.DRAFT.sql (Part 4B). Nothing here
+-- writes. ✅ Both were read on 22 Dec 2026, before and after `chronicle_branch_set_private`
+-- (20261222103006), with 4A's Check B already passed, and every value matched.
 
 -- ── CHECK A, before applying: production is what 4A left ──────────────────────────────────────
 -- Expect the fourteen functions the draft's guard names, with exactly the md5s written in that guard

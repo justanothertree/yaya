@@ -4,7 +4,7 @@
  * so every rule can be asked a question directly.
  *
  * ⚠️ EVERY RULE HERE IS A COPY OF ONE THE SERVER KEEPS, IN THE SERVER'S OWN WORDS. The writers
- * (docs/2026-12-21-chronicle-branch-writers.DRAFT.sql) are the lock; this is what lets the room
+ * (docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql) are the lock; this is what lets the room
  * grey out a move it already knows will be refused and say why without a round trip. So each
  * `whyNot…` returns the sentence the function would raise, checked in the same order, and
  * branches.test.ts reads the sentences back out of the draft. A rule that drifted would be a

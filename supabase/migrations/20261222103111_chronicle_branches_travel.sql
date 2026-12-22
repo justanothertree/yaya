@@ -1,32 +1,17 @@
--- ⛔ DRAFT — NOT APPLIED. Part 4E of the Chronicle branches (OPEN-DECISIONS §35p–r): the export
--- and the import carry branches. It needs the readers (20261220065946, applied) and the writers
--- (Part 4A, docs/2026-12-21-chronicle-branch-writers.DRAFT.sql) live first, because the import
--- tidies word lists with 4A's chronicle_terms_clean. It does not need 4B. Applying it needs Evan's
--- explicit yes; nothing here has touched production.
+-- ✅ APPLIED to production 22 Dec 2026 at 5:31 AM EST as migration `chronicle_branches_travel`,
+-- version 20261222103111. Production recorded md5(statements[1]) = 278075cb65297e8bf5ab7a6bd2b48a6c,
+-- this file's body byte for byte. Evan, 22 Dec 2026: "Apply all four", the last of the four.
 --
--- WHY. Since 20261220065946 a member can file things in branches, and ⬇ Keep a copy did not know:
--- a file written today holds no branch at all, and ⬆ Put one back restores every thing unfiled.
--- That is a setting silently lost, and for a thing filed in a PRIVATE branch it is worse: unfiled,
--- its own level applies again, so a restore would start showing something that had been hidden —
--- the one change chronicle_file and chronicle_branch_drop never make without asking.
+-- Part 4E of the Chronicle branches (OPEN-DECISIONS §35p–r): Keep a copy carries branches, and Put
+-- one back restores them, holding back anything the file had hidden whose branch does not hide it
+-- here. The reasoning and the proof are in docs/applied/2026-12-22-chronicle-branches-travel.DRAFT.sql
+-- and db guards on #576 and #578 (Part 4F made it read only the JSON value false as open, cap a
+-- file's word lists, and hold a thing whose branch has been opened since).
 --
--- WHAT IT DOES. Both functions are patched in place, each substitution asserted to match exactly
--- once (the day notes migration's method), so everything else in them is untouched.
---   chronicle_export  gains `branches` (parents before children) and a `branch` on every activity,
---                     goal, routine and day note. `version` stays 1: fields were added, none
---                     changed meaning, and an older reader ignores both.
---   chronicle_import  puts branches back first, under chronicle_branch_save's rules (see the
---                     comment in the patch), then files each new thing in its branch if that branch
---                     is now yours. A thing the FILE had hidden whose branch did not come back is
---                     restored Only me and counted in `held`, never shown. Adds `branches` and
---                     `held` to its answer. Adds, never replaces: nothing already here is refiled.
---
--- BACKWARD COMPATIBLE BOTH WAYS. An old file (no `branches`, no `branch`) restores exactly as it
--- did. A new file through today's import restores exactly as an old one would (db guards proves
--- both).
---
--- Rollback: docs/2026-12-22-chronicle-branches-travel.ROLLBACK.sql (the same substitutions,
--- backwards). Checks: docs/2026-12-22-chronicle-branches-travel.checks.sql.
+-- Check A before it: the export, the import and 4A's word tidier were the md5s written in its guard.
+-- Check B after it: the export and import are the text db guards built (run 50990633420), members
+-- execute both and anon neither, every marker the checks file asks for is there, no chronicle
+-- function is callable by anon, and there are still no branches.
 
 -- ── 0. THE GUARD ───────────────────────────────────────────────────────────────────────────────
 -- Written against production's export and import (md5 read on 22 Dec 2026) and 4A's word tidier

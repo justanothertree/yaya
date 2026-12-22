@@ -509,8 +509,9 @@ jobs:
           for f in $(ls supabase/migrations/2*.sql | sort); do
             v=$(basename "$f" | cut -d_ -f1)
             if [ "$v" \< "20261104171729" ]; then continue; fi
-            # everything production had BEFORE this migration: the steps below apply it themselves
-            if [ "$f" = "$D" ]; then continue; fi
+            # everything production had BEFORE this migration: the steps below apply it themselves,
+            # and nothing after it, since everything after it needs it first
+            if [ ! "$v" \< "20261220065946" ]; then continue; fi
             if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
           done
           echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"
@@ -634,10 +635,11 @@ jobs:
           fi
           echo "rolled back: the readers are production's again, and nothing the draft made is left"
 
-      # Part 4A, the branch writers: docs/2026-12-21-chronicle-branch-writers.DRAFT.sql, NOT applied
-      # (OPEN-DECISIONS §35). A fresh database is brought to production as it is now — every
-      # migration after the dump replayed, 20261220065946 included — and the five functions that
-      # migration left are checked against its Check B before the draft goes on top. Then the test,
+      # Part 4A, the branch writers (OPEN-DECISIONS §35), applied to production 22 Dec 2026 as
+      # `chronicle_branch_writers`; this step applies the record. A fresh database is brought to
+      # production as it was just before it — every migration after the dump replayed up to it,
+      # 20261220065946 and the move fix 20261222102728 included — and the five functions that
+      # 20261220065946 left are checked against its Check B before the writers go on top. Then the test,
       # the race with real sessions, and the readers' own test again with the writers in place.
       # Each check is made to speak: the test fails against a writer that stopped asking first,
       # the race fails against writers without their lock, the census names a stray grant and a
@@ -649,7 +651,7 @@ jobs:
           if [ -z "$DB_URL" ]; then
             DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
           fi
-          W=docs/2026-12-21-chronicle-branch-writers.DRAFT.sql
+          W=supabase/migrations/20261222102935_chronicle_branch_writers.sql
           WRB=docs/2026-12-21-chronicle-branch-writers.ROLLBACK.sql
           WT=supabase/tests/chronicle-branch-writers.sql
           supabase db reset
@@ -661,6 +663,8 @@ jobs:
           for f in $(ls supabase/migrations/2*.sql | sort); do
             v=$(basename "$f" | cut -d_ -f1)
             if [ "$v" \< "20261104171729" ]; then continue; fi
+            # production just before the writers: this step applies them, and what came after needs them
+            if [ ! "$v" \< "20261222102935" ]; then continue; fi
             if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
           done
           echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"
@@ -811,8 +815,9 @@ jobs:
           fi
           echo "rolled back: $(wc -l < /tmp/fp-after.txt) chronicle functions exactly as before the writers"
 
-      # Part 4B, the privacy switch: docs/2026-12-21-chronicle-branch-set-private.DRAFT.sql, NOT
-      # applied (OPEN-DECISIONS §35). Production as it is now, then 4A as drafted, then the switch,
+      # Part 4B, the privacy switch (OPEN-DECISIONS §35), applied to production 22 Dec 2026 as
+      # `chronicle_branch_set_private`; this step applies the records. Production just before 4A
+      # (the move fix included), then 4A as it ran, then the switch,
       # whose guard names all fourteen functions it was written against. Its test asks every
       # transition through the four readers as the friend and the stranger. Each check is made to
       # speak: the guard refuses a 4A that changed; the test fails against a switch that opens
@@ -825,8 +830,8 @@ jobs:
           if [ -z "$DB_URL" ]; then
             DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
           fi
-          W=docs/2026-12-21-chronicle-branch-writers.DRAFT.sql
-          P=docs/2026-12-21-chronicle-branch-set-private.DRAFT.sql
+          W=supabase/migrations/20261222102935_chronicle_branch_writers.sql
+          P=supabase/migrations/20261222103006_chronicle_branch_set_private.sql
           PRB=docs/2026-12-21-chronicle-branch-set-private.ROLLBACK.sql
           PT=supabase/tests/chronicle-branch-set-private.sql
           supabase db reset
@@ -838,6 +843,8 @@ jobs:
           for f in $(ls supabase/migrations/2*.sql | sort); do
             v=$(basename "$f" | cut -d_ -f1)
             if [ "$v" \< "20261104171729" ]; then continue; fi
+            # production just before 4A, which the next line applies, and the switch after it
+            if [ ! "$v" \< "20261222102935" ]; then continue; fi
             if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
           done
           echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"
@@ -958,21 +965,23 @@ jobs:
           fi
           echo "rolled back: $(wc -l < /tmp/fp4b-after.txt) chronicle functions exactly as 4A left them"
 
-      # Part 4E, the export and import carry branches: docs/2026-12-22-chronicle-branches-travel.DRAFT.sql,
-      # NOT applied (OPEN-DECISIONS §35p–r). Production as it is now, then 4A as drafted (the import
-      # tidies word lists with 4A's chronicle_terms_clean), then the draft. Each check is made to
-      # speak: a new file goes through today's import before the draft and again after its rollback;
-      # the guard refuses a changed import; the test fails against eight wrong drafts, one per rule it
-      # claims; the census names a stray grant and an import that stopped holding back what was
-      # hidden; and the rollback leaves every chronicle function exactly as 4A left it.
+      # Part 4E, the export and import carry branches (OPEN-DECISIONS §35p–r), applied to production
+      # 22 Dec 2026 as `chronicle_branches_travel`; this step applies the records. Production just
+      # before 4A (the move fix included), then 4A as it ran (the import tidies word lists with 4A's
+      # chronicle_terms_clean), then the draft. 4B is not in it, as it never was: nothing here asks
+      # it. Each check is made to speak: a new file goes through today's import before the draft and
+      # again after its rollback; the guard refuses a changed import; the test fails against twelve
+      # wrong drafts, one per rule it claims; the census names a stray grant and an import that
+      # stopped holding back what was hidden; and the rollback leaves every chronicle function
+      # exactly as 4A left it.
       - name: Run the Chronicle branch export and import checks
         run: |
           DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
           if [ -z "$DB_URL" ]; then
             DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
           fi
-          W=docs/2026-12-21-chronicle-branch-writers.DRAFT.sql
-          E=docs/2026-12-22-chronicle-branches-travel.DRAFT.sql
+          W=supabase/migrations/20261222102935_chronicle_branch_writers.sql
+          E=supabase/migrations/20261222103111_chronicle_branches_travel.sql
           ERB=docs/2026-12-22-chronicle-branches-travel.ROLLBACK.sql
           ET=supabase/tests/chronicle-branch-travel.sql
           ET0=supabase/tests/chronicle-branch-travel-before.sql
@@ -985,6 +994,8 @@ jobs:
           for f in $(ls supabase/migrations/2*.sql | sort); do
             v=$(basename "$f" | cut -d_ -f1)
             if [ "$v" \< "20261104171729" ]; then continue; fi
+            # production just before 4A, which the next line applies, and the export and import after it
+            if [ ! "$v" \< "20261222102935" ]; then continue; fi
             if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
           done
           echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"
@@ -1156,14 +1167,19 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$ET0"
           echo "rolled back: $(wc -l < /tmp/fp4e-after.txt) chronicle functions exactly as 4A left them"
 
+      # The move fix (OPEN-DECISIONS §35u), applied to production 22 Dec 2026 as
+      # `chronicle_branch_move_closes_down`, first of the four; this step applies the records.
+      # Production just before it, then 4A as it ran on top WITHOUT it — the order is not
+      # production's, on purpose: the gap is only reachable through 4A's move, and the test has to
+      # be seen naming it before the fix goes on.
       - name: Run the Chronicle branch move checks
         run: |
           DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
           if [ -z "$DB_URL" ]; then
             DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
           fi
-          W=docs/2026-12-21-chronicle-branch-writers.DRAFT.sql
-          M=docs/2026-12-22-chronicle-branch-move-closes-down.DRAFT.sql
+          W=supabase/migrations/20261222102935_chronicle_branch_writers.sql
+          M=supabase/migrations/20261222102728_chronicle_branch_move_closes_down.sql
           MRB=docs/2026-12-22-chronicle-branch-move-closes-down.ROLLBACK.sql
           MT=supabase/tests/chronicle-branch-move-closes.sql
           supabase db reset
@@ -1175,6 +1191,8 @@ jobs:
           for f in $(ls supabase/migrations/2*.sql | sort); do
             v=$(basename "$f" | cut -d_ -f1)
             if [ "$v" \< "20261104171729" ]; then continue; fi
+            # production just before the move fix; 4A goes on next, without it
+            if [ ! "$v" \< "20261222102728" ]; then continue; fi
             if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
           done
           echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"

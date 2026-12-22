@@ -1,4 +1,6 @@
--- Rollback for docs/2026-12-21-chronicle-branch-writers.DRAFT.sql (Part 4A). Run in one transaction.
+-- Rollback for docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql (Part 4A). Run in one transaction.
+-- The draft is applied (migration `chronicle_branch_writers`, 22 Dec 2026); this is not. ⛔ Only with
+-- Evan's yes, and only after the rollbacks of 4E and 4B, which call what this removes.
 -- db guards runs PART 1 after the draft and checks the catalogue comes back exactly as
 -- 20261220065946 left it.
 --

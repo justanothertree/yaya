@@ -1,5 +1,6 @@
--- Read-only checks for docs/2026-12-21-chronicle-branch-writers.DRAFT.sql (Part 4A). Nothing here
--- writes. Not run against production yet: the draft is not applied.
+-- Read-only checks for docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql (Part 4A). Nothing here
+-- writes. ✅ Both were read on 22 Dec 2026, before and after `chronicle_branch_writers`
+-- (20261222102935), and every value matched.
 
 -- ── CHECK A, before applying: production is what 20261220065946 left ────────────────────────────
 -- Expect exactly these (Check B of 20261220065946, read 20 Dec 2026):

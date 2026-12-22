@@ -322,7 +322,7 @@ export const pvBranchReset = (): void => {
 }
 
 /* ── the copy (Part 4E) ───────────────────────────────────────────────────────────────────────
-   chronicle_export and chronicle_import as docs/2026-12-22-chronicle-branches-travel.DRAFT.sql
+   chronicle_export and chronicle_import as docs/applied/2026-12-22-chronicle-branches-travel.DRAFT.sql
    patches them, laid over the Chronicle double's own export and import rather than written into
    them, because that file is the one this file reads (cloud.ts composes the two). */
 

@@ -1,6 +1,10 @@
--- ⛔ DRAFT — NOT APPLIED. Part 4A of the Chronicle branches (OPEN-DECISIONS §34, §35): the branch
+-- ✅ APPLIED to production 22 Dec 2026 as migration `chronicle_branch_writers`, version
+-- 20261222102935: md5(statements[1]) = 19a0d89c3824dc94b7a7fd1bbc8d0208, this file's body. The
+-- record is supabase/migrations/20261222102935_chronicle_branch_writers.sql.
+--
+-- (as drafted) Part 4A of the Chronicle branches (OPEN-DECISIONS §34, §35): the branch
 -- management and filing RPCs, everything except `chronicle_branch_set_private`, which is Part 4B and
--- ships on its own. Applying this needs Evan's explicit yes; nothing here has touched production.
+-- ships on its own.
 --
 -- WHAT IT ADDS, on top of `chronicle_branches_and_readers` (20261220065946, applied 20 Dec):
 --   readers   chronicle_branches_mine()      your branches, flat, with what is filed in each

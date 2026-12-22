@@ -1,7 +1,7 @@
 -- The branch writers (Part 4A, OPEN-DECISIONS §35): asked of the real functions as the seeded owner,
 -- friend and stranger, and of the four readers that already hide a private branch's things.
 --
--- ⛔ NEEDS docs/2026-12-21-chronicle-branch-writers.DRAFT.sql APPLIED FIRST, and refuses to run
+-- ⛔ NEEDS docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql APPLIED FIRST, and refuses to run
 -- otherwise. It runs only where a throwaway database has been built with every migration after the
 -- dump replayed (the `db guards` job), and it rolls back. NEVER against production: it writes
 -- branches, activities, sittings, goals and notes, suspends a member and deletes an account.
@@ -81,7 +81,7 @@ do $$
 begin
   if to_regprocedure('public.chronicle_file(text, uuid, uuid, boolean)') is null
      or to_regprocedure('public.chronicle_branch_is_hidden(uuid)') is null then
-    raise exception 'apply docs/2026-12-21-chronicle-branch-writers.DRAFT.sql before this file';
+    raise exception 'apply docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql before this file';
   end if;
 end $$;
 
