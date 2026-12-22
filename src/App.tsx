@@ -89,7 +89,7 @@ import {
   signOut,
 } from './finance/auth'
 import { forgetPersistedSession, getSupabaseClient } from './finance/client'
-import { finishSignup } from './auth/finishSignup'
+import { finishSignup, onSignupFinished } from './auth/finishSignup'
 import { previewMember, PREVIEW_VOICE_IN } from './dev/previewMember'
 
 // Lazy-load heavier sections (declared at module scope so they don't remount on each App render)
@@ -1204,9 +1204,19 @@ export default function App() {
       }
       // other null-session events (INITIAL_SESSION mid-refresh etc.) change nothing
     })
+    /* ⚠️ AND THE FLAGS ARE ASKED AGAIN ONCE JOINING IS FINISHED. The sign-in above asks them at the
+       moment it starts the run, before `complete_member_signup` has written the role, so a family
+       invitee hears `my_features` say no finance. What used to put that right was a side effect:
+       the run clears its note with `auth.updateUser`, whose USER_UPDATED is another session event.
+       That call's failure is swallowed, and then nothing asked again until the next sign-in event.
+       This asks on the run's own word instead, as useMe does for the profile. */
+    const offSignup = onSignupFinished((id) => {
+      if (id === uidRef.current) onSignedIn()
+    })
     return () => {
       alive = false
       data.subscription.unsubscribe()
+      offSignup()
       stopWatch?.()
     }
   }, [])

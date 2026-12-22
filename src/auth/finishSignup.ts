@@ -85,6 +85,36 @@ export function forgetFinished() {
   finished.clear()
 }
 
+type Heard = (userId: string, r: Finished) => void
+const hearing = new Set<Heard>()
+
+/**
+ * Be told when a run on this page leaves the account with its profile: `done`, or `already` when
+ * another tab finished it. Told once per run, never for an answer handed out from the cache.
+ *
+ * ⚠️ THE APP DOES NOT WAIT FOR THE RUN, AND WHAT READ THE PROFILE MEANWHILE HAS ALREADY ANSWERED.
+ * App's sign-in listener starts `finishSignup` and moves on, so useMe's `get_my_profile` can reach
+ * the database before `complete_member_signup` has written the row, and hear "no profile". The
+ * sign-in events after it are all the same user, which useMe rightly reads nothing again for, so
+ * "My profile" stayed out of the menu until a reload. This is how a reader asks again.
+ */
+export function onSignupFinished(fn: Heard): () => void {
+  hearing.add(fn)
+  return () => {
+    hearing.delete(fn)
+  }
+}
+
+function tell(userId: string, r: Finished) {
+  for (const fn of [...hearing]) {
+    try {
+      fn(userId, r)
+    } catch (e: unknown) {
+      console.warn('[signup] a listener failed: ' + errText(e))
+    }
+  }
+}
+
 async function hasProfile(sb: SignupClient, uid: string): Promise<boolean | null> {
   try {
     const { data, error } = await sb
@@ -174,8 +204,11 @@ export function finishSignup(
   if (live) return live
   const p = run(sb, user, pending).then((r) => {
     running.delete(user.id)
-    if (r.outcome === 'done' || r.outcome === 'already') finished.set(user.id, r)
-    else if (r.outcome === 'refused') console.warn('[signup] joining is not finished yet: ' + r.why)
+    if (r.outcome === 'done' || r.outcome === 'already') {
+      finished.set(user.id, r)
+      tell(user.id, r)
+    } else if (r.outcome === 'refused')
+      console.warn('[signup] joining is not finished yet: ' + r.why)
     return r
   })
   running.set(user.id, p)

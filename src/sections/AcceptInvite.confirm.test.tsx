@@ -79,7 +79,7 @@ const fake = {
 vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
 
 const { AcceptInvite } = await import('./AcceptInvite')
-const { finishSignup, forgetFinished } = await import('../auth/finishSignup')
+const { finishSignup, forgetFinished, onSignupFinished } = await import('../auth/finishSignup')
 type Client = Parameters<typeof finishSignup>[0]
 
 /** What App's sign-in listener does with the session that arrives after confirming. */
@@ -198,5 +198,61 @@ describe('joining with an invite while email confirmation is on', () => {
       outcome: 'none',
     })
     expect(calls).toEqual([])
+  })
+})
+
+/**
+ * Who hears that a run finished: useMe reads the profile again on it, because App does not wait
+ * for the run and the menu may have read "no profile" first (src/hooks/useMe.test.tsx).
+ */
+describe('a finished run is told, once', () => {
+  let heard: [string, unknown][] = []
+  let off = () => {}
+  beforeEach(() => {
+    heard = []
+    off = onSignupFinished((id, r) => heard.push([id, r]))
+  })
+  afterEach(() => off())
+
+  it('when this run finished it, and not again for the answer kept from it', async () => {
+    await signUpWithConfirmationOn()
+    await signIn()
+    expect(heard).toEqual([[SAM, { outcome: 'done', claimWhy: null }]])
+    await signIn()
+    await signIn()
+    expect(heard).toHaveLength(1)
+  })
+
+  it('once for callers that arrive together and share the run', async () => {
+    await signUpWithConfirmationOn()
+    await Promise.all([signIn(), signIn(), signIn()])
+    expect(redemptions()).toHaveLength(1)
+    expect(heard).toEqual([[SAM, { outcome: 'done', claimWhy: null }]])
+  })
+
+  it('when another tab finished it, since this one may have read the profile before', async () => {
+    await signUpWithConfirmationOn()
+    otherTabWins = true
+    expect(await signIn()).toEqual({ outcome: 'already' })
+    expect(heard).toEqual([[SAM, { outcome: 'already' }]])
+  })
+
+  it('never for a refusal, which leaves no profile to read, and then for the run that works', async () => {
+    await signUpWithConfirmationOn()
+    redeem = { error: { message: 'invite not found or already used' } }
+    await signIn()
+    expect(heard).toEqual([])
+    redeem = { error: null }
+    await signIn()
+    expect(heard).toEqual([[SAM, { outcome: 'done', claimWhy: null }]])
+  })
+
+  it('never for an account with nothing pending, nor to a listener that has left', async () => {
+    await signIn()
+    expect(heard).toEqual([])
+    off()
+    await signUpWithConfirmationOn()
+    await signIn()
+    expect(heard).toEqual([])
   })
 })
