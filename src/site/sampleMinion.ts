@@ -1,0 +1,123 @@
+import type { Drawing, Stroke } from '../draw/strokes'
+
+/**
+ * The creature on the front door.
+ *
+ * ⚠️ IT IS A DRAWING, NOT A PICTURE OF ONE. This is the same `Drawing` the Paint room saves and
+ * the park walks — strokes in 0–1 space on named layers — handed to the same `PetView` every
+ * other minion on the site is drawn by. So nothing on the landing page has to be told how a
+ * minion moves: the wing flaps because its layer is called `wing`, which is the whole idea being
+ * explained, demonstrated rather than illustrated. A poster of a creature would have to be kept
+ * in step with the rig by hand, and the first change to how a tail wags would make it a lie.
+ *
+ * ⚠️ BRUSH STROKES ONLY, NO `fill`. rig.ts warns that a flood fill on a part that moves is
+ * painted where it was made rather than where the part now is. A fat brush stroke is a blob with
+ * round ends, which is all a body or a head needs, and it turns with its layer like any other
+ * stroke.
+ *
+ * ⚠️ PLAIN LITERALS, AND NOTHING READ FROM THE VISITOR'S BROWSER. `pets.ts` and `gallery.ts` hold
+ * somebody's real saved work; a demo that reached for them would be showing a signed-out stranger
+ * whatever the last person at this machine drew. This file imports types and nothing else.
+ */
+
+const GREEN = '#34d399'
+const DEEP = '#059669'
+const BELLY = '#a7f3d0'
+const PINK = '#f0abfc'
+const WHITE = '#f8fafc'
+const INK = '#0f172a'
+
+const brush = (l: number, c: string, w: number, p: number[]): Stroke => ({
+  t: 'brush',
+  c,
+  a: 1,
+  w,
+  l,
+  p,
+})
+
+/**
+ * Back to front, because layer order is paint order. Each name is a word the rig knows: the
+ * sample would still be drawn with a layer called `stripe`, it would simply not move.
+ */
+export const SAMPLE_LAYERS = [
+  'tail',
+  'back leg',
+  'front leg',
+  'body',
+  'wing',
+  'head',
+  'ear',
+  'eye',
+] as const
+
+export const SAMPLE_MINION: Drawing = {
+  v: 1,
+  name: 'Pip',
+  ratio: 1,
+  bg: null,
+  layers: [...SAMPLE_LAYERS],
+  strokes: [
+    /* tail — a curl up behind the body */
+    brush(0, DEEP, 0.055, [0.34, 0.62, 0.24, 0.6, 0.17, 0.52, 0.17, 0.42, 0.22, 0.37]),
+    /* two legs on two layers, so they take turns rather than hopping as a pair */
+    brush(1, DEEP, 0.06, [0.43, 0.7, 0.42, 0.84, 0.47, 0.85]),
+    brush(2, DEEP, 0.06, [0.57, 0.7, 0.58, 0.84, 0.63, 0.85]),
+    /* body, and a paler belly on the same layer so it breathes with it */
+    brush(3, GREEN, 0.3, [0.42, 0.58, 0.56, 0.58]),
+    brush(3, BELLY, 0.13, [0.45, 0.64, 0.55, 0.64]),
+    /* wing — rooted at the shoulder, which is where the rig will find its hinge */
+    brush(4, PINK, 0.1, [0.46, 0.5, 0.34, 0.38]),
+    brush(4, PINK, 0.06, [0.36, 0.4, 0.26, 0.3, 0.24, 0.4, 0.34, 0.48]),
+    /* head */
+    brush(5, GREEN, 0.25, [0.67, 0.38, 0.69, 0.38]),
+    /* ears ride the head — rig.ts's PART_PARENT — so they are drawn after it */
+    brush(6, DEEP, 0.05, [0.62, 0.29, 0.59, 0.18]),
+    brush(6, DEEP, 0.05, [0.73, 0.28, 0.77, 0.18]),
+    /* eye: a white and a pupil, one layer, so they blink together */
+    brush(7, WHITE, 0.075, [0.725, 0.36, 0.73, 0.36]),
+    brush(7, INK, 0.038, [0.737, 0.364, 0.741, 0.364]),
+  ],
+}
+
+/**
+ * The same creature in other colours — the friends it meets in the park.
+ *
+ * ⚠️ RECOLOURED, NOT REDRAWN. Three hand-written creatures would be three things to keep
+ * believable; three coats on one skeleton is a single drawing and a lookup. It is also true to
+ * the room: plenty of real minions are a favourite shape done again in another colour.
+ */
+export function recolour(d: Drawing, name: string, swap: Record<string, string>): Drawing {
+  return {
+    ...d,
+    name,
+    strokes: d.strokes.map((s) => ({ ...s, c: swap[s.c] ?? s.c })),
+  }
+}
+
+export const SAMPLE_FRIEND: Drawing = recolour(SAMPLE_MINION, 'Dot', {
+  [GREEN]: '#fbbf24',
+  [DEEP]: '#d97706',
+  [BELLY]: '#fde68a',
+  [PINK]: '#7dd3fc',
+})
+
+export const SAMPLE_BOSS: Drawing = recolour(SAMPLE_MINION, 'Big Pip', {
+  [GREEN]: '#a78bfa',
+  [DEEP]: '#6d28d9',
+  [BELLY]: '#ddd6fe',
+  [PINK]: '#fca5a5',
+})
+
+/**
+ * The sample with only some of its layers drawn — what the creature looks like before a part has
+ * been added. Layers keep their numbers, so a part that is left out leaves a gap in the list
+ * rather than renaming everything after it; the rig skips a layer with no ink on it.
+ */
+export function withLayers(d: Drawing, keep: readonly string[]): Drawing {
+  const on = new Set(keep)
+  return {
+    ...d,
+    strokes: d.strokes.filter((s) => on.has(d.layers?.[s.l ?? 0] ?? '')),
+  }
+}
