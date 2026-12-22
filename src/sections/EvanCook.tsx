@@ -19,9 +19,9 @@ import { HeroPlay } from '../site/HeroPlay'
 import { LAB, LOOP, type Door, type LoopStep } from '../site/showcase'
 import { HomeMinion } from '../site/HomeMinion'
 import { HomeParkArt } from '../site/HomeParkArt'
-import { HomeLabArt } from '../site/HomeLabArt'
-import { SAMPLE_BOSS, SAMPLE_FRIEND, SAMPLE_LAYERS, SAMPLE_MINION } from '../site/sampleMinion'
-import { PART_DOES, partOf } from '../pets/rig'
+import { HomeBubbles } from '../site/HomeBubbles'
+import { MinionParts } from '../site/MinionParts'
+import { SAMPLE_BOSS, SAMPLE_FRIEND, SAMPLE_MINION } from '../site/sampleMinion'
 import '../site/landing.css'
 
 /** the invitations that belong to the hero rather than to the grid — see the note in Hero() */
@@ -430,34 +430,9 @@ function RoomDoor({ door, preview = false }: { door: Door; preview?: boolean }) 
   )
 }
 
-/**
- * What each layer of the sample creature is called, and what the rig does with that name.
- *
- * ⚠️ ASKED OF THE RIG, NOT WRITTEN DOWN. `partOf` is the function that reads a layer's name when
- * a real minion is drawn, and `PART_DOES` is its own sentence for each part — so this list is
- * what the creature beside it is actually doing, and stays that way if either changes. Four of
- * them, because the picture is small: the ones a visitor can see happen.
- */
-const SHOWN_PARTS = ['wing', 'tail', 'ear', 'eye'] as const
-const SAMPLE_PARTS = SAMPLE_LAYERS.filter((name) =>
-  (SHOWN_PARTS as readonly string[]).includes(name),
-).map((name) => ({ name, does: PART_DOES[partOf(name)] }))
-
 function StepArt({ id }: { id: LoopStep['id'] }) {
-  if (id === 'minion') {
-    return (
-      <div className="lp-sheet">
-        <HomeMinion size={124} label="A sample minion: a small green creature with a pink wing" />
-        <ul className="lp-parts" aria-label="What its layers are called, and what each one does">
-          {SAMPLE_PARTS.map((p) => (
-            <li key={p.name}>
-              <code>{p.name}</code> {p.does}
-            </li>
-          ))}
-        </ul>
-      </div>
-    )
-  }
+  /* the creature and its layers as switches: MinionParts.tsx */
+  if (id === 'minion') return <MinionParts />
   if (id === 'park') {
     return (
       <HomeParkArt label="A small hand-drawn park: a pond, two trees, some rocks and a path across the grass" />
@@ -537,7 +512,10 @@ function LoopFeature() {
               </h4>
               <p className="muted lp-step-line">{step.line}</p>
               {step.note && <p className="lp-note">{step.note}</p>}
-              <RoomDoor door={step.door} />
+              {step.tryIt && <p className="muted lp-try">{step.tryIt}</p>}
+              {/* a step whose picture can be played with says, as every demo does, that it is a
+                  taste of the room and not the room */}
+              <RoomDoor door={step.door} preview={!!step.tryIt} />
             </div>
           </li>
         ))}
@@ -551,9 +529,11 @@ function LabFeature() {
   const titleId = useId()
   return (
     <article className="lp-feature lp-labf" aria-labelledby={titleId}>
-      <div className="lp-lab-art">
-        <HomeLabArt label="Six soap bubbles on a dark sky, each a different colour" />
-      </div>
+      <HomeBubbles
+        label="Soap bubbles on a dark sky, each a different colour"
+        tryIt={LAB.tryIt}
+        tryStill={LAB.tryStill}
+      />
       <div className="lp-lab-body">
         <p className="lp-eyebrow">{LAB.eyebrow}</p>
         <h3 className="lp-title" id={titleId}>
@@ -562,7 +542,7 @@ function LabFeature() {
         <p className="lp-lead">{LAB.lead}</p>
         <p className="muted lp-lab-line">{LAB.line}</p>
         <p className="lp-note">{LAB.note}</p>
-        <RoomDoor door={LAB.door} />
+        <RoomDoor door={LAB.door} preview />
       </div>
     </article>
   )

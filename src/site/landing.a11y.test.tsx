@@ -64,7 +64,18 @@ const rect = (left: number, top: number, width: number, height: number): DOMRect
 
 /** a 2D context that accepts anything: enough for PetView to draw its frame and carry on */
 const anything: unknown = new Proxy(function () {}, {
-  get: (_t, key) => (key === 'canvas' ? document.createElement('canvas') : anything),
+  get: (_t, key) => {
+    /* a number where one is wanted: `poseRoom` multiplies a transform's fields */
+    if (key === Symbol.toPrimitive) return () => 0
+    if (key === 'canvas') return document.createElement('canvas')
+    if (key === 'createImageData')
+      return (w: number, h: number) => ({
+        width: w,
+        height: h,
+        data: new Uint8ClampedArray(w * h * 4),
+      })
+    return anything
+  },
   set: () => true,
   apply: () => anything,
 })

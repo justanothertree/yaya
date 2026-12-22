@@ -128,3 +128,161 @@ enough to pass the bug it was written for. Both tests were rewritten and then fa
   not new, they pass on touch (36px), and they are the only thing the audit still names.
 - "Skip to content" from a room other than home — see OPEN-DECISIONS §35.
 - Contrast ratios, the built bundle's weight, and a second pair of eyes on all of the above.
+
+## Part 2 — two things on the front door you can play with
+
+Part 1 put the minion loop and the Lab on the page as pictures. Part 2 makes two of those pictures
+answer when they are pressed. Both are the real mechanic at a small size, not an animation of it.
+
+**1. The sample minion's layers are switches.** Step one says a layer called `wing` flaps. The
+four names beside the creature are buttons now: press `wing` and the wing is rubbed out, press it
+again and it is drawn back, flapping. The names are the drawing's own layer names and the verb
+beside each comes from the rig (`PART_DOES` in `src/pets/rig.ts`), so the page cannot show a part
+the paint room would not move. A rubbed-out layer is painted in invisible ink rather than removed:
+a minion is cropped to its own ink, so removing strokes would make what is left jump and grow at
+the moment of the press.
+
+**2. The Lab's bubbles can be blown and popped.** Hold the sky and a bubble grows on your finger;
+let go and it leaves the way your finger was moving; tap one and it bursts. Two buttons under the
+sky do the same for a keyboard, "Blow a bubble" and "Pop one", beside a count of how many are in
+the air, and each says what it did to a screen reader ("Blew a bubble. 7 in the air."). Every frame is `stepBubbles` from `src/gpu/bubbles.ts`, the function the Lab's own toy
+runs, and every colour is the Lab's thin-film sum. It is not the Lab's renderer: that one shades
+each pixel on the graphics card, and a front page should not ask a visitor's browser for that
+before it has shown them anything. Both toys carry the `PREVIEW` tag the page's other demos do.
+
+What they cost, and when:
+
+- **Nothing while nobody is looking.** The clock runs only while the sky is on screen.
+- **Nothing at all under reduced motion.** No clock is started. The sky is a picture that changes
+  when it is pressed: a tap sets a bubble down, a tap on a bubble takes it away, and the hint
+  under it says so in words that are true for that visitor.
+- **No new download.** `src/gpu/bubbles.ts` imports nothing, and the page's import walk
+  (`landing.boundary.test.ts`) still finds no package but React and no room behind an account.
+- **A phone can still scroll.** The sky is `touch-action: pan-y`: up and down is the page's.
+
+The walkable park that was sketched for this part was dropped for time. Step three is still a
+picture, and says walking in needs an account, which is true.
+
+## Part 2 — what was verified, and how
+
+**In the Browser pane** (Chromium). The pane fired no animation frames while hidden (0 in 400ms,
+measured again today), so the page's clock was stood in for with a timer, as CLAUDE.md describes.
+
+| Width      | Controls examined | Sideways scroll | Off the edge | Spills | Under 24px                      |
+| ---------- | ----------------- | --------------- | ------------ | ------ | ------------------------------- |
+| 320        | 64                | 0               | 0            | 0      | 0                               |
+| 375, touch | 63                | 0               | 0            | 0      | 0                               |
+| 820, mouse | 63                | 0               | 0            | 0      | 16 (the skill chips, as before) |
+| 1440       | 63                | 0               | 0            | 0      | 0                               |
+
+The checker was made to speak first: a 16px button and a 600px strip put into the row under the
+sky gave 1 too small, 7 spills, 253px of sideways scroll and 12 things off the edge, and all four
+went back to zero when they were taken out. A switch is 36px tall on a touch screen and 28px with
+a mouse; the two buttons under the sky are 36px on a phone and 41px on a laptop.
+
+- Pressing `wing`: the button says it is not pressed, the picture's label reads "A sample minion
+  with no wing", the painted pixels drop from 10,620 to 9,417, and the picture's box is 139 by 144
+  before and after. Pressing it again puts all of it back.
+- Holding the sky at 320: the count goes from 6 to 7 while held and stays 7 once let go, and the
+  lit pixels of the canvas go from 47,194 to 81,639.
+- **With a real keyboard.** Enter on the focused `wing` switch rubs the wing out and leaves the
+  focus where it was; Space draws it back; Tab moves on to `ear`, with a 2px green focus ring.
+- **With less motion asked for**, through the site's own setting (the pane cannot emulate the
+  operating system's): no animation frame was requested anywhere on the page in four seconds, the
+  sky's pixels held still, and the count still went 6, 7, 6, 7, 6 as the sky was tapped, a bubble
+  was tapped, and each button was pressed. The hint read "Tap the sky for a bubble."
+- **Found by looking, and fixed.** On a wide screen the sky thinned out to three small bubbles in
+  one corner: a breath was sized in pixels, the sky only refilled below three, and a resize left
+  every bubble where the smaller sky had been. A breath is a share of the sky now, the sky keeps
+  itself at five, and a resize carries every bubble with it. Left alone for half a minute at
+  1440 it held five, spread across the sky.
+- **Found by looking, and fixed.** The four switches read as the labels they used to be. They
+  have a faint edge at rest now, and a dashed one when their layer is rubbed out.
+- **Found by measuring, and fixed.** The verb in a switch ("wags") was 4.25:1 against its panel,
+  under the 4.5 small text needs: muted text had been 4.74:1 there, and the tint that makes a
+  switch look pressable took it under. It is most of the way to the text colour now, about 8:1.
+  With that fixed, every piece of text on the page that is not inside a decorative mock-up was
+  measured in the dark theme: 123 examined, none under what it needs, the lowest 4.74:1.
+- **What a bubble costs to paint**, timed here on a desktop: 1.70ms to bake one bubble's picture
+  and 0.005ms to stamp it once baked. A draining bubble is baked about four times a second.
+
+**Tests** — 53 new, 227 in `src/site` in all:
+
+| File                    | What it holds                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- |
+| `bubbleToy.test.ts`     | A press, a drag, a release, a breath and a pop, each passed through the Lab's own step; a hidden layer  |
+| `landing.live.test.tsx` | Both toys driven as a visitor drives them: finger, keyboard, reduced motion, off screen, and the wiring |
+| `landing.320.test.tsx`  | Added: the toy row wraps, the switches stack, a switch is 32px on a phone, the sky leaves scroll alone  |
+
+Every one was made to fail once: 52 deliberate breakages, 43 in the two toys and 9 in the
+stylesheet, each put back from a copy held in memory. 51 turned a test red at the first asking
+and one did not, which is the last of the five faults all this found, every one of them in the
+tests:
+
+- The test's stand-in for `cancelAnimationFrame` cancelled nothing, so a loop the page had torn
+  down kept painting the drawing it was started with. It read as a wing that never came back.
+- Nothing checked that pressing a switch changes the drawing: the label and the button are words
+  about the picture. A test now reads the opacity the painter is handed for every stroke.
+- happy-dom cannot weigh a media query with a comma in it, and the comma is the point of
+  `(max-width: 40rem), (pointer: coarse)`. That one check reads the stylesheet instead; the real
+  browser measured the size itself.
+- Two assertions were missing: that a dragged bubble is where the finger left it, and that the
+  "Pop one" button with nothing to pop is marked unavailable without being disabled, which would
+  throw a keyboard's focus off it.
+- The count a button speaks could not be told from one that included a bubble still bursting,
+  because the test never pressed a button while one was. It does now.
+
+**Not verified here, and why:**
+
+- **A real finger.** The presses were synthetic pointer events. That a swipe up over the sky
+  scrolls the page is `touch-action: pan-y` doing its job, and is worth one try on a phone.
+- **Firefox and Safari**, for the same reason as Part 1.
+- **The operating system's own reduced-motion setting.** The site's setting was used instead; both
+  go through the same function, and a test counts the animation frames under the system's.
+- **The light and alt themes.** Everything above was looked at in dark, and a first visit in a
+  browser set to light gets the light theme. The same measurement there says the accent-coloured
+  small text is under 4.5:1 in both: the door links, which are not new, and the eyebrows over the
+  two features, which are. Part 3 starts there.
+- **A slow phone.** The 1.70ms above is this desktop. A phone several times slower would spend
+  several milliseconds of a 16ms frame on each bake. Part 3 looks at making the bake cheaper.
+
+## Part 3 — next
+
+An independent review of all of the above, and a fix for whatever it finds. Where it starts:
+
+- The page in the light and alt themes, by eye and by measured contrast (above).
+- What a bubble costs to paint on a slow phone (above).
+- The skill chips in "About me" are 23px tall with a mouse, a pixel under the 24px floor. They are
+  not new and they pass on touch (36px). It is the only thing the audit names at any width.
+- "Skip to content" from a room other than home (OPEN-DECISIONS §35).
+- The entry chunk's size against `main`: the cost of the new front door is not yet a number.
+
+## Noon summary — what changed, and why a visitor will notice
+
+Written at half past one on 22 Dec 2026, not at noon: the session was stopped for about an hour
+and a half from 11:36 and picked up again at Evan's word. Parts 1 and 2 are finished, pushed, and
+open as draft pull requests, each stacked on the one before. Part 3 follows this commit. Nothing
+is merged and nothing is deployed: evancook.dev is exactly as it was this morning until they are.
+
+Once they are, somebody arriving signed out will notice five things.
+
+1. **The first screen says what this is.** The headline, one line listing what is inside, and the
+   buttons all sit above the toys now. Before, the buttons were under them, and on a phone that
+   was two screens down.
+2. **The two best things are no longer missing.** The page never mentioned that you can draw a
+   creature, draw it a park and walk in with friends, or that there is a Lab full of toys. Those
+   are the first two things under the hero now: three numbered steps with a real sample minion
+   and a small hand-drawn park, then the Lab with its bubbles.
+3. **They can play before they sign up for anything.** Press `wing` and the sample minion loses
+   its wing; press it again and it flaps. Hold the sky and blow a soap bubble, flick it away, pop
+   it. Both are the site's real code at a small size, which is the point for a technical reader
+   and simply fun for everybody else.
+4. **It is honest about the door.** Walking the park needs an account and drawing does not, and
+   the page says so in one line. Each door says which room it opens.
+5. **A shared link reads properly.** The page's title, description and preview card say one plain
+   thing, the same thing the page says, and a browser with scripts off gets a real front page
+   instead of a blank one.
+
+And three things they should never have to notice: it fits a 320px phone with nothing running off
+the side, every new control works from a keyboard and says what it is to a screen reader, and for
+a visitor who has asked for less motion nothing moves at all.

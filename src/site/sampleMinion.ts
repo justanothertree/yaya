@@ -121,3 +121,33 @@ export function withLayers(d: Drawing, keep: readonly string[]): Drawing {
     strokes: d.strokes.filter((s) => on.has(d.layers?.[s.l ?? 0] ?? '')),
   }
 }
+
+/**
+ * The sample with some of its layers drawn in invisible ink — what the front door's "press a
+ * part" toy shows when a part has been rubbed out.
+ *
+ * ⚠️ HIDDEN, NOT REMOVED, and the difference is the whole creature jumping. A minion is cropped to
+ * its own ink (`pictureBox` in src/pets/rig.ts), so taking the tail's strokes away would re-crop
+ * the picture and everything left would shift and grow at the moment you pressed. Ink at alpha 0
+ * keeps the box, keeps the rig, and draws nothing.
+ *
+ * ⚠️ AND REMEMBERED, because every new drawing object is measured from scratch: `poseRoom` walks
+ * every stance of a creature it has not seen, 30 to 70ms each. Four parts are sixteen pictures;
+ * each is built once and handed back after that.
+ */
+const HIDDEN = new WeakMap<Drawing, Map<string, Drawing>>()
+export function hideLayers(d: Drawing, hidden: readonly string[]): Drawing {
+  if (!hidden.length) return d
+  const key = [...hidden].sort().join('|')
+  let made = HIDDEN.get(d)
+  if (!made) HIDDEN.set(d, (made = new Map()))
+  const had = made.get(key)
+  if (had) return had
+  const off = new Set(hidden)
+  const next: Drawing = {
+    ...d,
+    strokes: d.strokes.map((s) => (off.has(d.layers?.[s.l ?? 0] ?? '') ? { ...s, a: 0 } : s)),
+  }
+  made.set(key, next)
+  return next
+}
