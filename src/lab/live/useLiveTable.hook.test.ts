@@ -1529,3 +1529,191 @@ describe('before a tab starts a round, a frame about it is kept only from its cl
     expect(heardFrom(cy, DEE, 'snap').length).toBeGreaterThan(0)
   })
 })
+
+/** every `snap` the relay delivered, to anybody */
+const snapsDelivered = () =>
+  relay.delivered.filter((x) => x.f.type === 'lab' && (x.f.d as string).includes('"snap"')).length
+/** the running tab's game moves on WITHOUT a snapshot: it takes a point and says so with `out` */
+const moveOn = (t: Tab, score: number) =>
+  relay.as(t.owner, () =>
+    act(() =>
+      t.v.runStep(() => {
+        t.g.score = score
+        t.v.send({ t: 'out', o: { score } })
+      }),
+    ),
+  )
+/** each tab's stopped, named, so a failure says whose */
+const stoppedOf = (tabs: Tab[]) => tabs.map((t) => [t.owner, t.v.stopped])
+
+/**
+ * Evan's audit, catch 2: a change of runner inside one account claims nothing, so the epoch stays
+ * at 1, and with no snapshot heard yet the tab taking over read that as the round's first run. The
+ * toy started again from nothing in the middle of play, with nothing reported or said; a tab that
+ * never believed the `go` sent a second one as well. Another account taking over at the same
+ * moment claims e=2, and the round is reported lost.
+ */
+describe('a game moving inside one account after its countdown, before any snapshot', () => {
+  it('the running tab hides: its sibling is never handed a first claim, and the round is reported lost, as when another account takes over', async () => {
+    const { ann, ann2, cy, all } = await satTwice()
+    await start(cy, 1)
+    await run(GO_MS)
+    cy.input({ tap: 1 })
+    await run(100)
+    moveOn(ann, 5)
+    await run(300)
+    expect(snapsDelivered()).toBe(0)
+    const gos = gosDelivered()
+    ann.hide(true)
+    await run(1500)
+    expect(ann2.g.claims).not.toContainEqual({ n: 1, snap: null })
+    expect(ann2.g.claims).toEqual([])
+    expect(gosDelivered()).toBe(gos)
+    expect(stoppedOf(all)).toEqual(all.map((t) => [t.owner, 'lost']))
+  })
+
+  it('the running tab closes: the same', async () => {
+    const { bo, ann, ann2, cy, dee } = await satTwice()
+    await start(cy, 1)
+    await run(GO_MS)
+    moveOn(ann, 5)
+    await run(300)
+    expect(snapsDelivered()).toBe(0)
+    const gos = gosDelivered()
+    call.leave('ann')
+    ann.unmount()
+    await run(1500)
+    const left = [bo, ann2, cy, dee]
+    expect(ann2.g.claims).toEqual([])
+    expect(gosDelivered()).toBe(gos)
+    expect(stoppedOf(left)).toEqual(left.map((t) => [t.owner, 'lost']))
+  })
+
+  it('a sibling whose call delivered the start after the relay delivered the go: no second countdown, no first claim, and the round is reported lost', async () => {
+    const { ann, ann2, cy, dee, all } = await satTwice()
+    act(() => call.hold('ann2', true))
+    cy.do({ t: 'start', n: 1 })
+    await until(() => ann.v.starting !== null, 3000)
+    await run(100)
+    /* the go reached the sibling's socket while its round was not yet on, so nothing believed it */
+    expect(ann2.v.table?.round.n).toBe(0)
+    expect(deliveredTo(ann2.sock()).some((b) => b.t === 'go')).toBe(true)
+    relay.as('ann2', () => act(() => call.hold('ann2', false)))
+    await run(100)
+    expect(ann2.v.table?.round).toMatchObject({ n: 1, phase: 'on' })
+    expect(ann2.v.starting).toBe(null)
+    expect(runners(all)).toEqual(['ann'])
+    await run(GO_MS)
+    moveOn(ann, 5)
+    await run(300)
+    expect(snapsDelivered()).toBe(0)
+    const gos = gosDelivered()
+    const deeGo = dee.v.starting
+    ann.hide(true)
+    await run(1500)
+    expect(ann2.g.claims).not.toContainEqual({ n: 1, snap: null })
+    expect(gosDelivered()).toBe(gos)
+    expect(dee.v.starting).toEqual(deeGo)
+    expect(stoppedOf(all)).toEqual(all.map((t) => [t.owner, 'lost']))
+  })
+
+  /* the only test that catches a rule too broad: counting any believed `go` as begun passes
+     everything else here */
+  it('during the countdown the sibling starts fresh under the same go, with no second countdown', async () => {
+    const { ann, ann2, cy, dee, all } = await satTwice()
+    await start(cy, 1)
+    expect(ann2.v.starting!.at + ann2.v.starting!.ms - performance.now()).toBeGreaterThan(500)
+    const gos = gosDelivered()
+    const deeGo = dee.v.starting
+    ann.hide(true)
+    await run(300)
+    expect(runners(all)).toEqual(['ann2'])
+    expect(ann2.g.claims).toEqual([{ n: 1, snap: null }])
+    expect(gosDelivered()).toBe(gos)
+    expect(dee.v.starting).toEqual(deeGo)
+    expect(stoppedOf(all)).toEqual(all.map((t) => [t.owner, null]))
+  })
+
+  it('another account taking over at the same moment: its toy is handed no claim, and the round is reported lost', async () => {
+    const { ann, cy, all } = await sat()
+    await start(cy, 1)
+    await run(GO_MS)
+    moveOn(ann, 5)
+    await run(300)
+    ann.hide(true)
+    await run(1500)
+    expect(cy.g.claims).toEqual([])
+    expect(stoppedOf(all)).toEqual(all.map((t) => [t.owner, 'lost']))
+  })
+
+  it('one tab hidden and shown again after its countdown, nobody able to take over: it goes on where it was, with no second claim and nothing reported', async () => {
+    const { ann, cy, dee, all } = await sat()
+    await start(cy, 1)
+    await run(GO_MS)
+    moveOn(ann, 5)
+    await run(300)
+    cy.hide(true)
+    dee.hide(true)
+    await run(300)
+    const gos = gosDelivered()
+    ann.hide(true)
+    await run(300)
+    expect(runners(all)).toEqual([])
+    ann.hide(false)
+    await run(300)
+    expect(ann.g.claims).toEqual([{ n: 1, snap: null }])
+    expect(ann.g.score).toBe(5)
+    expect(runners(all)).toEqual(['ann'])
+    expect(gosDelivered()).toBe(gos)
+    expect(stoppedOf(all)).toEqual(all.map((t) => [t.owner, null]))
+    /* and the game carries on from there */
+    ann.step()
+    await run(100)
+    expect((heardFrom(cy, ANN, 'snap').at(-1)?.b as { s: unknown }).s).toEqual({ score: 6 })
+  })
+
+  it('a tab that hid while its sibling took the game over never goes on with its own copy when it runs again', async () => {
+    const { ann, ann2, cy, all } = await satTwice()
+    await start(cy, 1)
+    /* the running tab hides in the countdown: its sibling starts fresh under the same go */
+    ann.hide(true)
+    await run(300)
+    expect(runners(all)).toEqual(['ann2'])
+    expect(ann2.g.claims).toEqual([{ n: 1, snap: null }])
+    await run(GO_MS)
+    moveOn(ann2, 7)
+    await run(300)
+    expect(snapsDelivered()).toBe(0)
+    /* shown again, the first tab follows; then the sibling hides, and the first runs again */
+    ann.hide(false)
+    await run(300)
+    expect(runners(all)).toEqual(['ann2'])
+    ann2.hide(true)
+    await run(1500)
+    /* its own copy stopped in the countdown and is not the game: with no snapshot, it is lost */
+    expect(ann.g.claims).toEqual([{ n: 1, snap: null }])
+    expect(stoppedOf(all)).toEqual(all.map((t) => [t.owner, 'lost']))
+  })
+
+  it('a referee whose link blips while its sibling takes the game over: back in the room it follows, and running again it resumes from the last snapshot, not its own copy', async () => {
+    const { ann, ann2, cy, all } = await satTwice()
+    await start(cy, 1)
+    await run(GO_MS)
+    await play(all, 2)
+    relay.cut(ann.sock()!)
+    await until(() => runners(all).includes('ann2'), 2000)
+    expect(ann2.g.claims).toEqual([{ n: 1, snap: { score: 2 } }])
+    moveOn(ann2, 9)
+    await until(() => ann.v.link.state.k === 'in', 10_000)
+    await run(BACK_WAIT_MS + 300)
+    expect(runners(all)).toEqual(['ann2'])
+    ann2.hide(true)
+    await run(300)
+    expect(runners(all)).toEqual(['ann'])
+    /* the game left this tab, so it comes back through the toy's onClaim like any move */
+    expect(ann.g.claims).toEqual([
+      { n: 1, snap: null },
+      { n: 1, snap: { score: 2 } },
+    ])
+  })
+})

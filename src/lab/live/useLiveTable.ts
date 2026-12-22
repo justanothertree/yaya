@@ -86,7 +86,12 @@ import type { Body } from './wire'
  * a socket in my own labin's `who` is older than mine, one that arrives as `lab-here` is newer.
  * Socket ids are random, so "the lowest id" would hand a running game to a reload, which has no
  * snapshot. A change of runner inside my account is a local handover: the new runner resumes from
- * the snapshots it has been hearing like everybody else. ⚠️ ONE EDGE: WITH NOBODY ELSE'S ACCOUNT
+ * the latest snapshot it has heard, like everybody else, and with none heard it is a first run
+ * only during the countdown it believed. After that, or when it believed no `go` and has seen the
+ * game on another socket of mine, there is nothing to resume from and the round is reported lost,
+ * as when another account takes over with no snapshot. A tab that hides while it runs, with no
+ * other socket of mine to take the round, keeps its game and goes on in place when shown again,
+ * as after its own link blips. ⚠️ ONE EDGE: WITH NOBODY ELSE'S ACCOUNT
  * IN THE ROOM (one person alone with computers), the relay forwards nothing between that person's
  * tabs (labDoor.mjs's reachesAnother), so no away and no snapshot crosses, and each visible tab
  * runs its own copy; the call takes the first `over`. Once anybody else is let in, only the oldest
@@ -161,9 +166,13 @@ export function readStopped(x: unknown): { stopped: Stopped } | null {
 
 export type LiveGame = {
   /**
-   * The toy's referee starts running the round on this tab: its own first claim (`snap` null), or
-   * the game moving here — a claim after the round's first, or from a sibling tab of my account —
-   * with the latest snapshot heard. False: it cannot resume, and the round is reported stopped
+   * The toy's referee starts running the round on this tab: the round's first run (`snap` null),
+   * which a sibling tab of my account taking over in the countdown also is, or the game moving
+   * here — a claim after the round's first, or a sibling tab taking over once the game has begun —
+   * with the latest snapshot heard. A move with no snapshot heard is not called at all: the round
+   * is reported stopped, so a toy should snapshot from its first step and regularly after. Nor is a
+   * tab that hid or lost its link and runs again with the game never having left it: its game
+   * goes on in place. False: it cannot resume, and the round is reported stopped
    */
   onClaim?: (round: number, snap: unknown | null) => boolean
   /** every game body believed: `from` is the relay's socket id, `uid` its account */
@@ -265,10 +274,17 @@ type Ref = {
   /** the socket my account's game runs on, as far as this tab can tell; null: not settled */
   runner: string | null
   /**
-   * `round:epoch` of a game this tab was running when its own link dropped: still here, so it goes
-   * on from where it was if the link comes back holding the same claim and nobody else's snapshot
-   * has been heard since — rather than counting down again (a first claim) or rewinding to its
-   * own last snapshot
+   * the round this tab has seen my account's game go to another socket of mine, with somebody
+   * else in the room; kept by round, since `runner` is reset at a round's start, at a claim and
+   * at every claim heard
+   */
+  sibling: number
+  /**
+   * `round:epoch` of a game this tab was running when its own link dropped or it hid, with no
+   * other socket of mine to take it: still here, so it goes on from where it was if this tab runs
+   * again holding the same claim and nobody else's snapshot has been heard since, and no other
+   * socket of mine has taken the game — rather than counting down again (a first claim) or
+   * rewinding to its own last snapshot
    */
   paused: string | null
   snap: { n: number; s: unknown } | null
@@ -467,6 +483,7 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
       running: false,
       alone: false,
       runner: null,
+      sibling: 0,
       paused: null,
       snap: null,
       go: null,
@@ -592,16 +609,35 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
     const up = (s: string) => links.has(s) && r.away.get(s) !== true
     const olders = [...room.before].filter((s) => links.get(s) === mine)
     const newers = [...links.keys()].filter((s) => links.get(s) === mine && !room.before.has(s))
+    const others = [...links.values()].some((u) => u !== mine)
+    /* my account's game is on another socket of mine from here, so whatever this tab paused is
+       not the game any more. Only with somebody else in the room: alone, the relay carries
+       nothing between my tabs, and each runs a copy of its own */
+    const toSibling = (s: string) => {
+      r.runner = s
+      r.sibling = n
+      r.paused = null
+    }
     if (!ours || sock === null || r.hidden) {
-      if (r.running) r.runner = olders.find(up) ?? newers.find(up) ?? null
-      if (!ours) r.runner = null
-      /* my own link dropped under a game running here: it waits, and the next settle keeps it */
-      if (r.running && ours && sock === null && !r.hidden) r.paused = `${n}:${held.ep.e}`
-      else if (r.running || !ours || r.hidden) r.paused = null
+      if (!ours) {
+        r.runner = null
+        r.paused = null
+      } else if (r.running) {
+        const next = olders.find(up) ?? newers.find(up)
+        if (next !== undefined && others) toSibling(next)
+        else {
+          /* ⚠️ A GAME THAT STOPS HERE WITH NO OTHER SOCKET OF MINE TO TAKE IT IS STILL IN
+             MEMORY: my link dropped under it, or my tab hid with nobody else able to take the
+             round. It waits, and goes on in place if this tab runs it again under the same
+             claim. A tab that hid and came back used to claim again from nothing, its score back
+             at 0 (Evan's audit, catch 2) */
+          r.runner = next ?? null
+          r.paused = `${n}:${held.ep.e}`
+        }
+      }
       r.running = false
       return show()
     }
-    const others = [...links.values()].some((u) => u !== mine)
     if (r.running) {
       if (r.alone && others) {
         /* somebody else let in: only the oldest of mine keeps running */
@@ -618,7 +654,7 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
       if (r.runner !== null && r.runner !== sock && up(r.runner)) return show()
       const older = olders.find(up)
       if (older !== undefined) {
-        r.runner = older
+        toSibling(older)
         return show()
       }
     }
@@ -627,9 +663,20 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
     r.alone = !others
     r.runner = sock
     const g = gameRef.current
-    const fresh = held.ep.e === 1 && r.snap === null
+    /* ⚠️ THE EPOCH DOES NOT SAY WHETHER THE GAME HAS BEGUN. A move inside my account claims
+       nothing, so it stays at 1, and with no snapshot heard yet this tab read the move as the
+       round's first run: the toy started again from nothing in the middle of play, and nothing
+       was reported or said. A tab that had not believed the `go` sent a second one as well, and
+       every tab counted down again (Evan's audit, catch 2). So the game has begun once the `go`
+       this tab believed is over, or, believing none, once this tab has seen it on another
+       socket of mine. A move with nothing to resume from is then lost, as when another account
+       takes over */
+    const go = r.go?.n === n ? r.go : null
+    const begun = go ? performance.now() >= go.at + go.ms : r.sibling === n
+    const fresh = held.ep.e === 1 && r.snap === null && !begun
     if (r.paused === `${n}:${held.ep.e}`) {
-      /* my own link came back with nobody else having taken the round: the game never left */
+      /* my own link came back, or my tab was shown again, with nobody else having taken the
+         round: the game never left */
       r.paused = null
     } else if (fresh) {
       if (r.go?.n !== n) {
