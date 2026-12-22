@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * What the Lab's 2D games put on their canvas, frame by frame (CanvasStage.tsx): that a board
- * changed before the first move is the board on screen, and that a tap lands where the board on
- * screen says it will.
+ * changed before the first move is the board on screen, that a tap lands where the board on screen
+ * says it will, and that two players at one keyboard each see the column they are on.
  *
  * ⚠️ HAPPY-DOM HAS NO CANVAS, so the 2D context here is a stand-in that records every call, and
  * frames are stepped by hand through a queued requestAnimationFrame. A "picture" is everything
@@ -247,5 +247,57 @@ describe('a board changed before the first move is the board on screen', () => {
     frames(3)
     // you, and three
     expect(riders()).toHaveLength(4)
+  })
+})
+
+/* ── two players at one keyboard (audit games-b-2) ─────────────────────────────────────────── */
+
+describe('Four in a row, two players at one keyboard', () => {
+  it('each player sees the column they are on, and their disc waiting above it', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    render(<FourRowDemo />)
+    frames(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Two players' }))
+    frames(2)
+    const grid = screen.getByRole('group', { name: /^The grid/ })
+    const [first, second] = scoreColours()
+    expect(first).not.toBe(second)
+
+    /** the column the grid's label says the keyboard is on, from 1 */
+    const named = () => Number(/Column (\d+)/.exec(grid.getAttribute('aria-label') ?? '')![1])
+    /** what the picture shows for the column you are on: the disc waiting, and the frame round it */
+    const cursor = (colour: string) => {
+      const p = onScreen()
+      const holes = arcs(p).filter((c) => c.args[5] === true)
+      const xs = [...new Set(holes.map((h) => h.args[0] as number))].sort((a, b) => a - b)
+      const top = Math.min(...holes.map((h) => h.args[1] as number))
+      const x = xs[named() - 1]
+      const waiting = arcs(p).filter(
+        (c) => sameColour(c.fill, colour) && (c.args[1] as number) < top && c.args[0] === x,
+      )
+      const framed = p.filter(
+        (c) =>
+          c.fn === 'strokeRect' &&
+          (c.args[0] as number) < x &&
+          x < (c.args[0] as number) + (c.args[2] as number),
+      )
+      return { waiting: waiting.length, framed: framed.length }
+    }
+
+    fireEvent.keyDown(grid, { key: 'ArrowRight' })
+    frames(2)
+    expect(cursor(first)).toEqual({ waiting: 1, framed: 1 })
+
+    fireEvent.keyDown(grid, { key: 'Enter' })
+    frames(2)
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    frames(2)
+    expect(document.querySelector('.mc-line')?.textContent).toBe('Player 2’s turn.')
+
+    fireEvent.keyDown(grid, { key: 'ArrowLeft' })
+    frames(2)
+    expect(cursor(second)).toEqual({ waiting: 1, framed: 1 })
   })
 })
