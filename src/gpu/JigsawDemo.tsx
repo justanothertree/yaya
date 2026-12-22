@@ -125,6 +125,8 @@ export function JigsawDemo({ running, setRunning, onAdapter }: Props) {
   const fileRef = useRef<HTMLInputElement | null>(null)
   const stage = useRef<HTMLCanvasElement | null>(null)
   const voices = useRef(new Map<string, number>())
+  /** the timer that disarms 🔀 New puzzle: one at a time, so an old arming cannot end a new one */
+  const disarm = useRef(0)
   const soundNow = useRef(sound)
   soundNow.current = sound
   const ghostNow = useRef(ghost)
@@ -138,6 +140,7 @@ export function JigsawDemo({ running, setRunning, onAdapter }: Props) {
         noteOff(id)
       }
       voices.current.clear()
+      window.clearTimeout(disarm.current)
     },
     [],
   )
@@ -267,7 +270,8 @@ export function JigsawDemo({ running, setRunning, onAdapter }: Props) {
   const newPuzzle = () => {
     if (inProgress() && !armed) {
       setArmed(true)
-      window.setTimeout(() => setArmed(false), 4000)
+      window.clearTimeout(disarm.current)
+      disarm.current = window.setTimeout(() => setArmed(false), 4000)
       return
     }
     begin()

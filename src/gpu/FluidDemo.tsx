@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { motionReduced } from '../ui/motion'
 import { touchOnly } from '../ui/pointerKind'
 import { LabStage } from './LabStage'
 import { bloom, dragForce, gridSize, isTap, SIM_LONG } from './fluid'
@@ -43,7 +44,7 @@ export function FluidDemo({ running, setRunning, onAdapter }: Props) {
   const colorOf = (t: number) => PALETTES[palette].at(t)
 
   /** a handful of bursts from random points in random directions */
-  const splash = (n = 6) => {
+  const splash = (n = 6, wake = true) => {
     const now = performance.now() / 1000
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2
@@ -54,7 +55,7 @@ export function FluidDemo({ running, setRunning, onAdapter }: Props) {
         ink: 0.9,
       })
     }
-    if (!runningRef.current) setRunning(true)
+    if (wake && !runningRef.current) setRunning(true)
   }
 
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -109,7 +110,11 @@ export function FluidDemo({ running, setRunning, onAdapter }: Props) {
         make={async ({ device, context, format, canvas }) => {
           const sim = await createFluid(device, context, format, canvas)
           simRef.current = sim
-          splash(5)
+          /* it opens with a splash — which, under reduced motion, waits for Run: the room is
+             still until somebody asks (GpuLab), so the first frame shows one burst, still. With
+             motion allowed, a still room here is a pause carried over from the toy before, and
+             the splash lifts it as it always has */
+          splash(5, !motionReduced())
           return {
             frame: (dt) => {
               /* fingers first, in turn, so two of them stir at once; then any burst queued */
