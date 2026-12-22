@@ -21,8 +21,31 @@
 }
 
 /* ── the list as a tree view: the item takes the focus, the line inside it is what is drawn ── */
+/**
+ * ⚠️ EVERY BOX FROM THE SIDE DOWN TO A BRANCH'S LINE MAY SHRINK, OR ONE LONG NAME WIDENS THE PAGE.
+ * A grid item's `min-width: auto` is its content's width, and a branch's name does not wrap, so a
+ * 60-letter name three levels down made the list 568px wide inside a 272px column: the whole tree
+ * scrolled sideways on a phone (measured at 320px, 22 Dec 2026). The name already had its ellipsis
+ * and its 60px floor in index.css; nothing above it was letting it use them.
+ */
+.tree-branches,
+.tree-node {
+  min-width: 0;
+}
 .tree-node {
   border-radius: 8px;
+}
+/* where the name's floor and the count cannot share a line, the count goes under the name:
+   four levels in on a 320px screen there is not room for both, and the name is what must show */
+.tree-list .tree-item {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.tree-list .tree-item-name {
+  flex: 1 1 0;
+}
+.tree-list .tree-item-meta {
+  margin-left: auto;
 }
 /* the site's own ring would go round the branch AND everything inside it, so it goes on the line */
 .tree-node:focus-visible {
@@ -128,29 +151,40 @@
   }
 }
 
-/* ── touch: every control in the strip, the pills and the suggestions a thumb's width ──
-   index.css draws them 36px and 32px for a mouse. The site's own touch line is 44px, and a width
-   query is not a pointer (CLAUDE.md §6), so a tablet held in the hand gets the same. */
+/* ── touch: every button, pill and suggestion a thumb's height ──
+   index.css draws them 32–36px for a mouse. The site's own touch line is 44px, and a width query
+   is not a pointer (CLAUDE.md §6), so a tablet held in the hand gets the same. */
 @media (max-width: 640px), (pointer: coarse) {
-  .tree .tree-filters .btn,
-  .tree .tree-pill,
-  .tree .tree-hint {
+  /* every button in the room: Plant, Grow it, File and the Root Bed's own were 34px. Not the ✕
+     on a word chip, which is 32px beside its word on purpose: twenty of those at 44px is a wall */
+  .tree .btn:not(.tree-chip-x),
+  .tree .tree-pill {
     min-height: 44px;
   }
+  /* 32px by the row's full 44: a thumb's target, without pushing every name 40px in at 320px */
   .tree .tree-twisty {
-    width: 40px;
+    width: 32px;
+    margin-right: -0.25rem;
   }
 }
 
-/* on a phone the File button stays in reach while the Root Bed is scrolled: a page of twenty
-   choices is several screens at 320px, and File was under the last of them */
+/**
+ * On a phone the File button stays in reach while the Root Bed is scrolled: a page of twenty
+ * choices is several screens at 320px, and File was under the last of them.
+ *
+ * ⚠️ PINNED ABOVE THE SITE'S BOTTOM BAR, NOT AT THE BOTTOM OF THE SCREEN. `bottom: 0` put it behind
+ * the bar: its box measured in view (top 639 of 700) and a screenshot showed no button, because
+ * the bar is drawn over the last 60px. --bottom-guard is that bar's measured height, or the safe
+ * area where there is no bar, and --dock-h is the call dock's when there is a call (index.css,
+ * "the bottom bar, measured by MobileNav").
+ */
 @media (max-width: 640px) {
   .tree-triage .tree-file-bar {
     position: sticky;
-    bottom: 0;
+    bottom: calc(var(--bottom-guard, 0px) + var(--dock-h, 0px));
     z-index: 1;
     margin-inline: -0.7rem;
-    padding: 0.5rem 0.7rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    padding: 0.5rem 0.7rem;
     border-top: 1px solid var(--border);
     background: var(--bg);
   }

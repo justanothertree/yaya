@@ -190,7 +190,7 @@ describe('the outline', () => {
     )
     const more = treeitem('Work')!.querySelector('.tree-item-more')!.textContent!
     expect(more).toMatch(
-      /^(nothing filed|\d+ (note|goal|routine|activit)).*\. (Spring|Summer|Autumn|Winter): /,
+      /^(Nothing filed|\d+ (note|goal|routine|activit)).*\. (Spring|Summer|Autumn|Winter): /,
     )
     /* the season is said once, on screen, not a second time for a screen reader */
     expect(

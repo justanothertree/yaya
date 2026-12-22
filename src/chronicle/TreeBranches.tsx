@@ -32,7 +32,7 @@ const filedSays = (f: Filed): string => {
   const said = KINDS.filter(([k]) => f[k] > 0).map(([k, one, many]) =>
     f[k] === 1 ? `1 ${one}` : `${f[k]} ${many}`,
   )
-  return said.length ? said.join(', ') : 'nothing filed'
+  return said.length ? said.join(', ') : 'Nothing filed'
 }
 
 /**
