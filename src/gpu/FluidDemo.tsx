@@ -111,10 +111,16 @@ export function FluidDemo({ running, setRunning, onAdapter }: Props) {
           const sim = await createFluid(device, context, format, canvas)
           simRef.current = sim
           /* it opens with a splash — which, under reduced motion, waits for Run: the room is
-             still until somebody asks (GpuLab), so the first frame shows one burst, still. With
-             motion allowed, a still room here is a pause carried over from the toy before, and
-             the splash lifts it as it always has */
+             still until somebody asks (GpuLab), so the first frame shows one burst, still, and
+             the other four land once it runs. With motion allowed, a still room here is a pause
+             carried over from the toy before, and the splash lifts it as it always has */
           splash(5, !motionReduced())
+          /* ⚠️ A STILL FRAME TAKES NO QUEUED BURST, BAR THE VERY FIRST. LabStage asks a paused
+             toy for frame(0) after every render of it — a colour, the Swirl slider, a filter
+             click in the room — and one burst a still frame put the whole splash down, a dot
+             at a time, on a pool that was not moving, with the button still reading Run. A
+             finger's stroke still lands at once, moving or not: somebody asked for that one */
+          let first = true
           return {
             frame: (dt) => {
               /* fingers first, in turn, so two of them stir at once; then any burst queued */
@@ -122,7 +128,9 @@ export function FluidDemo({ running, setRunning, onAdapter }: Props) {
               if (!next.done) {
                 input.current.splat = strokes.current.get(next.value) ?? null
                 strokes.current.delete(next.value)
-              } else if (queue.current.length) input.current.splat = queue.current.shift() ?? null
+              } else if (queue.current.length && (dt > 0 || first))
+                input.current.splat = queue.current.shift() ?? null
+              first = false
               sim.frame(dt, input.current)
             },
             resize: () => sim.resize(),

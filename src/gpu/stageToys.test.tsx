@@ -23,6 +23,7 @@ import { HarmonographDemo } from './HarmonographDemo'
 import { JigsawDemo } from './JigsawDemo'
 import { KaleidoDemo } from './KaleidoDemo'
 import { LightningDemo } from './LightningDemo'
+import { PALETTES } from './palettes'
 import { PondDemo } from './PondDemo'
 import { SnowflakeDemo } from './SnowflakeDemo'
 import { WEATHERS } from './snowflake'
@@ -232,6 +233,10 @@ describe('a paused toy draws the setting it was just given', () => {
   })
 })
 
+/** a fluid frame that lands a splat: a burst, a blossom or a finger's stroke */
+const fluidSplat = (c: Call) =>
+  c.of === 'fluid' && c.what === 'frame' && (c.args[1] as { splat: unknown }).splat !== null
+
 /**
  * Each toy's opening content, and the control that asks for motion. `opening` is read once Run is
  * pressed, so a fix that quietly dropped the opening splash (or doodle, or swing) would fail it.
@@ -258,13 +263,7 @@ const OPENERS: {
       c.what === 'frame' &&
       (c.args[1] as { stroke: unknown }).stroke !== null,
   },
-  {
-    name: 'Fluid',
-    Toy: FluidDemo,
-    ask: /Splash/,
-    opening: (c) =>
-      c.of === 'fluid' && c.what === 'frame' && (c.args[1] as { splat: unknown }).splat !== null,
-  },
+  { name: 'Fluid', Toy: FluidDemo, ask: /Splash/, opening: fluidSplat },
   {
     name: 'Bubbles',
     Toy: BubblesDemo,
@@ -301,6 +300,39 @@ describe('under reduced motion a toy opens still, and moves when asked', () => {
     setRunning.mockClear()
     fireEvent.click(screen.getByRole('button', { name: ask }))
     expect(started(setRunning)).toBe(true)
+  })
+
+  it('Fluid: its opening bursts wait for Run, whatever re-renders the still pool meanwhile', async () => {
+    /* ⚠️ A STILL FRAME IS ASKED FOR AFTER EVERY RENDER OF A PAUSED TOY (LabStage), and Fluid's
+       frame took a queued burst on every call, still or not — so each filter click or Swirl nudge
+       landed one more of the five on a pool that was not moving, with the button still on Run */
+    reduceMotion()
+    const { run } = await open(FluidDemo, false)
+    const splats = () => callsOf('fluid', 'frame').filter(fluidSplat).length
+    expect(splats()).toBe(1)
+
+    /* the room re-rendered for nothing, a colour, and the Swirl slider: each a still frame */
+    const before = callsOf('fluid', 'frame').length
+    for (let i = 0; i < 3; i++) {
+      run(false)
+      await wait(30)
+    }
+    fireEvent.click(screen.getByRole('button', { name: PALETTES.sea.name }))
+    await wait(30)
+    const [swirl] = document.querySelectorAll<HTMLInputElement>('input[type=range]')
+    for (const v of ['21', '22']) {
+      fireEvent.change(swirl, { target: { value: v } })
+      await wait(30)
+    }
+    /* the stage did draw the still pool again, each time, and none of those carried a burst */
+    expect(callsOf('fluid', 'frame').length - before).toBeGreaterThanOrEqual(6)
+    expect(callsOf('fluid', 'frame').every((c) => c.args[0] === 0)).toBe(true)
+    expect(splats()).toBe(1)
+
+    /* Run: the other four land, one a frame */
+    run(true)
+    await wait(150)
+    expect(splats()).toBe(5)
   })
 
   it('and so does a Try again, which builds the toy afresh', async () => {
