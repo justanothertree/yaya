@@ -985,7 +985,7 @@ jobs:
             || { cat /tmp/eg.out; echo "::error title=The guard failed for another reason::see above"; exit 1; }
           echo "on a changed import the guard says: $(grep -o 'not the export[^"]*' /tmp/eg.out | head -1)"
 
-          # 2. the test cannot pass against nine wrong drafts (the census is left off them: it would
+          # 2. the test cannot pass against twelve wrong drafts (the census is left off them: it would
           #    refuse most of these itself, and the point here is that the TEST notices)
           sed -n '1,/^-- ── 2\. THE CENSUS/p' "$E" > /tmp/travel.sql
           wrong() { # $1 what the wrong draft does, $2 old, $3 new, $4 times, $5 the failure the test must name
@@ -1013,17 +1013,26 @@ jobs:
             "and not coalesce((select public.chronicle_branch_is_hidden(b.id)" "and not coalesce((select true" 2 \
             "H Travel: opened run came back friends"
           wrong "forgets a hidden parent" \
-            "f.hidden or (c.v->>'private') is distinct from 'false'" "(c.v->>'private') is distinct from 'false'" 1 \
+            "f.hidden or (c.v->'private') is distinct from 'false'::jsonb" "(c.v->'private') is distinct from 'false'::jsonb" 1 \
             "H Travel: held goal came back friends"
           wrong "nests five deep" \
             "if v_depth is null or v_depth >= 4 then" "if v_depth is null then" 1 \
             "D Travel: d5 came back, five deep"
           wrong "opens a branch the file says nothing about" \
-            "        (bx.v->>'private') is distinct from 'false'," "        coalesce((bx.v->>'private')::boolean, false)," 1 \
+            "        (bx.v->'private') is distinct from 'false'::jsonb," "        coalesce((bx.v->>'private')::boolean, false)," 1 \
             "D Travel: missing came back open"
           wrong "leaves word lists untidied" \
             "public.chronicle_terms_clean(array(select jsonb_array_elements_text(" "(array(select jsonb_array_elements_text(" 3 \
             "D Travel: terms came back with nothing"
+          wrong "reads the word false as open" \
+            "        (bx.v->'private') is distinct from 'false'::jsonb," "        (bx.v->>'private') is distinct from 'false'," 1 \
+            "D Travel: said false came back open"
+          wrong "tidies a word list of any length" \
+            "jsonb_array_length(bx.v->wl.wk) > 50" "jsonb_array_length(bx.v->wl.wk) > 5000" 1 \
+            "D Travel: wordy came back"
+          wrong "refuses a list of exactly fifty" \
+            "jsonb_array_length(bx.v->wl.wk) > 50" "jsonb_array_length(bx.v->wl.wk) > 49" 1 \
+            "D Travel: fifty words came back with nothing"
 
           # 3. the draft, and its test with it in place
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$E"

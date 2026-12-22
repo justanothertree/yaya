@@ -93,7 +93,8 @@ begin
    * branch inside an archived one, and a restore puts an archived branch's children back as they
    * were. They read as archived anyway, since chronicle_branch_is_archived walks up.
    *
-   * ⚠️ `private` IS THE FILE'S, AND ANYTHING BUT AN EXPLICIT false IS PRIVATE. An open branch comes
+   * ⚠️ `private` IS THE FILE'S, AND ANYTHING BUT THE JSON VALUE false IS PRIVATE (the word "false"
+   * too, as the app's double reads it). An open branch comes
    * back open because its owner opened it, and its things come back at their own levels, which this
    * function has always restored.
    *
@@ -111,12 +112,12 @@ begin
     e as (select v, ord from e_all where ord <= 200 and jsonb_typeof(v) = 'object'),
     f(ord, id, lvl, hidden) as (
       select e.ord, e.v->>'id', 1,
-             (e.v->>'private') is distinct from 'false' or e.v->>'parent' is not null
+             (e.v->'private') is distinct from 'false'::jsonb or e.v->>'parent' is not null
         from e
        where e.v->>'parent' is null
           or not exists (select 1 from e p where p.v->>'id' = e.v->>'parent')
       union
-      select c.ord, c.v->>'id', f.lvl + 1, f.hidden or (c.v->>'private') is distinct from 'false'
+      select c.ord, c.v->>'id', f.lvl + 1, f.hidden or (c.v->'private') is distinct from 'false'::jsonb
         from f join e c on c.v->>'parent' = f.id
        where f.lvl < 5)
     select a.v, a.ord, d.lvl, coalesce(d.hidden, true) as hidden
@@ -134,6 +135,12 @@ begin
                       bx.hidden or coalesce((v_hidden->>(bx.v->>'id'))::boolean, false));
       end if;
       if v_branches >= 100 then refused := refused + 1; continue; end if;
+      /* a copy writes at most 20 words a list; tidying a hand-made million first is work the
+         size of the file never counted (the 4F review), so a list past 50 refuses its branch */
+      if exists (select 1 from unnest(array['keywords', 'synonyms', 'root_words']) as wl(wk)
+                  where jsonb_typeof(bx.v->wl.wk) = 'array' and jsonb_array_length(bx.v->wl.wk) > 50) then
+        refused := refused + 1; continue;
+      end if;
       if bx.v->>'parent' is not null then
         with recursive up(id, parent_id, lvl) as (
           select b.id, b.parent_id, 1 from public.chronicle_branches b
@@ -157,7 +164,7 @@ begin
           case when jsonb_typeof(bx.v->'synonyms') = 'array' then bx.v->'synonyms' else '[]'::jsonb end))),
         public.chronicle_terms_clean(array(select jsonb_array_elements_text(
           case when jsonb_typeof(bx.v->'root_words') = 'array' then bx.v->'root_words' else '[]'::jsonb end))),
-        (bx.v->>'private') is distinct from 'false',
+        (bx.v->'private') is distinct from 'false'::jsonb,
         coalesce((bx.v->>'sort')::int, 0),
         nullif(btrim(coalesce(bx.v->>'colour', '')), ''),
         (bx.v->>'archived_at')::timestamptz,

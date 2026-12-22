@@ -249,7 +249,8 @@ having count(*) > 0;
 -- ── D. THE WRITER'S RULES ──────────────────────────────────────────────────────────────────────
 -- Five deep, listed children first; a word list in need of tidying; an open child of a private
 -- parent; a branch with no `private`; an archived branch with a live child; a branch under the
--- friend's; a bad entry.
+-- friend's; a bad entry; `private` as the WORD "false" (private: only the JSON value opens a
+-- branch, as the app's double reads it); a word list of 51 (refused: a copy writes at most 20).
 insert into docs values ('rules', jsonb_build_object('kind', 'chronicle', 'version', 1,
   'branches', jsonb_build_array(
     jsonb_build_object('id', '00000000-0000-4000-b000-000000000025', 'name', 'Travel: d5', 'private', false,
@@ -273,13 +274,18 @@ insert into docs values ('rules', jsonb_build_object('kind', 'chronicle', 'versi
                        'parent', '00000000-0000-4000-b000-00000000002a'),
     jsonb_build_object('id', '00000000-0000-4000-b000-00000000002c', 'name', 'Travel: foreign parent', 'private', true,
                        'parent', '00000000-0000-4000-b000-0000000000f1'),
+    jsonb_build_object('id', '00000000-0000-4000-b000-00000000002d', 'name', 'Travel: said false', 'private', 'false'),
+    jsonb_build_object('id', '00000000-0000-4000-b000-00000000002e', 'name', 'Travel: wordy', 'private', true,
+                       'synonyms', (select jsonb_agg('a') from generate_series(1, 51))),
+    jsonb_build_object('id', '00000000-0000-4000-b000-00000000002f', 'name', 'Travel: fifty words', 'private', true,
+                       'root_words', (select jsonb_agg('b') from generate_series(1, 50))),
     to_jsonb(42))));
 :be_me
 insert into docs values ('rules_put', public.chronicle_import((select v from docs where k = 'rules')));
 reset role;
 insert into fails
-select 'D put back ' || coalesce(v->>'branches', 'no') || ' branches', 'not 10' from docs
- where k = 'rules_put' and (v->>'branches') is distinct from '10';
+select 'D put back ' || coalesce(v->>'branches', 'no') || ' branches', 'not 12' from docs
+ where k = 'rules_put' and (v->>'branches') is distinct from '12';
 insert into fails
 select 'D Travel: d5 came back, five deep', '' from public.chronicle_branches where id = '00000000-0000-4000-b000-000000000025';
 insert into fails
@@ -292,7 +298,18 @@ select 'D Travel: terms came back with ' || coalesce((select keywords::text from
        is distinct from '{gym,swim}'::text[];
 insert into fails
 select 'D ' || name || ' came back open', '' from public.chronicle_branches
- where id in ('00000000-0000-4000-b000-000000000028', '00000000-0000-4000-b000-000000000029') and not private;
+ where id in ('00000000-0000-4000-b000-000000000028', '00000000-0000-4000-b000-000000000029',
+              '00000000-0000-4000-b000-00000000002d') and not private;
+insert into fails
+select 'D Travel: said false did not come back', '' where not exists
+  (select 1 from public.chronicle_branches where id = '00000000-0000-4000-b000-00000000002d');
+insert into fails
+select 'D Travel: wordy came back', '' from public.chronicle_branches where id = '00000000-0000-4000-b000-00000000002e';
+insert into fails
+select 'D Travel: fifty words came back with ' || coalesce((select root_words::text from public.chronicle_branches
+                                                            where id = '00000000-0000-4000-b000-00000000002f'), 'nothing'), 'not {b}'
+ where (select root_words from public.chronicle_branches where id = '00000000-0000-4000-b000-00000000002f')
+       is distinct from '{b}'::text[];
 insert into fails
 select 'D Travel: missing did not come back', '' where not exists
   (select 1 from public.chronicle_branches where id = '00000000-0000-4000-b000-000000000029');
@@ -305,8 +322,8 @@ insert into fails
 select 'D Travel: d1 came back private', '' from public.chronicle_branches
  where id = '00000000-0000-4000-b000-000000000021' and private;
 insert into fails
-select 'D skipped ' || coalesce(v->>'skipped', 'none'), 'not 3' from docs
- where k = 'rules_put' and (v->>'skipped') is distinct from '3';
+select 'D skipped ' || coalesce(v->>'skipped', 'none'), 'not 4' from docs
+ where k = 'rules_put' and (v->>'skipped') is distinct from '4';
 
 -- ── C. THE CEILING ─────────────────────────────────────────────────────────────────────────────
 insert into public.chronicle_branches (owner, name)

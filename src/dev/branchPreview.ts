@@ -467,6 +467,13 @@ export const pvBranchImport = (
       refused++
       continue
     }
+    /* the draft's own cap: a list past 50 refuses its branch before anything is tidied */
+    if (
+      ['keywords', 'synonyms', 'root_words'].some((k) => Array.isArray(v[k]) && v[k].length > 50)
+    ) {
+      refused++
+      continue
+    }
     const parent = v.parent == null ? null : String(v.parent)
     const terms = (x: unknown) => (Array.isArray(x) ? x.map(String) : [])
     const sort = v.sort == null ? 0 : typeof v.sort === 'number' ? v.sort : NaN

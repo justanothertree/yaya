@@ -222,6 +222,30 @@ describe("the writer's rules", () => {
     expect(b('Inside old')).toBeTruthy()
   })
 
+  it('opens a branch only for the JSON value false, and refuses a word list past fifty', () => {
+    pvEmpty()
+    pvBranchReset()
+    const got = ok(
+      put({
+        kind: 'chronicle',
+        version: 1,
+        branches: [
+          { id: 'o', name: 'Said so', private: false },
+          { id: 's', name: 'Said the word', private: 'false' },
+          { id: 'w', name: 'Wordy', synonyms: Array.from({ length: 51 }, () => 'a') },
+          { id: 'f', name: 'Fifty', root_words: Array.from({ length: 50 }, () => 'b') },
+        ],
+      }),
+    ) as Record<string, number>
+    const b = (name: string) => pvBranchesMine().find((x) => x.name === name)
+    expect(b('Said so')?.private).toBe(false)
+    expect(b('Said the word')?.private).toBe(true)
+    expect(b('Wordy')).toBeUndefined()
+    expect(b('Fifty')?.rootWords).toEqual(['b'])
+    expect(got.branches).toBe(3)
+    expect(got.skipped).toBe(1)
+  })
+
   it('stops at the hundredth branch', () => {
     pvEmpty()
     pvBranchReset()
