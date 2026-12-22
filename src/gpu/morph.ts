@@ -620,6 +620,14 @@ export type Style = 'glide' | 'melt'
 export const STYLE_CODE: Record<Style, number> = { glide: 0, melt: 1 }
 
 /**
+ * How the stage draws the ink — morphLook.ts says what each one is and why. ⚠️ SOFT IS 0, AND IS
+ * THE STAGE AS IT WAS BEFORE THERE WAS A CHOICE: the shader's own code for it is the code it always
+ * ran, and a uniform that has never been told a look reads 0.
+ */
+export type Look = 'soft' | 'clean' | 'neon' | 'liquid'
+export const LOOK_CODE: Record<Look, number> = { soft: 0, clean: 1, neon: 2, liquid: 3 }
+
+/**
  * Where a point's fields live in the storage buffer, in bytes. The buffer is every step's A side
  * then its B side, `POINTS` points each and `MORPH_POINT.bytes` a point — so point i of step s's A
  * is at (2s·POINTS + i) × 16, and of its B at ((2s + 1)·POINTS + i) × 16:
