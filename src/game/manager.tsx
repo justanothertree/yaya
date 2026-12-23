@@ -27,6 +27,8 @@ import {
 import type { LeaderboardEntry, Mode, Point, Settings, TrophyCounts } from './types'
 import { ChallengeFriend } from './ChallengeFriend'
 import { beatTargetOf, tellBeat } from './challenge'
+import { afterRun, type Placed } from './scoreSaid'
+import { BeatWonBanner } from './BeatWonBanner'
 import { autoPlayerName } from './playerId'
 import { getSupabaseClient } from '../finance/client'
 import { SpectatorView } from './SpectatorView'
@@ -153,7 +155,7 @@ export function GameManager({
   const startRef = useRef<number | null>(null)
   const [leaders, setLeaders] = useState<LeaderboardEntry[]>([])
   const [trophyMap, setTrophyMap] = useState<Record<number, TrophyCounts>>({})
-  const [myRank, setMyRank] = useState<number | null>(null)
+  const [myRank, setMyRank] = useState<Placed | null>(null)
   const [period, setPeriod] = useState<LeaderboardPeriod>('all')
   /**
    * Which board is on screen. Race and tron are not comparable with survival — a race ends the
@@ -591,32 +593,29 @@ export function GameManager({
     try {
       // Tag the run with the mode it was actually played in, so a race or a tron round stops
       // being filed onto the classic board alongside runs it can't be compared with.
+      const filed = modeKeyFor(settingsRef.current)
       const outcome = await submitScore({
         username: nm,
         score: sc,
         date: new Date().toISOString(),
-        gameMode: modeKeyFor(settingsRef.current),
+        gameMode: filed,
       })
-      const [top, rank] = await Promise.all([
+      // Only a save is "Score saved!" and only a save has a place, on the board it was filed on —
+      // see afterRun. Silence here is how a forged-score fix turns into "the game lost my run",
+      // and a toast that says saved over a refusal is how a 400 turns into a run that vanishes
+      // from Today.
+      if (outcome.outcome === 'refused')
+        console.warn('[snake] the board refused a run: ' + outcome.why)
+      const [top, said] = await Promise.all([
         fetchLeaderboard(periodRef.current, 15, boardRef.current),
-        fetchRankForScore(sc, periodRef.current, boardRef.current),
+        afterRun(nm, outcome, filed, (b) => fetchRankForScore(sc, periodRef.current, b)),
       ])
       setLeaders(top)
-      setMyRank(rank)
-      // A claimed name belongs to whoever claimed it — say so rather than showing "Score saved!"
-      // over a score the server refused. Silence here is how a forged-score fix turns into
-      // "the game lost my run".
-      setToast(
-        outcome === 'claimed'
-          ? `"${nm}" belongs to a member — sign in as them to post under it.`
-          : 'Score saved!',
-      )
+      setMyRank(said.placed)
+      setToast(said.text)
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
       // "your run wasn't recorded" needs longer on screen than "saved!" does
-      toastTimerRef.current = window.setTimeout(
-        () => setToast(null),
-        outcome === 'claimed' ? 5000 : 2000,
-      ) as unknown as number
+      toastTimerRef.current = window.setTimeout(() => setToast(null), said.ms) as unknown as number
     } catch {
       /* ignore */
     }
@@ -2296,9 +2295,6 @@ export function GameManager({
   const beatTargetRef = useRef<{ score: number; who: string } | null>(null)
   /** set when a run actually beats it, so the celebration can offer to tell them */
   const [beatWon, setBeatWon] = useState<{ mine: number; theirs: number; who: string } | null>(null)
-  const [beatTold, setBeatTold] = useState(false)
-  /** why the last Tell them did not go, said beside the button */
-  const [beatTellErr, setBeatTellErr] = useState<string | null>(null)
   useEffect(() => {
     const t = beatTargetOf(window.location.hash || '')
     if (t) {
@@ -2306,23 +2302,6 @@ export function GameManager({
       beatTargetRef.current = t
     }
   }, [])
-
-  /**
-   * Tell them you beat it — a button, never automatic.
-   *
-   * Firing a message the instant someone beats a score would make the site something that
-   * messages your friends on your behalf, which is exactly the kind of thing this site is
-   * deliberately not. Reuses the paths a challenge already takes, so it can only reach people
-   * you could already message.
-   */
-  const tellThem = useCallback(async () => {
-    if (!beatWon) return
-    setBeatTellErr(null)
-    /* ⚠️ the tick is for a message the server took — see tellBeat */
-    const why = await tellBeat(getSupabaseClient(), beatWon)
-    if (why) return setBeatTellErr(why)
-    setBeatTold(true)
-  }, [beatWon])
 
   // Parse room from hash (e.g., #snake?room=abc123) on mount
   useEffect(() => {
@@ -2796,26 +2775,37 @@ export function GameManager({
       {/* Live region stays mounted; only the card inside comes and goes. Assistive tech watches
           an EXISTING region for changes — one that appears already-populated is usually missed,
           which is what would have happened here. These messages are worth hearing: "Score
-          saved!", the name-belongs-to-a-member refusal, and both "continuing solo" warnings. */}
-      <div
-        role="status"
-        aria-live="polite"
-        style={{
-          position: 'fixed',
-          top: 12,
-          right: 12,
-          zIndex: 400,
-          pointerEvents: 'none',
-        }}
-      >
-        {toast && (
-          <div className="card" style={{ padding: '6px 10px' }}>
-            <div className="muted" style={{ fontWeight: 600 }}>
-              {toast}
+          saved!", every "Score not saved", and both "continuing solo" warnings. */}
+      {createPortal(
+        <div
+          role="status"
+          aria-live="polite"
+          /* ⚠️ BELOW THE NAV, NOT AT THE WINDOW'S CORNER. It sat at top 12 / right 12, which is
+             where the nav keeps the bell and the account menu, and covered them for as long as it
+             was up — five seconds for anything that is not a save. `--nav-h` is kept exact by
+             App. ⚠️ AND UNDER WHAT THE NAV OPENS: the bell's panel and the account menu are drawn
+             inside the nav's z-index 100, at this same height on a phone, so the toast sits at
+             99 and anything opened from the nav covers it rather than the other way round.
+             Portalled to the body because the games card lifts on hover with a transform, and a
+             transformed ancestor makes `fixed` mean "fixed to the card" (found in review). */
+          style={{
+            position: 'fixed',
+            top: 'calc(var(--nav-h, 54px) + 8px)',
+            right: 12,
+            zIndex: 99,
+            pointerEvents: 'none',
+          }}
+        >
+          {toast && (
+            <div className="card" style={{ padding: '6px 10px' }}>
+              <div className="muted" style={{ fontWeight: 600 }}>
+                {toast}
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>,
+        document.body,
+      )}
       {/* You came here from someone's profile to beat their score. Stays up while it stands, so
           the number you're chasing is on screen rather than remembered. */}
       {beatTarget && !beatWon && (
@@ -2835,33 +2825,12 @@ export function GameManager({
         </div>
       )}
       {beatWon && (
-        <div className="snake-beat-banner is-won">
-          🎉 You beat <strong>{beatWon.who}</strong>&apos;s {beatWon.theirs} with{' '}
-          <strong>{beatWon.mine}</strong>
-          {/* Telling them is a BUTTON. A site that messages your friends for you is a different
-              kind of site than this one. */}
-          {beatTold ? (
-            <span className="muted"> · told them ✓</span>
-          ) : (
-            <button className="btn" onClick={() => void tellThem()} title={`Tell ${beatWon.who}`}>
-              Tell them
-            </button>
-          )}
-          <button
-            className="btn snake-beat-x"
-            onClick={() => setBeatWon(null)}
-            aria-label="Dismiss"
-          >
-            ✕
-          </button>
-          {/* a message that did not go says so, on its own line, and Tell them is still there to
-              press. After the ✕ so the row above it keeps its shape. */}
-          {beatTellErr && !beatTold && (
-            <span className="snake-beat-err" role="alert">
-              {beatTellErr}
-            </span>
-          )}
-        </div>
+        <BeatWonBanner
+          key={`${beatWon.who}-${beatWon.theirs}-${beatWon.mine}`}
+          won={beatWon}
+          tell={(won) => tellBeat(getSupabaseClient(), won)}
+          onDismiss={() => setBeatWon(null)}
+        />
       )}
       {/* Settings & Mode */}
       <div className="snake-toolbar">
@@ -2937,7 +2906,8 @@ export function GameManager({
                   className="btn btn--stable"
                   /* a switch: "Spectating" said what was true rather than what pressing does, so
                      the name stays "Spectate" and pressed says whether; the toolbar's own
-                     `data-active` is what fills it while you watch */
+                     `data-active` tints it while you watch, as a chosen option rather than an
+                     action (game.css) */
                   aria-pressed={spectate}
                   onClick={() => {
                     const next = !spectate
@@ -4423,7 +4393,8 @@ export function GameManager({
         </div>
         {myRank != null && (
           <div className="muted" style={{ marginTop: 6 }}>
-            Your rank: <strong style={{ color: 'var(--text)' }}>{myRank}</strong>
+            This run would place <strong style={{ color: 'var(--text)' }}>#{myRank.n}</strong>
+            {myRank.board !== board ? ` on the ${myRank.board} board` : ''}
           </div>
         )}
         {!showMine &&

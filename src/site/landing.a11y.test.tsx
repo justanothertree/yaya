@@ -18,10 +18,15 @@ import { cleanup, render, within } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { sectionOf } from '../nav/places'
 import { EvanCook, homePanes } from '../sections/EvanCook'
+import { picturesFetched } from './__fixtures__/pictures'
 import { HomeMinion } from './HomeMinion'
 import { HOME } from './homeContent'
 import { LAB, LOOP } from './showcase'
 import { TRY_THESE } from './tryThese'
+
+/* the page as a visitor has it a second after it is up: its pictures fetched (the second before
+   is landing.pictures.test.tsx's) */
+beforeAll(picturesFetched)
 
 afterEach(() => {
   cleanup()

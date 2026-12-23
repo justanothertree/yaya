@@ -1,39 +1,40 @@
-import { useMemo, useRef } from 'react'
+import { Suspense } from 'react'
+import { ShellPiece } from '../components/ShellPiece'
 import type { Drawing } from '../draw/strokes'
-import { PetView } from '../pets/PetView'
-import { poseRoom } from '../pets/paint'
-import { petBox } from '../pets/rig'
-import { useMotionReduced } from '../ui/useMotion'
-import { SAMPLE_MINION } from './sampleMinion'
-import { useOnScreen } from './useOnScreen'
+import { lazyRetry } from '../lazyRetry'
+import { paddingFor, sampleBox, SAMPLE_MINION, SAMPLE_ROOM } from './sampleMinion'
 
 /**
- * A minion on the front door, drawn by the same code that draws every other one.
+ * A minion on the front door: its box and its name now, the creature a moment later.
  *
- * ⚠️ `PetView` IS ALREADY ON THE PAGE. The companion in the corner of every room is one, so the
- * rig, the painter and the stroke renderer are in the first bundle whether the landing uses them
- * or not — this costs a sample drawing and nothing else.
+ * ⚠️ THE PAINTER IS NOT IN THE FIRST DOWNLOAD ANY MORE, AND THIS IS WHY THERE ARE TWO FILES. This
+ * used to say "`PetView` is already on the page": the corner pet imported it, so the rig, the
+ * painter and the stroke renderer were in the first bundle whether the landing used them or not.
+ * On 22 Dec 2026 the corner pet moved behind a fetch of its own (docs/OPEN-DECISIONS.md §41), and
+ * a front door that still imported `PetView` by name would have put the whole of it straight
+ * back — which scripts/boot-graph.test.mjs now refuses. So the creature itself is in drawn.tsx,
+ * fetched on its own while the page is already up, and what is here is everything that can be
+ * known without it.
  *
- * ⚠️ STILL WHEN IT SHOULD BE. `PetView` paints one frame and lets go of its loop at zero energy,
- * so that is what reduced motion gets, and what a creature three sections off the screen gets:
- * a front page with four of these breathing out of sight is a battery cost for nothing.
+ * ⚠️ THE BOX COMES FROM NUMBERS WRITTEN DOWN, NOT FROM THE RIG. Sizing a creature properly means
+ * asking the rig (`petBox`), and the rig is part of what is being fetched. The front door only
+ * ever shows one shape — the sample, in three coats, with parts rubbed out in invisible ink — so
+ * its proportions are a constant in sampleMinion.ts that showcase.test.ts holds to the rig's own
+ * answer. A different drawing passed as `art` would wait in the sample's box and be given its
+ * own when it is drawn.
  *
- * ⚠️ AND ITS BOX IS AS BIG AS ITS BITMAP. `PetView` draws on a canvas wider than the creature, so
- * a wing has somewhere to swing, and then pulls that canvas back with negative margins to the
- * size the layout asked for — which is right for a creature walking a park and means that here
- * its ink hangs a few pixels outside its own box. Measured at 320px: 12px past this wrapper, and
- * scripts/mobile-audit.js reported it as a spill. The wrapper is padded by exactly that room, so
- * what is drawn and what is laid out are the same rectangle and nothing beside it can be
- * overlapped by a wingtip.
+ * ⚠️ A PICTURE THAT NEVER ARRIVES COSTS ONLY ITSELF. The fetch is retried the way a room's is
+ * (lazyRetry.tsx). If it still fails — a tab left open across a deploy, a connection that
+ * dropped — the box stays, with its name, and the page round it is untouched: without a boundary
+ * here the failure would land on the one round the whole room and replace the front door with
+ * an error card to say a drawing did not load.
  */
-export function HomeMinion({
-  art = SAMPLE_MINION,
-  size = 132,
-  facing = 1,
-  label,
-  watch = true,
-  className,
-}: {
+const Drawn = lazyRetry(
+  () => import('./drawn'),
+  (m) => m.DrawnMinion,
+)
+
+export type MinionProps = {
   art?: Drawing
   size?: number
   facing?: number
@@ -41,31 +42,41 @@ export function HomeMinion({
   /** follow the pointer with its head and eyes while it is hovered */
   watch?: boolean
   className?: string
-}) {
-  const still = useMotionReduced()
-  const box = useRef<HTMLSpanElement>(null)
-  const seen = useOnScreen(box)
-  /* the same sum PetView makes for its own margin: the room a pose needs, on this creature at
-     this size. `poseRoom` remembers its answer per drawing, so this is a lookup after the first. */
-  const padding = useMemo(() => {
-    const { w, h } = petBox(art, size)
-    const room = poseRoom(art)
-    return `${Math.round(h * room.y)}px ${Math.round(w * room.x)}px`
-  }, [art, size])
+}
+
+/**
+ * The box a creature will fill and the name it will have, with nothing in it yet: a screen
+ * reader is told the same thing before and after, and nothing moves on arrival.
+ */
+export function MinionWaiting({ w, h, name }: { w: number; h: number; name: string }) {
   return (
+    <canvas
+      className="home-minion-wait"
+      role="img"
+      aria-label={name}
+      width={1}
+      height={1}
+      style={{ width: w, height: h }}
+    />
+  )
+}
+
+export function HomeMinion(props: MinionProps) {
+  const { art = SAMPLE_MINION, size = 132, label, className } = props
+  const box = sampleBox(size)
+  const waiting = (
     <span
-      ref={box}
       className={'home-minion' + (className ? ' ' + className : '')}
-      style={{ padding }}
+      style={{ padding: paddingFor(box, SAMPLE_ROOM) }}
     >
-      <PetView
-        art={art}
-        size={size}
-        facing={facing}
-        energy={still || !seen ? 0 : 1}
-        watch={watch && !still ? 'hover' : undefined}
-        label={label ?? `${art.name}, a sample minion`}
-      />
+      <MinionWaiting w={box.w} h={box.h} name={label ?? `${art.name}, a sample minion`} />
     </span>
+  )
+  return (
+    <ShellPiece failed={waiting}>
+      <Suspense fallback={waiting}>
+        <Drawn {...props} />
+      </Suspense>
+    </ShellPiece>
   )
 }

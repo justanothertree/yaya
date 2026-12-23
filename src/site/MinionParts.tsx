@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { PART_DOES, partOf } from '../pets/rig'
 import { HomeMinion } from './HomeMinion'
-import { hideLayers, SAMPLE_LAYERS, SAMPLE_MINION } from './sampleMinion'
+import { hideLayers, SAMPLE_DOES, SAMPLE_LAYERS, SAMPLE_MINION } from './sampleMinion'
 
 /**
  * The sample minion, with its layers as switches: press `wing` and the wing is rubbed out, press
@@ -10,8 +9,13 @@ import { hideLayers, SAMPLE_LAYERS, SAMPLE_MINION } from './sampleMinion'
  * ⚠️ THIS IS THE REAL MECHANIC AT THE SIZE OF A THUMBNAIL. In the paint room a creature moves
  * because of what its layers are CALLED: the rig reads each name and gives that layer a motion
  * (src/pets/rig.ts). So the names below are this drawing's own layer names, the verb beside each
- * is `PART_DOES` for the part the rig reads it as, and pressing one changes the drawing — not a
- * class on a picture of it. Nothing here could show a part the rig would not move.
+ * is what the rig says that layer does, and pressing one changes the drawing — not a class on a
+ * picture of it. Nothing here could show a part the rig would not move.
+ *
+ * ⚠️ THE VERBS ARE THE RIG'S, WRITTEN DOWN. The rig comes with the painter, and the painter is
+ * fetched on its own (HomeMinion.tsx has why), while these four buttons are words and belong in
+ * the first download. So what each layer does is `SAMPLE_DOES` in sampleMinion.ts, and
+ * showcase.test.ts asks the rig whether every one of them is still what it would say.
  *
  * ⚠️ PLAIN BUTTONS, WHICH IS ALL THE KEYBOARD SUPPORT IT NEEDS. Each is a `<button>` that says
  * whether its layer is drawn (`aria-pressed`), so Tab reaches it and Enter or Space works it with
@@ -20,9 +24,9 @@ import { hideLayers, SAMPLE_LAYERS, SAMPLE_MINION } from './sampleMinion'
  */
 
 /** the layers worth a switch: the four whose motion can be seen at this size */
-const SWITCHES = SAMPLE_LAYERS.filter((name) =>
-  (['wing', 'tail', 'ear', 'eye'] as string[]).includes(partOf(name)),
-).map((name) => ({ name, does: PART_DOES[partOf(name)] }))
+const SWITCHES = SAMPLE_LAYERS.filter(
+  (name): name is keyof typeof SAMPLE_DOES => name in SAMPLE_DOES,
+).map((name) => ({ name, does: SAMPLE_DOES[name] }))
 
 /** "wing", "wing and tail", "wing, tail and ear" */
 const listed = (names: readonly string[]) =>

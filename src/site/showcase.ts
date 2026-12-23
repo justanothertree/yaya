@@ -1,5 +1,5 @@
 import { MINIONS_AT, type Section } from '../nav/places'
-import { PART_DOES } from '../pets/rig'
+import { SAMPLE_DOES } from './sampleMinion'
 
 /**
  * The two things the front door leads with: the minion loop, and the Lab.
@@ -13,10 +13,11 @@ import { PART_DOES } from '../pets/rig'
  * their own; everything else keeps the runs.
  *
  * ⚠️ EVERY SENTENCE HERE IS CHECKABLE AGAINST THE ROOM IT DESCRIBES, and showcase.test.ts checks
- * the ones a machine can. What a part does comes from `PART_DOES`, the rig's own table, so the
- * page cannot go on saying a wing flaps after the rig changes its mind. The map maker's words —
- * walk round, stand on, lives there — are the labels on its own stamps. The Lab's toys are named
- * only if `labDemos.tsx` still lists them.
+ * the ones a machine can. What a part does is the rig's own word for it (`PART_DOES`), written
+ * down in sampleMinion.ts so the first download does not carry the rig, and held to the rig by
+ * that test: the page cannot go on saying a wing flaps after the rig changes its mind. The map
+ * maker's words — walk round, stand on, lives there — are the labels on its own stamps. The Lab's
+ * toys are named only if `labDemos.tsx` still lists them.
  *
  * ⚠️ AND IT SAYS WHERE THE ACCOUNT LINE IS, ONCE, IN PLAIN WORDS. Drawing a minion and drawing a
  * map both work signed out and keep what you made in this browser. Walking into a park does not:
@@ -69,7 +70,7 @@ export const LOOP: {
     {
       id: 'minion',
       title: 'Draw a minion',
-      line: `Draw each part on its own layer and name it. A layer called wing ${PART_DOES.wing}, a tail ${PART_DOES.tail}, an eye ${PART_DOES.eye}.`,
+      line: `Draw each part on its own layer and name it. A layer called wing ${SAMPLE_DOES.wing}, a tail ${SAMPLE_DOES.tail}, an eye ${SAMPLE_DOES.eye}.`,
       tryIt: 'Press a part to rub it out, and again to draw it back.',
       door: { say: 'Make a minion in', room: 'paint', href: '#paint?make=minion' },
     },

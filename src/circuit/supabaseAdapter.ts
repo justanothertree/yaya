@@ -28,6 +28,7 @@ import {
   type CircuitWrite,
 } from './boardLoad'
 import { localISO } from './dates'
+import { safeColor } from './catColors'
 import { cellChanges, sessionsIn, withConverted, withSessions, type SessionSum } from './sessions'
 
 const TABLES = [
@@ -154,7 +155,8 @@ const personToRow = (p: Person): PersonRow => ({
 const rowToPerson = (r: PersonRow): Person => ({
   id: r.id,
   name: r.name,
-  color: r.color ?? '#888',
+  /* checked, not passed through: see safeColor */
+  color: safeColor(r.color),
   goal: r.goal ?? 100,
   exercises: r.exercises ?? [],
   colLabels: r.col_labels ?? [],

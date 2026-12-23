@@ -17,6 +17,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { POP_TIME } from '../gpu/bubbles'
 import { EvanCook } from '../sections/EvanCook'
+import { picturesFetched } from './__fixtures__/pictures'
 import { COMPANY, SKY_BUBBLES } from './bubbleToy'
 import { HomeBubbles } from './HomeBubbles'
 import { MinionParts } from './MinionParts'
@@ -118,6 +119,9 @@ const at = (fx: number, fy: number) => ({
 const bubbles = () =>
   render(<HomeBubbles label="Soap bubbles" tryIt={LAB.tryIt} tryStill={LAB.tryStill} />)
 
+/* the page as a visitor has it a second after it is up: its pictures fetched (the second before
+   is landing.pictures.test.tsx's) */
+beforeAll(picturesFetched)
 beforeAll(() => {
   /* React's first root pays for a listener of its own; let it, before anything is counted */
   render(<span />)

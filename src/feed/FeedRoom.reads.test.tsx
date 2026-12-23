@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FeedRoom } from './FeedRoom'
 
@@ -103,5 +103,26 @@ describe('the Feed room', () => {
       minute: '2-digit',
     })
     expect(when(screen.getByText('Mistfall Hunter'))).toBe(nine)
+  })
+
+  /* ⚠️ THE BUTTON IS ONLY DRAWN ON THE NARROW TAB, so pressing it removes it in the same render.
+     Focus went with it to <body>: no ring anywhere, and nothing said the tab had changed. */
+  it('puts focus on the All members tab when “Look at all members” takes you there', async () => {
+    rows = []
+    render(<FeedRoom authed />)
+    await settle()
+    const door = screen.getByRole('button', { name: 'Look at all members' })
+    door.focus()
+    expect(document.activeElement).toBe(door)
+    fireEvent.click(door)
+    await settle()
+
+    const wider = screen.getByRole('tab', { name: 'All members' })
+    expect(wider.getAttribute('aria-selected')).toBe('true')
+    /* the button really has gone, which is what used to take focus with it */
+    expect(screen.queryByRole('button', { name: 'Look at all members' })).toBeNull()
+    expect(document.activeElement).toBe(wider)
+    /* and the strip is still one tab stop, on the tab that is selected */
+    expect(wider.tabIndex).toBe(0)
   })
 })

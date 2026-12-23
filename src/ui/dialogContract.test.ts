@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { focusIsLoose, tabTarget } from './dialogContract'
+import { focusIsLoose, isTopDialog, tabTarget } from './dialogContract'
 
 /**
  * The two decisions a trapped dialog makes, asked directly.
@@ -108,5 +108,24 @@ describe('focusIsLoose', () => {
     expect(focusIsLoose('search' as unknown as Element, body as unknown as Element, false)).toBe(
       false,
     )
+  })
+})
+
+describe('isTopDialog', () => {
+  it('answers yes for the last one opened and no for every one under it', () => {
+    /* a review's detail, the rating sheet opened from it, and a third over both */
+    const open = ['detail', 'rating', 'confirm']
+    expect(open.filter((d) => isTopDialog(open, d))).toEqual(['confirm'])
+  })
+
+  it('a dialog open alone is on top', () => {
+    expect(isTopDialog(['detail'], 'detail')).toBe(true)
+  })
+
+  it('a dialog that is not open is never on top, with others open or with none', () => {
+    expect(isTopDialog(['detail', 'rating'], 'report')).toBe(false)
+    expect(isTopDialog([], 'report')).toBe(false)
+    /* an empty list has no last entry, which must not read as a match for a missing one */
+    expect(isTopDialog<string | undefined>([], undefined)).toBe(false)
   })
 })

@@ -9,7 +9,11 @@ import { describe, expect, it } from 'vitest'
  * ride on that list, and neither shows on screen:
  *
  *   - WEIGHT. One careless `import { DEMOS } from './labDemos'` would pull every toy in the Lab
- *     into the cold boot, and the page would look exactly the same.
+ *     into the cold boot, and the page would look exactly the same. So would one
+ *     `import { PetView }`: the stroke painter, the rig and `PetView` are what draw a minion, and
+ *     the page fetches them on their own, through one file (drawn.tsx). The app keeps them out
+ *     of the first download (scripts/boot-graph.test.mjs holds two of them by name, from
+ *     main.tsx); this holds all of them, from the page.
  *   - THE SIGNED-OUT LINE. Nothing here may be able to reach the account: no Supabase client, no
  *     saved library, no members' room. A module that is not in the bundle cannot ask.
  *
@@ -180,14 +184,34 @@ describe('what the front door brings in by name', () => {
     for (const path of [
       '/src/site/showcase.ts',
       '/src/site/HomeMinion.tsx',
-      '/src/pets/PetView.tsx',
-      '/src/pets/rig.ts',
-      '/src/draw/strokes.ts',
+      '/src/site/HomeParkArt.tsx',
+      '/src/site/MinionParts.tsx',
+      '/src/site/sampleMinion.ts',
       '/src/gpu/bubbles.ts',
       '/src/nav/places.ts',
     ])
       expect(files.has(path), path).toBe(true)
     expect(files.size).toBeGreaterThan(25)
+  })
+
+  it('leaves everything that draws a minion to be fetched: no painter, no rig, by name', async () => {
+    /* ⚠️ A FOLDER EACH, NOT A LIST OF FILES. The painter is `src/draw/`, the rig and `PetView`
+       are `src/pets/`, and a list of the files in them today would say nothing about the one
+       added tomorrow. Types are erased and do not count: the walker skips `import type`.
+
+       One `import { petBox } from '../pets/rig'` in a file on this page puts the rig back in
+       front of the first paint, compiles, and passes every other test here. */
+    const { files } = await closureOf(ENTRY)
+    expect([...files].filter((p) => /^\/src\/(pets|draw)\//.test(p))).toEqual([])
+    /* the control: they are real folders, and the page does get them — later, through one door */
+    const drawn = await closureOf('/src/site/drawn.tsx')
+    for (const path of [
+      '/src/pets/PetView.tsx',
+      '/src/pets/paint.ts',
+      '/src/pets/rig.ts',
+      '/src/draw/strokes.ts',
+    ])
+      expect(drawn.files.has(path), path).toBe(true)
   })
 
   it('needs no package but React', async () => {
@@ -205,8 +229,9 @@ describe('what the front door brings in by name', () => {
 
   it('stays small: a page’s worth of modules, not a site’s', async () => {
     const { files } = await closureOf(ENTRY)
-    /* 36 on 22 Dec 2026. The bound is not that number: it is "an order of magnitude under the
-       whole site", so a few new pieces pass and a room's worth does not. */
+    /* 32 on 23 Dec 2026, with the painter fetched and not counted. The bound is not that number:
+       it is "an order of magnitude under the whole site", so a few new pieces pass and a room's
+       worth does not. */
     expect(files.size).toBeLessThan(70)
     expect(Object.keys(sources).length).toBeGreaterThan(10 * files.size)
   })
@@ -218,7 +243,25 @@ describe('what the front door fetches only when somebody asks', () => {
     expect([...later.keys()].sort()).toEqual([
       /* the synth, when a key is pressed: homeSynth.ts says why it waits */
       '/src/audio/synth.ts',
+      /* the pictures: the creatures and the park's ground. One file, so the page asks once:
+         drawn.tsx says why it is not in the first download */
+      '/src/site/drawn.tsx',
     ])
+  })
+
+  it('and the pictures have two doors, each a file that draws a box for them first', async () => {
+    /* who asks for drawn.tsx. Each of the two holds the picture's place — a box, a name, the
+       grass — until it arrives, and has a boundary round the fetch. A third would be a file
+       that shows nothing while it waits, or everything it has if the fetch fails. */
+    const asks: string[] = []
+    for (const path of (await closureOf(ENTRY)).files)
+      if (importsOf(path, await sources[path]()).later.includes('./drawn')) asks.push(path)
+    expect(asks.sort()).toEqual(['/src/site/HomeMinion.tsx', '/src/site/HomeParkArt.tsx'])
+    for (const path of asks) {
+      const text = await sources[path]()
+      expect(text, `${path} fetches with the retry every room has`).toMatch(/lazyRetry\(/)
+      expect(text, `${path} keeps a failed fetch to itself`).toMatch(/<ShellPiece[ >]/)
+    }
   })
 
   it('cannot reach an account either, however late it loads', async () => {

@@ -89,7 +89,7 @@ async function signUp() {
     fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } })
   await screen.findByText('Hey Sam!')
   type('pick a username', 'sam_w')
-  type('your first name', 'Sam')
+  type('e.g. your first name', 'Sam')
   type('you@example.com', 'sam@example.com')
   type('at least 8 characters', 'correct-horse')
   type('repeat password', 'correct-horse')

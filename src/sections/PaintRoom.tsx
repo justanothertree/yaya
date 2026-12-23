@@ -60,6 +60,7 @@ import { slotKey } from '../library/kept'
 import { notKept, notKeptLine, subscribeNotKept } from '../library/notKept'
 import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
+import { MorphStudio } from '../draw/MorphStudio'
 import { paintNote, type PaintViewer } from '../draw/paintNote'
 import { together } from '../party/together'
 import { drawParty } from '../party/draw'
@@ -565,6 +566,15 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * learned: two big fields stacked is a room asking which one you meant.
    */
   const [making, setMaking] = useState(false)
+  /**
+   * The picture the morph studio is showing, or null while it is closed.
+   *
+   * ⚠️ A COPY TAKEN WHEN IT OPENS, and the studio takes the room over like the map maker does —
+   * the board and the tools step aside, so nothing here can change under it. The studio writes
+   * nothing back: it is a preview and a GIF, never an edit (OPEN-DECISIONS §40).
+   */
+  const [morphing, setMorphing] = useState<Drawing | null>(null)
+  const morphOpener = useRef<HTMLButtonElement>(null)
   const [galleryOpen, setGalleryOpen] = useState(false)
   /**
    * The picture the download panel is pointed at — the board, or one out of the gallery.
@@ -3311,6 +3321,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      /* ⚠️ THE MORPH STUDIO HAS THE ROOM, so the drawing's keys stand down with its board — Ctrl+Z
+         undoing a picture nobody can see is a change made behind somebody's back */
+      if (morphing) return
       const t = e.target as HTMLElement | null
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
       /* ⚠️ A MENU GETS ESCAPE FIRST, before the selection ladder below. What is on top of the
@@ -3371,6 +3384,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
            lay the panel out are all `.paint-wrap X .paint-tools-panel`. A class on the panel
            alone loses to every one of them on specificity and reads as doing nothing. */
         (making ? ' is-mapping' : '') +
+        (morphing ? ' is-morphing' : '') +
         (isFull ? ' is-full' : '') +
         (petStep && !inWindow ? ' has-savebar' : '')
       }
@@ -3727,6 +3741,28 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
             }
           >
             🎬 Frames
+          </button>
+          {/* ⚠️ BESIDE 🎬 FRAMES AND ALWAYS THERE, because the frames are what it morphs and the
+              examples inside it are how somebody with no frames yet finds out what it is for.
+              An action, like 🗺 Make a map: it opens the studio and the studio's own ← Back is
+              the way out, so it carries no pressed state. */}
+          <button
+            ref={morphOpener}
+            className="btn"
+            onClick={() => {
+              /* the studio takes the room over, so whatever else was open steps aside: a replay
+                 ticking behind it, a creature walking (whose keys would eat the sliders'
+                 arrows), and the Download panel with its own GIF */
+              setPlaying(false)
+              setReplayAt(null)
+              setTrying(false)
+              setSaving(null)
+              setSel([])
+              setMorphing({ ...drawingRef.current })
+            }}
+            title="Make the pictures between your frames, and save it as a GIF"
+          >
+            〰 Morph
           </button>
           {frame !== null && (
             <>
@@ -5194,12 +5230,22 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           field exists to show, shown too small to see. A thing you drive takes the room over and
           gives the board back when you are done. */}
       {trying && <TryField art={petPreview} allowed={petAllowed} onDone={() => setTrying(false)} />}
+      {morphing && (
+        <MorphStudio
+          art={morphing}
+          onClose={() => {
+            setMorphing(null)
+            /* back to the button that opened it, so a keyboard is where it left off */
+            window.setTimeout(() => morphOpener.current?.focus(), 0)
+          }}
+        />
+      )}
       <div
         className={
           'paint-board' +
           (bg ? ' has-paper' : '') +
           (shapeAr ? ' has-shape' : '') +
-          (making || trying ? ' is-away' : '')
+          (making || trying || morphing ? ' is-away' : '')
         }
         ref={host}
         /* ⚠️ Asked for, and the cost is honest: a double-click here also leaves two dots, because

@@ -66,7 +66,7 @@ export function Log({
 
   return (
     <div>
-      {/* person chips */}
+      {/* person chips — ⚠️ aria-pressed says whose day this is: the fill colour was the only sign */}
       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
         {people.map((p) => {
           const on = p.id === pid
@@ -74,6 +74,7 @@ export function Log({
             <button
               key={p.id}
               className="btn"
+              aria-pressed={on}
               onClick={() => setSelPid(p.id)}
               style={{
                 borderColor: p.color,
@@ -130,8 +131,10 @@ export function Log({
         <button className="btn" aria-label="Previous day" onClick={() => shiftDay(-1)}>
           ‹
         </button>
+        {/* named like the ‹ and › beside it, which had the only names in this row */}
         <input
           type="date"
+          aria-label="Day"
           value={date}
           onChange={(e) => setDate(e.target.value)}
           style={{ padding: '0.4rem 0.6rem' }}
