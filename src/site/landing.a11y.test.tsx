@@ -13,9 +13,13 @@
  * ⚠️ `getContext` IS NULL HERE, so every canvas toy on the page returns before it draws or starts
  * a loop. That is the right default for this file — it is not about them — and the one test that
  * is about a loop gives the canvas a context of its own.
+ *
+ * ⚠️ AND THE BROWSER IS ALWAYS IDLE HERE, so a creature is drawn in the render that asks for it.
+ * On the page each one waits for an idle moment first (inTurn.ts), and landing.boot.test.tsx
+ * holds that order; this file is about the document once everything on it has arrived.
  */
 import { cleanup, render, within } from '@testing-library/react'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sectionOf } from '../nav/places'
 import { EvanCook, homePanes } from '../sections/EvanCook'
 import { HomeMinion } from './HomeMinion'
@@ -23,6 +27,14 @@ import { HOME } from './homeContent'
 import { LAB, LOOP } from './showcase'
 import { TRY_THESE } from './tryThese'
 
+/** a browser with nothing else to do: whatever waits for a quiet moment is done at once */
+function alwaysIdle() {
+  vi.stubGlobal('requestIdleCallback', (run: () => void) => {
+    run()
+    return 0
+  })
+}
+beforeEach(alwaysIdle)
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
@@ -238,6 +250,10 @@ describe('the landing page, signed out: links and buttons', () => {
   it('sizes who stands in the park from the park, so a boss fits a phone', () => {
     /** how tall each of the three is drawn, as a share of the park's own height */
     const sharesAt = (parkWidth: number) => {
+      /* ⚠️ AGAIN, because the tidying at the end of this function takes every stub away, this
+         one included — and a page left waiting on a real timer keeps the NEXT test's creatures
+         waiting behind it: the queue is one list for the whole page (inTurn.ts). */
+      alwaysIdle()
       /* PetView sizes its canvas only once it has a context to draw with */
       drawable()
       vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(

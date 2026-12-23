@@ -193,6 +193,66 @@ describe('between a phone and three columns, a step is a row', () => {
 })
 
 /** does this element hold anything Tab would stop on? */
+describe('a step’s picture is at least its shape, and taller when what is on it needs to be', () => {
+  /* ⚠️ WHAT THIS IS FOR. The box was `aspect-ratio: 1.6` with `overflow: hidden`, and step 1's
+     sheet was pinned to its four edges. Between a phone and three columns the four switches were
+     taller than that shape allowed (163 to 168px in a box of 147 to 152, measured in the pane at
+     600, 660 and 880px), so the first and last of them were cut through the middle.
+     No box can be measured here. What is held is what makes a box that cannot cut its contents:
+     the shape belongs to a strut, the sheet is in the flow beside it, and nothing fixes a height. */
+  const rules = rulesOf(landingCss)
+  const said = (selector: string) =>
+    rules.filter((r) => r.selector === selector).flatMap((r) => decls(r.body))
+  const valueFor = (selector: string, prop: string) =>
+    said(selector)
+      .filter((d) => d.prop === prop)
+      .map((d) => d.value)
+
+  it.each([320, 600, 660, 880, 1440])(
+    'at %ipx the box is one column, exactly its own width',
+    (w) => {
+      const art = page(w).ask('.lp-step-art')
+      expect(art.display).toBe('grid')
+      /* said out loud: left to itself the column took its width from the strut, whose width came
+       from the row's height — a sheet 296px wide in a box of 242 */
+      expect(art.gridTemplateColumns.replace(/\s+/g, '')).toBe('minmax(0,1fr)')
+    },
+  )
+
+  it.each([320, 600, 660, 880, 1440])(
+    'at %ipx the sheet is in the flow, so it can make the box taller',
+    (w) => {
+      const sheetStyle = page(w).ask('.lp-sheet')
+      expect(sheetStyle.position).not.toBe('absolute')
+      expect(sheetStyle.position).not.toBe('fixed')
+      expect(sheetStyle.minWidth).toBe('0')
+    },
+  )
+
+  it('gives the shape to a strut that shares the sheet’s cell', () => {
+    expect(valueFor('.lp-step-art::before', 'aspect-ratio')).toEqual(['1.6'])
+    expect(valueFor('.lp-step-art::before', 'content').length).toBe(1)
+    expect(valueFor('.lp-step-art::before', 'width')).toEqual(['100%'])
+    /* not stretched to the row: a strut as tall as its contents would be as wide as that made
+       it, and the shape would follow the contents instead of the box */
+    expect(valueFor('.lp-step-art::before', 'align-self')).toEqual(['start'])
+    const cell = valueFor('.lp-step-art::before', 'grid-area').map((v) => v.replace(/\s+/g, ''))
+    expect(cell).toEqual(['1/1'])
+    expect(valueFor('.lp-sheet', 'grid-area').map((v) => v.replace(/\s+/g, ''))).toEqual(cell)
+  })
+
+  it('fixes no height on the box or on the sheet, at any width', () => {
+    for (const selector of ['.lp-step-art', '.lp-sheet']) {
+      /* the control: the rule is there to be read */
+      expect(said(selector).length, selector).toBeGreaterThan(3)
+      for (const d of said(selector))
+        expect(d.prop, `${selector} { ${d.prop}: ${d.value} }`).not.toMatch(
+          /^(aspect-ratio|height|max-height|block-size|max-block-size|inset|top|bottom)$/,
+        )
+    }
+  })
+})
+
 const takesFocus = (el: Element) =>
   el.matches('a[href], button') || el.querySelector('a[href], button') !== null
 

@@ -12,12 +12,20 @@
  *
  * ⚠️ THE CLOCK IS THIS FILE'S. `requestAnimationFrame` is replaced by a list, and `frames()` runs
  * what is on it with a time of its own — so "a second later" is sixty calls, not a wait.
+ *
+ * ⚠️ AND A CREATURE IS DRAWN AT ONCE HERE. On the page a minion waits for an idle moment before
+ * it is measured and painted (inTurn.ts; landing.boot.test.tsx holds that order). This file is
+ * about what the toys do once they are there, so its browser is always idle: the moment is now.
+ * It has to be every test's, not only the ones that paint — the queue is one list for the page,
+ * and a test that left it waiting on a real timer would leave the next test's creature waiting
+ * behind it.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { POP_TIME } from '../gpu/bubbles'
 import { EvanCook } from '../sections/EvanCook'
-import { COMPANY, SKY_BUBBLES } from './bubbleToy'
+import { setMotionReduced } from '../ui/motion'
+import { COMPANY, SKY_BUBBLES, TAKEN_BACK } from './bubbleToy'
 import { HomeBubbles } from './HomeBubbles'
 import { MinionParts } from './MinionParts'
 import { LAB, LOOP } from './showcase'
@@ -123,12 +131,20 @@ beforeAll(() => {
   render(<span />)
   cleanup()
 })
+beforeEach(() => {
+  vi.stubGlobal('requestIdleCallback', (run: () => void) => {
+    run()
+    return 0
+  })
+})
 afterEach(() => {
   alphas.length = 0
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
+  /* the site's own motion switch, which one test below turns on */
+  document.documentElement.removeAttribute('data-motion')
 })
 
 describe('the minion’s layers are switches', () => {
@@ -248,19 +264,121 @@ describe('the bubbles, with a finger', () => {
     expect(inTheAir()).toBe(SKY_BUBBLES.length - 1)
   })
 
-  it('do not strand a bubble on a finger the browser took away', () => {
+  it('take back the bubble a scrolling thumb started', () => {
     browser()
     bubbles()
     fireEvent.pointerDown(sky(), at(0.97, 0.92))
-    frames(0.1)
-    /* a swipe the page claimed for scrolling ends the press with a cancel, not an up */
+    frames(TAKEN_BACK / 2)
+    expect(inTheAir()).toBe(SKY_BUBBLES.length + 1)
+    /* the browser claims the touch for a scroll: the press ends with a cancel, not an up */
     fireEvent.pointerCancel(sky(), at(0.97, 0.6))
-    /* "Pop one" leaves a bubble that is on a finger alone. So if the cancel freed it, seven
-       presses clear the sky; if it is stranded there, one is left for good. */
+    expect(inTheAir()).toBe(SKY_BUBBLES.length)
+    /* and nothing is left on a finger nobody has: "Pop one" leaves a held bubble alone, so a
+       stranded one would be the one still there after six presses */
+    const pop = screen.getByRole('button', { name: 'Pop one' })
+    for (let i = 0; i < SKY_BUBBLES.length; i++) fireEvent.click(pop)
+    frames(POP_TIME + 0.1)
+    expect(inTheAir()).toBe(0)
+  })
+
+  it('make whole again the bubble a scrolling thumb landed on', () => {
+    browser()
+    bubbles()
+    const first = SKY_BUBBLES[0]
+    fireEvent.pointerDown(sky(), at(first.x, first.y))
+    frames(TAKEN_BACK / 2)
+    /* it is bursting: the press was told to the sky before anybody knew it was a scroll */
+    expect(inTheAir()).toBe(SKY_BUBBLES.length - 1)
+    fireEvent.pointerCancel(sky(), at(first.x, first.y - 0.4))
+    frames(POP_TIME + 0.1)
+    expect(inTheAir()).toBe(SKY_BUBBLES.length)
+  })
+
+  it('keep a bubble that was being held, when the browser takes the touch away later', () => {
+    browser()
+    bubbles()
+    fireEvent.pointerDown(sky(), at(0.97, 0.92))
+    /* held for longer than a scroll takes to declare itself: this one was being played with */
+    frames(TAKEN_BACK + 0.15)
+    fireEvent.pointerCancel(sky(), at(0.97, 0.6))
+    frames(0.1)
+    expect(inTheAir()).toBe(SKY_BUBBLES.length + 1)
+    /* and it was let go, not left on the finger: seven presses clear the sky */
     const pop = screen.getByRole('button', { name: 'Pop one' })
     for (let i = 0; i < SKY_BUBBLES.length + 1; i++) fireEvent.click(pop)
     frames(POP_TIME + 0.1)
     expect(inTheAir()).toBe(0)
+  })
+
+  it('leave a burst that has finished alone: a bubble does not come back from nowhere', () => {
+    browser()
+    bubbles()
+    const first = SKY_BUBBLES[0]
+    fireEvent.pointerDown(sky(), at(first.x, first.y))
+    frames(POP_TIME + 0.1)
+    fireEvent.pointerCancel(sky(), at(first.x, first.y - 0.4))
+    frames(0.1)
+    expect(inTheAir()).toBe(SKY_BUBBLES.length - 1)
+  })
+
+  it('answer only the finger that started the press', () => {
+    browser()
+    bubbles()
+    const one = (fx: number, fy: number) => ({ ...at(fx, fy), pointerId: 1 })
+    const two = (fx: number, fy: number) => ({ ...at(fx, fy), pointerId: 2 })
+    fireEvent.pointerDown(sky(), one(0.97, 0.92))
+    frames(0.1)
+    /* a second finger: the first one's bubble is let go, and a new one is on the second */
+    fireEvent.pointerDown(sky(), two(0.03, 0.06))
+    frames(0.1)
+    /* the first finger wanders off across the sky and lifts. Neither is the second's business. */
+    fireEvent.pointerMove(sky(), one(0.5, 0.95))
+    fireEvent.pointerUp(sky(), one(0.5, 0.95))
+    frames(0.1)
+    expect(inTheAir()).toBe(SKY_BUBBLES.length + 2)
+    /* still held: "Pop one" leaves a bubble on a finger alone, so with every other one popped
+       it is the one left */
+    const pop = screen.getByRole('button', { name: 'Pop one' })
+    for (let i = 0; i < SKY_BUBBLES.length + 2; i++) fireEvent.click(pop)
+    frames(POP_TIME + 0.1)
+    expect(inTheAir()).toBe(1)
+    /* and still where the second finger put it, not where the first one went: once it is let
+       go, a tap in that corner lands on it and bursts it — a tap on empty sky would blow another */
+    fireEvent.pointerUp(sky(), two(0.03, 0.06))
+    fireEvent.pointerDown(sky(), one(0.03, 0.06))
+    fireEvent.pointerUp(sky(), one(0.03, 0.06))
+    frames(POP_TIME + 0.1)
+    expect(inTheAir()).toBe(0)
+  })
+
+  it('do one thing for one tap: the click that follows a press is not a second press', () => {
+    browser()
+    bubbles()
+    /* a tap is three events to a browser. The first two blew a bubble and let it go; a click
+       that pressed the sky again would land on that very bubble and burst it. */
+    const spot = at(0.97, 0.92)
+    fireEvent.pointerDown(sky(), spot)
+    fireEvent.pointerUp(sky(), spot)
+    fireEvent.click(sky(), spot)
+    frames(0.1)
+    expect(inTheAir()).toBe(SKY_BUBBLES.length + 1)
+  })
+
+  it('are played with the main button only: a right-click is the browser’s', () => {
+    browser()
+    bubbles()
+    const first = SKY_BUBBLES[0]
+    fireEvent.pointerDown(sky(), { ...at(first.x, first.y), button: 2 })
+    fireEvent.pointerUp(sky(), { ...at(first.x, first.y), button: 2 })
+    fireEvent.pointerDown(sky(), { ...at(0.97, 0.92), button: 1 })
+    fireEvent.pointerUp(sky(), { ...at(0.97, 0.92), button: 1 })
+    frames(POP_TIME + 0.1)
+    expect(inTheAir()).toBe(SKY_BUBBLES.length)
+    /* the control: the same two presses with the main button burst one and blow one */
+    fireEvent.pointerDown(sky(), { ...at(first.x, first.y), button: 0 })
+    fireEvent.pointerUp(sky(), { ...at(first.x, first.y), button: 0 })
+    frames(POP_TIME + 0.1)
+    expect(inTheAir()).toBe(SKY_BUBBLES.length - 1)
   })
 
   it('let go of a bubble whose finger never lifted, when the next press comes', () => {
@@ -356,9 +474,62 @@ describe('the bubbles, with a keyboard', () => {
     frames(POP_TIME + 0.1)
     expect(inTheAir()).toBe(SKY_BUBBLES.length)
   })
+
+  it('show the pop on a sky that had been left alone, before the sky fills back up', () => {
+    browser()
+    bubbles()
+    const pop = screen.getByRole('button', { name: 'Pop one' })
+    for (let i = 0; i < SKY_BUBBLES.length; i++) fireEvent.click(pop)
+    /* left alone, the sky fills to its company and sits there: quiet for longer than it waits
+       before making a bubble of its own */
+    frames(12)
+    expect(inTheAir()).toBe(COMPANY)
+    frames(4)
+    expect(inTheAir()).toBe(COMPANY)
+    /* now one press. The sky is under its company and has been quiet, so without the press
+       counting as company the sky blew one back the very next frame, and the number under it
+       never moved: the button looked as if it did nothing. */
+    fireEvent.click(pop)
+    frames(POP_TIME + 0.1)
+    expect(inTheAir()).toBe(COMPANY - 1)
+    /* and it does still fill back, a moment later */
+    frames(3)
+    expect(inTheAir()).toBe(COMPANY)
+  })
+
+  it('say the same thing twice when the same thing happens twice', () => {
+    browser()
+    bubbles()
+    const status = screen.getByRole('status')
+    const pop = screen.getByRole('button', { name: 'Pop one' })
+    for (let i = 0; i < SKY_BUBBLES.length; i++) fireEvent.click(pop)
+    fireEvent.click(pop)
+    expect(status.textContent).toBe('Nothing to pop.')
+    /* a screen reader announces a CHANGE. The same words written over themselves are no change,
+       so each announcement is a new element even when it reads the same. */
+    const first = status.firstElementChild
+    expect(first).not.toBeNull()
+    fireEvent.click(pop)
+    expect(status.textContent).toBe('Nothing to pop.')
+    expect(status.firstElementChild).not.toBe(first)
+    /* and there is only ever the one, or the whole history would be read out */
+    expect(status.childElementCount).toBe(1)
+  })
 })
 
 describe('the bubbles, for a visitor who asked for less motion', () => {
+  /**
+   * A tap, as a browser reports one: the press, the lift, and then the click.
+   * ⚠️ ALL THREE, because that is what arrives. A test that sent only the click would pass a
+   * sky that acted on the press as well and so did everything twice — set a bubble down on the
+   * press and burst that same bubble on the click, which to a visitor is a sky that ignores them.
+   */
+  const tap = (spot: ReturnType<typeof at>) => {
+    fireEvent.pointerDown(sky(), spot)
+    fireEvent.pointerUp(sky(), spot)
+    fireEvent.click(sky(), spot)
+  }
+
   it('start no clock at all', () => {
     const asked = browser({ reduced: true })
     bubbles()
@@ -366,13 +537,13 @@ describe('the bubbles, for a visitor who asked for less motion', () => {
     expect(inTheAir()).toBe(SKY_BUBBLES.length)
   })
 
-  it('still work, at once: a press sets one down and a press on one takes it away', () => {
+  it('still work, at once: a tap sets one down and a tap on one takes it away', () => {
     const asked = browser({ reduced: true })
     bubbles()
-    fireEvent.pointerDown(sky(), at(0.97, 0.92))
+    tap(at(0.97, 0.92))
     expect(inTheAir()).toBe(SKY_BUBBLES.length + 1)
     const first = SKY_BUBBLES[0]
-    fireEvent.pointerDown(sky(), at(first.x, first.y))
+    tap(at(first.x, first.y))
     expect(inTheAir()).toBe(SKY_BUBBLES.length)
     fireEvent.click(screen.getByRole('button', { name: 'Blow a bubble' }))
     expect(inTheAir()).toBe(SKY_BUBBLES.length + 1)
@@ -380,6 +551,42 @@ describe('the bubbles, for a visitor who asked for less motion', () => {
     expect(inTheAir()).toBe(SKY_BUBBLES.length)
     /* and none of it by starting a clock */
     expect(asked).not.toHaveBeenCalled()
+  })
+
+  it('change nothing for a touch that turned out to be a scroll', () => {
+    /* with nothing animated a press changes the picture for good, so there is no taking it back:
+       the sky waits until the touch is a tap. A swipe is a down and a cancel, and never a click. */
+    browser({ reduced: true })
+    bubbles()
+    const first = SKY_BUBBLES[0]
+    fireEvent.pointerDown(sky(), at(first.x, first.y))
+    fireEvent.pointerCancel(sky(), at(first.x, first.y - 0.4))
+    fireEvent.pointerDown(sky(), at(0.97, 0.92))
+    fireEvent.pointerCancel(sky(), at(0.97, 0.6))
+    expect(inTheAir()).toBe(SKY_BUBBLES.length)
+    /* nor for a press that has not been let go yet */
+    fireEvent.pointerDown(sky(), at(0.97, 0.92))
+    expect(inTheAir()).toBe(SKY_BUBBLES.length)
+  })
+
+  it('settle the sky when less motion is asked for while a bubble is mid-burst', () => {
+    browser()
+    bubbles()
+    fireEvent.click(screen.getByRole('button', { name: 'Pop one' }))
+    frames(POP_TIME / 2)
+    /* half burst: painted, fading */
+    expect(alphas.some((a) => a > 0 && a < 1)).toBe(true)
+    alphas.length = 0
+    /* the site's own switch, flipped with the page open. The clock stops here. */
+    act(() => setMotionReduced(true))
+    /* so the sky is painted once more, with nothing caught half way… */
+    expect(alphas.length).toBeGreaterThan(0)
+    expect(alphas.filter((a) => a !== 1)).toEqual([])
+    expect(inTheAir()).toBe(SKY_BUBBLES.length - 1)
+    /* …and from here it is the still toy: the words say so, and a tap works at once */
+    expect(document.body.textContent).toContain(LAB.tryStill)
+    tap(at(0.97, 0.92))
+    expect(inTheAir()).toBe(SKY_BUBBLES.length)
   })
 
   it('are told how to play in words that are true for them', () => {

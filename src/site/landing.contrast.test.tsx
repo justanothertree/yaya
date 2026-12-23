@@ -153,6 +153,37 @@ function valueOf(declarations: string, property: string): string {
   return all[all.length - 1][2].trim()
 }
 
+/**
+ * How much a selector weighs — ids, then classes and the like, then tags — by the published
+ * rule (Selectors 4, §17). Of two rules that both apply, the heavier is the one obeyed.
+ * ⚠️ THROWS ON A SHAPE IT WAS NOT TAUGHT, for the reason `colour()` does: `:where()` weighs
+ * nothing and `:is(a, b)` weighs its heaviest part, and a guess at either is a wrong answer.
+ */
+function weight(selector: string): [number, number, number] {
+  const w: [number, number, number] = [0, 0, 0]
+  /* `:not(x)` weighs what is inside it and nothing for itself */
+  let s = selector.replace(/:not\(([^(),]*)\)/g, (_, inside: string) => {
+    weight(inside).forEach((n, i) => (w[i] += n))
+    return ' '
+  })
+  if (/[(),]/.test(s)) throw new Error(`weight() was not taught this: ${selector}`)
+  const take = (pattern: RegExp, into: 0 | 1 | 2) => {
+    s = s.replace(pattern, () => {
+      w[into]++
+      return ' '
+    })
+  }
+  take(/\[[^\]]*\]/g, 1)
+  take(/#[\w-]+/g, 0)
+  take(/\.[\w-]+/g, 1)
+  take(/::[\w-]+/g, 2)
+  take(/:[\w-]+/g, 1)
+  w[2] += s.split(/[\s>+~*]+/).filter(Boolean).length
+  return w
+}
+/** above zero when the first outweighs the second, zero when neither does */
+const outweighs = (a: number[], b: number[]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
+
 /** every color-mix(…) in a value, brackets and all */
 function mixesIn(value: string): string[] {
   const out: string[] = []
@@ -297,6 +328,28 @@ describe('the sums this file leans on', () => {
     expect(valueOf(declared('.lp-eyebrow'), 'text-transform')).toBe('uppercase')
     expect(() => declared('.no-such-thing')).toThrow(/no rule/)
   })
+
+  it('weighs a selector the way a browser does', () => {
+    /* the worked examples in the Selectors specification itself */
+    expect(weight('*')).toEqual([0, 0, 0])
+    expect(weight('li')).toEqual([0, 0, 1])
+    expect(weight('ul ol+li')).toEqual([0, 0, 3])
+    expect(weight('h1 + *[rel=up]')).toEqual([0, 1, 1])
+    expect(weight('ul ol li.red')).toEqual([0, 1, 3])
+    expect(weight('li.red.level')).toEqual([0, 2, 1])
+    expect(weight('#x34y')).toEqual([1, 0, 0])
+    expect(weight('#s12:not(foo)')).toEqual([1, 0, 1])
+    /* and the shapes these two sheets are written in */
+    expect(weight('a:not([class])')).toEqual([0, 1, 1])
+    expect(weight('.lp-step-art::before')).toEqual([0, 1, 1])
+    expect(weight("[data-theme='light'] .home-page")).toEqual([0, 2, 0])
+    expect(weight('#content:focus:not(:focus-visible)')).toEqual([1, 2, 0])
+    expect(() => weight(':is(a, b)')).toThrow(/not taught/)
+    expect(() => weight(':where(.a) b')).toThrow(/not taught/)
+    expect(outweighs([0, 3, 0], [0, 2, 9])).toBeGreaterThan(0)
+    expect(outweighs([0, 2, 1], [0, 2, 1])).toBe(0)
+    expect(outweighs([0, 9, 9], [1, 0, 0])).toBeLessThan(0)
+  })
 })
 
 describe.each(THEMES)('the front door in the %s theme', (theme) => {
@@ -394,15 +447,72 @@ describe.each(THEMES)('the front door in the %s theme', (theme) => {
   })
 })
 
+describe.each(THEMES)('a link in the middle of a sentence, in the %s theme', (theme) => {
+  /* WCAG 1.4.1: a link told from the words round it by colour alone has to be 3:1 against THEM,
+     as well as readable on the page. The ink is nowhere near that against muted text, so these
+     links are underlined, and that is asked of the cascade: index.css takes the underline off
+     every link on the site, and the question is who wins. */
+  it('is underlined, and a door or a button is not', () => {
+    const d = door(theme)
+    const line = (selector: string) =>
+      [...d.home.querySelectorAll(selector)].map((el) => getComputedStyle(el).textDecoration)
+    const inSentence = line('a:not([class])')
+    expect(inSentence.length).toBeGreaterThan(0)
+    expect([...new Set(inSentence)]).toEqual(['underline'])
+    /* the controls: the sheet that removes underlines is loaded and is obeyed where it should be */
+    expect([...new Set(line('a.demo-go'))]).toEqual(['none'])
+    expect([...new Set(line('a.btn'))]).toEqual(['none'])
+  })
+})
+
 describe('the ring round whatever has the keyboard', () => {
   /* ⚠️ FROM THE SHEET'S TEXT, because happy-dom computes no outline at all (asked: it answers ''
      for `outline` and `outline-color` on a focused button). So this holds the rule that sets the
      ring, and the ink it names is held to 4.5:1 above — well past the 3:1 a line needs. */
+  const RING = '.home-page.home-page :focus-visible'
+
   it('is drawn in the ink on this page, and not in the bare accent', () => {
-    expect(valueOf(declared('.home-page :focus-visible'), 'outline-color')).toBe('var(--lp-ink)')
+    expect(valueOf(declared(RING), 'outline-color')).toBe('var(--lp-ink)')
     expect(valueOf(declared('.lp-part:focus-visible'), 'outline')).toMatch(
       /^2px solid var\(--lp-ink\b/,
     )
+  })
+
+  it('outweighs every ring the site gives something that is on this page', () => {
+    /* ⚠️ THE RULE ABOVE CAN BE RIGHT AND STILL NOT BE THE ONE OBEYED. index.css gives several
+       controls a ring of their own in the bare accent — every door on this page among them —
+       and a rule of its that weighed as much as this page's would simply have won: same weight,
+       and which sheet a browser reads last is the bundler's business. That is how the first
+       version of this rule coloured the ring on a switch and on nothing else that mattered. */
+    const d = door('light')
+    const mine = weight(RING)
+    /** every rule in index.css that draws, colours or removes a ring on something focused */
+    const rivals = [...SITE.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => /:focus/.test(m[1]) && /(^|;)\s*outline(-color|-style|-width)?\s*:/.test(m[2]))
+      .flatMap((m) => atCommas(m[1]).map((selector) => ({ selector, ring: m[2].trim() })))
+    /* the sweep read the sheet: there are a couple of dozen of these across the site */
+    expect(rivals.length).toBeGreaterThan(15)
+    /** what the rule is about, once nothing is said about focus: who it could ever apply to */
+    const who = (selector: string) => {
+      const base = selector
+        .replace(/:not\(:focus-visible\)/g, '')
+        .replace(/:focus-visible|:focus-within|:focus/g, '')
+      return base === '' || /[\s>+~]$/.test(base) ? `${base}*` : base
+    }
+    const here = rivals.filter((r) => d.home.querySelector(who(r.selector)))
+    /* the control: the two this page is known to carry are found, and so is the site's default */
+    expect(here.map((r) => r.selector)).toEqual(
+      expect.arrayContaining([
+        ':focus-visible',
+        '.demo-go:focus-visible',
+        '.hag-board:focus-visible',
+      ]),
+    )
+    for (const r of here) {
+      expect(outweighs(mine, weight(r.selector)), `${r.selector} { ${r.ring} }`).toBeGreaterThan(0)
+      /* and none of them takes the ring away, which no colour could put back */
+      expect(r.ring, r.selector).not.toMatch(/outline(-style|-width)?\s*:\s*(none|0)\b/)
+    }
   })
 
   it('is never taken away on this page', () => {
