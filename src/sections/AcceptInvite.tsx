@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getSupabaseClient } from '../finance/client'
 import { site } from '../config/site'
-import { errText } from '../ui/errText'
+import { finishSignup, PENDING } from '../auth/finishSignup'
 
 /**
  * ⚠️ THE SENDER IS NAMED, not "your host".
@@ -67,6 +67,7 @@ export function AcceptInvite() {
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
+    if (!token) return
 
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
       setError('Username must be 3–20 characters: letters, numbers, or underscores only.')
@@ -89,46 +90,40 @@ export function AcceptInvite() {
 
     setSubmitting(true)
     try {
+      /* ⚠️ WHAT FINISHING NEEDS GOES ON THE ACCOUNT, because with email confirmation on there is
+         no session yet and this page is not where joining finishes: the app's sign-in listener
+         is (auth/finishSignup.ts). Nothing else carried the token across that gap. */
       const { data: signUpData, error: signUpErr } = await sb.auth.signUp({
         email,
         password,
-        options: shownAs ? { data: { full_name: shownAs } } : undefined,
+        options: {
+          /* the name goes on the account only when one was given: a blank kept there would be
+             read back on the first sign-in after confirming, and '' is not "no name" */
+          data: {
+            ...(shownAs ? { full_name: shownAs } : {}),
+            [PENDING.token]: token,
+            [PENDING.username]: username,
+          },
+        },
       })
       if (signUpErr) throw signUpErr
 
       if (signUpData.session) {
-        // Email confirmation disabled — signed in immediately
-        const { error: rpcErr } = await sb.rpc('complete_member_signup', {
-          p_token: token,
-          p_username: username,
-          p_display_name: shownAs,
-          p_contact_email: email,
+        // Email confirmation off — signed in already, so it finishes here, through the same
+        // step the sign-in listener uses: whichever asks first, it runs once.
+        const r = await finishSignup(sb, signUpData.session.user, {
+          token,
+          username,
+          displayName: shownAs,
+          email,
         })
-        if (rpcErr) throw rpcErr
-        // A leaderboard name was reserved for this member before they had an account (see
-        // player_registry). Claim it now so their existing Snake scores are theirs from the
-        // first sign-in, rather than sitting under a handle nobody owns. Best-effort: a
-        // failure here must never block finishing signup.
-        //
-        // ⚠️ But it is read. A refused call RESOLVES, and so does a dropped connection, so the
-        // catch this sat in saw nothing at all; and its note ("nothing reserved, or it's already
-        // claimed") described two answers that are not failures: both come back as null with no
-        // error. An error here is the claim not happening, and this page is never shown again —
-        // so the welcome says where to claim it by hand, and the console says why.
-        let claimWhy: string | null = null
-        try {
-          const { error: claimErr } = await sb.rpc('claim_my_reserved_snake_name')
-          if (claimErr) claimWhy = errText(claimErr)
-        } catch (e: unknown) {
-          claimWhy = errText(e)
-        }
-        if (claimWhy) {
-          console.warn('[invite] your Snake name was not claimed: ' + claimWhy)
-          setClaimFailed(true)
-        }
+        if (r.outcome === 'refused') throw new Error(r.why)
+        // ⚠️ A failed claim is read, not swallowed: this page is never shown again, so the
+        // welcome says where to claim the reserved Snake name by hand.
+        if (r.outcome === 'done' && r.claimWhy) setClaimFailed(true)
         setDone(true)
       } else {
-        // Email confirmation is on — user must confirm before profile can be saved
+        // Email confirmation on — it finishes on the first sign-in after confirming
         setNeedsConfirm(true)
       }
     } catch (e: unknown) {

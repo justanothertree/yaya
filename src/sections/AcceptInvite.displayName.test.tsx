@@ -21,7 +21,12 @@ const fake = {
       signUps.push(opts)
       return { data: { session: { user: { id: 'u-fox' } } }, error: null }
     },
+    updateUser: async () => ({ error: null }),
   },
+  /* joining finishes through finishSignup, which reads the profile first: a newcomer has none */
+  from: () => ({
+    select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+  }),
   rpc: (fn: string, args?: unknown) => {
     calls.push({ fn, args })
     if (fn === 'get_invite_by_token')
@@ -32,8 +37,11 @@ const fake = {
 vi.mock('../finance/client', () => ({ getSupabaseClient: () => fake }))
 
 const { AcceptInvite } = await import('./AcceptInvite')
+const { forgetFinished } = await import('../auth/finishSignup')
 
 beforeEach(() => {
+  /* every test signs the same 'u-fox' up, and a page finishes an account only once */
+  forgetFinished()
   calls = []
   signUps = []
   window.location.hash = '#accept?token=tok-81'
