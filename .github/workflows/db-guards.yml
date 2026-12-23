@@ -4,7 +4,8 @@ name: db guards
 # supabase/tests/lab-nudge-guards.sql, then the profile page version checks and race, then the chat
 # songs checks, then the phone alerts checks, then the cron log trim checks, then the Lounge presence
 # id checks, then the map compare-and-swap checks and race, then the library body size checks, then
-# the database speed tidy-up checks, against a throwaway local database on every push.
+# the database speed tidy-up checks, then the Chronicle branch checks, then the Snake name-in-any-case
+# checks, against a throwaway local database on every push.
 #
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
@@ -632,6 +633,72 @@ jobs:
             echo "::error title=The rollback is not a way back::see above"; exit 1
           fi
           echo "rolled back: the readers are production's again, and nothing the draft made is left"
+
+      # ⏸ DRAFT, NOT APPLIED: a Snake name in any case (docs/2026-12-21-a-name-in-any-case.DRAFT.sql,
+      # OPEN-DECISIONS §36a). citext's `=` lives in `extensions`, so under a pinned `public` search
+      # path submit_score compared names case-sensitively against a case-insensitive unique index —
+      # an HTTP 400 for a name differing only in case from a registered one — and rename_my_handle
+      # could not find the type at all. ⚠️ `db reset` builds from the 4 Nov dump, which holds both
+      # functions as production has them, so TODAY's functions are asked first and the test must
+      # go red for its own reason. Then the draft is loaded and it must pass. Then wrong versions
+      # made from the draft inside the test's transaction, each of which must go red for its own
+      # reason (a replace that changed nothing fails the step). Then the rollback, which must give
+      # back both functions byte for byte.
+      - name: Run the Snake name-in-any-case checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          D=docs/2026-12-21-a-name-in-any-case.DRAFT.sql
+          R=docs/2026-12-21-a-name-in-any-case.ROLLBACK.sql
+          T=supabase/tests/a-name-in-any-case.sql
+          SS="'public.submit_score(text,integer,text,integer,integer,timestamptz)'::regprocedure"
+          RN="'public.rename_my_handle(text)'::regprocedure"
+          md5s() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select md5(pg_get_functiondef($SS)) || ' ' || md5(pg_get_functiondef($RN))"; }
+          before="$(md5s)"
+
+          # 1. today's functions: red, and for this file's reason
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T" > /tmp/nc.out 2>&1; then
+            echo "::error::the name-in-any-case test passed today's functions, so it cannot see the bug"; exit 1
+          fi
+          if ! grep -q 'A NAME IN ANY CASE FAILED' /tmp/nc.out; then
+            echo "::error::today's functions went red, but not for that:"; cat /tmp/nc.out; exit 1
+          fi
+          echo "RED as it should be: today's functions"; grep -h -A16 'A NAME IN ANY CASE FAILED' /tmp/nc.out | head -18
+
+          # 2. the draft: green
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T"
+
+          # 3. wrong versions of the draft, each made inside the transaction the test rolls back
+          for wrong in text-compare no-guard rename-bare; do
+            case "$wrong" in
+              text-compare) fn="$SS"; from="'operator(extensions.=) v_name::extensions.citext'"; to="'= v_name::extensions.citext'" ;;
+              no-guard)     fn="$SS"; from="E'  if v_player_id is null then\\n    return null;\\n  end if;\\n\\n'"; to="''" ;;
+              rename-bare)  fn="$RN"; from="'set player_name = v_new::extensions.citext'"; to="'set player_name = v_new::citext'" ;;
+            esac
+            sql="do \$w\$ declare v text := pg_get_functiondef($fn); w text; begin w := replace(v, $from, $to); if w = v then raise exception 'NAME CASE PERTURBATION CHANGED NOTHING'; end if; execute w; end \$w\$;"
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f "$T" > /tmp/nw.out 2>&1; then
+              echo "::error::the name-in-any-case test passed a wrong version: $wrong"; exit 1
+            fi
+            if ! grep -q 'A NAME IN ANY CASE FAILED' /tmp/nw.out; then
+              echo "::error::the wrong version '$wrong' went red for some other reason:"; cat /tmp/nw.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -h -A6 'A NAME IN ANY CASE FAILED' /tmp/nw.out | head -8
+          done
+          if [ "$(md5s)" = "$before" ]; then
+            echo "::error::the draft is not in place after the wrong versions rolled back"; exit 1
+          fi
+
+          # 4. the rollback gives back both functions, byte for byte
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$R"
+          after="$(md5s)"
+          if [ "$after" != "$before" ]; then
+            echo "before: $before"; echo "after:  $after"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          echo "rolled back: submit_score and rename_my_handle are today's again"
 
       - name: Stop the database
         if: always()
