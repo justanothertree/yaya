@@ -1551,14 +1551,15 @@ describe('your own page’s audience', () => {
     render(<Fresh authed />)
     await settle()
     expect(below()).toEqual({ circuits: true, movies: true })
-    expect(screen.getByText(/^Nothing on your page yet/)).toBeTruthy()
+    /* the page has blocks on it, so the line names what is missing without calling it empty */
+    expect(screen.getByText(/^Not on your page yet/)).toBeTruthy()
     /* Activity at Friends: a member who is not one is sent neither, so there is nothing to name */
     pick('Members')
     await settle()
     expect(below()).toEqual({ circuits: false, movies: false })
     expect(note()).not.toMatch(/Circuits|Movies/)
     /* the owner's own words for what the page lacks are not part of anybody else's view */
-    expect(screen.queryByText(/^Nothing on your page yet/)).toBeNull()
+    expect(screen.queryByText(/^No(t|thing) on your page yet/)).toBeNull()
     pick('Friends')
     await settle()
     expect(below()).toEqual({ circuits: false, movies: false })
@@ -2075,5 +2076,59 @@ describe('the People list belongs to the session that read it', () => {
     theirs.release(ok([{ username: 'dee', name: 'Dee', is_friend: false }]))
     await settle()
     expect(within(card(/People/) as HTMLElement).getByText('Dee')).toBeTruthy()
+  })
+})
+
+/* Gemini, 21 Dec: "Nothing on your page yet — no circuits yet, no ratings yet, no Snake score"
+   under a page full of blocks. The line counts three cards and nothing else, so a page of songs
+   and drawings read as empty. */
+describe('the line under the page', () => {
+  const ME = { ...BO_FIELDS(), is_me: true }
+  const BIO = {
+    id: 'b',
+    block_type: 'bio',
+    size: 'half',
+    config: { text: 'Hi' },
+    visibility: 'members',
+  }
+  const line = () =>
+    screen.queryByText(/^(Nothing|Not) (on your page|here) yet — /)?.textContent ?? null
+
+  it('calls your page empty only when nothing on it draws', async () => {
+    answers.get_member_profile = [ok(ME)]
+    answers.get_profile_blocks = [ok([])]
+    render(<Profile authed />)
+    await settle()
+    expect(line()).toBe(
+      'Nothing on your page yet — no circuits yet, no ratings yet, no Snake score — go set one.',
+    )
+  })
+
+  it('with a block on it, names what is missing without calling the page empty', async () => {
+    answers.get_member_profile = [ok(ME)]
+    answers.get_profile_blocks = [ok([BIO])]
+    render(<Profile authed />)
+    await settle()
+    expect(screen.getByText('Hi')).toBeTruthy()
+    expect(line()).toBe(
+      'Not on your page yet — no circuits yet, no ratings yet, no Snake score — go set one.',
+    )
+  })
+
+  /* the blocks area is not drawn at all for a page of unfinished blocks — see ProfileBlocksView */
+  it('a page of only empty blocks is still a page with nothing on it', async () => {
+    answers.get_member_profile = [ok(ME)]
+    answers.get_profile_blocks = [ok([{ ...BIO, config: {} }])]
+    render(<Profile authed />)
+    await settle()
+    expect(line()).toMatch(/^Nothing on your page yet — /)
+  })
+
+  it('signed out, a published page with blocks is not "nothing here"', async () => {
+    answers.get_public_profile = [ok({ ...BO, blocks: [{ ...BIO, visibility: 'public' }] })]
+    render(<Profile authed={false} />)
+    await settle()
+    expect(screen.getByText('Hi')).toBeTruthy()
+    expect(line()).toMatch(/^Not here yet — /)
   })
 })

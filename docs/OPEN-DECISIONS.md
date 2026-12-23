@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -2253,12 +2253,12 @@ was low until the Wednesday reset, so every build here waits for the week after.
 1. **`complete_member_signup` does not run for a member who joins by email confirmation.** It is
    called only in AcceptInvite's immediate-session branch, so somebody who confirms by email never
    completes signup, whatever room they land on. It predates this work; it was found while building
-   §30a (#533).
+   §30a (#533). ✅ **BUILT 16 Dec 2026, #561**; what it left open is §35.
 
 **Then, in no particular order:**
 
 2. **The suspended redirect does not cover Feed, Chat or Chronicle** (§30a, item (e) of #533). It
-   should.
+   should. ✅ **BUILT, merged 18 Dec 2026 (#559).**
 3. **The Visualiser stays connected to the Instrument after you leave it** (§30e, #537). The
    instrument's tap is registered by the first note played anywhere and stays until the Instrument
    room unmounts, so after a note on another page the Visualiser reads as playing over silence and
@@ -2375,6 +2375,338 @@ Check B matched all five texts CI built, the grants, and an empty, deny-all `chr
 with nothing filed. Production's md5 of what it ran is the record file's body. No member can make
 a branch until Part 4's writers ship, so nobody sees a change yet. Next: Part 4, the branch
 management RPCs, with `chronicle_branch_set_private` last and on its own.
+
+---
+
+## 35. The 16 Dec queue: what building it left open (16 Dec 2026)
+
+Part 1 of the queue in §33: `complete_member_signup` for somebody who joins while email
+confirmation is on. **Nobody was affected.** Measured read-only on 16 Dec: all 15 accounts were
+confirmed the moment they were made, so confirmation is off in production and no account has ever
+taken that path. The two accounts with no redeemed invite are the admin's and one made in June,
+before invites existed. Both have their profile, and no backfill or migration is needed. The fix
+makes the path work for the day confirmation is switched on: signing up leaves the invite on the
+account, and the first sign-in after confirming finishes it, once (`src/auth/finishSignup.ts`).
+
+### 35a. An invite refused at the first sign-in after confirming — ⏸ PARKED 18 Dec
+
+If the invite lapses between signing up and following the emailed link, the redemption is refused.
+The account then exists, signed in, with no profile, no role and no friend. It stays pending, so
+the next sign-in after the invite is reopened finishes it. But nothing on screen says so: only the
+console does.
+
+**A second way in: a username somebody else holds.** `profiles.username` is unique, and nothing
+checks it before the account is made, so a name taken before the link is followed is refused at
+that first sign-in. Unlike a lapsed invite, nothing fixes it: the username is the one noted at
+signup, so every later sign-in asks again with the same name. Checking the name at signup would
+say whether a member exists under it, which §3 of CLAUDE.md rules out. (The immediate path has the
+same refusal today, and before this change it was not retried either.)
+
+**The ask:** leave it (neither can happen while confirmation is off); **or** a one-line notice on
+sign-in that says which it was, with a way to pick another username for the second (recommended if
+confirmation is ever switched on).
+
+⏸ **PARKED BY EVAN, 18 Dec 2026:** email confirmation is off in production, so neither can happen
+today. Left here for when the sign-up flow is next looked at.
+
+### 35b. A Snake name not claimed, on the confirmation path — ⏸ PARKED 18 Dec
+
+On the immediate path, a failed claim of a reserved Snake name is said on the welcome page. On the
+confirmation path there is no welcome page, so it is only in the console.
+
+**The ask:** leave it; **or** say it in Account the first time it is opened (recommended only
+alongside 35a).
+
+⏸ **PARKED BY EVAN, 18 Dec 2026,** with 35a and for the same reason.
+
+### 35c. A suspended member and the two rooms a visitor may read — ✅ DECIDED 18 Dec: keep
+
+Found while building Part 2, the suspended redirect for Feed, Chat and Chronicle. The redirect has
+always sent a suspended account home from the Circuit and from Investments. Both rooms are now
+also open to somebody signed out: the Circuit's public face, and Investments' demo. So a paused
+member is shut out of two rooms that signing out would show them. The test in
+`src/nav/places.test.ts` names both rooms as the known exceptions rather than assuming either way.
+
+**The ask:** keep it (recommended; a paused account sees nothing that looks like membership, and
+nothing is exposed either way); **or** let a suspended member see the visitor version of those two
+rooms, which means each room rendering its signed-out face for them.
+
+✅ **DECIDED BY EVAN, 18 Dec 2026: keep.** A suspended account is sent home from the Circuit and
+Investments as from every other members' room. The test's note says so now, rather than calling it
+open.
+
+---
+
+## 36. Snake: the run that said "Score saved!" over a 400 (21 Dec 2026)
+
+Reported from a walk-through: `submit_score` answered HTTP 400, `null value in column "player_id" of
+relation "score_history"`, while the game said "Score saved!" with "Your rank: 28", and Today and
+My runs stayed empty. Both halves are fixed on `fix/snake-submit-score`; the database half is a
+draft, not applied.
+
+**The cause.** `player_registry.player_name` is `citext`, and citext's `=` lives in the
+`extensions` schema. `submit_score` pins its search path to `public`, so it never sees that
+operator and compares names as text, case-sensitively, against an index that is
+case-insensitive. A name that differs from a registered one only in case is not found, its
+insert is refused as a duplicate, the fallback misses it the same way, and the history insert
+fails on a null player. Measured read-only in production on 21 Dec: under `search_path = public`,
+`'Abc'::extensions.citext = 'abc'::extensions.citext` is false. The client then fell through to
+its copy on this device and told the run as saved.
+
+### 36a. Apply the name-in-any-case draft — ⏸ needs Evan's yes
+
+`docs/2026-12-21-a-name-in-any-case.DRAFT.sql` names the operator's schema in `submit_score`'s two
+lookups, refuses cleanly if a run still has no player, and fixes `rename_my_handle` the same way.
+**That one is worse than Snake: it casts to `citext` under `search_path = public, pg_temp`, where
+the type cannot be found, so every handle rename raises `type "citext" does not exist`.** Measured
+read-only: under that search path, `select 'x'::citext` is that error. db guards asks today's
+functions (red), the draft (green), three wrong versions of the draft (each red for its own
+reason) and the rollback (both functions back byte for byte), in its throwaway database.
+
+The draft edits the live text and refuses if the text is not what it expects, so it cannot
+half-apply over a function that has moved on. Until it is applied, the game now says "Score not
+saved — the board refused it." for this case instead of "Score saved!".
+
+**The ask:** apply it (recommended).
+
+### 36b. Other functions with the same shape — none found
+
+Swept read-only on 21 Dec: every public function whose search path does not include `extensions`
+and whose body compares `username` or `player_name` with `=`, `<>`, `!=` or `in`. Three matched:
+`submit_score` and `rename_my_handle` (both in the draft), and `finalize_round_rpc`, whose only
+match is an assignment in an `on conflict … do update set`, not a comparison. Nothing to decide;
+the query is in the PR body for whoever adds the next one.
+
+### 36c. The chosen Mode in Snake's toolbar is tinted, not filled — default taken
+
+§33 item 5 asked for the chosen Mode to stop looking like Play and Restart. In the toolbar a
+chosen option is now the accent mixed into the control background, with an accent edge and the
+page's own text; actions keep the solid fill, and an unchosen option keeps the hollow 0.7. The
+side panel has no actions in it, so its options keep the fill. **The ask:** keep it, or name
+another look.
+
+### 36d. What a declined run and a saved run's rank say — default taken
+
+Found in review of this branch. Both problems predate it, but both are the same kind of claim this
+branch exists to remove.
+
+- **A null from `submit_score` was always told as "that name belongs to a member".** The function
+  answers null for every refusal it chooses itself, including the hourly caps (40 a name, 200 for
+  the whole board). It now reads "Score not saved. If "Zed" is a member's name, sign in as them to
+  post under it." The reason a person can act on is offered as an "if", and never asserted.
+- **"Your rank: N" was asked of the tab being viewed, not the board the run was filed on.** For a
+  save below your own best, it named a place for a run the board does not show. It is now asked of
+  the filed board and reads "This run would place #N", with "on the race board" added when that is
+  not the tab open.
+
+**The ask:** keep these, or give the server distinct answers for the caps (a code or a raised
+reason) so the words can say which one it was. That would be a function change, so it would need
+its own draft.
+
+---
+
+## 37. Invites: an optional display name, and who each account was invited for (21 Dec 2026)
+
+On `feat/invite-display-name`. The invite page asks for a **Display name (optional)**, with one
+line under it: "Shown on your profile and in chat. Leave it blank to go by your username." A
+blank is sent as null. Admin → Members shows the invite's "Who's this for?" label beside a member
+whose name does not already say it, and read-only in their edit card.
+
+**Swept before deciding a blank was safe** (every place a member's name is shown, client and SQL,
+each finding checked a second time). Every member-facing name already falls back to the username
+when `first_name` is null: profiles (signed in and public), the menu, chat, calls, presence and
+the Circuit board a member makes for themselves. What breaks is an EMPTY STRING. Those fallbacks
+are `coalesce`/`??`, which take `''` as a name and draw nothing, and `complete_member_signup`
+stores whatever it is given. So the page sends null and never `''`, and a name of only spaces is
+blank too.
+
+### 37a. Admin lists show an email prefix for a member with no name — left as is
+
+`list_members` returns `coalesce(first_name, split_part(email, '@', 1))`. For a nameless member,
+Admin → Members and the Investments member picker show the login email's local part where a name
+would be. It is admin-only (the function raises for anybody else) and repeats the email already
+on the row, so nothing is exposed. It is still a fallback to the wrong thing. Fixing it is a
+one-line `create or replace` (return the name or null, and let the client say `@username`), so
+it needs its own draft and Evan's yes.
+
+**The ask:** draft it, or leave it.
+
+### 37b. `complete_member_signup` stores the name raw — optional hardening
+
+`update_my_profile` stores `nullif(btrim(p_first_name), '')`, but `complete_member_signup` does
+not. The page sends null for a blank now, so this only matters for a caller that is not the page.
+Same shape as 37a: a small draft if wanted.
+
+### 37c. With #561: its email-confirm path fills a blank name with the username — ✅ DONE 22 Dec 2026
+
+`finishSignup` on `fix/signup-on-email-confirm` set `displayName: text(meta.full_name) ?? username`.
+This branch sends no `full_name` for a blank, so after both merge, a member who confirms by email
+would get their username stored AS their first name. That looks the same on screen, but it is a
+name they did not give, and it shows as filled in their own settings. Whichever merges second
+should make that `text(meta.full_name)` (null). Email confirmation is off in production, so
+nobody reaches that path today.
+
+✅ **Done in the merge of 22 Dec 2026.** #561 merged first, so this branch took it on when main was
+merged in: `pendingOf` reads the name as `text(meta.full_name)` and `Pending.displayName` may be
+null. The page writes `full_name` to the account only when a name was given, always beside the
+invite token and username the confirm path needs, and hands `finishSignup` the same trimmed-or-null
+value on the other path. `AcceptInvite.confirm.test.tsx` has the blank and spaces-only cases for
+the confirm path; each new case was made to fail once (the fallback put back, the name stored
+unconditionally, the raw field passed, the token left off).
+
+---
+
+## 38. Gemini's UI pass: four calls made on the way (21 Dec 2026)
+
+Part 4 of the 21 Dec overnight queue, on `fix/gemini-ui-polish`. §35–§37 are on #561, #566 and
+#570, which this branch does not contain. Each call below has a default already built. A word from
+Evan changes it.
+
+**38a. The minion steps aside rather than moving to a free spot.** It now asks what is under its
+corner. When that is something a person can press (a button, link, field, slider or tab), it
+slides off the edge until the corner is clear. This covers the five rooms Gemini named, and any
+other. It also stands one gap above Back to top while that shows, because on a long desktop page
+the corner is otherwise empty.
+
+- What this costs on a phone: at 375 the page's own controls run under the corner at most scroll
+  positions. The minion is out of sight in Instrument, Paint and the Circuit until you reach a
+  clear stretch.
+- Measured in the pane before the fix, with a 157 px Blob:
+  - 1440: on Chat's Send and message box, Paint's Tools and ⛶, and the Circuit's GitHub and
+    LinkedIn links.
+  - 375: on Instrument's Capture, Paint's swatches and the Circuit's inputs.
+- After the fix: wherever it stayed, nothing pressable was under it.
+- The alternatives are a smaller minion on phones, or a tab on the edge that brings it back.
+  **Default: step aside.** Say if it should shrink on phones instead.
+
+**38b. Ratings → Pool keeps the circuit picker, switched off.** The picker was left out of the Pool
+on purpose, because a pool has its own audience and the picker does nothing there. Gemini read its
+vanishing as a fault, and the queue asked to keep it.
+
+- **Default:** it stays on the title line on both tabs. On the Pool it is disabled, and the line
+  under it reads "Pools aren't sorted by circuit — each one has its own people", in plain text a
+  phone can read.
+- The other reading, an enabled picker on the Pool that changes the circuit shared with Reviews and
+  the Circuit, would be a control that visibly does nothing. That is why it was hidden.
+
+**38c. A silent visualiser says "♪ Moves when music plays".** Evan's page opens with a Visualiser
+block, members only. With nothing playing it drew nothing, which Gemini saw as an empty dark card
+under the header.
+
+- The loop is still stopped while it is silent; only a caption was added.
+- The caption leaves once a sound is heard, and returns about a second after the quiet settles.
+- **Default wording above.** Another option is to draw the block's own art still, when it has some.
+
+**38d. A mirror match names the side, and only a mirror match does.** It reads "Neon Bot (P1) wins",
+or "(P2)", or "(CPU)" when the machine plays. Two different names already say who won, so they stay
+"Clawbert wins".
+
+- An online bout uses seat order, which both machines share, so both screens agree.
+- **Default: tag only on a tie of names.** Say if every win line should carry the tag.
+
+---
+
+## 39. The rest of §33's Main queue: #531, #534 and #536 (21 Dec 2026)
+
+Items 6, 7 and 8 of §33 are built on `fix/main-backlog`. §35 to §38 are on their own branches, so
+this section may land before them.
+
+- **6, "· also in this browser" in either case (#531).** Built as decided. The mark is now the same
+  case-insensitive match as the question.
+- **7, the two park bugs (#534).** Both reproduced in `src/park/ParkRoom.engine.test.tsx` before
+  any fix. A creature's 3rd win reconnected the relay (joins 2, leaves 1), and a boss-picker
+  change restarted the frame loop (installs 2, cancels 1). Both are fixed.
+- **8, the relay's delete by name (#536).** Guarded with `server/lib/forgetRoom.mjs`. On the real
+  relay the gap it guards is zero wide today: the room is removed as soon as a save starts. See
+  the commit.
+
+**Open, with the default taken:**
+
+- **39a. A slot earned mid-walk still restarts the frame loop once.** It no longer touches the
+  relay, but `myMoves` and `myTraits` change with the budget and are the loop's deps. The loop
+  clock restarts, so the wanderers jump once. _Default: left alone._ It is cosmetic and rare
+  (five times in a creature's life). Fixing it means moving the moves, kit and casts behind refs
+  as well, which fits the ParkRoom split better than this branch.
+- **39b. The earned jump, glide and weight reach you where you stand, verified by reading only.**
+  The effect that gives them to your current creature has no test. The frame loop never runs in
+  happy-dom, and earning a slot in `#dev-park` takes a creature with more than four parts and
+  three wins. Worth one look in `#dev-park`: a winged creature on its 3rd win should glide at once.
+
+---
+
+## 40. Paint's morph studio: what it does, and three calls taken by default (22 Dec 2026)
+
+Wave 2, Part 1, on `feat/paint-morph`. 〰 Morph sits beside 🎬 Frames. It takes the room over the
+way 🗺 Make a map does and tweens between the drawing's own animation frames (`loopFrames`, so a
+frame named as a pose is left out), or between three built-in examples when there are fewer than
+two. It previews with a scrubber, ▶/⏸, Loop / Ping-pong / Once, a speed (2–30 fps), the in-betweens
+per pair (1–24, capped so a morph never passes 120 pictures), and ease in and out. It saves a GIF
+through the same paper, painter and encoder as ⤓ Download. Lines pair by layer, then in the order
+they were drawn; a line with no partner fades and draws itself in or out.
+
+On the way it found that **every GIF the paint room and the pets room ever exported was on black**,
+and every PNG lost its paper colour: the exporter laid the paper and then called a painter whose
+first line clears the canvas. The paper now goes underneath after the painting
+(`destination-over`, which also keeps rubbed-out paint showing the paper). Measured in the pane
+before and after.
+
+- **40a. The morph never writes into the drawing.** It is a preview and a GIF. The obvious next
+  step is "make these real frames", which would let a morph be kept, published and walked as a
+  creature. Not built, because the in-betweens multiply strokes (thirty strokes over sixty frames
+  is 1,800 of a drawing's 4,000), would go to everybody drawing together, and need an undo story.
+  _Default taken: preview and GIF only._ Say if you want "Make these frames" and it is a follow-up.
+- **40b. A straight rotation shrinks in the middle.** Points move in straight lines, so a line
+  turned 90° between two keys is shorter halfway. Fixing that means matching by angle as well
+  as position, which is a different tween. _Default taken: straight-line motion._ Adding a key in
+  the middle is the workaround, and it is the same advice any tweening tool gives.
+- **40c. A "Once" GIF still loops.** Viewers and chat apps loop GIFs whatever the file asks, so
+  its last key is held for 1.4 s (the hold a Replay GIF already uses) rather than trying for a
+  file that plays once. _Default taken: hold, then loop._
+- **40d. A morph GIF is capped by the memory it needs, not only by its count.** The encoder keeps
+  two bytes a pixel per picture until it finishes, so 120 pictures at Big is 46MB on wide paper
+  and 175MB on Phone 9:16. Past 96MiB (the frames GIF's own worst case, 87MB, with a little room)
+  ⤓ Save GIF steps down and asks for a smaller size or fewer in-betweens. _Default taken: refuse
+  and say so._ Thinning the pictures or encoding in pieces are both possible; neither is built.
+
+---
+
+## 41. What the first download holds, and what waits (22 Dec 2026, Wave 2 Part 2)
+
+Every room was already fetched on demand. What was left in the entry chunk was mostly the shell
+rendering nothing: a call dock with no call, a corner pet nobody had put out, and four dialogs and
+a form nobody had opened. Seven of those pieces now load when they are wanted:
+
+| Piece                                | When it loads now                                             | About how much left the entry |
+| ------------------------------------ | ------------------------------------------------------------- | ----------------------------- |
+| Call dock (with the call's chat)     | When a call starts. Prefetched on idle for anybody signed in. | 39 kB                         |
+| Corner pet (with the stroke painter) | When a pet is put out.                                        | 38 kB                         |
+| Music dock (with the synth)          | At first render, just after the entry runs instead of before. | 32 kB                         |
+| Appearance dialog                    | When opened. Prefetched on idle.                              | 19 kB                         |
+| Contact form                         | On the Contact page.                                          | 3.5 kB                        |
+| Keyboard help, bug report            | When opened. Prefetched on idle.                              | 2.6 kB, 2.3 kB                |
+
+The figures are attributed minified bytes from the entry's sourcemap. The built entry went from
+**442,100 to 307,177 bytes** (148,245 → 101,393 gzipped). Everything that has to run before the first
+render went from **843,354 to 708,431 bytes**, measured in the pane as the JS fetched before
+DOMContentLoaded on a cold home visit. Total JS after the page settles is about the same:
+**1,210,339 → 1,199,286 bytes, in 33 → 56 files**, because the idle prefetch still fetches most
+of it, just later. `scripts/boot-graph.test.mjs` keeps all seven out of the entry.
+
+Defaults taken, each easy to change:
+
+- **41a. The music dock is deferred, not gated.** It only appears once something is playing, but
+  what it watches (the synth's live voices) is a module store that the dock itself imports, so a
+  gate would have to import it anyway. It loads straight after the first render instead.
+- **41b. The call dock loads when a call starts**, and is prefetched on idle only for somebody
+  signed in, because nobody else can be in a call. The volume the dock used to apply when it
+  mounted is still applied at boot, by the gate.
+- **41c. A shell piece that fails to load costs only itself.** Before, a chunk that failed (an old
+  tab after a deploy, a dropped connection) would have reached main.tsx's last-resort boundary and
+  replaced the whole site. Now the call dock, the pet and the music dock disappear quietly, and a
+  dialog someone asked for shows "That didn't load" with Refresh and Close. Nothing is retried
+  beyond what lazyRetry already does, because `retryLazyPages()` would remount the room you are in.
+
+---
 
 ## 42. The client audit of Chat, Feed, Lounge, Circuit and Account (22 Dec 2026, Wave 2 Part 3)
 

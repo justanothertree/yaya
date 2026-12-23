@@ -9055,9 +9055,21 @@ a.cz-msg-author:focus-visible {
    block list came to 713px of mostly-black canvas. A block whose height is decided by whatever
    happens to sit beside it cannot be laid out. */
 .profile-visual {
+  position: relative;
   padding: 0;
   overflow: hidden;
   height: 12rem;
+}
+/* what a silent visualiser is for — see VisualBlock; without it the card is a blank box */
+.profile-visual-idle {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0.5rem;
+  text-align: center;
+  font-size: 0.85rem;
+  pointer-events: none;
 }
 .profile-block.profile-visual.is-small {
   height: 8rem;
@@ -9878,9 +9890,42 @@ a.cz-msg-author:focus-visible {
   bottom: calc(var(--bottom-guard, 0px) + 0.6rem);
   z-index: 600;
   pointer-events: none;
+}
+.pet-corner-body {
   display: flex;
   align-items: flex-start;
   gap: 0.1rem;
+  transition:
+    transform 0.25s ease,
+    opacity 0.25s ease;
+}
+/* ⚠️ STEPPED ASIDE: something a person can press is under the corner (PetCompanion, cornerClear).
+   The BODY slides off the edge and the frame stays put, because the frame is what the pet is
+   measured by — moving it would change the answer and bring the pet straight back. */
+.pet-corner.is-aside .pet-corner-body {
+  transform: translateX(calc(100% + 1rem));
+  opacity: 0;
+}
+.pet-corner.is-aside .pet-corner-poke,
+.pet-corner.is-aside .pet-corner-away {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-corner-body {
+    transition: none;
+  }
+}
+/* ⚠️ ONE GAP ABOVE BACK TO TOP, while it is there. It appears on every page scrolled far enough,
+   in this same corner; without this the pet would sit on it, step aside, and so be gone from
+   every long page on a desktop, where the corner is otherwise empty margin. The numbers are
+   .back-to-top's own: 14px and 44px on a desktop, 84px and 48px below 820. */
+:root:has(.back-to-top) .pet-corner {
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px) + 44px + var(--pin-gap, 0.75rem));
+}
+@media (max-width: 819.98px) {
+  :root:has(.back-to-top) .pet-corner {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px) + 48px + var(--pin-gap, 0.75rem));
+  }
 }
 /* ⚠️ AND IN A CALL, ONE GAP ABOVE THE DOCK, which the guard leaves out. The dock is centred, 92%
    of a phone's width and at z-index 900000 over the pet's 600: at 375 in a call of two the pet sat
@@ -9891,6 +9936,13 @@ a.cz-msg-author:focus-visible {
   bottom: calc(
     var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
       var(--pin-gap, 0.75rem)
+  );
+}
+/* in a call Back to top stands one gap above the dock, so the pet stands one gap above that */
+:root[data-in-call='1']:has(.back-to-top) .pet-corner {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem) + 48px + var(--pin-gap, 0.75rem)
   );
 }
 .pet-corner-poke {
@@ -13189,12 +13241,21 @@ a.cz-msg-author:focus-visible {
    The editor renders the real .profile-blocks-grid, so everything below is only
    the handles laid over it. Nothing here may change how a block SIZES, or the
    thing being composed would stop being the thing that gets published. */
+/* the editor's buttons: one wrapping row with a real gap — see the note in ProfileBlocks */
+.profile-editor-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
 /* the page's own shape, in the editor head — the one row there that is not about a block */
 .profile-pageshape {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
+  /* its own cluster: a label and six choices, set off from the buttons either side */
+  margin-inline: 0.4rem;
 }
 .profile-pageshape .btn {
   font-size: 0.78rem;
@@ -17800,12 +17861,119 @@ a.cz-msg-author:focus-visible {
    it was correct, and the panel stayed on screen. Specificity has to MATCH the rules it is
    overruling, not merely exist. */
 .paint-wrap.is-mapping .paint-tools-panel,
-.paint-wrap.is-mapping .paint-shape-row {
+.paint-wrap.is-mapping .paint-shape-row,
+.paint-wrap.is-morphing .paint-tools-panel,
+.paint-wrap.is-morphing .paint-shape-row {
   display: none;
 }
 /* the way out, on its own line and where the eye already is — just above the map */
 .paint-map-close {
   justify-self: start;
+}
+
+/* ── the morph studio — see MorphStudio ──────────────────────────────────────
+   ⚠️ A FULL-WIDTH COLUMN IN EVERY LAYOUT. Above 64rem the wrap is a wrapping row with a rail in
+   it; this takes the whole line so it never lands as a thin column beside nothing. Every row in
+   it wraps, and every flexible thing in it has a floor in PIXELS (the root size is fluid), so at
+   320 the controls stack rather than squeeze. */
+.paint-morph {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+}
+/* ⚠️ AND IN FULLSCREEN IT SCROLLS. Fullscreen paint is `overflow: hidden` at a fixed height,
+   which is right for a board that fits; the studio is a stage plus six rows of controls, and a
+   phone held sideways is 360px tall — so ⤓ Save GIF sat below an edge nothing could scroll past.
+   A plain column, too, rather than the wide screen's two-column grid, which would have put the
+   studio in the first cell and left the rail's column empty beside it. (0,3,0) on purpose: the
+   rules it overrules are `.paint-wrap:fullscreen` and `.paint-wrap.is-full`, some inside media
+   queries, and a lower specificity would lose to them silently. */
+.paint-wrap.is-morphing:fullscreen,
+.paint-wrap.is-morphing.is-full {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.paint-morph-head,
+.paint-morph-play,
+.paint-morph-modes,
+.paint-morph-dials,
+.paint-morph-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.paint-morph-head {
+  justify-content: space-between;
+}
+.paint-morph-source {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 1 1 200px;
+  justify-content: flex-end;
+  min-width: 0;
+}
+/* ⚠️ a select's min-width is its longest option, so without this one long preset name decides
+   how wide the head is and pushes it past a 320 screen */
+.paint-morph-source select {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 22rem;
+}
+.paint-morph-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  max-width: 46rem;
+}
+/* ⚠️ SIZED BY THE SCREEN'S HEIGHT AS WELL AS ITS WIDTH, so a wide picture on a laptop leaves the
+   controls under it on the first screen — --morph-ar is the paper's width over height */
+.paint-morph-stage {
+  display: block;
+  align-self: center;
+  width: min(100%, 720px, calc(58vh * var(--morph-ar, 1.5)));
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.paint-morph-scrub {
+  flex: 1 1 140px;
+  min-width: 0;
+  min-height: 24px;
+}
+.paint-morph-at {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.paint-morph-dial {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.paint-morph-dial input[type='range'] {
+  width: 140px;
+  max-width: 100%;
+  min-height: 24px;
+}
+.paint-morph-ease {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 24px;
+  font-size: 0.85rem;
+}
+.paint-morph-says {
+  font-size: 0.85rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* ⚠️ EVERY STAMPED PLACE ON ONE CANVAS — see Scenery. It sits in the same slot the individual
@@ -23160,4 +23328,19 @@ button.chron-runnote-n {
   border-left: 3px solid #f59e0b;
   border-radius: 6px;
   background: color-mix(in oklab, #f59e0b, transparent 88%);
+}
+
+/* ── a shell piece that could not be fetched — see components/ShellPiece.tsx ─────────────────
+   Pinned over the page, because the dialog it stands in for would have been, and inside the
+   width of a 320px screen with the room the call dock publishes below it. */
+.shell-missed {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + var(--dock-h, 0px));
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: min(22rem, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
 }
