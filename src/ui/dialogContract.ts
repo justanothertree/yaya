@@ -18,7 +18,8 @@ import { useEffect, useRef, type RefObject } from 'react'
  * both small rules with edges — a single-element dialog, focus that has escaped the subtree
  * entirely, an `activeElement` that is `body` because React has already detached the node — and
  * none of them could be asked a question while they lived inside an effect inside a component.
- * `dialogContract.test.ts` asks them.
+ * `dialogContract.test.ts` asks them. Which of two stacked dialogs answers a key is a third, and
+ * is asked there too; `dialogContract.stack.test.tsx` asks the hook itself with two open.
  */
 
 /** The same list every browser treats as tabbable, in DOM order. */
@@ -66,7 +67,29 @@ export function focusIsLoose(
 }
 
 /**
- * Escape closes, focus moves in, Tab is trapped, and the opener gets focus back.
+ * Is this the dialog on top? `open` is every open dialog in the order they opened.
+ *
+ * ⚠️ ONLY THE TOP ONE ANSWERS A KEY, AND FOR A LONG TIME ALL OF THEM DID. Every dialog listens on
+ * `window`, and a rating sheet opened from a review's detail is a second dialog over the first.
+ * Escape closed both, so you lost your place. Tab was answered twice: the dialog underneath saw
+ * focus outside its own box and pulled it in, then the one on top saw focus outside ITS box and
+ * pulled it to its ✕ — so every Tab landed on ✕, every Shift+Tab on the last button, and nothing
+ * between them could be reached by keyboard.
+ *
+ * The photo viewer met the same layering and solved it for itself alone, with a capture-phase
+ * listener that stops the key (PhotoViewer.tsx). That still works over any of these: a key it
+ * stops never reaches this file.
+ */
+export function isTopDialog<T>(open: readonly T[], who: T): boolean {
+  return open.length > 0 && open[open.length - 1] === who
+}
+
+/** Every open dialog's key handler, in the order they opened. The last one is on top. */
+const openDialogs: ((e: KeyboardEvent) => void)[] = []
+
+/**
+ * Escape closes, focus moves in, Tab is trapped, and the opener gets focus back. With one dialog
+ * open over another, the keys belong to the one on top.
  *
  * @param box the dialog's own element — the subtree focus is kept inside
  * @param enabled false while the dialog is closed, for a component that renders null rather than
@@ -123,6 +146,8 @@ export function useDialogContract(
     if (!el?.contains(document.activeElement)) (focusables()[0] ?? el)?.focus()
 
     const onKey = (e: KeyboardEvent) => {
+      /* a dialog with another one open over it leaves every key to that one — see isTopDialog */
+      if (!isTopDialog(openDialogs, onKey)) return
       if (e.key === 'Escape') {
         closeRef.current()
         return
@@ -139,9 +164,19 @@ export function useDialogContract(
         to.focus()
       }
     }
+    /* ⚠️ PUSHED HERE, AFTER THE `enabled` CHECK ABOVE, so a dialog that is mounted but closed
+       (BugReport renders null and stays mounted) is never the one on top. And taken out by
+       identity, never popped: the one underneath can be the first to go.
+       ⚠️ THE ORDER IS THE ORDER THESE EFFECTS RAN. That is the order dialogs open in when one is
+       opened by a press in another — a later commit, which is how a rating sheet and a person's
+       stats get over a review's detail. Two mounted in the SAME commit, one inside the other's
+       tree, would run child first and leave the outer one on top. */
+    openDialogs.push(onKey)
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onKey)
+      const at = openDialogs.indexOf(onKey)
+      if (at !== -1) openDialogs.splice(at, 1)
       const active = document.activeElement
       if (focusIsLoose(active, document.body, !!el?.contains(active)) && opener?.isConnected) {
         opener.focus?.()

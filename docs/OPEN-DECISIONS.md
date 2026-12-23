@@ -2708,7 +2708,84 @@ Defaults taken, each easy to change:
 
 ---
 
-## 42. The Instrument's warnings and console errors, from Gemini's pass (21 Dec 2026)
+## 42. The client audit of Chat, Feed, Lounge, Circuit and Account (22 Dec 2026, Wave 2 Part 3)
+
+Four readers went through the five areas for unsafe HTML, double submits, keyboard and
+screen-reader faults, and 320px layout; a second reader then tried to refute each finding. 28
+survived and all 28 are fixed on `fix/client-audit-wave2`. A reviewer then read each group of
+fixes and raised twelve points; eleven are fixed here and one is left as a default (42j). A 320px
+sweep in the Browser pane found three more (exercise names cut in the Log, and two names that
+became buttons under the 24px touch floor), fixed the same way. Every fix has a test that was
+seen failing with the fix taken out.
+
+Defaults taken, each easy to change:
+
+- **42a. A person's colour is checked in the client, not yet in the database.**
+  `circuit_people.color` is plain text with no CHECK, and the owner of a person can store
+  `url(https://…)` in it; every member who opened the Feed would then fetch that address. The
+  adapter now lets only a hex colour through. A CHECK on the column (like
+  `chronicle_activities_colour_check`) would close it at the source and protect any other client.
+  That is a migration, so it waits for a yes. Before writing one, count the rows that would fail
+  it: `select count(*) from circuit_people where color !~* '^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$'`.
+- **42b. There is no Content-Security-Policy.** Neither index.html nor `public/` sets one, which
+  is why a stored `url()` could reach another origin at all. An `img-src` and `style-src` policy
+  would be a second lock on this whole class. It can break things that work today (picture hosts,
+  inline styles are everywhere), so it is a project of its own, not part of this fix.
+- **42c. One toast on the page.** Each room still mounts `<Toast/>`; only the earliest one still
+  mounted draws, and it draws on `<body>`. Moving to a single mount in App was the other option;
+  this one needed no change to the five rooms, two of which (Chronicle, Instrument) are outside
+  this pass.
+- **42d. Only the top dialog answers Escape and Tab.** Before, Escape in a rating sheet opened
+  over a review closed both, and Tab could not leave the sheet's ✕. The rule lives in the shared
+  `useDialogContract`, so it also applies to the Appearance dialog, the bug report, the keyboard
+  help and the Instrument's panels. No file of theirs changed and none was driven in a browser
+  for this; they are covered by the hook's own tests.
+- **42e. Ctrl+Z belongs to the Circuit only where the hands are.** With the canvas open the
+  Circuit is mounted on every page, and Ctrl+Z in Paint was also reverting the last workout
+  logged. It now listens only while the Circuit is the page, and on its own canvas it leaves a
+  key that comes from another room's window (or from nowhere just after a press in one).
+  **What is left:** Paint and the Instrument still take every Ctrl+Z they hear. After a press
+  inside a Circuit window with Paint pinned beside it, the Circuit undoes and Paint may undo a
+  stroke as well. Closing that needs their listeners to ask the same question; Paint's is one
+  small change and the Instrument was out of scope.
+- **42f. Typing a number in the Log and changing day within 600ms saves it to the day it was
+  typed on.** Before, it was saved to the new day, or dropped. The same save now also runs when
+  you leave the Log within 600ms of typing.
+- **42g. Exercise names in the phone Log take two lines instead of an ellipsis.** The row height
+  does not change.
+- **42h. Chat author names are 15px tall and stay that way.** The checker lists them as small
+  targets; each has at least 30px clear to the next control, which WCAG 2.5.8 allows.
+- **42i. Where Chat puts the focus.** Opening a conversation puts it on Back, not the message
+  box, because a text box brings a phone's keyboard up. Back puts it on the row you came from.
+  Leaving the Lounge puts it on the list itself, which is now a named group ("Messages").
+- **42j. The "↓ N new messages" pill still drops the focus when pressed from a keyboard.** The
+  pill goes away once you are at the newest message. Handing the focus to the message log would
+  fix it and adds a Tab stop to every conversation, so it is left for a decision.
+- **42k. The Windows menu's add/remove rows are plain buttons** named by what pressing does
+  ("Add Paint", "Remove Board"), with no checked state. The other option is `role="switch"` with
+  one fixed name. Focus returns to the ⊞ button on Escape and on the button itself, and not
+  after a mouse press elsewhere.
+- **42l. The Log's person chips now look like the site's other toggles.** Giving them
+  `aria-pressed` brings the shared `.btn` ring: the chosen chip gains a 2px inner ring and the
+  others a 1px edge. Colours are unchanged.
+- **42m. The ＋ Kudos picker closes when the focus moves to another control.** In Chrome a click
+  on another button now closes it. It ignores a blur with nowhere to go on purpose, because
+  Safari does not focus a button on a click. Needs a look in Safari and Firefox.
+- **42n. The password form says its own answer, inside its own card.** "Password updated." and
+  "Saved." are said by a status line that is on the page before it has words, as the Toast does.
+  The sign-in email form's "requested" notice still arrives with its words in it, because its
+  card only exists when there is something to say.
+- **42o. Review titles and rater names are 36px tall on a phone.** Both became buttons and were
+  29×18 and 82×20. A one-line review row is 3px taller, a rater's row 4px. The rater COLUMNS of
+  the board need a signed-in account and could not be drawn in the pane, so the header's wrap
+  was measured on a copy of the cell under the real stylesheet (91px wide wrapping, 155px not).
+- **42p. A circle's name keeps at least 80px.** Below that Rename and Delete move to the next
+  line. At the ordinary text size nothing moves; at the 1.3 maximum on a 320px phone the name
+  was 19px wide before.
+
+---
+
+## 43. The Instrument's warnings and console errors, from Gemini's pass (21 Dec 2026)
 
 Four things were reported. Three were ours and are fixed on `instrument/honest-warnings`:
 
