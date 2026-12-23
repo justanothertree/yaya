@@ -435,16 +435,66 @@ describe('the landing page keeps what is for members off a stranger’s screen',
     for (const t of membersOnly) expect(inside.container.textContent).toContain(t.title)
   })
 
-  it('reads nothing from this browser to draw its pictures', () => {
-    /* somebody's saved minions and pictures live in localStorage; a stranger at this machine must
-       not be shown them, so the page must not ask */
-    const get = vi.spyOn(localStorage, 'getItem')
-    render(<EvanCook />)
-    const asked = get.mock.calls.map((c) => String(c[0]))
-    /* the control: the spy does see this page read — it asks for the motion preference — so an
-       empty list of saved-work keys is a finding and not a spy that never fired */
-    expect(asked).toContain('reduce_motion_v1')
-    for (const key of asked) expect(key).not.toMatch(/pets|minion|gallery|park_maps|paint_/i)
+  it('reads one thing from this browser, and it is not somebody’s work', () => {
+    /* ⚠️ AN ALLOWLIST, BECAUSE THE LIST OF WHAT A STRANGER MUST NOT BE SHOWN HAS NO END. Saved
+       minions, pictures, maps and songs, the companion, park wins, the name typed for Snake:
+       this used to name five of them by pattern, and every other key got through, along with
+       sessionStorage, IndexedDB and anything read after the first render. What the page MAY
+       read is one key — whether this visitor asked for less motion — so that is what is held,
+       through the first render and through every toy on it being played with.
+
+       landing.boundary.test.ts asks the same of the source; this asks it of the page running. */
+    const MAY_READ = ['reduce_motion_v1']
+    const asked = (store: Storage) => ({
+      get: vi.spyOn(store, 'getItem'),
+      set: vi.spyOn(store, 'setItem'),
+      remove: vi.spyOn(store, 'removeItem'),
+      /* walking the keys is reading all of them */
+      key: vi.spyOn(store, 'key'),
+    })
+    const local = asked(localStorage)
+    const session = asked(sessionStorage)
+    const opened = vi.fn()
+    vi.stubGlobal('indexedDB', { open: opened })
+    const fetched = vi.fn(() => Promise.reject(new Error('the front door asked the network')))
+    vi.stubGlobal('fetch', fetched)
+    const dialled = vi.fn()
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        constructor(url: string) {
+          dialled(url)
+        }
+      },
+    )
+
+    const { container } = render(<EvanCook />)
+    const home = container.querySelector('.home-page')!
+    /* and play with it: a read on a press is a read. Every switch, both buttons under the sky,
+       a skill and a question — not the hero's keys, which fetch the synth (that file's own
+       storage is the boundary test's business, and there is no sound to make here) */
+    const pressed = [
+      ...home.querySelectorAll('.lp-part'),
+      ...home.querySelectorAll('.lp-toy-row button'),
+      home.querySelector('.skill-chip'),
+      home.querySelector('.about-q:not(.is-on)'),
+    ]
+    expect(pressed.length).toBe(8)
+    for (const el of pressed) fireEvent.click(el!)
+
+    const keys = [...new Set(local.get.mock.calls.map((c) => String(c[0])))]
+    /* the control: the spy does see this page read, so a short list is a finding and not a spy
+       that never fired */
+    expect(keys).toContain('reduce_motion_v1')
+    expect(keys.filter((k) => !MAY_READ.includes(k))).toEqual([])
+    expect(local.key).not.toHaveBeenCalled()
+    /* it keeps nothing here either: a stranger's visit leaves this browser as it found it */
+    expect(local.set).not.toHaveBeenCalled()
+    expect(local.remove).not.toHaveBeenCalled()
+    for (const spy of Object.values(session)) expect(spy).not.toHaveBeenCalled()
+    expect(opened).not.toHaveBeenCalled()
+    expect(fetched).not.toHaveBeenCalled()
+    expect(dialled).not.toHaveBeenCalled()
   })
 })
 

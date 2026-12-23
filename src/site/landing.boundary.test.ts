@@ -2,24 +2,34 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 /**
- * What the front door brings in with it, read from the source.
+ * What the front door can reach, read from the source.
  *
- * The landing page is in the first bundle: App.tsx imports it by name, so every module it imports
- * by name, and everything those import, arrives before a visitor has seen anything. Two things
- * ride on that list, and neither shows on screen:
+ * ⚠️ WHAT THIS WALKS, AND WHAT IT DOES NOT. It starts at the landing page, EvanCook.tsx, and
+ * follows what that file imports, and what those import, the way a bundler does. It does NOT walk
+ * the first bundle. The site is one app: App.tsx imports this page by name and imports the
+ * account's client, the members' stores and a good deal else beside it, so all of that is in the
+ * same download whatever this page does. An earlier version of this note said "a module that is
+ * not in the bundle cannot ask", which was a sentence about a bundle it never walked.
  *
- *   - WEIGHT. One careless `import { DEMOS } from './labDemos'` would pull every toy in the Lab
- *     into the cold boot, and the page would look exactly the same.
- *   - THE SIGNED-OUT LINE. Nothing here may be able to reach the account: no Supabase client, no
- *     saved library, no members' room. A module that is not in the bundle cannot ask.
+ * What a walk from the page CAN hold is narrower and still worth holding:
  *
- * So this walks the imports from EvanCook.tsx with TypeScript's own parser, the way a bundler
- * does, and holds the result to a short list of rules. It is a claim about SOURCE; the built
- * chunks are checked by hand after `npm run build` (docs/2026-12-22-landing-front-door.md).
+ *   - THE PAGE ITSELF CANNOT ASK. Nothing it imports is a members' room, a saved-work store or
+ *     the account's client — by path, for the modules that are named for what they are — and
+ *     nothing it imports touches this browser's storage or the network at all, except the one
+ *     file and the one reason written down below. That second rule is about what a module DOES
+ *     and not what it is called: `localStorage.getItem('pets_v1')` typed straight into a file on
+ *     this page passed every rule this file used to have.
+ *   - NOTHING IS HANDED IN. The page takes one prop, a yes or no, and reads no context.
+ *   - WHAT IT ADDS IS SMALL. Its own files are held to a size, in code rather than in comments.
  *
- * ⚠️ STATIC AND DYNAMIC ARE DIFFERENT ANSWERS. `import x from` is in the first bundle; `import()`
- * is fetched when somebody asks. Both are followed and reported apart: a lazy import is allowed
- * to be heavy, and is still not allowed to reach the account.
+ * ⚠️ AND WHAT IT CANNOT SEE. A value another module leaves on `window`, anything the app's shell
+ * draws round the page (the navigation, the minion in the corner), and what the built bundle
+ * weighs: that last is a measurement with a date on it and docs/2026-12-22-landing-front-door.md
+ * has it. landing.a11y.test.tsx is the other half, asked of the page while it runs.
+ *
+ * ⚠️ STATIC AND DYNAMIC ARE DIFFERENT ANSWERS. `import x from` arrives with the page; `import()`
+ * is fetched when somebody asks. Both are followed, all the way down, and reported apart: what
+ * loads later is allowed to be heavy, and is still not allowed to reach the account.
  */
 
 const sources = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
@@ -27,13 +37,48 @@ const sources = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/*.test
   import: 'default',
 })
 
-type Found = { now: string[]; later: string[] }
+/** the ways a page reaches something kept in this browser, or something over the network */
+const STORES = ['localStorage', 'sessionStorage', 'indexedDB', 'caches']
+const WIRES = [
+  'fetch',
+  'XMLHttpRequest',
+  'WebSocket',
+  'EventSource',
+  'BroadcastChannel',
+  'RTCPeerConnection',
+]
+/** and the ones that are only ever a property of something: `navigator.sendBeacon`, `document.cookie` */
+const REACHED_THROUGH = ['sendBeacon', 'cookie', 'serviceWorker']
+/** what a global is a property of, when it is written the long way: `window.localStorage` */
+const GLOBAL_OBJECTS = /^(window|globalThis|self)$/
 
-/** the module specifiers a file imports for their value: by name (`now`) and on demand (`later`) */
-function importsOf(path: string, text: string): Found {
+type Found = {
+  /** imported by name: it arrives with the file */
+  now: string[]
+  /** imported on demand, by a name the walk can follow */
+  later: string[]
+  /** code or data brought in some way the walk cannot follow */
+  odd: string[]
+  /** storage and network globals the file uses */
+  reach: string[]
+}
+
+/** is this identifier written where a type goes, and so erased? */
+function inAType(node: ts.Node): boolean {
+  for (let n: ts.Node | undefined = node.parent; n; n = n.parent) {
+    if (ts.isTypeNode(n)) return true
+    if (ts.isStatement(n)) return false
+  }
+  return false
+}
+
+/** what a file imports, and what it reaches for, read with TypeScript's own parser */
+function read(path: string, text: string): Found {
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const now: string[] = []
   const later: string[] = []
+  const odd: string[] = []
+  const reach = new Set<string>()
   for (const st of file.statements) {
     /* `import type` and `export type … from` are erased, and bring nothing in. `import { type A }`
        is NOT skipped: under verbatimModuleSyntax it still leaves `import {} from` behind. */
@@ -44,17 +89,43 @@ function importsOf(path: string, text: string): Found {
     }
   }
   const visit = (node: ts.Node) => {
-    if (
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      node.arguments.length > 0 &&
-      ts.isStringLiteralLike(node.arguments[0])
-    )
-      later.push(node.arguments[0].text)
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const [what] = node.arguments
+      if (what && ts.isStringLiteralLike(what)) later.push(what.text)
+      else odd.push(`import(${what?.getText() ?? ''})`)
+    }
+    /* `import.meta.glob(…)` is a whole folder by a pattern; `import.meta.url` is how a worker or
+       an asset is named. Neither is a specifier this walk can follow. */
+    if (ts.isMetaProperty(node) && ts.isPropertyAccessExpression(node.parent)) {
+      const name = node.parent.name.text
+      if (name.startsWith('glob') || name === 'url') odd.push(`import.meta.${name}`)
+    }
+    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression))
+      if (/^(Shared)?Worker$/.test(node.expression.text)) odd.push(`new ${node.expression.text}`)
+    if (ts.isIdentifier(node) && !inAType(node)) {
+      const parent = node.parent
+      /* the `b` of `a.b` */
+      const isMember = ts.isPropertyAccessExpression(parent) && parent.name === node
+      /* the `b` of `{ b: 1 }`, or of a class or an interface: a name being given, not used */
+      const isLabel =
+        (ts.isPropertyAssignment(parent) ||
+          ts.isPropertySignature(parent) ||
+          ts.isMethodDeclaration(parent) ||
+          ts.isPropertyDeclaration(parent)) &&
+        parent.name === node
+      if (STORES.includes(node.text) || WIRES.includes(node.text)) {
+        /* ⚠️ `thing.fetch()` IS SOMEBODY ELSE'S METHOD AND `window.fetch()` IS THE NETWORK. A
+           member only counts when what it hangs off is the global object. A bare name always
+           counts — including a local that merely shares the name, which fails safe: rename it. */
+        if (isMember ? GLOBAL_OBJECTS.test(parent.expression.getText()) : !isLabel)
+          reach.add(node.text)
+      }
+      if (isMember && REACHED_THROUGH.includes(node.text)) reach.add(`.${node.text}`)
+    }
     ts.forEachChild(node, visit)
   }
   visit(file)
-  return { now, later }
+  return { now, later, odd, reach: [...reach].sort() }
 }
 
 /** `./x` seen from `/src/a/b.ts`, as the path of a file that exists */
@@ -76,20 +147,44 @@ type Closure = {
   files: Set<string>
   /** every package imported by name, and who asked for it */
   packages: Map<string, string>
-  /** every file imported on demand, and who asked for it */
+  /** every source file imported on demand, and who asked for it */
   later: Map<string, string>
+  /** every package imported on demand, and who asked for it */
+  laterPackages: Map<string, string>
   /** anything that is neither a package nor a source file we can read (css, json, an asset) */
   other: Set<string>
+  /** every import the walk could not follow, with the file it is in */
+  odd: string[]
+  /** every file that reaches for storage or the network, and what it reaches for */
+  reach: Map<string, string[]>
 }
 
-async function closureOf(entry: string): Promise<Closure> {
-  const out: Closure = { files: new Set(), packages: new Map(), later: new Map(), other: new Set() }
+/** each entry is walked once: a dozen tests ask about the same two walks */
+const walked = new Map<string, Promise<Closure>>()
+function closureOf(entry: string): Promise<Closure> {
+  let walk = walked.get(entry)
+  if (!walk) walked.set(entry, (walk = walkFrom(entry)))
+  return walk
+}
+
+async function walkFrom(entry: string): Promise<Closure> {
+  const out: Closure = {
+    files: new Set(),
+    packages: new Map(),
+    later: new Map(),
+    laterPackages: new Map(),
+    other: new Set(),
+    odd: [],
+    reach: new Map(),
+  }
   const queue = [entry]
   while (queue.length) {
     const path = queue.pop()!
     if (out.files.has(path)) continue
     out.files.add(path)
-    const found = importsOf(path, await sources[path]())
+    const found = read(path, await sources[path]())
+    if (found.reach.length) out.reach.set(path, found.reach)
+    for (const o of found.odd) out.odd.push(`${path}: ${o}`)
     for (const spec of found.now) {
       if (!spec.startsWith('.')) out.packages.set(spec, path)
       else {
@@ -99,9 +194,31 @@ async function closureOf(entry: string): Promise<Closure> {
       }
     }
     for (const spec of found.later) {
-      const to = spec.startsWith('.') ? resolve(path, spec) : spec
-      if (to) out.later.set(to, path)
+      if (!spec.startsWith('.')) out.laterPackages.set(spec, path)
+      else {
+        const to = resolve(path, spec)
+        if (to) out.later.set(to, path)
+        else out.other.add(spec.replace(/^.*\//, ''))
+      }
     }
+  }
+  return out
+}
+
+/**
+ * Everything fetched on demand, ALL THE WAY DOWN: what the page asks for later, what those ask
+ * for later, and so on. One level was all this used to follow, so a room two `import()`s away
+ * was a room this file had never heard of.
+ */
+async function laterOf(entry: string): Promise<Map<string, Closure>> {
+  const out = new Map<string, Closure>()
+  const queue = [...(await closureOf(entry)).later.keys()]
+  while (queue.length) {
+    const path = queue.pop()!
+    if (out.has(path)) continue
+    const closure = await closureOf(path)
+    out.set(path, closure)
+    queue.push(...closure.later.keys())
   }
   return out
 }
@@ -110,22 +227,95 @@ const ENTRY = '/src/sections/EvanCook.tsx'
 
 /**
  * Rooms and stores that belong to somebody with an account, or that are a room's worth of code.
- * A pattern each, because the rule is about a kind of module and not about today's file names.
+ *
+ * ⚠️ ONE THING EACH, AND EACH ONE HAS TO NAME A FILE THAT EXISTS. These used to be alternations
+ * — `sections/(GpuLab|…|Lounge|Feed)` — and six of the alternatives matched nothing at all: a
+ * folder that was renamed, a room that never had that name. A rule that can match nothing is a
+ * rule that passes for ever, so the first test below asks every one of them to find something.
  */
 const NOT_ON_THE_FRONT_DOOR: Array<[RegExp, string]> = [
-  [/^\/src\/(chronicle|circuit|finance|library|lab|voice|profile\/cloud)\//, 'a members’ room'],
-  [/^\/src\/lib\/(supabase|read|auth)/, 'the account'],
+  [/^\/src\/sections\/(?!EvanCook\.tsx$|work\.ts$)/, 'another room'],
+  [/^\/src\/chronicle\//, 'Chronicle'],
+  [/^\/src\/circuit\//, 'the Circuit'],
+  [/^\/src\/finance\//, 'Investments, and the client every call to the account goes through'],
+  [/^\/src\/library\//, 'the saved library'],
+  [/^\/src\/lab\//, 'the Lab'],
+  [/^\/src\/voice\//, 'calls'],
+  [/^\/src\/party\//, 'what rides on a call'],
+  [/^\/src\/feed\//, 'the feed'],
+  [/^\/src\/pictures\//, 'members’ pictures'],
+  [/^\/src\/auth\//, 'joining'],
+  [/^\/src\/notify\//, 'somebody’s phone alerts'],
+  [/^\/src\/drafts\//, 'drafts kept on this device'],
+  [/^\/src\/instrument\//, 'the Instrument'],
+  [/^\/src\/lib\//, 'reads from the account'],
   [/^\/src\/dev\//, 'a workbench'],
-  [/^\/src\/park\/(ParkRoom|MapMaker|room|mapsCloud|maps|mapDoc)\b/, 'the park itself'],
-  [/^\/src\/pets\/(pets|PetCompanion|PetMaker)\b/, 'somebody’s saved minions'],
-  [/^\/src\/draw\/(gallery|PaintRoom|studio)/, 'the paint room, or its saved pictures'],
-  [/^\/src\/sections\/(GpuLab|labDemos|PaintRoom|Games|Lounge|Chat|Feed|Profile)/, 'a whole room'],
-  [/^\/src\/gpu\/.*(Demo|Stage|Table)\.tsx$/, 'a Lab toy'],
+  [/^\/src\/backup\.ts$/, 'a copy of everything saved on this device'],
+  [/^\/src\/hooks\/useMe\.ts$/, 'who is signed in'],
+  [/^\/src\/hooks\/usePresence\.ts$/, 'who is online'],
+  [/^\/src\/hooks\/useNotifications\.ts$/, 'somebody’s notifications'],
+  [/^\/src\/park\/ParkRoom\.tsx$/, 'the park itself'],
+  [/^\/src\/park\/MapMaker\.tsx$/, 'the map maker'],
+  [/^\/src\/park\/room\.ts$/, 'the park’s connection'],
+  [/^\/src\/park\/maps\.ts$/, 'somebody’s saved maps'],
+  [/^\/src\/park\/mapsCloud\.ts$/, 'maps on the account'],
+  [/^\/src\/park\/records\.ts$/, 'somebody’s wins in the park'],
+  [/^\/src\/pets\/pets\.ts$/, 'somebody’s saved minions'],
+  [/^\/src\/pets\/companion\.ts$/, 'the minion somebody keeps beside them'],
+  [/^\/src\/pets\/PetCompanion\.tsx$/, 'the minion in the corner of every room'],
+  [/^\/src\/pets\/PetsRoom\.tsx$/, 'the minions room'],
+  [/^\/src\/draw\/gallery\.ts$/, 'somebody’s saved pictures'],
+  [/^\/src\/draw\/paintDraft\.ts$/, 'a picture somebody has not finished'],
+  [/^\/src\/audio\/library\.ts$/, 'somebody’s saved songs'],
+  [/^\/src\/audio\/takes\.ts$/, 'somebody’s recordings'],
+  [/^\/src\/ui\/savedKits\.ts$/, 'somebody’s saved kits'],
+  [/^\/src\/game\/leaderboard\.ts$/, 'the leaderboard, which asks the server'],
+  [/^\/src\/game\/handle\.ts$/, 'the name somebody typed for Snake'],
+  [/^\/src\/gpu\/[A-Za-z]+Demo\.tsx$/, 'a Lab toy'],
+  [/^\/src\/gpu\/[A-Za-z]+Stage\.tsx$/, 'the stage a Lab toy is drawn on'],
 ]
+
+/** what a path is, if it is something the front door may not bring in */
+const forbidden = (path: string) => NOT_ON_THE_FRONT_DOOR.find(([re]) => re.test(path))?.[1]
+
+/** the bytes of a file's code: comments out, runs of space down to one */
+const printer = ts.createPrinter({ removeComments: true })
+function codeBytes(path: string, text: string): number {
+  const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  return new TextEncoder().encode(printer.printFile(file).replace(/\s+/g, ' ')).length
+}
+
+/** every source file's text: asked for once, and all at once */
+let everything: Promise<Array<[string, string]>> | undefined
+const wholeSite = () =>
+  (everything ??= Promise.all(
+    Object.keys(sources)
+      .sort()
+      .map(async (path): Promise<[string, string]> => [path, await sources[path]()]),
+  ))
+
+/** every file in which something is called by one of these names: `x.signUp(…)` */
+async function callers(names: string[]): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {}
+  for (const [path, text] of await wholeSite()) {
+    /* the cheap test first: parsing a thousand files for five words is most of a second */
+    if (!names.some((n) => text.includes(n))) continue
+    const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    const visit = (node: ts.Node) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+        const name = node.expression.name.text
+        if (names.includes(name) && !(out[name] ??= []).includes(path)) out[name].push(path)
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(file)
+  }
+  return out
+}
 
 describe('the walker itself, before anything it says is believed', () => {
   it('reads an import that breaks across lines, and one that only has side effects', () => {
-    const got = importsOf(
+    const got = read(
       '/x.tsx',
       "import {\n  a,\n  b,\n} from './many'\nimport './style.css'\nexport { c } from './again'\n",
     )
@@ -133,7 +323,7 @@ describe('the walker itself, before anything it says is believed', () => {
   })
 
   it('skips what is erased, and keeps what only looks erased', () => {
-    const got = importsOf(
+    const got = read(
       '/x.ts',
       "import type { A } from './gone'\nexport type { B } from './gone-too'\nimport { type C } from './stays'\n",
     )
@@ -141,8 +331,24 @@ describe('the walker itself, before anything it says is believed', () => {
   })
 
   it('tells an import on demand from an import by name', () => {
-    const got = importsOf('/x.ts', "const go = () => import('./lazy')\nimport './eager'\n")
-    expect(got).toEqual({ now: ['./eager'], later: ['./lazy'] })
+    const got = read('/x.ts', "const go = () => import('./lazy')\nimport './eager'\n")
+    expect(got.now).toEqual(['./eager'])
+    expect(got.later).toEqual(['./lazy'])
+    expect(got.odd).toEqual([])
+  })
+
+  it('says so when something is brought in a way it cannot follow', () => {
+    const got = read(
+      '/x.ts',
+      [
+        'const a = (name: string) => import(name)',
+        "const b = import.meta.glob('./rooms/*.tsx')",
+        "const c = new Worker(new URL('./w.ts', import.meta.url))",
+        "const d = import('./followed')",
+      ].join('\n'),
+    )
+    expect(got.odd).toEqual(['import(name)', 'import.meta.glob', 'new Worker', 'import.meta.url'])
+    expect(got.later).toEqual(['./followed'])
   })
 
   it('finds a module from the folder beside it, with or without its ending', () => {
@@ -151,30 +357,72 @@ describe('the walker itself, before anything it says is believed', () => {
     expect(resolve('/src/site/HomeMinion.tsx', './not-a-file')).toBeNull()
   })
 
-  it('would catch a room if one were imported — the rules are not all asleep', () => {
-    const hit = (path: string) => NOT_ON_THE_FRONT_DOOR.some(([re]) => re.test(path))
+  it('sees a reach for this browser’s storage, however it is written', () => {
+    const reach = (text: string) => read('/x.ts', text).reach
+    expect(reach("const a = localStorage.getItem('pets_v1')")).toEqual(['localStorage'])
+    expect(reach("const a = window.localStorage.getItem('pets_v1')")).toEqual(['localStorage'])
+    expect(reach('const s = sessionStorage')).toEqual(['sessionStorage'])
+    expect(reach("const db = indexedDB.open('drafts')")).toEqual(['indexedDB'])
+    expect(reach('const c = document.cookie')).toEqual(['.cookie'])
+    /* handed on rather than used: it is still a reach */
+    expect(reach('keep({ localStorage })')).toEqual(['localStorage'])
+  })
+
+  it('sees a reach for the network, however it is written', () => {
+    const reach = (text: string) => read('/x.ts', text).reach
+    expect(reach("const r = await fetch('/api')")).toEqual(['fetch'])
+    expect(reach("const r = await globalThis.fetch('/api')")).toEqual(['fetch'])
+    expect(reach("const w = new WebSocket('wss://x')")).toEqual(['WebSocket'])
+    expect(reach("navigator.sendBeacon('/log', 'x')")).toEqual(['.sendBeacon'])
+    expect(reach('const x = new XMLHttpRequest()')).toEqual(['XMLHttpRequest'])
+  })
+
+  it('and does not mistake a mention for one', () => {
+    const reach = (text: string) => read('/x.ts', text).reach
+    /* a comment, a string, a type, somebody else's method and a label are none of them a reach */
+    expect(reach('/* reads localStorage, and would fetch() if it could */ const a = 1')).toEqual([])
+    expect(reach("const a = 'localStorage'")).toEqual([])
+    expect(reach('let s: typeof localStorage | null = null')).toEqual([])
+    expect(reach("const a = sprites.fetch('bubble')")).toEqual([])
+    expect(reach('const a = { fetch: 1, caches: 2 }')).toEqual([])
+  })
+
+  it('has no rule that is asleep: each one names something that exists', () => {
+    const all = Object.keys(sources)
+    for (const [re, what] of NOT_ON_THE_FRONT_DOOR)
+      expect(
+        all.filter((p) => re.test(p)).length,
+        `${re} (${what}) matches no file`,
+      ).toBeGreaterThan(0)
+  })
+
+  it('and lets through the small pure modules the page is built from', () => {
     for (const path of [
-      '/src/sections/labDemos.tsx',
-      '/src/sections/GpuLab.tsx',
-      '/src/gpu/BubblesDemo.tsx',
-      '/src/park/ParkRoom.tsx',
-      '/src/library/cloud.ts',
-      '/src/chronicle/cloud.ts',
-      '/src/pets/pets.ts',
-      '/src/draw/gallery.ts',
+      '/src/gpu/bubbles.ts',
+      '/src/pets/rig.ts',
+      '/src/pets/paint.ts',
+      '/src/park/walk.ts',
+      '/src/draw/strokes.ts',
+      '/src/sections/work.ts',
     ]) {
       expect(path in sources, `${path} is a real file`).toBe(true)
-      expect(hit(path), path).toBe(true)
+      expect(forbidden(path), path).toBeUndefined()
     }
-    /* and it lets through the small pure modules the page is built from */
-    for (const path of ['/src/gpu/bubbles.ts', '/src/pets/rig.ts', '/src/park/walk.ts']) {
-      expect(path in sources, `${path} is a real file`).toBe(true)
-      expect(hit(path), path).toBe(false)
-    }
+    /* and the control: a room is named for what it is */
+    expect(forbidden('/src/sections/GpuLab.tsx')).toBe('another room')
+    expect(forbidden('/src/finance/client.ts')).toMatch(/the account/)
+    expect(forbidden('/src/gpu/BubblesDemo.tsx')).toBe('a Lab toy')
   })
 })
 
 describe('what the front door brings in by name', () => {
+  it('is in the first download itself: the app imports this page by name', async () => {
+    /* the premise of everything below. If the page were ever fetched on demand instead, its own
+       weight would stop being a cold-boot cost and this file's notes would want rewriting. */
+    const app = read('/src/App.tsx', await sources['/src/App.tsx']())
+    expect(app.now.map((spec) => resolve('/src/App.tsx', spec))).toContain(ENTRY)
+  })
+
   it('reaches the page’s own pieces, so the walk is a walk', async () => {
     const { files } = await closureOf(ENTRY)
     for (const path of [
@@ -198,37 +446,158 @@ describe('what the front door brings in by name', () => {
 
   it('brings in no room, no saved work and no way to reach an account', async () => {
     const { files } = await closureOf(ENTRY)
-    for (const path of files)
-      for (const [re, what] of NOT_ON_THE_FRONT_DOOR)
-        expect(re.test(path), `${path} is ${what}`).toBe(false)
+    for (const path of files) expect(forbidden(path), path).toBeUndefined()
+  })
+
+  it('touches this browser’s storage in one file, for one reason, and the network in none', async () => {
+    const { reach } = await closureOf(ENTRY)
+    /* ⚠️ THE WHOLE LIST, HELD EQUAL. The one entry is the site's own "reduce motion" switch,
+       which every room reads; landing.a11y.test.tsx holds it to the one key. Anything new here
+       is a file on the front door that can read what somebody saved on this machine, or send
+       something away from it — which wants a reason written beside it, not a longer list. */
+    expect(Object.fromEntries(reach)).toEqual({ '/src/ui/motion.ts': ['localStorage'] })
+  })
+
+  it('brings in nothing the walk cannot follow, and nothing that is not code but its own styles', async () => {
+    const { odd, other } = await closureOf(ENTRY)
+    expect(odd).toEqual([])
+    expect([...other].sort()).toEqual(['landing.css'])
   })
 
   it('stays small: a page’s worth of modules, not a site’s', async () => {
     const { files } = await closureOf(ENTRY)
-    /* 36 on 22 Dec 2026. The bound is not that number: it is "an order of magnitude under the
+    /* 38 on 22 Dec 2026. The bound is not that number: it is "an order of magnitude under the
        whole site", so a few new pieces pass and a room's worth does not. */
     expect(files.size).toBeLessThan(70)
     expect(Object.keys(sources).length).toBeGreaterThan(10 * files.size)
+  })
+
+  it('and its own files stay small in code, which a count of files cannot see', async () => {
+    /* ⚠️ THE PAGE'S OWN, BECAUSE THAT IS WHAT THE PAGE ADDS. The stroke renderer and the rig are
+       in the first download through the app whether this page uses them or not; what is here
+       because of the front door is `src/site/` and the page itself.
+
+       ⚠️ IN CODE, NOT IN BYTES ON DISK. Comments are stripped by the build and this codebase
+       explains itself at length: on disk these files are 204 kB, and 87 kB of that is code.
+       A budget on the first number would be a budget on explaining.
+
+       87,179 on 22 Dec 2026. The bound is a quarter over: room for two or three more toys the
+       size of the bubbles (6 kB), and not for a room. */
+    const { files } = await closureOf(ENTRY)
+    const own = [...files].filter((p) => p.startsWith('/src/site/') || p === ENTRY)
+    expect(own.length).toBeGreaterThan(15)
+    let bytes = 0
+    for (const path of own) bytes += codeBytes(path, await sources[path]())
+    expect(bytes).toBeGreaterThan(40_000)
+    expect(bytes).toBeLessThan(110_000)
+  })
+})
+
+describe('what the front door is handed', () => {
+  it('takes one thing from the app: whether somebody is signed in', async () => {
+    /* a prop is the other way data gets onto a page, and no import walk can see one. So the
+       page's own signature is held: one optional yes or no. A profile, a list of minions or a
+       session handed in here would have to be added to this test on purpose. */
+    const file = ts.createSourceFile(
+      ENTRY,
+      await sources[ENTRY](),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX,
+    )
+    const page = file.statements.find(
+      (st): st is ts.FunctionDeclaration =>
+        ts.isFunctionDeclaration(st) && st.name?.text === 'EvanCook',
+    )
+    expect(page, 'EvanCook is a function declared in its own file').toBeDefined()
+    expect(page!.parameters.length).toBe(1)
+    const type = page!.parameters[0].type
+    expect(type && ts.isTypeLiteralNode(type)).toBe(true)
+    const props = (type as ts.TypeLiteralNode).members.map((m) => m.getText())
+    expect(props).toEqual(['authed?: boolean'])
+  })
+
+  it('and reads no context: nothing reaches it from above without being passed', async () => {
+    /* ⚠️ THE APP HAS NO CONTEXT AT ALL TODAY (asked of every file on 22 Dec 2026), so this is
+       for the day it gains one: a context is the third way onto a page, after an import and a
+       prop, and the one a reader of the page's own file would never see. */
+    const CONTEXT = /\b(useContext|createContext)\b/
+    const { files } = await closureOf(ENTRY)
+    const asks: string[] = []
+    for (const path of files) if (CONTEXT.test(await sources[path]())) asks.push(path)
+    expect(asks).toEqual([])
+    /* the control: it is what a file that read one would look like */
+    expect(CONTEXT.test('const me = useContext(Me)')).toBe(true)
+    expect(CONTEXT.test('export const Me = createContext<Member | null>(null)')).toBe(true)
   })
 })
 
 describe('what the front door fetches only when somebody asks', () => {
   it('is a short list, and every entry is on it on purpose', async () => {
-    const { later } = await closureOf(ENTRY)
+    const { later, laterPackages } = await closureOf(ENTRY)
     expect([...later.keys()].sort()).toEqual([
       /* the synth, when a key is pressed: homeSynth.ts says why it waits */
       '/src/audio/synth.ts',
     ])
+    expect([...laterPackages.keys()]).toEqual([])
+  })
+
+  it('and that is the whole of it, followed all the way down', async () => {
+    const all = await laterOf(ENTRY)
+    /* what loads later asks for nothing later still. If the synth ever does, the new module is
+       walked like the rest and has to be named here. */
+    expect([...all.keys()].sort()).toEqual(['/src/audio/synth.ts'])
+    for (const [lazy, closure] of all) {
+      expect(closure.odd, lazy).toEqual([])
+      expect([...closure.laterPackages.keys()], lazy).toEqual([])
+    }
   })
 
   it('cannot reach an account either, however late it loads', async () => {
-    const { later } = await closureOf(ENTRY)
-    for (const lazy of later.keys()) {
-      const { files, packages } = await closureOf(lazy)
+    for (const [lazy, { files, packages }] of await laterOf(ENTRY)) {
       expect([...packages.keys()].filter((p) => /supabase/i.test(p))).toEqual([])
-      for (const path of files)
-        for (const [re, what] of NOT_ON_THE_FRONT_DOOR)
-          expect(re.test(path), `${lazy} reaches ${path}, which is ${what}`).toBe(false)
+      for (const path of files) expect(forbidden(path), `${lazy} reaches ${path}`).toBeUndefined()
     }
+  })
+
+  it('may remember its own settings on this device, and may not use the network', async () => {
+    /* ⚠️ A KIND, NOT A LIST OF FILES, because this half is the Instrument's and not the front
+       door's: the synth keeps its volume and its knobs in localStorage, and which of its files
+       does the keeping is its own business. What is held is that it is only ever that — no
+       other store, and nothing sent or fetched. */
+    let remembered = 0
+    for (const [lazy, { reach }] of await laterOf(ENTRY))
+      for (const [path, what] of reach) {
+        expect(what, `${lazy} reaches ${path}`).toEqual(['localStorage'])
+        remembered++
+      }
+    /* the control: it does remember something, so the loop above was asked about real files */
+    expect(remembered).toBeGreaterThan(0)
+  })
+})
+
+describe('what the front door says about accounts is true of the code', () => {
+  it('"accounts are by invitation": the one place an account is made is the invite page', async () => {
+    /* ⚠️ A SENTENCE ON THE PAGE, HELD TO THE CODE (showcase.ts, step three). Each of these makes
+       an account for whoever calls it, so each is a way in. If this fails, somebody has added
+       one: either it belongs behind an invitation as well, or the front door's sentence has
+       stopped being true and wants changing in the same commit. */
+    const found = await callers([
+      'signUp',
+      'signInWithOtp',
+      'signInWithOAuth',
+      'signInWithIdToken',
+      'signInWithSSO',
+      'signInAnonymously',
+    ])
+    expect(found).toEqual({ signUp: ['/src/sections/AcceptInvite.tsx'] })
+    /* every file on the site is read for this one, so it is given longer than the rest */
+  }, 60_000)
+
+  it('and the search can find one: signing in is called from somewhere', async () => {
+    /* the control. The same question about a call the app does make, so an empty answer above
+       is a finding and not a search that cannot see */
+    const found = await callers(['signInWithPassword'])
+    expect((found.signInWithPassword ?? []).length).toBeGreaterThan(0)
   })
 })
