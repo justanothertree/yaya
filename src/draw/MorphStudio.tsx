@@ -49,7 +49,23 @@ type Source = 'frames' | string
 /** Width over height, kept to a shape a screen can show — as sizeOf in export.ts does. */
 const shapeOf = (ratio: number) => (ratio > 0.05 && ratio < 20 ? ratio : 1)
 
-export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => void }) {
+/** with nobody to ask, every key is the studio's — which is how it is as a page of its own */
+const EVERY_KEY = () => true
+
+export function MorphStudio({
+  art,
+  ownsKey = EVERY_KEY,
+  onClose,
+}: {
+  art: Drawing
+  /**
+   * Is this key the room's to act on? The room the studio is drawn in answers, because in a
+   * canvas window it is one room of several and only it knows where the hands are — see ownsKey
+   * in PaintRoom.
+   */
+  ownsKey?: (e: KeyboardEvent) => boolean
+  onClose: () => void
+}) {
   const frames = useMemo(() => loopFrames(art), [art])
   const own = frames.length >= 2
   const [source, setSource] = useState<Source>(own ? 'frames' : MORPH_PRESETS[0].id)
@@ -171,11 +187,15 @@ export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => voi
       /* ⚠️ ONLY AN ESCAPE MEANT FOR THE STUDIO. The help overlay and the settings menu listen on
          the window too; an Escape that closes one of them must not take the studio with it */
       if (t && t !== document.body && !root.current?.contains(t)) return
+      /* ⚠️ AND IN A CANVAS WINDOW, ONLY WHILE THE HANDS ARE IN THIS ROOM. An Escape from nowhere
+         after a press in the window beside this one is that window's to answer, and closing the
+         studio for it throws away every setting made here */
+      if (!ownsKey(e)) return
       close.current()
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [busy])
+  }, [busy, ownsKey])
 
   /* ⚠️ LEAVING THE ROOM MID-EXPORT STOPS IT. Otherwise the file still downloaded in whatever room
      was open by then, and its preview URL was made after the last cleanup and never released. */

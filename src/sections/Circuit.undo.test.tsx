@@ -104,7 +104,10 @@ describe('Ctrl+Z with another room’s window on the Circuit’s own canvas', ()
     document.body.appendChild(win)
     return inside
   }
-  /** another room that takes every Ctrl+Z it hears, as Paint and the Instrument do */
+  /**
+   * another room that takes every Ctrl+Z it hears, as the Instrument does — and as Paint did,
+   * until PaintRoom.undo.test.tsx asked it whose hands were on the keyboard
+   */
   const taken = (e: Event) => e.preventDefault()
   afterEach(() => {
     document.querySelectorAll('[data-czid]').forEach((n) => n.remove())
