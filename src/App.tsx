@@ -23,13 +23,11 @@ import { vizFloat, useVizFloating } from './audio/floatingViz'
 import { ErrorBoundary } from './ErrorBoundary'
 import { PresenceBeacon } from './components/PresenceBeacon'
 import type { ReactNode } from 'react'
-import { ContactForm } from './sections/ContactForm'
 import { EvanCook, homePanes } from './sections/EvanCook'
 import { useVisits } from './chronicle/useVisits'
 import { site } from './config/site'
 import { IconGitHub, IconLinkedIn } from './components/Icons'
 import { SettingsMenu } from './components/SettingsMenu'
-import { WhatsHere } from './components/WhatsHere'
 import { CHRONICLE_KEYS } from './chronicle/keys'
 import { MobileNav } from './components/MobileNav'
 import { AmbientBackdrop } from './components/AmbientBackdrop'
@@ -58,17 +56,15 @@ import {
   type FlagKey,
 } from './nav/flags'
 import { usePartyHere } from './party/whereEveryone'
-import { AppearanceDialog } from './components/AppearanceDialog'
-import { BugReport } from './components/BugReport'
 import { installMouseTrail, isTrailStyle, setTrailStyle, type TrailStyle } from './ui/mouseTrail'
 
 import { ShareStage } from './voice/ShareStage'
 import { UsagePanel } from './components/UsagePanel'
 import { voiceSession } from './voice/voiceSession'
-import { CallDock } from './voice/CallDock'
-import { PetCompanion } from './pets/PetCompanion'
+import { CallDockGate } from './voice/CallDockGate'
+import { PetCompanionGate } from './pets/PetCompanionGate'
+import { DidNotLoad, ShellPiece } from './components/ShellPiece'
 import { PartyCursors } from './party/PartyCursors'
-import { AudioDock } from './audio/AudioDock'
 import { useReveal } from './hooks/useReveal'
 import { useNoPullToRefresh } from './hooks/useNoPullToRefresh'
 import { useNotifications, type Notice } from './hooks/useNotifications'
@@ -109,6 +105,40 @@ const GamesRoom = lazyRetry(
 const PaintRoom = lazyRetry(
   () => import('./sections/PaintRoom'),
   (m) => m.PaintRoom,
+)
+/**
+ * ⚠️ THE SHELL'S OWN PIECES, fetched when they are wanted rather than in the first download.
+ *
+ * Every room was already lazy; what was left in the entry chunk was the shell, and much of the
+ * shell renders nothing until somebody asks. Measured from the entry's sourcemap on 22 Dec 2026:
+ * the appearance dialog with its palette editor, the keyboard help, the bug report, the contact
+ * form, the music dock with the synth it polls, the corner pet with the stroke painter, and the
+ * call dock with the call's chat. See docs/OPEN-DECISIONS.md §41 for the figures, and
+ * src/components/ShellPiece.tsx for why each of these has a boundary of its own.
+ *
+ * The dialogs and the call dock are fetched on idle by `warm` below, so opening one is no slower
+ * than it was; the music dock is asked for at first render, just after the first paint rather
+ * than before it. scripts/boot-graph.test.mjs keeps all of them out of the entry.
+ */
+const ContactForm = lazyRetry(
+  () => import('./sections/ContactForm'),
+  (m) => m.ContactForm,
+)
+const AppearanceDialog = lazyRetry(
+  () => import('./components/AppearanceDialog'),
+  (m) => m.AppearanceDialog,
+)
+const WhatsHere = lazyRetry(
+  () => import('./components/WhatsHere'),
+  (m) => m.WhatsHere,
+)
+const BugReport = lazyRetry(
+  () => import('./components/BugReport'),
+  (m) => m.BugReport,
+)
+const AudioDock = lazyRetry(
+  () => import('./audio/AudioDock'),
+  (m) => m.AudioDock,
 )
 const SignIn = lazyRetry(
   () => import('./sections/SignIn'),
@@ -530,6 +560,11 @@ export default function App() {
   useEffect(() => installMouseTrail(), [])
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [bugOpen, setBugOpen] = useState(false)
+  /* ⚠️ MOUNTED FROM THE FIRST OPEN ON, NOT ONLY WHILE OPEN. It renders null when closed rather
+     than unmounting, which is what keeps a half-written report when it is closed and opened
+     again; fetching it on first open must not quietly start throwing that draft away. */
+  const [bugSeen, setBugSeen] = useState(false)
+  if (bugOpen && !bugSeen) setBugSeen(true)
   /* held here so the cog AND the phone's bottom bar can open the same panel — see SettingsMenu */
   const [settingsOpen, setSettingsOpen] = useState(false)
 
@@ -938,6 +973,12 @@ export default function App() {
       void import('./sections/SignIn')
       void import('./sections/Circuit')
       void import('./sections/Profile')
+      /* the shell's dialogs, so the first one opened is as quick as it was when they were eager */
+      void import('./components/AppearanceDialog')
+      void import('./components/WhatsHere')
+      void import('./components/BugReport')
+      /* and the call dock for anybody who can be in a call, so it is cached before one starts */
+      if (isFinanceAuthed) void import('./voice/CallDock')
       if (desktop) void import('./circuit/ui/CircuitCanvas')
       if (isFinanceAuthed) void import('./sections/AccountSettings')
       if (isAdmin) void import('./sections/AdminPanel')
@@ -1999,34 +2040,40 @@ export default function App() {
           inside the cog: the cog CLOSES when it opens, and a dialog owned by a component that has
           just unmounted itself is a dialog that closes with it. */}
       {/* reachable from every page, so a bug can be reported where it happened */}
-      <BugReport open={bugOpen} onClose={() => setBugOpen(false)} />
+      {bugSeen && (
+        <ShellPiece failed={bugOpen ? <DidNotLoad onClose={() => setBugOpen(false)} /> : null}>
+          <BugReport open={bugOpen} onClose={() => setBugOpen(false)} />
+        </ShellPiece>
+      )}
       {appearanceOpen && (
-        <AppearanceDialog
-          onClose={() => setAppearanceOpen(false)}
-          controls={{
-            theme,
-            onTheme: chooseTheme,
-            customPalette,
-            onCustomPalette: setCustomPalette,
-            background,
-            onBackground: chooseBackground,
-            sparksOn,
-            onToggleSparks: toggleSparks,
-            cursor,
-            setCursor,
-            sparksStyle,
-            onSparksStyle: setSparksStyle,
-            trailStyle,
-            onTrailStyle: chooseTrail,
-          }}
-        />
+        <ShellPiece failed={<DidNotLoad onClose={() => setAppearanceOpen(false)} />}>
+          <AppearanceDialog
+            onClose={() => setAppearanceOpen(false)}
+            controls={{
+              theme,
+              onTheme: chooseTheme,
+              customPalette,
+              onCustomPalette: setCustomPalette,
+              background,
+              onBackground: chooseBackground,
+              sparksOn,
+              onToggleSparks: toggleSparks,
+              cursor,
+              setCursor,
+              sparksStyle,
+              onSparksStyle: setSparksStyle,
+              trailStyle,
+              onTrailStyle: chooseTrail,
+            }}
+          />
+        </ShellPiece>
       )}
       {/* A call outlives the screen it started on, so its controls and its audio live at app
           level — otherwise you'd navigate away and be stuck in a call you can't hear or end. */}
       {/* Being here is a property of the person, not of the page — see PresenceBeacon, and the
           call dock directly below for the same argument about a call. Renders nothing. */}
       <PresenceBeacon />
-      <CallDock isAdmin={isAdmin} />
+      <CallDockGate isAdmin={isAdmin} />
       {/* Over everything, drawing nothing until you turn pointer sharing on — see party.ts for
           why that toggle is off by default and why it does not persist. */}
       <PartyCursors />
@@ -2034,10 +2081,12 @@ export default function App() {
           you anywhere. Renders nothing at all until somebody says yes in the Minions room, which is
           the same shape as PartyCursors above and for the same reason: this one is over every
           page on the site, including other people's. */}
-      <PetCompanion />
+      <PetCompanionGate />
       {/* Sits with the call dock for the same reason it exists: the sound outlives the page that
           started it, so its handle has to live above the pages. */}
-      <AudioDock onOpen={() => goTo('visualizer')} />
+      <ShellPiece>
+        <AudioDock onOpen={() => goTo('visualizer')} />
+      </ShellPiece>
       <ShareStage />
       <a href="#content" className="skip-link">
         Skip to content
@@ -2659,7 +2708,9 @@ export default function App() {
           )}
           {!sharedCanvasShowing && active === 'contact' && (
             <section id="contact" className="card reveal">
-              <ContactForm />
+              <Suspense fallback={<div aria-busy>Loading…</div>}>
+                <ContactForm />
+              </Suspense>
             </section>
           )}
         </ErrorBoundary>
@@ -2774,21 +2825,23 @@ export default function App() {
 
       {/* Keyboard help overlay */}
       {helpOpen && (
-        <WhatsHere
-          viewer={viewer}
-          onClose={() => setHelpOpen(false)}
-          onGo={(sec) => goTo(sec)}
-          onAppearance={() => setAppearanceOpen(true)}
-          onProfile={me.username ? () => goTo('profile') : null}
-          onReportBug={() => setBugOpen(true)}
-          onToggleCanvas={toggleCanvas}
-          canvasOpen={canvasOpen}
-          canvasCapable={canvasCapable}
-          desktop={desktop}
-          roomKeys={
-            active === 'chronicle' ? { room: 'Chronicle', keys: CHRONICLE_KEYS } : undefined
-          }
-        />
+        <ShellPiece failed={<DidNotLoad onClose={() => setHelpOpen(false)} />}>
+          <WhatsHere
+            viewer={viewer}
+            onClose={() => setHelpOpen(false)}
+            onGo={(sec) => goTo(sec)}
+            onAppearance={() => setAppearanceOpen(true)}
+            onProfile={me.username ? () => goTo('profile') : null}
+            onReportBug={() => setBugOpen(true)}
+            onToggleCanvas={toggleCanvas}
+            canvasOpen={canvasOpen}
+            canvasCapable={canvasCapable}
+            desktop={desktop}
+            roomKeys={
+              active === 'chronicle' ? { room: 'Chronicle', keys: CHRONICLE_KEYS } : undefined
+            }
+          />
+        </ShellPiece>
       )}
     </div>
   )
