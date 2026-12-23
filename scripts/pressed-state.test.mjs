@@ -652,4 +652,36 @@ describe('a disabled .btn', () => {
       expect([s.text, decl(s.body, 'opacity')]).toEqual([s.text, null])
     }
   })
+
+  it('draws the chosen Mode in the snake toolbar unlike the actions beside it', () => {
+    /**
+     * ⚠️ A CHOSEN OPTION IS NOT AN ACTION EITHER (OPEN-DECISIONS §33, item 5, from #531). The
+     * chosen Mode was the same solid accent as Play and Restart in the same row, so the row read
+     * as three things to press. A toolbar rule for a chosen `.btn` that is not `snake-act` must
+     * outweigh the shared `[data-active]` fill and paint something other than that fill.
+     */
+    const shared = ALL.filter(
+      (s) =>
+        /\.snake-toolbar(?![\w-])/.test(scopeOf(s)) &&
+        /\[data-active\]/.test(subjectOf(s)) &&
+        !subjectOf(s).includes(':not(.snake-act)') &&
+        decl(s.body, 'background') !== null,
+    )
+    expect(shared.length, 'the shared chosen fill').toBeGreaterThan(0)
+    const chosen = ALL.filter(
+      (s) =>
+        /\.snake-toolbar(?![\w-])/.test(scopeOf(s)) &&
+        /\[data-active\]/.test(subjectOf(s).replace(/:not\([^()]*\)/g, '')) &&
+        subjectOf(s).includes(':not(.snake-act)') &&
+        decl(s.body, 'background') !== null,
+    )
+    expect(chosen.length, 'a chosen look of its own in the toolbar').toBeGreaterThan(0)
+    for (const c of chosen) {
+      for (const s of shared) {
+        expect([c.text, heavier(weight(c.text), weight(s.text)) > 0]).toEqual([c.text, true])
+        expect(decl(c.body, 'background')).not.toBe(decl(s.body, 'background'))
+      }
+      expect(decl(c.body, 'color')).not.toBe('var(--btn-text)')
+    }
+  })
 })
