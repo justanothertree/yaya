@@ -75,13 +75,18 @@ function answering(answers: (string | null)[]) {
   return offered
 }
 
-/** a page already on the board, as the wizard finds it — it builds on the page as it is */
+/* the guide asks before it takes a drawing over (PaintRoom.guide.test.tsx); these are all about
+   the creature built on the page as it is, so the answer is always this one */
+const keepDrawing = () => fireEvent.click(screen.getByRole('button', { name: 'Keep drawing' }))
+
+/** a page already on the board, as the wizard finds it — asked about, and built on as it is */
 async function sentToMake(canvas: boolean, open: { name?: string } = {}) {
   paintSession.keep({ strokes: [stroke], bg: null, hidden: [], layerNames: [], ...open })
   window.location.hash = '#paint?make=minion'
   await settle()
   render(<Site canvas={canvas} />)
   await settle()
+  keepDrawing()
 }
 
 const saveMinion = () => fireEvent.click(screen.getAllByRole('button', { name: /Save minion/ })[0])
@@ -105,8 +110,10 @@ describe('Save minion on an errand from the minions room', () => {
     expect(paintSession.restore()?.name).toBe('Rex')
 
     /* Make a minion again: the room comes back with Rex on the board, and calls it Rex. A mount
-       from a hashchange is not inside act, so it is waited for rather than given a fixed time */
+       from a hashchange is not inside act, so it is waited for rather than given a fixed time.
+       Rex is a drawing on the page, so the guide asks about it first, as it would about any other */
     window.location.hash = '#paint?make=minion'
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep drawing' }))
     fireEvent.click((await screen.findAllByRole('button', { name: /Save minion/ }))[0])
     expect(offered).toEqual(['Sunset', 'Rex'])
   })

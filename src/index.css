@@ -12170,6 +12170,14 @@ a.cz-msg-author:focus-visible {
  * guide's own button gives way to this one, so there is still one Save; above it the guide sits
  * beside the paper and its button is on screen. Fixed rather than sticky because the room's
  * ancestors reveal with a transform; PaintRoom portals it to <body> for the same reason.
+ *
+ * ⚠️ "GIVES WAY TO THIS ONE" MEANS WHILE THIS ONE IS THERE, AND IT USED TO MEAN "BELOW 700px".
+ * The guide's button was hidden by the width alone, which was the same thing for as long as the
+ * bar was up whenever the guide was. It is not any more: the bar steps aside while the minion is
+ * walked around (see saveBarOn in PaintRoom), and the guide stays on the page with that field —
+ * so a phone had the guide open and no Save anywhere until Done was pressed. The guide's button
+ * is hidden by `.has-savebar` now, the class PaintRoom sets from the very condition that renders
+ * the bar: one Save while the guide is on the page, and never none.
  */
 .paint-savebar {
   display: none;
@@ -12200,12 +12208,33 @@ a.cz-msg-author:focus-visible {
     min-width: 80px;
     font-size: 0.8rem;
   }
-  .paint-pet-guide .paint-pet-done {
+  .paint-wrap.has-savebar .paint-pet-done {
     display: none;
   }
   /* so the last row of the room can still be scrolled out from under the bar */
   .paint-wrap.has-savebar {
     padding-bottom: 5.5rem;
+  }
+  /**
+   * ⚠️ AND THE GUIDE STOPS ABOVE THE BAR WHEN IT IS BROUGHT INTO VIEW. PaintRoom scrolls the guide
+   * to you with `scrollIntoView({ block: 'nearest' })`, and `nearest` parks a box that was below
+   * the fold with its bottom edge on the bottom edge of the screen — which on a phone is under
+   * this bar and under the nav. Measured at 360x800 on 22 Dec 2026 (live playtest on build
+   * 177d306): the guide landed at y384..800 with the bar over y668..728 and the nav from y728, so
+   * its last 132px were covered, and its short first step arrived wholly underneath.
+   *
+   * ⚠️ BUILT FROM THE BAR'S OWN `bottom`, TERM FOR TERM, so the two cannot drift: whatever lifts
+   * the bar — the nav, the keyboard, a call's dock — lifts the line the guide stops at by the
+   * same amount. Then the bar itself, 60px as measured (a 44px button, its padding and border),
+   * in pixels because the root size is fluid; then one more pin-gap so the two do not touch.
+   * The question the guide asks first wears the same class and stops in the same place.
+   *
+   * Only here, under 700px: above it there is no bar and the guide is in the rail.
+   */
+  .paint-pet-guide {
+    scroll-margin-bottom: calc(
+      var(--bottom-guard) + var(--kb) + var(--dock-h) + var(--pin-gap) + 60px + var(--pin-gap)
+    );
   }
 }
 
@@ -12339,6 +12368,17 @@ a.cz-msg-author:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem;
+}
+/* ⚠️ THE GUIDE'S ONE QUESTION — "Keep drawing" or "Start fresh", see petAsk in PaintRoom. It
+   borrows the parts row for its two buttons, and that row is spaced for fourteen words pressed
+   one after another: 0.3rem apart and as tall as their text. These two are a choice, and one of
+   them empties the page, so they stand further apart and are a full thumb tall — in pixels,
+   because the root size is fluid. */
+.paint-pet-ask .paint-pet-parts {
+  gap: 0.6rem;
+}
+.paint-pet-ask .btn {
+  min-height: 44px;
 }
 /* the live pet, beside what it has understood */
 /**
@@ -16857,8 +16897,21 @@ a.cz-msg-author:focus-visible {
 
 /* ── the map maker ─────────────────────────────────────────────────────────
    Stamping things onto a field, rather than naming layers — see MapMaker. */
+/**
+ * ⚠️ ONE COLUMN THAT IS THE CARD'S WIDTH AND NOT ITS WIDEST CHILD'S. A grid with no template has
+ * an `auto` column, and an auto column is never narrower than the min-content of what is in it.
+ * Measured at 360 wide on 23 Dec 2026, with the card 284px inside: the column was 303 in Stamp,
+ * 309 in Draw, 297 in No-walk zones and 331 in Doors once a kept map had a long name — so the
+ * field, the tabs and the bar were all drawn wider than the card they sit in, and in Doors the
+ * whole page scrolled sideways by 9px. Every row had `flex-wrap`, which could not help: the row
+ * itself was being made wide enough not to need it.
+ *
+ * `minmax(0, 1fr)` is the one-column form of `min-width: 0`: the column is the card, and what is
+ * in a row has to fit or shrink — see .map-size, which is the thing that had to learn to.
+ */
 .map-maker {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
 }
 .map-bar,
@@ -16974,6 +17027,82 @@ a.cz-msg-author:focus-visible {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+/**
+ * ⚠️ ON A PHONE THE FIELD COMES SECOND, AND IT WAS FIFTH. Measured at 360x800 on 22 Dec 2026
+ * (live playtest on build 177d306): the bar at y142 and 127 tall, the five tabs 127, a hint 62,
+ * the tool row 134 — and the field, which is the map, starting at y657 of an 800px screen with
+ * the nav over the last 72. Every press on it began with a scroll.
+ *
+ * ⚠️ REORDERED, NOT HIDDEN, which is what the paint room does with its own board (see "THE
+ * CANVAS COMES FIRST ON A PHONE"). `.map-maker` is a grid, so `order` moves its children and the
+ * markup stays in the order a keyboard and a screen reader walk it. What a phone gets:
+ *
+ *   the five tabs      still first, because they decide what every control under them means
+ *   the field          and what it just said, straight under it
+ *   this tab's tools   the stamps and their row, the brushes, the zone's row, the doors' row
+ *   the bar            name, Keep, zoom, Undo — true in every mode, so they can wait their turn
+ *   kept maps, notes   as before
+ *
+ * The bar and everything after it keep `order: 0`, and the bar is first in the markup, so it
+ * lands directly under the tools without being named here.
+ *
+ * ⚠️ AND THE TABS ARE TWO ROWS, WHERE THEY WERE THREE. Five full-size buttons wrap to three rows
+ * in 303px. Six columns: the first two tabs take three each and the other three take two each,
+ * so the rows are always 2 + 3 whatever the labels measure. A label that does not fit its cell
+ * breaks onto a second line instead of pushing a tab down to a third row; 40px is the least any
+ * of them may be, in pixels because the root size is fluid (CLAUDE.md §6).
+ *
+ * ⚠️ AND THE LINE UNDER THE FIELD KEEPS ITS ROOM WHETHER OR NOT IT IS SAYING ANYTHING. It is a
+ * paragraph, so it arrived with a line of text and a margin above and below it — and with the
+ * tools and the bar now under it, everything a thumb was on moved by that much each time the
+ * maker spoke or fell silent. MapMaker keeps the element on the page; here it has no margins and
+ * one line of height, held even when empty (`lh` where the browser knows it, 1.5em where not).
+ * A message long enough to wrap still moves the rows, by one line.
+ *
+ * A first cut, laid out from those measurements and not yet looked at on a phone.
+ * Nothing here applies from 700px up — where the one rule after this block puts the empty line
+ * away, so the wide layout has the gap it always had and no new one.
+ */
+@media (max-width: 699.98px) {
+  .map-maker > .map-modes {
+    order: -3;
+  }
+  .map-maker > .map-field,
+  .map-maker > [role='status'] {
+    order: -2;
+  }
+  .map-maker > [role='status'] {
+    margin: 0;
+    min-height: 1.5em;
+    min-height: 1lh;
+  }
+  .map-maker > .map-row,
+  .map-maker > .map-palette,
+  .map-maker > .map-hint {
+    order: -1;
+  }
+  .map-modes {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .map-modes .btn {
+    grid-column: span 2;
+    min-height: 40px;
+    padding: 4px 6px;
+    font-size: max(0.8rem, 12px);
+    line-height: 1.15;
+    white-space: normal;
+  }
+  .map-modes .btn:nth-child(-n + 2) {
+    grid-column: span 3;
+  }
+}
+@media (min-width: 700px) {
+  .map-maker > [role='status']:empty {
+    display: none;
+  }
+}
 .map-tool {
   min-width: 44px;
   min-height: 40px;
@@ -17004,15 +17133,33 @@ a.cz-msg-author:focus-visible {
   place-items: center;
 }
 /* a size and what it means, on one line — the number is said in creatures, see MapMaker */
+/**
+ * ⚠️ AND NEVER WIDER THAN THE ROW IT IS IN. A word, a 9rem slider and a 7.5rem number is 297 to
+ * 309px with the gaps, and a phone's card is 284 — and nothing in it could give, because a flex
+ * child's `min-width: auto` is its own width for a slider and its longest option for a select
+ * (CLAUDE.md §6, "flex: 1 does not shrink an input"). So the label stops at the row, and the one
+ * stretchy thing in it is allowed to shrink: the slider down to 64px, which is still a thing a
+ * thumb can drag, and the "Leads to" select down to whatever is left, where the browser cuts the
+ * name short itself. In pixels because the root size is fluid. Where there is room — every row
+ * from 700px up — none of this changes a width.
+ */
 .map-size {
   display: flex;
   align-items: center;
   gap: 0.4rem;
   font-size: 0.8rem;
+  min-width: 0;
+  max-width: 100%;
 }
 .map-size input[type='range'] {
   width: 9rem;
   max-width: 40vw;
+  min-width: 64px;
+  flex: 0 1 9rem;
+}
+.map-size select {
+  min-width: 0;
+  flex: 0 1 auto;
 }
 /* ⚠️ a fixed width, or the row jiggles sideways every time the number changes under the
    thumb — which is exactly when somebody is looking at it */
@@ -17063,10 +17210,14 @@ a.cz-msg-author:focus-visible {
 }
 .map-door {
   aspect-ratio: 1;
+  /* over the no-walk zone while a door is being placed (`.map-fence.is-under` is 0), and still
+     under it while the zone is being painted (3) — see .map-fence */
+  z-index: 1;
 }
 /* ⚠️ THE NAME SITS OUTSIDE THE RING, not inside it. A door is drawn at three creatures across,
    which on a phone is about twenty pixels — a label inside would be one letter wide. */
 .map-door b,
+.map-spawn b,
 .park-door b {
   position: absolute;
   top: 100%;
@@ -17078,6 +17229,71 @@ a.cz-msg-author:focus-visible {
   white-space: nowrap;
   color: var(--bg, #0b0f19);
   background: var(--accent, #22c55e);
+}
+/**
+ * ⚠️ IN THE MAKER THEY ARE SIGNS, AND ONLY IN THE MAKER. Measured at 360 wide on 22 Dec 2026, a
+ * placed door was a 16px ring over a 36x15 pill at 10.4px, and the start had no words at all — so
+ * a map with three doors and a start read as four green dots (live playtest on build 177d306).
+ * In the maker these marks are the answer to "what did I put where", which is a thing to READ;
+ * in the park a door is something you walk into, at the park's own scale, and `.park-door b` is
+ * left exactly as it was.
+ *
+ * ⚠️ max(), BECAUSE rem ALONE IS NOT A FLOOR HERE: the root size is fluid (CLAUDE.md §6), so the
+ * pixel term is what holds on a narrow screen and the rem term only lets it grow with the page.
+ *
+ * ⚠️ AND A LONG NAME ENDS IN AN ELLIPSIS. A map's name can be forty characters and this is
+ * nowrap; at the old size that ran well past the ring and the field clipped it wherever its edge
+ * happened to be. Bigger letters would run further, so the sign stops itself at a width in
+ * pixels — the "Leads to" list still has the whole name.
+ */
+.map-door b,
+.map-spawn b {
+  margin-top: 3px;
+  font-size: max(0.75rem, 12px);
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* ⚠️ "Start", CENTRED BY HAND. A door is a grid, which centres its label for it; the start ring
+   is a plain box with a dot in it. A little lower than a door's, because this ring's outline is
+   a shadow drawn outside its box. AFTER the rule above, which it has to win against. */
+.map-spawn b {
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 6px;
+}
+/**
+ * ⚠️ AND A SIGN LEANS BACK ONTO THE FIELD AT ITS EDGES, which is where a door goes. Centred under
+ * the ring, a door on the left edge lost the front of its sign, one on the right the end of it,
+ * and one on the bottom edge all of it — the field clips what leaves it (measured at 360 wide on
+ * 23 Dec 2026: 15px, 15px and the whole 17px). MapMaker puts these classes on from where the mark
+ * is in the WORLD, so a sign never changes sides as the view moves; see signSide.ts, whose test
+ * holds the sign inside the field for every place a ring can be.
+ *
+ * `left: 0` and `right: 0` are the ring's own sides, since the ring is what the sign is placed
+ * in. AFTER the two rules above, which centre it, and one class heavier than either.
+ */
+.map-door.is-west b,
+.map-spawn.is-west b {
+  left: 0;
+  right: auto;
+  transform: none;
+}
+.map-door.is-east b,
+.map-spawn.is-east b {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.map-door.is-low b,
+.map-spawn.is-low b {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 3px;
+}
+.map-spawn.is-low b {
+  margin-bottom: 6px;
 }
 /* ⚠️ A DOOR TO A MAP THAT IS GONE SAYS SO WHERE YOU CAN SEE IT, rather than when you reach it.
    Maps are one-name-one-thing and a door points at a name, so deleting the far map leaves this
@@ -17099,8 +17315,16 @@ a.cz-msg-author:focus-visible {
 .park-door {
   z-index: 1;
 }
-/* ⚠️ OVER EVERYTHING, because it is the rule rather than the scenery — the park never
-   draws it at all, so on the field it has to show through whatever it covers.
+/* ⚠️ OVER EVERYTHING WHILE IT IS BEING PAINTED, because it is the rule rather than the
+   scenery — the park never draws it at all, so on the field it has to show through whatever it
+   covers.
+
+   ⚠️ AND UNDER THE DOORS AND THE START WHILE THOSE ARE BEING PLACED (`is-under`, set by
+   MapMaker in its Doors and Where-you-start modes). It is shown there so nobody puts either
+   inside a zone without seeing it, which makes it the background to that decision: still over
+   every stamp and the ground, which are canvases below this layer, but beneath the signs —
+   doors are 1 and the start ring is 2 in this same stacking context — so a wash of red never
+   sits across the name being read.
 
    ⚠️ AND `pixelated`, WHICH IS HONESTY RATHER THAN STYLE. The canvas is one pixel per
    cell stretched to the field; smoothed, its edges would be soft and a zone would look like it
@@ -17118,6 +17342,9 @@ a.cz-msg-author:focus-visible {
      detail — there is no detail between cells. `pixelated` then keeps the edges where the
      collision boxes actually are, which is honesty rather than style. */
   image-rendering: pixelated;
+}
+.map-fence.is-under {
+  z-index: 0;
 }
 .map-ink-any input[type='color'] {
   width: 44px;
