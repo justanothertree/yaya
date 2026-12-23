@@ -18,14 +18,19 @@
  * On the page each one waits for an idle moment first (inTurn.ts), and landing.boot.test.tsx
  * holds that order; this file is about the document once everything on it has arrived.
  */
-import { cleanup, render, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sectionOf } from '../nav/places'
 import { EvanCook, homePanes } from '../sections/EvanCook'
+import { skills, SKILL_NOTES } from '../sections/work'
+import { setMotionReduced } from '../ui/motion'
 import { HomeMinion } from './HomeMinion'
 import { HOME } from './homeContent'
 import { LAB, LOOP } from './showcase'
 import { TRY_THESE } from './tryThese'
+
+/** happy-dom's own, which scrolls nothing: one test below stands in for it and it is put back */
+const realScrollIntoView = Element.prototype.scrollIntoView
 
 /** a browser with nothing else to do: whatever waits for a quiet moment is done at once */
 function alwaysIdle() {
@@ -40,6 +45,9 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
+  /* the site's own motion switch, which one test below turns on */
+  document.documentElement.removeAttribute('data-motion')
+  Element.prototype.scrollIntoView = realScrollIntoView
 })
 
 /** what a screen reader would call it: its label, or failing that the words inside it */
@@ -247,6 +255,31 @@ describe('the landing page, signed out: links and buttons', () => {
     expect(new Set(said).size).toBe(said.length)
   })
 
+  it('says one picture once: who stands in the park is in the park’s own label', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(rect(28, 40, 264, 165))
+    const { container } = render(<EvanCook />)
+    const art = [...container.querySelectorAll('.lp-feature canvas')]
+    const told = art.filter((c) => !c.closest('[aria-hidden="true"]'))
+    /* what a screen reader is read: a minion, the park, the park with company, and the bubbles */
+    expect(told.length).toBe(4)
+    const unsaid = art.filter((c) => c.closest('[aria-hidden="true"]'))
+    expect(unsaid.length).toBe(3)
+    /* the three left out are the three standing in one park, and that park is still described:
+       its label is the account of them, so nothing has gone missing — it is said once, not four
+       times */
+    const parks = new Set(unsaid.map((c) => c.closest('.home-park')))
+    expect(parks.size).toBe(1)
+    const [park] = [...parks]
+    expect(park).not.toBeNull()
+    const ground = park!.querySelector('canvas.home-park-ground')!
+    expect(told).toContain(ground)
+    expect(ground.getAttribute('aria-label')).toMatch(/three minions/)
+    expect(ground.getAttribute('aria-label')).toMatch(/boss/)
+    /* and nothing that takes the keyboard is in what was hidden */
+    for (const c of unsaid)
+      expect(c.closest('[aria-hidden="true"]')!.querySelector('a, button, [tabindex]')).toBeNull()
+  })
+
   it('sizes who stands in the park from the park, so a boss fits a phone', () => {
     /** how tall each of the three is drawn, as a share of the park's own height */
     const sharesAt = (parkWidth: number) => {
@@ -279,6 +312,110 @@ describe('the landing page, signed out: links and buttons', () => {
     /* and the boss is the big one: about twice either of the others */
     const [a, b, boss] = phone
     expect(boss).toBeGreaterThan(1.9 * Math.max(a, b))
+  })
+})
+
+describe('“See my work” takes the keyboard where it takes the screen', () => {
+  /** press it, and say how the page was asked to scroll and where the keyboard is afterwards */
+  function press() {
+    const scrolls: { el: Element; how: unknown }[] = []
+    /* happy-dom scrolls nothing; this writes down what was asked of whom */
+    Element.prototype.scrollIntoView = function (this: Element, how?: unknown) {
+      scrolls.push({ el: this, how })
+    }
+    const focused = vi.spyOn(HTMLElement.prototype, 'focus')
+    const { container } = render(<EvanCook />)
+    const button = within(container).getByRole('button', { name: 'See my work' })
+    button.focus()
+    focused.mockClear()
+    fireEvent.click(button)
+    return { container, scrolls, focused }
+  }
+
+  it('moves focus to the heading of what it scrolled to', () => {
+    const { container, scrolls, focused } = press()
+    expect(scrolls.length).toBe(1)
+    expect(scrolls[0].el.id).toBe('projects-showcase')
+    const heading = document.activeElement
+    expect(heading?.tagName).toBe('H2')
+    expect(heading?.textContent).toBe('What I have built')
+    expect(scrolls[0].el.contains(heading)).toBe(true)
+    expect(container.contains(heading)).toBe(true)
+    /* ⚠️ WITHOUT A SCROLL OF ITS OWN. Focus scrolls to what it lands on, at once — which would
+       cut the glide that was just asked for and put the heading wherever the browser liked. */
+    expect(focused).toHaveBeenCalledTimes(1)
+    expect(focused.mock.calls[0][0]).toEqual({ preventScroll: true })
+  })
+
+  it('makes that heading something a script can focus and Tab never stops at', () => {
+    const { container } = render(<EvanCook />)
+    const heading = container.querySelector('#projects-showcase h2')
+    expect(heading?.getAttribute('tabindex')).toBe('-1')
+    /* the only heading on the page that takes focus at all */
+    expect(
+      container.querySelectorAll('h1[tabindex], h2[tabindex], h3[tabindex], h4[tabindex]').length,
+    ).toBe(1)
+  })
+
+  it('glides there, unless the visitor asked for less motion', () => {
+    expect(press().scrolls[0].how).toEqual({ behavior: 'smooth', block: 'start' })
+    cleanup()
+    /* the site's own switch. A behaviour passed by name outranks every stylesheet, so the
+       blanket `scroll-behavior: auto` in index.css never reached this one. */
+    setMotionReduced(true)
+    expect(press().scrolls[0].how).toEqual({ behavior: 'auto', block: 'start' })
+  })
+
+  it('and the same under the system’s setting', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: /prefers-reduced-motion:\s*reduce/.test(q),
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    }))
+    expect(press().scrolls[0].how).toEqual({ behavior: 'auto', block: 'start' })
+  })
+})
+
+describe('pressing a skill says what it was used for, to somebody who cannot see the page', () => {
+  const first = skills[0].items[0]
+  const second = skills[0].items[1]
+
+  it('has two skills with something to say, or this is about nothing', () => {
+    expect(SKILL_NOTES[first]).toBeTruthy()
+    expect(SKILL_NOTES[second]).toBeTruthy()
+    expect(SKILL_NOTES[first]).not.toBe(SKILL_NOTES[second])
+  })
+
+  it('keeps a place for the answer on the page from the start, empty', () => {
+    const { container } = render(<EvanCook />)
+    const live = container.querySelector('.skills-card [aria-live]')
+    /* a region added together with its words is a region no screen reader was listening to */
+    expect(live).not.toBeNull()
+    expect(live!.getAttribute('aria-live')).toBe('polite')
+    expect(live!.textContent).toBe('')
+  })
+
+  it('puts the answer in that same place, and changes it there', () => {
+    const { container } = render(<EvanCook />)
+    const card = container.querySelector('.skills-card') as HTMLElement
+    const live = card.querySelector('[aria-live]')!
+    fireEvent.click(within(card).getByRole('button', { name: first }))
+    expect(live.textContent).toContain(SKILL_NOTES[first])
+    expect(card.querySelector('[aria-live]')).toBe(live)
+    fireEvent.click(within(card).getByRole('button', { name: second }))
+    expect(live.textContent).toContain(SKILL_NOTES[second])
+    expect(live.textContent).not.toContain(SKILL_NOTES[first])
+    expect(card.querySelector('[aria-live]')).toBe(live)
+    /* pressed again it is put away, and the place for it stays */
+    fireEvent.click(within(card).getByRole('button', { name: second }))
+    expect(live.textContent).toBe('')
+    expect(card.querySelector('[aria-live]')).toBe(live)
+    /* and the answer is nowhere else on the page as well, to be read twice */
+    fireEvent.click(within(card).getByRole('button', { name: first }))
+    expect(container.textContent!.split(SKILL_NOTES[first]).length - 1).toBe(1)
   })
 })
 

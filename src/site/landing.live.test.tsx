@@ -124,7 +124,14 @@ const at = (fx: number, fy: number) => ({
   pointerId: 1,
 })
 const bubbles = () =>
-  render(<HomeBubbles label="Soap bubbles" tryIt={LAB.tryIt} tryStill={LAB.tryStill} />)
+  render(
+    <HomeBubbles
+      label={LAB.sky}
+      emptyLabel={LAB.skyEmpty}
+      tryIt={LAB.tryIt}
+      tryStill={LAB.tryStill}
+    />,
+  )
 
 beforeAll(() => {
   /* React's first root pays for a listener of its own; let it, before anything is counted */
@@ -495,6 +502,23 @@ describe('the bubbles, with a keyboard', () => {
     /* and it does still fill back, a moment later */
     frames(3)
     expect(inTheAir()).toBe(COMPANY)
+  })
+
+  it('stop calling the picture soap bubbles once there are none', () => {
+    browser()
+    bubbles()
+    expect(sky().getAttribute('aria-label')).toBe(LAB.sky)
+    const pop = screen.getByRole('button', { name: 'Pop one' })
+    for (let i = 0; i < SKY_BUBBLES.length; i++) fireEvent.click(pop)
+    frames(POP_TIME + 0.1)
+    expect(inTheAir()).toBe(0)
+    /* beside "0 in the air", a picture still labelled soap bubbles is describing another sky */
+    expect(sky().getAttribute('aria-label')).toBe(LAB.skyEmpty)
+    expect(LAB.skyEmpty).not.toMatch(/soap/i)
+    expect(LAB.skyEmpty).not.toBe(LAB.sky)
+    fireEvent.click(screen.getByRole('button', { name: 'Blow a bubble' }))
+    frames(0.1)
+    expect(sky().getAttribute('aria-label')).toBe(LAB.sky)
   })
 
   it('say the same thing twice when the same thing happens twice', () => {

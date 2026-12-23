@@ -13,6 +13,7 @@ import { HomeViz } from '../site/HomeViz'
 import { TileArt } from '../site/TileArt'
 import { IconGitHub, IconLinkedIn } from '../components/Icons'
 import { moveTab } from '../ui/tabStrip'
+import { motionReduced } from '../ui/motion'
 import { projects, skills, SKILL_NOTES, type Project } from './work'
 import { HOME } from '../site/homeContent'
 import { HeroPlay } from '../site/HeroPlay'
@@ -86,11 +87,23 @@ function Hero() {
       <div className="no-print home-cta">
         <button
           className="btn"
-          onClick={() =>
-            document
-              .getElementById('projects-showcase')
-              ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-          }
+          onClick={() => {
+            const showcase = document.getElementById('projects-showcase')
+            if (!showcase) return
+            /* ⚠️ ASKED FOR BY NAME, SO THE SITE'S BLANKET RULE CANNOT REACH IT. index.css sets
+               `scroll-behavior: auto` for anybody who asked for less motion, and a behaviour
+               passed here outranks any stylesheet: the page went on gliding with the switch on. */
+            showcase.scrollIntoView({
+              behavior: motionReduced() ? 'auto' : 'smooth',
+              block: 'start',
+            })
+            /* ⚠️ AND THE KEYBOARD GOES WHERE THE SCREEN WENT. Scrolling moves what is looked at
+               and nothing else: the next Tab went to the button beside this one and threw the
+               page back to the top, and a screen reader was told nothing at all. The heading
+               takes focus without taking a place in the tab order, and without a second scroll
+               of its own to cut the first one short. */
+            showcase.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
+          }}
         >
           See my work
         </button>
@@ -271,14 +284,21 @@ function SkillsCard() {
           </div>
         ))}
       </div>
-      {/* ⚠️ Keyed on the chip, so React replaces the paragraph rather than editing the old one
-          in place — which is what lets it fade in, and makes the change legible instead of the
-          text silently becoming different text. */}
-      {note && (
-        <p className="muted skill-note" key={open}>
-          <strong>{open}</strong> — {note}
-        </p>
-      )}
+      {/* ⚠️ THE BOX IS ALWAYS HERE AND ONLY ITS CONTENTS COME AND GO. The note is the whole
+          answer to pressing a chip, and it appears after all sixteen of them: a screen reader
+          said "pressed" and nothing else, and the sentence was sixteen stops away. A live region
+          is only listened to if it was on the page before it changed, so the region is mounted
+          empty and the note arrives inside it. */}
+      <div aria-live="polite">
+        {/* ⚠️ Keyed on the chip, so React replaces the paragraph rather than editing the old one
+            in place — which is what lets it fade in, and makes the change legible instead of the
+            text silently becoming different text. */}
+        {note && (
+          <p className="muted skill-note" key={open}>
+            <strong>{open}</strong> — {note}
+          </p>
+        )}
+      </div>
     </div>
   )
 }
@@ -438,11 +458,14 @@ function StepArt({ id }: { id: LoopStep['id'] }) {
       <HomeParkArt label="A small hand-drawn park: a pond, two trees, some rocks and a path across the grass" />
     )
   }
+  /* ⚠️ ONE PICTURE, SAID ONCE. The park's label already says who is standing in it. Each of
+     the three is a picture with a name of its own as well, so a screen reader was read four
+     images for one illustration — the three are hidden from it, and the label is the account. */
   return (
     <HomeParkArt label="The same park with three minions in it: two small ones and a big one, the boss">
       {(park) => (
         <>
-          <span className="home-park-pet" style={{ left: '34%', top: '76%' }}>
+          <span className="home-park-pet" aria-hidden="true" style={{ left: '34%', top: '76%' }}>
             <HomeMinion
               art={SAMPLE_MINION}
               size={Math.round(park * 0.13)}
@@ -450,7 +473,7 @@ function StepArt({ id }: { id: LoopStep['id'] }) {
               label="A small green minion"
             />
           </span>
-          <span className="home-park-pet" style={{ left: '52%', top: '64%' }}>
+          <span className="home-park-pet" aria-hidden="true" style={{ left: '52%', top: '64%' }}>
             <HomeMinion
               art={SAMPLE_FRIEND}
               size={Math.round(park * 0.12)}
@@ -459,7 +482,7 @@ function StepArt({ id }: { id: LoopStep['id'] }) {
             />
           </span>
           {/* ⚠️ twice the others and a bit: a boss is one of your minions, big */}
-          <span className="home-park-pet" style={{ left: '77%', top: '82%' }}>
+          <span className="home-park-pet" aria-hidden="true" style={{ left: '77%', top: '82%' }}>
             <HomeMinion
               art={SAMPLE_BOSS}
               size={Math.round(park * 0.27)}
@@ -530,7 +553,8 @@ function LabFeature() {
   return (
     <article className="lp-feature lp-labf" aria-labelledby={titleId}>
       <HomeBubbles
-        label="Soap bubbles on a dark sky, each a different colour"
+        label={LAB.sky}
+        emptyLabel={LAB.skyEmpty}
         tryIt={LAB.tryIt}
         tryStill={LAB.tryStill}
       />
@@ -628,7 +652,8 @@ function Demos({ authed }: { authed: boolean }) {
       aria-labelledby={titleId}
       style={{ scrollMarginTop: 'var(--nav-h)' }}
     >
-      <h2 className="section-title" id={titleId} style={{ marginBottom: '0.2rem' }}>
+      {/* focusable from a script and never from Tab: "See my work" lands here */}
+      <h2 className="section-title" id={titleId} tabIndex={-1} style={{ marginBottom: '0.2rem' }}>
         What I have built
       </h2>
       {/* ⚠️ SAYS THESE ARE PREVIEWS, because that is the one thing a visitor can get wrong
@@ -694,7 +719,7 @@ function Demos({ authed }: { authed: boolean }) {
       {leftovers.length > 0 && (
         <div className="demo-run">
           <h3 className="demo-run-title">Also here</h3>
-          <p className="muted demo-run-lead">Written up rather than demoed up here.</p>
+          <p className="muted demo-run-lead">Written up rather than shown live.</p>
           <div className="demo-solos">
             {leftovers.map((o) => (
               <ProjectNotes key={o.id} id={o.id} inline />

@@ -53,10 +53,14 @@ import { useOnScreen } from './useOnScreen'
  */
 export function HomeBubbles({
   label,
+  emptyLabel,
   tryIt,
   tryStill,
 }: {
+  /** what the picture is of, while there is a bubble in it */
   label: string
+  /** and when there is none: "soap bubbles" beside "0 in the air" would not be true */
+  emptyLabel: string
   /** how to play, and how to play when nothing may move */
   tryIt: string
   tryStill: string
@@ -294,7 +298,7 @@ export function HomeBubbles({
             ref={cv}
             className="home-lab-sky"
             role="img"
-            aria-label={label}
+            aria-label={count > 0 ? label : emptyLabel}
             onPointerDown={down}
             onPointerMove={move}
             onPointerUp={up}

@@ -340,6 +340,78 @@ const decls = (body: string) =>
       return { prop: d.slice(0, at).trim(), value: d.slice(at + 1).trim() }
     })
 
+describe('what a finger presses is finger-sized at any width', () => {
+  /* ⚠️ A WIDTH QUERY IS NOT A POINTER (CLAUDE.md §6 has the day the whole site learned it). A
+     tablet held in the hand is wide and is still a finger, and a touch size offered only below a
+     width never reaches it. Two controls on this page were like that: the closing "Say hello" and
+     the five questions in About me, both under `(max-width: 40rem)` alone.
+
+     ⚠️ ASKED OF THE SHEETS, NOT OF THOSE TWO. Whatever on the front door a narrow screen is given
+     a `min-height` for, a finger is offered as well — including a rule nobody has written yet. */
+
+  /** every style rule inside a media block, with the block's own condition */
+  function inMedia(css: string): { media: string; selector: string; body: string }[] {
+    const out: { media: string; selector: string; body: string }[] = []
+    const walk = (from: number, to: number, media: string | null) => {
+      let i = from
+      while (i < to) {
+        const open = css.indexOf('{', i)
+        if (open < 0 || open >= to) return
+        let depth = 1
+        let j = open + 1
+        while (j < to && depth > 0) {
+          if (css[j] === '{') depth++
+          else if (css[j] === '}') depth--
+          j++
+        }
+        const head = css.slice(i, open).trim()
+        if (head.startsWith('@media')) walk(open + 1, j - 1, head.slice('@media'.length).trim())
+        else if (media && !head.startsWith('@'))
+          for (const selector of head.split(','))
+            out.push({ media, selector: selector.trim(), body: css.slice(open + 1, j - 1) })
+        i = j
+      }
+    }
+    walk(0, css.length, null)
+    return out
+  }
+  const flat = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
+  const PRESSED = 'button, a[href], input, select, textarea, [role=button]'
+  /** the rules that size something for a narrow screen, on a control this page really has */
+  function sized(home: Element) {
+    return [flat(siteCss), flat(landingCss)]
+      .flatMap(inMedia)
+      .filter((r) => /max-width/.test(r.media) && /(^|;)\s*min-height\s*:/.test(r.body))
+      .filter((r) => {
+        try {
+          return [...home.querySelectorAll(r.selector)].some((el) => el.matches(PRESSED))
+        } catch {
+          return false /* a selector happy-dom cannot read is not one of this page's */
+        }
+      })
+  }
+
+  it('offers every such size to a coarse pointer as well as to a narrow screen', () => {
+    const home = page(1440).container.querySelector('.home-page')!
+    const rules = sized(home)
+    /* the sweep read the sheets and found this page's own: the switches, the two buttons under
+       the sky, the chips, the questions and the closing button are all sized this way */
+    const names = rules.map((r) => r.selector)
+    expect(names).toEqual(expect.arrayContaining(['.about-q', '.home-end-go', '.lp-part']))
+    for (const r of rules) expect(r.media, r.selector).toMatch(/\(pointer:\s*coarse\)/)
+  })
+
+  it('and the sweep can tell: a size behind a width alone is named', () => {
+    /* the control. The same question, of a sheet written the old way */
+    const old = '@media (max-width: 40rem) { .about-q { min-height: 40px; } }'
+    const found = inMedia(old)
+    expect(found).toEqual([
+      { media: '(max-width: 40rem)', selector: '.about-q', body: ' min-height: 40px; ' },
+    ])
+    expect(found[0].media).not.toMatch(/\(pointer:\s*coarse\)/)
+  })
+})
+
 describe('landing.css asks a phone for nothing it cannot give', () => {
   const rules = rulesOf(landingCss)
   const phone = rules.filter((r) => !r.wideOnly)

@@ -591,3 +591,61 @@
 .home-page .demos .demo-run {
   margin-top: 3rem;
 }
+
+/* ─ on paper ─────────────────────────────────────────────────────────────────────────────────
+   "Résumé (PDF)" prints this page. index.css's print rules put dark words on white for `body`
+   and nothing else, so everything that names a theme colour kept the theme's — and on paper the
+   theme's own background is gone. Measured in the pane on 22 Dec 2026 from the dark theme, with
+   the print rules applied by hand: the headings near-white on white (1.15:1), every muted line
+   3.09:1, every door 2.28:1 — 153 of the page's 184 pieces of text under 4.5:1.
+
+   ⚠️ PAPER IS THE LIGHT THEME. These are its colours, value for value, given to this page and
+   nothing else. landing.contrast.test.tsx holds the two lists equal, so the light theme cannot
+   change without this following, and holds each kind of word to 4.5:1 on white.
+
+   ⚠️ `.home-page` TWICE, AND LAST IN THE FILE. `[data-theme='alt'] .home-page` sets the ink for
+   its own theme and weighs the same as this; of two rules that weigh the same, the later wins. */
+@media print {
+  .home-page.home-page {
+    --bg: #ffffff;
+    --panel: #f7fafc;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #16a34a;
+    --gain: #15803d;
+    --loss: #b91c1c;
+    --fx-0: #34a316;
+    --fx-1: #16a34a;
+    --fx-2: #16a39c;
+    --fx-3: #2716a3;
+    --fx-4: #9016a3;
+    --accent-2: #dc2626;
+    --btn-text: #052e16;
+    --bg-grad1: #f2f7ff;
+    --surface: linear-gradient(180deg, rgba(15, 23, 42, 0.02), rgba(15, 23, 42, 0));
+    --border: rgba(15, 23, 42, 0.12);
+    --border-strong: rgba(15, 23, 42, 0.2);
+    --nav-bg: rgba(255, 255, 255, 0.8);
+    --nav-current-bg: rgba(15, 23, 42, 0.08);
+    --control-bg: rgba(15, 23, 42, 0.06);
+    --icon-bg: rgba(15, 23, 42, 0.06);
+    --icon-bg-hover: rgba(15, 23, 42, 0.1);
+    --icon-border: rgba(15, 23, 42, 0.12);
+    --icon-border-hover: rgba(15, 23, 42, 0.2);
+    --b1: #eef1f6;
+    --b2: #dce1ea;
+    --card2: #f3f6fb;
+    --lp-ink: color-mix(in srgb, var(--accent) 60%, var(--text));
+    color: var(--text);
+    /* in case backgrounds are printed after all: the page's own, not whatever is behind it */
+    background: #ffffff;
+  }
+  /* ⚠️ WHAT CAN ONLY BE PRESSED SAYS NOTHING ON PAPER. The switches, the two buttons under the
+     sky with their count, and the lines saying how to play. The pictures stay, and so do the
+     doors: a link in a saved PDF still opens. */
+  .lp-parts,
+  .lp-toy-row,
+  .lp-try {
+    display: none !important;
+  }
+}

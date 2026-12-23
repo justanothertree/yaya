@@ -465,6 +465,136 @@ describe.each(THEMES)('a link in the middle of a sentence, in the %s theme', (th
   })
 })
 
+describe('the front door on paper', () => {
+  /* ⚠️ WHY PAPER IS A FOURTH THEME. "Résumé (PDF)" prints this page, and the site's print rules
+     put dark words on white for `body` alone — so everything that named a theme colour kept it,
+     on a sheet where the theme's own background is gone. Measured in the pane on 22 Dec 2026 from
+     the dark theme with the print rules applied by hand: 153 of the page's 184 pieces of text
+     under 4.5:1 on white, the headings at 1.15:1. Afterwards: four, all of them the score inside
+     the drawing of a profile page.
+
+     ⚠️ FROM THE SHEETS' TEXT, because nothing here can be told it is a printer. So this holds
+     what the print rules SAY: that paper is given the light theme's colours and no others — which
+     the tests above hold to 4.5:1 on panels at least as dark as white — and that what can only
+     be pressed is not printed. */
+
+  /** every rule a sheet keeps for the printer, one selector at a time */
+  function forPrint(css: string): { selector: string; body: string }[] {
+    const out: { selector: string; body: string }[] = []
+    for (let at = css.indexOf('@media print'); at >= 0; at = css.indexOf('@media print', at + 1)) {
+      const open = css.indexOf('{', at)
+      let depth = 1
+      let end = open + 1
+      for (; depth > 0 && end < css.length; end++) {
+        if (css[end] === '{') depth++
+        else if (css[end] === '}') depth--
+      }
+      for (const m of css.slice(open + 1, end - 1).matchAll(/([^{}]+)\{([^{}]*)\}/g))
+        for (const selector of atCommas(m[1])) out.push({ selector, body: m[2] })
+    }
+    return out
+  }
+  /** the custom properties a run of declarations sets */
+  const tokensIn = (body: string) =>
+    Object.fromEntries(
+      [...body.matchAll(/(?:^|;)\s*(--[\w-]+)\s*:\s*([^;]+)/g)].map((m) => [m[1], m[2].trim()]),
+    )
+  /** a value that names a colour somewhere in it: a font stack is not this file's business */
+  const isColour = (value: string) => /#[0-9a-f]{3,8}\b|rgba?\(/i.test(value)
+
+  const light = tokensIn(
+    [...SITE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(
+      (m) => m[1].trim() === "[data-theme='light']" && /--bg\s*:/.test(m[2]),
+    )?.[2] ?? '',
+  )
+  const paper = forPrint(LANDING).filter((r) => r.selector === '.home-page.home-page')
+  const onPaper = tokensIn(paper.map((r) => r.body).join(';'))
+  const WHITE: Rgb = [255, 255, 255]
+
+  it('was read: the light theme sets its colours and the page has a rule for the printer', () => {
+    expect(Object.keys(light).length).toBeGreaterThan(20)
+    expect(light['--text']).toBe('#0f172a')
+    expect(paper.length).toBe(1)
+  })
+
+  it('is given the light theme’s colours, value for value, and no colour of its own', () => {
+    const lightColours = Object.entries(light).filter(([, v]) => isColour(v))
+    expect(lightColours.length).toBeGreaterThan(20)
+    /* every colour the light theme sets, paper is given: a token added to the theme and not
+       here would be the dark theme's, on white */
+    for (const [name, value] of lightColours) expect(onPaper[name], name).toBe(value)
+    /* and nothing else, bar the ink — which is the light theme's ink, by the same rule */
+    const extra = Object.keys(onPaper).filter((name) => !(name in light))
+    expect(extra).toEqual(['--lp-ink'])
+    expect(onPaper['--lp-ink']).toBe(
+      tokensIn(declared("[data-theme='light'] .home-page"))['--lp-ink'],
+    )
+  })
+
+  it('writes its words, its quiet words and its links to read on a white sheet', () => {
+    const fill = (value: string) =>
+      solid(colour(value.replace(/var\((--[\w-]+)\)/g, (_, n: string) => onPaper[n])))
+    expect(contrast(fill('var(--text)'), WHITE)).toBeGreaterThanOrEqual(SMALL_TEXT)
+    expect(contrast(fill('var(--muted)'), WHITE)).toBeGreaterThanOrEqual(SMALL_TEXT)
+    expect(contrast(fill(onPaper['--lp-ink']), WHITE)).toBeGreaterThanOrEqual(SMALL_TEXT)
+    /* the page says which colour its own words are, and paints its own ground: a sheet printed
+       with backgrounds on is then this page's white, not whatever was behind it */
+    const said = paper[0].body
+    expect(valueOf(said, 'color')).toBe('var(--text)')
+    expect(solid(colour(valueOf(said, 'background')))).toEqual(WHITE)
+  })
+
+  it('outweighs the themes’ own rules for the ink, or comes after them', () => {
+    /* `[data-theme='alt'] .home-page` sets the ink for a screen. It weighs what the paper rule
+       weighs, so the paper rule has to be the later of the two in the file. */
+    const mine = weight('.home-page.home-page')
+    /** where in the file the last rule for exactly this selector opens */
+    const lastRule = (selector: string) => {
+      const at = [...LANDING.matchAll(/([^{}]+)\{/g)]
+        .filter((m) => atCommas(m[1]).includes(selector))
+        .map((m) => m.index)
+      if (!at.length) throw new Error(`landing.css has no rule for ${selector}`)
+      return Math.max(...at)
+    }
+    const rivals = [
+      "[data-theme='light'] .home-page",
+      "[data-theme='alt'] .home-page",
+      '.home-page',
+    ]
+    for (const r of rivals) {
+      expect(outweighs(mine, weight(r)), r).toBeGreaterThanOrEqual(0)
+      expect(lastRule('.home-page.home-page'), r).toBeGreaterThan(lastRule(r))
+    }
+  })
+
+  it('prints nothing that can only be pressed in the two features', () => {
+    const gone = forPrint(LANDING)
+      .filter((r) => /(^|;)\s*display\s*:\s*none\b/.test(r.body))
+      .map((r) => r.selector)
+    const d = door('dark')
+    /* the control: each of them is something this page really has */
+    expect(gone.length).toBeGreaterThan(0)
+    for (const selector of gone) expect(d.home.querySelector(selector), selector).not.toBeNull()
+    const pressable = [...d.home.querySelectorAll('.lp-feature button')]
+    /* four switches and the two buttons under the sky */
+    expect(pressable.length).toBe(6)
+    for (const b of pressable)
+      expect(b.closest(gone.join(', ')), b.textContent ?? '').not.toBeNull()
+    /* and the words that only say how to press them go too */
+    for (const hint of d.home.querySelectorAll('.lp-try'))
+      expect(hint.closest(gone.join(', '))).not.toBeNull()
+    /* but no picture and no door: a link in a saved PDF still opens */
+    for (const kept of d.home.querySelectorAll('.lp-feature canvas, .lp-feature a.demo-go'))
+      expect(kept.closest(gone.join(', ')), kept.className.toString()).toBeNull()
+  })
+
+  it('whitens the page behind the body as well, for a sheet printed with backgrounds on', () => {
+    const html = forPrint(SITE).filter((r) => r.selector === 'html')
+    expect(html.length).toBe(1)
+    expect(valueOf(html[0].body, 'background')).toMatch(/^#fff\b/)
+  })
+})
+
 describe('the ring round whatever has the keyboard', () => {
   /* ⚠️ FROM THE SHEET'S TEXT, because happy-dom computes no outline at all (asked: it answers ''
      for `outline` and `outline-color` on a focused button). So this holds the rule that sets the

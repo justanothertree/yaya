@@ -5157,6 +5157,11 @@ select {
     background: #fff !important;
     color: #111 !important;
   }
+  /* and the page behind the body: `html` carries the theme's own gradient, which is what fills
+     the margins of every sheet when somebody prints with backgrounds on */
+  html {
+    background: #fff !important;
+  }
   .container {
     max-width: none !important;
     padding: 0 !important;
@@ -15596,6 +15601,24 @@ a.cz-msg-author:focus-visible {
     opacity: 0;
   }
 }
+/* ⚠️ AND THE SITE'S OWN SWITCH IS NOT THE SYSTEM'S SETTING. The block above is for a browser whose
+   system says nothing about motion — which is still true of somebody who turned motion off HERE,
+   in the cog. So it went on hiding these until their animation showed them, while the blanket
+   rule at the top of this file cut that animation to a millisecond: measured in the pane on
+   22 Dec 2026 with the switch on, all four looks at opacity 0 (an empty grey box, 799 by 236)
+   and all five rings at 0. They get the same still picture the system setting gets, and
+   landing.still.test.tsx asks it of anything a block like the one above ever hides. */
+:root[data-motion='reduce'] .hag-art-ring,
+:root[data-motion='reduce'] .hag-art-ping {
+  opacity: 0.4;
+  animation: none;
+}
+:root[data-motion='reduce'] .hag-mini {
+  animation: none;
+}
+:root[data-motion='reduce'] .hag-mini:first-child {
+  opacity: 1;
+}
 
 @keyframes hag-ring {
   0% {
@@ -16123,6 +16146,12 @@ a.cz-msg-author:focus-visible {
   .home-end {
     padding-top: 2rem;
   }
+}
+/* ⚠️ A WIDTH QUERY IS NOT A POINTER. This was inside the block above, so a tablet held in the hand
+   — wide, and a finger all the same — got the mouse's button. The spacing above is about how
+   much room there is; this is about what is pressing. landing.320.test.tsx asks it of every
+   control on the front door. */
+@media (max-width: 40rem), (pointer: coarse) {
   .home-end-go {
     min-height: 44px;
     display: inline-flex;
@@ -16228,9 +16257,9 @@ a.cz-msg-author:focus-visible {
     transform: none;
   }
 }
-@media (max-width: 40rem) {
+@media (max-width: 40rem), (pointer: coarse) {
   /* the questions are the control here, so they get a finger-sized target rather than the
-     0.85rem chip they are on a mouse */
+     0.85rem chip they are on a mouse — on a narrow screen, and under a finger at any width */
   .about-q {
     min-height: 40px;
   }
