@@ -8,7 +8,7 @@ Three branches, stacked, none merged and none deployed:
 | 2    | `landing/part2-live-previews` | The showcase cards become things you can play with            |
 | 3    | `landing/part3-review-pass`   | An independent review, and a fix for everything it found      |
 
-The four choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §35, each with
+The four choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §36, each with
 the default taken and how to reverse it.
 
 ---
@@ -126,7 +126,7 @@ enough to pass the bug it was written for. Both tests were rewritten and then fa
 
 - The skill chips in "About me" are 23px tall with a mouse, a pixel under the 24px floor. They are
   not new, they pass on touch (36px), and they are the only thing the audit still names.
-- "Skip to content" from a room other than home — see OPEN-DECISIONS §35.
+- "Skip to content" from a room other than home — see OPEN-DECISIONS §36.
 - Contrast ratios, the built bundle's weight, and a second pair of eyes on all of the above.
 
 ## Part 2 — two things on the front door you can play with
@@ -254,7 +254,7 @@ An independent review of all of the above, and a fix for whatever it finds. Wher
 - What a bubble costs to paint on a slow phone (above).
 - The skill chips in "About me" are 23px tall with a mouse, a pixel under the 24px floor. They are
   not new and they pass on touch (36px). It is the only thing the audit names at any width.
-- "Skip to content" from a room other than home (OPEN-DECISIONS §35).
+- "Skip to content" from a room other than home (OPEN-DECISIONS §36).
 - The entry chunk's size against `main`: the cost of the new front door is not yet a number.
 
 ## Noon summary — what changed, and why a visitor will notice

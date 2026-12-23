@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-12-22: §35 records four calls made on the signed-out front door, each with the default taken and the way back. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-22: §36 records four calls made on the signed-out front door, each with the default taken and the way back. Before that, 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -2253,12 +2253,12 @@ was low until the Wednesday reset, so every build here waits for the week after.
 1. **`complete_member_signup` does not run for a member who joins by email confirmation.** It is
    called only in AcceptInvite's immediate-session branch, so somebody who confirms by email never
    completes signup, whatever room they land on. It predates this work; it was found while building
-   §30a (#533).
+   §30a (#533). ✅ **BUILT 16 Dec 2026, #561**; what it left open is §35.
 
 **Then, in no particular order:**
 
 2. **The suspended redirect does not cover Feed, Chat or Chronicle** (§30a, item (e) of #533). It
-   should.
+   should. ✅ **BUILT, merged 18 Dec 2026 (#559).**
 3. **The Visualiser stays connected to the Instrument after you leave it** (§30e, #537). The
    instrument's tap is registered by the first note played anywhere and stays until the Instrument
    room unmounts, so after a note on another page the Visualiser reads as playing over silence and
@@ -2378,7 +2378,66 @@ management RPCs, with `chronicle_branch_set_private` last and on its own.
 
 ---
 
-## 35. The signed-out front door: four calls taken by default (22 Dec 2026)
+## 35. The 16 Dec queue: what building it left open (16 Dec 2026)
+
+Part 1 of the queue in §33: `complete_member_signup` for somebody who joins while email
+confirmation is on. **Nobody was affected.** Measured read-only on 16 Dec: all 15 accounts were
+confirmed the moment they were made, so confirmation is off in production and no account has ever
+taken that path. The two accounts with no redeemed invite are the admin's and one made in June,
+before invites existed. Both have their profile, and no backfill or migration is needed. The fix
+makes the path work for the day confirmation is switched on: signing up leaves the invite on the
+account, and the first sign-in after confirming finishes it, once (`src/auth/finishSignup.ts`).
+
+### 35a. An invite refused at the first sign-in after confirming — ⏸ PARKED 18 Dec
+
+If the invite lapses between signing up and following the emailed link, the redemption is refused.
+The account then exists, signed in, with no profile, no role and no friend. It stays pending, so
+the next sign-in after the invite is reopened finishes it. But nothing on screen says so: only the
+console does.
+
+**A second way in: a username somebody else holds.** `profiles.username` is unique, and nothing
+checks it before the account is made, so a name taken before the link is followed is refused at
+that first sign-in. Unlike a lapsed invite, nothing fixes it: the username is the one noted at
+signup, so every later sign-in asks again with the same name. Checking the name at signup would
+say whether a member exists under it, which §3 of CLAUDE.md rules out. (The immediate path has the
+same refusal today, and before this change it was not retried either.)
+
+**The ask:** leave it (neither can happen while confirmation is off); **or** a one-line notice on
+sign-in that says which it was, with a way to pick another username for the second (recommended if
+confirmation is ever switched on).
+
+⏸ **PARKED BY EVAN, 18 Dec 2026:** email confirmation is off in production, so neither can happen
+today. Left here for when the sign-up flow is next looked at.
+
+### 35b. A Snake name not claimed, on the confirmation path — ⏸ PARKED 18 Dec
+
+On the immediate path, a failed claim of a reserved Snake name is said on the welcome page. On the
+confirmation path there is no welcome page, so it is only in the console.
+
+**The ask:** leave it; **or** say it in Account the first time it is opened (recommended only
+alongside 35a).
+
+⏸ **PARKED BY EVAN, 18 Dec 2026,** with 35a and for the same reason.
+
+### 35c. A suspended member and the two rooms a visitor may read — ✅ DECIDED 18 Dec: keep
+
+Found while building Part 2, the suspended redirect for Feed, Chat and Chronicle. The redirect has
+always sent a suspended account home from the Circuit and from Investments. Both rooms are now
+also open to somebody signed out: the Circuit's public face, and Investments' demo. So a paused
+member is shut out of two rooms that signing out would show them. The test in
+`src/nav/places.test.ts` names both rooms as the known exceptions rather than assuming either way.
+
+**The ask:** keep it (recommended; a paused account sees nothing that looks like membership, and
+nothing is exposed either way); **or** let a suspended member see the visitor version of those two
+rooms, which means each room rendering its signed-out face for them.
+
+✅ **DECIDED BY EVAN, 18 Dec 2026: keep.** A suspended account is sent home from the Circuit and
+Investments as from every other members' room. The test's note says so now, rather than calling it
+open.
+
+---
+
+## 36. The signed-out front door: four calls taken by default (22 Dec 2026)
 
 The landing page was rebuilt on `landing/part1-front-door` (and the two branches stacked on it).
 Nothing is merged and nothing is deployed. Four of the choices are Evan's to make, not mine, so each
@@ -2387,12 +2446,12 @@ was given the safest default and is written down here with what it costs to reve
 
 | #   | What                                                   | Default taken                                                | To reverse                                                                                  |
 | --- | ------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| 35a | The headline's first sentence                          | Moved out of the headline, into "How is it built?"           | One line in `src/site/homeContent.ts`, and one test                                         |
-| 35b | The picture a shared link shows (`og-image.png`)       | Left exactly as it is                                        | Nothing to reverse. A new picture is a file swap, and its size is checked by a test         |
-| 35c | The Lab's copy names six toys                          | Names them: bubbles, lava lamp, pond, fireworks, chess, pool | Edit `LAB` in `src/site/showcase.ts`; a test fails if a named toy leaves the Lab's own list |
-| 35d | The one-sentence description search and chat apps show | New wording, in `site.description`                           | One string in `src/config/site.ts`; a test keeps the five places it appears in step         |
+| 36a | The headline's first sentence                          | Moved out of the headline, into "How is it built?"           | One line in `src/site/homeContent.ts`, and one test                                         |
+| 36b | The picture a shared link shows (`og-image.png`)       | Left exactly as it is                                        | Nothing to reverse. A new picture is a file swap, and its size is checked by a test         |
+| 36c | The Lab's copy names six toys                          | Names them: bubbles, lava lamp, pond, fireworks, chess, pool | Edit `LAB` in `src/site/showcase.ts`; a test fails if a named toy leaves the Lab's own list |
+| 36d | The one-sentence description search and chat apps show | New wording, in `site.description`                           | One string in `src/config/site.ts`; a test keeps the five places it appears in step         |
 
-**35a, the headline.** It read "The internet’s number-one Claude Maxer. Creating fun tools that
+**36a, the headline.** It read "The internet’s number-one Claude Maxer. Creating fun tools that
 anyone can use, together." The page is read by family and by hiring managers, and the largest words
 on it needed three things some of them do not have: what Claude is, what maxing is, and that it is
 a joke. So the headline is now the second sentence alone, and the first one opens the last
@@ -2405,21 +2464,21 @@ follow it and both are tested: the `<noscript>` heading in `index.html` must say
 (`landing.meta.test.ts`), and `showcase.test.ts` has a list of words the top of the page may not
 use, which includes "claude" and "maxer" — delete those two from the list if the joke goes back.
 
-**35b, the link preview.** `public/og-image.png` is 1200×630 and its alt text is "Evan Cook — IT,
+**36b, the link preview.** `public/og-image.png` is 1200×630 and its alt text is "Evan Cook — IT,
 systems and web development". It was not touched: making a new one means choosing how Evan
 presents himself, and it cannot be previewed properly until the design is settled. What changed
 around it is that X now shows it large (`twitter:card` was missing, so it showed a thumbnail).
 **Worth doing once the page is approved:** a new picture that shows the page as it now is, with the
 alt text rewritten to match.
 
-**35c, the toys named in the Lab feature.** The copy says "Blow soap bubbles, stir a lava lamp,
+**36c, the toys named in the Lab feature.** The copy says "Blow soap bubbles, stir a lava lamp,
 ripple a pond, set off fireworks" and "chess, pool and a table of card games against the
 computer". All of those are in `src/sections/labDemos.tsx` today and a test keeps them there. What
 no test here can see is the owner's hidden flag in the Lab's catalog: if Evan hides one of these
 six from visitors, this sentence names a toy they cannot find. It deliberately never says how many
 toys there are.
 
-**35d, the description.** "Tools and toys I build for my friends and family: a workout league,
+**36d, the description.** "Tools and toys I build for my friends and family: a workout league,
 film ratings, a paint studio, a synth, minions you draw, and a lab of toys. Most of it works
 without an account." The page used to carry two different ones — "One React app with a workout
 board, film and game ratings, a synth, a paint studio, a visualiser, profiles and Snake…" for a
