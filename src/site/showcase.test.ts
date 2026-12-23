@@ -3,13 +3,16 @@ import { describe, expect, it } from 'vitest'
 import lab from '../sections/labDemos.tsx?raw'
 import { site } from '../config/site'
 import { navFor, PLACES, sectionOf, type Viewer } from '../nav/places'
-import { PART_DOES, partOf, poseOf, rigOf } from '../pets/rig'
+import { PART_DOES, partOf, petBox, petRatio, poseOf, rigOf } from '../pets/rig'
 import { HOME } from './homeContent'
 import {
   SAMPLE_BOSS,
+  SAMPLE_DOES,
   SAMPLE_FRIEND,
   SAMPLE_LAYERS,
   SAMPLE_MINION,
+  SAMPLE_RATIO,
+  sampleBox,
   withLayers,
 } from './sampleMinion'
 import { PARK_SOLIDS, SAMPLE_PARK } from './samplePark'
@@ -117,6 +120,57 @@ describe('the sample minion is what the page says a minion is', () => {
     /* nothing is renamed or renumbered: the layers are still where they were */
     expect(bare.layers).toEqual(SAMPLE_MINION.layers)
     expect(withLayers(SAMPLE_MINION, SAMPLE_LAYERS).strokes).toEqual(SAMPLE_MINION.strokes)
+  })
+})
+
+describe('what the front door wrote down about the sample is what the rig says', () => {
+  /* ⚠️ WHY ANYTHING IS WRITTEN DOWN AT ALL. The rig is fetched on its own, with the painter
+     (HomeMinion.tsx), and the page needs these answers before it arrives: the words beside four
+     layer names, and the size of a box. So sampleMinion.ts holds a copy of each, and this is what
+     stops a copy being a second opinion: the rig is asked again, here, where it costs nothing. */
+
+  /** every picture the page can show: one shape, in three coats */
+  const everyPicture = [SAMPLE_MINION, SAMPLE_FRIEND, SAMPLE_BOSS]
+
+  it('the four layers it names, and the verb beside each, are the rig’s own', () => {
+    /* the rule the list was first built by, asked of the rig: the layers of this drawing the
+       rig reads as one of the four parts whose motion can be seen at a thumbnail's size */
+    const seen = ['wing', 'tail', 'ear', 'eye']
+    const fromTheRig = Object.fromEntries(
+      SAMPLE_LAYERS.filter((name) => seen.includes(partOf(name))).map((name) => [
+        name,
+        PART_DOES[partOf(name)],
+      ]),
+    )
+    expect(SAMPLE_DOES).toEqual(fromTheRig)
+    expect(Object.keys(fromTheRig).length).toBe(4)
+  })
+
+  it('it is one shape: the same width for its height in any coat', () => {
+    for (const d of everyPicture) expect(petRatio(d)).toBe(SAMPLE_RATIO)
+    /* the control: the number is about this drawing, and a different one has a different one */
+    expect(petRatio(withLayers(SAMPLE_MINION, ['body', 'head']))).not.toBe(SAMPLE_RATIO)
+  })
+
+  it('and it waits in the box the rig will draw it in, to the pixel, at any size', () => {
+    /* ⚠️ THE RIG'S OWN `petBox`, NOT THE SUM IN sampleMinion.ts DONE AGAIN. If the two ever
+       round differently, a creature's box changes size the moment it is drawn, which is the one
+       thing the waiting box is there to prevent. Every whole size a creature could be given,
+       and the sizes in between that a share of a park's width can come to. */
+    let asked = 0
+    for (const d of everyPicture) {
+      for (let size = 12; size <= 400; size++) {
+        expect(sampleBox(size), `at ${size}`).toEqual(petBox(d, size))
+        asked++
+      }
+      for (let size = 60; size < 140; size += 0.37) {
+        expect(sampleBox(size), `at ${size}`).toEqual(petBox(d, size))
+        asked++
+      }
+    }
+    expect(asked).toBeGreaterThan(1500)
+    /* the control: the box is narrower than it is tall, so it was not simply `size` twice */
+    expect(sampleBox(132).w).toBeLessThan(sampleBox(132).h)
   })
 })
 

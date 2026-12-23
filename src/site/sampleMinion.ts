@@ -81,6 +81,67 @@ export const SAMPLE_MINION: Drawing = {
 }
 
 /**
+ * Three things the rig says about this drawing, written down so that the first download does not
+ * have to carry the rig to say them.
+ *
+ * ⚠️ COPIED, AND TWO OF THE THREE ARE HELD TO THE SOURCE BY A TEST. The rig (src/pets/rig.ts) is
+ * what measures a creature and decides what each of its layers does, and it comes with the stroke
+ * painter, which is fetched on its own (HomeMinion.tsx has why). The front door needs three of
+ * its answers before it arrives: how wide this creature is for its height, what its moving
+ * layers do, and how far a pose reaches past its box. They are below as plain numbers and
+ * words. showcase.test.ts asks the rig for the first two again, so if a tail is retuned to swish,
+ * or the sample is redrawn a different shape, a test says so and the page does not go on quietly
+ * saying something the rig no longer does. The third needs a real canvas to ask, so it is a
+ * measurement with a date on it: `SAMPLE_ROOM` below says what it costs if it goes stale.
+ */
+
+/** `petRatio` for the sample: its ink's width over its height. One shape, so one number. */
+export const SAMPLE_RATIO = 0.9258626580116158
+
+/**
+ * The box the sample is drawn in when it is `size` tall: what `petBox` answers, for a creature
+ * taller than it is wide. Every coat is the same shape, so the same box.
+ */
+export const sampleBox = (size: number): { w: number; h: number } => ({
+  w: Math.round(size * SAMPLE_RATIO),
+  h: Math.round(size),
+})
+
+/**
+ * How far past its own box the sample's poses reach, as a share of that box: the answer `poseRoom`
+ * gives for it, to the last digit. Asked in the Browser pane on 23 Dec 2026, and it is one answer
+ * for every coat.
+ *
+ * ⚠️ THE ONE NUMBER HERE NO TEST CAN ASK FOR. `poseRoom` measures with a real canvas, and the
+ * test runner has none: there it answers nought. So this is a measurement with a date on it, and
+ * the way to take it again is one line in the pane: `poseRoom(SAMPLE_MINION)`.
+ *
+ * ⚠️ IT IS ONLY USED UNTIL THE REAL ANSWER IS IN. A creature that is not drawn yet still has to
+ * take up exactly the room it will need, or the page moves when it arrives. With these digits the
+ * padding is the same to the pixel before and after, at every size from 12 to 400 (to three
+ * places it was a pixel out at nineteen of those sizes, the smallest of them 187). Once a
+ * creature is drawn, the measured number is what pads it. So if the rig is retuned and this goes
+ * stale, the cost is a pixel or two of movement the first time a creature appears — never a
+ * wrong picture, and never a creature hanging out of its box.
+ */
+export const SAMPLE_ROOM = { x: 0.10692586403181117, y: 0.07709981597344268 }
+
+/** That room as css padding round a box: up and down, then across. */
+export const paddingFor = (box: { w: number; h: number }, room: { x: number; y: number }): string =>
+  `${Math.round(box.h * room.y)}px ${Math.round(box.w * room.x)}px`
+
+/**
+ * What each of the sample's layers does, in the rig's own words (`PART_DOES`): the four whose
+ * motion can be seen at the size the front door draws them.
+ */
+export const SAMPLE_DOES = {
+  tail: 'wags',
+  wing: 'flaps',
+  ear: 'twitches',
+  eye: 'blinks',
+} as const
+
+/**
  * The same creature in other colours — the friends it meets in the park.
  *
  * ⚠️ RECOLOURED, NOT REDRAWN. Three hand-written creatures would be three things to keep

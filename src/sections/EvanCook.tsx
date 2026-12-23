@@ -20,8 +20,13 @@ import { LAB, LOOP, type Door, type LoopStep } from '../site/showcase'
 import { HomeMinion } from '../site/HomeMinion'
 import { HomeParkArt } from '../site/HomeParkArt'
 import { HomeLabArt } from '../site/HomeLabArt'
-import { SAMPLE_BOSS, SAMPLE_FRIEND, SAMPLE_LAYERS, SAMPLE_MINION } from '../site/sampleMinion'
-import { PART_DOES, partOf } from '../pets/rig'
+import {
+  SAMPLE_BOSS,
+  SAMPLE_DOES,
+  SAMPLE_FRIEND,
+  SAMPLE_LAYERS,
+  SAMPLE_MINION,
+} from '../site/sampleMinion'
 import '../site/landing.css'
 
 /** the invitations that belong to the hero rather than to the grid — see the note in Hero() */
@@ -433,15 +438,16 @@ function RoomDoor({ door, preview = false }: { door: Door; preview?: boolean }) 
 /**
  * What each layer of the sample creature is called, and what the rig does with that name.
  *
- * ⚠️ ASKED OF THE RIG, NOT WRITTEN DOWN. `partOf` is the function that reads a layer's name when
- * a real minion is drawn, and `PART_DOES` is its own sentence for each part — so this list is
- * what the creature beside it is actually doing, and stays that way if either changes. Four of
- * them, because the picture is small: the ones a visitor can see happen.
+ * ⚠️ THE RIG'S OWN WORDS, WRITTEN DOWN AND HELD TO IT. The rig reads a layer's name when a real
+ * minion is drawn and has a sentence for each part (`PART_DOES`). It comes with the painter,
+ * which this page fetches on its own (site/HomeMinion.tsx has why), and these are words that
+ * belong in the first download — so they are `SAMPLE_DOES` in sampleMinion.ts, and
+ * showcase.test.ts asks the rig whether each is still what it would say. Four of them, because
+ * the picture is small: the ones a visitor can see happen.
  */
-const SHOWN_PARTS = ['wing', 'tail', 'ear', 'eye'] as const
-const SAMPLE_PARTS = SAMPLE_LAYERS.filter((name) =>
-  (SHOWN_PARTS as readonly string[]).includes(name),
-).map((name) => ({ name, does: PART_DOES[partOf(name)] }))
+const SAMPLE_PARTS = SAMPLE_LAYERS.filter(
+  (name): name is keyof typeof SAMPLE_DOES => name in SAMPLE_DOES,
+).map((name) => ({ name, does: SAMPLE_DOES[name] }))
 
 function StepArt({ id }: { id: LoopStep['id'] }) {
   if (id === 'minion') {
