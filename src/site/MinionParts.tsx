@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { poseRoom } from '../pets/paint'
-import { PART_DOES, partOf } from '../pets/rig'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ShellPiece } from '../components/ShellPiece'
+import { lazyRetry } from '../lazyRetry'
 import { HomeMinion } from './HomeMinion'
-import { inTurn } from './inTurn'
-import { hideLayers, minionSize, SAMPLE_LAYERS, SAMPLE_MINION } from './sampleMinion'
+import { hideLayers, minionSize, SAMPLE_DOES, SAMPLE_LAYERS, SAMPLE_MINION } from './sampleMinion'
 import { useOnScreen } from './useOnScreen'
 
 /**
@@ -13,8 +12,13 @@ import { useOnScreen } from './useOnScreen'
  * ⚠️ THIS IS THE REAL MECHANIC AT THE SIZE OF A THUMBNAIL. In the paint room a creature moves
  * because of what its layers are CALLED: the rig reads each name and gives that layer a motion
  * (src/pets/rig.ts). So the names below are this drawing's own layer names, the verb beside each
- * is `PART_DOES` for the part the rig reads it as, and pressing one changes the drawing — not a
- * class on a picture of it. Nothing here could show a part the rig would not move.
+ * is what the rig says that layer does, and pressing one changes the drawing — not a class on a
+ * picture of it. Nothing here could show a part the rig would not move.
+ *
+ * ⚠️ THE VERBS ARE THE RIG'S, WRITTEN DOWN. The rig comes with the painter, and the painter is
+ * fetched on its own (HomeMinion.tsx has why), while these four buttons are words and belong in
+ * the first download. So what each layer does is `SAMPLE_DOES` in sampleMinion.ts, and
+ * showcase.test.ts asks the rig whether every one of them is still what it would say.
  *
  * ⚠️ PLAIN BUTTONS, WHICH IS ALL THE KEYBOARD SUPPORT IT NEEDS. Each is a `<button>` that says
  * whether its layer is drawn (`aria-pressed`), so Tab reaches it and Enter or Space works it with
@@ -33,12 +37,18 @@ import { useOnScreen } from './useOnScreen'
  * drawing the painter has not seen, and measuring one is the 15 to 23ms described in inTurn.ts —
  * paid, without this, between a press and anything on screen changing. So the four pictures one
  * press away from the one showing take their turns in the background while it is being looked at.
+ * The measuring is the painter's, so it is `MeasureAhead` in drawn.tsx; this file only says which
+ * four pictures those are.
  */
+const Ahead = lazyRetry(
+  () => import('./drawn'),
+  (m) => m.MeasureAhead,
+)
 
 /** the layers worth a switch: the four whose motion can be seen at this size */
-const SWITCHES = SAMPLE_LAYERS.filter((name) =>
-  (['wing', 'tail', 'ear', 'eye'] as string[]).includes(partOf(name)),
-).map((name) => ({ name, does: PART_DOES[partOf(name)] }))
+const SWITCHES = SAMPLE_LAYERS.filter(
+  (name): name is keyof typeof SAMPLE_DOES => name in SAMPLE_DOES,
+).map((name) => ({ name, does: SAMPLE_DOES[name] }))
 
 /** "wing", "wing and tail", "wing, tail and ear" */
 const listed = (names: readonly string[]) =>
@@ -78,13 +88,8 @@ export function MinionParts() {
 
   /* only while somebody could be about to press one: a toy nobody scrolls to costs nothing */
   const seen = useOnScreen(sheet)
-  useEffect(() => {
-    if (!seen) return
-    const undo = SWITCHES.map((s) =>
-      inTurn(() => void poseRoom(hideLayers(SAMPLE_MINION, pressed(off, s.name)))),
-    )
-    return () => undo.forEach((take) => take())
-  }, [off, seen])
+  /** what would be rubbed out after each of the four presses, from the picture showing now */
+  const next = useMemo(() => SWITCHES.map((s) => pressed(off, s.name)), [off])
 
   return (
     <div className="lp-sheet" ref={sheet}>
@@ -97,6 +102,10 @@ export function MinionParts() {
             : 'A sample minion: a small green creature with a pink wing'
         }
       />
+      {/* draws nothing, and a page without it is the same page with a slower first press */}
+      <ShellPiece>
+        <Ahead next={next} seen={seen} />
+      </ShellPiece>
       <div
         className="lp-parts"
         role="group"

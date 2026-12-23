@@ -17,9 +17,10 @@
  * and every width renders the page afresh.
  */
 import { cleanup, render } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { EvanCook } from '../sections/EvanCook'
 import siteCss from '../index.css?raw'
+import { picturesFetched } from './__fixtures__/pictures'
 import landingCss from './landing.css?raw'
 
 type HappyWindow = { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }
@@ -36,6 +37,9 @@ const PHONE = 320
  */
 const ROOM = PHONE - 2 * 10 - 2 * 16 - 2 * 1
 
+/* the page as a visitor has it a second after it is up: its pictures fetched (the second before
+   is landing.pictures.test.tsx's) */
+beforeAll(picturesFetched)
 let sheet: HTMLStyleElement
 beforeEach(() => {
   sheet = document.head.appendChild(document.createElement('style'))

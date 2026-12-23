@@ -24,6 +24,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Drawing } from '../draw/strokes'
 import { petBox } from '../pets/rig'
 import { EvanCook } from '../sections/EvanCook'
+import { picturesFetched } from './__fixtures__/pictures'
 import { HomeMinion } from './HomeMinion'
 import { MinionParts } from './MinionParts'
 import { hideLayers, minionSize, SAMPLE_MINION } from './sampleMinion'
@@ -82,6 +83,9 @@ const oneAway = (off: string[]): Drawing[] =>
     hideLayers(SAMPLE_MINION, off.includes(name) ? off.filter((n) => n !== name) : [...off, name]),
   )
 
+/* the page as a visitor has it a second after it is up: its pictures fetched (the second before
+   is landing.pictures.test.tsx's) */
+beforeAll(picturesFetched)
 beforeAll(() => {
   /* React's first root pays for a listener of its own; let it, before anything is counted */
   render(<span />)

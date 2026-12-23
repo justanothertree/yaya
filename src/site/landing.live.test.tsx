@@ -25,6 +25,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { POP_TIME } from '../gpu/bubbles'
 import { EvanCook } from '../sections/EvanCook'
 import { setMotionReduced } from '../ui/motion'
+import { picturesFetched } from './__fixtures__/pictures'
 import { COMPANY, SKY_BUBBLES, TAKEN_BACK } from './bubbleToy'
 import { HomeBubbles } from './HomeBubbles'
 import { MinionParts } from './MinionParts'
@@ -133,6 +134,9 @@ const bubbles = () =>
     />,
   )
 
+/* the page as a visitor has it a second after it is up: its pictures fetched (the second before
+   is landing.pictures.test.tsx's) */
+beforeAll(picturesFetched)
 beforeAll(() => {
   /* React's first root pays for a listener of its own; let it, before anything is counted */
   render(<span />)

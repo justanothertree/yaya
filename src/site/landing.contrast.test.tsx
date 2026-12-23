@@ -26,9 +26,10 @@
  * docs/2026-12-22-landing-front-door.md has the run.
  */
 import { cleanup, render } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { EvanCook } from '../sections/EvanCook'
 import siteCss from '../index.css?raw'
+import { picturesFetched } from './__fixtures__/pictures'
 import landingCss from './landing.css?raw'
 
 type Rgb = [number, number, number]
@@ -210,6 +211,9 @@ const addSheet = (css: string) => {
   el.textContent = css
   sheets.push(el)
 }
+/* the page as a visitor has it a second after it is up: its pictures fetched (the second before
+   is landing.pictures.test.tsx's) */
+beforeAll(picturesFetched)
 beforeEach(() => {
   addSheet(SITE)
   addSheet(LANDING)

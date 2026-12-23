@@ -10,6 +10,7 @@ export function ScrubInput({
   max,
   style,
   placeholder = '0',
+  ariaLabel,
 }: {
   value: string
   onChange: (v: string) => void
@@ -18,6 +19,12 @@ export function ScrubInput({
   max?: number
   style?: React.CSSProperties
   placeholder?: string
+  /**
+   * What this number IS, for a screen reader. ⚠️ Without it the field's only name is the drag hint
+   * in `title` below, so every one on a page is read the same — "Drag up/down or scroll to adjust"
+   * — and none says which thing it counts. With it the hint is still read, as the description.
+   */
+  ariaLabel?: string
 }) {
   const [dragging, setDragging] = useState(false)
   const drag = useRef<{ startY: number; startVal: number; moved: boolean } | null>(null)
@@ -83,6 +90,7 @@ export function ScrubInput({
       onChange={(e) => onChange(e.target.value)}
       onPointerDown={onPointerDown}
       onWheel={onWheel}
+      aria-label={ariaLabel}
       title="Drag up/down or scroll to adjust"
       style={{
         cursor: dragging ? 'ns-resize' : 'ns-resize',

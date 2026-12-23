@@ -661,7 +661,7 @@
        two parts so each is tunable: ~250px of chrome above the chat (title + tab row +
        margins), and ~84px for the bottom nav + safe-area + a little slack. Verified in the
        member preview harness that the composer clears the nav (was buried at -300px). */
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     height: calc(100dvh - 250px - 84px);
     min-height: 14rem;
   }
@@ -2048,9 +2048,15 @@
      minmax(200px,260px) 1fr }` was beating it — the phone kept the desktop two-column grid,
      with the empty list column still reserving its width. Result: the thread rendered 260px
      wide inside a 375px screen and roughly 90px sat unused, which is what made the call
-     panel's controls overflow. Same trap the note above describes, one property later. */
+     panel's controls overflow. Same trap the note above describes, one property later.
+     ⚠️ AND IT IS minmax(0, 1fr), NOT 1fr, like the base rule. A bare `1fr` has an `auto`
+     minimum, so the open thread could not be narrower than its widest unbreakable content: a
+     long circuit name in the head (whose ellipsis then never applied), a DM head with
+     "Christopher Robinson" and the Challenge button, a long Lounge name. Each widened the
+     thread past a 320px screen, and the fixed phone card cannot scroll sideways, so Send and
+     Leave sat off the edge. scripts/long-names-css.test.mjs holds every `.cz-chat` column to this. */
   .cz-chat {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .cz-chat[data-view='list'] .cz-chat-thread {
     display: none;
@@ -2161,8 +2167,9 @@
 }
 
 @container chat (max-width: 620px) {
+  /* minmax(0, …) for the reason in the phone block above */
   .cz-chat {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .cz-chat[data-view='list'] .cz-chat-thread {
     display: none;
@@ -2221,6 +2228,24 @@
 }
 .cz-slot-name:hover {
   opacity: 1;
+}
+/* ⚠️ TWO LINES ON A PHONE, NOT AN ELLIPSIS — AND IT HAS TO BE DECLARED HERE, after the base rule
+   above. The phone block near the top of this file also styles .cz-slot-name, but it comes
+   first and has the same specificity, so the base rule's `nowrap` beat a first attempt there.
+   On a phone the row is one line (name left, number right), which leaves the name about 54px
+   at 320: "Quad Curl" read "Quad C…" and "Mystery move" read "Myste…", beside the only field
+   that says which number you are typing. The row is already 44px tall for the input, so a
+   second line of name costs no height. Past two lines it is cut, so one long name cannot
+   stretch its row. */
+@media (max-width: 640px) {
+  .cz-slot-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
 }
 .cz-handle {
   cursor: grab;
@@ -8728,6 +8753,8 @@ table.reconcile tfoot .reconcile-total td {
   padding: 0.3rem 0.75rem;
   font-size: 0.8rem;
   border-bottom: 1px solid var(--border);
+  /* a Lounge name is any 40 characters, spaces optional */
+  overflow-wrap: anywhere;
 }
 
 .fx-style-row {
@@ -8762,6 +8789,10 @@ table.reconcile tfoot .reconcile-total td {
    shows up on hover, where you're already pointing. */
 .cz-msg-author {
   display: block;
+  /* ⚠️ a Lounge name is any 40 characters with no spaces needed, so it has to be allowed to break
+     the way the message under it already can (.cz-msg-body), or it runs out of its bubble */
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 0.72rem;
   font-weight: 700;
   opacity: 0.85;
@@ -8790,6 +8821,22 @@ a.cz-msg-author:focus-visible {
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
+  border: 0;
+}
+/* A polite answer's line, waiting. role="status" is read out when its words CHANGE, and a region
+   that arrives already holding them is often missed — so the line is on the page before there is
+   anything to say. Empty it must take no room and no gap in the grid it sits in, and it cannot
+   be display: none, which takes it out of the accessibility tree and makes it "arrive" after
+   all. Out of flow and a pixel square, the same way .sr-only is; with words in it, an ordinary
+   paragraph. !important because every line that uses this sets its own margin inline. */
+.said-line:empty {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px !important;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
   border: 0;
 }
 /* The Board's person name is a <button> so it can be reached by keyboard, but it has to read as
@@ -9013,9 +9060,21 @@ a.cz-msg-author:focus-visible {
    block list came to 713px of mostly-black canvas. A block whose height is decided by whatever
    happens to sit beside it cannot be laid out. */
 .profile-visual {
+  position: relative;
   padding: 0;
   overflow: hidden;
   height: 12rem;
+}
+/* what a silent visualiser is for — see VisualBlock; without it the card is a blank box */
+.profile-visual-idle {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0.5rem;
+  text-align: center;
+  font-size: 0.85rem;
+  pointer-events: none;
 }
 .profile-block.profile-visual.is-small {
   height: 8rem;
@@ -9836,9 +9895,42 @@ a.cz-msg-author:focus-visible {
   bottom: calc(var(--bottom-guard, 0px) + 0.6rem);
   z-index: 600;
   pointer-events: none;
+}
+.pet-corner-body {
   display: flex;
   align-items: flex-start;
   gap: 0.1rem;
+  transition:
+    transform 0.25s ease,
+    opacity 0.25s ease;
+}
+/* ⚠️ STEPPED ASIDE: something a person can press is under the corner (PetCompanion, cornerClear).
+   The BODY slides off the edge and the frame stays put, because the frame is what the pet is
+   measured by — moving it would change the answer and bring the pet straight back. */
+.pet-corner.is-aside .pet-corner-body {
+  transform: translateX(calc(100% + 1rem));
+  opacity: 0;
+}
+.pet-corner.is-aside .pet-corner-poke,
+.pet-corner.is-aside .pet-corner-away {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-corner-body {
+    transition: none;
+  }
+}
+/* ⚠️ ONE GAP ABOVE BACK TO TOP, while it is there. It appears on every page scrolled far enough,
+   in this same corner; without this the pet would sit on it, step aside, and so be gone from
+   every long page on a desktop, where the corner is otherwise empty margin. The numbers are
+   .back-to-top's own: 14px and 44px on a desktop, 84px and 48px below 820. */
+:root:has(.back-to-top) .pet-corner {
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px) + 44px + var(--pin-gap, 0.75rem));
+}
+@media (max-width: 819.98px) {
+  :root:has(.back-to-top) .pet-corner {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px) + 48px + var(--pin-gap, 0.75rem));
+  }
 }
 /* ⚠️ AND IN A CALL, ONE GAP ABOVE THE DOCK, which the guard leaves out. The dock is centred, 92%
    of a phone's width and at z-index 900000 over the pet's 600: at 375 in a call of two the pet sat
@@ -9849,6 +9941,13 @@ a.cz-msg-author:focus-visible {
   bottom: calc(
     var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
       var(--pin-gap, 0.75rem)
+  );
+}
+/* in a call Back to top stands one gap above the dock, so the pet stands one gap above that */
+:root[data-in-call='1']:has(.back-to-top) .pet-corner {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem) + 48px + var(--pin-gap, 0.75rem)
   );
 }
 .pet-corner-poke {
@@ -13147,12 +13246,21 @@ a.cz-msg-author:focus-visible {
    The editor renders the real .profile-blocks-grid, so everything below is only
    the handles laid over it. Nothing here may change how a block SIZES, or the
    thing being composed would stop being the thing that gets published. */
+/* the editor's buttons: one wrapping row with a real gap — see the note in ProfileBlocks */
+.profile-editor-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
 /* the page's own shape, in the editor head — the one row there that is not about a block */
 .profile-pageshape {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
+  /* its own cluster: a label and six choices, set off from the buttons either side */
+  margin-inline: 0.4rem;
 }
 .profile-pageshape .btn {
   font-size: 0.78rem;
@@ -17344,6 +17452,19 @@ a.cz-msg-author:focus-visible {
     min-height: 36px;
     min-width: 36px;
   }
+  /* ⚠️ AND A REVIEW'S TITLE, which is a button so that a keyboard can open it. As a span it was
+     whatever its words measured, and a short one is a small thing to press: "Heat" at 320 was
+     29×18. Measured there with the rule off and on: 29×18 → 36×36, its row 47 → 50px, a title
+     that wraps and its row unchanged (137×54 in 101), the table 272 wide both ways. */
+  #ratings .cz-review-title,
+  .cz-rater-name {
+    min-height: 36px;
+    min-width: 36px;
+  }
+  /* (.cz-rater-name is the same change one sheet in: a rater's name in a review's detail, a
+     button for the same reason and 82×20 before. The sheet is drawn outside #ratings, so it is
+     named by its own class. Measured at 320: 20 → 36 tall, each rater's row 32 → 36, the sheet
+     330 → 338 with two raters, nothing wider.) */
 }
 
 /**
@@ -17775,12 +17896,119 @@ a.cz-msg-author:focus-visible {
    it was correct, and the panel stayed on screen. Specificity has to MATCH the rules it is
    overruling, not merely exist. */
 .paint-wrap.is-mapping .paint-tools-panel,
-.paint-wrap.is-mapping .paint-shape-row {
+.paint-wrap.is-mapping .paint-shape-row,
+.paint-wrap.is-morphing .paint-tools-panel,
+.paint-wrap.is-morphing .paint-shape-row {
   display: none;
 }
 /* the way out, on its own line and where the eye already is — just above the map */
 .paint-map-close {
   justify-self: start;
+}
+
+/* ── the morph studio — see MorphStudio ──────────────────────────────────────
+   ⚠️ A FULL-WIDTH COLUMN IN EVERY LAYOUT. Above 64rem the wrap is a wrapping row with a rail in
+   it; this takes the whole line so it never lands as a thin column beside nothing. Every row in
+   it wraps, and every flexible thing in it has a floor in PIXELS (the root size is fluid), so at
+   320 the controls stack rather than squeeze. */
+.paint-morph {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+}
+/* ⚠️ AND IN FULLSCREEN IT SCROLLS. Fullscreen paint is `overflow: hidden` at a fixed height,
+   which is right for a board that fits; the studio is a stage plus six rows of controls, and a
+   phone held sideways is 360px tall — so ⤓ Save GIF sat below an edge nothing could scroll past.
+   A plain column, too, rather than the wide screen's two-column grid, which would have put the
+   studio in the first cell and left the rail's column empty beside it. (0,3,0) on purpose: the
+   rules it overrules are `.paint-wrap:fullscreen` and `.paint-wrap.is-full`, some inside media
+   queries, and a lower specificity would lose to them silently. */
+.paint-wrap.is-morphing:fullscreen,
+.paint-wrap.is-morphing.is-full {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.paint-morph-head,
+.paint-morph-play,
+.paint-morph-modes,
+.paint-morph-dials,
+.paint-morph-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.paint-morph-head {
+  justify-content: space-between;
+}
+.paint-morph-source {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 1 1 200px;
+  justify-content: flex-end;
+  min-width: 0;
+}
+/* ⚠️ a select's min-width is its longest option, so without this one long preset name decides
+   how wide the head is and pushes it past a 320 screen */
+.paint-morph-source select {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 22rem;
+}
+.paint-morph-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  max-width: 46rem;
+}
+/* ⚠️ SIZED BY THE SCREEN'S HEIGHT AS WELL AS ITS WIDTH, so a wide picture on a laptop leaves the
+   controls under it on the first screen — --morph-ar is the paper's width over height */
+.paint-morph-stage {
+  display: block;
+  align-self: center;
+  width: min(100%, 720px, calc(58vh * var(--morph-ar, 1.5)));
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.paint-morph-scrub {
+  flex: 1 1 140px;
+  min-width: 0;
+  min-height: 24px;
+}
+.paint-morph-at {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.paint-morph-dial {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.paint-morph-dial input[type='range'] {
+  width: 140px;
+  max-width: 100%;
+  min-height: 24px;
+}
+.paint-morph-ease {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 24px;
+  font-size: 0.85rem;
+}
+.paint-morph-says {
+  font-size: 0.85rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* ⚠️ EVERY STAMPED PLACE ON ONE CANVAS — see Scenery. It sits in the same slot the individual
@@ -21894,6 +22122,10 @@ button.chron-runnote-n {
 }
 .feed-sub {
   font-size: 0.82em;
+  /* a circuit_log row's detail is the names of the circuits you share, and a circuit's name has
+     no length limit, so this wraps like the two lines below it */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 /* a comment's preview: the server cut it to 80 characters on one line, so it may wrap but never
    needs cutting again -- and a long word must not push the row past its card */
@@ -23131,4 +23363,19 @@ button.chron-runnote-n {
   border-left: 3px solid #f59e0b;
   border-radius: 6px;
   background: color-mix(in oklab, #f59e0b, transparent 88%);
+}
+
+/* ── a shell piece that could not be fetched — see components/ShellPiece.tsx ─────────────────
+   Pinned over the page, because the dialog it stands in for would have been, and inside the
+   width of a 320px screen with the room the call dock publishes below it. */
+.shell-missed {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + var(--dock-h, 0px));
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: min(22rem, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
 }

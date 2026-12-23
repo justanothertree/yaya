@@ -24,6 +24,7 @@ import { sectionOf } from '../nav/places'
 import { EvanCook, homePanes } from '../sections/EvanCook'
 import { skills, SKILL_NOTES } from '../sections/work'
 import { setMotionReduced } from '../ui/motion'
+import { picturesFetched } from './__fixtures__/pictures'
 import { HomeMinion } from './HomeMinion'
 import { HOME } from './homeContent'
 import { LAB, LOOP } from './showcase'
@@ -39,6 +40,9 @@ function alwaysIdle() {
     return 0
   })
 }
+/* the page as a visitor has it a second after it is up: its pictures fetched (the second before
+   is landing.pictures.test.tsx's) */
+beforeAll(picturesFetched)
 beforeEach(alwaysIdle)
 afterEach(() => {
   cleanup()

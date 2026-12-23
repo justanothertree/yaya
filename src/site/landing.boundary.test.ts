@@ -15,12 +15,16 @@ import { describe, expect, it } from 'vitest'
  *
  *   - THE PAGE ITSELF CANNOT ASK. Nothing it imports is a members' room, a saved-work store or
  *     the account's client — by path, for the modules that are named for what they are — and
- *     nothing it imports touches this browser's storage or the network at all, except the one
- *     file and the one reason written down below. That second rule is about what a module DOES
+ *     nothing it imports touches this browser's storage or the network at all, except the two
+ *     files and the two reasons written down below. That second rule is about what a module DOES
  *     and not what it is called: `localStorage.getItem('pets_v1')` typed straight into a file on
  *     this page passed every rule this file used to have.
  *   - NOTHING IS HANDED IN. The page takes one prop, a yes or no, and reads no context.
  *   - WHAT IT ADDS IS SMALL. Its own files are held to a size, in code rather than in comments.
+ *   - AND THE PAINTER WAITS. Nothing that draws a minion is imported by name: the stroke painter,
+ *     the rig and `PetView` are fetched on their own, through one file (drawn.tsx). The app
+ *     keeps them out of the first download (scripts/boot-graph.test.mjs holds two of them by
+ *     name, from main.tsx); this holds all of them, from the page.
  *
  * ⚠️ AND WHAT IT CANNOT SEE. A value another module leaves on `window`, anything the app's shell
  * draws round the page (the navigation, the minion in the corner), and what the built bundle
@@ -428,14 +432,34 @@ describe('what the front door brings in by name', () => {
     for (const path of [
       '/src/site/showcase.ts',
       '/src/site/HomeMinion.tsx',
-      '/src/pets/PetView.tsx',
-      '/src/pets/rig.ts',
-      '/src/draw/strokes.ts',
+      '/src/site/HomeParkArt.tsx',
+      '/src/site/MinionParts.tsx',
+      '/src/site/sampleMinion.ts',
       '/src/gpu/bubbles.ts',
       '/src/nav/places.ts',
     ])
       expect(files.has(path), path).toBe(true)
     expect(files.size).toBeGreaterThan(25)
+  })
+
+  it('leaves everything that draws a minion to be fetched: no painter, no rig, by name', async () => {
+    /* ⚠️ A FOLDER EACH, NOT A LIST OF FILES. The painter is `src/draw/`, the rig and `PetView`
+       are `src/pets/`, and a list of the files in them today would say nothing about the one
+       added tomorrow. Types are erased and do not count: the walker skips `import type`.
+
+       One `import { petBox } from '../pets/rig'` in a file on this page puts the rig back in
+       front of the first paint, compiles, and passes every other test here. */
+    const { files } = await closureOf(ENTRY)
+    expect([...files].filter((p) => /^\/src\/(pets|draw)\//.test(p))).toEqual([])
+    /* the control: they are real folders, and the page does get them — later, through one door */
+    const drawn = await closureOf('/src/site/drawn.tsx')
+    for (const path of [
+      '/src/pets/PetView.tsx',
+      '/src/pets/paint.ts',
+      '/src/pets/rig.ts',
+      '/src/draw/strokes.ts',
+    ])
+      expect(drawn.files.has(path), path).toBe(true)
   })
 
   it('needs no package but React', async () => {
@@ -449,39 +473,82 @@ describe('what the front door brings in by name', () => {
     for (const path of files) expect(forbidden(path), path).toBeUndefined()
   })
 
-  it('touches this browser’s storage in one file, for one reason, and the network in none', async () => {
+  it('touches this browser’s storage in one file and the network in one, each for one reason', async () => {
     const { reach } = await closureOf(ENTRY)
-    /* ⚠️ THE WHOLE LIST, HELD EQUAL. The one entry is the site's own "reduce motion" switch,
-       which every room reads; landing.a11y.test.tsx holds it to the one key. Anything new here
-       is a file on the front door that can read what somebody saved on this machine, or send
-       something away from it — which wants a reason written beside it, not a longer list. */
-    expect(Object.fromEntries(reach)).toEqual({ '/src/ui/motion.ts': ['localStorage'] })
+    /* ⚠️ THE WHOLE LIST, HELD EQUAL. Anything new here is a file on the front door that can read
+       what somebody saved on this machine, or send something away from it — which wants a
+       reason written beside it, not a longer list. The two there are:
+
+       motion.ts, the site's own "reduce motion" switch, which every room reads;
+       landing.a11y.test.tsx holds it to the one key.
+
+       lazyRetry.tsx, which is how the page's pictures are fetched, and what asks again when
+       one of the site's own files failed to arrive. The next test holds exactly what it asks
+       for. */
+    expect(Object.fromEntries(reach)).toEqual({
+      '/src/lazyRetry.tsx': ['fetch'],
+      '/src/ui/motion.ts': ['localStorage'],
+    })
   })
 
-  it('brings in nothing the walk cannot follow, and nothing that is not code but its own styles', async () => {
+  it('and what it asks the network for is a file of this site that did not arrive', async () => {
+    /* ⚠️ THE CALLS THEMSELVES, WORD FOR WORD, because "uses fetch" is a kind and a kind is not a
+       promise. Both ask for an address the browser itself reported as failing — a piece of
+       this site — with nothing sent: one to put a stylesheet back, one to find out whether the
+       file is gone or the connection is. A third call, a body, or an address built from
+       anything else fails here, and whoever added it decides whether the front door's line
+       still holds. (landing.a11y.test.tsx is the other half: the page as it runs asks for
+       nothing at all while everything arrives.) */
+    const path = '/src/lazyRetry.tsx'
+    const file = ts.createSourceFile(
+      path,
+      await sources[path](),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX,
+    )
+    const calls: string[] = []
+    const visit = (node: ts.Node) => {
+      if (ts.isCallExpression(node) && node.expression.getText() === 'fetch')
+        calls.push(node.getText().replace(/\s+/g, ' '))
+      ts.forEachChild(node, visit)
+    }
+    visit(file)
+    expect(calls).toEqual([
+      "fetch(href, { cache: 'no-store' })",
+      "fetch(url, { method: 'HEAD', cache: 'no-store' })",
+    ])
+  })
+
+  it('brings in one thing the walk cannot follow, and nothing that is not code but its own styles', async () => {
     const { odd, other } = await closureOf(ENTRY)
-    expect(odd).toEqual([])
+    /* the one: a piece that failed to arrive, asked for again under an address the browser has
+       no failure recorded against. It is the same file, by the name the browser gave it, and
+       lazyRetry.tsx has the measurement that says nothing else works. */
+    expect(odd).toEqual(['/src/lazyRetry.tsx: import(bustedUrl(asset, tag))'])
     expect([...other].sort()).toEqual(['landing.css'])
   })
 
   it('stays small: a page’s worth of modules, not a site’s', async () => {
     const { files } = await closureOf(ENTRY)
-    /* 38 on 22 Dec 2026. The bound is not that number: it is "an order of magnitude under the
-       whole site", so a few new pieces pass and a room's worth does not. */
+    /* 32 on 23 Dec 2026 (38 the day before, when the painter was still imported by name). The
+       bound is not that number: it is "an order of magnitude under the whole site", so a few
+       new pieces pass and a room's worth does not. */
     expect(files.size).toBeLessThan(70)
     expect(Object.keys(sources).length).toBeGreaterThan(10 * files.size)
   })
 
   it('and its own files stay small in code, which a count of files cannot see', async () => {
-    /* ⚠️ THE PAGE'S OWN, BECAUSE THAT IS WHAT THE PAGE ADDS. The stroke renderer and the rig are
-       in the first download through the app whether this page uses them or not; what is here
-       because of the front door is `src/site/` and the page itself.
+    /* ⚠️ THE PAGE'S OWN, BECAUSE THAT IS WHAT THE PAGE ADDS. The rest of what it imports by
+       name is the app's and is in the first download whether this page uses it or not (the
+       navigation's list of rooms, the icons, the retry); what is here because of the front
+       door is `src/site/` and the page itself.
 
        ⚠️ IN CODE, NOT IN BYTES ON DISK. Comments are stripped by the build and this codebase
-       explains itself at length: on disk these files are 204 kB, and 87 kB of that is code.
-       A budget on the first number would be a budget on explaining.
+       explains itself at length: more than half of these files, on disk, is explanation. A
+       budget on that number would be a budget on explaining.
 
-       87,179 on 22 Dec 2026. The bound is a quarter over: room for two or three more toys the
+       80,488 on 23 Dec 2026. The bound is a quarter over: room for two or three more toys the
        size of the bubbles (6 kB), and not for a room. */
     const { files } = await closureOf(ENTRY)
     const own = [...files].filter((p) => p.startsWith('/src/site/') || p === ENTRY)
@@ -489,7 +556,7 @@ describe('what the front door brings in by name', () => {
     let bytes = 0
     for (const path of own) bytes += codeBytes(path, await sources[path]())
     expect(bytes).toBeGreaterThan(40_000)
-    expect(bytes).toBeLessThan(110_000)
+    expect(bytes).toBeLessThan(100_000)
   })
 })
 
@@ -538,17 +605,45 @@ describe('what the front door fetches only when somebody asks', () => {
     expect([...later.keys()].sort()).toEqual([
       /* the synth, when a key is pressed: homeSynth.ts says why it waits */
       '/src/audio/synth.ts',
+      /* the pictures: the creatures, the park's ground, and the measuring ahead of a press.
+         One file, so the page asks once: drawn.tsx says why it is not in the first download */
+      '/src/site/drawn.tsx',
     ])
     expect([...laterPackages.keys()]).toEqual([])
   })
 
+  it('and the pictures have three doors, each a file that draws a box for them first', async () => {
+    /* who asks for drawn.tsx. Each of the three holds the picture's place — a box, a name, the
+       grass — until it arrives, and has a boundary round the fetch. A fourth would be a file
+       that shows nothing while it waits, or everything it has if the fetch fails. */
+    const asks: string[] = []
+    for (const path of (await closureOf(ENTRY)).files)
+      if (read(path, await sources[path]()).later.includes('./drawn')) asks.push(path)
+    expect(asks.sort()).toEqual([
+      '/src/site/HomeMinion.tsx',
+      '/src/site/HomeParkArt.tsx',
+      '/src/site/MinionParts.tsx',
+    ])
+    for (const path of asks) {
+      const text = await sources[path]()
+      expect(text, `${path} fetches with the retry every room has`).toMatch(/lazyRetry\(/)
+      expect(text, `${path} keeps a failed fetch to itself`).toMatch(/<ShellPiece[ >]/)
+    }
+  })
+
   it('and that is the whole of it, followed all the way down', async () => {
     const all = await laterOf(ENTRY)
-    /* what loads later asks for nothing later still. If the synth ever does, the new module is
-       walked like the rest and has to be named here. */
-    expect([...all.keys()].sort()).toEqual(['/src/audio/synth.ts'])
+    const first = (await closureOf(ENTRY)).files
+    /* what loads later asks for nothing later still (the pictures' own file is reached again
+       from itself, through the boxes that wait for it, and that is the same file). If either
+       ever does, the new module is walked like the rest and has to be named here. */
+    expect([...all.keys()].sort()).toEqual(['/src/audio/synth.ts', '/src/site/drawn.tsx'])
     for (const [lazy, closure] of all) {
-      expect(closure.odd, lazy).toEqual([])
+      /* asked of what each one ADDS: a file already in the first download is held above */
+      expect(
+        closure.odd.filter((o) => !first.has(o.slice(0, o.indexOf(': ')))),
+        lazy,
+      ).toEqual([])
       expect([...closure.laterPackages.keys()], lazy).toEqual([])
     }
   })
@@ -564,15 +659,31 @@ describe('what the front door fetches only when somebody asks', () => {
     /* ⚠️ A KIND, NOT A LIST OF FILES, because this half is the Instrument's and not the front
        door's: the synth keeps its volume and its knobs in localStorage, and which of its files
        does the keeping is its own business. What is held is that it is only ever that — no
-       other store, and nothing sent or fetched. */
+       other store, and nothing sent or fetched.
+
+       Asked of what each one ADDS to the first download: the files already in it are held, by
+       name, in the tests above. */
+    const first = (await closureOf(ENTRY)).files
     let remembered = 0
     for (const [lazy, { reach }] of await laterOf(ENTRY))
       for (const [path, what] of reach) {
+        if (first.has(path)) continue
         expect(what, `${lazy} reaches ${path}`).toEqual(['localStorage'])
         remembered++
       }
     /* the control: it does remember something, so the loop above was asked about real files */
     expect(remembered).toBeGreaterThan(0)
+  })
+
+  it('and the pictures remember nothing and ask for nothing: they only draw', async () => {
+    /* stricter than the synth's rule, because this one is the front door's own. Nine files on
+       23 Dec 2026: the painter and what it is made of, the rig, `PetView`, and the page's two. */
+    const first = (await closureOf(ENTRY)).files
+    const drawn = await closureOf('/src/site/drawn.tsx')
+    const adds = [...drawn.files].filter((p) => !first.has(p))
+    expect(adds.length).toBeGreaterThan(5)
+    expect(adds.filter((p) => drawn.reach.has(p))).toEqual([])
+    expect([...drawn.packages.keys()].sort()).toEqual(['react'])
   })
 })
 

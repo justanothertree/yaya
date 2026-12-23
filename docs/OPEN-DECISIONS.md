@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-12-22: §36 records four calls made on the signed-out front door, each with the default taken and the way back. Before that, 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-22: §43 records four calls made on the signed-out front door, each with the default taken and the way back. Before that, 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -2437,7 +2437,355 @@ open.
 
 ---
 
-## 36. The signed-out front door: four calls taken by default (22 Dec 2026)
+## 36. Snake: the run that said "Score saved!" over a 400 (21 Dec 2026)
+
+Reported from a walk-through: `submit_score` answered HTTP 400, `null value in column "player_id" of
+relation "score_history"`, while the game said "Score saved!" with "Your rank: 28", and Today and
+My runs stayed empty. Both halves are fixed on `fix/snake-submit-score`; the database half is a
+draft, not applied.
+
+**The cause.** `player_registry.player_name` is `citext`, and citext's `=` lives in the
+`extensions` schema. `submit_score` pins its search path to `public`, so it never sees that
+operator and compares names as text, case-sensitively, against an index that is
+case-insensitive. A name that differs from a registered one only in case is not found, its
+insert is refused as a duplicate, the fallback misses it the same way, and the history insert
+fails on a null player. Measured read-only in production on 21 Dec: under `search_path = public`,
+`'Abc'::extensions.citext = 'abc'::extensions.citext` is false. The client then fell through to
+its copy on this device and told the run as saved.
+
+### 36a. Apply the name-in-any-case draft — ⏸ needs Evan's yes
+
+`docs/2026-12-21-a-name-in-any-case.DRAFT.sql` names the operator's schema in `submit_score`'s two
+lookups, refuses cleanly if a run still has no player, and fixes `rename_my_handle` the same way.
+**That one is worse than Snake: it casts to `citext` under `search_path = public, pg_temp`, where
+the type cannot be found, so every handle rename raises `type "citext" does not exist`.** Measured
+read-only: under that search path, `select 'x'::citext` is that error. db guards asks today's
+functions (red), the draft (green), three wrong versions of the draft (each red for its own
+reason) and the rollback (both functions back byte for byte), in its throwaway database.
+
+The draft edits the live text and refuses if the text is not what it expects, so it cannot
+half-apply over a function that has moved on. Until it is applied, the game now says "Score not
+saved — the board refused it." for this case instead of "Score saved!".
+
+**The ask:** apply it (recommended).
+
+### 36b. Other functions with the same shape — none found
+
+Swept read-only on 21 Dec: every public function whose search path does not include `extensions`
+and whose body compares `username` or `player_name` with `=`, `<>`, `!=` or `in`. Three matched:
+`submit_score` and `rename_my_handle` (both in the draft), and `finalize_round_rpc`, whose only
+match is an assignment in an `on conflict … do update set`, not a comparison. Nothing to decide;
+the query is in the PR body for whoever adds the next one.
+
+### 36c. The chosen Mode in Snake's toolbar is tinted, not filled — default taken
+
+§33 item 5 asked for the chosen Mode to stop looking like Play and Restart. In the toolbar a
+chosen option is now the accent mixed into the control background, with an accent edge and the
+page's own text; actions keep the solid fill, and an unchosen option keeps the hollow 0.7. The
+side panel has no actions in it, so its options keep the fill. **The ask:** keep it, or name
+another look.
+
+### 36d. What a declined run and a saved run's rank say — default taken
+
+Found in review of this branch. Both problems predate it, but both are the same kind of claim this
+branch exists to remove.
+
+- **A null from `submit_score` was always told as "that name belongs to a member".** The function
+  answers null for every refusal it chooses itself, including the hourly caps (40 a name, 200 for
+  the whole board). It now reads "Score not saved. If "Zed" is a member's name, sign in as them to
+  post under it." The reason a person can act on is offered as an "if", and never asserted.
+- **"Your rank: N" was asked of the tab being viewed, not the board the run was filed on.** For a
+  save below your own best, it named a place for a run the board does not show. It is now asked of
+  the filed board and reads "This run would place #N", with "on the race board" added when that is
+  not the tab open.
+
+**The ask:** keep these, or give the server distinct answers for the caps (a code or a raised
+reason) so the words can say which one it was. That would be a function change, so it would need
+its own draft.
+
+---
+
+## 37. Invites: an optional display name, and who each account was invited for (21 Dec 2026)
+
+On `feat/invite-display-name`. The invite page asks for a **Display name (optional)**, with one
+line under it: "Shown on your profile and in chat. Leave it blank to go by your username." A
+blank is sent as null. Admin → Members shows the invite's "Who's this for?" label beside a member
+whose name does not already say it, and read-only in their edit card.
+
+**Swept before deciding a blank was safe** (every place a member's name is shown, client and SQL,
+each finding checked a second time). Every member-facing name already falls back to the username
+when `first_name` is null: profiles (signed in and public), the menu, chat, calls, presence and
+the Circuit board a member makes for themselves. What breaks is an EMPTY STRING. Those fallbacks
+are `coalesce`/`??`, which take `''` as a name and draw nothing, and `complete_member_signup`
+stores whatever it is given. So the page sends null and never `''`, and a name of only spaces is
+blank too.
+
+### 37a. Admin lists show an email prefix for a member with no name — left as is
+
+`list_members` returns `coalesce(first_name, split_part(email, '@', 1))`. For a nameless member,
+Admin → Members and the Investments member picker show the login email's local part where a name
+would be. It is admin-only (the function raises for anybody else) and repeats the email already
+on the row, so nothing is exposed. It is still a fallback to the wrong thing. Fixing it is a
+one-line `create or replace` (return the name or null, and let the client say `@username`), so
+it needs its own draft and Evan's yes.
+
+**The ask:** draft it, or leave it.
+
+### 37b. `complete_member_signup` stores the name raw — optional hardening
+
+`update_my_profile` stores `nullif(btrim(p_first_name), '')`, but `complete_member_signup` does
+not. The page sends null for a blank now, so this only matters for a caller that is not the page.
+Same shape as 37a: a small draft if wanted.
+
+### 37c. With #561: its email-confirm path fills a blank name with the username — ✅ DONE 22 Dec 2026
+
+`finishSignup` on `fix/signup-on-email-confirm` set `displayName: text(meta.full_name) ?? username`.
+This branch sends no `full_name` for a blank, so after both merge, a member who confirms by email
+would get their username stored AS their first name. That looks the same on screen, but it is a
+name they did not give, and it shows as filled in their own settings. Whichever merges second
+should make that `text(meta.full_name)` (null). Email confirmation is off in production, so
+nobody reaches that path today.
+
+✅ **Done in the merge of 22 Dec 2026.** #561 merged first, so this branch took it on when main was
+merged in: `pendingOf` reads the name as `text(meta.full_name)` and `Pending.displayName` may be
+null. The page writes `full_name` to the account only when a name was given, always beside the
+invite token and username the confirm path needs, and hands `finishSignup` the same trimmed-or-null
+value on the other path. `AcceptInvite.confirm.test.tsx` has the blank and spaces-only cases for
+the confirm path; each new case was made to fail once (the fallback put back, the name stored
+unconditionally, the raw field passed, the token left off).
+
+---
+
+## 38. Gemini's UI pass: four calls made on the way (21 Dec 2026)
+
+Part 4 of the 21 Dec overnight queue, on `fix/gemini-ui-polish`. §35–§37 are on #561, #566 and
+#570, which this branch does not contain. Each call below has a default already built. A word from
+Evan changes it.
+
+**38a. The minion steps aside rather than moving to a free spot.** It now asks what is under its
+corner. When that is something a person can press (a button, link, field, slider or tab), it
+slides off the edge until the corner is clear. This covers the five rooms Gemini named, and any
+other. It also stands one gap above Back to top while that shows, because on a long desktop page
+the corner is otherwise empty.
+
+- What this costs on a phone: at 375 the page's own controls run under the corner at most scroll
+  positions. The minion is out of sight in Instrument, Paint and the Circuit until you reach a
+  clear stretch.
+- Measured in the pane before the fix, with a 157 px Blob:
+  - 1440: on Chat's Send and message box, Paint's Tools and ⛶, and the Circuit's GitHub and
+    LinkedIn links.
+  - 375: on Instrument's Capture, Paint's swatches and the Circuit's inputs.
+- After the fix: wherever it stayed, nothing pressable was under it.
+- The alternatives are a smaller minion on phones, or a tab on the edge that brings it back.
+  **Default: step aside.** Say if it should shrink on phones instead.
+
+**38b. Ratings → Pool keeps the circuit picker, switched off.** The picker was left out of the Pool
+on purpose, because a pool has its own audience and the picker does nothing there. Gemini read its
+vanishing as a fault, and the queue asked to keep it.
+
+- **Default:** it stays on the title line on both tabs. On the Pool it is disabled, and the line
+  under it reads "Pools aren't sorted by circuit — each one has its own people", in plain text a
+  phone can read.
+- The other reading, an enabled picker on the Pool that changes the circuit shared with Reviews and
+  the Circuit, would be a control that visibly does nothing. That is why it was hidden.
+
+**38c. A silent visualiser says "♪ Moves when music plays".** Evan's page opens with a Visualiser
+block, members only. With nothing playing it drew nothing, which Gemini saw as an empty dark card
+under the header.
+
+- The loop is still stopped while it is silent; only a caption was added.
+- The caption leaves once a sound is heard, and returns about a second after the quiet settles.
+- **Default wording above.** Another option is to draw the block's own art still, when it has some.
+
+**38d. A mirror match names the side, and only a mirror match does.** It reads "Neon Bot (P1) wins",
+or "(P2)", or "(CPU)" when the machine plays. Two different names already say who won, so they stay
+"Clawbert wins".
+
+- An online bout uses seat order, which both machines share, so both screens agree.
+- **Default: tag only on a tie of names.** Say if every win line should carry the tag.
+
+---
+
+## 39. The rest of §33's Main queue: #531, #534 and #536 (21 Dec 2026)
+
+Items 6, 7 and 8 of §33 are built on `fix/main-backlog`. §35 to §38 are on their own branches, so
+this section may land before them.
+
+- **6, "· also in this browser" in either case (#531).** Built as decided. The mark is now the same
+  case-insensitive match as the question.
+- **7, the two park bugs (#534).** Both reproduced in `src/park/ParkRoom.engine.test.tsx` before
+  any fix. A creature's 3rd win reconnected the relay (joins 2, leaves 1), and a boss-picker
+  change restarted the frame loop (installs 2, cancels 1). Both are fixed.
+- **8, the relay's delete by name (#536).** Guarded with `server/lib/forgetRoom.mjs`. On the real
+  relay the gap it guards is zero wide today: the room is removed as soon as a save starts. See
+  the commit.
+
+**Open, with the default taken:**
+
+- **39a. A slot earned mid-walk still restarts the frame loop once.** It no longer touches the
+  relay, but `myMoves` and `myTraits` change with the budget and are the loop's deps. The loop
+  clock restarts, so the wanderers jump once. _Default: left alone._ It is cosmetic and rare
+  (five times in a creature's life). Fixing it means moving the moves, kit and casts behind refs
+  as well, which fits the ParkRoom split better than this branch.
+- **39b. The earned jump, glide and weight reach you where you stand, verified by reading only.**
+  The effect that gives them to your current creature has no test. The frame loop never runs in
+  happy-dom, and earning a slot in `#dev-park` takes a creature with more than four parts and
+  three wins. Worth one look in `#dev-park`: a winged creature on its 3rd win should glide at once.
+
+---
+
+## 40. Paint's morph studio: what it does, and three calls taken by default (22 Dec 2026)
+
+Wave 2, Part 1, on `feat/paint-morph`. 〰 Morph sits beside 🎬 Frames. It takes the room over the
+way 🗺 Make a map does and tweens between the drawing's own animation frames (`loopFrames`, so a
+frame named as a pose is left out), or between three built-in examples when there are fewer than
+two. It previews with a scrubber, ▶/⏸, Loop / Ping-pong / Once, a speed (2–30 fps), the in-betweens
+per pair (1–24, capped so a morph never passes 120 pictures), and ease in and out. It saves a GIF
+through the same paper, painter and encoder as ⤓ Download. Lines pair by layer, then in the order
+they were drawn; a line with no partner fades and draws itself in or out.
+
+On the way it found that **every GIF the paint room and the pets room ever exported was on black**,
+and every PNG lost its paper colour: the exporter laid the paper and then called a painter whose
+first line clears the canvas. The paper now goes underneath after the painting
+(`destination-over`, which also keeps rubbed-out paint showing the paper). Measured in the pane
+before and after.
+
+- **40a. The morph never writes into the drawing.** It is a preview and a GIF. The obvious next
+  step is "make these real frames", which would let a morph be kept, published and walked as a
+  creature. Not built, because the in-betweens multiply strokes (thirty strokes over sixty frames
+  is 1,800 of a drawing's 4,000), would go to everybody drawing together, and need an undo story.
+  _Default taken: preview and GIF only._ Say if you want "Make these frames" and it is a follow-up.
+- **40b. A straight rotation shrinks in the middle.** Points move in straight lines, so a line
+  turned 90° between two keys is shorter halfway. Fixing that means matching by angle as well
+  as position, which is a different tween. _Default taken: straight-line motion._ Adding a key in
+  the middle is the workaround, and it is the same advice any tweening tool gives.
+- **40c. A "Once" GIF still loops.** Viewers and chat apps loop GIFs whatever the file asks, so
+  its last key is held for 1.4 s (the hold a Replay GIF already uses) rather than trying for a
+  file that plays once. _Default taken: hold, then loop._
+- **40d. A morph GIF is capped by the memory it needs, not only by its count.** The encoder keeps
+  two bytes a pixel per picture until it finishes, so 120 pictures at Big is 46MB on wide paper
+  and 175MB on Phone 9:16. Past 96MiB (the frames GIF's own worst case, 87MB, with a little room)
+  ⤓ Save GIF steps down and asks for a smaller size or fewer in-betweens. _Default taken: refuse
+  and say so._ Thinning the pictures or encoding in pieces are both possible; neither is built.
+
+---
+
+## 41. What the first download holds, and what waits (22 Dec 2026, Wave 2 Part 2)
+
+Every room was already fetched on demand. What was left in the entry chunk was mostly the shell
+rendering nothing: a call dock with no call, a corner pet nobody had put out, and four dialogs and
+a form nobody had opened. Seven of those pieces now load when they are wanted:
+
+| Piece                                | When it loads now                                             | About how much left the entry |
+| ------------------------------------ | ------------------------------------------------------------- | ----------------------------- |
+| Call dock (with the call's chat)     | When a call starts. Prefetched on idle for anybody signed in. | 39 kB                         |
+| Corner pet (with the stroke painter) | When a pet is put out.                                        | 38 kB                         |
+| Music dock (with the synth)          | At first render, just after the entry runs instead of before. | 32 kB                         |
+| Appearance dialog                    | When opened. Prefetched on idle.                              | 19 kB                         |
+| Contact form                         | On the Contact page.                                          | 3.5 kB                        |
+| Keyboard help, bug report            | When opened. Prefetched on idle.                              | 2.6 kB, 2.3 kB                |
+
+The figures are attributed minified bytes from the entry's sourcemap. The built entry went from
+**442,100 to 307,177 bytes** (148,245 → 101,393 gzipped). Everything that has to run before the first
+render went from **843,354 to 708,431 bytes**, measured in the pane as the JS fetched before
+DOMContentLoaded on a cold home visit. Total JS after the page settles is about the same:
+**1,210,339 → 1,199,286 bytes, in 33 → 56 files**, because the idle prefetch still fetches most
+of it, just later. `scripts/boot-graph.test.mjs` keeps all seven out of the entry.
+
+Defaults taken, each easy to change:
+
+- **41a. The music dock is deferred, not gated.** It only appears once something is playing, but
+  what it watches (the synth's live voices) is a module store that the dock itself imports, so a
+  gate would have to import it anyway. It loads straight after the first render instead.
+- **41b. The call dock loads when a call starts**, and is prefetched on idle only for somebody
+  signed in, because nobody else can be in a call. The volume the dock used to apply when it
+  mounted is still applied at boot, by the gate.
+- **41c. A shell piece that fails to load costs only itself.** Before, a chunk that failed (an old
+  tab after a deploy, a dropped connection) would have reached main.tsx's last-resort boundary and
+  replaced the whole site. Now the call dock, the pet and the music dock disappear quietly, and a
+  dialog someone asked for shows "That didn't load" with Refresh and Close. Nothing is retried
+  beyond what lazyRetry already does, because `retryLazyPages()` would remount the room you are in.
+
+---
+
+## 42. The client audit of Chat, Feed, Lounge, Circuit and Account (22 Dec 2026, Wave 2 Part 3)
+
+Four readers went through the five areas for unsafe HTML, double submits, keyboard and
+screen-reader faults, and 320px layout; a second reader then tried to refute each finding. 28
+survived and all 28 are fixed on `fix/client-audit-wave2`. A reviewer then read each group of
+fixes and raised twelve points; eleven are fixed here and one is left as a default (42j). A 320px
+sweep in the Browser pane found three more (exercise names cut in the Log, and two names that
+became buttons under the 24px touch floor), fixed the same way. Every fix has a test that was
+seen failing with the fix taken out.
+
+Defaults taken, each easy to change:
+
+- **42a. A person's colour is checked in the client, not yet in the database.**
+  `circuit_people.color` is plain text with no CHECK, and the owner of a person can store
+  `url(https://…)` in it; every member who opened the Feed would then fetch that address. The
+  adapter now lets only a hex colour through. A CHECK on the column (like
+  `chronicle_activities_colour_check`) would close it at the source and protect any other client.
+  That is a migration, so it waits for a yes. Before writing one, count the rows that would fail
+  it: `select count(*) from circuit_people where color !~* '^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$'`.
+- **42b. There is no Content-Security-Policy.** Neither index.html nor `public/` sets one, which
+  is why a stored `url()` could reach another origin at all. An `img-src` and `style-src` policy
+  would be a second lock on this whole class. It can break things that work today (picture hosts,
+  inline styles are everywhere), so it is a project of its own, not part of this fix.
+- **42c. One toast on the page.** Each room still mounts `<Toast/>`; only the earliest one still
+  mounted draws, and it draws on `<body>`. Moving to a single mount in App was the other option;
+  this one needed no change to the five rooms, two of which (Chronicle, Instrument) are outside
+  this pass.
+- **42d. Only the top dialog answers Escape and Tab.** Before, Escape in a rating sheet opened
+  over a review closed both, and Tab could not leave the sheet's ✕. The rule lives in the shared
+  `useDialogContract`, so it also applies to the Appearance dialog, the bug report, the keyboard
+  help and the Instrument's panels. No file of theirs changed and none was driven in a browser
+  for this; they are covered by the hook's own tests.
+- **42e. Ctrl+Z belongs to the Circuit only where the hands are.** With the canvas open the
+  Circuit is mounted on every page, and Ctrl+Z in Paint was also reverting the last workout
+  logged. It now listens only while the Circuit is the page, and on its own canvas it leaves a
+  key that comes from another room's window (or from nowhere just after a press in one).
+  **What is left:** Paint and the Instrument still take every Ctrl+Z they hear. After a press
+  inside a Circuit window with Paint pinned beside it, the Circuit undoes and Paint may undo a
+  stroke as well. Closing that needs their listeners to ask the same question; Paint's is one
+  small change and the Instrument was out of scope.
+- **42f. Typing a number in the Log and changing day within 600ms saves it to the day it was
+  typed on.** Before, it was saved to the new day, or dropped. The same save now also runs when
+  you leave the Log within 600ms of typing.
+- **42g. Exercise names in the phone Log take two lines instead of an ellipsis.** The row height
+  does not change.
+- **42h. Chat author names are 15px tall and stay that way.** The checker lists them as small
+  targets; each has at least 30px clear to the next control, which WCAG 2.5.8 allows.
+- **42i. Where Chat puts the focus.** Opening a conversation puts it on Back, not the message
+  box, because a text box brings a phone's keyboard up. Back puts it on the row you came from.
+  Leaving the Lounge puts it on the list itself, which is now a named group ("Messages").
+- **42j. The "↓ N new messages" pill still drops the focus when pressed from a keyboard.** The
+  pill goes away once you are at the newest message. Handing the focus to the message log would
+  fix it and adds a Tab stop to every conversation, so it is left for a decision.
+- **42k. The Windows menu's add/remove rows are plain buttons** named by what pressing does
+  ("Add Paint", "Remove Board"), with no checked state. The other option is `role="switch"` with
+  one fixed name. Focus returns to the ⊞ button on Escape and on the button itself, and not
+  after a mouse press elsewhere.
+- **42l. The Log's person chips now look like the site's other toggles.** Giving them
+  `aria-pressed` brings the shared `.btn` ring: the chosen chip gains a 2px inner ring and the
+  others a 1px edge. Colours are unchanged.
+- **42m. The ＋ Kudos picker closes when the focus moves to another control.** In Chrome a click
+  on another button now closes it. It ignores a blur with nowhere to go on purpose, because
+  Safari does not focus a button on a click. Needs a look in Safari and Firefox.
+- **42n. The password form says its own answer, inside its own card.** "Password updated." and
+  "Saved." are said by a status line that is on the page before it has words, as the Toast does.
+  The sign-in email form's "requested" notice still arrives with its words in it, because its
+  card only exists when there is something to say.
+- **42o. Review titles and rater names are 36px tall on a phone.** Both became buttons and were
+  29×18 and 82×20. A one-line review row is 3px taller, a rater's row 4px. The rater COLUMNS of
+  the board need a signed-in account and could not be drawn in the pane, so the header's wrap
+  was measured on a copy of the cell under the real stylesheet (91px wide wrapping, 155px not).
+- **42p. A circle's name keeps at least 80px.** Below that Rename and Delete move to the next
+  line. At the ordinary text size nothing moves; at the 1.3 maximum on a 320px phone the name
+  was 19px wide before.
+
+---
+
+## 43. The signed-out front door: four calls taken by default (22 Dec 2026)
 
 The landing page was rebuilt on `landing/part1-front-door` (and the two branches stacked on it).
 Nothing is merged and nothing is deployed. Four of the choices are Evan's to make, not mine, so each
@@ -2446,12 +2794,12 @@ was given the safest default and is written down here with what it costs to reve
 
 | #   | What                                                   | Default taken                                                | To reverse                                                                                  |
 | --- | ------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| 36a | The headline's first sentence                          | Moved out of the headline, into "How is it built?"           | One line in `src/site/homeContent.ts`, and one test                                         |
-| 36b | The picture a shared link shows (`og-image.png`)       | Left exactly as it is                                        | Nothing to reverse. A new picture is a file swap, and its size is checked by a test         |
-| 36c | The Lab's copy names six toys                          | Names them: bubbles, lava lamp, pond, fireworks, chess, pool | Edit `LAB` in `src/site/showcase.ts`; a test fails if a named toy leaves the Lab's own list |
-| 36d | The one-sentence description search and chat apps show | New wording, in `site.description`                           | One string in `src/config/site.ts`; a test keeps the five places it appears in step         |
+| 43a | The headline's first sentence                          | Moved out of the headline, into "How is it built?"           | One line in `src/site/homeContent.ts`, and one test                                         |
+| 43b | The picture a shared link shows (`og-image.png`)       | Left exactly as it is                                        | Nothing to reverse. A new picture is a file swap, and its size is checked by a test         |
+| 43c | The Lab's copy names six toys                          | Names them: bubbles, lava lamp, pond, fireworks, chess, pool | Edit `LAB` in `src/site/showcase.ts`; a test fails if a named toy leaves the Lab's own list |
+| 43d | The one-sentence description search and chat apps show | New wording, in `site.description`                           | One string in `src/config/site.ts`; a test keeps the five places it appears in step         |
 
-**36a, the headline.** It read "The internet’s number-one Claude Maxer. Creating fun tools that
+**43a, the headline.** It read "The internet’s number-one Claude Maxer. Creating fun tools that
 anyone can use, together." The page is read by family and by hiring managers, and the largest words
 on it needed three things some of them do not have: what Claude is, what maxing is, and that it is
 a joke. So the headline is now the second sentence alone, and the first one opens the last
@@ -2464,21 +2812,21 @@ follow it and both are tested: the `<noscript>` heading in `index.html` must say
 (`landing.meta.test.ts`), and `showcase.test.ts` has a list of words the top of the page may not
 use, which includes "claude" and "maxer" — delete those two from the list if the joke goes back.
 
-**36b, the link preview.** `public/og-image.png` is 1200×630 and its alt text is "Evan Cook — IT,
+**43b, the link preview.** `public/og-image.png` is 1200×630 and its alt text is "Evan Cook — IT,
 systems and web development". It was not touched: making a new one means choosing how Evan
 presents himself, and it cannot be previewed properly until the design is settled. What changed
 around it is that X now shows it large (`twitter:card` was missing, so it showed a thumbnail).
 **Worth doing once the page is approved:** a new picture that shows the page as it now is, with the
 alt text rewritten to match.
 
-**36c, the toys named in the Lab feature.** The copy says "Blow soap bubbles, stir a lava lamp,
+**43c, the toys named in the Lab feature.** The copy says "Blow soap bubbles, stir a lava lamp,
 ripple a pond, set off fireworks" and "chess, pool and a table of card games against the
 computer". All of those are in `src/sections/labDemos.tsx` today and a test keeps them there. What
 no test here can see is the owner's hidden flag in the Lab's catalog: if Evan hides one of these
 six from visitors, this sentence names a toy they cannot find. It deliberately never says how many
 toys there are.
 
-**36d, the description.** "Tools and toys I build for my friends and family: a workout league,
+**43d, the description.** "Tools and toys I build for my friends and family: a workout league,
 film ratings, a paint studio, a synth, minions you draw, and a lab of toys. Most of it works
 without an account." The page used to carry two different ones — "One React app with a workout
 board, film and game ratings, a synth, a paint studio, a visualiser, profiles and Snake…" for a
