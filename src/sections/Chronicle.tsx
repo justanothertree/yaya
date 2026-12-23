@@ -166,7 +166,7 @@ const HALVES: Array<[Half, string, string]> = [
   ['friends', 'Friends', 'what they have been up to'],
   /**
    * ⚠️ LAST, AND ONLY WHERE `TREE_OPEN` SAYS SO: the development build, until the branch writers
-   * and the switch are applied (OPEN-DECISIONS §35l). Filtered out below rather than added here
+   * and the switch are applied (OPEN-DECISIONS §43l). Filtered out below rather than added here
    * conditionally, so the list reads the same either way.
    */
   ['tree', 'Tree', 'where it all grows'],

@@ -13,7 +13,7 @@ const things = (n: number) => (n === 1 ? '1 thing' : `${n} things`)
 /**
  * The Root Bed, sorted in a batch: each thing not filed anywhere, a suggestion beside it when the
  * branches' words find one, and a place to choose. Nothing moves until File is pressed, and a
- * suggestion fills in a choice only when it is tapped (OPEN-DECISIONS §35j), or all the visible
+ * suggestion fills in a choice only when it is tapped (OPEN-DECISIONS §43j), or all the visible
  * ones at once with "Use the suggestions", which is the same tap made once.
  *
  * ⚠️ A SHARED THING GOING INTO A PRIVATE BRANCH IS HELD FOR A YES. chronicle_file lets it through

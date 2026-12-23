@@ -1,4 +1,4 @@
--- The branch writers (Part 4A, OPEN-DECISIONS §35): asked of the real functions as the seeded owner,
+-- The branch writers (Part 4A, OPEN-DECISIONS §43): asked of the real functions as the seeded owner,
 -- friend and stranger, and of the four readers that already hide a private branch's things.
 --
 -- ⛔ NEEDS docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql APPLIED FIRST, and refuses to run

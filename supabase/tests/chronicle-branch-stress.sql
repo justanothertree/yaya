@@ -11,7 +11,7 @@
 --   A  the tree goes up through chronicle_branch_save to exactly 100, nested 6/18/36/40 at the four
 --      depths, and the 101st and a fifth level are refused in the writers' own words
 --   B  opening top-down through chronicle_branch_set_private: a branch under a private one stays
---      private (§35g), so no branch anywhere is open under a private one
+--      private (§43g), so no branch anywhere is open under a private one
 --   C  600 things filed through chronicle_file across every branch; archiving 8 of them, private and
 --      open, changes nobody's privacy (§34a)
 --   D  moving open branches with branches inside under a private one closes all of them (the move

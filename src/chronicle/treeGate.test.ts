@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /**
  * The tree is offered in the development build only, until 4A and 4B are applied (OPEN-DECISIONS
- * §35l). This is the gate's half that a unit can ask; the other half, that a production bundle
+ * §43l). This is the gate's half that a unit can ask; the other half, that a production bundle
  * carries none of the tree's components, is a grep of `dist/` (see the 4D pull request).
  */
 afterEach(() => {

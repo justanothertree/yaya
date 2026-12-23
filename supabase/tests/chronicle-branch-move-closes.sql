@@ -1,4 +1,4 @@
--- A move under a private branch closes everything inside it (Part 4F, OPEN-DECISIONS §35u).
+-- A move under a private branch closes everything inside it (Part 4F, OPEN-DECISIONS §43u).
 --
 -- ⛔ NEEDS docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql APPLIED FIRST (it calls 4A's move),
 -- and refuses to run otherwise. It runs only on a throwaway database (the `db guards` job) and

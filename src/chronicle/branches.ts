@@ -1,6 +1,6 @@
 /**
  * Life-area branches: the member is the trunk, and a branch is a life area things can be filed in
- * (OPEN-DECISIONS §34, §35). This module is the tree and its rules, with no browser and no server,
+ * (OPEN-DECISIONS §34, §43). This module is the tree and its rules, with no browser and no server,
  * so every rule can be asked a question directly.
  *
  * ⚠️ EVERY RULE HERE IS A COPY OF ONE THE SERVER KEEPS, IN THE SERVER'S OWN WORDS. The writers
@@ -68,7 +68,7 @@ export type BranchNode = ChronicleBranch & {
   depth: number
   /** names from the top down, e.g. ['Family', 'Kids'] */
   path: string[]
-  /** this branch or one above it is archived: nothing new goes in (OPEN-DECISIONS §35a) */
+  /** this branch or one above it is archived: nothing new goes in (OPEN-DECISIONS §43a) */
   shut: boolean
   children: BranchNode[]
 }

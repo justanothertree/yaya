@@ -1,4 +1,4 @@
--- Read-only checks for docs/applied/2026-12-22-chronicle-branch-move-closes-down.DRAFT.sql (§35u).
+-- Read-only checks for docs/applied/2026-12-22-chronicle-branch-move-closes-down.DRAFT.sql (§43u).
 -- Safe on production: they read the catalogue and count rows, and change nothing. ✅ Both were read
 -- on 22 Dec 2026, before and after `chronicle_branch_move_closes_down` (20261222102728), and every
 -- value matched.

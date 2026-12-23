@@ -1,5 +1,5 @@
 -- A file written WITH branches, put back through the import as production has it today (Part 4E,
--- OPEN-DECISIONS §35p). Runs on a throwaway database BEFORE the 4E draft, and refuses to run after
+-- OPEN-DECISIONS §43p). Runs on a throwaway database BEFORE the 4E draft, and refuses to run after
 -- it. NEVER against production: it makes a member and writes their things. It rolls back.
 --
 -- WHAT IT ASKS: a newer file through an older import is not refused and restores what an older

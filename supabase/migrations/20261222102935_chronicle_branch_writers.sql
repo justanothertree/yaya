@@ -3,7 +3,7 @@
 -- this file's body byte for byte. Evan, 22 Dec 2026: "Apply all four", the second of the four, two
 -- minutes after 20261222102728_chronicle_branch_move_closes_down.
 --
--- Part 4A of the Chronicle branches (OPEN-DECISIONS §34, §35): reading your tree, and the writers
+-- Part 4A of the Chronicle branches (OPEN-DECISIONS §34, §43): reading your tree, and the writers
 -- that build it and file things in it, everything except the privacy switch. The reasoning, the
 -- rules it keeps and the proof are in docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql
 -- and db guards on #564 and #578 (Part 4F made dropping and filing lock the rows they count).

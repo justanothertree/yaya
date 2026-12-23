@@ -2,7 +2,7 @@
 -- 20261222103111: md5(statements[1]) = 278075cb65297e8bf5ab7a6bd2b48a6c, this file's body. The
 -- record is supabase/migrations/20261222103111_chronicle_branches_travel.sql.
 --
--- (as drafted) Part 4E of the Chronicle branches (OPEN-DECISIONS §35p–r): the export
+-- (as drafted) Part 4E of the Chronicle branches (OPEN-DECISIONS §43p–r): the export
 -- and the import carry branches. It needs the readers (20261220065946, applied) and the writers
 -- (Part 4A, docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql) live first, because the import
 -- tidies word lists with 4A's chronicle_terms_clean. It does not need 4B.

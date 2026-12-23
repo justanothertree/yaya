@@ -1,4 +1,4 @@
--- ROLLBACK for docs/applied/2026-12-22-chronicle-branches-travel.DRAFT.sql (Part 4E, OPEN-DECISIONS §35p–r).
+-- ROLLBACK for docs/applied/2026-12-22-chronicle-branches-travel.DRAFT.sql (Part 4E, OPEN-DECISIONS §43p–r).
 -- The draft is applied (migration `chronicle_branches_travel`, 22 Dec 2026); this is not.
 -- ⛔ Run only with Evan's yes. Roll this back BEFORE Part 4A's rollback:
 -- the import it leaves behind calls 4A's chronicle_terms_clean.

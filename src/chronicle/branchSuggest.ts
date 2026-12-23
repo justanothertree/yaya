@@ -18,7 +18,7 @@ import { branchTree, flatten, type ChronicleBranch } from './branches'
  * Two departures, both so one word cannot be counted twice: a word or phrase scores once per
  * branch, at the highest weight it earns there, so "gym" as both a name word and a keyword is 3,
  * not 6. And a branch that is archived, or under an archived one, is never suggested: filing into
- * it is refused (OPEN-DECISIONS §35a).
+ * it is refused (OPEN-DECISIONS §43a).
  */
 
 export const SUGGEST = {

@@ -25,7 +25,7 @@ export function treeAsked(hash: string): boolean {
 /**
  * Whether the tree is in the room at all.
  *
- * ⚠️ THE DEVELOPMENT BUILD ONLY, UNTIL 4A AND 4B ARE APPLIED (OPEN-DECISIONS §35l). Every write the
+ * ⚠️ THE DEVELOPMENT BUILD ONLY, UNTIL 4A AND 4B ARE APPLIED (OPEN-DECISIONS §43l). Every write the
  * tree makes goes to a function that production does not have yet, so a live tree would draw the
  * branches and refuse every change with "could not find the function". In a production build this
  * folds to false, the Tree half is not offered, `#chronicle?view=tree` opens the room as it always

@@ -1,4 +1,4 @@
--- The privacy switch (Part 4B, OPEN-DECISIONS §35): chronicle_branch_set_private, asked as the seeded
+-- The privacy switch (Part 4B, OPEN-DECISIONS §43): chronicle_branch_set_private, asked as the seeded
 -- owner, friend and stranger, through the four readers that decide what anybody else sees.
 --
 -- ⛔ NEEDS docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql AND

@@ -4,7 +4,7 @@
 -- drafts in order from the tip of #578: this, the writers, the privacy switch, then the export and
 -- import. This went first, so no writer that can move a branch was ever live without it.
 --
--- A move under a private branch closes everything inside it (OPEN-DECISIONS §35u): the downhill
+-- A move under a private branch closes everything inside it (OPEN-DECISIONS §43u): the downhill
 -- trigger now fires when a branch's parent changes as well as when its own flag does. The
 -- reasoning, the guard and the proof are in
 -- docs/applied/2026-12-22-chronicle-branch-move-closes-down.DRAFT.sql and db guards on #578.

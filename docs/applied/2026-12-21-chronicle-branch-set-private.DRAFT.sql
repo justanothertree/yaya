@@ -2,7 +2,7 @@
 -- 20261222103006: md5(statements[1]) = cdcf9eb57b447f8b283745a8f6538345, this file's body. The
 -- record is supabase/migrations/20261222103006_chronicle_branch_set_private.sql.
 --
--- (as drafted) Part 4B of the Chronicle branches (OPEN-DECISIONS §34, §35):
+-- (as drafted) Part 4B of the Chronicle branches (OPEN-DECISIONS §34, §43):
 -- chronicle_branch_set_private, the one switch that can make a branch open. It ships LAST and ON
 -- ITS OWN, after the readers (20261220065946) and the writers (Part 4A,
 -- docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql) are live and green.

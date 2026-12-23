@@ -635,7 +635,7 @@ jobs:
           fi
           echo "rolled back: the readers are production's again, and nothing the draft made is left"
 
-      # Part 4A, the branch writers (OPEN-DECISIONS §35), applied to production 22 Dec 2026 as
+      # Part 4A, the branch writers (OPEN-DECISIONS §43), applied to production 22 Dec 2026 as
       # `chronicle_branch_writers`; this step applies the record. A fresh database is brought to
       # production as it was just before it — every migration after the dump replayed up to it,
       # 20261220065946 and the move fix 20261222102728 included — and the five functions that
@@ -815,7 +815,7 @@ jobs:
           fi
           echo "rolled back: $(wc -l < /tmp/fp-after.txt) chronicle functions exactly as before the writers"
 
-      # Part 4B, the privacy switch (OPEN-DECISIONS §35), applied to production 22 Dec 2026 as
+      # Part 4B, the privacy switch (OPEN-DECISIONS §43), applied to production 22 Dec 2026 as
       # `chronicle_branch_set_private`; this step applies the records. Production just before 4A
       # (the move fix included), then 4A as it ran, then the switch,
       # whose guard names all fourteen functions it was written against. Its test asks every
@@ -965,7 +965,7 @@ jobs:
           fi
           echo "rolled back: $(wc -l < /tmp/fp4b-after.txt) chronicle functions exactly as 4A left them"
 
-      # Part 4E, the export and import carry branches (OPEN-DECISIONS §35p–r), applied to production
+      # Part 4E, the export and import carry branches (OPEN-DECISIONS §43p–r), applied to production
       # 22 Dec 2026 as `chronicle_branches_travel`; this step applies the records. Production just
       # before 4A (the move fix included), then 4A as it ran (the import tidies word lists with 4A's
       # chronicle_terms_clean), then the draft. 4B is not in it, as it never was: nothing here asks
@@ -1167,7 +1167,7 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$ET0"
           echo "rolled back: $(wc -l < /tmp/fp4e-after.txt) chronicle functions exactly as 4A left them"
 
-      # The move fix (OPEN-DECISIONS §35u), applied to production 22 Dec 2026 as
+      # The move fix (OPEN-DECISIONS §43u), applied to production 22 Dec 2026 as
       # `chronicle_branch_move_closes_down`, first of the four; this step applies the records.
       # Production just before it, then 4A as it ran on top WITHOUT it — the order is not
       # production's, on purpose: the gap is only reachable through 4A's move, and the test has to

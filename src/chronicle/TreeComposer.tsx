@@ -10,9 +10,9 @@ import { btrim, chars, fileTargets, type ChronicleBranch, type FileKind } from '
  *
  * ⚠️ THE ROOT BED IS THE DEFAULT, AND A SUGGESTION IS A CHIP, NEVER A CHOICE MADE FOR YOU. Filing
  * changes who can see a thing, so nothing is filed until somebody picks a branch: the two chips
- * under the box only fill in the destination when tapped (OPEN-DECISIONS §35j).
+ * under the box only fill in the destination when tapped (OPEN-DECISIONS §43j).
  *
- * ⚠️ AND WHAT EACH PILL MAKES IS §35l's DEFAULT, EVAN'S TO RENAME: a Note is a note on today, a Day
+ * ⚠️ AND WHAT EACH PILL MAKES IS §43l's DEFAULT, EVAN'S TO RENAME: a Note is a note on today, a Day
  * is a goal for today, a Goal is one with no date on it, and a Routine starts with no steps. All
  * four start Only me, which is every table's default, so planting one in a branch can only narrow
  * who sees it and never asks.

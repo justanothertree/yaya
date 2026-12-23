@@ -3,7 +3,7 @@
 -- this file's body byte for byte. Evan, 22 Dec 2026: "Apply all four", the third of the four, after
 -- 20261222102935_chronicle_branch_writers had passed its Check B.
 --
--- Part 4B of the Chronicle branches (OPEN-DECISIONS §34, §35): the one switch that can make a
+-- Part 4B of the Chronicle branches (OPEN-DECISIONS §34, §43): the one switch that can make a
 -- branch open, asking first when that would start showing something. The reasoning and the proof
 -- are in docs/applied/2026-12-21-chronicle-branch-set-private.DRAFT.sql and db guards on #568 and
 -- #578 (Part 4F made it lock the rows it counts).

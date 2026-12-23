@@ -17,7 +17,7 @@ These are figures with a date on them: run Check B below rather than trusting th
   and #578 are open drafts, and #578's branch contains the other five. At 11:33 AM `main` and the
   live site were at `177d306` and #578 merged cleanly. By 10:23 PM EST the same day `main` was
   `8cb5f90` (#561 merged) and **all six drafts conflict with it, in one file**:
-  `docs/OPEN-DECISIONS.md`, where `main` and this stack each added a section numbered 35 (§38h).
+  `docs/OPEN-DECISIONS.md`, where `main` and this stack each added a section numbered 35 (§46h).
   No code, migration or test conflicts. Ask again before merging:
   `git fetch origin main && git merge-tree --write-tree --name-only FETCH_HEAD origin/chronicle/branch-hardening`
   prints the conflicting files, or nothing but a tree id when there are none.
@@ -169,7 +169,7 @@ Each numbered step is one yes.
 
 1. **Pre-flight.** Run Check B. Run the deploy check (below) so the starting commit is written down.
 2. **Merge the six PRs.** First bring `main` into the branch being merged and settle
-   `docs/OPEN-DECISIONS.md` (§38h), then run the gates and `db guards` on the result. Either one at a time in the order #564, #568, #571, #574, #576, #578
+   `docs/OPEN-DECISIONS.md` (§46h), then run the gates and `db guards` on the result. Either one at a time in the order #564, #568, #571, #574, #576, #578
    (each is its own deploy), or #578 alone, which lands all six at once because its branch contains
    the rest. GitHub then marks the other five merged. Merging runs no SQL: no workflow applies
    migrations, and the migration files are records of what already ran. `server/` is untouched, so
@@ -179,7 +179,7 @@ Each numbered step is one yes.
 4. **Wave 2** (#584, #587 and the PR carrying this page), in that order, the same way.
 5. **Turn the tree on.** Its own PR and its own yes: `TREE_OPEN` becomes `true` in
    `src/chronicle/treeLink.ts`. Before it: Check B again, and the open calls in OPEN-DECISIONS
-   §35 to §38 read. After its deploy: the deploy check with the tree expected, then Check B once a
+   §43 to §46 read. After its deploy: the deploy check with the tree expected, then Check B once a
    member has made a branch (`open_under_private` must still be 0).
 6. **What only Evan can check.** The tree in production needs a signed-in member: make a branch,
    file one thing, open the branch, and look from a friend's account. Firefox and Safari have not
@@ -263,7 +263,7 @@ After step 4, Check A's expectations hold again (apart from the three row counts
   has the two counts to read first.
 - The rollback files leave `supabase_migrations.schema_migrations` alone, so the four rows stay.
   Putting a part back on later is a new migration with a new timestamp and its own line in
-  `supabase/migrations/applied.md5`, never an edit to an applied file (OPEN-DECISIONS §38).
+  `supabase/migrations/applied.md5`, never an edit to an applied file (OPEN-DECISIONS §46).
 
 ### What has been rehearsed
 

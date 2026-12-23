@@ -1,4 +1,4 @@
--- ROLLBACK for docs/applied/2026-12-21-chronicle-branch-set-private.DRAFT.sql (Part 4B, OPEN-DECISIONS §35).
+-- ROLLBACK for docs/applied/2026-12-21-chronicle-branch-set-private.DRAFT.sql (Part 4B, OPEN-DECISIONS §43).
 -- The draft is applied (migration `chronicle_branch_set_private`, 22 Dec 2026); this is not.
 -- ⛔ Run only with Evan's yes. Roll this back BEFORE Part 4A's rollback,
 -- which refuses while chronicle_branch_set_private exists.

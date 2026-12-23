@@ -2,7 +2,7 @@
 -- version 20261222103111. Production recorded md5(statements[1]) = 278075cb65297e8bf5ab7a6bd2b48a6c,
 -- this file's body byte for byte. Evan, 22 Dec 2026: "Apply all four", the last of the four.
 --
--- Part 4E of the Chronicle branches (OPEN-DECISIONS §35p–r): Keep a copy carries branches, and Put
+-- Part 4E of the Chronicle branches (OPEN-DECISIONS §43p–r): Keep a copy carries branches, and Put
 -- one back restores them, holding back anything the file had hidden whose branch does not hide it
 -- here. The reasoning and the proof are in docs/applied/2026-12-22-chronicle-branches-travel.DRAFT.sql
 -- and db guards on #576 and #578 (Part 4F made it read only the JSON value false as open, cap a

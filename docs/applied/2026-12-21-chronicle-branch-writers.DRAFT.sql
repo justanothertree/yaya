@@ -2,7 +2,7 @@
 -- 20261222102935: md5(statements[1]) = 19a0d89c3824dc94b7a7fd1bbc8d0208, this file's body. The
 -- record is supabase/migrations/20261222102935_chronicle_branch_writers.sql.
 --
--- (as drafted) Part 4A of the Chronicle branches (OPEN-DECISIONS §34, §35): the branch
+-- (as drafted) Part 4A of the Chronicle branches (OPEN-DECISIONS §34, §43): the branch
 -- management and filing RPCs, everything except `chronicle_branch_set_private`, which is Part 4B and
 -- ships on its own.
 --
@@ -52,7 +52,7 @@
 --     that is not the current one is refused rather than silently ignored
 --   * `narrowed` means it STOPS reaching people (was visible, now hidden), not "is in a private
 --     branch", so moving between two private branches does not tell anybody something changed
---   * archived branches take nothing new (§35a), and chronicle_filed_mine is new: the tree needs to
+--   * archived branches take nothing new (§43a), and chronicle_filed_mine is new: the tree needs to
 --     know where things are without anybody changing the live *_mine readers
 --
 -- NOT IN THIS FILE: chronicle_branch_set_private (Part 4B, its own migration and release).

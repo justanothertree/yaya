@@ -3,7 +3,7 @@
 -- record is supabase/migrations/20261222102728_chronicle_branch_move_closes_down.sql.
 --
 -- (as drafted) A MOVE UNDER A PRIVATE BRANCH CLOSES EVERYTHING INSIDE IT (Part 4F, OPEN-DECISIONS
--- §35u). It went on before Part 4A (docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql),
+-- §43u). It went on before Part 4A (docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql),
 -- whose move is the first writer that can reach the gap this closes.
 --
 -- WHY. The tree's one privacy rule is that nothing is open inside a private branch. Part 2 keeps it
