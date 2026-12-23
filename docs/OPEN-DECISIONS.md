@@ -2603,3 +2603,31 @@ or "(P2)", or "(CPU)" when the machine plays. Two different names already say wh
 
 - An online bout uses seat order, which both machines share, so both screens agree.
 - **Default: tag only on a tie of names.** Say if every win line should carry the tag.
+
+---
+
+## 39. The rest of §33's Main queue: #531, #534 and #536 (21 Dec 2026)
+
+Items 6, 7 and 8 of §33 are built on `fix/main-backlog`. §35 to §38 are on their own branches, so
+this section may land before them.
+
+- **6, "· also in this browser" in either case (#531).** Built as decided. The mark is now the same
+  case-insensitive match as the question.
+- **7, the two park bugs (#534).** Both reproduced in `src/park/ParkRoom.engine.test.tsx` before
+  any fix. A creature's 3rd win reconnected the relay (joins 2, leaves 1), and a boss-picker
+  change restarted the frame loop (installs 2, cancels 1). Both are fixed.
+- **8, the relay's delete by name (#536).** Guarded with `server/lib/forgetRoom.mjs`. On the real
+  relay the gap it guards is zero wide today: the room is removed as soon as a save starts. See
+  the commit.
+
+**Open, with the default taken:**
+
+- **39a. A slot earned mid-walk still restarts the frame loop once.** It no longer touches the
+  relay, but `myMoves` and `myTraits` change with the budget and are the loop's deps. The loop
+  clock restarts, so the wanderers jump once. _Default: left alone._ It is cosmetic and rare
+  (five times in a creature's life). Fixing it means moving the moves, kit and casts behind refs
+  as well, which fits the ParkRoom split better than this branch.
+- **39b. The earned jump, glide and weight reach you where you stand, verified by reading only.**
+  The effect that gives them to your current creature has no test. The frame loop never runs in
+  happy-dom, and earning a slot in `#dev-park` takes a creature with more than four parts and
+  three wins. Worth one look in `#dev-park`: a winged creature on its 3rd win should glide at once.
