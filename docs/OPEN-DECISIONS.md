@@ -2782,3 +2782,80 @@ Defaults taken, each easy to change:
 - **42p. A circle's name keeps at least 80px.** Below that Rename and Delete move to the next
   line. At the ordinary text size nothing moves; at the 1.3 maximum on a 320px phone the name
   was 19px wide before.
+
+---
+
+## 45. The park you can play: chips, keys, walls, waves and a phone (23 Dec 2026)
+
+Part C of the 22 Dec list, on `fix/park-playable`. Seen in the Browser pane on `#dev-park` at
+320, 340 to 343, 360, 375 and 412 wide with touch, and at 1440 with a mouse. Not on a real
+phone, not in Firefox or Safari, and the production park needs an account, so the Games page's
+own copy was not walked.
+
+What changed, in one line each:
+
+- **A mouse can press the three cast chips.** A click on "2 swell" or "3 fissure" used to go
+  through the chip to the grass and throw slot one. Pressed at 1440 with a real click: each
+  threw its own move.
+- **WASD and the arrows walk from the first press.** The keys are heard before anything else on
+  the page, a tap shorter than a frame still takes a step, and a letter typed into a box is
+  left alone. Space jumps and the page stays where it is.
+- **A creature that starts inside a painted no-walk zone can walk out.** It used to be stuck
+  there, which read as dead keys on a drawn map.
+- **Call wave with a boss out says so.** "Wave 1 called: 10 on the way. The boss is still
+  here." It is also said when the wave is sent away.
+- **On a phone the field is the width of the card** while you walk, the map is a 48px
+  thumbnail (it was a quarter of the field) and a press makes it big, the pad is a cross for
+  one thumb and five named keys for the other, and Walk brings the pad up above the nav.
+- **Found on the way and fixed here:** the pad was not inside the stage, so fullscreen on a
+  phone had no controls at all.
+
+### 45a. A wave may be called while a boss is out — default taken
+
+The list asked for a clear message "instead of failing silently". Nothing was refusing the
+wave: it was called, with no word that it had been. So the wave still comes and the line says
+both things. The other choice is to refuse it ("Send the boss away first") and keep the two
+fights apart. Say if you want that.
+
+### 45b. The chips are buttons for a mouse too — default taken, and it overturns a note
+
+The stylesheet said a mouse "should not be poking at a readout". A mouse that could not press
+them threw the wrong move instead, so they take a left click at every width: 24px tall for a
+mouse, 44px for a thumb. A chip pressed with a mouse aims by the keys held, or the last aim,
+because the cursor is on the chip.
+
+### 45c. Walls can be walked out of, and a called boss stands beside a hedge — defaults taken
+
+Anything inside a wall may leave it; nothing outside may enter. Every start point, boss and
+friend joining is put down on open ground. A boss called beside a hedge can land on the far
+side of it from you. A one-cell painted line can still be rolled through at 30 frames a second
+(it holds at 60); that is the rule from before this part and it was left alone.
+
+### 45d. Space scrolling the page could not be made to happen — not changed
+
+Three real Space presses while walking: each was stopped and the page did not move. The cover
+it already had is kept and now sits in the earliest listener. If it still scrolls for you, the
+case I am missing is most likely Space pressed before Walk, with the focus on the page.
+
+### 45e. The phone layout — defaults taken, one of them not seen for real
+
+- **The map is 48px and opens to 132px when pressed.** It closes on a second press, not by
+  itself.
+- **The five action keys carry a word** (Swing, Heavy, Roll, Guard, Jump) at 10px under the
+  mark. The line of text that explained the marks is hidden while you walk.
+- **Walk scrolls the page** so the pad sits just above the nav. It does it once, and stops the
+  moment you touch the screen.
+- **Under 343px wide the pad's gaps tighten** so the keys stay 44px. At 320 it fits with a
+  pixel to spare.
+- **Fullscreen was only seen on a stand-in.** The pane cannot go fullscreen, so the fullscreen
+  rules were put on an ordinary box at 740×360 and 360×800. There the pad lies over the bottom
+  corners, and the chips move to the middle so the cross does not cover them. Worth one look
+  on a real phone turned on its side.
+
+### 45f. Left as they were
+
+- A status line still sits at the top of the stage, not the field, in fullscreen portrait.
+- The pad shows for a coarse pointer only, as before. The keys' own rule also takes
+  `hover: none`; the two were not brought into line.
+- A touch drag across the field leaves an aim behind that the pad's swings use.
+- The aimed swings (high and low) are still keyboard only.

@@ -10809,9 +10809,17 @@ a.cz-msg-author:focus-visible {
  * out of the way of the map in the other one — the field is the game, and a HUD that takes a
  * quarter of it to say three words has cost more than it gave.
  *
- * ⚠️ AND IT IS NOT CLICKABLE, on purpose. These are a readout of keys, not buttons: a chip you
- * can press on a phone would promise a control the rest of the fight does not have, since every
- * other combat key here is a keyboard key. pointer-events stays off until that is untrue.
+ * ⚠️ THE CHIPS ARE PRESSABLE, WITH ANY POINTER, AND THIS USED TO SAY THE OPPOSITE. It read "it
+ * is not clickable, on purpose. These are a readout of keys, not buttons", and pointer-events
+ * was off for the whole strip. They became buttons for a thumb when the pad arrived, and stayed
+ * inert for a mouse on the reasoning that a keyboard has the number row. Inert is not what they
+ * were. Everything else over the grass lets the pointer through, so a click on a chip landed on
+ * the ground under it, went up to the field, and the field throws slot one on a left click:
+ * "2 swell" and "3 fissure" both threw the bolt (live playtest on build 177d306, 22 Dec 2026,
+ * measured at 1280 wide with a mouse, where the thing under each chip was the ground).
+ *
+ * ⚠️ THE STRIP ITSELF STILL LETS THE POINTER THROUGH, and only the chips take it. The gaps
+ * between them are grass, and a click on grass is an aim.
  */
 .park-belt {
   position: absolute;
@@ -10836,6 +10844,15 @@ a.cz-msg-author:focus-visible {
   background: color-mix(in srgb, var(--bg, #111) 72%, transparent);
   border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
   color: var(--text);
+  /* at every width and for every pointer — see the note above. Only the THUMB size is a phone's */
+  pointer-events: auto;
+  cursor: pointer;
+  /* ⚠️ AND A CONTROL HAS A FLOOR A READOUT DID NOT. Measured at 23px tall at 1280 wide with a
+     mouse (live playtest on build 177d306, 22 Dec 2026): one under the 24 that WCAG 2.5.8 asks
+     of anything pressable, and less in a narrower window, because that height came from the
+     text and the root size is fluid. In pixels for the same reason. The 44 below still wins
+     wherever there is a thumb. */
+  min-height: 24px;
 }
 .park-belt-one b {
   font-size: 0.6rem;
@@ -11667,53 +11684,231 @@ a.cz-msg-author:focus-visible {
 .park-pad {
   display: none;
 }
+/* ⚠️ BEFORE the phone block below, which is the one place it shows: same weight, so order decides */
+.park-map-tap {
+  display: none;
+}
+/**
+ * ⚠️ ON A PHONE THE GAME IS THE WIDTH OF THE PHONE. Measured at 360x800 on 22 Dec 2026: the
+ * field was 338 wide inside the card's padding and the little map was 81px of it, a quarter of
+ * the width, over the corner a boss walks in from. Edge to edge the field is every pixel the
+ * screen has, which matters more here than anywhere: the field is 16:10 whatever happens, so
+ * its width is the only thing that makes it bigger.
+ *
+ * ⚠️ ONLY WHILE WALKING, AND ONLY STRAIGHT INSIDE A CARD, which is the one place the padding
+ * being cancelled is known to be the card's. Before Walk the stage is a notice and a button, and
+ * it stays inside the card like everything else.
+ *
+ * ⚠️ AND THE MAP IS A THUMBNAIL WITH A BUTTON OVER IT. 48px is 14% of the field's width and 3%
+ * of its area; pressed, it is the old map again (see .park-map-tap in ParkRoom). By WIDTH, not
+ * by pointer, because the map's size is a question about how big the field is.
+ */
+@media (max-width: 640px) {
+  .card > .park.is-walking .park-stage {
+    margin-inline: calc(-1 * var(--card-pad));
+  }
+  .card > .park.is-walking .park-field {
+    border-inline: 0;
+    border-radius: 0;
+  }
+  /* the pad's keys carry these five words themselves now */
+  .park.is-walking > .park-touch {
+    display: none;
+  }
+  .park-map {
+    right: 6px;
+    top: 6px;
+    width: 48px;
+  }
+  .park-map.is-big {
+    width: min(132px, 40%);
+  }
+  .park-map-tap {
+    display: block;
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    width: 48px;
+    aspect-ratio: 1;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    touch-action: manipulation;
+  }
+  .park-map.is-big + .park-map-tap {
+    width: min(132px, 40%);
+  }
+  .park-map-tap:focus-visible {
+    outline: 2px solid var(--accent, #7c6af7);
+    outline-offset: 2px;
+  }
+  /* ⚠️ what is happening is said BESIDE the thumbnail, not over it: its 48 and the 6 either
+     side. "Wave 1 called: 10 on the way. The boss is still here." ran across it at 360. */
+  .park-live {
+    padding-right: 60px;
+  }
+}
 /**
  * ⚠️ TWO CLUSTERS, ONE PER THUMB. Walking lives on the left and the five things you do live
  * on the right, because a phone is held in two hands and the one thing this layout has to get
  * right is that you can walk and swing at the same time — which is most of the fight.
  *
- * ⚠️ AND THE ACTIONS WRAP WHERE THE ARROWS DO NOT. Four arrows are a shape and must keep it;
- * five actions are a list and may take two rows on a narrow phone rather than shrinking below
- * a thumb.
+ * ⚠️ AND EACH CLUSTER IS A SHAPE NOW, NOT A ROW. Measured at 360x800 on 22 Dec 2026 (live
+ * playtest on build 177d306): four arrows in a line and five actions in a line were 48 + 8 apiece,
+ * so the actions wrapped under the arrows, the pad was two rows of different things, and it
+ * started at y740 — under the nav. A cross and a block of the same size fit side by side: three
+ * keys wide and two tall each, 94 to 106px in all, with ◀ ▼ ▶ under ▲ where a thumb expects them
+ * and Jump two keys wide because it is the one pressed without looking.
+ *
+ * ⚠️ THE KEY IS SIZED BY THE PAD IT IS IN, NEVER BY THE SCREEN. The first cut of this said
+ * `(100vw - 56px) / 6`, which is a sum about a pad as wide as the phone — and the pad is as wide
+ * as the STAGE, 23px less at 360. It came out 50 where 46.8 fits, and the right-hand cluster sat
+ * 7px past the stage's edge: inside the screen, so nothing scrolled and no number complained.
+ * So there is no sum now. The pad is two equal halves, a cluster is three tracks that may be
+ * anything from 44 to 50, and a key is a square of whatever its track came to. 44 is the floor
+ * in pixels because the root size is fluid (CLAUDE.md §6); the block under this one is what
+ * makes six of them fit a 320px phone.
+ *
+ * ⚠️ AND A KEY SAYS WHAT IT IS. ✦ ✸ ↻ 🛡 ⤒ are five marks nobody has been taught, in the one
+ * place there is no time to find out by trying. The word is 10px, which is small; it is under a
+ * 50px button whose glyph is the thing a thumb aims at, and the paragraph above the field that
+ * used to carry the same five words is hidden while you walk.
  */
 @media (pointer: coarse) {
   .park-pad {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 8px;
+    padding: 2px 12px 0;
+    /* ⚠️ where ParkRoom's scrollIntoView stops: above the nav and anything pinned over it,
+       the same terms every pinned bar on the site stands on */
+    scroll-margin-bottom: calc(
+      var(--bottom-guard) + var(--kb) + var(--dock-h) + var(--pin-gap) + 8px
+    );
   }
   .park-pad-walk,
   .park-pad-do {
-    display: flex;
-    gap: 8px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(44px, 50px));
+    gap: 6px;
+  }
+  /* each thumb's cluster keeps to its own corner, so what is left over is in the middle */
+  .park-pad-walk {
+    justify-content: start;
   }
   .park-pad-do {
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    justify-content: end;
+  }
+  /* one class heavier than .pet-play-key, whose 48px square this replaces in the park only */
+  .park-pad .pet-play-key {
+    width: auto;
+    height: auto;
+    min-width: 0;
+    aspect-ratio: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    line-height: 1;
+  }
+  .park-key-word {
+    font-size: 10px;
+    font-weight: 600;
+  }
+  /* ▲ over ◀ ▼ ▶ — the markup's order is left, up, down, right */
+  .park-pad-walk .pet-play-key:nth-child(1) {
+    grid-area: 2 / 1;
+  }
+  .park-pad-walk .pet-play-key:nth-child(2) {
+    grid-area: 1 / 2;
+  }
+  .park-pad-walk .pet-play-key:nth-child(3) {
+    grid-area: 2 / 2;
+  }
+  .park-pad-walk .pet-play-key:nth-child(4) {
+    grid-area: 2 / 3;
+  }
+  /* the three answers on top, the two you throw underneath, nearest the thumb */
+  .park-pad-do .pet-play-key.is-roll {
+    grid-area: 1 / 1;
+  }
+  .park-pad-do .pet-play-key.is-guard {
+    grid-area: 1 / 2;
+  }
+  .park-pad-do .pet-play-key.is-heavy {
+    grid-area: 1 / 3;
+  }
+  .park-pad-do .pet-play-key.is-quick {
+    grid-area: 2 / 1;
+  }
+  /* two tracks wide and as tall as the row Swing makes: the one key that is not a square */
+  .park-pad-do .pet-play-key.is-jump {
+    grid-area: 2 / 2 / auto / span 2;
+    aspect-ratio: auto;
+  }
+  /**
+   * ⚠️ FULLSCREEN HAD NO PAD AT ALL. The pad was beside the stage and fullscreen is the stage,
+   * so on a phone the one mode built for playing was the one with nothing to play it with. It
+   * is inside the stage now (ParkRoom), and here it lies over the bottom corners instead of
+   * under the field, because in landscape there is no "under": the field is the screen's
+   * height. The pad itself takes no presses, so the grass between the thumbs is still grass.
+   * NOT SEEN ON A DEVICE: the pane cannot go fullscreen. See docs/OPEN-DECISIONS.md.
+   */
+  .park-stage:fullscreen .park-pad {
+    position: absolute;
+    inset: auto 12px 12px 12px;
+    padding: 0;
+    pointer-events: none;
+  }
+  /**
+   * ⚠️ AND THE CHIPS GO TO THE MIDDLE, BETWEEN THE THUMBS. They live in the field's bottom-left
+   * corner, which in landscape is exactly where the walking cross now lies: with the rule above
+   * and nothing else, ▶ was underneath "1 bolt" and could not be pressed (the same rules on a
+   * stand-in class at 740x360, 23 Dec 2026, which is as near as the pane gets to fullscreen).
+   * The field is centred, so its middle is the screen's, and the two clusters are 162 each from
+   * either edge: the chips' 190 clears them from 540 wide, which is every phone on its side.
+   */
+  .park-stage:fullscreen .park-belt {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  /**
+   * ⚠️ SIX KEYS AT 44 DO NOT FIT A 320px PHONE WITH THE GAPS ABOVE: two clusters of 144 and the
+   * 8 between them is 296, and the pad's own 12 either side leaves 273. With 4 where there was
+   * 6 and 4 where there was 12 it is 288 in 289. Up to 342 rather than only at 320: the stage is
+   * the screen less 23 (measured at 320, 340, 341 and 360), so 343 is the first width whose
+   * stage holds the 320 that six keys and the gaps above come to.
+   */
+  @media (max-width: 342px) {
+    .park-pad {
+      padding-inline: 4px;
+    }
+    .park-pad-walk,
+    .park-pad-do {
+      gap: 4px;
+    }
   }
   /* ⚠️ the guard is the one you hold, so it says so by staying lit while it is down */
   .park-pad-do .pet-play-key.is-guard:active {
     background: color-mix(in srgb, var(--accent, #7c6af7) 55%, transparent);
   }
   /**
-   * ⚠️ AND THE BELT BECOMES PRESSABLE, which its own note said to wait for: "a chip you can
-   * press on a phone would promise a control the rest of the fight does not have — pointer
-   * events stays off until that is untrue". The pad above makes it untrue. Only here, because
-   * a keyboard already has the number row and a mouse should not be poking at a readout.
+   * ⚠️ THE BELT IS PRESSABLE EVERYWHERE NOW, SO ALL THAT IS LEFT HERE IS ITS SIZE. This block
+   * used to be where the chips were switched on, "only here, because a keyboard already has the
+   * number row and a mouse should not be poking at a readout". A mouse that could not press
+   * them threw the wrong move instead, so that moved up to .park-belt-one itself, with the
+   * reason. The strip's own pointer-events: auto went with it: the strip is not a control, and
+   * the gap between two chips is grass on a phone as much as on a desk.
    */
-  .park-belt {
-    pointer-events: auto;
-  }
   /* ⚠️ 44px, because the moment it became a button it acquired a thumb. It was 30 for one
      measurement, which is exactly the size a readout is allowed to be and a control is not. */
   .park-belt-one {
-    pointer-events: auto;
     min-height: 44px;
     font-size: 0.72rem;
     padding: 4px 11px;
-    cursor: pointer;
   }
 }
 
