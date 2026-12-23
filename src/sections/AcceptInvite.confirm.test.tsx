@@ -107,13 +107,13 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function signUpWithConfirmationOn() {
+async function signUpWithConfirmationOn(name = 'Sam') {
   render(<AcceptInvite />)
   const type = (placeholder: string, value: string) =>
     fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } })
   await screen.findByText('Hey Sam!')
   type('pick a username', 'sam_w')
-  type('your first name', 'Sam')
+  if (name) type('e.g. your first name', name)
   type('you@example.com', 'sam@example.com')
   type('at least 8 characters', 'correct-horse')
   type('repeat password', 'correct-horse')
@@ -142,6 +142,38 @@ describe('joining with an invite while email confirmation is on', () => {
     expect(calls.map((c) => c.fn)).toContain('claim_my_reserved_snake_name')
     /* and the note is taken off the account */
     expect(stored).toMatchObject({ invite_token: null, invite_username: null })
+  })
+
+  /* ⚠️ THE NAME IS OPTIONAL ON THIS PATH TOO (§37c). It used to fill a blank with the username,
+     from when the page required a name — so the same blank form made a member with no name while
+     confirmation was off and one whose first name was their own handle while it was on. */
+  it('left blank, joins with no name on this path as on the other', async () => {
+    await signUpWithConfirmationOn('')
+    /* nothing is kept for the name, and what finishing needs still is */
+    expect(stored).toEqual({ invite_token: 'tok-81', invite_username: 'sam_w' })
+    expect(await signIn()).toEqual({ outcome: 'done', claimWhy: null })
+    expect(redemptions()[0].args).toEqual({
+      p_token: 'tok-81',
+      p_username: 'sam_w',
+      p_display_name: null,
+      p_contact_email: 'sam@example.com',
+    })
+  })
+
+  it('only spaces is no name either, and a given one is kept trimmed', async () => {
+    await signUpWithConfirmationOn('   ')
+    expect(stored).not.toHaveProperty('full_name')
+    await signIn()
+    expect(redemptions()[0].args?.p_display_name).toBeNull()
+
+    cleanup()
+    forgetFinished()
+    profiles = new Set()
+    calls = []
+    await signUpWithConfirmationOn('  Sam W ')
+    expect(stored.full_name).toBe('Sam W')
+    await signIn()
+    expect(redemptions()[0].args?.p_display_name).toBe('Sam W')
   })
 
   it('runs it once when the sign-in events arrive together', async () => {

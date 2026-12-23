@@ -2505,7 +2505,58 @@ its own draft.
 
 ---
 
-## 37. The Instrument's warnings and console errors, from Gemini's pass (21 Dec 2026)
+## 37. Invites: an optional display name, and who each account was invited for (21 Dec 2026)
+
+On `feat/invite-display-name`. The invite page asks for a **Display name (optional)**, with one
+line under it: "Shown on your profile and in chat. Leave it blank to go by your username." A
+blank is sent as null. Admin → Members shows the invite's "Who's this for?" label beside a member
+whose name does not already say it, and read-only in their edit card.
+
+**Swept before deciding a blank was safe** (every place a member's name is shown, client and SQL,
+each finding checked a second time). Every member-facing name already falls back to the username
+when `first_name` is null: profiles (signed in and public), the menu, chat, calls, presence and
+the Circuit board a member makes for themselves. What breaks is an EMPTY STRING. Those fallbacks
+are `coalesce`/`??`, which take `''` as a name and draw nothing, and `complete_member_signup`
+stores whatever it is given. So the page sends null and never `''`, and a name of only spaces is
+blank too.
+
+### 37a. Admin lists show an email prefix for a member with no name — left as is
+
+`list_members` returns `coalesce(first_name, split_part(email, '@', 1))`. For a nameless member,
+Admin → Members and the Investments member picker show the login email's local part where a name
+would be. It is admin-only (the function raises for anybody else) and repeats the email already
+on the row, so nothing is exposed. It is still a fallback to the wrong thing. Fixing it is a
+one-line `create or replace` (return the name or null, and let the client say `@username`), so
+it needs its own draft and Evan's yes.
+
+**The ask:** draft it, or leave it.
+
+### 37b. `complete_member_signup` stores the name raw — optional hardening
+
+`update_my_profile` stores `nullif(btrim(p_first_name), '')`, but `complete_member_signup` does
+not. The page sends null for a blank now, so this only matters for a caller that is not the page.
+Same shape as 37a: a small draft if wanted.
+
+### 37c. With #561: its email-confirm path fills a blank name with the username — ✅ DONE 22 Dec 2026
+
+`finishSignup` on `fix/signup-on-email-confirm` set `displayName: text(meta.full_name) ?? username`.
+This branch sends no `full_name` for a blank, so after both merge, a member who confirms by email
+would get their username stored AS their first name. That looks the same on screen, but it is a
+name they did not give, and it shows as filled in their own settings. Whichever merges second
+should make that `text(meta.full_name)` (null). Email confirmation is off in production, so
+nobody reaches that path today.
+
+✅ **Done in the merge of 22 Dec 2026.** #561 merged first, so this branch took it on when main was
+merged in: `pendingOf` reads the name as `text(meta.full_name)` and `Pending.displayName` may be
+null. The page writes `full_name` to the account only when a name was given, always beside the
+invite token and username the confirm path needs, and hands `finishSignup` the same trimmed-or-null
+value on the other path. `AcceptInvite.confirm.test.tsx` has the blank and spaces-only cases for
+the confirm path; each new case was made to fail once (the fallback put back, the name stored
+unconditionally, the raw field passed, the token left off).
+
+---
+
+## 38. The Instrument's warnings and console errors, from Gemini's pass (21 Dec 2026)
 
 Four things were reported. Three were ours and are fixed on `instrument/honest-warnings`:
 
