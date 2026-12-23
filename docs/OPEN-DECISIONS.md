@@ -2634,7 +2634,43 @@ this section may land before them.
 
 ---
 
-## 40. The Instrument's warnings and console errors, from Gemini's pass (21 Dec 2026)
+## 40. Paint's morph studio: what it does, and three calls taken by default (22 Dec 2026)
+
+Wave 2, Part 1, on `feat/paint-morph`. 〰 Morph sits beside 🎬 Frames. It takes the room over the
+way 🗺 Make a map does and tweens between the drawing's own animation frames (`loopFrames`, so a
+frame named as a pose is left out), or between three built-in examples when there are fewer than
+two. It previews with a scrubber, ▶/⏸, Loop / Ping-pong / Once, a speed (2–30 fps), the in-betweens
+per pair (1–24, capped so a morph never passes 120 pictures), and ease in and out. It saves a GIF
+through the same paper, painter and encoder as ⤓ Download. Lines pair by layer, then in the order
+they were drawn; a line with no partner fades and draws itself in or out.
+
+On the way it found that **every GIF the paint room and the pets room ever exported was on black**,
+and every PNG lost its paper colour: the exporter laid the paper and then called a painter whose
+first line clears the canvas. The paper now goes underneath after the painting
+(`destination-over`, which also keeps rubbed-out paint showing the paper). Measured in the pane
+before and after.
+
+- **40a. The morph never writes into the drawing.** It is a preview and a GIF. The obvious next
+  step is "make these real frames", which would let a morph be kept, published and walked as a
+  creature. Not built, because the in-betweens multiply strokes (thirty strokes over sixty frames
+  is 1,800 of a drawing's 4,000), would go to everybody drawing together, and need an undo story.
+  _Default taken: preview and GIF only._ Say if you want "Make these frames" and it is a follow-up.
+- **40b. A straight rotation shrinks in the middle.** Points move in straight lines, so a line
+  turned 90° between two keys is shorter halfway. Fixing that means matching by angle as well
+  as position, which is a different tween. _Default taken: straight-line motion._ Adding a key in
+  the middle is the workaround, and it is the same advice any tweening tool gives.
+- **40c. A "Once" GIF still loops.** Viewers and chat apps loop GIFs whatever the file asks, so
+  its last key is held for 1.4 s (the hold a Replay GIF already uses) rather than trying for a
+  file that plays once. _Default taken: hold, then loop._
+- **40d. A morph GIF is capped by the memory it needs, not only by its count.** The encoder keeps
+  two bytes a pixel per picture until it finishes, so 120 pictures at Big is 46MB on wide paper
+  and 175MB on Phone 9:16. Past 96MiB (the frames GIF's own worst case, 87MB, with a little room)
+  ⤓ Save GIF steps down and asks for a smaller size or fewer in-betweens. _Default taken: refuse
+  and say so._ Thinning the pictures or encoding in pieces are both possible; neither is built.
+
+---
+
+## 41. The Instrument's warnings and console errors, from Gemini's pass (21 Dec 2026)
 
 Four things were reported. Three were ours and are fixed on `instrument/honest-warnings`:
 

@@ -17801,12 +17801,119 @@ a.cz-msg-author:focus-visible {
    it was correct, and the panel stayed on screen. Specificity has to MATCH the rules it is
    overruling, not merely exist. */
 .paint-wrap.is-mapping .paint-tools-panel,
-.paint-wrap.is-mapping .paint-shape-row {
+.paint-wrap.is-mapping .paint-shape-row,
+.paint-wrap.is-morphing .paint-tools-panel,
+.paint-wrap.is-morphing .paint-shape-row {
   display: none;
 }
 /* the way out, on its own line and where the eye already is — just above the map */
 .paint-map-close {
   justify-self: start;
+}
+
+/* ── the morph studio — see MorphStudio ──────────────────────────────────────
+   ⚠️ A FULL-WIDTH COLUMN IN EVERY LAYOUT. Above 64rem the wrap is a wrapping row with a rail in
+   it; this takes the whole line so it never lands as a thin column beside nothing. Every row in
+   it wraps, and every flexible thing in it has a floor in PIXELS (the root size is fluid), so at
+   320 the controls stack rather than squeeze. */
+.paint-morph {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+}
+/* ⚠️ AND IN FULLSCREEN IT SCROLLS. Fullscreen paint is `overflow: hidden` at a fixed height,
+   which is right for a board that fits; the studio is a stage plus six rows of controls, and a
+   phone held sideways is 360px tall — so ⤓ Save GIF sat below an edge nothing could scroll past.
+   A plain column, too, rather than the wide screen's two-column grid, which would have put the
+   studio in the first cell and left the rail's column empty beside it. (0,3,0) on purpose: the
+   rules it overrules are `.paint-wrap:fullscreen` and `.paint-wrap.is-full`, some inside media
+   queries, and a lower specificity would lose to them silently. */
+.paint-wrap.is-morphing:fullscreen,
+.paint-wrap.is-morphing.is-full {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.paint-morph-head,
+.paint-morph-play,
+.paint-morph-modes,
+.paint-morph-dials,
+.paint-morph-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.paint-morph-head {
+  justify-content: space-between;
+}
+.paint-morph-source {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 1 1 200px;
+  justify-content: flex-end;
+  min-width: 0;
+}
+/* ⚠️ a select's min-width is its longest option, so without this one long preset name decides
+   how wide the head is and pushes it past a 320 screen */
+.paint-morph-source select {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 22rem;
+}
+.paint-morph-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  max-width: 46rem;
+}
+/* ⚠️ SIZED BY THE SCREEN'S HEIGHT AS WELL AS ITS WIDTH, so a wide picture on a laptop leaves the
+   controls under it on the first screen — --morph-ar is the paper's width over height */
+.paint-morph-stage {
+  display: block;
+  align-self: center;
+  width: min(100%, 720px, calc(58vh * var(--morph-ar, 1.5)));
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.paint-morph-scrub {
+  flex: 1 1 140px;
+  min-width: 0;
+  min-height: 24px;
+}
+.paint-morph-at {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.paint-morph-dial {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.paint-morph-dial input[type='range'] {
+  width: 140px;
+  max-width: 100%;
+  min-height: 24px;
+}
+.paint-morph-ease {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 24px;
+  font-size: 0.85rem;
+}
+.paint-morph-says {
+  font-size: 0.85rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* ⚠️ EVERY STAMPED PLACE ON ONE CANVAS — see Scenery. It sits in the same slot the individual
