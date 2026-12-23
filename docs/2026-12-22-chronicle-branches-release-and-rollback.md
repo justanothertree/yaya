@@ -13,9 +13,14 @@ These are figures with a date on them: run Check B below rather than trusting th
   5:27 and 5:31 AM EST, and every Check B value still matches.
 - **No member has made a branch**: 0 branches, 0 open, 0 things filed. Production offers no tree
   yet, so nobody can.
-- **Nothing is merged.** `main` and the live site are at `177d306`. #564, #568, #571, #574, #576
-  and #578 are open drafts; #578's branch contains the other five and merges into `main` cleanly
-  (it is 2 commits behind, 19 ahead).
+- **Nothing is merged, and `main` has moved since this was written.** #564, #568, #571, #574, #576
+  and #578 are open drafts, and #578's branch contains the other five. At 11:33 AM `main` and the
+  live site were at `177d306` and #578 merged cleanly. By 10:23 PM EST the same day `main` was
+  `8cb5f90` (#561 merged) and **all six drafts conflict with it, in one file**:
+  `docs/OPEN-DECISIONS.md`, where `main` and this stack each added a section numbered 35 (§38h).
+  No code, migration or test conflicts. Ask again before merging:
+  `git fetch origin main && git merge-tree --write-tree --name-only FETCH_HEAD origin/chronicle/branch-hardening`
+  prints the conflicting files, or nothing but a tree id when there are none.
 - **The tree is off in production even after the merges.** `TREE_OPEN` in
   `src/chronicle/treeLink.ts` is `import.meta.env.DEV`, so a production build drops the tree.
 
@@ -163,7 +168,8 @@ which is how it says "these are applied".
 Each numbered step is one yes.
 
 1. **Pre-flight.** Run Check B. Run the deploy check (below) so the starting commit is written down.
-2. **Merge the six PRs.** Either one at a time in the order #564, #568, #571, #574, #576, #578
+2. **Merge the six PRs.** First bring `main` into the branch being merged and settle
+   `docs/OPEN-DECISIONS.md` (§38h), then run the gates and `db guards` on the result. Either one at a time in the order #564, #568, #571, #574, #576, #578
    (each is its own deploy), or #578 alone, which lands all six at once because its branch contains
    the rest. GitHub then marks the other five merged. Merging runs no SQL: no workflow applies
    migrations, and the migration files are records of what already ran. `server/` is untouched, so
