@@ -15,10 +15,15 @@
  * switch on: the profile preview's four looks all at opacity 0, an empty grey box 799 by 236, and
  * the visualiser's five resting rings gone.
  *
- * ⚠️ happy-dom answers `prefers-reduced-motion: no-preference` with yes (asked below, as the
- * control), so the cascade here is the one such a visitor's browser runs. It plays no animation,
- * which is what makes it the right witness: what it computes is what is left once a
- * one-millisecond animation has finished.
+ * ⚠️ happy-dom answers `prefers-reduced-motion: no-preference` with yes, so the cascade here is
+ * the one such a visitor's browser runs. It plays no animation, which is what makes it the right
+ * witness: what it computes is what is left once a one-millisecond animation has finished.
+ *
+ * ⚠️ THE CONTROL ASKS THE CASCADE, NOT THE BROWSER. It used to call `matchMedia` for that query
+ * as well, and scripts/motion-sweep.test.mjs stopped the push: nothing under src/ but motion.ts
+ * may ask the browser that question, and a test file is under src/. It was the weaker half
+ * anyway. That the hiding rules really do hide here, with the switch off, is the same fact
+ * measured through the thing under test, and it is what the control below still holds.
  */
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -86,12 +91,7 @@ function hiddenUntilAnimated(css: string): string[] {
 }
 
 describe('the control: this is the cascade of a browser whose system has no motion preference', () => {
-  it('matches the media query the hiding rules are written in', () => {
-    expect(window.matchMedia('(prefers-reduced-motion: no-preference)').matches).toBe(true)
-    expect(window.matchMedia('(prefers-reduced-motion: reduce)').matches).toBe(false)
-  })
-
-  it('and with the switch off, those rules do hide what their animations then show', () => {
+  it('with the switch off, the rules written for it do hide what their animations then show', () => {
     const { opacities } = page(false)
     /* four looks and five rings, all waiting on an animation happy-dom never plays */
     expect(opacities('.hag-mini')).toEqual([0, 0, 0, 0])
