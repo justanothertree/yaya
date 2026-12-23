@@ -8,8 +8,8 @@ Three branches, stacked, none merged and none deployed:
 | 2    | `landing/part2-live-previews` | The showcase cards become things you can play with            |
 | 3    | `landing/part3-review-pass`   | An independent review, and a fix for everything it found      |
 
-The four choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §43, each with
-the default taken and how to reverse it.
+The twelve choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §43, each
+with the default taken and how to reverse it.
 
 ---
 
@@ -122,12 +122,14 @@ enough to pass the bug it was written for. Both tests were rewritten and then fa
 - **The Lab itself.** Its door is checked by its address and by a test. It was not opened in the
   pane, because the dev build here talks to the real backend.
 
-## Left for Part 3
+## Left for Part 3, and what became of it
 
-- The skill chips in "About me" are 23px tall with a mouse, a pixel under the 24px floor. They are
-  not new, they pass on touch (36px), and they are the only thing the audit still names.
-- "Skip to content" from a room other than home — see OPEN-DECISIONS §43.
-- Contrast ratios, the built bundle's weight, and a second pair of eyes on all of the above.
+- The skill chips in "About me" were 23px tall with a mouse, a pixel under the 24px floor. Fixed in
+  Part 3: they have a floor in pixels.
+- "Skip to content" from a room other than home: still as it was, in OPEN-DECISIONS §43. It is in
+  `src/App.tsx`, which this work does not touch.
+- Contrast ratios, the built bundle's weight, and a second pair of eyes on all of the above: Part 3,
+  below.
 
 ## Part 2 — two things on the front door you can play with
 
@@ -242,29 +244,147 @@ tests:
 - **The light and alt themes.** Everything above was looked at in dark, and a first visit in a
   browser set to light gets the light theme. The same measurement there says the accent-coloured
   small text is under 4.5:1 in both: the door links, which are not new, and the eyebrows over the
-  two features, which are. Part 3 starts there.
+  two features, which are. Part 3 started there, and fixed it.
 - **A slow phone.** The 1.70ms above is this desktop. A phone several times slower would spend
-  several milliseconds of a 16ms frame on each bake. Part 3 looks at making the bake cheaper.
+  several milliseconds of a 16ms frame on each bake. Part 3 made the bake forty times cheaper.
 
-## Part 3 — next
+## Part 3 — an independent review, and a fix for everything real it found
 
-An independent review of all of the above, and a fix for whatever it finds. Where it starts:
+Two reviewers who had not seen the work went over the front door, the page was measured in all
+three themes instead of the one it was built in, and `main` moved underneath it twice. This is
+what that turned up. Every fix has a test that was made to fail once.
 
-- The page in the light and alt themes, by eye and by measured contrast (above).
-- What a bubble costs to paint on a slow phone (above).
-- The skill chips in "About me" are 23px tall with a mouse, a pixel under the 24px floor. They are
-  not new and they pass on touch (36px). It is the only thing the audit names at any width.
-- "Skip to content" from a room other than home (OPEN-DECISIONS §43).
-- The entry chunk's size against `main`: the cost of the new front door is not yet a number.
+**Found by measuring the page in the light and alt themes.** It was built in dark and only ever
+looked at there, and a first visit gets the light theme whenever the visitor's system is light.
 
-## Noon summary — what changed, and why a visitor will notice
+- Every small word in the accent colour was too faint: the feature labels and the "Open … →"
+  doors as low as 2.6:1 in light and 2.3:1 in alt, the link in the hero's first sentence 2.95:1.
+  Text that size needs 4.5:1. The page has an ink of its own now, the accent mixed toward the
+  text colour until it passes. The lowest anything on the page reads is 4.52:1 in light, 5.11:1
+  in alt and 4.86:1 in dark (OPEN-DECISIONS §43h).
+- "drag here" on the scratch pad was muted and 55% see-through as well, 2.4:1 to 3.1:1 in every
+  theme. It is solid now, 5.6:1 or better.
+- The name of a part switched off on the minion was 4.0:1 over a ruled line, and the keyboard
+  ring was 2.6:1 against the light theme's tinted panels where a ring needs 3:1. Both fixed.
+- A skill chip was 23px tall in a tablet-width window with a mouse. It has a floor in pixels.
 
-Written at half past one on 22 Dec 2026, not at noon: the session was stopped for about an hour
-and a half from 11:36 and picked up again at Evan's word. Parts 1 and 2 are finished, pushed, and
-open as draft pull requests, each stacked on the one before. Part 3 follows this commit. Nothing
-is merged and nothing is deployed: evancook.dev is exactly as it was this morning until they are.
+**Found by the reviewers.**
 
-Once they are, somebody arriving signed out will notice five things.
+- The site's own "reduce motion" switch emptied two pictures: the profile preview's four looks
+  and the visualiser's rings were hidden until an animation showed them, and the switch cut the
+  animation short. An empty box 799 by 236. They get the still picture now.
+- Printing from the dark theme was near-white words on white paper: 153 of 184 pieces of text
+  under 4.5:1, the headings at 1.15:1. Paper gets the light theme's colours (§43i).
+- "See my work" moved the screen and left the keyboard at the top of the page, and went on
+  gliding for somebody who had asked for less motion. The heading takes the focus now, and the
+  scroll asks first.
+- Pressing a skill told a screen reader "pressed" and nothing else; the park with three minions
+  in it was read out as four pictures; the sky went on being called soap bubbles with none left
+  in it; and two buttons took their finger size from the screen's width, so a tablet in the hand
+  got the mouse's. All four fixed, the last by asking it of every control on the page.
+- A press on the sky that turned out to be the start of a scroll left a bubble behind. It is
+  taken back now.
+- Between a phone and a laptop, at about 600 and 880 wide, the four switches wrapped onto two
+  lines and their sheet cut them off, 8px at the top and 8px at the bottom. The page had been
+  checked at 320, 375, 820 and 1440, and the sheet is at its narrowest in between. The creature
+  takes a share of its sheet now, and the sheet grows instead of cutting.
+- Words: layer names are quoted, since they are words you type; a park is said to be a map before
+  the door says "Make a map"; and accounts are said to be by invitation, which they are.
+- The test that holds the signed-out line could be fooled. It followed what the page imports and
+  checked the names, and one reviewer found 46 modules that touch storage or the network and
+  could have been imported with every assertion green. It now reads each file the page imports
+  for what it does: a reach to this browser's storage or to the network. The whole answer is two
+  entries, the "reduce motion" switch and the retry that fetches the pictures.
+
+**Found by timing it.**
+
+- A bubble's picture cost 1.52ms each time one was needed, about four times a second for a
+  draining bubble. It costs 0.038ms now: where a pixel is never changes, so that is worked out
+  once per size and the colour comes from a table.
+- Measuring a creature for the first time took about 20ms, and the page measured its creatures
+  while it was being drawn. Each now waits its turn for a quiet moment, one at a time, in a box
+  that is already the right size.
+
+**Found when `main` moved.** `main` now keeps the minion painter out of the first download
+(OPEN-DECISIONS §41) and has a test that fails if it comes back. The front door imported the
+painter by name, to draw four creatures and a park, so merged with `main` it put the painter back
+in front of every visitor's first paint and turned that test red. Now the page's boxes, names,
+words and buttons are in the first download and the drawing is fetched a moment later
+(`src/site/drawn.tsx`), into boxes that are already the right size. If it never arrives the page
+is the same page with empty boxes (§43l).
+
+What every visitor downloads before the page can appear, built on one machine with one
+`.env.local`, gzipped size in brackets:
+
+| Build                                  | Script            | Styles           |
+| -------------------------------------- | ----------------- | ---------------- |
+| `main` (277726e5)                      | 309,589 (102,135) | 268,747 (50,298) |
+| All three parts, painter still by name | 365,157 (123,173) | 277,257 (52,160) |
+| Part 1                                 | 322,048 (106,686) | 274,363 (51,480) |
+| Part 2                                 | 327,658 (108,727) | 275,391 (51,653) |
+| Part 3, which is all three             | 329,845 (109,495) | 277,257 (52,160) |
+
+So the whole front door adds 20,256 bytes (7,360 gzipped) of script and 8,510 (1,862) of styles to the first download,
+and fetching the pictures took 35,312 bytes (13,678 gzipped) back out of it. The pictures are four small files asked
+for together, 37,194 bytes (15,536 gzipped) in all: the page's own drawing code, `PetView`, the rig, and the stroke
+painter, which is the same file the paint room uses.
+
+### Part 3 — what was verified, and how
+
+**Tests.** The page has 14 test files of its own, 389 tests. They pass together with `main`'s two
+guards, on the first download and on motion, and the whole suite runs before every push. Each new
+test was made to fail once, by a deliberate fault that was then put back: 41, 63, 37 and 29 in the four commits of the review, and 98 in the fetched pictures across
+the three branches. Five were not caught at the first asking. One is held by a different test
+file from the one that was asked. One is right to pass: `main`'s own guard names two files and
+not the rig, and the page's own test is what holds the rig out. And three were one gap, found on
+Part 1 and again on Part 3: nothing could see whether a drawn creature is padded by the room that
+was measured for it, because the test canvas measures nothing. Both branches have a test for it
+now, and all three faults turn it red.
+
+One push was refused by the gate, which is the gate working: a new test called the browser's
+reduced-motion query directly, which only `src/ui/motion.ts` may do. It had been checked with the
+landing tests alone, and the rule lives in `scripts/`. Nothing went out, and the call is gone.
+
+**In the Browser pane** (Chromium), on the dev server and on the real built bundle:
+
+- At 320, 375 with touch, 600, 820, 880 and 1440, in all three themes, with
+  `scripts/mobile-audit.js` made to name an injected fault before its zeros were believed. After
+  the pictures were fetched, again at 320 and 375: 63 controls examined, nothing too small, off
+  the edge, clipped or spilling, and no sideways scroll.
+- **The pictures held back for six seconds**, on the built bundle. While they were on their way:
+  four waiting creatures, each with its name and its final size, two parks with their grass and
+  their names, and the four switches. When they arrived: every box, every heading and the height
+  of the page exactly where they were.
+- **The pictures refused**, on the built bundle. After the retries the page still had its four
+  boxes and both parks at the same sizes, one heading, the same height, no error card, and `wing`
+  still pressed and renamed its picture.
+- A creature's box is the same to the pixel before and after it is drawn, at every size from 12
+  to 400 and for all 48 pictures the switches can make: 18,672 of 18,672.
+
+**Not verified here, and why:**
+
+- **Firefox and Safari.** The pane is Chromium.
+- **A real finger, a slow phone, a real screen reader and a real printer.**
+- **The operating system's reduced-motion setting.** The site's own switch was used; both go
+  through one function, and tests count the animation frames under the system's.
+- **How long the pictures take on a real connection, and whether anything visibly shifts.** The
+  pane was hidden while this was measured, and a hidden pane reports no paint times and no layout
+  shifts at all. Positions were compared before and after instead.
+- **One trap worth knowing before measuring motion in the pane again.** The first time a large
+  canvas is read back, the reading differs from every later one, with nothing having moved: both
+  parks and the sky "changed" once, at whatever moment they were first read. Throw the first
+  reading away, and keep a picture that never moves as the control.
+- **The Lab itself.** Not opened in the pane, because the dev build here talks to the real backend.
+
+## Summary — what changed, and why a visitor will notice
+
+Written on the morning of 23 Dec 2026, not at noon on the 22nd. The work was stopped several
+times when the session ran out of its usage allowance, and each time it was picked up again at
+Evan's word. All three parts are finished, pushed, and open as draft pull requests, each stacked
+on the one before. Nothing is merged and nothing is deployed: evancook.dev is exactly as it was
+until they are.
+
+Once they are, somebody arriving signed out will notice six things.
 
 1. **The first screen says what this is.** The headline, one line listing what is inside, and the
    buttons all sit above the toys now. Before, the buttons were under them, and on a phone that
@@ -277,12 +397,21 @@ Once they are, somebody arriving signed out will notice five things.
    its wing; press it again and it flaps. Hold the sky and blow a soap bubble, flick it away, pop
    it. Both are the site's real code at a small size, which is the point for a technical reader
    and simply fun for everybody else.
-4. **It is honest about the door.** Walking the park needs an account and drawing does not, and
-   the page says so in one line. Each door says which room it opens.
+4. **It is honest about the door.** Walking the park needs an account, accounts are by
+   invitation, and drawing does not need one. The page says so in one line, and each door says
+   which room it opens.
 5. **A shared link reads properly.** The page's title, description and preview card say one plain
    thing, the same thing the page says, and a browser with scripts off gets a real front page
    instead of a blank one.
+6. **It can be read in the light theme.** The small green words were too faint to read
+   comfortably there, and that is the theme a first visit gets whenever the visitor's system is
+   set to light. They pass now, in all three themes.
 
-And three things they should never have to notice: it fits a 320px phone with nothing running off
-the side, every new control works from a keyboard and says what it is to a screen reader, and for
-a visitor who has asked for less motion nothing moves at all.
+And four things they should never have to notice: it fits a 320px phone with nothing running off
+the side; every new control works from a keyboard and says what it is to a screen reader; the new
+toys and the creatures hold still for a visitor who has asked for less motion (the small snake
+among the demos, which was there before, does not: §43e); and the page costs a first visit about
+9 kB more than it did, gzipped, because the part that draws is fetched after the words.
+
+Twelve choices are Evan's rather than mine. They are in `docs/OPEN-DECISIONS.md` §43, each with
+the default taken and how to change it.
