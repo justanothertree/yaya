@@ -2556,7 +2556,57 @@ unconditionally, the raw field passed, the token left off).
 
 ---
 
-## 38. The Instrument's warnings and console errors, from Gemini's pass (21 Dec 2026)
+## 38. Gemini's UI pass: four calls made on the way (21 Dec 2026)
+
+Part 4 of the 21 Dec overnight queue, on `fix/gemini-ui-polish`. §35–§37 are on #561, #566 and
+#570, which this branch does not contain. Each call below has a default already built. A word from
+Evan changes it.
+
+**38a. The minion steps aside rather than moving to a free spot.** It now asks what is under its
+corner. When that is something a person can press (a button, link, field, slider or tab), it
+slides off the edge until the corner is clear. This covers the five rooms Gemini named, and any
+other. It also stands one gap above Back to top while that shows, because on a long desktop page
+the corner is otherwise empty.
+
+- What this costs on a phone: at 375 the page's own controls run under the corner at most scroll
+  positions. The minion is out of sight in Instrument, Paint and the Circuit until you reach a
+  clear stretch.
+- Measured in the pane before the fix, with a 157 px Blob:
+  - 1440: on Chat's Send and message box, Paint's Tools and ⛶, and the Circuit's GitHub and
+    LinkedIn links.
+  - 375: on Instrument's Capture, Paint's swatches and the Circuit's inputs.
+- After the fix: wherever it stayed, nothing pressable was under it.
+- The alternatives are a smaller minion on phones, or a tab on the edge that brings it back.
+  **Default: step aside.** Say if it should shrink on phones instead.
+
+**38b. Ratings → Pool keeps the circuit picker, switched off.** The picker was left out of the Pool
+on purpose, because a pool has its own audience and the picker does nothing there. Gemini read its
+vanishing as a fault, and the queue asked to keep it.
+
+- **Default:** it stays on the title line on both tabs. On the Pool it is disabled, and the line
+  under it reads "Pools aren't sorted by circuit — each one has its own people", in plain text a
+  phone can read.
+- The other reading, an enabled picker on the Pool that changes the circuit shared with Reviews and
+  the Circuit, would be a control that visibly does nothing. That is why it was hidden.
+
+**38c. A silent visualiser says "♪ Moves when music plays".** Evan's page opens with a Visualiser
+block, members only. With nothing playing it drew nothing, which Gemini saw as an empty dark card
+under the header.
+
+- The loop is still stopped while it is silent; only a caption was added.
+- The caption leaves once a sound is heard, and returns about a second after the quiet settles.
+- **Default wording above.** Another option is to draw the block's own art still, when it has some.
+
+**38d. A mirror match names the side, and only a mirror match does.** It reads "Neon Bot (P1) wins",
+or "(P2)", or "(CPU)" when the machine plays. Two different names already say who won, so they stay
+"Clawbert wins".
+
+- An online bout uses seat order, which both machines share, so both screens agree.
+- **Default: tag only on a tie of names.** Say if every win line should carry the tag.
+
+---
+
+## 39. The Instrument's warnings and console errors, from Gemini's pass (21 Dec 2026)
 
 Four things were reported. Three were ours and are fixed on `instrument/honest-warnings`:
 
