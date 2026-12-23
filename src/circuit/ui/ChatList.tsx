@@ -10,7 +10,7 @@
 // Grouped rather than flat, because the groups are what you act on: requests waiting on you come
 // first (they are the only rows with a decision attached), then your friends, then the rooms that
 // are not one person, then everyone else.
-import { useEffect, useState, type ReactNode, type Ref } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { cursorMark } from '../../ui/cursorSkin'
 import type { Seen } from '../../hooks/usePresence'
 import {
@@ -133,7 +133,9 @@ export function ChatList({
   opening,
   lounge,
   notice,
+  refused,
   searchRef,
+  listRef,
 }: {
   ppl: PeopleState
   rooms: Overview[]
@@ -150,10 +152,37 @@ export function ChatList({
   lounge: { offer: boolean; busy: boolean; join: () => void }
   /** what the list could not load, said above it — see Chat */
   notice?: ReactNode
+  /** what a press in this list was refused with: Join, or opening a conversation — see Chat */
+  refused?: string | null
   /** the search box, which the empty conversation pane's Find a friend puts you in — see Chat */
   searchRef?: Ref<HTMLInputElement>
+  /** the list itself, where the focus lands when a closed conversation has no row to go back to */
+  listRef?: Ref<HTMLDivElement>
 }) {
   const { groups, online, q, busy } = ppl
+  /**
+   * ⚠️ A REFUSAL IS SAID AT THE TOP OF THE LIST, AND THE PRESS IT ANSWERS CAN BE A SCREEN BELOW.
+   * The Lounge's Join sits under every friend and room, so on a phone with a list long enough to
+   * scroll, a refused Join wrote its sentence out of sight and the button went back to "Join" —
+   * it looked like nothing had happened. Brought into view when it arrives; `nearest` moves
+   * nothing when it can already be seen.
+   *
+   * ⚠️ THE DIRECTORY'S LINE TOO, BUT ONLY WHEN IT ANSWERS A PRESS. ＋ Add and Cancel request are
+   * the last things in the list, further down than Join, and their refusal lands in `ppl.err` —
+   * which is also where the opening read says "Could not load members", and a page must not
+   * scroll itself because something failed to load. A press is what `busy` and `looking` are
+   * for: they are set for exactly as long as one is out, in the commit before its answer.
+   */
+  const refusal = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (refused) refusal.current?.scrollIntoView({ block: 'nearest' })
+  }, [refused])
+  const dirRefusal = useRef<HTMLParagraphElement>(null)
+  const pressOut = useRef(false)
+  useEffect(() => {
+    if (ppl.err && pressOut.current) dirRefusal.current?.scrollIntoView({ block: 'nearest' })
+    pressOut.current = ppl.busy !== null || ppl.looking
+  }, [ppl.err, ppl.busy, ppl.looking])
   const seenOf = (p: Person) => (p.user_id ? online[p.user_id] : undefined)
 
   /* every DM that belongs to somebody in the directory, by their id */
@@ -207,6 +236,7 @@ export function ChatList({
       <button
         key={p.username}
         className={'cz-conv cz-conv-person' + (r && openId === r.id ? ' is-open' : '')}
+        data-room={r?.id}
         onClick={() => onOpenPerson(p)}
         disabled={opening === p.username}
         aria-busy={opening === p.username}
@@ -237,6 +267,7 @@ export function ChatList({
     <button
       key={r.id}
       className={'cz-conv' + (openId === r.id ? ' is-open' : '')}
+      data-room={r.id}
       onClick={() => onOpenRoom(r)}
     >
       <span className="cz-conv-ic" aria-hidden>
@@ -352,7 +383,11 @@ export function ChatList({
     groups.requests.length + friends.length + groups.others.length + otherRooms.length === 0
 
   return (
-    <div className="cz-chat-list">
+    /* ⚠️ FOCUSABLE BY SCRIPT ONLY, AND NAMED, because it is where Chat puts the focus when a
+       conversation closes and its row is not here to take it (Leave: the Lounge's row goes with
+       it). Not the search box, the obvious choice: a phone puts its keyboard up for a text box,
+       over the list somebody has just come back to. `-1` keeps it out of the Tab order. */
+    <div className="cz-chat-list" ref={listRef} tabIndex={-1} role="group" aria-label="Messages">
       <MyPresence />
       <input
         ref={searchRef}
@@ -366,9 +401,28 @@ export function ChatList({
 
       {notice}
 
+      {/* role=alert on both, as every other refusal in Chat has: these were plain paragraphs, so
+          a press that failed was drawn and never said. ⚠️ AND TWO LINES, NOT ONE: they came in as
+          `ppl.err ?? listErr`, so while "Could not load members" stood, a refused Join was not
+          shown anywhere. */}
       {ppl.err && (
-        <p className="muted cz-list-note" style={{ color: 'var(--accent-2, #ff5566)' }}>
+        <p
+          ref={dirRefusal}
+          className="muted cz-list-note"
+          role="alert"
+          style={{ color: 'var(--accent-2, #ff5566)' }}
+        >
           {ppl.err}
+        </p>
+      )}
+      {refused && (
+        <p
+          ref={refusal}
+          className="muted cz-list-note"
+          role="alert"
+          style={{ color: 'var(--accent-2, #ff5566)' }}
+        >
+          {refused}
         </p>
       )}
 

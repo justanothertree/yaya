@@ -153,18 +153,25 @@ it('with two circuits offers both, as it always did, and names the view', () => 
   expect(pane()).toBe('reviews of g2')
 })
 
-/* the pool has its own audience, so a circuit control there would visibly do nothing */
-it('leaves the Pool as it was: no picker and no line, even with a circuit chosen', () => {
+/* the pool has its own audience, so a circuit control there would visibly do nothing — it stays
+   on the title line (Gemini read it vanishing as a fault) and is switched off, saying why */
+it('keeps the picker on the Pool, switched off, and says why where a phone can read it', () => {
   localStorage.setItem('circuit_view_group', 'g1')
   board.now = inCircuits(CREW)
   render(<Ratings authed />)
   tab('🎲 Pool')
   expect(pane()).toBe('the pool')
-  expect(screen.queryAllByRole('combobox')).toEqual([])
+  const off = picker() as HTMLSelectElement
+  expect(off.disabled).toBe(true)
+  expect(off.value).toBe('g1')
+  /* no "Showing The Crew" over a pool that is not The Crew's */
   expect(line()).toBeNull()
-  /* and coming back to Reviews finds the choice where it was left */
+  const why = document.getElementById(off.getAttribute('aria-describedby') ?? '')
+  expect(why?.textContent).toBe('Pools aren’t sorted by circuit — each one has its own people.')
+  /* and coming back to Reviews finds the choice where it was left, and the picker live */
   tab('📝 Reviews')
   expect(line()).toBe('Showing The Crew')
+  expect((picker() as HTMLSelectElement).disabled).toBe(false)
 })
 
 /**
