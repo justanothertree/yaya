@@ -1373,6 +1373,63 @@ jobs:
           # 3. production as it is: every check holds, and the reads are timed at this size
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$ST"
 
+      # The whole way back and forward again (Wave 2, Part 3): production as it is now, a member's
+      # tree built on it, then the four rollbacks in the release checklist's order and the four
+      # migrations on again, with the member's rows and what a friend is shown read after every
+      # step. Each rollback has its own step above, alone and on an empty tree; this is the
+      # sequence. The test is made to speak twice: with 4B's rollback left out, where 4A's must
+      # refuse, and with a rollback that closes the branches a member opened.
+      - name: Run the Chronicle branch rollback rehearsal
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          RT=supabase/tests/chronicle-branch-rollback-rehearsal.sql
+          supabase db reset
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q \
+            -c "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role"
+          ok=0; failed=""
+          for f in $(ls supabase/migrations/2*.sql | sort); do
+            v=$(basename "$f" | cut -d_ -f1)
+            if [ "$v" \< "20261104171729" ]; then continue; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
+          done
+          echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"
+          for v in 20261222102728 20261222102935 20261222103006 20261222103111; do
+            case "$failed" in *"$v"*) echo "::error title=A branch migration did not replay::$v"; exit 1;; esac
+          done
+
+          # 1. out of order: without 4B's rollback, 4A's must refuse in its own words
+          grep -vF 'i docs/2026-12-21-chronicle-branch-set-private.ROLLBACK.sql' "$RT" > /tmp/wrong-order.sql
+          [ "$(grep -c 'set-private.ROLLBACK.sql' "$RT")" = 1 ] && [ "$(grep -c 'set-private.ROLLBACK.sql' /tmp/wrong-order.sql)" = 0 ] \
+            || { echo "::error title=The perturbation did not apply::4B's rollback is not named exactly once"; exit 1; }
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f /tmp/wrong-order.sql > /tmp/rt.out 2>&1; then
+            echo "::error title=The rehearsal passed out of order::it proves nothing about the order"; exit 1
+          fi
+          grep -q "roll back Part 4B (chronicle_branch_set_private) before this" /tmp/rt.out \
+            || { cat /tmp/rt.out; echo "::error title=The rehearsal failed for another reason::see above"; exit 1; }
+          echo "out of order: $(grep -o 'roll back Part 4B (chronicle_branch_set_private) before this' /tmp/rt.out | head -1)"
+
+          # 2. a rollback that closes what a member opened: the rows and the friend's view must say so
+          sed 's/^-- <<a wrong rollback goes here>>$/update public.chronicle_branches set private = true where not private;/' "$RT" > /tmp/closes.sql
+          [ "$(grep -c '^update public.chronicle_branches set private = true where not private;$' /tmp/closes.sql)" = 1 ] \
+            || { echo "::error title=The perturbation did not apply::the marker line is gone"; exit 1; }
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f /tmp/closes.sql > /tmp/rt.out 2>&1; then
+            echo "::error title=The rehearsal passed a rollback that closes members' branches::it proves nothing"; exit 1
+          fi
+          grep -q "3 a branch a member opened did not stay open" /tmp/rt.out \
+            && grep -q "after no4b the friend is shown something different" /tmp/rt.out \
+            || { cat /tmp/rt.out; echo "::error title=The rehearsal failed for another reason::see above"; exit 1; }
+          echo "a rollback that closes branches: $(grep -o 'after no4b the friend is shown something different[^;]*' /tmp/rt.out | head -1)"
+
+          # 3. the four rollbacks as written, in order, and the four migrations on again
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$RT" > /tmp/rt.out 2>&1 || { cat /tmp/rt.out; exit 1; }
+          grep "chronicle branch rollback rehearsal: all checks passed" /tmp/rt.out \
+            || { cat /tmp/rt.out; echo "::error title=The rehearsal printed no result::see above"; exit 1; }
+
       - name: Stop the database
         if: always()
         run: supabase stop --no-backup || true
