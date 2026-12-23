@@ -23265,3 +23265,18 @@ button.chron-runnote-n {
   border-radius: 6px;
   background: color-mix(in oklab, #f59e0b, transparent 88%);
 }
+
+/* ── a shell piece that could not be fetched — see components/ShellPiece.tsx ─────────────────
+   Pinned over the page, because the dialog it stands in for would have been, and inside the
+   width of a 320px screen with the room the call dock publishes below it. */
+.shell-missed {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + var(--dock-h, 0px));
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: min(22rem, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useVoiceSession } from './useVoiceSession'
+import { readCallVolume, VOL_KEY } from './callVolume'
 import type { VoicePeer } from './voiceSession'
 import { callWord, crowdedWord, peerWord, speakingNames } from './callWords'
 import { CallRoster } from './CallRoster'
@@ -20,17 +21,6 @@ import { shared } from '../party/shared'
  * It also owns the audio elements. They used to live in the chat thread, so navigating away
  * unmounted them and the other person went silent even though the connection was fine.
  */
-
-const VOL_KEY = 'voice.volume.v1'
-
-function readVol(): number {
-  try {
-    const v = parseFloat(localStorage.getItem(VOL_KEY) ?? '1')
-    return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1
-  } catch {
-    return 1
-  }
-}
 
 /**
  * The element exists to keep the remote track flowing — some browsers won't deliver one
@@ -122,7 +112,7 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
     stopShare,
     setShareMode,
   } = useVoiceSession()
-  const [volume, setVolume] = useState(readVol)
+  const [volume, setVolume] = useState(readCallVolume)
   /* the call's chat is followed for the whole call, so its button can say something arrived */
   const chat = useCallMessages(inCall ? roomId : null, inCall ? roomKind : null, panel === 'chat')
 
