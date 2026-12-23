@@ -181,7 +181,7 @@ export function Timer({
    * What `show` gates is the DAY (its stepper, totals, log, plans, routines and activity list)
    * against the AIMS half, which lives in the room above.
    */
-  show: 'day' | 'aims' | 'journal' | 'friends'
+  show: 'day' | 'aims' | 'journal' | 'friends' | 'tree'
   /**
    * Bumped by the room when something OUTSIDE this half changed the record — today only a
    * put-back, which rewrites everything at once.
