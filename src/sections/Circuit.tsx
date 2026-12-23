@@ -236,19 +236,60 @@ export function Circuit({
 
   // Undo/redo keyboard shortcuts (skip while typing in a field). Works in the
   // signed-out sandbox too, since edits there are local-only.
+  /**
+   * ⚠️ ONLY WHILE THE CIRCUIT IS THE PAGE YOU ARE ON, and never a key somebody else has taken.
+   * With the canvas open on a desktop this component stays mounted on every page, and the listener
+   * is on `window` — so Ctrl+Z in Paint or the Instrument undid the stroke or the note AND the last
+   * thing logged here, which is a write to the database, with a toast saying only "Undone". On
+   * Chronicle, which has no undo of its own, it took back a workout on a page showing none of the
+   * Circuit. Listening only while active is what stops that; `defaultPrevented` is for a room
+   * that answered the key first.
+   *
+   * ⚠️ AND ON THE CIRCUIT'S OWN PAGE THE CANVAS CAN STILL HOLD SOMEBODY ELSE'S WINDOW. Paint pinned
+   * beside the Log is two Ctrl+Z listeners on one window again, and `defaultPrevented` cannot
+   * settle it: Paint and the Instrument take every Ctrl+Z they hear, so which of us ran first is
+   * decided by which effect was bound last, and Paint re-binds on every render. So the key is
+   * judged by where the hands are, the way the profile editor does (ownsKeys in ProfileBlocks):
+   * a key from inside another room's window, or from nowhere just after a press in one, is not
+   * ours and is left untouched. One from inside a window of ours is ours whatever another room
+   * did with it — the canvas draws no undo buttons, so this is the only undo there is. Only a
+   * key from nowhere in particular defers to a room that answered first. Off the canvas there
+   * are no windows and none of this is asked.
+   */
+  const ownPanes = useRef<string[]>([])
   useEffect(() => {
+    if (!isActiveTab) return
+    let lastPress: EventTarget | null = null
+    const mark = (e: Event) => {
+      lastPress = e.target
+    }
+    const whose = (n: EventTarget | null): 'ours' | 'theirs' | null => {
+      const win = n instanceof Element ? n.closest('[data-czid]') : null
+      if (!win) return null
+      return ownPanes.current.includes(win.getAttribute('data-czid') ?? '') ? 'ours' : 'theirs'
+    }
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return
       const t = e.target as HTMLElement | null
       const tag = t?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea' || t?.isContentEditable) return
+      const fromNowhere = !t || t === document.body || t === document.documentElement
+      const hands = whose(t) ?? (fromNowhere ? whose(lastPress) : null)
+      if (hands === 'theirs') return
+      if (hands !== 'ours' && e.defaultPrevented) return
       e.preventDefault()
       if (e.shiftKey) doRedo()
       else doUndo()
     }
+    window.addEventListener('pointerdown', mark, true)
+    window.addEventListener('focusin', mark, true)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+    return () => {
+      window.removeEventListener('pointerdown', mark, true)
+      window.removeEventListener('focusin', mark, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [isActiveTab])
 
   useEffect(() => {
     const onResize = () => setDesktop(isDesktop())
@@ -264,7 +305,19 @@ export function Circuit({
       // this render's canvasPanes has already been assigned.
       const log = canvasPanes.find((p) => p.id === 'log')
       if (log) onOpenCanvasPane?.(log)
-    } else setTab('log')
+    } else {
+      /* ⚠️ THE BUTTON THAT ASKED GOES WITH ITS PANE. The pane is keyed on the tab, so a name
+         pressed in the Feed or a day pressed on the Board is unmounted by this very call, and
+         the focus it held falls to <body> — the next Tab starts from the top of the page. It is
+         handed to the Log's own tab, which is drawn already and says where you now are. Only a
+         focus that was inside the pane: the request made on mount, and a press on a card's
+         body, moved nobody and move nobody here. */
+      const at = document.activeElement
+      const fromPane = at instanceof HTMLElement && !!at.closest('#circuit .cz-pane')
+      setTab('log')
+      if (fromPane)
+        document.querySelector<HTMLElement>('#circuit .cz-tab[data-cz-tab="log"]')?.focus()
+    }
   }
 
   // Panes hand out `requestLog` (a module function) rather than this closure, so a pinned
@@ -358,6 +411,10 @@ export function Circuit({
     },
     ...(authed ? [{ id: 'chat', title: '💬 Chat', node: <Chat authed voiceIn={voiceIn} /> }] : []),
   ]
+  /* which canvas windows are this room's, for the Ctrl+Z listener above to ask */
+  useEffect(() => {
+    ownPanes.current = canvasPanes.map((p) => p.id)
+  })
 
   /**
    * Shared circuit picker — on the title line, and in the canvas's toolbar — from ONE circuit up.
@@ -528,6 +585,7 @@ export function Circuit({
                 <button
                   key={t.id}
                   className={`cz-tab${tab === t.id ? ' cz-on' : ''}`}
+                  data-cz-tab={t.id}
                   onClick={() => setTab(t.id)}
                   aria-pressed={tab === t.id}
                 >

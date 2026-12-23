@@ -25,7 +25,15 @@ import { errText } from '../ui/errText'
 /** What signing up leaves on the account for the step after it. */
 export const PENDING = { token: 'invite_token', username: 'invite_username' } as const
 
-export type Pending = { token: string; username: string; displayName: string; email: string | null }
+/** `displayName` is null for somebody who gave none: they go by their username, and the profile
+ *  must hold NO name for that to work, because every fallback to @username is `??` or `coalesce`
+ *  and both take an empty string, or a copy of the handle, as a name. */
+export type Pending = {
+  token: string
+  username: string
+  displayName: string | null
+  email: string | null
+}
 
 /** The part of a Supabase user this reads. */
 export type SignupUser = {
@@ -58,7 +66,11 @@ export function pendingOf(user: SignupUser): Pending | null {
   return {
     token,
     username,
-    displayName: text(meta.full_name) ?? username,
+    /* ⚠️ NO NAME STAYS NO NAME. This filled a blank with the username, from when the invite page
+       required a name. It is optional now (§37), and a blank arrives here as a missing
+       `full_name` — so the handle written in as a first name would have made the two ways of
+       joining disagree: null with confirmation off, "pixelfox" with it on. */
+    displayName: text(meta.full_name),
     email: user.email ?? null,
   }
 }

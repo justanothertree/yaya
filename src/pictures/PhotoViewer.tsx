@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 /**
@@ -21,6 +21,14 @@ import { createPortal } from 'react-dom'
  * PHOTO and not the dialog behind it. Modal listens on `window` in the bubble phase; this listens
  * on `window` in the CAPTURE phase, which runs first, and stops propagation there. Without that,
  * one Escape would shut the rating editor too and lose whatever was typed in it.
+ *
+ * ⚠️ AND IT TAKES FOCUS, BECAUSE SAYING `aria-modal` DOES NOT. The thumbnails that open it are
+ * buttons so that a keyboard can, and the viewer used to stop there: focus stayed on the button
+ * under the scrim, a screen reader announced nothing, and Tab walked on to the kudos and comment
+ * buttons hidden behind it, where Enter changed things nobody could see. Now focus moves onto the
+ * viewer, Tab stays on it (there is nothing inside to move between), and closing hands focus back
+ * to whatever opened it. Tab is captured with Escape for the same reason Escape is: a Modal
+ * behind would otherwise pull it back into itself.
  */
 export function PhotoViewer({
   src,
@@ -35,13 +43,26 @@ export function PhotoViewer({
      effect that depends on `onClose` re-runs on every keystroke of whatever is behind it */
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  const box = useRef<HTMLDivElement>(null)
+  /* during render, before anything moves focus — dialogContract.ts has why an effect is too late */
+  const [opener] = useState(() =>
+    document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  )
+
+  useEffect(() => {
+    box.current?.focus()
+    return () => {
+      if (opener?.isConnected) opener.focus()
+    }
+  }, [opener])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' && e.key !== 'Tab') return
       e.stopPropagation()
       e.preventDefault()
-      closeRef.current()
+      if (e.key === 'Tab') box.current?.focus()
+      else closeRef.current()
     }
     window.addEventListener('keydown', onKey, { capture: true })
     return () => window.removeEventListener('keydown', onKey, { capture: true })
@@ -49,11 +70,14 @@ export function PhotoViewer({
 
   return createPortal(
     <div
+      ref={box}
       role="dialog"
       aria-modal="true"
       aria-label={alt?.trim() ? alt : 'Photograph, full size'}
+      tabIndex={-1}
       onClick={() => closeRef.current()}
       style={{
+        outline: 'none',
         position: 'fixed',
         inset: 0,
         background: 'rgba(0,0,0,0.88)',

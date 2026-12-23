@@ -8,7 +8,7 @@ Three branches, stacked, none merged and none deployed:
 | 2    | `landing/part2-live-previews` | The showcase cards become things you can play with            |
 | 3    | `landing/part3-review-pass`   | An independent review, and a fix for everything it found      |
 
-The four choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §36, each with
+The four choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §43, each with
 the default taken and how to reverse it.
 
 ---
@@ -126,5 +126,5 @@ enough to pass the bug it was written for. Both tests were rewritten and then fa
 
 - The skill chips in "About me" are 23px tall with a mouse, a pixel under the 24px floor. They are
   not new, they pass on touch (36px), and they are the only thing the audit still names.
-- "Skip to content" from a room other than home — see OPEN-DECISIONS §36.
+- "Skip to content" from a room other than home — see OPEN-DECISIONS §43.
 - Contrast ratios, the built bundle's weight, and a second pair of eyes on all of the above.

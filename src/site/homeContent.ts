@@ -61,7 +61,7 @@ export const HOME: {
    * first half is in "How is it built?" below, beside the sentence that explains it.
    *
    * That is a call about Evan's own words, so it is parked for him rather than settled:
-   * docs/OPEN-DECISIONS.md §36 has the one-line way to put it back.
+   * docs/OPEN-DECISIONS.md §43 has the one-line way to put it back.
    */
   hero: {
     heading: 'Creating fun tools that anyone can use, together.',

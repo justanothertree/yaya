@@ -47,6 +47,7 @@ import {
 } from './boutRoom'
 import { PET_TALL, traitsOf, traitWords, type Traits } from './play'
 import { useMotionReduced } from '../ui/useMotion'
+import { winLine } from './winLine'
 
 /**
  * Two of the things you drew, hitting each other.
@@ -523,7 +524,13 @@ export function PetFight({
           })}
           {over !== null && (
             <div className="pet-fight-over">
-              <strong>{over >= 0 ? `${side[over]?.name ?? 'Nobody'} wins` : 'Nobody wins'}</strong>
+              <strong>
+                {winLine(
+                  side.map((p) => p.name),
+                  over,
+                  cpu && !online,
+                )}
+              </strong>
               {/* ⚠️ ONLINE THERE IS NO BUTTON, because a rematch is not one person's to call: the
                   next round begins on a frame both machines worked out for themselves. */}
               {online ? (
