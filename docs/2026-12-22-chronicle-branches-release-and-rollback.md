@@ -13,13 +13,18 @@ These are figures with a date on them: run Check B below rather than trusting th
   5:27 and 5:31 AM EST, and every Check B value still matches.
 - **No member has made a branch**: 0 branches, 0 open, 0 things filed. Production offers no tree
   yet, so nobody can.
-- **Nothing is merged, and `main` has moved since this was written.** #564, #568, #571, #574, #576
-  and #578 are open drafts, and #578's branch contains the other five. At 11:33 AM `main` and the
-  live site were at `177d306` and #578 merged cleanly. By 10:23 PM EST the same day `main` was
-  `8cb5f90` (#561 merged) and **all six drafts conflict with it, in one file**:
-  `docs/OPEN-DECISIONS.md`, where `main` and this stack each added a section numbered 35 (§46h).
-  No code, migration or test conflicts. Ask again before merging:
-  `git fetch origin main && git merge-tree --write-tree --name-only FETCH_HEAD origin/chronicle/branch-hardening`
+- **Nothing is merged, and `main` has moved a long way since this was written.** #564, #568, #571,
+  #574, #576 and #578 are open drafts, and #578's branch contains the other five. At 11:33 AM on
+  22 Dec `main` and the live site were at `177d306` and #578 merged cleanly. By 4:13 AM EST on
+  23 Dec both were at `277726e`, 38 commits on, and **every draft conflicts with it, in two files**:
+  `docs/OPEN-DECISIONS.md`, where `main` took sections 35 to 42 while this stack was using 35 to 38,
+  and `.github/workflows/db-guards.yml`, where both added steps in the same place. No source,
+  migration or test file conflicts.
+- **`chronicle/release-candidate` is this whole stack with `main` already brought in** (§46h): the
+  six drafts and Wave 2, the stack's sections renumbered 43 to 46, both sides' workflow steps kept.
+  It is a branch of its own. None of the six drafts was changed to make it. `main` will move again,
+  so ask before merging anything:
+  `git fetch origin main && git merge-tree --write-tree --name-only FETCH_HEAD origin/chronicle/release-candidate`
   prints the conflicting files, or nothing but a tree id when there are none.
 - **The tree is off in production even after the merges.** `TREE_OPEN` in
   `src/chronicle/treeLink.ts` is `import.meta.env.DEV`, so a production build drops the tree.
@@ -168,15 +173,25 @@ which is how it says "these are applied".
 Each numbered step is one yes.
 
 1. **Pre-flight.** Run Check B. Run the deploy check (below) so the starting commit is written down.
-2. **Merge the six PRs.** First bring `main` into the branch being merged and settle
-   `docs/OPEN-DECISIONS.md` (§46h), then run the gates and `db guards` on the result. Either one at a time in the order #564, #568, #571, #574, #576, #578
-   (each is its own deploy), or #578 alone, which lands all six at once because its branch contains
-   the rest. GitHub then marks the other five merged. Merging runs no SQL: no workflow applies
-   migrations, and the migration files are records of what already ran. `server/` is untouched, so
-   the relay does not redeploy.
+2. **Merge.** Three ways, and each needs `main` brought in first, because every draft conflicts
+   with it now (above):
+   - **The candidate alone**, `chronicle/release-candidate`. It lands the six drafts and Wave 2 in
+     one deploy, and GitHub then marks every PR whose head it contains as merged. Its conflicts are
+     settled as of `277726e`; its PR's checks say whether that still holds.
+   - **#578 alone**, which lands the six without Wave 2 because its branch contains the other
+     five. Bring `main` into it the way the candidate did (§46h) and run the gates and `db guards`
+     on the result.
+   - **One at a time** in the order #564, #568, #571, #574, #576, #578, each its own deploy and
+     each needing `main` brought in.
+
+   Merging runs no SQL: no workflow applies migrations, and the migration files are records of
+   what already ran. `server/` and `supabase/functions/` are untouched, so neither the relay nor an
+   edge function redeploys.
+
 3. **After each deploy, the deploy check.** What members see does not change: the tree is not in
    the production bundle.
-4. **Wave 2** (#584, #587 and the PR carrying this page), in that order, the same way.
+4. **Wave 2** (#584, #587 and #592), in that order, the same way. Nothing to do here if the
+   candidate was what merged: it carries them.
 5. **Turn the tree on.** Its own PR and its own yes: `TREE_OPEN` becomes `true` in
    `src/chronicle/treeLink.ts`. Before it: Check B again, and the open calls in OPEN-DECISIONS
    §43 to §46 read. After its deploy: the deploy check with the tree expected, then Check B once a
