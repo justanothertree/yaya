@@ -68,8 +68,8 @@ import { applyLayerOp, type LayerOp, type Stack } from '../draw/layerOps'
 import { paintSession } from '../draw/session'
 import { petsSaved, petsTrouble, savePet } from '../pets/pets'
 import { asleepLine, budgetFrom, fightRow, sleeping } from '../pets/budget'
-import { madeNote, type Note } from '../pets/madeNote'
-import { PaintNote } from '../pets/PaintNote'
+import { madeNote, stampNext, type Note } from '../pets/madeNote'
+import { PaintNote, StampDoor } from '../pets/PaintNote'
 import { subscribeWins, winsWith } from '../park/records'
 import { backIfSent, type Errand } from '../pets/errand'
 import { PetView } from '../pets/PetView'
@@ -566,6 +566,32 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * learned: two big fields stacked is a room asking which one you meant.
    */
   const [making, setMaking] = useState(false)
+  /**
+   * The kept picture the map maker should open holding, by id — "Stamp it on a map", the door a
+   * clean Keep offers (see stampNext, and the note on doors in handoff.ts).
+   *
+   * ⚠️ FOR ONE OPENING. The maker is mounted fresh each time and reads this once, so left set it
+   * would choose the same picture the next time somebody pressed 🗺 Make a map for a different
+   * reason. It is forgotten as soon as the maker is closed, here rather than in the close button,
+   * so every way of closing it — that button, an errand's way back — forgets it the same.
+   */
+  const [stampFirst, setStampFirst] = useState<string | null>(null)
+  if (!making && stampFirst) setStampFirst(null)
+  /**
+   * Pressing that door, wherever it is drawn — in the gallery menu the Keep opened, or in the
+   * note (see StampDoor).
+   *
+   * ⚠️ THE MAP MAKER TAKES THE ROOM, so the gallery is put away first — a menu left hanging over
+   * a room that has changed under it — and the note goes with the press: "Kept" has been read by
+   * whoever pressed its door. The picture is named by its id, never by "the newest": a picture
+   * kept in another window in between is newer, and is not the one this door was about.
+   */
+  const openStamp = (id: string) => {
+    setGalleryOpen(false)
+    setStampFirst(id)
+    setMaking(true)
+    setNote(null)
+  }
   /**
    * The picture the morph studio is showing, or null while it is closed.
    *
@@ -4380,7 +4406,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         {/* ⚠️ The board is transparent, not white. A drawing has no background of its own, which is
           what lets the same picture sit on a light profile and a dark one — so the checkerboard
           behind it is the page telling you where the paint ends and the page begins. */}
-        {note && <PaintNote note={note} />}
+        {/* ⚠️ the stamp door is drawn here only while the gallery menu is shut — open, the menu
+            hangs over this line on a phone, and draws the door itself (see StampDoor) */}
+        {note && <PaintNote note={note} onStamp={galleryOpen ? undefined : openStamp} />}
 
         {/* ⚠️ The paper is a BACKDROP, not paint. See `bg` above — this is the same colour a
           profile block will put behind the strokes, so what you draw against is what other
@@ -4900,6 +4928,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           </button>
           {galleryOpen && (
             <div className="paint-gallery">
+              {/* ⚠️ "Stamp it on a map", ABOVE THE PICTURE JUST KEPT. A Keep opens this menu,
+                  and the menu covers the note the door would otherwise be in — see StampDoor.
+                  It draws nothing unless the note is a clean Keep's. */}
+              <StampDoor note={note} onStamp={openStamp} intoView />
               {!saved.length ? (
                 <span className="muted">
                   Nothing kept yet. Draw something, then press <strong>Keep</strong>.
@@ -5033,6 +5065,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                 : gallerySaved()
                   ? `Kept “${item!.name}”`
                   : `“${item!.name}” is here for now, but this browser is out of room — delete a picture to keep it for good.`,
+              /* a clean Keep offers the map maker, holding this picture — see stampNext */
+              next: stampNext(item, gallerySaved()),
             }
             setNote(said)
             /* clears only itself — see the same line in finishPet */
@@ -5222,7 +5256,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           >
             {errand.current === 'map' ? '✓ Done — back to Minions' : '✕ Close the map maker'}
           </button>
-          <MapMaker />
+          <MapMaker stamp={stampFirst} />
         </>
       )}
       {/* ⚠️ AT THE ROOM'S WIDTH, LIKE THE MAP MAKER, AND FOR THE SAME REASON. Inside the rail

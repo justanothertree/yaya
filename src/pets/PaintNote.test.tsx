@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
-import { PaintNote } from './PaintNote'
-import { madeNote, type Note } from './madeNote'
-import { gamesEntrance, MINIONS_AT, type GameId } from '../nav/places'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PaintNote, StampDoor } from './PaintNote'
+import { madeNote, stampNext, type Note } from './madeNote'
+import { gamesEntrance, MINIONS_AT, parkAsked, type GameId } from '../nav/places'
 import { whenFollowed } from '../nav/followHere'
 import { backIfSent, type Errand } from './errand'
 
@@ -25,7 +25,10 @@ import { backIfSent, type Errand } from './errand'
  * by `whenFollowed`, the door App's goTo listens at, so "App was asked" means the canvas pans.
  */
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 const clean = {
   made: 'Rex',
@@ -182,5 +185,198 @@ describe('the way back from an errand', () => {
     expect(went).toEqual([false, false, true, false])
     expect([walked.current, other.current, sent.current]).toEqual([null, 'map', null])
     expect([heard.games, heard.asked]).toEqual([['minions'], [games]])
+  })
+})
+
+/**
+ * The door after the sentence — "Walk them into the park" once a minion is kept cleanly.
+ *
+ * ⚠️ THE SAME STALE BAR AS THE LINK ABOVE, AND ONE CASE WORSE. Make a second minion and the bar
+ * still names the park with the FIRST one (`#games?play=park&walk=Rex`), so the second door is a
+ * different hash in the same section — a hashchange App's `active` cannot see — and pressing the
+ * same door again is no navigation at all. Heard the way the link is: by the games room's own way
+ * in, and by the door App's goTo listens at.
+ */
+describe('the 🌳 door in the paint note', () => {
+  const DOOR = '🌳 Walk them into the park'
+  const doorOf = (n: Note) => (n.next && 'to' in n.next ? n.next.to : '')
+  const bolt = madeNote({ ...clean, made: 'Bolt' })
+
+  it('opens the park, and asks App to bring Games forward, wherever the address bar stands', async () => {
+    for (const from of ['#paint', '#games', MINIONS_AT, doorOf(bolt)]) {
+      cleanup()
+      window.location.hash = from
+      await settle()
+      render(<PaintNote note={kept} />)
+      const heard = await hear(() => fireEvent.click(screen.getByRole('link', { name: DOOR })))
+      expect([from, heard.games, heard.events.length]).toEqual([from, ['park'], 1])
+      expect([from, heard.asked]).toEqual([from, [{ to: 'games', bar: doorOf(kept) }]])
+      /* what the park's gate is handed: the minion this note is about */
+      expect([from, parkAsked(window.location.hash)]).toEqual([from, { walk: 'Rex', map: null }])
+    }
+  })
+
+  it('is heard again when the address bar already holds it', async () => {
+    window.location.hash = '#paint'
+    await settle()
+    render(<PaintNote note={kept} />)
+    const door = screen.getByRole('link', { name: DOOR })
+    await hear(() => fireEvent.click(door))
+    const again = await hear(() => fireEvent.click(door))
+    expect([again.games, again.events.length]).toEqual([['park'], 1])
+    expect(again.asked).toEqual([{ to: 'games', bar: doorOf(kept) }])
+  })
+
+  it('leaves a ctrl-, cmd-, shift-, alt- or middle-click to the browser', async () => {
+    window.location.hash = doorOf(kept)
+    await settle()
+    render(<PaintNote note={kept} />)
+    const door = screen.getByRole('link', { name: DOOR })
+    for (const how of [
+      { ctrlKey: true },
+      { metaKey: true },
+      { shiftKey: true },
+      { altKey: true },
+      { button: 1 },
+    ]) {
+      let left = false
+      const heard = await hear(() => {
+        left = fireEvent.click(door, how)
+      })
+      expect([how, left, heard.asked, heard.events.length]).toEqual([how, true, [], 0])
+    }
+  })
+
+  it('is not drawn for a note that offers nothing next', () => {
+    render(<PaintNote note={full} />)
+    expect(screen.queryByRole('link', { name: DOOR })).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+})
+
+/**
+ * "Stamp it on a map", after a picture is kept. The map maker is a state of the paint room, not a
+ * place with an address, so this door is a button and the room is what opens it.
+ */
+describe('the 🗺 door in the paint note', () => {
+  const keptPicture: Note = { text: 'Kept “Tree”', next: stampNext({ id: 'pic-7' }, true) }
+
+  it('hands the room the picture to open the map maker with, and goes nowhere itself', async () => {
+    window.location.hash = '#paint'
+    await settle()
+    const onStamp = vi.fn()
+    render(<PaintNote note={keptPicture} onStamp={onStamp} />)
+    const heard = await hear(() =>
+      fireEvent.click(screen.getByRole('button', { name: '🗺 Stamp it on a map' })),
+    )
+    expect(onStamp.mock.calls).toEqual([['pic-7']])
+    expect([heard.events.length, heard.asked, window.location.hash]).toEqual([0, [], '#paint'])
+  })
+
+  it('is not drawn where nothing could open the map maker', () => {
+    render(<PaintNote note={keptPicture} />)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('Kept “Tree”')
+  })
+})
+
+/**
+ * The same door on its own — the paint room draws it at the top of the gallery menu a Keep opens,
+ * because that menu hangs over the note (found in review, 23 Dec 2026; see StampDoor). The room
+ * hands it whatever note it holds, so what it does with the notes that are NOT a clean Keep's
+ * matters as much as the one that is.
+ */
+describe('the 🗺 door, drawn outside the note', () => {
+  const keptPicture: Note = { text: 'Kept “Tree”', next: stampNext({ id: 'pic-7' }, true) }
+
+  it('is the same button, and hands over the same picture', () => {
+    const onStamp = vi.fn()
+    render(<StampDoor note={keptPicture} onStamp={onStamp} />)
+    fireEvent.click(screen.getByRole('button', { name: '🗺 Stamp it on a map' }))
+    expect(onStamp.mock.calls).toEqual([['pic-7']])
+    /* the door alone: the sentence stays in the note, said once */
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(document.body.textContent).toBe('🗺 Stamp it on a map')
+  })
+
+  it('draws nothing for a note that is not a clean Keep’s, or for no note at all', () => {
+    const refused: Note = { text: 'Nothing to keep yet.', next: stampNext(null, true) }
+    /* `kept` is Save minion's clean note: it has a door, to the park, and that one is a place */
+    for (const note of [null, refused, full, kept]) {
+      cleanup()
+      render(<StampDoor note={note} onStamp={() => {}} />)
+      expect([note?.text ?? null, document.body.textContent]).toEqual([note?.text ?? null, ''])
+    }
+  })
+})
+
+/**
+ * ⚠️ A DOOR NOBODY CAN SEE IS NOT ONE PRESS FROM ANYTHING (found in review, 23 Dec 2026). The
+ * note is the last line of the tools, which on a phone are under the board, and Save minion is
+ * pressed well above it — so the park's door is brought to whoever pressed, as the chat list's
+ * refusal line is (see comeIntoView). happy-dom scrolls nothing, so what is asked is what the
+ * page was told: WHICH element was asked to come into view, and that it was asked only as much
+ * as it takes (`nearest` moves nothing when the door is already on screen).
+ */
+describe('a door in the paint note, when it is drawn', () => {
+  const DOOR = '🌳 Walk them into the park'
+  const keptPicture: Note = { text: 'Kept “Tree”', next: stampNext({ id: 'pic-7' }, true) }
+  /** every element asked to come into view, and how */
+  function watching() {
+    const asked: { el: Element; how: unknown }[] = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
+      this: Element,
+      how?: unknown,
+    ) {
+      asked.push({ el: this, how })
+    })
+    return asked
+  }
+
+  it('brings the park’s door into view, by no more than it takes', () => {
+    const asked = watching()
+    render(<PaintNote note={kept} />)
+    expect(asked).toEqual([
+      { el: screen.getByRole('link', { name: DOOR }), how: { block: 'nearest' } },
+    ])
+  })
+
+  it('does not bring it anywhere a second time for being drawn again', () => {
+    const asked = watching()
+    const { rerender } = render(<PaintNote note={kept} />)
+    /* the room draws again on every stroke; the door is the same door */
+    rerender(<PaintNote note={{ ...kept }} />)
+    rerender(<PaintNote note={kept} />)
+    expect(asked).toHaveLength(1)
+  })
+
+  /* ⚠️ the gallery menu hangs upwards and is up to 62vh tall, so with a long gallery its top —
+     where the room draws this door — can be above the screen */
+  it('brings the stamp door into view where the room asks for that: in the gallery menu', () => {
+    const asked = watching()
+    const { rerender } = render(<StampDoor note={keptPicture} onStamp={() => {}} intoView />)
+    rerender(<StampDoor note={{ ...keptPicture }} onStamp={() => {}} intoView />)
+    expect(asked).toEqual([
+      {
+        el: screen.getByRole('button', { name: '🗺 Stamp it on a map' }),
+        how: { block: 'nearest' },
+      },
+    ])
+  })
+
+  /* ⚠️ a page must not move for a sentence alone: only a door a press has just drawn. And in
+     the note the stamp door is the line above the row just pressed — it turns up there when the
+     gallery menu is shut, and shutting a menu must not move the page */
+  it('moves the page for nothing else: a warning, a link in a sentence, or the stamp door', () => {
+    const asked = watching()
+    for (const note of [full, madeNote({ ...clean, onDisk: false })]) {
+      cleanup()
+      render(<PaintNote note={note} />)
+    }
+    cleanup()
+    render(<PaintNote note={keptPicture} onStamp={() => {}} />)
+    cleanup()
+    render(<StampDoor note={keptPicture} onStamp={() => {}} />)
+    expect(asked).toEqual([])
   })
 })
