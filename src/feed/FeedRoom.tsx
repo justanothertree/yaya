@@ -286,10 +286,22 @@ export function FeedRoom({ authed }: { authed: boolean }) {
              * proved the switches were off was the page that could not turn them on. Whatever is
              * missing here, the next thing somebody wants is a way in. On the narrow tab the
              * nearest door is the wider tab, so it is a button rather than a sentence about one.
+             *
+             * ⚠️ AND IT HANDS FOCUS TO THAT TAB, because pressing it takes this button away: it is
+             * only drawn on the narrow tab, so the render that switches removes the thing that
+             * had focus. Focus fell to <body> — no ring anywhere, and nothing said the tab had
+             * changed. The tab is already in the strip, so it can take focus before the render.
              */}
             {scope === 'you_and_friends' && (
               <p className="muted">
-                <button className="btn btn-ghost" onClick={() => setScope('all_members')}>
+                <button
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setScope('all_members')
+                    const wider = FEED_SCOPES.findIndex((s) => s.id === 'all_members')
+                    document.getElementById(`${tabsId}-${wider}`)?.focus()
+                  }}
+                >
                   Look at all members
                 </button>
               </p>
