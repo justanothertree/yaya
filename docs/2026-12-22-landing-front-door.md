@@ -49,8 +49,8 @@ a picture and a door into the room that does it. The pictures are not screenshot
 
 - Step 1 shows a small creature drawn by the same code that draws every minion on the site. Its
   layers are called `tail`, `wing`, `ear` and `eye`, and beside it the page says what each of those
-  names does — wags, flaps, twitches, blinks — in words read out of the rig itself, so the copy
-  cannot drift from what a minion really does.
+  names does — wags, flaps, twitches, blinks — in the rig's own words, held to the rig by a test,
+  so the copy cannot drift from what a minion really does.
 - Steps 2 and 3 show a small hand-drawn park, stored in the same format a real map is, with three
   minions standing in it: two small ones and a big one, the boss.
 - Step 3 says the one thing a visitor needs before pressing: "Walking in needs an account. Drawing
@@ -66,6 +66,42 @@ visitor with JavaScript off.
 
 **Nothing was removed.** The nine existing demos, the about section and the closing section are
 all still there, under the two new features.
+
+## Part 1 — updated 23 Dec: the pictures are fetched
+
+`main` moved while this was open. It now keeps the minion painter out of the first download
+(`docs/OPEN-DECISIONS.md` §41), and `scripts/boot-graph.test.mjs` fails if it comes back. This
+page imported the painter by name, to draw its creatures and its park, so merged with `main` it
+put the painter back in front of every visitor's first paint and turned that test red.
+
+So the page is in two pieces now. Its boxes, names, words and buttons are in the first download.
+What needs the painter is one file, `src/site/drawn.tsx`, fetched a moment later through the
+retry every room uses, into boxes that are already the right size. The rig's answers the page
+needs first (how big a creature's box is, how much room its ink needs, what each named layer
+does) are written down in `src/site/sampleMinion.ts` and held to the rig by `showcase.test.ts`.
+If the fetch fails, the page is the same page with empty boxes.
+
+What a visitor downloads before the page can appear, built on one machine with one `.env.local`,
+gzipped size in brackets:
+
+| Build                                       | Script            |
+| ------------------------------------------- | ----------------- |
+| `main` (277726e5)                           | 309,589 (102,135) |
+| This part merged with `main`, painter named | 357,598 (120,362) |
+| This part, with the pictures fetched        | 322,048 (106,686) |
+
+The pictures are five small files asked for together, 37,406 bytes in all. The largest is the
+stroke painter, the same file the paint room uses.
+
+Two tests hold it. `landing.boundary.test.ts` fails if anything under `src/pets/` or `src/draw/`
+is imported by name from the page. `landing.pictures.test.tsx` is the page before its pictures
+arrive, as they arrive, and when they never do. 35 deliberate faults were put in and taken back
+out, and 34 turned a test red at the first asking. The other showed a real gap: nothing could see
+whether a drawn creature is padded by the room that was measured for it, because the test canvas
+measures nothing. There is a test for that now, and the fault turns it red.
+
+Checked in the Browser pane on the dev server: the four creatures are drawn, the sample at 139 by
+144 as before, both parks are painted, and the pictures' file is asked for once.
 
 ## Part 1 — what was verified, and how
 
@@ -139,18 +175,20 @@ answer when they are pressed. Both are the real mechanic at a small size, not an
 **1. The sample minion's layers are switches.** Step one says a layer called `wing` flaps. The
 four names beside the creature are buttons now: press `wing` and the wing is rubbed out, press it
 again and it is drawn back, flapping. The names are the drawing's own layer names and the verb
-beside each comes from the rig (`PART_DOES` in `src/pets/rig.ts`), so the page cannot show a part
-the paint room would not move. A rubbed-out layer is painted in invisible ink rather than removed:
+beside each is the rig's (`PART_DOES` in `src/pets/rig.ts`), written down beside the sample and
+held to the rig by a test, so the page cannot show a part the paint room would not move. A
+rubbed-out layer is painted in invisible ink rather than removed:
 a minion is cropped to its own ink, so removing strokes would make what is left jump and grow at
 the moment of the press.
 
 **2. The Lab's bubbles can be blown and popped.** Hold the sky and a bubble grows on your finger;
 let go and it leaves the way your finger was moving; tap one and it bursts. Two buttons under the
-sky do the same for a keyboard, "Blow a bubble" and "Pop one", beside a count of how many are in
-the air, and each says what it did to a screen reader ("Blew a bubble. 7 in the air."). Every frame is `stepBubbles` from `src/gpu/bubbles.ts`, the function the Lab's own toy
-runs, and every colour is the Lab's thin-film sum. It is not the Lab's renderer: that one shades
-each pixel on the graphics card, and a front page should not ask a visitor's browser for that
-before it has shown them anything. Both toys carry the `PREVIEW` tag the page's other demos do.
+sky do the same for a keyboard, "Blow a bubble" and "Pop one", beside a count of how many are in the
+air, and each says what it did to a screen reader ("Blew a bubble. 7 in the air."). Every frame is
+`stepBubbles` from `src/gpu/bubbles.ts`, the function the Lab's own toy runs, and every colour is
+the Lab's thin-film sum. It is not the Lab's renderer: that one shades each pixel on the graphics
+card, and a front page should not ask a visitor's browser for that before it has shown them
+anything. Both toys carry the `PREVIEW` tag the page's other demos do.
 
 What they cost, and when:
 
@@ -193,6 +231,9 @@ a mouse; the two buttons under the sky are 36px on a phone and 41px on a laptop.
   operating system's): no animation frame was requested anywhere on the page in four seconds, the
   sky's pixels held still, and the count still went 6, 7, 6, 7, 6 as the sky was tapped, a bubble
   was tapped, and each button was pressed. The hint read "Tap the sky for a bubble."
+  **Corrected 24 Dec:** that count missed the small snake among the demos. It was there before
+  this work, it runs whenever it is on screen, and it does not hold still for this setting. It
+  was measured on Part 3 and is parked for Evan there, as §43e of `docs/OPEN-DECISIONS.md`.
 - **Found by looking, and fixed.** On a wide screen the sky thinned out to three small bubbles in
   one corner: a breath was sized in pixels, the sky only refilled below three, and a resize left
   every bubble where the smaller sky had been. A breath is a share of the sky now, the sky keeps
