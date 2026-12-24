@@ -52,3 +52,69 @@ describe('reduce motion reaches the tree', () => {
     for (const name of named) expect(tree).toContain(`@keyframes ${name} {`)
   })
 })
+
+/**
+ * The leaves stir (tree.css's tree-sway). Three things keep that from costing anybody anything:
+ * it is only ever `transform` and `opacity`, which a browser can move without laying the page out
+ * again; it is the leaves that turn and never the wood, since a branch growing from a limb's tip is
+ * drawn outside that limb's group and would be left behind; and every loop begins and ends at rest,
+ * so a tree whose motion is switched off is the same picture as one caught between two sways.
+ */
+describe('the sway', () => {
+  const plain = tree.replace(/\/\*[\s\S]*?\*\//g, '')
+  const frames = [...plain.matchAll(/@keyframes (tree-[\w-]+) \{([\s\S]*?)\n\}/g)].map(
+    ([, name, body]) => ({
+      name,
+      steps: [...body.matchAll(/([\d%,\s]+|from|to)\s*\{([^}]*)\}/g)].map(([, at, said]) => ({
+        at: at.split(',').map((x) => x.trim()),
+        said: declarations(`{${said}}`),
+      })),
+    }),
+  )
+  /** every rule that starts an animation, with the selector it is on */
+  const starts = [...plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map(([, sel, body]) => ({ sel: sel.trim(), said: declarations(`{${body}}`) }))
+    .filter((r) => r.said.some((d) => d.prop === 'animation'))
+
+  it('every keyframe in the sheet moves only transform or opacity', () => {
+    expect(frames.length).toBeGreaterThanOrEqual(4)
+    for (const f of frames)
+      for (const step of f.steps)
+        for (const d of step.said)
+          expect(['transform', 'opacity'], `${f.name}: ${d.prop}`).toContain(d.prop)
+  })
+
+  it('a loop begins and ends at rest, so stillness is not a different picture', () => {
+    const loops = starts.filter((r) =>
+      r.said.some((d) => d.prop === 'animation' && /infinite/.test(d.value)),
+    )
+    expect(loops.length).toBeGreaterThanOrEqual(3)
+    for (const r of loops) {
+      const name = r.said.find((d) => d.prop === 'animation')!.value.split(/\s+/)[0]
+      const f = frames.find((x) => x.name === name)
+      expect(f, name).toBeTruthy()
+      const ends = f!.steps.find((st) => st.at.includes('0%') && st.at.includes('100%'))
+      expect(ends, `${name} has no step that is both its start and its end`).toBeTruthy()
+      expect(ends!.said).toEqual([{ prop: 'transform', value: 'rotate(0deg)' }])
+      /* and it is small: a leaf stirs, it does not wave */
+      for (const st of f!.steps)
+        for (const d of st.said) {
+          const deg = Number(d.value.match(/rotate\((-?[\d.]+)deg\)/)?.[1])
+          expect(Math.abs(deg)).toBeLessThanOrEqual(2)
+        }
+    }
+  })
+
+  it('turns the leaves and never the limb, and leaves a bare branch still', () => {
+    const loops = starts.filter((r) =>
+      r.said.some((d) => d.prop === 'animation' && /infinite/.test(d.value)),
+    )
+    for (const r of loops) expect(r.sel, r.sel).toMatch(/\.tree-foliage$/)
+    expect(loops.map((r) => r.sel.match(/is-(\w+)/)?.[1]).sort()).toEqual([
+      'autumn',
+      'spring',
+      'summer',
+    ])
+    expect(loops.some((r) => /is-winter/.test(r.sel))).toBe(false)
+  })
+})

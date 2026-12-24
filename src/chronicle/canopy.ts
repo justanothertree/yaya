@@ -129,32 +129,6 @@ export function canopy(tree: readonly BranchNode[]): Canopy {
 }
 
 /**
- * Where the leaves on one limb sit: `count` points spread along its outer two thirds, alternating
- * sides, at most `CANOPY_LEAVES` of them. The room draws one leaf per point and says how many more
- * there are, so a branch holding 300 things is still a branch and not a smudge.
- */
-export const CANOPY_LEAVES = 9
-export function leavesOn(limb: Limb, count: number): { x: number; y: number; side: -1 | 1 }[] {
-  const n = Math.max(0, Math.min(CANOPY_LEAVES, Math.floor(count)))
-  const dx = limb.x2 - limb.x1
-  const dy = limb.y2 - limb.y1
-  const len = Math.hypot(dx, dy) || 1
-  /* the perpendicular, so a leaf sits beside the branch and not on it */
-  const px = -dy / len
-  const py = dx / len
-  const off = Math.max(4, limb.width)
-  return Array.from({ length: n }, (_, i) => {
-    const t = 1 / 3 + ((2 / 3) * (i + 1)) / (n + 1)
-    const side = (i % 2 === 0 ? 1 : -1) as -1 | 1
-    return {
-      x: round(limb.x1 + dx * t + px * off * side),
-      y: round(limb.y1 + dy * t + py * off * side),
-      side,
-    }
-  })
-}
-
-/**
  * A focus ring for a limb: a box around the line, turned with it, standing a little off the wood
  * on every side, so it reads as the ring a focused button gets rather than as part of the tree.
  */

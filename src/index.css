@@ -18243,65 +18243,8 @@ a.cz-msg-author:focus-visible {
   height: auto;
   max-height: 70vh;
 }
-.tree-trunk,
-.tree-wood {
-  stroke: #5b3a29;
-  stroke-linecap: round;
-}
-.tree-hit {
-  stroke: transparent;
-  stroke-linecap: round;
-}
-.tree-limb,
-.tree-pot {
-  cursor: pointer;
-}
-.tree-limb-halo {
-  stroke: var(--accent);
-  stroke-opacity: 0.4;
-  stroke-linecap: round;
-}
-.tree-leaf {
-  fill: #3d7a45;
-  stroke: rgba(0, 0, 0, 0.18);
-  stroke-width: 1;
-}
-/* the seasons are a picture for the owner, never a score: colour only, no number anywhere */
-.tree-limb.is-spring .tree-leaf {
-  fill: #8cc96f;
-}
-.tree-limb.is-summer .tree-leaf {
-  fill: #2f6b3a;
-}
-.tree-limb.is-autumn .tree-leaf {
-  fill: #d08a3a;
-}
-.tree-limb.is-winter .tree-wood {
-  stroke: #7d6a5e;
-}
-.tree-shelf {
-  stroke: #6b4a37;
-  stroke-width: 12;
-  stroke-linecap: round;
-}
-.tree-bowl {
-  fill: #3e6e4b;
-}
-.tree-rim {
-  fill: #335c3f;
-}
-.tree-pot.is-on .tree-rim {
-  fill: var(--accent);
-}
-.tree-bed-dot {
-  fill: rgba(255, 255, 255, 0.9);
-}
-.tree-bed-count {
-  font:
-    600 26px system-ui,
-    sans-serif;
-  fill: #24402d;
-}
+/* the picture's wood, leaves and pot are drawn by src/chronicle/tree.css, which arrives with the
+   room: their colours come from the theme there, and a build without the tree does not carry them */
 .tree-side {
   display: grid;
   gap: 0.5rem;

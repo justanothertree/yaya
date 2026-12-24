@@ -22,13 +22,14 @@ import {
   type Filing,
 } from './branches'
 import { canopy } from './canopy'
+import { leafKinds } from './canopyArt'
 import { seasonOf, vitalityByBranch, type Mark, type Season } from './vitality'
 import { dayOfStart } from './sets'
 import { latestOnly } from './latest'
 import type { Activity, Entry } from './record'
 import type { Goal } from './goal'
 import type { DayNote } from './journal'
-import { TreeCanopy } from './TreeCanopy'
+import { BED_LEAVES, TreeCanopy } from './TreeCanopy'
 import { TreeInspector } from './TreeInspector'
 import { type BedLeaf, type Leaf } from './treeWords'
 import { TreeBranches } from './TreeBranches'
@@ -170,6 +171,11 @@ export function TreeOfLife() {
     () => new Map(nodes.map((n) => [n.id, countIn(n.filed, key)])),
     [nodes, key],
   )
+  /* what the picture's first leaves on each limb are: a note, a goal, a routine or an activity */
+  const kinds = useMemo(
+    () => new Map(nodes.map((n) => [n.id, leafKinds(n.filed, key)])),
+    [nodes, key],
+  )
 
   const found = useMemo(() => findBranches(nodes, query), [nodes, query])
 
@@ -196,6 +202,16 @@ export function TreeOfLife() {
       if (!a.archived && !a.auto) add('activity', a.id, a.name, a.name, a.visibility !== 'private')
     return out
   }, [data, filed, filter])
+
+  /* the few leaves drawn lying on the pot's soil: the kinds that are waiting, taken in turn */
+  const bedKinds = useMemo(() => {
+    const n = (kind: Leaf['kind']) => bed.filter((b) => b.kind === kind).length
+    return leafKinds(
+      { activities: n('activity'), goals: n('goal'), routines: n('routine'), notes: n('note') },
+      null,
+      BED_LEAVES,
+    )
+  }, [bed])
 
   /* the same function every draw, so the picture redraws only the limbs that changed */
   const pickLimb = useCallback((id: string) => setPicked((p) => (p === id ? null : id)), [])
@@ -280,12 +296,13 @@ export function TreeOfLife() {
           <div className="tree-picture">
             <TreeCanopy
               shape={shape}
-              leaves={leaves}
+              kinds={kinds}
               seasons={seasons}
               selected={picked}
               cursor={cursor}
               lit={found?.hits ?? null}
               bed={bed.length}
+              bedKinds={bedKinds}
               onPick={pickLimb}
             />
           </div>
