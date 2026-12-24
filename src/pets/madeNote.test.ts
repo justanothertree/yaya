@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { madeNote, stampNext, type Note } from './madeNote'
+import { keptNoteMs, madeNote, stampNext, type Note } from './madeNote'
 import { gameFromHash, parkAsked, sectionOf } from '../nav/places'
 
 /**
@@ -128,5 +128,30 @@ describe('the door to the map maker, after a picture was kept', () => {
     expect(stampNext(null, true)).toBeUndefined()
     expect(stampNext(null, false)).toBeUndefined()
     expect(stampNext({ id: 'pic-7' }, false)).toBeUndefined()
+  })
+})
+
+/**
+ * ⚠️ A BUTTON THAT IS GONE BEFORE IT CAN BE PRESSED. The Keep note was four seconds when it was
+ * two words to read; "Stamp it on a map" is drawn from the same note, so four seconds was how
+ * long the button existed. Evan asked for "7–8s" (24 Dec 2026), and that is the whole of what is
+ * asked here: the range, in his words, rather than the number the code happens to hold.
+ */
+describe('how long the Keep note stays', () => {
+  const withDoor = stampNext({ id: 'pic-7' }, true)
+
+  it('is seven to eight seconds when it carries the door to the map maker', () => {
+    expect(withDoor).toBeDefined()
+    expect(keptNoteMs(withDoor)).toBeGreaterThanOrEqual(7000)
+    expect(keptNoteMs(withDoor)).toBeLessThanOrEqual(8000)
+  })
+
+  it('is never shorter for a sentence somebody has to read and act on', () => {
+    const warnings = [stampNext(null, true), stampNext({ id: 'pic-7' }, false)]
+    for (const w of warnings) {
+      expect(w).toBeUndefined()
+      expect(keptNoteMs(w)).toBe(9000)
+      expect(keptNoteMs(w)).toBeGreaterThanOrEqual(keptNoteMs(withDoor))
+    }
   })
 })

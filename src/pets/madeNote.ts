@@ -46,6 +46,19 @@ export const stampNext = (kept: { id: string } | null, onDisk: boolean): Next | 
   kept && onDisk ? { label: '🗺 Stamp it on a map', stamp: kept.id } : undefined
 
 /**
+ * How long the note after ⬇ Keep stays up, in milliseconds.
+ *
+ * ⚠️ A NOTE WITH A BUTTON ON IT HAS TO LAST LONG ENOUGH TO PRESS. "Kept “Tree”" was four seconds
+ * when it was only a sentence, which is long enough to read two words. With "Stamp it on a map"
+ * drawn from the same note, four seconds was how long that button existed. Eight, asked for by
+ * Evan on 24 Dec 2026 ("7–8s").
+ *
+ * A Keep that was refused, or kept only for the visit, says a sentence somebody has to read and
+ * act on, and stays the nine seconds it always has.
+ */
+export const keptNoteMs = (next: Next | undefined): number => (next ? 8000 : 9000)
+
+/**
  * What the paint room says once Save minion has been pressed.
  *
  * ⚠️ IT ENDS IN TWO KEEPS — see finishPet — so the outcome is the minion's and the picture's,

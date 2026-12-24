@@ -68,7 +68,7 @@ import { applyLayerOp, type LayerOp, type Stack } from '../draw/layerOps'
 import { paintSession } from '../draw/session'
 import { petsSaved, petsTrouble, savePet } from '../pets/pets'
 import { asleepLine, budgetFrom, fightRow, sleeping } from '../pets/budget'
-import { madeNote, stampNext, type Note } from '../pets/madeNote'
+import { keptNoteMs, madeNote, stampNext, type Note } from '../pets/madeNote'
 import { PaintNote, StampDoor } from '../pets/PaintNote'
 import { subscribeWins, winsWith } from '../park/records'
 import { backIfSent, type Errand } from '../pets/errand'
@@ -5069,10 +5069,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
               next: stampNext(item, gallerySaved()),
             }
             setNote(said)
-            /* clears only itself — see the same line in finishPet */
+            /* clears only itself — see the same line in finishPet. How long: see keptNoteMs */
             window.setTimeout(
               () => setNote((now) => (now === said ? null : now)),
-              item && gallerySaved() ? 4000 : 9000,
+              keptNoteMs(said.next),
             )
             if (item) setGalleryOpen(true)
           }}

@@ -146,7 +146,7 @@ describe('Save minion → the park', () => {
  * ⚠️ WHERE THE DOOR IS DRAWN IS PART OF WHETHER IT IS THERE AT ALL (found in review, 23 Dec 2026).
  * A Keep opens the gallery, and the gallery is a menu that hangs UPWARDS from the row Keep is in —
  * on a phone, straight over the note, which is the line above that row. The door was in the note:
- * drawn, pressable in a test, and under the menu for the four seconds it lasts. So it is asked
+ * drawn, pressable in a test, and under the menu for the four seconds it lasted then. So it is asked
  * for where a person's eyes are after the press: in the menu the Keep opened, and in the note
  * only once that menu is shut. happy-dom lays nothing out, so "covered" cannot be asked here;
  * which of the two it is inside can.
@@ -188,6 +188,30 @@ describe('⬇ Keep → stamp it on a map', () => {
     /* the gallery the Keep opened is put away, and the note went with the press */
     expect(galleryButton().getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText(/Kept “Tree”/)).toBeNull()
+  })
+
+  it('leaves the door up for seven seconds, and has taken it away with its note by nine', async () => {
+    await inPaint('#paint', false)
+    /* ⚠️ only the two timers the note uses: React's own scheduling is left real */
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      answering(['Tree'])
+      fireEvent.click(screen.getByRole('button', { name: '⬇ Keep' }))
+      expect(doorsIn()).toEqual(['menu'])
+      /* it was four seconds: long enough to read "Kept", not to find a button and press it */
+      act(() => {
+        vi.advanceTimersByTime(6900)
+      })
+      expect(doorsIn()).toEqual(['menu'])
+      expect(noteSays()).toMatch(/^Kept “Tree”/)
+      act(() => {
+        vi.advanceTimersByTime(2100)
+      })
+      expect(stampDoors()).toEqual([])
+      expect(screen.queryByText(/Kept “Tree”/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('draws the door once, in the menu the Keep opens, above the pictures', async () => {

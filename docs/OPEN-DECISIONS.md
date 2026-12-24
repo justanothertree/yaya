@@ -2805,10 +2805,11 @@ What changed, in one line each:
 The minion and the map are chosen for you and Walk is still yours to press. The other choice is
 to walk straight in. I stopped at the gate because the gate is where you pick what you throw.
 
-### 46b. "Stamp it on a map" is on screen for 4 seconds — default taken
+### 46b. "Stamp it on a map" is on screen for 8 seconds — decided 24 Dec 2026
 
-It lasts as long as the "Kept" note does, which was 4 seconds before this and still is. The
-minion's note is 9. Say if the Keep note should stay longer now that it has a button on it.
+It was 4, the length of the "Kept" note before it had a button. Evan asked for 7 to 8 seconds;
+it is 8. A Keep that was refused, or kept only for this visit, still shows for 9. The minion's
+note is 9.
 
 ### 46c. Where the stamp button is drawn — default taken
 

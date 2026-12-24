@@ -76,7 +76,7 @@ export function PaintNote({ note, onStamp }: { note: Note; onStamp?: (id: string
  * ⚠️ THE KEEP OPENS THE GALLERY, AND THE GALLERY HANGS OVER THE NOTE. The menu opens upwards from
  * the row Keep is in (`.paint-gallery`: absolute, `bottom: calc(100% + 6px)`, the row's whole
  * width on a phone), and on a phone the note is the line directly above that row — so the press
- * that drew this door in the note also covered it, for the four seconds it lasts. With the tools
+ * that drew this door in the note also covered it, for as long as it lasted. With the tools
  * hidden, or in fullscreen, the note is not drawn at all. So the paint room draws the door at the
  * top of that menu while the menu is open, above the picture just kept, and in the note only
  * while it is not: one door, wherever the Keep's answer is (found in review, 23 Dec 2026, from
