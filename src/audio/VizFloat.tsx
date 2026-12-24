@@ -115,7 +115,7 @@ export function VizFloat() {
         onPointerUp={end}
         onPointerCancel={end}
       >
-        <span className="vizwin-title">🎚️ Visualiser</span>
+        <span className="vizwin-title">🌈 Visualiser</span>
         <button
           type="button"
           className="vizwin-x"

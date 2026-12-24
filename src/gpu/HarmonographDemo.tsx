@@ -186,7 +186,7 @@ export function HarmonographDemo({ running, setRunning, onAdapter }: Props) {
             aria-pressed={sound}
             onClick={() => setSound((s) => !s)}
           >
-            {sound ? '🔊 Sound on' : '🔇 Sound off'}
+            <span aria-hidden>{sound ? '🔊' : '🔇'}</span> Sound
           </button>
         </div>
       )}

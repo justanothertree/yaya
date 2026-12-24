@@ -8,6 +8,18 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react'
+import { createPortal } from 'react-dom'
+import { drafts } from '../drafts/device'
+import { makeAutosave, whenKept, type Draft } from '../drafts/drafts'
+import {
+  contentSig,
+  EMPTY_SIG,
+  offerFor,
+  packPaintDraft,
+  readPaintDraft,
+  type PaintDraft,
+} from '../draw/paintDraft'
+import { useNoPullToRefresh } from '../hooks/useNoPullToRefresh'
 import { ShadePad } from '../theme/ColorField'
 import { loadLastKit, saveLastKit } from '../draw/paintKit'
 import {
@@ -44,13 +56,22 @@ import {
   subscribeGallery,
   type Art,
 } from '../draw/gallery'
+import { slotKey } from '../library/kept'
+import { notKept, notKeptLine, subscribeNotKept } from '../library/notKept'
 import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
+import { MorphStudio } from '../draw/MorphStudio'
+import { paintNote, type PaintViewer } from '../draw/paintNote'
 import { together } from '../party/together'
 import { drawParty } from '../party/draw'
 import { applyLayerOp, type LayerOp, type Stack } from '../draw/layerOps'
 import { paintSession } from '../draw/session'
 import { petsSaved, petsTrouble, savePet } from '../pets/pets'
+import { asleepLine, budgetFrom, fightRow, sleeping } from '../pets/budget'
+import { madeNote, type Note } from '../pets/madeNote'
+import { PaintNote } from '../pets/PaintNote'
+import { subscribeWins, winsWith } from '../park/records'
+import { backIfSent, type Errand } from '../pets/errand'
 import { PetView } from '../pets/PetView'
 import {
   PART_DOES,
@@ -64,7 +85,6 @@ import {
   notBodyLayers,
   partOf,
   type PartKind,
-  isMovePart,
 } from '../pets/rig'
 import { MoveShow } from '../pets/MoveShow'
 import { saysOf, temperOf } from '../park/temper'
@@ -81,6 +101,15 @@ import { castShapeOf } from '../park/castShape'
  * and add it — the same reason the word-list test walks the list rather than restating it.
  */
 const ACT_KINDS = Object.keys(PART_DOES) as PartKind[]
+
+/**
+ * What the board says over a hit, tell or after layer the park will not use.
+ *
+ * ⚠️ THE READOUT DOES NOT GO AWAY, IT SAYS SO. An asleep part has no reach and no wind-up, and a
+ * corner that went blank while you drew would read as the stroke not counting — the sentence
+ * under "So far:" says which parts and what wakes one.
+ */
+const ASLEEP_HERE = 'asleep in the park'
 
 const said = (v: number) =>
   v > 1.3
@@ -133,7 +162,7 @@ const spellSays = (
 
 import { CAST } from '../park/cast'
 import { ALL_CASTS } from '../park/loadout'
-import { movesOf, stagesOf, type Attack } from '../pets/attack'
+import { movesOf, reachRuler, stagesOf, type Attack } from '../pets/attack'
 import { AlsoTogether } from '../ui/AlsoTogether'
 import { useVoiceSession } from '../voice/useVoiceSession'
 import { MapMaker } from '../park/MapMaker'
@@ -238,7 +267,15 @@ const PAPER_SHAPES: Array<[string, string, number]> = [
   ['9/16', 'Phone 9:16', 9 / 16],
 ]
 
-export function PaintRoom() {
+/**
+ * @param viewer App's own `viewer`, which says where a drawing you keep goes — see paintNote.
+ *   REQUIRED, not defaulted: a default visitor is exactly the old bug, a member told the visitor's
+ *   line, and a mount that forgot the prop would bring it back with nothing failing. And the whole
+ *   viewer, not a boolean built at the mount: that was `hasFinanceSupabaseEnv() &&
+ *   isFinanceAuthed`, which dropped the suspension and told a paused member — whose keeps the
+ *   account refuses — that their drawings follow it.
+ */
+export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const host = useRef<HTMLDivElement>(null)
   /** the whole room, so fullscreen keeps the tools with the picture */
   const wrap = useRef<HTMLElement>(null)
@@ -529,6 +566,15 @@ export function PaintRoom() {
    * learned: two big fields stacked is a room asking which one you meant.
    */
   const [making, setMaking] = useState(false)
+  /**
+   * The picture the morph studio is showing, or null while it is closed.
+   *
+   * ⚠️ A COPY TAKEN WHEN IT OPENS, and the studio takes the room over like the map maker does —
+   * the board and the tools step aside, so nothing here can change under it. The studio writes
+   * nothing back: it is a preview and a GIF, never an edit (OPEN-DECISIONS §40).
+   */
+  const [morphing, setMorphing] = useState<Drawing | null>(null)
+  const morphOpener = useRef<HTMLButtonElement>(null)
   const [galleryOpen, setGalleryOpen] = useState(false)
   /**
    * The picture the download panel is pointed at — the board, or one out of the gallery.
@@ -539,9 +585,28 @@ export function PaintRoom() {
    */
   const [saving, setSaving] = useState<Drawing | null>(null)
   const saved = useSyncExternalStore(subscribeGallery, gallery, gallery)
+  /* which of them the account does not have — written by the sync, read here (library/notKept.ts) */
+  const offAccount = useSyncExternalStore(subscribeNotKept, notKept, notKept)
+  /**
+   * ⚠️ SIGNED OUT, ONLY "TOO BIG". The lines are kept through a sign-out (notKept.ts noteAccount),
+   * and the line under the paper then says signing in carries what you keep to your account —
+   * which a picture too big for any account is the exception to, so it is named. "Your account
+   * is full" or "paused" is about an account nobody here is signed in as; it comes back if that
+   * account signs in again.
+   */
+  const artOff = useMemo(() => {
+    const here = new Set(saved.map((a) => slotKey('art', a.name)))
+    return offAccount.filter(
+      (i) =>
+        i.kind === 'art' &&
+        here.has(slotKey('art', i.name)) &&
+        (viewer.authed || i.why === 'too-big'),
+    )
+  }, [offAccount, saved, viewer.authed])
+  const artOffLine = notKeptLine(artOff)
   const call = useVoiceSession()
   const party = useSyncExternalStore(drawParty.subscribe, drawParty.getState, drawParty.getState)
-  const [note, setNote] = useState<string | null>(null)
+  const [note, setNote] = useState<Note | null>(null)
 
   /**
    * Somebody else's stroke.
@@ -1581,7 +1646,7 @@ export function PaintRoom() {
    * the walk. The outward journey is what earns the return one, which is why this is a ref set on
    * arrival rather than a setting.
    */
-  const errand = useRef<'minion' | 'map' | null>(null)
+  const errand = useRef<Errand | null>(null)
   useEffect(() => {
     const q = new URLSearchParams(window.location.hash.split('?')[1] ?? '')
     const make = q.get('make')
@@ -1608,13 +1673,24 @@ export function PaintRoom() {
     guideRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [wizardOn])
 
-  /** Back where the errand started, once, and never from a page somebody simply walked to. */
-  const goBackIfSent = (from: 'minion' | 'map') => {
-    if (errand.current !== from) return false
-    errand.current = null
-    window.location.hash = 'minions'
-    return true
-  }
+  /**
+   * Back to the minions room, once, if that is where the errand started — see errand.ts.
+   *
+   * ⚠️ ASKED FOR IN THE CLICK, TAKEN AFTER ITS COMMIT. The return tells App at once (goHere), and
+   * App answers by moving `active`, which off the canvas deletes this room. Called straight from
+   * Save minion, that move landed in the same render as the save's own `setDocName(name)`, so the
+   * room went with the name still pending: the keep effect never wrote it into paintSession, and
+   * Paint came back with the creature on the board under whatever the page was called before —
+   * the name the next Save offers, and the one its park wins are read by. From an effect it
+   * leaves once the save has committed and every effect of that commit has run, because App's
+   * move is a new render and React finishes a commit's effects before starting one. A new object
+   * each time, so a second ask is heard — backIfSent is what makes it once.
+   */
+  const [wayBack, setWayBack] = useState<{ from: Errand } | null>(null)
+  useEffect(() => {
+    if (wayBack) backIfSent(errand, wayBack.from)
+  }, [wayBack])
+  const goBackIfSent = (from: Errand) => setWayBack({ from })
 
   const nameLayerIfBlank = (i: number, to: string) => {
     if ((layerNames[i] ?? '').trim()) return
@@ -1647,6 +1723,139 @@ export function PaintRoom() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [strokes, petStep])
 
+  /**
+   * ── Unsaved work, and a reload ─────────────────────────────────────────────────────────────
+   *
+   * ⚠️ A WHOLE MINION WAS LOST TO A PULL-TO-REFRESH, on 27 Nov 2026: built on a phone, the page
+   * pulled down while looking for Save, everything gone. The picture lived in draw/session.ts,
+   * which survives walking between rooms and nothing else. So, from here down:
+   *
+   * - what is UNSAVED is the page's content against the last thing saved or opened (contentSig);
+   * - unsaved work is kept as a DRAFT on this device, per person (drafts/), and dropped once saved;
+   * - a draft the page does not already show is OFFERED back on arrival — never applied over the
+   *   page, and the autosave is paused until it is answered, so the empty page cannot overwrite
+   *   the very thing being offered;
+   * - leaving with unsaved work asks first, and pull-to-refresh is off while the room is open;
+   * - on a phone, Save minion is pinned above the nav (the bar at the end of the room).
+   */
+  const sig = useMemo(
+    () => contentSig({ strokes, bg, layerNames, fps, hits, acts, poses, spells }),
+    [strokes, bg, layerNames, fps, hits, acts, poses, spells],
+  )
+  /* the committed render's signature, for effects that must read the page AFTER it changed */
+  const sigRef = useRef(sig)
+  sigRef.current = sig
+  const [baseline, setBaseline] = useState(() => paintSession.baseline() ?? EMPTY_SIG)
+  /**
+   * Bumped to say "what is about to land on the page is already kept": a picture opened from the
+   * gallery, or a minion handed over from the Minions room. The baseline is then read from the
+   * page AFTER it has landed, by the same contentSig, rather than recomputed from the source —
+   * which spells some fields differently from the room and would read as unsaved on arrival.
+   */
+  const [cleanAsk, setCleanAsk] = useState(() => (paintSession.arrivedSaved() ? 1 : 0))
+  useEffect(() => paintSession.arrivalSeen(), [])
+  useEffect(() => {
+    if (cleanAsk) setBaseline(sigRef.current)
+  }, [cleanAsk])
+  useEffect(() => paintSession.setBaseline(baseline), [baseline])
+  const unsaved = strokes.length > 0 && sig !== baseline
+
+  const [draftRefused, setDraftRefused] = useState(false)
+  const [autosave] = useState(() =>
+    makeAutosave<unknown>(
+      { write: (b) => drafts.write('paint', b), drop: () => drafts.drop('paint') },
+      600,
+      (ok) => setDraftRefused(!ok),
+    ),
+  )
+  const [offer, setOffer] = useState<Draft<PaintDraft> | null>(null)
+  useEffect(() => {
+    let live = true
+    autosave.pause()
+    void drafts.read('paint', readPaintDraft).then((d) => {
+      if (!live) return
+      if (offerFor(d?.body ?? null, sigRef.current)) setOffer(d)
+      else autosave.resume()
+    })
+    return () => {
+      live = false
+    }
+  }, [autosave])
+  /* ⚠️ paintSession.restore() is the session the keep effect above wrote in this same commit —
+     effects run in the order they are declared — so the draft and the in-memory copy are one
+     object and cannot disagree about what the picture is */
+  useEffect(() => {
+    const now = paintSession.restore()
+    autosave.change(unsaved && now ? packPaintDraft(now, wizardOn) : null)
+  }, [autosave, unsaved, sig, hidden, shapeAr, docName, wizardOn])
+  /* the way a phone leaves a page is to hide it, so that is when the last change is written */
+  useEffect(() => {
+    const out = () => void autosave.flush()
+    const whenHidden = () => {
+      if (document.visibilityState === 'hidden') out()
+    }
+    window.addEventListener('pagehide', out)
+    document.addEventListener('visibilitychange', whenHidden)
+    return () => {
+      window.removeEventListener('pagehide', out)
+      document.removeEventListener('visibilitychange', whenHidden)
+      out()
+    }
+  }, [autosave])
+  useEffect(() => {
+    if (!unsaved) return
+    const ask = (e: BeforeUnloadEvent) => {
+      void autosave.flush()
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [unsaved, autosave])
+  useNoPullToRefresh()
+
+  /** Kept for real: what is on the page is the new baseline, and its draft goes now, not later. */
+  const markSaved = () => {
+    setBaseline(sig)
+    paintSession.setBaseline(sig)
+    autosave.change(null)
+    void autosave.flush()
+  }
+
+  const bringBack = () => {
+    if (!offer) return
+    const { session: s, minion } = offer.body
+    /* ⚠️ UNDOABLE, because the page may not have been empty — see offerFor */
+    mark('bringing back what was not saved')
+    setSel([])
+    setBg(s.bg)
+    setHidden(s.hidden)
+    setLayer(0)
+    setLayerNames(s.layerNames)
+    setFps(s.fps ?? 8)
+    setHits(s.hits ?? {})
+    setActs(s.acts ?? {})
+    setPoses(s.poses ?? {})
+    setSpells(s.spells ?? {})
+    setFreeAr(s.ratio ?? null)
+    /* so keeping it again updates the picture it was an edit of, rather than making a second */
+    setDocName(s.name ?? '')
+    setStrokes(s.strokes)
+    /* ⚠️ AND THE GUIDE, AT ITS LAST STEP. What was lost was a minion, and a picture without the
+       guide leaves somebody looking for the button that makes it one — how they lost it */
+    if (minion) setPetStep({ phase: 'pick' })
+    setOffer(null)
+    autosave.resume()
+  }
+  const startFresh = () => {
+    if (!offer) return
+    const what = offer.body.minion ? 'minion' : 'drawing'
+    if (!window.confirm(`Throw away the unsaved ${what}? It cannot be brought back.`)) return
+    setOffer(null)
+    void drafts.drop('paint').then(() => autosave.resume())
+  }
+  const offerWhen = offer ? whenKept(offer.at) : ''
+
   const finishPet = () => {
     /* ⚠️ offered back, so keeping an edited creature under its own name updates it */
     const name = window.prompt('What is your minion called?', docName)?.trim() ?? ''
@@ -1662,22 +1871,33 @@ export function PaintRoom() {
      */
     const kept = saveArt(art)
     const made = savePet(name, art)
+    /* the minion holds the drawing, so a kept minion is a kept picture: its draft can go */
+    if (made) markSaved()
     setPetStep(null)
-    setNote(
-      !made
-        ? petsTrouble() === 'full'
-          ? `There is no room for another minion — delete one in 🐾 Minions to make space.`
-          : petsTrouble() === 'too-big'
-            ? 'That drawing is too big to keep as a minion. Try it with fewer strokes.'
-            : 'That could not be kept — is there anything on the page?'
-        : !kept
-          ? `${made.name} is yours, but the picture was not kept: ${
-              keepTrouble() === 'too-big' ? 'it is too big' : 'your gallery is full'
-            }.`
-          : gallerySaved() && petsSaved()
-            ? `${made.name} is yours — find them in 🐾 Minions.`
-            : `${made.name} is yours, but this browser is out of room — delete something, or they may not be here next time.`,
-    )
+    const onDisk = gallerySaved() && petsSaved()
+    /* the sentences live in madeNote, where they can be asked about without a page */
+    const said = madeNote({
+      made: made?.name ?? null,
+      petTrouble: petsTrouble(),
+      pictureKept: !!kept,
+      pictureTrouble: keepTrouble(),
+      onDisk,
+    })
+    setNote(said)
+    /**
+     * ⚠️ NINE SECONDS FOR ALL OF THEM NOW, because the clean one carries a link — six was long
+     * enough to read "find them in 🐾 Minions" and short for reading it AND reaching for it.
+     *
+     * ⚠️ AND IT CLEARS ONLY ITSELF. Anything else said in those nine seconds — a Keep, the text
+     * tool's instructions — is a different note, and this timer wiping it early would take the
+     * newer sentence down on the older one's schedule.
+     *
+     * ⚠️ AND IT RUNS WHEN THE ERRAND GOES BACK TOO. Off the canvas going back unmounts this room
+     * and the timer has nothing left to clear; on the canvas Paint stays open beside Games, and
+     * returning before the timer was set left "find them in 🐾 Minions" there until something
+     * else was said.
+     */
+    window.setTimeout(() => setNote((now) => (now === said ? null : now)), 9000)
     /**
      * ⚠️ ONLY WHEN IT ALL WORKED, because every other outcome is a sentence somebody has to read.
      * A minion that is yours while the picture was refused, or a browser out of room, is a real
@@ -1685,11 +1905,7 @@ export function PaintRoom() {
      * with it. On a clean finish the note says "find them in 🐾 Minions", which is a direction
      * nobody needs when they are already standing there.
      */
-    if (made && kept && gallerySaved() && petsSaved() && goBackIfSent('minion')) return
-    window.setTimeout(
-      () => setNote(null),
-      made && kept && gallerySaved() && petsSaved() ? 6000 : 9000,
-    )
+    if (made && kept && onDisk) goBackIfSent('minion')
   }
 
   /**
@@ -1705,6 +1921,35 @@ export function PaintRoom() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [strokes, layerNames, bg, fps, hits, acts, poses, spells],
   )
+
+  /**
+   * How many of its named parts this creature may use in the park, and which are asleep.
+   *
+   * ⚠️ READ THE WAY THE PARK READS IT — wins by name, through the store — so a minion being
+   * edited here gets the slots it has earned, and a new one, whose name has won nothing, gets
+   * four. Paint asked nothing for a long time, which made every fight readout below a promise
+   * about a creature with no budget at all. See budget.ts.
+   *
+   * ⚠️ THE NAME IS docName, which is what Save minion offers back — so it is the creature this
+   * drawing will be kept as unless somebody changes the name at the prompt.
+   */
+  const petWins = useSyncExternalStore(
+    subscribeWins,
+    () => winsWith(docName),
+    () => 0,
+  )
+  /* ⚠️ one walk of the rig for every reading below — rigOf goes through every stroke */
+  const petRig = useMemo(() => rigOf(petPreview), [petPreview])
+  const petBudget = useMemo(() => budgetFrom(petRig, petWins), [petRig, petWins])
+  const petAllowed = petBudget.allowed
+  /**
+   * The selected layer is a part the park will not use.
+   *
+   * ⚠️ SAID ON THE BOARD RATHER THAN LEFT BLANK. The hit's reach and the tell's wind-up are read
+   * out while you draw them, and an asleep one has neither — a readout that simply went away
+   * would look like the stroke had not counted, which is the opposite of what happened.
+   */
+  const layerAsleep = !!petStep && sleeping(petBudget).some((p) => p.layer === layer)
 
   /**
    * ⚠️ REBUILT FROM THE PICKERS EVERY TIME, which is what makes the colour and the size live:
@@ -1812,9 +2057,9 @@ export function PaintRoom() {
    */
   useEffect(() => {
     if (tool !== 'text') return
-    setNote(
-      'Drag a line for the size and angle, then type. Shift+Enter for a new line, Enter to place.',
-    )
+    setNote({
+      text: 'Drag a line for the size and angle, then type. Shift+Enter for a new line, Enter to place.',
+    })
     return () => setNote(null)
   }, [tool])
 
@@ -1918,42 +2163,16 @@ export function PaintRoom() {
    * gets a line, and the space between them is the whole of what "further reaches further"
    * means. A rule you can see is a rule you can aim at.
    *
-   * ⚠️ AND THE NUMBERS COME FROM THE SAME SUM drawnAttacks USES, including the rescue for a
-   * body too big for its page: where there is room the far mark sits at 1.6 body-heights, and
-   * where there is not it sits at the edge of the paper, because that is exactly where maximum
-   * reach now lands. A ruler that disagreed with the scoring would be worse than no ruler.
+   * ⚠️ AND THE NUMBERS COME FROM THE SAME SUM drawnAttacks USES, budget and all, so the far mark
+   * and the "reach · hits for" beside it are measured against the same parts — see reachRuler.
+   * It is told which layer it stands over, because that one is never body, even asleep: counted
+   * in, an asleep hit's own slash moved the marks away from the pen as it drew.
    */
   const hitGuide = useMemo(() => {
     if (!petStep) return null
     if (kindOf(petPreview, layer) !== 'hit') return null
-    /* the body, never a move it can throw — the same exclusion drawnAttacks makes, and it is
-       ALL THREE kinds: a spell layer is no more part of the creature than a slash is, so leaving
-       it in moved this ruler the moment somebody drew one, and a tell is a stage of a move for
-       exactly the same reason. This note said "BOTH" until there were three of them, which is
-       the argument for asking one list rather than repeating a condition. */
-    const body = inkBox({
-      ...petPreview,
-      strokes: petPreview.strokes.filter((k) => {
-        const kind = kindOf(petPreview, k.l ?? 0)
-        return !isMovePart(kind)
-      }),
-    })
-    if (!body) return null
-    const h = body.y1 - body.y0
-    if (h <= 0.01) return null
-    const cx = (body.x0 + body.x1) / 2
-    const cy = (body.y0 + body.y1) / 2
-    /* ⚠️ the roomier side decides, because that is the side drawnAttacks measures */
-    const room = Math.max(cx, 1 - cx)
-    const at = Math.min(1.6 * h, room)
-    return {
-      cx,
-      cy,
-      left: Math.max(0, cx - at),
-      right: Math.min(1, cx + at),
-      pinched: 1.6 * h > room,
-    }
-  }, [petStep, layer, petPreview])
+    return reachRuler(petPreview, petAllowed, layer)
+  }, [petStep, layer, petPreview, petAllowed])
 
   /**
    * And what the hit you have drawn so far is actually worth.
@@ -1963,11 +2182,12 @@ export function PaintRoom() {
    * drawing on every stroke, so the attack you are drawing has a reach and a bite right now and
    * nothing was showing them until you left the canvas.
    */
+  /* ⚠️ the park's move table, budget and all — see petBudget. An asleep hit has no move to read. */
   const hitNow = useMemo(() => {
-    if (!hitGuide) return null
-    const drawn = movesOf(petPreview).find((m) => m.from === 'hit')
+    if (!hitGuide || layerAsleep) return null
+    const drawn = movesOf(petPreview, petAllowed).find((m) => m.from === 'hit')
     return drawn ? { reach: drawn.reach, bite: drawn.bite } : null
-  }, [hitGuide, petPreview])
+  }, [hitGuide, layerAsleep, petPreview, petAllowed])
 
   /**
    * And what the wind-up you have drawn so far costs, while you are drawing it.
@@ -1986,8 +2206,11 @@ export function PaintRoom() {
     if (!petStep) return null
     const kind = kindOf(petPreview, layer)
     if (kind !== 'tell' && kind !== 'after') return null
-    const s = stagesOf(petPreview)
-    const a = movesOf(petPreview)[0]
+    if (layerAsleep) return ASLEEP_HERE
+    /* ⚠️ BOTH BUDGETED, OR NEITHER: the stages and the moves have to be read off the same parts,
+       or an asleep follow-through's hang is divided into moves that never had it */
+    const s = stagesOf(petPreview, petAllowed)
+    const a = movesOf(petPreview, petAllowed)[0]
     if (!a) return null
     /* ⚠️ A READOUT THAT CANNOT BE COMPUTED SAYS NOTHING, rather than saying NaN. This printed
        "knocks back NaN×" on every stroke for a while, which is worse than an empty corner: a
@@ -2006,12 +2229,13 @@ export function PaintRoom() {
     const t = times(open, open - s.hang)
     if (t === null || !Number.isFinite(s.push)) return null
     return `open ${t.toFixed(1)}× as long · knocks back ${s.push.toFixed(1)}×`
-  }, [petStep, layer, petPreview])
+  }, [petStep, layer, layerAsleep, petPreview, petAllowed])
 
+  /* ⚠️ the six the PARK will build, so an asleep hit is not one of them — see petBudget */
   const petMoves = useMemo(() => {
-    const table = movesOf(petPreview)
+    const table = movesOf(petPreview, petAllowed)
     return table.length ? table : null
-  }, [petPreview])
+  }, [petPreview, petAllowed])
 
   /**
    * What this drawing would be if somebody stood it up in the park.
@@ -2045,18 +2269,23 @@ export function PaintRoom() {
    *
    * ⚠️ AND `down` IS IN IT THOUGH IT IS NOT A LAYER, because from where somebody is standing it
    * is the same question — "what can this creature do that I have not drawn". That it lives on a
-   * frame rather than a layer is an implementation detail they should not have to hold.
+   * frame rather than a layer is an implementation detail they should not have to hold. A frame
+   * is not a part, so the budget never puts it to sleep.
+   *
+   * ⚠️ AND A DRAWN LAYER THE PARK WILL NOT USE IS ASLEEP, NOT ✓ — see fightRow.
    */
-  const petFight = useMemo(() => {
-    const kinds = new Set(rigOf(petPreview).map((p) => p.kind))
-    return [
-      { word: 'tell', has: kinds.has('tell') },
-      { word: 'hit', has: kinds.has('hit') },
-      { word: 'after', has: kinds.has('after') },
-      { word: 'spell', has: kinds.has('spell') },
-      { word: 'down pose', has: poseFrame(petPreview, 'down') >= 0 },
-    ]
-  }, [petPreview])
+  const petFight = useMemo(
+    () => [
+      ...fightRow(petRig, petAllowed),
+      {
+        word: 'down pose',
+        state: poseFrame(petPreview, 'down') >= 0 ? ('awake' as const) : ('none' as const),
+      },
+    ],
+    [petRig, petAllowed, petPreview],
+  )
+  /* the one line under "So far:" when the park will not use everything drawn — see asleepLine */
+  const petAsleep = useMemo(() => asleepLine(petBudget), [petBudget])
 
   const petBoss = useMemo(() => {
     const t = temperOf(petPreview)
@@ -3092,6 +3321,9 @@ export function PaintRoom() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      /* ⚠️ THE MORPH STUDIO HAS THE ROOM, so the drawing's keys stand down with its board — Ctrl+Z
+         undoing a picture nobody can see is a change made behind somebody's back */
+      if (morphing) return
       const t = e.target as HTMLElement | null
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
       /* ⚠️ A MENU GETS ESCAPE FIRST, before the selection ladder below. What is on top of the
@@ -3152,7 +3384,9 @@ export function PaintRoom() {
            lay the panel out are all `.paint-wrap X .paint-tools-panel`. A class on the panel
            alone loses to every one of them on specificity and reads as doing nothing. */
         (making ? ' is-mapping' : '') +
-        (isFull ? ' is-full' : '')
+        (morphing ? ' is-morphing' : '') +
+        (isFull ? ' is-full' : '') +
+        (petStep && !inWindow ? ' has-savebar' : '')
       }
       ref={wrap}
     >
@@ -3508,6 +3742,28 @@ export function PaintRoom() {
           >
             🎬 Frames
           </button>
+          {/* ⚠️ BESIDE 🎬 FRAMES AND ALWAYS THERE, because the frames are what it morphs and the
+              examples inside it are how somebody with no frames yet finds out what it is for.
+              An action, like 🗺 Make a map: it opens the studio and the studio's own ← Back is
+              the way out, so it carries no pressed state. */}
+          <button
+            ref={morphOpener}
+            className="btn"
+            onClick={() => {
+              /* the studio takes the room over, so whatever else was open steps aside: a replay
+                 ticking behind it, a creature walking (whose keys would eat the sliders'
+                 arrows), and the Download panel with its own GIF */
+              setPlaying(false)
+              setReplayAt(null)
+              setTrying(false)
+              setSaving(null)
+              setSel([])
+              setMorphing({ ...drawingRef.current })
+            }}
+            title="Make the pictures between your frames, and save it as a GIF"
+          >
+            〰 Morph
+          </button>
           {frame !== null && (
             <>
               <button
@@ -3587,8 +3843,8 @@ export function PaintRoom() {
                 />
               </label>
               <button
-                className={'btn' + (playing ? ' is-on' : '')}
-                aria-pressed={playing}
+                className="btn"
+                /* ⏸ / ▶️ names what pressing does: an action, no pressed state and no `is-on` */
                 onClick={() => setPlaying((v) => !v)}
                 disabled={frames < 2}
                 title={playing ? 'Stop' : 'Play the animation'}
@@ -3745,17 +4001,24 @@ export function PaintRoom() {
            *
            * ⚠️ IT SAYS WHAT IT IS IN WORDS. A control explained only by a `title` is a
            * control unexplained on every phone on this site — the rule the games bar follows for
-           * the same reason — and the label changes while it is armed, because on a touch screen
-           * there is no hover to tell you the room is waiting for you to point at something.
+           * the same reason — and while it is armed the room says what it is waiting for on a line
+           * at the end of this row, because on a touch screen there is no hover to tell you the
+           * next press on the picture takes a colour rather than painting one.
            */}
           <button
             type="button"
             className={'btn paint-dropper' + (dropper ? ' is-on' : '')}
+            /* ⚠️ A SWITCH UNDER ONE NAME, AND THE NAME IS THE WORDS ON IT. Armed, it used to read
+               "Choose a spot" — an instruction about the picture, not about this button, since
+               pressing it disarms — and with a fixed `aria-label` over it, what you read and what
+               it was called were different words, so a voice-control user saying the ones on
+               screen found nothing (WCAG 2.5.3). It reads "Copy a colour" either way, pressed
+               while armed; the instruction moved to a line at the end of this row. */
             aria-pressed={dropper}
             title="Take a colour that is already in the picture"
             onClick={() => setDropper((v) => !v)}
           >
-            <span aria-hidden>💧</span> {dropper ? 'Choose a spot' : 'Copy a colour'}
+            <span aria-hidden>💧</span> Copy a colour
           </button>
           {/**
            * ⚠️ PAPER IS FOLDED AWAY, and the reason is how often each one is wanted rather than
@@ -3793,6 +4056,7 @@ export function PaintRoom() {
                 />
                 <button
                   className={'btn' + (bg === null ? ' is-on' : '')}
+                  aria-pressed={bg === null}
                   onClick={() => {
                     setBg(null)
                     drawParty.paper(null)
@@ -3895,6 +4159,26 @@ export function PaintRoom() {
                 ✕
               </button>
             </>
+          )}
+          {/**
+           * ⚠️ THE ARMED DROPPER'S WORDS, ON A LINE OF THEIR OWN rather than in `note`, the way
+           * the text tool says how it works for as long as it is the tool. Set into `note`, the
+           * disarm would clear whatever else it held — the text tool's instructions while T is
+           * still the tool, or a "Kept" that has not timed out yet.
+           *
+           * ⚠️ AND LAST IN THIS ROW, NOT BESIDE `note` IN THE PANEL. A line that appears when you
+           * press something must not appear above what you pressed — the reflow the text tool's
+           * note was tied to the tool to avoid. Beside `note` it was a panel child with no order,
+           * which in the rail (64rem and up) is 0 against this row's 1: arming the dropper put
+           * the line above the 💧 button, dropped the button a line, and the second press, to
+           * cancel, landed on a swatch. Inside the row, after the button, no breakpoint's
+           * ordering of the rows can separate the two. scripts/paint-dropper-line.test.mjs holds
+           * it there.
+           */}
+          {dropper && (
+            <p className="muted paint-note" role="status">
+              Choose a spot on the picture to copy its colour.
+            </p>
           )}
         </div>
 
@@ -4096,11 +4380,7 @@ export function PaintRoom() {
         {/* ⚠️ The board is transparent, not white. A drawing has no background of its own, which is
           what lets the same picture sit on a light profile and a dark one — so the checkerboard
           behind it is the page telling you where the paint ends and the page begins. */}
-        {note && (
-          <p className="muted paint-note" role="status">
-            {note}
-          </p>
-        )}
+        {note && <PaintNote note={note} />}
 
         {/* ⚠️ The paper is a BACKDROP, not paint. See `bg` above — this is the same colour a
           profile block will put behind the strokes, so what you draw against is what other
@@ -4280,15 +4560,25 @@ export function PaintRoom() {
                  * exists at all. A list of buttons tells you what you could press; this tells
                  * you where you are in it, and the gaps are the instructions.
                  */}
+                {/* ⚠️ ◌ FOR ASLEEP, which is neither: ✓ promised a move the park would not
+                    give, and ○ would ask for a part that is already drawn */}
                 <span className="muted paint-pet-has">
                   {petFight.map((f) => (
-                    <span key={f.word} className={f.has ? 'is-on' : ''}>
-                      {f.has ? '✓' : '○'} {f.word}
+                    <span key={f.word} className={f.state === 'awake' ? 'is-on' : ''}>
+                      {f.state === 'awake' ? '✓' : f.state === 'asleep' ? '◌' : '○'} {f.word}
+                      {f.state === 'asleep' && ' (asleep)'}
                     </span>
                   ))}
                 </span>
-                <button className="btn" disabled={!strokes.length} onClick={finishPet}>
-                  ✓ That is everything
+                {/* ⚠️ "SAVE", BECAUSE THAT IS THE WORD SOMEBODY LOOKS FOR. It said "✓ That is
+                    everything", and the minion that was lost was lost while looking for Save.
+                    On a phone this one is hidden and the pinned bar stands in for it. */}
+                <button
+                  className="btn paint-pet-done"
+                  disabled={!strokes.length}
+                  onClick={finishPet}
+                >
+                  ✓ Save minion
                 </button>
               </>
             )}
@@ -4313,6 +4603,10 @@ export function PaintRoom() {
                       ? `So far: ${petParts.join(', ')}`
                       : 'Nothing is named yet, so all of it just breathes.'}
                 </span>
+                {/* ⚠️ ONLY WHEN SOMETHING IS ASLEEP — and it states, it does not suggest. Paint
+                    never refuses a part; this is the one place it says the park will not use
+                    one. See asleepLine. */}
+                {petAsleep && <span className="muted">{petAsleep}</span>}
                 {/**
                   ⚠️ THE NAME IS THE LOOK; THIS IS WHAT IT IS. Widening the word list covers the
                   common case — a cape flaps now because `cape` reads as a wing — but a sword that
@@ -4602,7 +4896,7 @@ export function PaintRoom() {
             onClick={() => setGalleryOpen((v) => !v)}
             title="Drawings you have kept"
           >
-            🖼 Gallery{saved.length ? ` · ${saved.length}` : ''}
+            🖼️ Gallery{saved.length ? ` · ${saved.length}` : ''}
           </button>
           {galleryOpen && (
             <div className="paint-gallery">
@@ -4611,80 +4905,92 @@ export function PaintRoom() {
                   Nothing kept yet. Draw something, then press <strong>Keep</strong>.
                 </span>
               ) : (
-                <ul className="paint-gallery-list">
-                  {saved.map((a: Art) => (
-                    <li key={a.id}>
-                      <ArtThumb art={a.art} />
-                      <span className="paint-gallery-name" title={a.name}>
-                        {a.name}
-                      </span>
-                      <span className="muted paint-gallery-meta">
-                        {a.art.strokes.length} strokes
-                      </span>
-                      <button
-                        className="btn"
-                        onClick={() => {
-                          /**
-                           * ⚠️ OPENING A PICTURE BROUGHT BACK ITS STROKES AND NOTHING ELSE, and the
-                           * missing part was the layer NAMES. They saved correctly the whole time —
-                           * the gallery holds them, packDrawing writes them, readDrawing reads them
-                           * — they simply were not put back on the board, so every creature you
-                           * reopened had its parts again and no idea what any of them were. Reported
-                           * as the names not saving, which is what it looks like from the outside
-                           * and is the one thing that was never true.
-                           *
-                           * ⚠️ AND THE REST OF THE BOARD IS THE PICTURE'S TOO. Frames a second
-                           * belongs to the drawing that was made at it. Which layers are switched
-                           * off does NOT travel with a picture (see the party handler, same rule),
-                           * but the ones you had hidden refer to a drawing that is no longer here —
-                           * left alone, layer 2 of whatever you just opened comes back invisible and
-                           * reads as content that failed to load. A selection and an active layer
-                           * belonging to the old picture are stale in exactly the same way.
-                           */
-                          mark(`opening “${a.name}”`)
-                          setBg(a.art.bg)
-                          setSel([])
-                          setHidden([])
-                          setLayer(0)
-                          setLayerNames(a.art.layers ?? [])
-                          if (a.art.fps) setFps(a.art.fps)
-                          /* ⚠️ AND ITS MOVES. The shapes are part of what was made, the same way
+                <>
+                  {/* ⚠️ SAID HERE, WHERE THE PICTURES ARE. The line under the canvas says what you
+                      keep follows your account; when the account would not take one, this is
+                      the only place that could ever have told you which. */}
+                  {artOffLine && (
+                    <p className="muted paint-gallery-off" role="status">
+                      {artOffLine}
+                    </p>
+                  )}
+                  <ul className="paint-gallery-list">
+                    {saved.map((a: Art) => (
+                      <li key={a.id}>
+                        <ArtThumb art={a.art} />
+                        <span className="paint-gallery-name" title={a.name}>
+                          {a.name}
+                        </span>
+                        <span className="muted paint-gallery-meta">
+                          {a.art.strokes.length} strokes
+                        </span>
+                        <button
+                          className="btn"
+                          onClick={() => {
+                            /**
+                             * ⚠️ OPENING A PICTURE BROUGHT BACK ITS STROKES AND NOTHING ELSE, and the
+                             * missing part was the layer NAMES. They saved correctly the whole time —
+                             * the gallery holds them, packDrawing writes them, readDrawing reads them
+                             * — they simply were not put back on the board, so every creature you
+                             * reopened had its parts again and no idea what any of them were. Reported
+                             * as the names not saving, which is what it looks like from the outside
+                             * and is the one thing that was never true.
+                             *
+                             * ⚠️ AND THE REST OF THE BOARD IS THE PICTURE'S TOO. Frames a second
+                             * belongs to the drawing that was made at it. Which layers are switched
+                             * off does NOT travel with a picture (see the party handler, same rule),
+                             * but the ones you had hidden refer to a drawing that is no longer here —
+                             * left alone, layer 2 of whatever you just opened comes back invisible and
+                             * reads as content that failed to load. A selection and an active layer
+                             * belonging to the old picture are stale in exactly the same way.
+                             */
+                            mark(`opening “${a.name}”`)
+                            setBg(a.art.bg)
+                            setSel([])
+                            setHidden([])
+                            setLayer(0)
+                            setLayerNames(a.art.layers ?? [])
+                            if (a.art.fps) setFps(a.art.fps)
+                            /* ⚠️ AND ITS MOVES. The shapes are part of what was made, the same way
                            the layer names are — opening a creature to find its slam had gone back
                            to a swipe is the "names not saving" bug in a second place. */
-                          setHits(a.art.hits ?? {})
-                          setActs(a.art.acts ?? {})
-                          setPoses(a.art.poses ?? {})
-                          setSpells(a.art.spells ?? {})
-                          /* ⚠️ AND ITS SHAPE. A drawing's ratio is its proportions; opening it onto
+                            setHits(a.art.hits ?? {})
+                            setActs(a.art.acts ?? {})
+                            setPoses(a.art.poses ?? {})
+                            setSpells(a.art.spells ?? {})
+                            /* ⚠️ AND ITS SHAPE. A drawing's ratio is its proportions; opening it onto
                              whatever shape this window happens to be was the same stretch as
                              resizing — see freeAr. */
-                          if (a.art.ratio > 0.05 && a.art.ratio < 20) setFreeAr(a.art.ratio)
-                          /* so keeping it again updates this picture rather than making a second */
-                          setDocName(a.name)
-                          setStrokes(a.art.strokes)
-                        }}
-                        title="Open this, replacing what is on the board"
-                      >
-                        Open
-                      </button>
-                      <button
-                        className="btn"
-                        onClick={() => setSaving(a.art)}
-                        title={`Save “${a.name}” as a picture or an animation`}
-                      >
-                        ⤓
-                      </button>
-                      <button
-                        className="btn"
-                        onClick={() => {
-                          if (window.confirm(`Delete “${a.name}”?`)) removeArt(a.id)
-                        }}
-                      >
-                        ✕
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                            if (a.art.ratio > 0.05 && a.art.ratio < 20) setFreeAr(a.art.ratio)
+                            /* so keeping it again updates this picture rather than making a second */
+                            setDocName(a.name)
+                            setStrokes(a.art.strokes)
+                            /* a kept picture, so not unsaved — read once it has landed */
+                            setCleanAsk((n) => n + 1)
+                          }}
+                          title="Open this, replacing what is on the board"
+                        >
+                          Open
+                        </button>
+                        <button
+                          className="btn"
+                          onClick={() => setSaving(a.art)}
+                          title={`Save “${a.name}” as a picture or an animation`}
+                        >
+                          ⤓
+                        </button>
+                        <button
+                          className="btn"
+                          onClick={() => {
+                            if (window.confirm(`Delete “${a.name}”?`)) removeArt(a.id)
+                          }}
+                        >
+                          ✕
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
             </div>
           )}
@@ -4701,6 +5007,7 @@ export function PaintRoom() {
             if (!name) return
             setDocName(name)
             const item = saveArt({ ...drawingRef.current, name })
+            if (item) markSaved()
             /**
              * ⚠️ WHICH WALL, RATHER THAN JUST "NO". A keep can now fail three ways and
              * they want three different things done about them — draw something, simplify it,
@@ -4720,14 +5027,19 @@ export function PaintRoom() {
                 : keepTrouble() === 'full'
                   ? 'Your gallery is full — delete a picture to make room for this one.'
                   : 'Nothing to keep yet.'
-            setNote(
-              why
+            const said = {
+              text: why
                 ? why
                 : gallerySaved()
                   ? `Kept “${item!.name}”`
                   : `“${item!.name}” is here for now, but this browser is out of room — delete a picture to keep it for good.`,
+            }
+            setNote(said)
+            /* clears only itself — see the same line in finishPet */
+            window.setTimeout(
+              () => setNote((now) => (now === said ? null : now)),
+              item && gallerySaved() ? 4000 : 9000,
             )
-            window.setTimeout(() => setNote(null), item && gallerySaved() ? 4000 : 9000)
             if (item) setGalleryOpen(true)
           }}
         >
@@ -4737,7 +5049,12 @@ export function PaintRoom() {
             loud, and the minion falls out at the end. */}
         <button
           className={'btn' + (petStep ? ' is-on' : '')}
-          aria-pressed={!!petStep}
+          /* ⚠️ AN OPENER, SO EXPANDED, NOT PRESSED. It opens the minion guide (`.paint-pet-guide`,
+             which scrolls itself into view) and pressing it again closes the guide and leaves the
+             drawing exactly as it is. On `aria-pressed` the shared look drew it hollow at rest —
+             "off" — between a filled Keep and a filled Download, on the button the Games room's
+             Minions page sends people here to press. Download and the pets' Adopt are the same. */
+          aria-expanded={!!petStep}
           onClick={() => (petStep ? setPetStep(null) : startPetWizard())}
           title={
             petStep
@@ -4755,7 +5072,9 @@ export function PaintRoom() {
          */}
         <button
           className={'btn' + (saving ? ' is-on' : '')}
-          aria-pressed={!!saving}
+          /* it opens the save panel below, so expanded, not pressed: pressed drew it hollow at
+             rest, and hollow AND faded on a blank canvas, beside a Keep that was only faded */
+          aria-expanded={!!saving}
           disabled={!strokes.length}
           onClick={() => setSaving((v) => (v ? null : { ...drawingRef.current, name: '' }))}
           title="Save this as a picture or an animation you can send"
@@ -4765,6 +5084,9 @@ export function PaintRoom() {
         {call.inCall && (
           <button
             className={'btn' + (party.on ? ' is-on' : '')}
+            /* a switch: "◉ Drawing together" said what was true, which is a state rather than
+               what pressing does, so the name stays "Draw together" and pressed says whether —
+               the ◉ / ◎ is a marker for the eye */
             aria-pressed={party.on}
             onClick={() => drawParty.setOn(!party.on)}
             title={
@@ -4773,14 +5095,15 @@ export function PaintRoom() {
                 : 'Draw together — finished strokes go to everyone in the call'
             }
           >
-            {party.on ? '◉ Drawing together' : '◎ Draw together'}
+            <span aria-hidden>{party.on ? '◉' : '◎'}</span> Draw together
           </button>
         )}
         {party.on && Object.keys(party.peers).length > 0 && (
           <span className="muted paint-peers">with {Object.values(party.peers).join(', ')}</span>
         )}
+        {/* one string, as the piano roll's count is: a node-by-node reader got "20 stroke s" */}
         <span className="muted paint-count">
-          {strokes.length} stroke{strokes.length === 1 ? '' : 's'}
+          {`${strokes.length} stroke${strokes.length === 1 ? '' : 's'}`}
         </span>
         <span className="muted paint-dims" role="status">
           {dims.w > 0 ? `${dims.w}×${dims.h}` : '—'}
@@ -4796,8 +5119,10 @@ export function PaintRoom() {
          * hide the control that un-hides it is a trap.
          */}
         <button
-          className={'btn' + (toolsHidden ? ' is-on' : '')}
-          aria-pressed={toolsHidden}
+          className="btn"
+          /* a fold, so it says expanded, as the visualiser's ▴ / ▾ does: pressed made "⌄ Tools,
+             pressed" mean the tools were HIDDEN, and drew the resting state hollow */
+          aria-expanded={!toolsHidden}
           onClick={() => setToolsHidden((v) => !v)}
           title={toolsHidden ? 'Show the tools' : 'Hide the tools and draw'}
         >
@@ -4815,8 +5140,8 @@ export function PaintRoom() {
          */}
         {strokes.length > 1 && (
           <button
-            className={'btn' + (replayAt !== null ? ' is-on' : '')}
-            aria-pressed={replayAt !== null}
+            className="btn"
+            /* ⏹ / ▶ Replay names what pressing does: an action, no pressed state */
             onClick={() => setReplayAt((v) => (v === null ? 0 : null))}
             title={replayAt !== null ? 'Stop and show the whole picture' : 'Watch it draw itself'}
           >
@@ -4891,8 +5216,8 @@ export function PaintRoom() {
           <button
             className="btn is-on paint-map-close"
             onClick={() => {
-              if (goBackIfSent('map')) return
-              setMaking(false)
+              if (errand.current === 'map') goBackIfSent('map')
+              else setMaking(false)
             }}
           >
             {errand.current === 'map' ? '✓ Done — back to Minions' : '✕ Close the map maker'}
@@ -4904,13 +5229,23 @@ export function PaintRoom() {
           this was 300px across, which puts a creature at seventeen pixels — the one number the
           field exists to show, shown too small to see. A thing you drive takes the room over and
           gives the board back when you are done. */}
-      {trying && <TryField art={petPreview} onDone={() => setTrying(false)} />}
+      {trying && <TryField art={petPreview} allowed={petAllowed} onDone={() => setTrying(false)} />}
+      {morphing && (
+        <MorphStudio
+          art={morphing}
+          onClose={() => {
+            setMorphing(null)
+            /* back to the button that opened it, so a keyboard is where it left off */
+            window.setTimeout(() => morphOpener.current?.focus(), 0)
+          }}
+        />
+      )}
       <div
         className={
           'paint-board' +
           (bg ? ' has-paper' : '') +
           (shapeAr ? ' has-shape' : '') +
-          (making || trying ? ' is-away' : '')
+          (making || trying || morphing ? ' is-away' : '')
         }
         ref={host}
         /* ⚠️ Asked for, and the cost is honest: a double-click here also leaves two dots, because
@@ -4938,6 +5273,37 @@ export function PaintRoom() {
           onPointerCancel={onUp}
           onContextMenu={(e) => e.preventDefault()}
         />
+        {/**
+         * ⚠️ OVER THE PAPER, SO NOTHING IS DRAWN UNDER A QUESTION. Bringing a draft back replaces
+         * the page, so a stroke made while it is being asked would be thrown away by the answer.
+         * Covering only the paper leaves every other control where it was.
+         */}
+        {offer && (
+          <div className="paint-offer" role="group" aria-label="Unsaved work">
+            <ArtThumb
+              art={{
+                v: 1,
+                name: offer.body.session.name ?? '',
+                ratio: offer.body.session.ratio ?? 1,
+                bg: offer.body.session.bg,
+                layers: offer.body.session.layerNames,
+                strokes: offer.body.session.strokes,
+              }}
+              w={96}
+              h={72}
+            />
+            <strong>Your unsaved {offer.body.minion ? 'minion' : 'drawing'}</strong>
+            <span className="muted">from {offerWhen}</span>
+            <span className="paint-offer-do">
+              <button className="btn" onClick={bringBack}>
+                Bring it back
+              </button>
+              <button className="btn btn-ghost" onClick={startFresh}>
+                Start fresh
+              </button>
+            </span>
+          </div>
+        )}
         {hitGuide && (
           <span className="paint-reach" aria-hidden>
             <i className="paint-reach-mid" style={{ left: `${hitGuide.cx * 100}%` }} />
@@ -4948,11 +5314,13 @@ export function PaintRoom() {
                   on the page edge and the dashed line coincides with the board's own border,
                   where it is invisible — watched exactly that. The line being lost is fine
                   because the answer is then simply "the edge", but only if something says it. */}
-              {hitNow
-                ? `reach ${hitNow.reach.toFixed(1)} · hits for ${hitNow.bite}`
-                : hitGuide.pinched
-                  ? 'full reach — the edge of the page'
-                  : 'full reach'}
+              {layerAsleep
+                ? ASLEEP_HERE
+                : hitNow
+                  ? `reach ${hitNow.reach.toFixed(1)} · hits for ${hitNow.bite}`
+                  : hitGuide.pinched
+                    ? 'full reach — the edge of the page'
+                    : 'full reach'}
             </b>
           </span>
         )}
@@ -4986,9 +5354,44 @@ export function PaintRoom() {
       {/* ⚠️ THE ONLY PART OF THIS ANYBODY NEEDED. It used to explain that drawings are kept as
           strokes rather than an image, and that this is why they stay sharp, why undo is free and
           why one fits in a profile — all of which are reasons the format was chosen, not things
-          somebody drawing a cat has to know. The sentence they might actually want is the last
-          one. */}
-      <p className="muted paint-note">Nothing here is uploaded.</p>
+          somebody drawing a cat has to know. The sentence they might actually want is where a
+          kept drawing goes — and that depends on who is looking, which is why it is four
+          sentences: "Nothing here is uploaded." was said to members too, whose drawings sync, the
+          members' line would be false for a paused account, whose keeps are refused, and the
+          visitor's "sign in" is a door a build with no backend does not have.
+
+          ⚠️ AND IT GOES WITH THE PAPER WHILE THE MAP MAKER IS OPEN. Every one of those sentences
+          is about a DRAWING, and the map maker has a Keep of its own into a store with other
+          rules: maps are not one of the kinds library/cloud.ts syncs, so a visitor's kept map is
+          never carried to the account by signing in, and a paused member's refused one is not
+          owed. Left up, the line sat under "⬇ Keep the map" promising both. MapMaker says where
+          each map went itself. */}
+      {!making && <p className="muted paint-note">{paintNote(viewer)}</p>}
+      {/**
+       * ⚠️ PINNED ABOVE THE NAV ON A PHONE, WHERE A THUMB ALREADY IS. The guide's own Save sits
+       * at the bottom of a box that scrolls inside the page, so on a phone it was under the fold of
+       * a scroller under the fold — and the drag that goes looking for it is the same drag that,
+       * at the top of the page, refreshes it. CSS shows this bar only below the 700px rail, and
+       * hides the guide's button there so there is one Save, not two.
+       *
+       * ⚠️ PORTALLED TO <body>, because a fixed box inside a transformed ancestor is fixed to the
+       * ancestor: rooms reveal with a transform, which would carry this bar off its anchor.
+       */}
+      {petStep &&
+        !inWindow &&
+        createPortal(
+          <div className="paint-savebar" role="region" aria-label="Save your minion">
+            <button className="btn" disabled={!strokes.length} onClick={finishPet}>
+              ✓ Save minion
+            </button>
+            {unsaved && (
+              <span className="muted">
+                {draftRefused ? 'Not kept on this device — save soon' : 'Draft kept on this device'}
+              </span>
+            )}
+          </div>,
+          document.body,
+        )}
     </section>
   )
 }

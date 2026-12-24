@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { navFor, type Section, type Viewer } from '../nav/places'
 import { occupancy, usePartyHere } from '../party/whereEveryone'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 
 /**
  * The phone's navigation. A cramped horizontal scroll strip is the wrong shape for a
@@ -47,6 +48,7 @@ export function MobileNav({
   onAppearance,
   suspended,
   onProfile,
+  profileFailed,
   unreadChats = 0,
   friendRequests = 0,
 }: {
@@ -62,6 +64,8 @@ export function MobileNav({
   onAppearance: () => void
   suspended: boolean
   onProfile?: () => void
+  /** your profile could not be read: said where "My profile" would be, with Retry — see App */
+  profileFailed?: { retry: () => void }
   /** what's waiting, so the bar can pip it without opening anything */
   unreadChats?: number
   friendRequests?: number
@@ -144,12 +148,15 @@ export function MobileNav({
    * knows about, which is a different thing from a room only this file knows about.
    */
   const shared = navFor(viewer)
+  /* ⚠️ BOTH AFTER THE CIRCUIT, since Chat moved up beside Feed (§30b). "Circuits" used to follow
+     Chat, which put it straight before 🏆 Circuit once the order changed, reading as the same tile
+     twice. Both are doors into the Circuit, so they sit behind it. */
   const extras: Record<string, Dest[]> = {
     circuit: member
-      ? [{ key: 'log', label: 'Quick log', icon: '✏️', section: 'circuit', tab: 'log' }]
-      : [],
-    chat: member
-      ? [{ key: 'circuits', label: 'Circuits', icon: '👥', section: 'circuit', tab: 'circuits' }]
+      ? [
+          { key: 'log', label: 'Quick log', icon: '✏️', section: 'circuit', tab: 'log' },
+          { key: 'circuits', label: 'Circuits', icon: '👥', section: 'circuit', tab: 'circuits' },
+        ]
       : [],
   }
   const all: Dest[] = shared.flatMap((place) => [
@@ -252,6 +259,7 @@ export function MobileNav({
                 <button
                   key={d.key}
                   className={'mtile' + (isOn(d) ? ' is-on' : '')}
+                  aria-current={isOn(d) ? 'page' : undefined}
                   style={{
                     animationDelay: `${Math.min(i, 8) * 28}ms`,
                     ...ring(d)?.style,
@@ -309,6 +317,9 @@ export function MobileNav({
               >
                 🎨 Appearance
               </button>
+              {!onProfile && member && profileFailed && (
+                <CouldNotLoad what="your profile" onRetry={profileFailed.retry} />
+              )}
               {onProfile && member && (
                 <button
                   className="mlaunch-foot-btn"
@@ -317,7 +328,7 @@ export function MobileNav({
                     onProfile()
                   }}
                 >
-                  🪪 My profile
+                  🧑 My profile
                 </button>
               )}
               {/**

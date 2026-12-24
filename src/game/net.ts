@@ -10,11 +10,13 @@ type Handlers<M> = {
 /**
  * A socket to the relay.
  *
- * ⚠️ GENERIC OVER WHAT TRAVELS DOWN IT, because the relay is not only Snake's. It carries
- * voice signalling, and now the park — which needs the same connect, the same stable client id,
- * the same hello, and the same "prove who you are if you are anyone" that took a real bug to get
- * right (see the note in onopen). A second copy of this class for the park would be a second
- * copy of that bug waiting to be reintroduced.
+ * ⚠️ GENERIC OVER WHAT TRAVELS DOWN IT, because the relay is not only Snake's. It carries the
+ * park and the bouts — which need the same connect, the same stable client id, the same hello,
+ * and the same "prove who you are if you are anyone" that took a real bug to get right (see the
+ * note in onopen). A second copy of this class for the park would be a second copy of that bug
+ * waiting to be reintroduced. Not voice: a call's signalling rides Supabase Realtime
+ * (voiceSession.ts), and a call reaches the relay only over HTTP — a ping to wake it, and /ice
+ * for its TURN credentials.
  *
  * ⚠️ TWO TYPE PARAMETERS, because what a room says is not what it hears: the park sends
  * positions and receives rosters, and one parameter would have forced every message in either

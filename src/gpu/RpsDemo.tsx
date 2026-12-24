@@ -115,15 +115,17 @@ function Match({ lm }: { lm: LabMatch }) {
     ? ''
     : over
       ? ''
-      : lm.hasPending
-        ? 'Send it — they will not see it until they have answered.'
-        : lm.canPlay
-          ? g.sealed
-            ? `${them} has played, sealed. Your answer.`
-            : `Round ${played + 1}: your move. ${side === 0 ? 'It stays sealed until they answer.' : ''}`
-          : waitingOnThem
-            ? `You played ${sealedMine === null ? '' : `${ICONS[sealedMine]} ${NAMES[sealedMine]}`} — sealed until ${them} answers.`
-            : `Waiting for ${together ? 'your partner' : them}.`
+      : lm.sending
+        ? `Sending your hand${side === 0 ? ', sealed: they will not see it until they have answered' : ''}.`
+        : lm.hasPending
+          ? `Not sent yet: send it again${side === 0 ? '. It stays sealed until they answer' : ''}.`
+          : lm.canPlay
+            ? g.sealed
+              ? `${them} has played, sealed. Your answer.`
+              : `Round ${played + 1}: your move. ${side === 0 ? 'It stays sealed until they answer.' : ''}`
+            : waitingOnThem
+              ? `You played ${sealedMine === null ? '' : `${ICONS[sealedMine]} ${NAMES[sealedMine]}`} — sealed until ${them} answers.`
+              : `Waiting for ${together ? 'your partner' : them}.`
   return (
     <div className="lab-keys rps-room">
       <MatchBar lm={lm} sides={['the first to play each round', 'the one who answers']} />

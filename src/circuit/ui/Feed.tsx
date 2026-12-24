@@ -1,17 +1,27 @@
 // Activity feed — multi-view: List · Month · Week · Day · Table.
 // All views share the person filter. Month/Table day cells drill into Day view.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCircuit } from '../store'
 import { peopleInGroup } from '../groupFilter'
 import { isImportedTotal, logPoints } from '../scoring'
 import { catColor } from '../catColors'
 import { GoalBar } from './GoalBar'
 import { dayOfMonth, todayISO as isoToday, localISO } from '../dates'
-import { useFeedSocial, KUDOS, COMMENT_MAX, type FeedSocial } from '../social'
+import {
+  afterPost,
+  sayAfter,
+  useFeedSocial,
+  KUDOS,
+  COMMENT_MAX,
+  type AuthorName,
+  type FeedSocial,
+  type Said,
+} from '../social'
 import { kudosGroups, kudosLine } from '../kudos'
 import type { DayLog, Person } from '../types'
 import { useSeenPicture } from '../../pictures/seen'
 import { useBigPicture } from '../../pictures/useBigPicture'
+import { CouldNotLoad } from '../../ui/CouldNotLoad'
 
 type View = 'list' | 'month' | 'week' | 'day' | 'table'
 function isoAdd(iso: string, days: number): string {
@@ -71,7 +81,7 @@ function LogCard({
   onOpen?: () => void
   compact?: boolean
   social?: FeedSocial
-  me?: string
+  me?: AuthorName
 }) {
   const p = person
   const pts = Math.round(logPoints(p, log))
@@ -115,7 +125,39 @@ function LogCard({
       )}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <strong style={{ color: p.color }}>{p.name}</strong>
+          <strong style={{ color: p.color }}>
+            {onOpen ? (
+              /* ⚠️ THE NAME IS THE CARD'S DOOR FOR A KEYBOARD. Opening this person's log was a
+                 click on the card's <div> and nothing else: no tab stop, no key, and a title a
+                 phone never shows. The card cannot be the button itself, because the photo and
+                 the kudos buttons sit inside it and a button may not hold a button. So the name
+                 is one, and it stops its own click so the card under it does not open twice.
+                 Drawn as the name always was; 24px is the WCAG 2.5.8 floor for a short name. */
+              <button
+                type="button"
+                aria-label={`Open ${p.name}'s log for ${fmtDate(log.date)}`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpen()
+                }}
+                style={{
+                  font: 'inherit',
+                  color: 'inherit',
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  minWidth: 24,
+                  minHeight: 24,
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                }}
+              >
+                {p.name}
+              </button>
+            ) : (
+              p.name
+            )}
+          </strong>
           {!compact && (
             <span className="muted" style={{ fontSize: '0.76rem' }}>
               {fmtDate(log.date)}
@@ -219,9 +261,11 @@ function LogPhoto({
 }
 
 // ── kudos + comments under a log card ────────────────────────────────────────
-function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; me: string }) {
+function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; me: AuthorName }) {
   const [open, setOpen] = useState(false)
   const [picker, setPicker] = useState(false)
+  /** the ＋ Kudos toggle, which takes focus back when its picker shuts */
+  const pickerToggle = useRef<HTMLButtonElement>(null)
   const [draft, setDraft] = useState('')
   const reactions = social.reactionsByLog[logId] ?? []
   const comments = social.commentsByLog[logId] ?? []
@@ -240,9 +284,46 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
        to 38 over this, as for the board's log-today ＋. */
     minHeight: 24,
   }
+  /** what the last kudos, comment or delete came back with, when it did not land */
+  const [said, setSaid] = useState<Said | null>(null)
+  /* every kudos, post and delete takes a place in line, so the message line can tell an action
+     begun after a failure appeared from one that was already in flight beside it — see sayAfter */
+  const line = useRef(0)
+  const answer = (from: string, started: number, why: string | null) =>
+    setSaid((was) => sayAfter(was, from, why, started, line.current))
+  const [posting, setPosting] = useState(false)
+  /* ⚠️ THE BOX KEEPS ITS TEXT UNTIL THE INSERT HAS LANDED. It was emptied the instant Post was
+     pressed, so a comment the server refused — or one sent with no session to send it as — was
+     simply gone (the Supabase failure audit, social.ts:90 and :144). See afterPost. */
   const post = () => {
-    void social.addComment(logId, draft, me)
-    setDraft('')
+    const sent = draft
+    if (!sent.trim() || posting) return
+    setPosting(true)
+    const started = ++line.current
+    void social.addComment(logId, sent, me).then((why) => {
+      setPosting(false)
+      answer('post', started, why)
+      setDraft((now) => afterPost(now, sent, why))
+    })
+  }
+  /* ⚠️ ONE OF EACH KUDOS AT A TIME: whether it is yours is worked out from the list as it was, so a
+     second tap on the same emoji before the first had landed sent the same insert twice, and the
+     key's refusal read as "Couldn't give that kudos" about one that had been given (found in
+     review). PER EMOJI, because a guard for the whole card dropped a different emoji tapped
+     meanwhile without a word (found in the second review). A ref, not state, so two taps inside one
+     frame cannot both see it clear, and cleared however the call ends. */
+  const kudoing = useRef(new Set<string>())
+  const kudo = (emoji: string) => {
+    if (kudoing.current.has(emoji)) return
+    kudoing.current.add(emoji)
+    const started = ++line.current
+    void social
+      .toggleReaction(logId, emoji, me)
+      .then(
+        (why) => answer('kudo:' + emoji, started, why),
+        () => answer('kudo:' + emoji, started, 'Couldn’t change that kudos. Try again.'),
+      )
+      .finally(() => kudoing.current.delete(emoji))
   }
   return (
     <div
@@ -258,7 +339,7 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
           <button
             key={info.emoji}
             className="cz-tap"
-            onClick={() => void social.toggleReaction(logId, info.emoji, me)}
+            onClick={() => kudo(info.emoji)}
             title={info.names.join(', ')}
             /* the names in the accessible name too: a screen reader on a phone may not read a
                title, and the chip's own text is an emoji and a number (OPEN-DECISIONS §22d) */
@@ -274,10 +355,33 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
             {info.emoji} {info.count}
           </button>
         ))}
-        <span style={{ position: 'relative' }}>
+        {/* ⚠️ THE PICKER SAYS IT IS OPEN, AND A KEYBOARD CAN SHUT IT. The toggle read "＋ Kudos,
+            button" open or shut, and only the toggle or an emoji closed the row of five — so it
+            stayed over the card above it. Escape closes it and puts focus back on the toggle,
+            and so does choosing one: the emoji that had focus is gone the moment it is pressed.
+            ⚠️ Focus LEAVING closes it only when it went to something else on the page. Safari
+            does not focus a button on a click, so a mouse press on an emoji blurs the toggle to
+            nothing (`relatedTarget` null) — closing then would take the emoji away before its
+            click landed. */}
+        <span
+          style={{ position: 'relative' }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !picker) return
+            /* this Escape is spent on the picker, not on whatever holds the feed */
+            e.stopPropagation()
+            setPicker(false)
+            pickerToggle.current?.focus()
+          }}
+          onBlur={(e) => {
+            const to = e.relatedTarget
+            if (to instanceof Node && !e.currentTarget.contains(to)) setPicker(false)
+          }}
+        >
           <button
+            ref={pickerToggle}
             className="cz-tap"
             onClick={() => setPicker((p) => !p)}
+            aria-expanded={picker}
             title="Add kudos"
             style={{ ...chip, border: '1px solid var(--b2, rgba(127,127,127,0.3))' }}
           >
@@ -305,8 +409,9 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
                 <button
                   key={e}
                   onClick={() => {
-                    void social.toggleReaction(logId, e, me)
+                    kudo(e)
                     setPicker(false)
+                    pickerToggle.current?.focus()
                   }}
                   style={{
                     background: 'transparent',
@@ -358,7 +463,12 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
               {c.user_id === social.uid && (
                 <button
                   type="button"
-                  onClick={() => void social.deleteComment(c.id)}
+                  onClick={() => {
+                    const started = ++line.current
+                    void social
+                      .deleteComment(c.id)
+                      .then((why) => answer('delete:' + c.id, started, why))
+                  }}
                   aria-label="Delete your comment"
                   title="Delete"
                   style={{
@@ -396,13 +506,18 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
             <button
               className="btn btn-ghost"
               onClick={post}
-              disabled={!draft.trim()}
+              disabled={!draft.trim() || posting}
               style={{ fontSize: '0.76rem' }}
             >
-              Post
+              {posting ? 'Posting…' : 'Post'}
             </button>
           </div>
         </div>
+      )}
+      {said && (
+        <p className="muted" role="alert" style={{ margin: '4px 0 0', fontSize: '0.76rem' }}>
+          {said.text}
+        </p>
       )}
     </div>
   )
@@ -426,9 +541,11 @@ export function Feed({
     [state.people, viewGroup],
   )
   // the current member's display name (their own person's name) for kudos/comments
+  /* how to name whoever a kudos or comment goes out as — resolved from the uid it is actually
+     sent with, never worked out in advance from a uid that may not be known yet (social.ts) */
   const me = useMemo(
-    () => state.people.find((p) => social.uid && p.ownerUserId === social.uid)?.name ?? 'Me',
-    [state.people, social.uid],
+    () => (uid: string) => state.people.find((p) => p.ownerUserId === uid)?.name ?? 'Me',
+    [state.people],
   )
   const cardSocial = authed ? social : undefined
   const [view, setView] = useState<View>('list')
@@ -530,26 +647,16 @@ export function Feed({
           style={{ display: 'inline-flex', gap: '0.3rem', marginLeft: 'auto', flexWrap: 'wrap' }}
         >
           {views.map(([k, label]) => (
-            <button
-              key={k}
-              className="btn"
-              onClick={() => setView(k)}
-              aria-pressed={view === k}
-              style={
-                view === k
-                  ? {
-                      background: 'var(--accent, #7c6af7)',
-                      color: 'var(--btn-text)',
-                      borderColor: 'transparent',
-                    }
-                  : undefined
-              }
-            >
+            <button key={k} className="btn" onClick={() => setView(k)} aria-pressed={view === k}>
               {label}
             </button>
           ))}
         </span>
       </div>
+
+      {/* once, here, rather than under every card: the kudos and comments did not load, so what
+          the cards show may be missing or out of date — never "nobody has said anything" */}
+      {cardSocial?.failed && <CouldNotLoad what="kudos and comments" onRetry={cardSocial.retry} />}
 
       {/* person filter (collapsible) */}
       <div
@@ -591,6 +698,7 @@ export function Feed({
                 <button
                   key={p.id}
                   className={`cz-chip${on ? ' cz-on' : ''}`}
+                  aria-pressed={on}
                   onClick={() => setFilter(p.id)}
                   style={{
                     borderColor: on ? 'transparent' : p.color,
@@ -914,7 +1022,7 @@ function WeekView({
   onDay: (date: string) => void
   onOpenLog?: (personId: string, date: string) => void
   social?: FeedSocial
-  me?: string
+  me?: AuthorName
 }) {
   const sow = startOfWeek(cur)
   const days = Array.from({ length: 7 }, (_, i) => isoAdd(sow, i))
@@ -1011,7 +1119,7 @@ function DayView({
   onPhoto: (src: string, alt?: string | null) => void
   onOpenLog?: (personId: string, date: string) => void
   social?: FeedSocial
-  me?: string
+  me?: AuthorName
 }) {
   const logs = (logsByDate[cur] || [])
     .slice()

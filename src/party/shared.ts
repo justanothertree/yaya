@@ -24,6 +24,8 @@ import { onParty, sendParty, voiceSession } from '../voice/voiceSession'
  * Anyone may offer; nobody is made to follow. Following is a LOCAL decision and the sharer is
  * never told — there is no "Evan is watching your window" signal, because that would turn a
  * convenience into an audience, and people behave differently in front of an audience.
+ * (The Lab's Follow is the one exception, and an audience of one: its leader sees who follows
+ * them, Evan's call of 26 Nov 2026 — src/lab/social/gate.ts's labWhere. A shared window is not.)
  *
  * A follower's own controls keep working. Touching one stops you following rather than fighting
  * the incoming state, which is the only behaviour that does not feel broken: a slider that snaps
@@ -36,8 +38,23 @@ import { onParty, sendParty, voiceSession } from '../voice/voiceSession'
 
 /** Most state updates a second. Dials move continuously while dragged; nobody needs 60 of those. */
 const SEND_MS = 200
-/** An offer with nothing behind it for this long is treated as withdrawn. */
+/**
+ * An offer with nothing behind it for this long is treated as withdrawn. With REFRESH_MS below,
+ * that is a tab that crashed or lost the call without a word: somebody who leaves goes at once.
+ */
 const STALE_MS = 20000
+/**
+ * How often an offer we are making is said again, however still the window sits.
+ *
+ * ⚠️ WITHOUT IT A SHARE NOBODY TOUCHES LAPSES. The only other thing that keeps an offer alive is a
+ * state push, and a window pushes only when it changes — so a visualiser left alone went from
+ * everybody's dock 20 to 25 s after it was shared, while it was still being shared (found on the
+ * dev call in PR #550; Evan's queue of 11 Dec 2026, OPEN-DECISIONS.md §32). Five seconds is the
+ * party's own presence beat (party.ts's HERE_MS), so two refreshes can go missing in a row before
+ * anybody's sweep reaches STALE_MS. It is twelve messages a minute for each window shared: what
+ * presence already sends, and a fortieth of one pointer moving over a Lab toy (8 Hz, 480 a minute).
+ */
+const REFRESH_MS = 5000
 
 export type Offer = {
   /** the window's id, e.g. 'visualizer' */
@@ -93,6 +110,31 @@ function cleanId(v: unknown): string | null {
   if (typeof v !== 'string') return null
   const t = v.slice(0, 40).replace(/[^\w:-]/g, '')
   return t || null
+}
+
+/**
+ * Take offers off the room, and stop following any window that was following one of them.
+ *
+ * ⚠️ ONE WAY OUT FOR THE THREE WAYS AN OFFER ENDS — they withdraw it (`drop`), they leave the
+ * call, or they go quiet (the sweep) — because the follow has to end with it every time. Only the
+ * `drop` used to say so, and somebody who left or crashed left whoever followed them on a window
+ * nobody shares, its visualiser reading "Stop following Someone" for the rest of the call.
+ */
+function end(ends: (peer: string, id: string) => boolean) {
+  const gone = Object.entries(state.offers).filter(([, o]) => ends(o.by, o.id))
+  const unfollowed = Object.entries(state.following).filter(([id, peer]) => ends(peer, id))
+  if (!gone.length && !unfollowed.length) return
+  const offers = { ...state.offers }
+  for (const [k] of gone) {
+    delete offers[k]
+    latest.delete(k)
+  }
+  const following = { ...state.following }
+  for (const [id, peer] of unfollowed) {
+    delete following[id]
+    latest.delete(key(peer, id))
+  }
+  set({ offers, following })
 }
 
 function flush() {
@@ -247,8 +289,12 @@ export const shared = {
       if (!id) return
 
       if (b.act === 'offer') {
+        /* ⚠️ "everything they show NEXT" is a window new to us. Every offer is said again each
+           REFRESH_MS, and following on each of those would take a window you had given to
+           somebody else back to them every five seconds — follow two people's everything, both
+           on the visualiser, and it flipped between them. */
+        const wholesale = !state.offers[key(m.from, id)] && state.followingAll.includes(m.from)
         /* ⚠️ after the offer is recorded, not before: follow() seeds from what they last sent */
-        const wholesale = state.followingAll.includes(m.from)
         set({
           offers: {
             ...state.offers,
@@ -265,13 +311,9 @@ export const shared = {
       }
 
       if (b.act === 'drop') {
-        const offers = { ...state.offers }
-        delete offers[key(m.from, id)]
-        const following = { ...state.following }
         // stop following a window nobody is sharing any more, rather than leaving it frozen on
         // the last thing that arrived
-        if (following[id] === m.from) delete following[id]
-        set({ offers, following })
+        end((peer, win) => peer === m.from && win === id)
         latest.delete(key(m.from, id))
         return
       }
@@ -291,27 +333,57 @@ export const shared = {
       }
     })
 
-    // ask once on arrival, so a late joiner sees what is already being shared
+    /* ask once on arrival, so a late joiner sees what is already being shared.
+       ⚠️ "Arrival" is the app's, not the call's: this runs once when the app loads, and sendParty
+       sends nothing outside a call, so the ask reaches nobody — a #dev-call tab that arrived after
+       a share saw no 👁 for 15 s on 16 Dec 2026. What reaches a late joiner is the sharer's refresh
+       below, within REFRESH_MS; the window's state comes with the sharer's next change. */
     sendParty('win', { act: 'ask' })
 
+    /* ⚠️ said again while we share, or a window left alone lapses on everybody else's dock */
+    const refresh = window.setInterval(() => {
+      for (const own of state.sharing) sendParty('win', { act: 'offer', id: own, name: own })
+    }, REFRESH_MS)
+
+    /* a tab that crashed says nothing, and the call keeps it on the roster: this is what clears it */
     const sweep = window.setInterval(() => {
       const now = performance.now()
-      const live = Object.entries(state.offers).filter(([, o]) => now - o.at < STALE_MS)
-      if (live.length !== Object.keys(state.offers).length)
-        set({ offers: Object.fromEntries(live) })
+      end((peer, id) => {
+        const o = state.offers[key(peer, id)]
+        return !!o && now - o.at >= STALE_MS
+      })
     }, 5000)
 
-    // leaving the call ends every shared window with it
+    let here = new Set(voiceSession.getState().peers.map((p) => p.id))
     const offVoice = voiceSession.subscribe(() => {
-      if (voiceSession.getState().inCall) return
-      if (!state.sharing.length && !Object.keys(state.offers).length) return
-      latest.clear()
-      set({ offers: {}, sharing: [], following: {} })
+      const { inCall, peers } = voiceSession.getState()
+      const was = here
+      here = new Set(peers.map((p) => p.id))
+      // leaving the call ends every shared window with it
+      if (!inCall) {
+        if (!state.sharing.length && !Object.keys(state.offers).length) return
+        latest.clear()
+        set({ offers: {}, sharing: [], following: {} })
+        return
+      }
+      /**
+       * ⚠️ SOMEBODY THE CALL TAKES OFF ITS ROSTER TAKES THEIR OFFERS WITH THEM, AT ONCE. Leaving
+       * sends no `drop` — their channel is gone before anything could say one — but it does send
+       * the call's `bye` (Leave, or a tab closed through pagehide), and voiceSession drops them
+       * from `peers` on it. Left to the sweep, their 👁 stayed on everybody's dock until STALE_MS
+       * had passed since their last message, so for up to 25 s after they left, and whoever
+       * followed them stayed on a window nobody shares.
+       * Only somebody who WAS on the roster has gone: a newcomer's offer can arrive before their
+       * handshake puts them on it. A crash sends no `bye` and stays on the roster: the sweep's.
+       */
+      const left = [...was].filter((p) => !here.has(p))
+      if (left.length) end((peer) => left.includes(peer))
     })
 
     return () => {
       off()
       offVoice()
+      window.clearInterval(refresh)
       window.clearInterval(sweep)
       window.clearTimeout(flushTimer)
       flushTimer = 0

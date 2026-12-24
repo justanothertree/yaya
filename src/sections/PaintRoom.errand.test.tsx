@@ -1,0 +1,166 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useEffect, useState } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PaintRoom } from './PaintRoom'
+import { paintSession } from '../draw/session'
+import type { Stroke } from '../draw/strokes'
+import { gallery } from '../draw/gallery'
+import { pets } from '../pets/pets'
+import { whenFollowed } from '../nav/followHere'
+import { MINIONS_AT, sectionOf, type Section } from '../nav/places'
+
+/**
+ * Save minion on an errand from the minions room, with the paint room itself mounted.
+ *
+ * ⚠️ THE WAY BACK TAKES THE ROOM AWAY, and off the canvas it used to do it inside the same click
+ * as the save. The return tells App synchronously (goHere), so App's `setActive('games')` landed
+ * in the same render as Paint's own `setDocName(name)` — and that render deleted Paint. The name
+ * was dropped with it, and the keep effect, the only thing that writes it into paintSession,
+ * never ran with it: the room came back with the creature's strokes under whatever the page was
+ * called before, so the next Save offered that name and the park and Paint read different
+ * creatures' wins.
+ *
+ * ⚠️ App is stood in for by its two doors as Paint sees them — the hashchange and whenFollowed,
+ * both handing a section to `active` — and its one rule about Paint: off the canvas the room is
+ * drawn only while `active` is 'paint', on the canvas it stays open in its window.
+ */
+
+/* the map maker asks on mount whether anybody is signed in (park/mapsCloud.ts `signedIn`), and a
+   test build has no Supabase environment to answer with */
+vi.mock('../finance/client', () => ({
+  getSupabaseClient: () => ({
+    rpc: () => Promise.resolve({ data: [], error: null }),
+    auth: { getSession: () => Promise.resolve({ data: { session: null }, error: null }) },
+  }),
+  getSupabaseClientOrNull: () => null,
+}))
+
+afterEach(cleanup)
+
+/** let a navigation's own hashchange pass — happy-dom, like a browser, sends it on a later task */
+const settle = () => new Promise((r) => setTimeout(r, 30))
+
+/* the same nobody the client's session answers with above; the viewer only words the paint note */
+const SIGNED_OUT = { financeOn: true, authed: false, suspended: false }
+
+function Site({ canvas }: { canvas: boolean }) {
+  const [active, setActive] = useState<Section>(() => sectionOf(window.location.hash))
+  useEffect(() => {
+    const onHash = () => setActive(sectionOf(window.location.hash))
+    window.addEventListener('hashchange', onHash)
+    const off = whenFollowed(setActive)
+    return () => {
+      window.removeEventListener('hashchange', onHash)
+      off()
+    }
+  }, [])
+  return (
+    <>
+      {(canvas || active === 'paint') && <PaintRoom viewer={SIGNED_OUT} />}
+      <p data-testid="active">{active}</p>
+    </>
+  )
+}
+
+const stroke: Stroke = { t: 'brush', c: '#222', a: 1, w: 0.03, p: [0.2, 0.2, 0.5, 0.5, 0.7, 0.3] }
+
+/** what the name prompt offered each time it was asked, answered from `answers` in turn */
+function answering(answers: (string | null)[]) {
+  const offered: string[] = []
+  window.prompt = (_q?: string, d?: string) => {
+    offered.push(d ?? '')
+    return answers.shift() ?? null
+  }
+  return offered
+}
+
+/** a page already on the board, as the wizard finds it — it builds on the page as it is */
+async function sentToMake(canvas: boolean, open: { name?: string } = {}) {
+  paintSession.keep({ strokes: [stroke], bg: null, hidden: [], layerNames: [], ...open })
+  window.location.hash = '#paint?make=minion'
+  await settle()
+  render(<Site canvas={canvas} />)
+  await settle()
+}
+
+const saveMinion = () => fireEvent.click(screen.getAllByRole('button', { name: /Save minion/ })[0])
+
+describe('Save minion on an errand from the minions room', () => {
+  it('goes back with the minion kept under its name, and Paint comes back calling it that', async () => {
+    /* a picture called Sunset was open when Make a minion was pressed */
+    await sentToMake(false, { name: 'Sunset' })
+    const offered = answering(['Rex', null])
+    saveMinion()
+    await settle()
+
+    /* the way back happened, and took the room with it */
+    expect(window.location.hash).toBe(MINIONS_AT)
+    expect(screen.getByTestId('active').textContent).toBe('games')
+    expect(screen.queryAllByRole('button', { name: /Save minion/ })).toEqual([])
+    /* the stores were written inside the click, so they always had it */
+    expect(pets().find((p) => p.name === 'Rex')?.art.strokes).toHaveLength(1)
+    expect(gallery().some((a) => a.name === 'Rex')).toBe(true)
+    /* ⚠️ and the room's own copy, which is what Paint opens from next time */
+    expect(paintSession.restore()?.name).toBe('Rex')
+
+    /* Make a minion again: the room comes back with Rex on the board, and calls it Rex. A mount
+       from a hashchange is not inside act, so it is waited for rather than given a fixed time */
+    window.location.hash = '#paint?make=minion'
+    fireEvent.click((await screen.findAllByRole('button', { name: /Save minion/ }))[0])
+    expect(offered).toEqual(['Sunset', 'Rex'])
+  })
+
+  /* ⚠️ round 4's half, which moving the return after the commit must not lose: on the canvas the
+     bar often names Games already, and only App being told brings the window forward */
+  it('on the canvas, still brings Games forward from a bar that already names it', async () => {
+    await sentToMake(true)
+    /* "delete one in 🐾 Minions", then back into the Paint window — focus writes no hash */
+    window.location.hash = MINIONS_AT
+    await settle()
+    answering(['Bolt'])
+    const asked: Section[] = []
+    let hashchanges = 0
+    const heard = () => hashchanges++
+    const off = whenFollowed((s) => asked.push(s))
+    window.addEventListener('hashchange', heard)
+    saveMinion()
+    await settle()
+    window.removeEventListener('hashchange', heard)
+    off()
+
+    expect([asked, hashchanges, window.location.hash]).toEqual([['games'], 1, MINIONS_AT])
+    expect(paintSession.restore()?.name).toBe('Bolt')
+  })
+})
+
+/* the other errand takes the same way back, and its button has to say which it will do */
+describe("the map maker's button", () => {
+  it('goes back to Minions for a map somebody was sent to make', async () => {
+    window.location.hash = '#paint?make=map'
+    await settle()
+    render(<Site canvas={false} />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: '✓ Done — back to Minions' }))
+    await settle()
+    expect([window.location.hash, screen.getByTestId('active').textContent]).toEqual([
+      MINIONS_AT,
+      'games',
+    ])
+  })
+
+  it('only closes the maker for a map somebody opened in Paint', async () => {
+    window.location.hash = '#paint'
+    await settle()
+    render(<Site canvas={false} />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: '🗺 Make a map' }))
+    fireEvent.click(screen.getByRole('button', { name: '✕ Close the map maker' }))
+    await settle()
+    expect(screen.queryByRole('button', { name: '✕ Close the map maker' })).toBeNull()
+    expect([window.location.hash, screen.getByTestId('active').textContent]).toEqual([
+      '#paint',
+      'paint',
+    ])
+  })
+})

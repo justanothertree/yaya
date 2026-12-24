@@ -107,7 +107,7 @@ export function SwarmDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <button className="btn" onClick={() => setRunning((r) => !r)} aria-pressed={running}>
+          <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
           <button

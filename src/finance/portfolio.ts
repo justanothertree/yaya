@@ -3,6 +3,7 @@
 // get_my_portfolio RPC so a member sees their holdings without owning the host's raw trades.
 // Profit/loss is intentionally absent for now (no live prices) — `cost` is the dollars allocated.
 import { getSupabaseClient } from './client'
+import { read, type Read } from '../lib/read'
 import { fundToday } from './fundDay'
 
 export type Holding = {
@@ -104,9 +105,20 @@ export async function fetchAllPortfolios(): Promise<AccountPortfolio[]> {
   return ((data as Array<Record<string, unknown>> | null) ?? []).map(mapAccount)
 }
 
-export async function checkIsAdmin(): Promise<boolean> {
-  const { data } = await getSupabaseClient().rpc('is_admin')
-  return data === true
+/**
+ * Whether you are the fund's admin. ⚠️ A FAILURE IS NOT "NO": `data === true` read each one as "not
+ * an admin", which quietly took the admin view off the page. A read, not a throw: a throw took the
+ * member's own portfolio down with it and dropped the error's code (found in review). is_admin is
+ * an EXISTS, so a real answer is never null.
+ */
+export async function checkIsAdmin(): Promise<Read<boolean>> {
+  const r = await read(
+    getSupabaseClient().rpc('is_admin') as PromiseLike<{
+      data: boolean | null
+      error: unknown
+    }>,
+  )
+  return r.ok ? { ok: true, data: r.data === true } : r
 }
 
 // ── Admin: manage family accounts ──────────────────────────────────────────
@@ -227,12 +239,27 @@ async function rpcAllRows(
   return out
 }
 
+/**
+ * Who is signed in, or a thrown error. Never "nobody, so there is nothing to show".
+ *
+ * ⚠️ `auth.getUser()` IS A ROUND TRIP, AND IT ANSWERS A FAILURE AS `{ data: { user: null }, error }`
+ * rather than throwing. Both reads below used to take that `null` to mean an empty ledger and
+ * resolve `[]`, so a timeout on /auth/v1/user said "No trades yet" and "Nothing assigned yet —
+ * all N units are still yours" about every trade. `insert_allocation` ADDS rows, so an admin
+ * re-assigning what looked lost wrote a second copy of it (audit of 27 Nov 2026). The ledger is
+ * only ever opened signed in, so no user is a failure here too, not an empty answer.
+ */
+async function signedInUid(): Promise<string> {
+  const { data, error } = await getSupabaseClient().auth.getUser()
+  if (error) throw error
+  const uid = data.user?.id
+  if (!uid) throw new Error('Not signed in.')
+  return uid
+}
+
 /** The signed-in owner's executed trades — all of them (paged past the row cap). */
 export async function fetchMyTrades(): Promise<Trade[]> {
-  const sb = getSupabaseClient()
-  const { data: u } = await sb.auth.getUser()
-  const uid = u.user?.id
-  if (!uid) return []
+  const uid = await signedInUid()
   const rows = await rpcAllRows('get_executed_trades', uid)
   return rows.map((t) => ({
     id: String(t.id),
@@ -248,10 +275,7 @@ export async function fetchMyTrades(): Promise<Trade[]> {
 
 /** The signed-in owner's allocations — all of them (paged past the row cap). */
 export async function fetchMyAllocations(): Promise<AllocationRow[]> {
-  const sb = getSupabaseClient()
-  const { data: u } = await sb.auth.getUser()
-  const uid = u.user?.id
-  if (!uid) return []
+  const uid = await signedInUid()
   const rows = await rpcAllRows('get_allocations', uid)
   return rows.map((a) => ({
     id: String(a.id),

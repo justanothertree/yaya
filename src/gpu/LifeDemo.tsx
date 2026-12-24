@@ -167,7 +167,7 @@ export function LifeDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <button className="btn" onClick={act.toggle} aria-pressed={running}>
+          <button className="btn" onClick={act.toggle}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
           <button className="btn btn-ghost" onClick={act.step} disabled={running}>

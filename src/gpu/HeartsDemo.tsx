@@ -32,6 +32,7 @@ import { MatchChallenge } from '../lab/matches/MatchChallenge'
 import { useSignedIn } from '../lab/matches/useSignedIn'
 import { otherName } from '../lab/matches/words'
 import { myHidden } from '../lab/matches/cloud'
+import { Fan } from './Fan'
 
 type Phase = 'pass' | 'play' | 'between' | 'over'
 const LEVEL_NAMES: Record<Level, string> = { easy: 'Easy', fair: 'Fair', hard: 'Hard' }
@@ -342,7 +343,7 @@ function HeartsAlone() {
         </div>
       </div>
 
-      <div
+      <Fan
         className="ht-hand"
         role="group"
         aria-label="Your hand. Left and right arrows move along it; Enter plays a card, or picks it to pass."
@@ -375,7 +376,7 @@ function HeartsAlone() {
             </button>
           )
         })}
-      </div>
+      </Fan>
       <div className="lab-controls">
         {phase === 'pass' && (
           <button className="btn" onClick={pass} disabled={way !== 'hold' && chosen.length !== 3}>
@@ -534,7 +535,7 @@ function HeartsMatch({ lm }: { lm: LabMatch }) {
   return (
     <div className={`lab-keys ht-room is-${saved.felt}`}>
       <MatchBar lm={lm} sides={['the first to pass', 'the second']} />
-      <div className="dice-scores ht-scores">
+      <div className="dice-scores ht-scores is-named">
         {[at, (at + 1) % 4, (at + 2) % 4, (at + 3) % 4].map((seat) => (
           <div
             key={seat}
@@ -594,7 +595,7 @@ function HeartsMatch({ lm }: { lm: LabMatch }) {
         </div>
       )}
       {cards && g.phase !== 'over' && lm.view?.status !== 'finished' && (
-        <div
+        <Fan
           className="ht-hand"
           role="group"
           aria-label={passing ? 'Your hand: pick three to pass' : 'Your hand'}
@@ -621,7 +622,7 @@ function HeartsMatch({ lm }: { lm: LabMatch }) {
               </button>
             )
           })}
-        </div>
+        </Fan>
       )}
       {passing && (
         <div className="lab-controls">

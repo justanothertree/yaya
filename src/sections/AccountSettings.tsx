@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   cameFromPasswordReset,
   getSessionUser,
@@ -11,6 +11,7 @@ import {
 import { previewMember, PREVIEW_ME, PREVIEW_GROUPS } from '../dev/previewMember'
 import { hasFinanceSupabaseEnv } from '../finance/env'
 import { getSupabaseClient } from '../finance/client'
+import { read } from '../lib/read'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { site } from '../config/site'
 import { VisibilityPicker } from '../components/VisibilityPicker'
@@ -22,6 +23,12 @@ import { showToast } from '../circuit/toast'
 import { YourCopy } from '../chronicle/YourCopy'
 import { PhoneAlertsCard } from '../notify/PhoneAlertsCard'
 import { Toast } from '../circuit/ui/Toast'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
+import { loadMyCircuits, loadMyDetails } from './accountReads'
+import { loadPublishing, publishingChanged } from '../profile/profileReads'
+import { useRead } from '../lib/useRead'
+import { followHere } from '../nav/followHere'
+import { readNicknames, maySaveNicknames, type NicknamesRead } from './nicknamesRead'
 import {
   backupName,
   backupSays,
@@ -31,6 +38,9 @@ import {
   myBackupCounts,
   restoreBackup,
 } from '../backup'
+import { notKept, notKeptLines, subscribeNotKept } from '../library/notKept'
+import { slotKey } from '../library/kept'
+import { localSlots } from '../library/cloud'
 
 function normalizeError(err: unknown): string {
   if (!err) return 'Unknown error'
@@ -208,7 +218,14 @@ function HandleRow({
         Cancel
       </button>
       {(err || localProblem) && (
-        <span className="muted" style={{ fontSize: '0.75rem', color: 'var(--danger, #e5484d)' }}>
+        /* ⚠️ SAID ALOUD, NOT ONLY DRAWN: the server's refusal arrives after Save and interrupts
+           (alert); a rule broken mid-word is said when the typing pauses (status), or every
+           keystroke under two characters would cut the screen reader off */
+        <span
+          className="muted"
+          role={err ? 'alert' : 'status'}
+          style={{ fontSize: '0.75rem', color: 'var(--danger, #e5484d)' }}
+        >
           {err ?? localProblem}
         </span>
       )}
@@ -231,13 +248,29 @@ type MyProfile = {
   zelle: string | null
 }
 
-function MemberProfileCard({ canFinance }: { canFinance: boolean }) {
+/** exported for its test (AccountSettings.reads.test.tsx) */
+export function MemberProfileCard({
+  canFinance,
+  onRenamed,
+}: {
+  canFinance: boolean
+  /** the handle row saved a new handle — the page's link to your page follows it */
+  onRenamed?: (name: string) => void
+}) {
   const sb = useMemo(() => getSupabaseClient(), [])
   /* opened by hand this visit. Not persisted, because once anything is filled in `hasSerious`
      keeps the block open by itself — and an empty section that stays expanded forever because
      you once tapped a button is just the open fields again, slower. */
   const [opened, setOpened] = useState(false)
   const [form, setForm] = useState<MyProfile | null>(null)
+  /**
+   * ⚠️ A FAILED READ IS NOT "NOT A MEMBER". It used to hide this card exactly as for somebody with
+   * no profile row, so a blip took your details off the page with nothing said. And it saves
+   * nothing while failed: there is no form to save from until a read has answered.
+   */
+  const [failed, setFailed] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const [detailsTry, setDetailsTry] = useState(0)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -262,17 +295,32 @@ function MemberProfileCard({ canFinance }: { canFinance: boolean }) {
       })
       return
     }
-    void (async () => {
-      try {
-        const { data } = await sb.rpc('get_my_profile')
-        const row = Array.isArray(data) ? data[0] : data
-        if (row) setForm(row as MyProfile)
-      } catch {
-        // no profile = not a member yet; hide the card
-      }
-    })()
-  }, [sb])
+    let live = true
+    void loadMyDetails<MyProfile>(sb).then((r) => {
+      if (!live) return
+      setRetrying(false)
+      setFailed(!r.ok)
+      /* no profile row = not a member yet, which hides the card: that one is a real answer */
+      if (r.ok && r.data) setForm(r.data)
+    })
+    return () => {
+      live = false
+    }
+  }, [sb, detailsTry])
 
+  if (!form && failed)
+    return (
+      <div className="card">
+        <CouldNotLoad
+          what="your info"
+          onRetry={() => {
+            setRetrying(true)
+            setDetailsTry((n) => n + 1)
+          }}
+          retrying={retrying}
+        />
+      </div>
+    )
   if (!form) return null
 
   const set = (k: keyof MyProfile, v: string) => setForm((f) => (f ? { ...f, [k]: v } : f))
@@ -330,7 +378,10 @@ function MemberProfileCard({ canFinance }: { canFinance: boolean }) {
           <HandleRow
             sb={sb}
             username={form.username}
-            onRenamed={(name) => setForm((f) => (f ? { ...f, username: name } : f))}
+            onRenamed={(name) => {
+              setForm((f) => (f ? { ...f, username: name } : f))
+              onRenamed?.(name)
+            }}
           />
         )}
       </div>
@@ -396,14 +447,14 @@ function MemberProfileCard({ canFinance }: { canFinance: boolean }) {
              row and a quiet opt-in ends up looking like the primary action on the page */
           style={{ marginTop: '1rem', opacity: 0.75, justifySelf: 'start' }}
         >
-          ＋ Add contact &amp; payment details
+          ＋ More about you (optional)
         </button>
       )}
 
       {(canFinance || hasSerious || opened) && (
         <>
           <div className="muted" style={sectionLabel}>
-            {canFinance ? 'Investments details' : 'Contact & payment details'}
+            {canFinance ? 'Investments details' : 'More about you'}
           </div>
           <p className="muted" style={{ margin: '0 0 0.5rem', fontSize: '0.78rem' }}>
             {/* ⚠️ "nobody else sees these" would be a lie, and it is the exact lie you must not
@@ -444,12 +495,16 @@ function MemberProfileCard({ canFinance }: { canFinance: boolean }) {
         </>
       )}
 
-      {notice && (
-        <p className="muted" style={{ margin: 0 }}>
-          {notice}
+      {/* live regions, so a save's answer is heard as well as drawn. The status line is here
+          before it has anything to say and the alert is not — see the password form for why */}
+      <p className="muted said-line" role="status" style={{ margin: 0 }}>
+        {notice || null}
+      </p>
+      {error && (
+        <p role="alert" style={{ margin: 0, color: 'var(--accent-2)', fontSize: '0.85rem' }}>
+          {error}
         </p>
       )}
-      {error && <p style={{ margin: 0, color: 'var(--accent-2)', fontSize: '0.85rem' }}>{error}</p>}
       <button
         className="btn"
         type="submit"
@@ -498,6 +553,13 @@ function SnakeVisibility() {
   const [tier, setTier] = useState<VisibilityTier | null>(null)
   const [handles, setHandles] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  /**
+   * ⚠️ A FAILED READ IS NOT "NOTHING CLAIMED" (the Supabase failure audit, AccountSettings:510).
+   * It hid this control outright, so a member whose old handles say who they are could not see
+   * or change who may learn that — the one setting here about a privacy choice already made.
+   */
+  const [failed, setFailed] = useState(false)
+  const [ask, setAsk] = useState(0)
 
   useEffect(() => {
     if (previewMember) {
@@ -506,19 +568,27 @@ function SnakeVisibility() {
       return
     }
     let live = true
-    void getSupabaseClient()
-      .rpc('my_snake_handles')
-      .then(({ data }) => {
-        if (!live || !data) return
-        const rows = data as { player_name: string; visibility: VisibilityTier }[]
-        setHandles(rows.map((r) => r.player_name))
-        setTier(rows[0]?.visibility ?? 'friends')
-      })
+    void read<{ player_name: string; visibility: VisibilityTier }[]>(
+      getSupabaseClient().rpc('my_snake_handles'),
+    ).then((r) => {
+      if (!live) return
+      setFailed(!r.ok)
+      if (!r.ok) return
+      setHandles(r.data.map((x) => x.player_name))
+      setTier(r.data[0]?.visibility ?? 'friends')
+    })
     return () => {
       live = false
     }
-  }, [])
+  }, [ask])
 
+  if (failed)
+    return (
+      <CouldNotLoad
+        what="your Snake handles and who can tell they are you"
+        onRetry={() => setAsk((n) => n + 1)}
+      />
+    )
   // nothing claimed yet means nothing to decide about
   if (!tier || handles.length === 0) return null
 
@@ -630,35 +700,75 @@ function ClaimSnakeName() {
   )
 }
 
+/** my own row's three names, or `{ ok: false }` — a throw is a failed read like any other */
+async function fetchNicknames(sb: SupabaseClient): Promise<NicknamesRead> {
+  try {
+    const { data: auth } = await sb.auth.getSession()
+    const me = auth.session?.user.id ?? null
+    if (!me) return readNicknames({ data: null, error: null }, null)
+    /* pinned to `me` rather than `.limit(1)`: an admin can read every row — see nicknamesRead.ts */
+    return readNicknames(
+      await sb
+        .from('profiles')
+        .select('user_id,nickname,circuit_nickname,snake_nickname')
+        .eq('user_id', me)
+        .maybeSingle(),
+      me,
+    )
+  } catch (error) {
+    return readNicknames({ data: null, error }, null)
+  }
+}
+
 function NicknamesCard() {
   const sb = useMemo(() => getSupabaseClient(), [])
   const [nickname, setNickname] = useState('')
   const [circuitNickname, setCircuitNickname] = useState('')
   const [snakeNickname, setSnakeNickname] = useState('')
+  /* ⚠️ THE BOXES ARE ONLY KNOWN AFTER A READ THAT SUCCEEDED, and Save names waits for one — it
+     sends all three, and a blank is stored as "no name", so boxes left empty by a failed read
+     would erase the names they failed to show. See nicknamesRead.ts. The workbench has no
+     session, so it starts from three blank boxes the way it always did. */
+  const [read, setRead] = useState<NicknamesRead | null>(
+    previewMember
+      ? { ok: true, names: { nickname: '', circuitNickname: '', snakeNickname: '' } }
+      : null,
+  )
+  const [retrying, setRetrying] = useState(false)
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [err, setErr] = useState<string | null>(null)
 
+  /* the setters are stable, so this is too, and the effect can name it */
+  const take = useCallback((r: NicknamesRead) => {
+    setRead(r)
+    if (!r.ok) return
+    setNickname(r.names.nickname)
+    setCircuitNickname(r.names.circuitNickname)
+    setSnakeNickname(r.names.snakeNickname)
+  }, [])
+
   useEffect(() => {
-    void sb
-      .from('profiles')
-      .select('nickname,circuit_nickname,snake_nickname')
-      .limit(1)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (!data) return
-        const d = data as {
-          nickname: string | null
-          circuit_nickname: string | null
-          snake_nickname: string | null
-        }
-        setNickname(d.nickname ?? '')
-        setCircuitNickname(d.circuit_nickname ?? '')
-        setSnakeNickname(d.snake_nickname ?? '')
-      })
-  }, [sb])
+    if (previewMember) return
+    let alive = true
+    void fetchNicknames(sb).then((r) => {
+      if (alive) take(r)
+    })
+    return () => {
+      alive = false
+    }
+  }, [sb, take])
+
+  async function retry() {
+    setRetrying(true)
+    take(await fetchNicknames(sb))
+    setRetrying(false)
+  }
+
+  const canSave = maySaveNicknames(read, state === 'saving')
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
+    if (!canSave) return
     setState('saving')
     setErr(null)
     const { error } = await sb.rpc('set_my_nicknames', {
@@ -703,23 +813,51 @@ function NicknamesCard() {
       <p className="muted" style={{ margin: 0, fontSize: '0.8rem', opacity: 0.75 }}>
         Looking for your @handle? It is the unique one, up under <strong>Your info</strong>.
       </p>
-      {field('Nickname', 'Used anywhere you have no more specific name.', nickname, setNickname)}
-      {field(
-        'In the Circuit',
-        'How you appear on the board, feed and charts.',
-        circuitNickname,
-        setCircuitNickname,
+      {/* no boxes at all until the names are known: an empty box says "none set", which is the
+          one thing a failed read must not say */}
+      {read === null ? (
+        <p className="muted" style={{ margin: 0 }}>
+          Loading your nicknames…
+        </p>
+      ) : !read.ok ? (
+        <CouldNotLoad what="your nicknames" onRetry={() => void retry()} retrying={retrying} />
+      ) : (
+        <>
+          {field(
+            'Nickname',
+            'Used anywhere you have no more specific name.',
+            nickname,
+            setNickname,
+          )}
+          {field(
+            'In the Circuit',
+            'How you appear on the board, feed and charts.',
+            circuitNickname,
+            setCircuitNickname,
+          )}
+          {field(
+            'On the Snake leaderboard',
+            'Your arcade handle.',
+            snakeNickname,
+            setSnakeNickname,
+          )}
+        </>
       )}
-      {field('On the Snake leaderboard', 'Your arcade handle.', snakeNickname, setSnakeNickname)}
       <SnakeVisibility />
       <ClaimSnakeName />
       {err && (
-        <p className="muted" style={{ margin: 0, color: 'var(--accent-2)', fontSize: '0.85rem' }}>
+        <p
+          className="muted"
+          role="alert"
+          style={{ margin: 0, color: 'var(--accent-2)', fontSize: '0.85rem' }}
+        >
           {err}
         </p>
       )}
       <div>
-        <button className="btn" type="submit" disabled={state === 'saving'}>
+        {/* `save` asks the same question, so it holds however the form is submitted — Enter in
+            any box in this card submits it, ClaimSnakeName's included */}
+        <button className="btn" type="submit" disabled={!canSave}>
           {state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved ✓' : 'Save names'}
         </button>
       </div>
@@ -787,9 +925,14 @@ function CircuitNickname({
   )
 }
 
-function CircuitsCard() {
+/** exported for its test (AccountSettings.reads.test.tsx) */
+export function CircuitsCard() {
   const sb = useMemo(() => getSupabaseClient(), [])
   const [rows, setRows] = useState<CircuitRow[] | null>(null)
+  /** ⚠️ a failed read is not "You're not in a circuit yet", which is what it used to say */
+  const [failed, setFailed] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const [circuitsTry, setCircuitsTry] = useState(0)
 
   useEffect(() => {
     if (previewMember) {
@@ -806,9 +949,32 @@ function CircuitsCard() {
       )
       return
     }
-    void sb.rpc('my_circuits').then(({ data }) => setRows((data as CircuitRow[]) ?? []))
-  }, [sb])
+    let live = true
+    void loadMyCircuits<CircuitRow>(sb).then((r) => {
+      if (!live) return
+      setRetrying(false)
+      setFailed(!r.ok)
+      if (r.ok) setRows(r.data)
+    })
+    return () => {
+      live = false
+    }
+  }, [sb, circuitsTry])
 
+  if (rows === null && failed)
+    return (
+      <article className="card" style={{ display: 'grid', gap: '0.7rem' }}>
+        <h3 style={{ margin: 0 }}>Your circuits &amp; friends</h3>
+        <CouldNotLoad
+          what="your circuits"
+          onRetry={() => {
+            setRetrying(true)
+            setCircuitsTry((n) => n + 1)
+          }}
+          retrying={retrying}
+        />
+      </article>
+    )
   if (rows === null) return null
 
   return (
@@ -836,7 +1002,13 @@ function CircuitsCard() {
                 borderRadius: 8,
               }}
             >
-              <strong>{c.name}</strong>
+              {/* ⚠️ A CIRCUIT'S NAME HAS NO LENGTH LIMIT AND NEEDS NO SPACE, and its owner picks it
+                  for everybody in it. Unbreakable, it set the least width of this row, so of the
+                  page's one `1fr` column — every card on Account ran past a phone's right edge
+                  and was cut off there. `anywhere`, not `break-word`: only `anywhere` lowers the
+                  least width a column is sized from. It breaks a word only when nothing else
+                  fits, so an ordinary name wraps as before. */}
+              <strong style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{c.name}</strong>
               <span className="muted" style={{ fontSize: '0.78rem' }}>
                 {c.member_count} member{c.member_count === 1 ? '' : 's'} ·{' '}
                 {c.is_owner ? 'owner' : c.role}
@@ -961,6 +1133,12 @@ function PicturesCard() {
 function BackupCard() {
   const [busy, setBusy] = useState(false)
   const file = useRef<HTMLInputElement>(null)
+  /* what the account would not take, as the sync was told — see library/notKept.ts. ⚠️ Only what
+     is still HERE: "in this browser, not on your account" about a deleted picture is false twice.
+     Paint asks its gallery; this page covers every kind, so it asks every store (localSlots). */
+  const off = useSyncExternalStore(subscribeNotKept, notKept, notKept)
+  const here = localSlots()
+  const offLines = notKeptLines(off.filter((i) => here.has(slotKey(i.kind, i.name))))
   const mine = makeBackup()
   /* ⚠️ one function answers both — see backupSays: a list of kinds typed into the JSX cannot be
      kept level with a list of kinds summed here, and for minions and park records it was not */
@@ -1019,6 +1197,14 @@ function BackupCard() {
         These follow your account now — sign in anywhere and they come with you. A file is the copy
         that survives losing the account.
       </p>
+      {/* ⚠️ THE EXCEPTIONS TO THE SENTENCE ABOVE, by name. "These follow your account" is untrue
+          of anything the account would not take, and this card is the one place that covers
+          every kind — and has, two lines down, the button that makes a copy of exactly these. */}
+      {offLines.map((line) => (
+        <p key={line} className="muted backup-off" role="status">
+          {line}
+        </p>
+      ))}
       {/**
        * ⚠️ WHAT THIS FILE DOES NOT HOLD, said here rather than nowhere. "The copy that survives
        * losing the account" was true of everything on the account when it was written. Chronicle
@@ -1102,27 +1288,23 @@ function BackupCard() {
  * ⚠️ IT SAYS WHAT CHANGES, in the words of the thing that changes. Not "make profile public"
  * — what actually happens is that the blocks you already marked "Anyone" stop meaning "any
  * member" and start meaning anyone at all, which is a sentence somebody can act on.
+ *
+ * ⚠️ AND IT IS ONLY OFFERED TO AN ACCOUNT THAT MAY USE IT. `get_public_profile` opens a page only
+ * while `may_publish_a_page` admits its owner — the admin alone, today — and the switch never
+ * asked, so every member could flip it, read "Your page is live" and "● Live to anyone with the
+ * link", and hand out a link that showed a stranger "This page is not published". So it asks
+ * `may_i_publish_a_page` beside the flag (loadPublishing). A member it does not admit is told so
+ * in one line; one who already flipped it keeps the way back, because a flag left on is a page
+ * that opens by itself the day publishing does. A failed read says so and offers neither, since
+ * "may publish" is the one answer a read that did not arrive must never give.
  */
-function PublishCard() {
-  const [on, setOn] = useState<boolean | null>(null)
+export function PublishCard({ username }: { username: string | null }) {
+  /* ⚠️ The workbench has no session, so both reads would fail there; it is left unasked, and the
+     card is only its heading and the link to your page. */
+  const page = useRead(() => (previewMember ? null : loadPublishing(getSupabaseClient())), [])
+  /** what the switch last answered — newer than the read, so it wins */
+  const [flipped, setFlipped] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
-  const [missing, setMissing] = useState(false)
-
-  useEffect(() => {
-    let live = true
-    void getSupabaseClient()
-      .rpc('get_my_public_page')
-      .then(({ data, error }) => {
-        if (!live) return
-        /* the migration has not been run — say so rather than drawing a switch that does
-           nothing, which is the failure this whole page keeps being about */
-        if (error) setMissing(true)
-        else setOn(data === true)
-      })
-    return () => {
-      live = false
-    }
-  }, [])
 
   const flip = async (next: boolean) => {
     setBusy(true)
@@ -1132,18 +1314,106 @@ function PublishCard() {
       showToast('Could not change that — ' + error.message)
       return
     }
-    setOn(data === true)
-    showToast(data === true ? 'Your page is live' : 'Your page is members-only again')
+    setFlipped(data === true)
+    /* the profile's own readers of this switch are open beside this card on the canvas */
+    publishingChanged()
+    showToast(data === true ? 'Your page is live' : 'Your page is members-only')
   }
 
-  if (missing || on === null) return null
+  /**
+   * ⚠️ THE DOOR TO THE PAGE THIS CARD IS ABOUT. The card told you to open your own page and
+   * nothing on Account linked there — PublishCard only ever read WHETHER it is published, so it
+   * did not know whose it was. The handle is the page's, which follows a rename made on it (see
+   * AccountSettings).
+   *
+   * ⚠️ FOLLOWED THROUGH followHere, NOT LEFT TO THE BROWSER. On the canvas Account and your page
+   * are windows side by side and the bar still names the page from the last press, so a plain
+   * link to it is no navigation at all: a closed page window stayed closed and an open one off the
+   * screen stayed off it. followHere tells App on every press, as a nav tab does.
+   *
+   * ⚠️ AND IT DOES NOT WAIT FOR THAT READ. Your page exists whether or not this card has heard
+   * back about publishing it, or about whether you may, so the link stands on its own while
+   * those reads are out, when they failed, and when the switch is not yours to use.
+   *
+   * ⚠️ WHICH IS WHY IT SITS DIRECTLY UNDER THE HEADING, IN EVERY STATE. It was last, after the
+   * switch, so when a slow read answered "members only" the sentence and the switch row went in
+   * between the heading and the link — the link moved down and Publish my page arrived where it
+   * had been. On a wide screen that sentence is one line, and by the stylesheet's sizes the button
+   * covered the lower part of the old link: a press meant for View my page could publish the page.
+   * The loading card is now the start of every answered one, so a read answering adds only below
+   * the link (AccountSettings.reads.test.tsx asks exactly that).
+   */
+  const mine = username ? '#profile?u=' + encodeURIComponent(username) : null
+  const view = mine ? (
+    <a
+      className="btn btn-ghost"
+      href={mine}
+      onClick={(e) => followHere(mine, e)}
+      style={{ justifySelf: 'start' }}
+    >
+      View my page
+    </a>
+  ) : null
+
+  if (page.state === 'failed')
+    return (
+      <article className="card" style={{ display: 'grid', gap: 10 }}>
+        <h3 style={{ margin: 0 }}>Your page</h3>
+        {view}
+        <CouldNotLoad
+          what="who your page is open to"
+          onRetry={page.retry}
+          retrying={page.retrying}
+        />
+      </article>
+    )
+  if (page.state !== 'ok')
+    return (
+      view && (
+        <article className="card" style={{ display: 'grid', gap: 10 }}>
+          <h3 style={{ margin: 0 }}>Your page</h3>
+          {view}
+        </article>
+      )
+    )
+  const on = flipped ?? page.data.on
+  const { may } = page.data
+
+  if (!may)
+    return (
+      <article className="card" style={{ display: 'grid', gap: 10 }}>
+        <h3 style={{ margin: 0 }}>Your page</h3>
+        {view}
+        <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+          Pages can’t be opened to people without an account yet.
+        </p>
+        {on && (
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button className="btn" type="button" disabled={busy} onClick={() => void flip(false)}>
+              {busy ? '…' : 'Make it members-only'}
+            </button>
+            <span className="muted" style={{ fontSize: '0.78rem' }}>
+              Yours is set to open once they can.
+            </span>
+          </div>
+        )}
+      </article>
+    )
 
   return (
     <article className="card" style={{ display: 'grid', gap: 10 }}>
       <h3 style={{ margin: 0 }}>Your page</h3>
+      {view}
       <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+        {/* ⚠️ "what you set to Anyone", not "the blocks": your activity reaches a stranger too
+            when it is set to Anyone (get_public_activity), which this used to say it never did.
+            ⚠️ AND NOT "ONLY" (found in review): get_public_profile also hands a stranger your
+            first name, the date you joined (member_since, under the page's heading), your Snake
+            best and how many films you have rated, with no setting consulted — so the sentence
+            names them rather than understating who sees what. The join date was missed the first
+            time (found in the second review). */}
         {on
-          ? 'Anyone with the link can open your page. They see only the blocks set to “Anyone”; the guestbook and your activity stay between members.'
+          ? 'Anyone with the link can open your page. They see your name, when you joined, your Snake best and how many films you’ve rated, plus what you set to “Anyone”; the guestbook stays between members.'
           : 'Members only. Turn this on and “Anyone” starts meaning anyone at all.'}
       </p>
       <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1164,13 +1434,51 @@ function PublishCard() {
 }
 
 // ── Account & security: login email + password ─────────────────────────────
-export function AccountSettings({ canFinance = false }: { canFinance?: boolean } = {}) {
+export function AccountSettings({
+  canFinance = false,
+  username,
+  onRenamed,
+}: {
+  canFinance?: boolean
+  /**
+   * your handle, for the link to your own page — the one the menu's My profile uses. REQUIRED, so
+   * a call site that forgets it fails the typecheck instead of silently drawing no link.
+   */
+  username: string | null
+  /** the handle row on this page saved this handle, as the server confirmed it — the app's copy is
+      out of date, and takes this one as it comes (see useMe) */
+  onRenamed: (name: string) => void
+}) {
   const financeEnabled = hasFinanceSupabaseEnv()
+
+  /**
+   * ⚠️ A RENAME MADE HERE, WHICH THE `username` PROP DOES NOT KNOW ABOUT YET. The app read your
+   * handle at sign-in and never again, and the handle row is three cards above the link to your
+   * page — so renaming and then pressing View my page went to the handle you had just given up, and
+   * your own page said "No member named …". The link takes the new one at once, without waiting on
+   * a read that can fail — and so does the app: `onRenamed` hands it the confirmed handle, so the
+   * menu's My profile and the next visit to this page agree even when its read after that fails.
+   */
+  const [renamed, setRenamed] = useState<string | null>(null)
+  const handle = renamed ?? username
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /**
+   * What the password form last answered, drawn INSIDE that form.
+   *
+   * ⚠️ IT WAS THE PAGE'S SHARED NOTICE, WHICH IS DRAWN ONCE, UNDER THE SIGN-IN EMAIL FORM. That is
+   * beside the password form in the ordinary layout and ten cards below it on a reset arrival,
+   * where the form is moved to the top: "Passwords do not match." landed off screen with the
+   * button back to Update password and nothing changed near it — in the one flow where giving up
+   * leaves the forgotten password in force. Its own state, so the email form's answer is not
+   * dragged to the top with it; and a live region, so it is heard as well.
+   */
+  const [pwSaid, setPwSaid] = useState<{ ok: boolean; text: string; n: number } | null>(null)
+  /** one number per answer, so the same refusal twice is two alerts and not one unchanged line */
+  const pwTries = useRef(0)
 
   const [currentEmail, setCurrentEmail] = useState<string>('')
   const [newEmail, setNewEmail] = useState<string>('')
@@ -1272,6 +1580,7 @@ export function AccountSettings({ canFinance = false }: { canFinance?: boolean }
     e.preventDefault()
     setError(null)
     setNotice(null)
+    setPwSaid(null)
     const email = newEmail.trim()
     if (!email.includes('@')) {
       setError('Please enter a valid email address.')
@@ -1292,26 +1601,20 @@ export function AccountSettings({ canFinance = false }: { canFinance?: boolean }
     e.preventDefault()
     setError(null)
     setNotice(null)
-    if (!newPassword || !confirmPassword) {
-      setError('Enter your new password twice.')
-      return
-    }
-    if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters.')
-      return
-    }
-    if (newPassword !== confirmPassword) {
-      setError('Passwords do not match.')
-      return
-    }
+    setPwSaid(null)
+    const say = (ok: boolean, text: string) => setPwSaid({ ok, text, n: ++pwTries.current })
+    const refuse = (text: string) => say(false, text)
+    if (!newPassword || !confirmPassword) return refuse('Enter your new password twice.')
+    if (newPassword.length < 8) return refuse('Password must be at least 8 characters.')
+    if (newPassword !== confirmPassword) return refuse('Passwords do not match.')
     setSaving(true)
     try {
       await updateUserPassword(newPassword)
       setNewPassword('')
       setConfirmPassword('')
-      setNotice('Password updated.')
+      say(true, 'Password updated.')
     } catch (err) {
-      setError(normalizeError(err))
+      refuse(normalizeError(err))
     } finally {
       setSaving(false)
     }
@@ -1320,6 +1623,7 @@ export function AccountSettings({ canFinance = false }: { canFinance?: boolean }
   async function handleSignOut() {
     setError(null)
     setNotice(null)
+    setPwSaid(null)
     setSaving(true)
     try {
       await signOut()
@@ -1363,6 +1667,27 @@ export function AccountSettings({ canFinance = false }: { canFinance?: boolean }
         placeholder="••••••••"
         disabled={saving}
       />
+      {/* ⚠️ TWO ELEMENTS, AND THEY ARRIVE DIFFERENTLY ON PURPOSE. An alert is read out when it
+          is added to the page, so the refusal is drawn only when there is one — and keyed on the
+          try, because the checks above answer in the same event that cleared the last answer:
+          the same mismatch twice was the same node with the same words, and the second press
+          said nothing. A status is the other way round: a polite region that arrives already
+          holding its words is often missed entirely (Toast.tsx keeps its region mounted for
+          this), so this line is on the page from the start and only its words change. Empty, it
+          takes no room: see .said-line in index.css. */}
+      <p className="muted said-line" role="status" style={{ margin: 0 }}>
+        {pwSaid?.ok === true ? pwSaid.text : null}
+      </p>
+      {pwSaid?.ok === false && (
+        <p
+          key={pwSaid.n}
+          className="muted"
+          role="alert"
+          style={{ margin: 0, color: 'var(--accent-2)' }}
+        >
+          {pwSaid.text}
+        </p>
+      )}
       <button className="btn" type="submit" disabled={saving || !canSubmitPassword}>
         {saving ? 'Saving…' : 'Update password'}
       </button>
@@ -1412,12 +1737,18 @@ export function AccountSettings({ canFinance = false }: { canFinance?: boolean }
         <>
           {resetting && passwordCard}
 
-          <MemberProfileCard canFinance={canFinance} />
+          <MemberProfileCard
+            canFinance={canFinance}
+            onRenamed={(name) => {
+              setRenamed(name)
+              onRenamed(name)
+            }}
+          />
 
           <NicknamesCard />
           <CircuitsCard />
           <CirclesCard />
-          <PublishCard />
+          <PublishCard username={handle} />
           {/* renders nothing until there is a key and a browser that can take alerts — see the
               card's own note */}
           <PhoneAlertsCard />
@@ -1451,15 +1782,17 @@ export function AccountSettings({ canFinance = false }: { canFinance?: boolean }
 
           {!resetting && passwordCard}
 
+          {/* the sign-in email form's answer, and a failed sign-out's — the password form
+              draws its own (see pwSaid) */}
           {(notice || error) && (
             <article className="card" style={{ display: 'grid', gap: 8 }}>
               {notice && (
-                <p className="muted" style={{ margin: 0 }}>
+                <p className="muted" role="status" style={{ margin: 0 }}>
                   {notice}
                 </p>
               )}
               {error && (
-                <p className="muted" style={{ margin: 0, color: 'var(--accent-2)' }}>
+                <p className="muted" role="alert" style={{ margin: 0, color: 'var(--accent-2)' }}>
                   {error}
                 </p>
               )}
@@ -1470,8 +1803,14 @@ export function AccountSettings({ canFinance = false }: { canFinance?: boolean }
             className="card"
             style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}
           >
-            <span style={{ fontSize: '0.9rem' }}>
-              Signed in as <strong>{currentEmail || 'Unknown'}</strong>
+            {/* ⚠️ AN EMAIL ADDRESS IS ONE UNBREAKABLE RUN: neither '.' nor '@' is a place a line
+                may break. A long one set this card's least width, and so the width of the page's
+                one `1fr` column — at 320px every card on Account ran past the right edge and
+                was cut off there, Sign out included. `anywhere` and not `break-word`, for the
+                reason on the circuit's name above. */}
+            <span style={{ fontSize: '0.9rem', minWidth: 0 }}>
+              Signed in as{' '}
+              <strong style={{ overflowWrap: 'anywhere' }}>{currentEmail || 'Unknown'}</strong>
             </span>
             <button
               className="btn"

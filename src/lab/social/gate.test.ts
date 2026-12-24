@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { labShareAllowed, isToyId, onToysNow } from './gate'
+import { isPeerId, isToyId, labFacts, labShareAllowed, labWhere, onToysNow } from './gate'
 
 const friends = new Set(['ann', 'bo', 'cy'])
 const call = (over: Partial<Parameters<typeof labShareAllowed>[0]> = {}) =>
@@ -68,5 +68,117 @@ describe('who is drawn on a toy (onToysNow)', () => {
   it('keeps what it was given', () => {
     expect(onToysNow(lab, roster, true)[0]).toBe(lab[0])
     expect(onToysNow(undefined, roster, true)).toEqual([])
+  })
+})
+
+/*
+ * Whom you follow, on the wire (Evan, 26 Nov 2026: "a leader can see who is following them"). A
+ * `where` reaches everybody on the call's channel, so who may learn "Bo follows Ann" is decided by
+ * WHEN Bo's browser says it — and the world's shape is: only while Bo's own gate is open (everyone
+ * there is Bo's friend) and Ann's latest `where` names a toy (so hers was open when she said it).
+ */
+describe('whom you follow, as your `where` says it (labWhere)', () => {
+  const routes = ['lab', 'paint']
+  const leaders = [
+    ['nobody heard', undefined],
+    ['on another page', { route: 'paint' }],
+    ['on the Lab, no toy said', { route: 'lab' }],
+    ['showing a toy', { route: 'lab', sub: 'chess' }],
+  ] as const
+  /* the toy as main's announceHere said it, before `fol` existed: `route === 'lab' && allowed ?
+     currentToy() : null`, and `sub` only when that named one */
+  const mainSub = (route: string, allowed: boolean, toy: string | null) =>
+    route === 'lab' && allowed ? toy : null
+  const cases = routes.flatMap((route) =>
+    [true, false].flatMap((allowed) =>
+      ['swarm', null].flatMap((toy) =>
+        ['ann', null].flatMap((following) =>
+          leaders.map(([shape, leader]) => ({ route, allowed, toy, following, shape, leader })),
+        ),
+      ),
+    ),
+  )
+  it('says your toy exactly as before, whatever you follow', () => {
+    expect(cases).toHaveLength(64)
+    for (const c of cases) {
+      const said = labWhere(c)
+      const sub = mainSub(c.route, c.allowed, c.toy)
+      expect([c, said.sub]).toEqual([c, sub ?? undefined])
+    }
+  })
+  it('says whom you follow only beside your toy, and only while they are showing theirs', () => {
+    let told = 0
+    for (const c of cases) {
+      const said = labWhere(c)
+      /* everyone present is my friend (my toy goes out), and the leader's own gate was open when
+         they last spoke (their `where` named a toy) — and I follow somebody */
+      const both = c.route === 'lab' && c.allowed && !!c.toy && c.shape === 'showing a toy'
+      const fol = both && c.following ? c.following : undefined
+      expect([c, said.fol]).toEqual([c, fol])
+      if (fol) told++
+      /* never `fol` without `sub`: a receiver drops one that comes alone, and so must the sender */
+      if (said.fol) expect(said.sub).toBeTruthy()
+    }
+    expect(told).toBe(1)
+  })
+  it('a leader whose gate is shut is a leader whose `where` names no toy, so nobody hears it', () => {
+    /* Ann's gate shut by Cy, a friend of Bo's and not of Ann's: Ann says the Lab and no toy */
+    expect(
+      labWhere({
+        route: 'lab',
+        allowed: true,
+        toy: 'swarm',
+        following: 'ann',
+        leader: { route: 'lab' },
+      }),
+    ).toEqual({
+      sub: 'swarm',
+    })
+  })
+})
+
+describe('whom somebody follows, as a receiver believes it (labFacts)', () => {
+  const known = { sub: 'chess', fol: 'ann' }
+  it('a pointer sample keeps whom somebody follows, as it keeps their toy', () => {
+    expect(labFacts(known, 'bo', 'lab')).toEqual({ sub: 'chess', fol: 'ann' })
+    expect(labFacts({ sub: 'chess' }, 'bo', 'lab')).toEqual({ sub: 'chess' })
+    expect(labFacts(undefined, 'bo', 'lab')).toEqual({})
+    /* a page that is not the Lab has neither, from a pointer or a `where` */
+    expect(labFacts(known, 'bo', 'paint')).toEqual({})
+    expect(labFacts(known, 'bo', 'paint', { sub: 'chess', fol: 'ann' })).toEqual({})
+  })
+  it('a where that names nobody ends the follow it said before', () => {
+    expect(labFacts(known, 'bo', 'lab', { sub: 'chess' })).toEqual({ sub: 'chess' })
+    expect(labFacts(known, 'bo', 'lab', { sub: 'swarm', fol: 'ann' })).toEqual({
+      sub: 'swarm',
+      fol: 'ann',
+    })
+    /* and one that names no toy says neither */
+    expect(labFacts(known, 'bo', 'lab', {})).toEqual({})
+  })
+  it('fol is believed only beside a toy, on the Lab, naming somebody else', () => {
+    const bad: [string, { sub?: unknown; fol?: unknown }][] = [
+      ['no toy', { fol: 'ann' }],
+      ['a toy of the wrong shape', { sub: 'Chess', fol: 'ann' }],
+      ['themselves', { sub: 'chess', fol: 'bo' }],
+      ['65 characters', { sub: 'chess', fol: 'a'.repeat(65) }],
+      ['a number', { sub: 'chess', fol: 7 }],
+      ['an object', { sub: 'chess', fol: { id: 'ann' } }],
+      ['a space', { sub: 'chess', fol: 'a b' }],
+      ['empty', { sub: 'chess', fol: '' }],
+    ]
+    for (const [why, said] of bad) {
+      const got = labFacts(undefined, 'bo', 'lab', said)
+      expect([why, got.fol]).toEqual([why, undefined])
+      /* the toy is believed or not on its own terms, whatever came beside it */
+      expect([why, got.sub]).toEqual([why, isToyId(said.sub) ? said.sub : undefined])
+    }
+    expect(labFacts(undefined, 'bo', 'home', { sub: 'chess', fol: 'ann' })).toEqual({})
+  })
+  it('a peer id off the wire: a member’s uuid, or the dev call’s', () => {
+    for (const ok of ['00000000-0000-0000-0000-000000000002', 'dev-k3x9qa', 'a'.repeat(64)])
+      expect([ok, isPeerId(ok)]).toEqual([ok, true])
+    for (const bad of ['', 'a b', 'a'.repeat(65), '<b>', 'ann\n', 7, null, undefined, {}])
+      expect([bad, isPeerId(bad)]).toEqual([bad, false])
   })
 })

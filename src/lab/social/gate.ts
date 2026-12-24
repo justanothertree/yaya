@@ -15,6 +15,7 @@
  */
 
 import type { RoomKind } from '../../voice/voiceSession'
+import type { PartyHere } from '../../party/party'
 export type { RoomKind }
 export type Refusal =
   | 'no-call'
@@ -50,6 +51,72 @@ export function labShareAllowed(a: {
  */
 export const isToyId = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(v)
+
+/**
+ * Somebody on the call, by id, as it may arrive from somebody else's client: a member's uuid, or
+ * the dev call's `dev-xxxxxx`. Only ever compared with ids the call itself gave, so the shape is
+ * all that is checked.
+ */
+export const isPeerId = (v: unknown): v is string =>
+  typeof v === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(v)
+
+/**
+ * What a `where` may say about the Lab (party.ts's announceHere): the toy, and whom you follow —
+ * the toy only while your own gate allows, and whom you follow only beside it and only while the
+ * one you follow is showing theirs.
+ *
+ * ⚠️ FOLLOW IS TOLD TO THE LEADER, AND THIS IS THE RULE THAT KEEPS IT TO THEM (Evan, 26 Nov 2026:
+ * "a leader can see who is following them"). A `where` reaches the whole channel, so the audience
+ * of `fol` cannot be narrowed at the far end — only by when it is said. Said only beside your toy,
+ * your gate is open: everybody present is YOUR friend. Said only while the leader's own latest
+ * `where` names a toy, THEIR gate was open when they said it: everybody present is theirs too. So
+ * whom you follow reaches only people who are friends of both of you — a Cy who is your friend
+ * and not the leader's never hears it, because the leader's gate is shut while Cy is there and
+ * their `where` names no toy. And the follower's own sentence, "Ann can see that you're
+ * following", is true exactly when this says `fol` (tour.ts's leaderSees asks the same).
+ */
+export function labWhere(a: {
+  route: string
+  /** your Lab's gate (labSocial.allowed) */
+  allowed: boolean
+  /** the toy on your screen */
+  toy: string | null
+  /** whom you follow, or null */
+  following: string | null
+  /** what the one you follow last said of themselves, as the party holds it */
+  leader: Pick<PartyHere, 'route' | 'sub'> | undefined
+}): { sub?: string; fol?: string } {
+  if (a.route !== 'lab' || !a.allowed || !a.toy) return {}
+  const shows = a.leader?.route === 'lab' && !!a.leader.sub
+  return a.following && shows ? { sub: a.toy, fol: a.following } : { sub: a.toy }
+}
+
+/**
+ * The Lab's facts about a sender, from what they said: a `where` (`said`) says them outright, and
+ * a pointer sample (`said` undefined) says neither and keeps what is known — as it keeps their
+ * skin, because a `ptr` arrives fifteen times a second and would otherwise wipe both. A page that
+ * is not the Lab has neither.
+ *
+ * ⚠️ `fol` ONLY BESIDE A TOY, ON THE LAB, NAMING SOMEBODY ELSE: that is the only shape the sender's
+ * own rule (labWhere) produces, and anything else is a client that has been rewritten. And a
+ * `where` without `fol` clears it: that is how a follow stopping arrives.
+ */
+export function labFacts(
+  known: { sub?: string; fol?: string } | undefined,
+  from: string,
+  route: string,
+  said?: { sub?: unknown; fol?: unknown },
+): { sub?: string; fol?: string } {
+  if (route !== 'lab') return {}
+  if (!said)
+    return {
+      ...(known?.sub ? { sub: known.sub } : {}),
+      ...(known?.sub && known.fol ? { fol: known.fol } : {}),
+    }
+  const sub = isToyId(said.sub) ? said.sub : undefined
+  const fol = sub && isPeerId(said.fol) && said.fol !== from ? said.fol : undefined
+  return { ...(sub ? { sub } : {}), ...(fol ? { fol } : {}) }
+}
 
 /**
  * Who to draw on which toy: the people the party says are on a Lab toy, kept only while your own

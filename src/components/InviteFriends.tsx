@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getSupabaseClient } from '../finance/client'
+import { loadSignedIn } from '../sections/accountReads'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 import './InviteFriends.css'
 
 /**
@@ -69,21 +71,21 @@ export function InviteFriends({
    * isn't one. Undefined means "haven't looked yet", which is not the same as signed out.
    */
   const [authed, setAuthed] = useState<boolean | undefined>(undefined)
+  /** ⚠️ and a session read that failed is not "signed out": it hid the button with nothing said */
+  const [authFailed, setAuthFailed] = useState(false)
+  const [authTry, setAuthTry] = useState(0)
 
   useEffect(() => {
     let alive = true
-    void getSupabaseClient()
-      .auth.getSession()
-      .then(({ data }) => {
-        if (alive) setAuthed(!!data.session)
-      })
-      .catch(() => {
-        if (alive) setAuthed(false)
-      })
+    void loadSignedIn(getSupabaseClient()).then((r) => {
+      if (!alive) return
+      setAuthFailed(!r.ok)
+      if (r.ok) setAuthed(r.data)
+    })
     return () => {
       alive = false
     }
-  }, [])
+  }, [authTry])
 
   useEffect(() => {
     if (!open || friends) return
@@ -143,6 +145,8 @@ export function InviteFriends({
     setSent((s) => [...s, username])
   }
 
+  if (authFailed && !authed)
+    return <CouldNotLoad what="your sign-in" onRetry={() => setAuthTry((n) => n + 1)} />
   if (!authed) return null
 
   return (

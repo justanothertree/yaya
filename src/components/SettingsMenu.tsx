@@ -11,6 +11,8 @@ import {
   STATUS_OPTIONS,
   type MyStatus,
 } from '../hooks/presenceStatus'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
+import type { Place, Section } from '../nav/places'
 
 export type Theme = 'light' | 'dark' | 'alt'
 
@@ -48,8 +50,10 @@ export function SettingsMenu({
   isAdmin,
   name,
   email,
-  onAccount,
+  elsewhere,
+  onGo,
   onProfile,
+  profileFailed,
   onAppearance,
   onReportBug,
   onSignIn,
@@ -77,7 +81,13 @@ export function SettingsMenu({
   /** their actual name, once the profile lands — an email address is not a name */
   name: string | null
   email: string | null
-  onAccount: () => void
+  /**
+   * The places this viewer is offered that the desktop strip leaves out — Account, Admin,
+   * Contact — straight from nav/places.ts (`group: 'menu'`), so this menu cannot offer a place
+   * the viewer is not offered, or drop one the strip no longer shows (§30b).
+   */
+  elsewhere: readonly Place[]
+  onGo: (s: Section) => void
   /** opens their own profile page; absent until the username is known */
   /** opens the one dialog that holds colour, background, click and trail */
   onAppearance: () => void
@@ -86,6 +96,8 @@ export function SettingsMenu({
   open: boolean
   onOpenChange: (open: boolean) => void
   onProfile?: () => void
+  /** your profile could not be read, so there is no "My profile" to offer: said, with Retry */
+  profileFailed?: { retry: () => void }
   onSignIn: () => void
   onSignOut: () => void
 }) {
@@ -232,6 +244,9 @@ export function SettingsMenu({
         <span>🐞 Report a bug</span>
         <span className="muted">›</span>
       </button>
+      {authed && !onProfile && profileFailed && (
+        <CouldNotLoad what="your profile" onRetry={profileFailed.retry} />
+      )}
       {authed && onProfile && (
         <button
           className="nav-menu-row"
@@ -241,23 +256,26 @@ export function SettingsMenu({
             onProfile()
           }}
         >
-          <span>🪪 My profile</span>
+          <span>🧑 My profile</span>
           <span className="muted">›</span>
         </button>
       )}
-      {authed && (
+      {elsewhere.map((place) => (
         <button
+          key={place.id}
           className="nav-menu-row"
           role="menuitem"
           onClick={() => {
             setOpen(false)
-            onAccount()
+            onGo(place.id)
           }}
         >
-          <span>👤 Account</span>
+          <span>
+            {place.icon} {place.label}
+          </span>
           <span className="muted">›</span>
         </button>
-      )}
+      ))}
 
       <div className="nav-menu-sep" />
       <div className="nav-menu-label">Make it yours</div>

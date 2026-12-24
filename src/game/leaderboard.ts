@@ -1,6 +1,8 @@
 import type { LeaderboardEntry, TrophyCounts } from './types'
 import { getSupabaseClientOrNull } from '../finance/client'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { nextIdFrom } from './playerId'
+import { transientStatus } from '../lib/read'
 
 const LS_KEY = 'snake.leaderboard.v2'
 const LS_TROPHIES_KEY = 'snake.trophies.v1'
@@ -15,7 +17,7 @@ function sbHeaders(anon: string, extra?: Record<string, string>) {
 }
 
 function envs() {
-  const env = (import.meta as unknown as { env?: Record<string, string> }).env || {}
+  const env = (import.meta.env ?? {}) as Record<string, string | undefined>
   return {
     url: env.VITE_SUPABASE_URL,
     anon: env.VITE_SUPABASE_ANON_KEY,
@@ -81,16 +83,15 @@ export async function getNextPlayerIdNumber(): Promise<number | null> {
   const client = getClient()
   if (client && url && anon) {
     try {
-      const { data } = await client
+      const { data, error } = await client
         .from(playerTable)
         .select('id')
         .order('id', { ascending: false })
         .limit(1)
-      if (Array.isArray(data) && data.length > 0) {
-        const maxId = Number((data[0] as { id: number }).id)
-        if (Number.isFinite(maxId)) return maxId + 1
-      }
-      return 1
+      /* ⚠️ a failed read resolves rather than throws, so it is asked here and not in the catch:
+         it falls through to the REST read, and then to null — never to "1" (see playerId.ts) */
+      const next = nextIdFrom(data, error)
+      if (next != null) return next
     } catch {
       /* fallthrough */
     }
@@ -99,15 +100,7 @@ export async function getNextPlayerIdNumber(): Promise<number | null> {
     try {
       const endpoint = `${url}/rest/v1/${playerTable}?select=id&order=id.desc&limit=1`
       const res = await fetch(endpoint, { headers: sbHeaders(anon) })
-      if (res.ok) {
-        const rows = (await res.json()) as Array<{ id: number }>
-        if (rows.length > 0) {
-          const maxId = Number(rows[0].id)
-          if (Number.isFinite(maxId)) return maxId + 1
-        } else {
-          return 1
-        }
-      }
+      if (res.ok) return nextIdFrom(await res.json(), null)
     } catch {
       /* ignore */
     }
@@ -161,10 +154,43 @@ export function modeKeyFor(settings?: { race?: boolean; tron?: boolean }): Board
 /**
  * What became of a submitted score.
  *
- * `claimed` is the one that needs saying out loud: the name belongs to a member, and only they
- * can post under it. Signed-out play on an unclaimed name still saves normally.
+ * `declined` is submit_score answering null, which it does for EVERY refusal it chooses itself: a
+ * name that belongs to a member (only they can post under it), the hourly caps per name and across
+ * the board, a score it does not believe. Signed-out play on an unclaimed name still saves
+ * normally. ⚠️ It was called `claimed` and told as "that name belongs to a member" — true of one
+ * of those reasons, and said to a guest whose own new name had only hit the hourly cap.
+ *
+ * ⚠️ `refused` IS THE BOARD SAYING NO, AND IT USED TO BE TOLD AS A SAVE. The function answered
+ * HTTP 400 (a name differing only in case from a registered one, `null value in column
+ * "player_id"`; docs/2026-12-21-a-name-in-any-case.DRAFT.sql), the REST retry got the same 400,
+ * and the run fell through to the local copy, which came back as `local`. The game read anything
+ * that was not a refusal by name as "Score saved!" and looked up where the score WOULD rank: a toast and
+ * a rank for a run the board never held, with Today and My runs empty underneath. An answer from
+ * the server is not a lost connection, so it is not retried and nothing is kept on this device.
+ * `local` is only what it says: the board could not be reached.
  */
-export type SubmitResult = 'saved' | 'claimed' | 'local'
+export type SubmitResult =
+  | { outcome: 'saved' }
+  | { outcome: 'declined' }
+  | { outcome: 'refused'; why: string }
+  | { outcome: 'local' }
+
+const messageOf = (e: unknown) =>
+  e && typeof e === 'object' && 'message' in e && typeof e.message === 'string'
+    ? e.message
+    : String(e)
+
+/** what a failed REST call said, from PostgREST's `{ message }` when it sent one */
+async function reasonOf(res: Response): Promise<string> {
+  const body = await res.text().catch(() => '')
+  try {
+    const j = JSON.parse(body) as { message?: unknown }
+    if (typeof j.message === 'string' && j.message) return j.message
+  } catch {
+    /* not JSON */
+  }
+  return body.trim() || `HTTP ${res.status}`
+}
 
 export async function submitScore(
   entry: LeaderboardEntry & {
@@ -213,9 +239,10 @@ export async function submitScore(
   }
   if (name && client && url && anon) {
     try {
-      const { data, error } = await client.rpc('submit_score', params)
-      if (!error && data != null) return 'saved'
-      if (!error) return 'claimed'
+      const { data, error, status } = await client.rpc('submit_score', params)
+      if (!error) return data != null ? { outcome: 'saved' } : { outcome: 'declined' }
+      /* the server answered and said no: asking again says no again */
+      if (!transientStatus(status)) return { outcome: 'refused', why: messageOf(error) }
     } catch {
       // fall through to REST / local
     }
@@ -234,9 +261,10 @@ export async function submitScore(
       if (res.ok) {
         const body = (await res.text()).trim()
         // same contract over REST: a bare `null` body is a refusal, not a save
-        if (body && body !== 'null') return 'saved'
-        return 'claimed'
+        if (body && body !== 'null') return { outcome: 'saved' }
+        return { outcome: 'declined' }
       }
+      if (!transientStatus(res.status)) return { outcome: 'refused', why: await reasonOf(res) }
     } catch {
       /* ignore */
     }
@@ -256,7 +284,7 @@ export async function submitScore(
   } catch {
     /* ignore */
   }
-  return 'local'
+  return { outcome: 'local' }
 }
 
 export async function fetchLeaderboard(
@@ -552,21 +580,22 @@ export async function fetchTrophiesFor(
   const client = getClient()
   if (client && url && anon) {
     try {
-      const { data } = await client
+      const { data, error } = await client
         .from(trophiesTable)
         .select('leaderboard_id, trophy_name')
         .in('leaderboard_id', leaderboardIds)
-      if (Array.isArray(data)) {
-        const rows = data as unknown as Array<{ leaderboard_id: number; trophy_name: string }>
-        for (const row of rows) {
-          const id = Number(row.leaderboard_id)
-          const name = String(row.trophy_name || '').toLowerCase()
-          const cur = out[id] || { gold: 0, silver: 0, bronze: 0 }
-          if (name === 'gold') cur.gold += 1
-          else if (name === 'silver') cur.silver += 1
-          else if (name === 'bronze') cur.bronze += 1
-          out[id] = cur
-        }
+      /* ⚠️ a refusal takes the next rung, exactly as a throw does: it used to return an empty
+         count, so a blip drew every row with no trophies (Supabase failure audit) */
+      if (error || !Array.isArray(data)) throw error ?? new Error('no answer')
+      const rows = data as unknown as Array<{ leaderboard_id: number; trophy_name: string }>
+      for (const row of rows) {
+        const id = Number(row.leaderboard_id)
+        const name = String(row.trophy_name || '').toLowerCase()
+        const cur = out[id] || { gold: 0, silver: 0, bronze: 0 }
+        if (name === 'gold') cur.gold += 1
+        else if (name === 'silver') cur.silver += 1
+        else if (name === 'bronze') cur.bronze += 1
+        out[id] = cur
       }
       return out
     } catch {
@@ -628,7 +657,7 @@ declare global {
 
 function registerFinalizeRoundDevTest() {
   try {
-    const env = (import.meta as unknown as { env?: Record<string, string> }).env || {}
+    const env = (import.meta.env ?? {}) as Record<string, string | undefined>
     const isDev =
       !!env.DEV ||
       !!env.VITE_DEV ||

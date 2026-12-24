@@ -56,7 +56,7 @@ export const CURSOR_OPTIONS: Array<[CursorSkin, string, string]> = [
   ['cross', '✛', 'Cross'],
   ['pen', '🖋', 'Pen'],
   ['wand', '✨', 'Wand'],
-  ['pixel', '🕹', 'Pixel'],
+  ['pixel', '🕹️', 'Pixel'],
   ['heart', '❤', 'Heart'],
   ['star', '★', 'Star'],
   ['leaf', '🍃', 'Leaf'],

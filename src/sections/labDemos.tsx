@@ -389,7 +389,7 @@ export const DEMOS: readonly {
   {
     id: 'trials',
     name: 'Bike trials',
-    line: 'Bike trials — throttle, brake and lean a dirt bike over a quarry course against the clock.',
+    line: "Bike trials — throttle, brake and lean a dirt bike over a quarry course against the clock, and on a call against each friend's best run as a ghost.",
     Demo: TrialsDemo,
   },
   {

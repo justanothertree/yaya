@@ -241,7 +241,7 @@ export function SquishDemo({ running, setRunning, onAdapter }: Props) {
             ↺ Unpin all
           </button>
           <label className="btn btn-ghost">
-            🖼 Your photo
+            🖼️ Your photo
             <input
               type="file"
               accept="image/*"
@@ -254,7 +254,7 @@ export function SquishDemo({ running, setRunning, onAdapter }: Props) {
             aria-pressed={sound}
             onClick={() => setSound((s) => !s)}
           >
-            {sound ? '🔊 Sound on' : '🔇 Sound off'}
+            <span aria-hidden>{sound ? '🔊' : '🔇'}</span> Sound
           </button>
           {note && <span className="muted">{note}</span>}
         </div>

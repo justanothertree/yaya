@@ -17,11 +17,32 @@
  *   `||` — for a toy that knows where the next move is (Yacht's open boxes after the last roll);
  * - else to the next control still usable, forward first so a played card hands on to the next
  *   card, then back;
- * - else to the first control in the toy.
+ * - else to the first control in the toy;
+ * - else to the toy's resting place, `data-focus-rest`, if it has one (a match's status line).
  *
  * And if there is nothing to move to yet — the computer is taking its turn, or the GPU is being
  * asked again — it waits, and moves the focus the moment something usable appears, unless the
  * player has put the focus somewhere themselves by then.
+ *
+ * ⚠️ BY ITS OWN CHOICE IT NEVER CARRIES THE FOCUS INTO A PART SET ASIDE (`data-focus-aside`): a
+ * match's bar. Every match toy draws MatchBar above its board, and once a move has gone the board
+ * is no longer yours to press, so "forward, then back" went back up into the bar and took its last
+ * control — "← Back to playing alone" from 700 px, and at 375, where the chat sits in the bar, the
+ * chat's field. The next Enter left the match, or a move's key was typed into the chat (Evan,
+ * 10 Dec; docs/2026-11-30-lab-send-on-tap.md has it measured for seven toys and Send). So the
+ * rescue takes only what is outside the bar, and with nothing there it rests on the bar's status
+ * line, which says whose turn it is and where Enter does nothing and Space only scrolls the page,
+ * rather than waiting with the focus on the page: in a match the wait is the other player's, for
+ * as long as they like. A press inside the bar still hands on inside it, and a hint may still name
+ * anything.
+ *
+ * ⚠️ AND A REST IT MADE IS A WAIT, NOT A PLACE (Evan, 11 Dec 2026). The answer to Yacht's Roll
+ * again gives the turn straight back, a friend's move gives it back later, and the focus stayed on
+ * the line, where the next Enter did nothing. So while the resting place is marked
+ * `data-focus-back` (MatchBar's line, while the board is yours to play) the focus goes on to the
+ * first usable control outside the bar — but only from a rest the rescue made itself, only while
+ * the focus is still there, and only while the page has the focus (else as soon as it has it
+ * again). A focus the person moved anywhere, the line included, is theirs.
  */
 
 /** The first usable thing after `i` in a list taken earlier, else the last usable one before it */
@@ -38,6 +59,10 @@ export const hintsOf = (hint: string | null) =>
     .filter(Boolean)
 
 const SELECTOR = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+const ASIDE = '[data-focus-aside]'
+const REST = '[data-focus-rest]'
+/** on a resting place: the toy is the viewer's to press again (a match's line, on their turn) */
+const BACK = 'data-focus-back'
 const usable = (el: HTMLElement) =>
   el.isConnected &&
   !(el as HTMLButtonElement).disabled &&
@@ -49,9 +74,19 @@ export function rescueFocus(region: HTMLElement): () => void {
   let last: HTMLElement | null = null
   let around: HTMLElement[] = []
   let hints: string[] = []
+  /** the part set aside that the last control is in, taken while it is still on the page */
+  let aside: Element | null = null
   /** the focus was lost and there was nowhere to put it yet */
   let waiting = false
-  const controls = () => [...region.querySelectorAll<HTMLElement>(SELECTOR)].filter(usable)
+  /** the resting place the rescue itself put the focus on, until the focus goes anywhere else */
+  let rested: HTMLElement | null = null
+  /** usable, and not in a part set aside unless the lost control was in that very part */
+  const mayTake = (el: HTMLElement, from = aside) => {
+    const part = el.closest(ASIDE)
+    return usable(el) && (!part || part === from)
+  }
+  const controls = (from = aside) =>
+    [...region.querySelectorAll<HTMLElement>(SELECTOR)].filter((el) => mayTake(el, from))
   const hinted = () => {
     for (const h of hints) {
       const el = [...region.querySelectorAll<HTMLElement>(h)].find(usable)
@@ -59,20 +94,34 @@ export function rescueFocus(region: HTMLElement): () => void {
     }
     return null
   }
+  const resting = () => [...region.querySelectorAll<HTMLElement>(REST)].find(usable) ?? null
+  const put = (next: HTMLElement) => {
+    next.focus()
+    if (next.matches(REST)) rested = next
+  }
 
   const onIn = (e: FocusEvent) => {
     const t = e.target as HTMLElement
     waiting = false
+    if (t !== rested) rested = null
     if (!region.contains(t)) {
       last = null
       return
     }
     last = t
+    aside = t.closest(ASIDE)
     around = controls()
     hints = hintsOf(t.getAttribute('data-focus-next'))
   }
   // the focus taken away on purpose — a click on the page, or Tab out of the window — is not lost
   const onOut = (e: FocusEvent) => {
+    // and a rest left for the page ends like one left for anything else: a click on nothing gives
+    // no focusin, so a click on the line after it would read as the rest still standing. The
+    // window going away keeps the line the active element (Chromium, measured), so that does not
+    if (e.target === rested)
+      queueMicrotask(() => {
+        if (document.activeElement !== rested) rested = null
+      })
     if (e.target !== last) return
     queueMicrotask(() => {
       if (last && usable(last) && document.activeElement !== last) last = null
@@ -81,6 +130,12 @@ export function rescueFocus(region: HTMLElement): () => void {
   const check = () => {
     const active = document.activeElement
     const onPage = !active || active === document.body
+    // the toy is yours again while the focus still rests where the rescue put it: back to the board
+    if (rested && active === rested && rested.hasAttribute(BACK) && document.hasFocus()) {
+      const back = controls(null)[0]
+      if (back) back.focus()
+      return
+    }
     if (waiting) {
       if (!onPage) {
         waiting = false
@@ -89,7 +144,7 @@ export function rescueFocus(region: HTMLElement): () => void {
       const next = hints.length ? hinted() : controls()[0]
       if (next) {
         waiting = false
-        next.focus()
+        put(next)
       }
       return
     }
@@ -99,8 +154,11 @@ export function rescueFocus(region: HTMLElement): () => void {
     last = null
     const next =
       hinted() ??
-      (hints.length ? null : (nextUsable(around, around.indexOf(from), usable) ?? controls()[0]))
-    if (next) next.focus()
+      (hints.length
+        ? null
+        : (nextUsable(around, around.indexOf(from), mayTake) ?? controls()[0])) ??
+      resting()
+    if (next) put(next)
     else waiting = true
   }
   const watcher = new MutationObserver(check)
@@ -108,13 +166,16 @@ export function rescueFocus(region: HTMLElement): () => void {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ['disabled', 'aria-disabled', 'hidden', 'class', 'style'],
+    attributeFilter: ['disabled', 'aria-disabled', 'hidden', 'class', 'style', BACK],
   })
   document.addEventListener('focusin', onIn)
   document.addEventListener('focusout', onOut)
+  // a turn that came back while the page was away is taken up when the page has the focus again
+  window.addEventListener('focus', check)
   return () => {
     watcher.disconnect()
     document.removeEventListener('focusin', onIn)
     document.removeEventListener('focusout', onOut)
+    window.removeEventListener('focus', check)
   }
 }

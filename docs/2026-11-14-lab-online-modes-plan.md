@@ -98,6 +98,10 @@ for the turn-based ones.
 - **Disconnects:**
   - **Versus, or a team's turn:** the game pauses with "Waiting for Bo…". The seat is held 60 s,
     then freed, and anybody can take it.
+    - _11 Dec 2026:_ and until somebody does, a versus game under way waits — the same when the
+      other player stands up. Before, the one left took their own turns against nobody, and in Go
+      could pass and count the board (Evan, 10 Dec). `room.ts`'s `waitsForSeat`;
+      `2026-12-11-lab-call-table-empty-seat.md`.
   - **A teammate gone longer than that:** the one left takes every team move.
   - **Lamps Together:** never waits. The other player simply carries on.
   - **The call or the gate going away:** as in #297. The room ends, and a seated player left alone

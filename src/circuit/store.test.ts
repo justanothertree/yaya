@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('./toast', () => ({ showToast: () => undefined }))
+const toasts: string[] = []
+vi.mock('./toast', () => ({ showToast: (m: string) => void toasts.push(m) }))
 
 const { createCircuitStore } = await import('./store')
+const { BoardNotLoaded } = await import('./boardLoad')
 import type { CircuitAdapter } from './adapter'
 import type { CircuitState, DayLog } from './types'
 
@@ -105,6 +107,47 @@ describe('the Circuit opening again', () => {
     expect(t.loads).toEqual(['load'])
   })
 
+  /* ⚠️ A REFRESH ASKED FOR WHILE ONE IS OUT WAS DROPPED, and a circuit joined in that moment was
+     not on the board: the one in flight was asked before the join, and the second call returned at
+     once without fetching (found 4 Dec 2026, refreshing after create, join and Add me) */
+  it('runs again once the one in flight lands, so a write made in between is on the board', async () => {
+    const s = createCircuitStore()
+    const t = stand()
+    await s.init(t.a)
+    let land!: () => void
+    const before = structuredClone(board([day(15)]))
+    t.a.reload = () => {
+      t.loads.push('reload')
+      return new Promise((r) => (land = () => r(before)))
+    }
+    const first = s.refresh()
+    /* the join lands, and its own refresh is asked for while the first is still out */
+    t.elsewhere([day(4)])
+    t.a.reload = async () => {
+      t.loads.push('reload')
+      return board([day(4)])
+    }
+    const second = s.refresh()
+    land()
+    await Promise.all([first, second])
+    expect(s.getState().logs[0].entries[0].val).toBe(4)
+    expect(t.loads).toEqual(['load', 'reload', 'reload'])
+  })
+
+  it('runs again once, however many asked while it was out', async () => {
+    const s = createCircuitStore()
+    const t = stand()
+    await s.init(t.a)
+    let land!: () => void
+    const slow = t.a.reload!
+    t.a.reload = () => new Promise((r) => (land = () => void slow().then(r)))
+    const first = s.refresh()
+    t.a.reload = slow
+    await Promise.all([first, s.refresh(), s.refresh(), s.refresh(), (land(), Promise.resolve())])
+    await s.refresh()
+    expect(t.loads.filter((l) => l === 'reload')).toHaveLength(3)
+  })
+
   it('leaves the board as it was when the fetch fails', async () => {
     const s = createCircuitStore()
     const t = stand()
@@ -114,5 +157,50 @@ describe('the Circuit opening again', () => {
     }
     await expect(s.refresh()).resolves.toBeUndefined()
     expect(s.getState().logs[0].entries[0].val).toBe(15)
+  })
+})
+
+/**
+ * A load that did not get every read (boardLoad.ts). The adapter answers it with the board marked
+ * `loadFailed` instead of a blank — and the store keeps what is ON SCREEN, which is not the same
+ * board: it holds every write made since the adapter's last good load.
+ */
+describe('a board whose load failed', () => {
+  const failedLoad = (): CircuitState => ({ ...board([]), loadFailed: ['circuit_logs'] })
+
+  it('keeps the board on screen, marked, rather than the blank the failure made', async () => {
+    const s = createCircuitStore()
+    const t = stand()
+    await s.init(t.a)
+    t.a.reload = async () => failedLoad()
+    await s.refresh()
+    expect(s.getState().logs.map((l) => l.entries[0].val)).toEqual([15])
+    expect(s.getState().loadFailed).toEqual(['circuit_logs'])
+  })
+
+  it('takes the next board that loads whole, and stops saying it failed', async () => {
+    const s = createCircuitStore()
+    const t = stand()
+    await s.init(t.a)
+    const reload = t.a.reload!
+    t.a.reload = async () => failedLoad()
+    await s.refresh()
+    t.a.reload = reload
+    t.elsewhere([day(4)])
+    await s.refresh()
+    expect(s.getState().logs[0].entries[0].val).toBe(4)
+    expect(s.getState().loadFailed).toBeUndefined()
+  })
+
+  it('says why a write made from it was not saved', async () => {
+    const s = createCircuitStore()
+    const t = stand()
+    await s.init(t.a)
+    t.a.saveLog = async () => {
+      throw new BoardNotLoaded()
+    }
+    toasts.length = 0
+    await s.saveLog(day(20))
+    expect(toasts).toEqual(['Not saved — the board didn’t load. Retry first.'])
   })
 })

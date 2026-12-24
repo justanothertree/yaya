@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-11-26 for the Lab: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -1512,3 +1512,1273 @@ here so it is not mistaken for forgotten, with the exact ask for the day it is w
 **If it keeps waiting:** nothing else is blocked. Two friends go on playing Spades by turns as they
 do today, and four friends play it together on a call once step 6 lands. What waits is only four
 friends playing one game over several days.
+
+---
+
+## 26. The party tour's liveness bound — two calls it leaves open (27 Nov 2026) — ✅ ANSWERED 28 Nov
+
+**Already built.** No screen on a party tour waits more than 30 s (`STALL_MS`) with nobody driving
+it and no Start, in any phase, between stops included: whoever decides re-sends the bus after 5 s
+of quiet (`BEAT_MS`), and a page back from a reload is handed its tour by the first friend here who
+holds it, the retry by the next one along. docs/2026-11-22-lab-tour.md, "The liveness bound".
+
+### 26a. Offer Start 3.5 s after arriving instead of 1.5 s? — ✅ DECIDED: yes
+
+**Evan, 28 Nov 2026:** "Start appears at 3.5 s." Built the same day as `START_MS` (bus.ts): a page
+that has asked anybody else on the Lab for the tour is offered Start 3.5 s after it started
+listening, unless a state comes first; alone on the Lab it is still 1.5 s. Measured in the verify's
+random checker (600 seeds): RETURN, a returning page offered Start beside a friend holding its tour,
+fell from 93 seeds to 30, and the retry's own gap from 73 to 14 (what is left has two pages ahead in
+line). The question as it was put:
+
+A rider's new page is offered Start from 1.5 s (`SYNC_MS`). When the friend first in line to hand
+its tour back has crashed and not yet been swept, the retry answers it at about 3.3 s, so a press
+in between starts a second, stray tour. Since the askers fix of the same day that stray press costs
+a few seconds of the wrong tour on screen, until the retry or the party's sweep hands the real one
+back; it no longer loses it. Measured: 11 of the verify's 300 random calls pressed in that gap.
+
+**The ask.** Closing it means not offering Start to a page that has said hello until its retry
+could have been answered: 3.5 s after arriving rather than 1.5 s, for everybody who opens the Lab
+while anybody else is on it, tour or none.
+
+**If it keeps waiting:** nothing is blocked. The gap stays, and a stray press stays recoverable.
+
+### 26b. A host whose bus lags behind its presence gives the tour up at 30 s — ✅ DECIDED
+
+**Evan, 28 Nov 2026:** "the 30 s limit stays but counts from the host's last tour message, not the
+call clock" — asked which that meant, he chose the tour's age on the wire. Built the same day: every
+state carries `age`, how long ago its sender last saw the tour's count move (nought on a publish or
+a beat), and a screen taking a state up sets its clock to that moment rather than to when the state
+came. So a newcomer handed a tour nobody has driven for 20 s gives it up 10 s later, where it used to
+wait a fresh 30 s from the hand-back. `STALL_MS` is unchanged. An older build sends no age and is read
+as before. The record as it was:
+
+Recorded so it is not mistaken for an accident. A host whose bus states reach friends more than
+about 28 s late, while its `here` keeps arriving on time, loses the tour at `STALL_MS`, where the
+build before the bound tolerated about 38 s in a roll. On the call's one channel, in order, the two
+cannot drift apart: presence sweeps a host that slow in 16–18 s and the next rider takes over,
+measured with no Start at any delay up to 38 s. **No answer needed unless Evan wants the old
+tolerance back**, which would mean a longer `STALL_MS` for everybody.
+
+---
+
+## 27. Back on a puzzle's beat link: does the finish still count? (27 Nov 2026) — ✅ DECIDED: yes
+
+**Evan, 28 Nov 2026:** "Back on a beat link keeps the finish counting." That is how it was built, so
+nothing changes for anybody; the rule now lives in one place, `finishCounts` (src/lab/beat.ts), which
+the five puzzle toys (Pipes, Cages, Island bridges, Tents, Lamps) all ask, with a test that fails if
+Back is made to keep the link. The question as it was put:
+
+**Already built** (docs/2026-11-27-lab-beat-my-board.md, group g3). In Pipes, Cages, Island bridges
+and Tents, pressing Back after opening a friend's "beat my board" link clears the challenge and
+leaves the board on screen, so half a solved puzzle is not thrown away; finishing it then adds one
+to that toy's boards-finished count (`solvedCount`), as any other board would. No best can be built
+on it: these four keep a best only for Today's board, and a link to Today's board counts as
+Today's anyway.
+
+**The ask.** The batch's own rule is that playing a link writes none of the toy's records, and
+Stackfall was changed to keep that rule after Back (its link stays with the run). Should these four
+do the same — keep the link with the board after Back, so the finish counts nowhere — or keep
+today's behaviour, where a finished board is a finished board?
+
+**If it keeps waiting:** nothing breaks. The only effect is one more in a count of boards finished,
+for a board the person did finish.
+
+---
+
+## 28. The bus's floating line, for somebody not on the bus: no way to stop it (28 Nov 2026) — ✅ DECIDED 10 Dec: float it only for riders
+
+**Evan, 10 Dec 2026:** "my answer is keep on all of them, including §28 (the floating line floats
+only for riders)." **Built in this PR** (`claude/lab-bus-line-riders`): `pins` (src/lab/social/
+busWords.ts) asks first whether you are on the bus — in its riders and not hopped off — so somebody
+who is not sees the line in its place above the toy and scrolls to it. Their first Take me there
+boards them, and from the host's next state on it floats for them as for any rider, the rest of
+that stop included (Stay here is then their way back, and belongs under the finger). Measured on
+the dev call at 375 (touch), 11 Dec 2026, 3:57–3:58 AM EST: Eve, never on the bus, read "Take me
+there" and "Come too" in place, off the top of the screen (its top at −76 px), through stop 1's
+window and departure and stop 2's window; at stop 3, a rider, both floated under the nav. The
+question as it was put:
+
+**Already built** (docs/2026-11-22-lab-tour.md, step 6 and its review). The line above the toy
+floats under the nav while it asks something with a clock — Take me there, Stay here, Come too — so
+the person at the stage, on a phone two screens below the strip, can answer it. It never floats over
+a game you are seated in or a match you are watching, and a rider's no ends it once the bus moves on
+(a no in the window, and the departure's Come too does not chase them).
+
+**The ask.** Somebody on the call who has never boarded has no no to give: the window offers them
+only Take me there, so nothing they can press stops the floating. For every stop they get "🚌 Soaring
+in 12 s [Take me there]" over their toy for the window's 15 s, and then "🚌 Leaving for Soaring [Come
+too]" for the landing (measured by the step 6 review at 9:09 PM EST: Eve, never on the bus, through
+both). The line has room for one button, always one the panel offers too, so a ✕ is not one of
+them. Three ways it could go:
+
+- **Keep it** (as built): the line is the invitation, and it is gone in under 20 s a stop.
+- **Float it only for riders**: somebody not on the bus sees the line in its place above the toy
+  and only scrolls to it; the first Take me there makes them a rider, and from the next stop on it
+  floats for them too.
+- **Give non-riders "Not this one" too**, which would stop it floating the same way a rider's no
+  does — one more `ready` a stop on the wire from whoever presses it.
+
+**If it keeps waiting:** nothing breaks. A non-rider at the stage has the line over the top of their
+toy for about 20 s a stop while a tour is going.
+
+---
+
+## 29. The shared read helper — what reached zero, and what of the audit is still open (2 Dec 2026)
+
+**What reached zero on 1 Dec is the lint rule's count**, not the audit. Every read of the shape the
+rule knows — `const { data } = await x.rpc | from | invoke(…)`, or `.then(({ data }) => …)` — goes
+through `read()` (`src/lib/read.ts`), so a failure there is said as one, and `no-restricted-syntax`
+refuses that shape as an **error** at a count of zero; the ratchet that counted it down is gone.
+
+⚠️ **THE AUDIT IS NOT DONE, and an earlier draft of this section said it was.** Every row of
+docs/2026-11-27-supabase-failure-audit.md was re-checked against main at 765b91a, by reading the
+code at each site, into **docs/2026-12-02-supabase-failure-status.md**. Of its 157 rows: **76 are
+fixed, 15 are fine by design, 3 say they failed but offer no Retry, and 63 are still open** — they
+take a failure as an answer in a shape the lint rule cannot see (`?? []` after a `Promise.all`,
+`if (error) return []`, a dropped write, a bare `getSession`). Of the 63:
+
+- **1 can lose data**: the park's "is this map on my account?" read (`mapsCloud.ts`). On a failure
+  it says the map is not shared and offers "⇪ Share this map", which overwrites the account's copy
+  with this browser's.
+- **3 misreport privacy**: Chronicle's sharing panel (shows sharing off while it is on), the friend
+  roster's cached empty list (every Certain chooser then says you have no friends), and the "Your
+  page" card vanishing on a blip — which on main can only hide the admin's live page, since only the
+  admin may publish (#514 changes this card).
+- **48 misreport the result**: a failure shown as an empty or "none" answer — the notification bell
+  (which also stops a friend's call ringing), the Feed, Chat's People list, Chronicle, Pictures, the
+  guestbook, the Circles card — or a write that failed shown as done, like the Snake challenge's
+  "told them ✓".
+- **11 are cosmetic.**
+
+The ledger file lists every one, worst first, with where it is and what a member sees.
+
+**The ask:** may these be the next batches, data loss and privacy first (the park's map read, then
+the three privacy rows), then the 48 by room, with the lint rule taught each new shape as its sites
+move so the count it guards is the audit's and not one shape's?
+
+**Released** (merge times EST; from #497 on, each with exact-head CI, a merge pinned to that SHA,
+post-merge CI and the live build checked for the merge commit):
+
+| PR   | What                                                                                           | Merged           |
+| ---- | ---------------------------------------------------------------------------------------------- | ---------------- |
+| #486 | Failed reads never shown as empty or saved back over real data                                 | 28 Nov, 6:40 AM  |
+| #494 | The helper itself, with the privacy and data-loss sites on it first                            | 29 Nov, 11:08 PM |
+| #496 | A ratchet on the bare-read count                                                               | 30 Nov, 1:00 PM  |
+| #497 | Chat                                                                                           | 30 Nov, 7:43 PM  |
+| #500 | Profile                                                                                        | 1 Dec, 7:32 AM   |
+| #502 | Profile call                                                                                   | 1 Dec, 8:05 AM   |
+| #503 | Account and Admin                                                                              | 1 Dec, 12:27 PM  |
+| #505 | The last four: your profile, pool names, the fund admin check, the game leaderboard's trophies | 1 Dec, 1:32 PM   |
+| #507 | The rule at error, the ratchet removed                                                         | 1 Dec, 1:41 PM   |
+| #506 | The relay's six: a check that could not be made is a 503, not a refusal                        | 1 Dec, 1:50 PM   |
+
+#506 went out under the Render rule: no WebSocket had been accepted by the running instance before
+the merge, and relay-smoke saw the new build answer afterwards.
+
+**What could not be verified from production**, and what stands in for it:
+
+- **The relay's new answers.** `/ice` and the import now answer 503 "could not check" when Supabase
+  cannot be asked, and `/ice` says how long its TURN credentials have left (`expiresIn`), so a call
+  lets dead credentials go. Making production give either needs a Supabase outage or a member's
+  token. `scripts/relay-fail-closed.test.mjs` and `src/voice/iceExpiry.test.ts` cover them, except
+  the three lines that attach `expiresIn` to `/ice`'s answer: the harness cannot mint TURN. If those
+  broke, the client falls back to trusting credentials for the half hour the relay promises.
+- **Investments' failure paths for an admin**: Retry, a failed portfolio read, and signing out while
+  on "All accounts". They need a signed-in admin; the Browser pane has no session, so they rest on
+  `src/sections/Investments.admin.test.tsx`. On the live site: sign out while on All accounts, and
+  the sample page should show no member's account.
+- **`setMembers([])` in the sign-out reset.** A defensive line no screen can reveal, so no test can
+  tell it is there. It is kept on purpose; 7391becf says so.
+
+---
+
+## 30. What a new member's first walk-through raised (1 Dec 2026)
+
+A friend-tester account (@gemini) went through the signed-in site as a new member, made a circuit, a
+song, an animation and a minion, and built a profile from them. The bugs in that report are being
+fixed in their own PRs: #509, #510 and #512–#516 (#509, #510 and #515 were live, the rest still
+open, when this was written).
+These six are design calls, so they are asked rather than built. Each was traced in the
+code; the file references are to main at cd06a2a.
+
+### 30a. Where does a signed-in member land?
+
+✅ **BUILT, live 11 Dec 2026 (#533).** Members land on Feed at the bare address and straight after
+signing in; a typed `#home` still opens the portfolio. Evan's answers of 11 Dec on what the PR
+asked are in §33. What follows is the state it was asked against.
+
+**Already built.** An empty or unknown hash resolves to Home for everybody (`sectionOf`,
+`src/nav/places.ts:297-305`), signing in sends you to Home (`src/App.tsx:1343-1345`), and the PWA's
+`start_url` is `/`. Home is the public portfolio (`EvanCook`); being signed in adds exactly one tile
+(Chat). There is no member home and no stored landing preference. It is that way on purpose so far:
+AcceptInvite's last screen offers two doors, "Take a look around" (Home, because "Home is what this
+place actually is") and "See who's here" (Chat, which its comment calls "the one screen that is
+immediately full" for a newcomer, since using the invite makes the friendship)
+(`AcceptInvite.tsx:203-238`). The phone bar already puts Home then Feed first for members.
+
+**The ask.** Three ways it could go:
+
+- **Keep it** (as built): the résumé is the front door for everybody; members reach Feed through
+  the nav or the phone bar's second slot.
+- **Members land on Feed**, only when there is no hash or straight after signing in; a typed `#home`
+  still opens the portfolio, and visitors are unchanged. The cost: a brand-new member's first Feed
+  is thin, because the only friendship a signup creates is with whoever invited them (6ec10877).
+- **A member home**: a new page, or a members' band at the top of Home (what is due in Chronicle,
+  unread chat, friends' recent activity) above the portfolio. The most work.
+
+**Recommendation: members land on Feed**, and AcceptInvite keeps its two doors for the very first
+visit, where Chat is the full screen. It is a small, pure change to the landing rule (a function of
+hash and viewer, testable beside `sectionOf`), it matches the phone bar, and it keeps the portfolio
+where a visitor and a typed link expect it. A thin early Feed is better answered by its own empty
+state (who invited you, what to try) than by landing on a résumé.
+
+**If it keeps waiting:** nothing breaks. Every member's visit starts on the résumé.
+
+### 30b. ✅ DECIDED 4 Dec — The top nav: 13 links for a new member — group them?
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026: group it, as recommended.** Built as `group` on each place in
+`src/nav/places.ts`, drawn by `src/nav/NavStrip.tsx`. A member's strip reads Home, Feed, Chat,
+Trackers ▾, Play ▾, and a visitor's Home, Trackers ▾, Play ▾, Sign in. Account, Admin and Contact are
+on the ⚙ menu, from the same list. A group's header rings when anybody is in one of its rooms.
+`NavStrip.test.tsx` renders every viewer there can be and reaches every offered place. Measured in
+the Browser pane, a member's strip is 425px with nothing hidden at 1440 and 416px with 561px to
+spare at 1280. At 820px with 130% text it is 44px over, and the › arrow reaches Play as before.
+
+**Already built.** One list, `PLACES` (`src/nav/places.ts:58-198`), drives the desktop strip, the
+phone launcher and the arrow keys. A member with no finance access who is not an admin gets 13:
+Home, Feed, Circuit, Ratings, Chat, Chronicle, Account, Games, Visualiser, Instrument, Paint, Lab,
+Contact. Evan gets 15. The strip scrolls sideways with an edge fade and ‹ › arrows on a mouse
+(7bd67f85); below 820px it is replaced by a five-item bottom bar and a ☰ launcher. Account is also
+in the ⚙ menu, so it is listed twice.
+
+**Measured** (1 Dec, Browser pane, Chromium, default text size): with a member's 13 labels in the
+real strip, at **1440px it is 38px too narrow** and Contact is off the end; at **1280px it is 165px
+short** and Paint, Lab and Contact are off the end. Evan's 15 are longer still. (The preview
+workbench does not sign the nav in, so the four member-only labels were cloned into the live strip
+from an existing link; the CSS that lays them out is the real one.)
+
+**The ask.** You suggested about five: Feed, Chat, Trackers, Play and the account menu. Three ways:
+
+- **Keep it** (as built): the strip scrolls and says so.
+- **Thin it**: drop the duplicate Account link (the ⚙ menu has it) and move Contact to the footer
+  beside GitHub and LinkedIn. 13 becomes 11 with no new concept.
+- **Group it**: **Home, Feed, Chat, Trackers ▾** (Circuit, Ratings, Chronicle, and Investments for
+  those who have it) **and Play ▾** (Games, Visualiser, Instrument, Paint, Lab), with Account, Admin
+  and Contact in the ⚙ menu or the footer. The groups would be a field on each place in `PLACES`,
+  never a second list (the header of places.ts records Paint going missing from the phone for its
+  whole life because of a second list), so the launcher and the arrow keys keep one order.
+
+**Recommendation: group it, as above.** It is your five plus Home, which stays because it is also
+where visitors are. Two things to know: a hidden link also hides the party rings drawn inside it
+(`App.tsx:2074-2088`), so a group header should show a ring if any room in it has somebody; and
+the grouping needs its own test that every offered place is reachable in the rendered nav —
+`places.test.ts` pins who is offered what and the hash routing, which a grouping cannot break, but
+nothing renders a nav and asks whether a place made it into a group.
+
+**If it keeps waiting:** nothing breaks. The strip goes on scrolling.
+
+### 30c. ✅ DECIDED 4 Dec — "＋ Add contact & payment details" in Account
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026: reword it, as recommended.** The button reads "＋ More about you
+(optional)" and the opened heading "More about you" (`AccountSettings.tsx`). The line under it and
+the six fields are unchanged; a finance member still sees "Investments details".
+
+**Already built.** Under "Your info", a member without finance who has never filled any of them sees
+one button (`AccountSettings.tsx:418-429`). Behind it: Phone, Birthday, Address, Venmo, Cash App,
+Zelle, under "Contact & payment details", with "Optional, and nothing on the site asks for them…"
+and a line saying only you and Evan can see them. The fields were once shown to everybody, and
+nine people were asked for their address and their Venmo to vote on films; one filled them in.
+They were hidden, and the button came back as "one quiet button that says what it is for"
+(3231e896, 5 Sep).
+
+**The ask.** It reads corporate, and "Contact" already names the email field above it; a birthday
+is neither contact nor payment. Three ways:
+
+- **Keep it** (as built).
+- **Reword it** to what is behind it, plainly: **"＋ More about you (optional)"**, with the opened
+  heading "More about you" and the "nothing on the site asks for them" line unchanged. Copy only.
+- **Remove the door for non-finance members**, keeping it only for anybody who already saved
+  something there (so it can still be cleared). This reverses 3231e896.
+
+**Recommendation: reword it**, as above. It keeps your 5 Sep decision and only changes words.
+
+**If it keeps waiting:** nothing breaks.
+
+### 30d. ✅ DECIDED 4 Dec — Chronicle, Pool, and Circles vs Circuits are not clear to a newcomer
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026: as recommended, all copy.** Chronicle's title line says "Time
+what you do. Aim at what matters." (hidden on a phone, like the Circuit's). Ratings' subtitle is
+"reviews & pool". Chat's is "your friends, your circuits, and everyone you can add", and its last
+section is "Others". "Circle" now means only the friend lists. No route or name changed.
+Found in review and fixed with it: the Circuit's own subtitle, which Chronicle's copies, still said
+"fitness + movies, synced for you and friends" (signed out: "fitness + movies tracker") long after
+films left the room — eb5a6334 on 27 Jul for members, 59c8162c on 12 Sep for the demo — and
+"friends" for circuit co-members. It says "fitness, for you and your circuits" now, and "fitness
+tracker" signed out.
+
+**Already built.**
+
+- **Chronicle** (🗓 in the nav) is a stopwatch for what you are doing plus goals by horizon, with a
+  Friends half. Signed-out visitors get a two-line explanation; the signed-in room shows only the
+  heading, because you asked for it to need no reading (`Chronicle.tsx:1215-1231`).
+- **Pool** is a Ratings tab (`🎲 Pool`, id and links still `watchlist`): a shortlist friends add to
+  and vote on, with 🎲 Pick for us. The Ratings subtitle still says "reviews & watchlist", which went
+  stale with the 30 Jul rename. The Lab's eight-ball toy is also called Pool.
+- **Circuit** means three things: the room, a group (the 👥 Circuits tab, "A circuit is your crew"),
+  and your own board ("Your Circuit", "Claim your Circuit"). **Circles** are the named friend lists
+  behind "Certain friends" (Account → Your circles), but the word is also used loosely for circuits
+  and co-members: Ratings' subtitle "shared with your circles" (true of a review on a circuit, and
+  not of one kept to yourself, nor of a pool, which since 5 Sep is just you, your friends or people
+  you picked), Chat's subtitle
+  "your friends, your circles, and everyone you can add" (`ChatPage.tsx`) and its section "People
+  in your circles". Account shows "Your circuits & friends" directly above "Your circles".
+
+**The ask.** Options per name:
+
+- **Chronicle**: keep the name and give the signed-in heading one short subtitle, as the Circuit has
+  (for example "Time what you do. Aim at what matters."); or rename it ("Tracker", "Day"), keeping
+  `#chronicle` as an alias.
+- **Pool**: keep "🎲 Pool" and fix only the stale subtitle; or rename the Ratings tab ("🎲 Pick one")
+  so only the Lab toy is called Pool.
+- **Circles vs Circuits**: keep "circle" for the friend lists only and replace the loose uses with
+  what each one means; or rename the friend lists ("Friend lists") and leave "circles" loose.
+  Never "friends" for Chat's section: it holds everyone in your directory who is neither a friend
+  nor asking to be one — circuit co-members, and people you have asked who have not answered
+  (`usePeople.ts`, `rel` none or out) — listed below Friends, after the group rooms.
+  Separately, whether one person's board needs its own word ("your board").
+
+**Recommendation:** Chronicle keeps its name and gains the one-line subtitle; Pool keeps its name and
+the stale subtitle is fixed; "circle" is reserved for the friend lists, and each loose use says
+what it means: Ratings' subtitle drops its audience ("reviews & pool"), because a review goes to a
+circuit or to you alone and a pool to you, your friends or picked people, and one phrase cannot
+name them all; Chat's subtitle
+becomes "your friends, your circuits, and everyone you can add"; Chat's section becomes plain
+"Others". All copy, no routes change. A one-word nav rename would need an alias, which
+`places.test.ts` already enforces.
+
+**If it keeps waiting:** nothing breaks; newcomers keep guessing.
+
+### 30e. First-run guidance in four rooms
+
+✅ **ANSWERED BY EVAN, 4 Dec 2026:** _"Yes on §30a–f as written. Keep 30e's hints small (a welcome
+wizard will build on them later)."_ The four recommendations are built on `feat/first-run-hints`:
+the stage's three buttons, the news under the song, the empty Chat pane's doors (without who
+invited you: nothing the page holds says it, see the note in `Chat.tsx`), and the Keep hint. What
+follows is the state they were asked against.
+
+➡️ **Answered 11 Dec (§33): queue a fix for this one.**
+
+⚠️ **Still open, found while building the stage's buttons: "something is playing" is asked of the
+tap registry, which knows what is REGISTERED, not what is sounding.** The ringtone's tap is
+registered by every visit's first click and is left out by name (`countsAsPlaying` in
+`audioTap.ts`). The instrument's is not: one note played anywhere outside the Instrument room (the
+home page's keys, its sequencer, the demos) registers it, and only that room unmounting takes it
+away, so a Visualiser opened afterwards has no buttons, no "nothing playing" line, and controls
+that duck away over silence. Leaving it out the same way would put "nothing playing" under a real
+instrument. Telling the two apart needs a level reading (MusicDemo does one) or the synth's own
+voices. Not decided.
+
+**Already built.**
+
+- **Visualiser**: with nothing live, the stage shows one muted line along its bottom edge ("Nothing
+  playing on anything yet. Drop a track on this page, use your mic, or play the instrument"), with
+  `pointer-events: none` and no button. Every source is on the 🔊 Sound tab; the panel opens on
+  ◉ Modes on purpose.
+- **Instrument**: "New in Instrument" (your 16 Nov request) shows to everybody until Got it, and sits
+  between the keys and the 1-2-3 starter row, so a newcomer reads a changelog for things they have
+  never used before reaching the steps. The starter row never mentions Keep.
+- **Chat**: on a desktop no conversation opens by itself, and the right half says only "Pick a friend
+  or a room to start reading." Phones hide that empty half.
+- **Keep**: Instrument's ⬇ Keep this song is inside 📁 Songs, closed by default, by your 14 Nov call
+  (f48c9fab). Paint's ⬇ Keep is visible and was already enlarged on 11 Oct (cb825e30), in a row of
+  six under the paper — on every screen size, since the paper is ordered first on a phone too.
+
+**The ask, and a recommendation for each:**
+
+- **Visualiser**: keep it; or open on 🔊 Sound when nothing is live; or **put three buttons on the
+  empty stage — 🎵 Open a track, 🎤 My mic, 🎹 Play the instrument** (recommended: an empty stage
+  should offer the way out, and the buttons go as soon as anything plays).
+- **Instrument news**: keep it; **or move it below the song area** (recommended: it stays under the
+  keys, which its comment requires, and the starter row comes first); or show it only to returning
+  visitors, which needs a "has been here" signal that does not exist.
+- **Chat**: keep the sentence; or open the latest conversation (not recommended: opening one marks it
+  read and changes the bell); **or fill the empty half with how to start** — who invited you, the
+  Lounge, how to add a friend (recommended).
+- **Keep**: keep it; or add a fourth starter step, "4. Keep it — 📁 Songs" — but the starter row
+  goes away the moment the song has a layer (`SongControls.tsx:225`), so that step would vanish
+  exactly when there is first something to keep; **or a one-line hint that appears after the first
+  layer and points at 📁 Songs → ⬇ Keep, until the first Keep** (recommended: it is on screen at the
+  moment it is needed and does not reverse your 14 Nov call); or put Keep back in the transport once
+  a song has a layer. Paint: leave it as enlarged on 11 Oct.
+
+**If it keeps waiting:** nothing breaks; first visits stay harder than they need to be.
+
+### 30f. Circuit: "Add me" on a circuit you are already on, and which circuit you are viewing
+
+✅ **BUILT, both halves, live 11 Dec 2026.** The second half, naming the circuit you are viewing and
+offering the picker from one circuit up, in Ratings too, is #532. Evan, 11 Dec: mark it built; a pick
+reaching another browser tab only after a reload is fine. What follows is the state it was asked
+against.
+
+**Already built — and the first half is a bug, found while tracing this.** A circuit's card decides
+"✓ you're on this board" from the Circuit store, but creating or joining a circuit refreshes only the
+circuit list and your claims (`CircuitsPanel.tsx:60-69`), never the store. For a brand-new member
+that heals itself: their first circuit writes a new board to `circuit_people`, which the store does
+watch, so it reloads within a moment. It does not heal for a member who **already owns a board**
+(only `circuit_person_groups` is written, which the store does not watch) or one who got a **claim**
+filed instead (only `circuit_person_claims`). Their card goes on offering "➕ Add me" for a circuit
+they are on, or waiting on, until the room is re-entered, and the store's "You're not in a circuit
+yet…" notice can stay with it.
+
+⚠️ **And pressing it is not always harmless.** A member with no board who joins a circuit holding an
+unclaimed person of the same name gets a CLAIM filed, not a board (`_circuit_add_self`, case b,
+migration 20261122233938). The stale card then offers "➕ Add me" rather than "Waiting for an
+admin…", and adding under any other name creates a second board beside the pending claim — the very
+thing the card hides Add me to prevent.
+
+The second half is a design call. The 👥 picker appears only from two circuits up; the heading is
+always "The Circuit"; with one circuit the view is "all", which for a new member includes Evan's
+public board; and no tab prints which circuit you are looking at.
+
+**The ask.**
+
+- **"Add me"**: may I fix it? Given the second-board case above, I would rather not wait. The
+  smallest fix is to refresh the store after a create or join succeeds; the alternative is adding
+  circuit membership to the store's realtime, which refetches for every member on every membership
+  change (coalesced at 180ms). **Recommendation: refresh after
+  create or join**, test-first, in its own PR.
+- **Which circuit**: keep it; **or always name it** — the circuit's name (or "All circuits") under the
+  heading, and the picker from one circuit up (recommended); or default the view to your own circuit
+  once you have one, which also changes Ratings, because the two share `circuit_view_group`.
+
+**If it keeps waiting:** nothing breaks. A new circuit's card is wrong until you leave and come back,
+and a newcomer cannot tell their circuit from Evan's public board.
+
+---
+
+## 31. The call-multiplayer, send-on-tap and floating-chat defaults — ✅ DECIDED 10 Dec: keep
+
+**Evan, 10 Dec 2026:** "Defaults: my answer is keep on all of them, including §28 (the floating
+line floats only for riders). Record them as decided in docs/OPEN-DECISIONS.md."
+
+Every default in the five groups below is kept as built, so nothing changes for anybody but §28's,
+which is built in this PR. Each group names the record that introduced it, and each item was
+checked against that record; where the wording put to Evan and what was built differ, what was
+built is recorded, and the difference is said beside it. "Still open", at the end, is not decided.
+
+### The Lab tour and the bus: the earlier four
+
+docs/2026-11-22-lab-tour.md, "For Evan — shipped on their defaults, 28 Nov 2026".
+
+1. **The line above the toy floats under the nav while it asks something on a clock, only for
+   riders** (§28, built in this PR). Never over a game you are seated in or a match you are
+   watching; after your no it floats for the rest of that phase, and stops once the bus has moved
+   on.
+2. **The two screen-reader sentences**, at most one each a stop, through the strip's one status
+   region: "Ann picked … for the next stop." and "Your turn to roll."
+3. **The leader hears "Bo is following you."** once per follow starting, and never a stop; a Stop
+   and a Follow again inside six seconds (`LEAD_SETTLE_MS`) is one follow to the screen reader.
+4. **When a follower learns the leader can see them**, as built: sighted, right after pressing (the
+   follow row says so); with a screen reader, before (every Follow is described by it). Stop undoes
+   it at once.
+
+### Bring friends (PR #501)
+
+docs/2026-11-22-lab-tour.md, Bring friends' "For Evan — defaults".
+
+1. **Idle followers move by themselves**, as before; Go without asking only removes the play hold.
+2. **The invite floats for 20 s** (`INVITE_PIN_MS`), then sits in its own place above the toy.
+3. **One invite after a lapse**, then quiet.
+4. **The invite floats again when your game ends**, for another 20 s, said once.
+5. **Go without asking is off until ticked**, and kept per browser.
+
+### Send on tap (PRs #499 and #504)
+
+docs/2026-11-30-lab-send-on-tap.md, "For Evan — defaults"; the numbers in brackets are that list's.
+
+- **Pool keeps its confirm**, "Take the shot / Aim again" (1).
+- **Backgammon keeps "Play this turn"** unless the roll is forced, which goes on one tap (2).
+- **Go's ending pass asks once**: "Pass…", then "Yes, pass and count" or "Keep playing" (3).
+- **Putt and Bowling send as you let go, and neither has an Undo**; a lost send keeps the throw for
+  Send again (4, 9).
+- **Sea battle's first shot keeps its confirm**, because it fixes your fleet: "Fire and keep this
+  fleet" / "Move my ships". Every later shot goes on the tap (10).
+- **A Yacht box that would score 0 asks "Cross out?" once**, in place; a second press crosses it
+  out, any other press only takes the question away (8).
+- **A forced move is pre-selected and played only on your own tap**, alone and at a call's table as
+  well as in a match (11).
+- **Keyboard focus never lands on "← Back to playing alone"** after a press: "Move my ships" hands
+  it to the ship being moved, and Sea battle's first shot by the keys to Move my ships (12, 14).
+- **The match corner's buttons stay clear of Back to top and of the floating chat** (15). Put to
+  Evan as "on phones"; as built, every corner stops 56 px short of its room's right edge below
+  820 px, and short of the chat while the chat floats, which is from 700 px up.
+
+### Trials ghost (PR #517)
+
+docs/2026-12-01-lab-trials-ghosts.md, "For Evan — defaults, 1 Dec 2026".
+
+1. **Ghosts run on your own clock**: a friend's ghost starts when you start, and waits while you
+   are paused or crashed.
+2. **It races each friend's best run this call**; a new call, or leaving Bike trials, starts from
+   nothing.
+3. **Runs over 2:30 aren't sent**, and the finish says so.
+4. **Up to 11 ghosts** (`MAX_CALL_GHOSTS`), in six colours, fastest first in the legend.
+5. **Trials counts as a shared toy**, so tours, 🎲 Surprise us, the bus's dice and Follow can go
+   there.
+
+### Floating chat (PRs #526 and #539)
+
+docs/2026-12-04-lab-chat-taps-through.md, "For Evan — defaults".
+
+1. **An idle floating chat lets taps through everywhere but its compose row.**
+2. **A mouse wakes it from the compose row**, not from anywhere over it. Since #539 (11 Dec), only a
+   mouse that came in through the row holds it, by its movement there rather than `:hover`.
+3. **On a touch screen only a tap in the box or a line arriving wakes it, never hover**, and the
+   solid look follows the same rule.
+4. **A friend's line makes the whole panel solid and a target for 6 s; your own line does not** (a
+   sent line rests the panel at once), and a press already under way finishes where it started.
+5. **The compose row is the residual**, and a collapsed idle chat is proposed, not built.
+
+Round 2's three (#526, 10 Dec):
+
+- **After a send the box keeps the focus** (a touch keyboard stays up for a second line), and the
+  panel rests until the next keystroke, a press in the row or a fresh focus.
+- **Escape does not rest it**: it clears and leaves the box, and the panel stays awake for the rest
+  of the typing's 6 s.
+- **A friend's line that arrives mid-press lights the panel once the press has ended**, and its 6 s
+  count from there; a press with no click is waited for 400 ms.
+
+#539's three (11 Dec). ⚠️ Proposed on 11 Dec at 3:17 AM EST, after the answer above; they say how
+default 2, which it kept, is held, and are recorded with it. Each is one line to overturn.
+
+- **A mouse holds the panel only if it came in through the compose row.** One that moves onto the
+  live log from outside, or rests where the panel appears, gets it for the friend's 6 s and no
+  longer.
+- **A mouse over the row that has not moved holds nothing until it moves there.**
+- **A press begun in the row and dragged out keeps the panel until the press ends**, as every other
+  change does (`useAfterPress`).
+
+### Still open
+
+**Live tables, step 5 (PR #529)** — new, and Evan's to answer; not decided by the answer above.
+docs/2026-11-23-lab-live-tables.md has no For Evan list for step 5 ("Step 5" and its "Left" are the
+record); these six are the PR's own "For Evan" list:
+
+- A starter whose link comes back after the role moved to a higher id takes it back at the same
+  epoch: one handover more, the same on every tab. Step 6 could wait a reply's round trip before
+  claiming instead. **Built that way in step 6 (PR #552, its For Evan 28)**: the cost was not one
+  handover more. A starter out of the room when the round was told came back holding no claim, so
+  its claim was a first one: a second countdown, and the round restarted for everybody from a
+  one-second blip. A tab now hands nothing over for 1 s after its link comes into the room.
+- A claim is never answered, only a tell is: answering claims too repaired nothing in any test and
+  costs frames.
+- The link waits 70 s for a cold relay, retries at 1, 2, 4, 8, 15 and 15 s, and calls the round
+  lost at 60 s.
+- Over a toy I am playing live, nothing of my pointer goes to the call, not even the page position.
+- `one-table` and `bad-room` both say "Something went wrong connecting to this table. Reload to
+  play." `too-many-places` says two tables or four tabs, read from the door.
+- `lab-full` still says "eight people" while the door counts sockets (one person's two tabs are two
+  of the eight).
+
+**Live tables, step 6's generic half (PR #552)** — new, and Evan's to answer. Its "For Evan —
+defaults" are in docs/2026-11-23-lab-live-tables.md, "Step 6, the generic half": 31, each one line
+to overturn. It ships dark (`LIVE_TOYS` is empty), so none of them reaches anybody until step 7
+lists a toy. The step-5 items above stay open and are used as they are, but the first, which step
+6 changed (its 28).
+
+**The focus after a press in a match (11 Dec)** — ✅ DECIDED 11 Dec, in §32: the second overturned,
+the rest kept. As it was put: his bug (a) of 10 Dec,
+fixed by docs/2026-12-11-lab-focus-stays-in-match.md, whose "For Evan" list these four are. With
+it, the send-on-tap line above ("Keyboard focus never lands on "← Back to playing alone" after a
+press") holds for every press in a match rather than for Sea battle's two.
+
+- When a press in a match leaves nothing in the toy to press, the focus rests on the status line,
+  where Enter does nothing and Space only scrolls the page; Tab from there passes the bar's buttons
+  before the board.
+- It stays there when the answer gives the turn back (Ten thousand, Yacht's Roll again, Shut), as
+  after Sea battle's Fire, rather than following the board as it comes back.
+- Shadow box's round rests on its own grid, which is still in the toy.
+- A press inside the bar still hands on inside it, and a toy's own `data-focus-next` may still name
+  the bar.
+
+**On the same records, not named in the answer above**, so not recorded as decided here; each is
+shipped as built:
+
+- Send on tap (docs/2026-11-30-lab-send-on-tap.md): 5, when the match or the table takes Go's
+  question away the focus goes to the status line; 6, a "Pass…" that a new game turns into a plain
+  Pass keeps the focus; 7, a click on a match's status line gives the toy its keys; 13, a chosen
+  move's line names no button ("Your move is chosen and not sent yet.").
+- The tour (docs/2026-11-22-lab-tour.md, "For Evan — defaults, 30 Nov 2026"): a toy whose only
+  sharing is a beat-my-board link is not a stop; the games played only by turns are stops; a
+  follower waits on a toy you would each play alone, with no Go in the follow row.
+
+## 32. Evan's answers of 11 Dec 2026 — step 6a's plan, and the bug fixes of 11 Dec
+
+**Evan, 11 Dec 2026**, after the step 6a plan (PR #547) and the six bug fixes of that day (PRs
+#541–#546). Recorded here as he gave them; §31's "Still open" items not named below stay open.
+
+### Step 6a's plan (PR #547): ✅ DECIDED, all seven defaults as written
+
+docs/2026-12-11-lab-live-spades-dealer-plan.md §10, accepted whole: no Hard computers at a live
+table in 6a; an away friend's turn waits a minute, then a Fair computer plays their seat until they
+are back; after a relay restart the score comes from the first seated friend's screen that offers
+it, within the minute every live toy waits; the next hand is dealt 5 s after the score line; any
+seated friend let in may start, the first start for a round winning; step 6's generic half ships
+first, 6a merges dark only after Spades' client half has played a whole game against it on the
+stub; and the relay deploys only after CI passes. On that last one, Evan sets Render's Auto-Deploy
+to "After CI Checks Pass" himself before any relay merge. **6a is not started the week of the
+answer.**
+
+### The focus after a press in a match (PR #541): ✅ DECIDED, default 2 overturned
+
+- **Overturned (2):** when the answer gives the turn back to you (Ten thousand's Keep and roll,
+  Yacht's Roll again, Shut's tiles, Twenty-one's Hit), the focus returns to the board's first usable
+  control, rather than staying on the status line.
+- **Kept (1, 3, 4):** otherwise the focus rests on the status line; Shadow box's round rests on its
+  own grid; a press inside the bar still hands on inside it, and a toy's own `data-focus-next` may
+  still name the bar.
+
+### The call dock with many sharing (PR #546): ✅ DECIDED, overturned
+
+- **Overturned:** with more than two people sharing, the per-person 👁 Follow buttons collapse into
+  one "Follow…" menu, so the dock stays two rows. Two or fewer keep their own buttons.
+- The dock's other defaults are not named in the answer, so they stand as built: two rows on
+  desktop too, the audio dock one gap above the call dock in a call, and the roster rising from the
+  dock like the chat and microphone panels.
+
+### PRs #542, #543, #544 and #545: ✅ DECIDED, kept
+
+- **#542, an empty seat at a call table:** the rule is every versus toy's; "under way" means begun;
+  a Lamps racer who has gone never stops the other, and one whose friend has gone races on for the
+  held minute and then stops; the one left is offered "Carry on against the computer"; no new
+  sentence; before anything is played a lone player gets the opening move, not the opening turn.
+- **#543, the match page at 320 px:** the chat box's floor is 96 px; the chat box is 210 px at 375;
+  "Say something…" is cut at 280.
+- **#544, Follow's words:** "Ann is on Hearts. You're in a game here, so you stayed."; a switch
+  moves you at once; no settle on the toy the leader was on at the press.
+- **#545, the Trials crash hint:** "Crashed! The clock stops while you are down. ↺ Back to the flag
+  puts you on the bike at the last flag you passed, or at the start."; the clock rule is unchanged.
+
+### Left open
+
+PR #529's six step-5 defaults, send on tap's 5, 6, 7 and 13, and the tour's three of 30 Nov, all in
+§31's "Still open", stay open.
+
+### Queued by Evan for the week of 14 Dec: ✅ all built and released 16 Dec 2026
+
+Each went out in its own PR, built test-first and checked by an independent recheck: the dock and
+the page bottom in #553 and #557, the 320 px widths in #554, the dock's labels in #555, the stale
+Follow in #556 and the winner's line in #551. The defaults each PR chose are in its "For Evan"
+list and stand until overturned.
+
+- The call dock covering the bottom of the page, and the Lab's floating said-line sitting under the
+  dock in a call (`.match-send.is-said` ignores `--dock-h`).
+  ✅ **Built 16 Dec 2026** (branch `claude/call-dock-page-room`). In a call the page ends the dock's
+  height and one gap lower, so its last line clears the dock by what it clears the bottom bar by
+  without one: scrolled to the bottom, 36 px above the dock at 1440, 33 at 820 and 18 at 375, where
+  it had been 64, 64 and 78 px under it with two on the call and 102–116 with twelve. A match's
+  corner (the said-line, and Send and Undo on a phone) and the snake games' chat sit one gap above
+  the dock: the snake chat had the same cause, a bottom offset that left the dock out. Outside a
+  call nothing moves.
+  ✅ **And the rest of that class, built 16 Dec 2026** (branch `claude/call-dock-rest`), four things
+  #553's builder and checker found placed without the dock. Back to top sat at a fixed 84 px over a
+  phone's bottom bar, 72 px into the dock at 375 in a call of two (110 with twelve), a tap at its
+  centre landing on the dock; the corner pet sat 87 px into it (124 with twelve), and a pet made
+  twice its suggested size reached under it at 820 too. Both now stand one gap above the dock in a
+  call, at every width. Tabbing through a Lab toy's page from the top at 375, 55 of its 144
+  controls came to rest under the dock (63 with twelve), because the Lab's `scroll-padding-bottom`
+  was the bottom bar alone; in a call it is the dock's top and one gap, and none does. And
+  `--dock-h` went stale when only the dock's padding or border above or below changed: the dock
+  was watched by its content box and measured by its border box, so 150 px more padding left the
+  token at 87px under a dock 237 px tall; it watches the border box now. A match by turns' chat,
+  raised clear of back to top, rises one gap more in a call so it stays clear of the button where
+  that now stands: 13.7, 14.1 and 18.9 px above it at 768, 820 and 1440, where without a call they
+  are 3.1, 12.6 and 18.4 apart. Outside a call nothing moves: 6,570 element boxes on seven pages
+  at three widths, byte-identical with main.
+- Wider than 320 px: Ultimate (332), Hearts and Spades (358) played alone; Gin's hand 8 px past its
+  box; Poker's room 11 px past its box in a match.
+  ✅ **Built 16 Dec 2026** (branch `claude/lab-toys-320`). All five fit a 320 px phone, alone and in
+  a match: no sideways scroll, nothing past its own box, every control 24 px or more. Below 360 px
+  Ultimate's cells are 24 px with tighter gaps (25 px at 320) and Poker's felt is 8 px a side. A
+  hand one row cannot hold takes two, seven over six for thirteen cards, at 375 as well as 320.
+  Hearts' match scores are two by two at 560 px and under, and Spades' side seats give way to the
+  middle name. At 1440, and at 820 with touch, nothing moves. Layout only: no rules module changed.
+- The dock's tooltip-only labels: 👥 N, and the ⚠ crowded chip's reason.
+  ✅ **Built 16 Dec 2026** (branch `claude/call-dock-words`). The 👥 button is named "Who's in this
+  call" whatever the call, and the roster it opens is headed "6 in this call", so a tap says what
+  the number is. From seven on the call the ⚠ is that button's face, "⚠ 7 in call", where it was a
+  span beside it that a thumb could not press; pressing it opens the roster with the reason as its
+  first line ("⚠ Everyone sends their voice to everyone, so each person is handling 6 streams. Big
+  calls can get choppy."), which had been only a tooltip. Measured with Playwright at 375 (touch),
+  820 (coarse rules applied by hand) and 1440, six on the call with 0, 3 and 5 sharing and twelve
+  with 0, 3 and 11: the dock is the same height as on main in all eighteen states, and one button
+  where there were two gives a crowded dock's second row 45 px back at 1440 and 42 at 820.
+  `mobileAudit`, made to name a planted wordless button first, no longer lists 👥.
+- A sharer's 👁 Follow outliving them on the call by up to 20 s (`STALE_MS`).
+  ✅ **Built 16 Dec 2026** (branch `claude/call-share-liveness`), with the other direction PR #550
+  found in the same store: an idle sharer's 👁 went 20–25 s after they shared, while they were
+  still sharing. Somebody the call takes off its roster (Leave, a closed tab) now takes their 👁
+  and any follow of theirs with them at once, in under a second on the dev call with the click
+  included, where it stayed until the sweep (up to 25 s after their last message; 16–19 s in the
+  runs measured) and the follower's visualiser then read "Stop following
+  Someone" for the rest of the call. A shared window is offered again every 5 s, twelve messages a
+  minute a window, so an idle share stays (60 s measured) and a tab arriving late sees it within
+  5 s, where it saw nothing in 15. A crashed tab still goes by the sweep, 20–25 s after its last
+  word, and its follow now goes with it. Found on the way, not changed: the store's `ask` on
+  arrival runs when the app loads, outside any call, so it reaches nobody, and a late joiner who
+  follows an idle sharer gets their settings only at the sharer's next change.
+- After a finished versus game, somebody standing up turns the winner's line into "Waiting for
+  somebody to take the other seat." (`tableLine`).
+  ✅ **Built 16 Dec 2026** (branch `claude/lab-winner-line-stays`). `tableLine` asked about the
+  seats before it asked whether the game was over, so a result lasted only while both seats were
+  full; and changing the order alone was not enough, because the result named whoever sits in a
+  seat now (the winner standing up read "🏆 Empty seat wins"). Each tab now keeps who sat as the
+  game finished (`Room.playedBy`, tab-local, never sent) and the line names them until the next
+  game; Four in a row's own line asks in the same order. A game still going keeps #542's words.
+  The note is in `docs/2026-12-11-lab-call-table-empty-seat.md`.
+
+The two relay tests that flake under load (`scripts/relay-park-owner.test.mjs`,
+`server/lib/parkHost.test.mjs`) are the Main thread's.
+
+## 33. Evan's answers of 11 Dec 2026 to #531–#538, and what they queue
+
+Given on 11 Dec, after #525 and #528–#537 were live. Nothing below was started that week: usage
+was low until the Wednesday reset, so every build here waits for the week after.
+
+### Queued for the week after
+
+**First, before anything else:**
+
+1. **`complete_member_signup` does not run for a member who joins by email confirmation.** It is
+   called only in AcceptInvite's immediate-session branch, so somebody who confirms by email never
+   completes signup, whatever room they land on. It predates this work; it was found while building
+   §30a (#533). ✅ **BUILT 16 Dec 2026, #561**; what it left open is §35.
+
+**Then, in no particular order:**
+
+2. **The suspended redirect does not cover Feed, Chat or Chronicle** (§30a, item (e) of #533). It
+   should. ✅ **BUILT, merged 18 Dec 2026 (#559).**
+3. **The Visualiser stays connected to the Instrument after you leave it** (§30e, #537). The
+   instrument's tap is registered by the first note played anywhere and stays until the Instrument
+   room unmounts, so after a note on another page the Visualiser reads as playing over silence and
+   offers no buttons. Queue a fix.
+4. **Snake's "Tell them" can post twice** if pressed again while the first send is out (#535). It
+   predates the branch, and a failure now invites the second press. Queue a guard; the PR notes that
+   testing it needs the win banner lifted out of `manager.tsx`.
+5. **Snake's selected mode is drawn the same filled green as Play and Restart** (#531). Minor.
+6. **"· also in this browser" should match names case-insensitively**, as the confirm question
+   already does (#531). Today the mark matches exact names only.
+7. **Park: repro tests for the two suspected bugs, before any fix** (#534). Both were found by
+   reading, and neither has been reproduced:
+   - a creature's 3rd, 8th, 15th, 24th or 35th win probably reconnects the relay mid-walk;
+   - changing the boss picker while walking restarts the loop clock.
+8. **Low priority: the relay deletes a room by name after an await** (#536), around
+   `server/ws-server.js:3351`: `tryFinalize(...).finally(() => rooms.delete(joinedRoomId))`, unlike
+   `leaveLab`'s same-room guard. A room made again under that name in the meantime could be deleted
+   under its occupants. Not shown to happen.
+
+### Decided, nothing to build
+
+- **§30a, members land on Feed (#533).** Accepted as built: (a) a signed-in member opening
+  `#signin` ends on Feed; (b) signing out while on Feed goes to the portfolio; (c) an expired stored
+  session paints Feed briefly, then the portfolio. (d) §30a is marked built.
+- **§30e, first-run hints (#537).** The Keep hint coming back after everything kept is deleted is
+  fine: it follows the library, not a flag of its own. The empty Chat naming who invited you is
+  skipped for now.
+- **§30f, which circuit you are viewing (#532).** The second half is marked built.
+- **The welcome sentence (#535) is approved as written:** "If you played Snake before you had an
+  account, those scores didn't link to you. You can claim them in Account."
+- **The ParkRoom split plan (#534, docs/2026-12-10-parkroom-split-plan.md).** Evan left the module
+  names to me, and they are the plan's own suggestions as written: `keys.ts`, `lunge.ts`, `spar.ts`,
+  `crowd.ts` and `said.ts`, the boss constants in `boss.ts`, and step 2's components under their
+  own names. `FIELD_ASPECT` moves into `crowd.ts` as an export rather than becoming `strike.ts`'s
+  `ASPECT`. The optional steps 6–8 are skipped for now. Still open from the plan: the orphaned
+  comment it names in step 1.
+- **The map compare-and-swap (#538)** was answered yes. `park_map_put_expecting` went to production
+  on 11 Dec as migration version 20261211201305; the client that calls it is #538.
+
+---
+
+## 34. Chronicle branches: what the readers must do about a private branch (16 Dec 2026)
+
+The branch schema Evan approved on 15 Dec adds `chronicle_branches`, with `private` defaulting to
+true and a trigger that keeps everything under a private branch private. A private branch always
+wins over an item's own sharing setting. Four SECURITY DEFINER functions are the only way another
+member's Chronicle reaches anybody, so these four learn the rule before any branch can be made:
+
+- `chronicle_friends_log`
+- `feed_recent` (its own-sittings block; friends' sittings come through the first)
+- `get_member_chronicle`
+- `chronicle_sharing_mine` (the owner's own panel)
+
+Nothing in this section is applied. Every migration still needs Evan's yes.
+
+| #   | What                                                                              | State                                                                                                                                                                                       |
+| --- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 34a | Does archiving a branch change its privacy?                                       | ✅ **DECIDED by Evan, 16 Dec: no.** Archiving moves a branch in the tree and nothing else. An archived private branch still hides what is in it; an archived open one is like any open one. |
+| 34b | Does a goal follow the branch of the activity it is linked to?                    | ✅ **DECIDED by Evan, 16 Dec: no.** A goal is hidden only by its own `branch_id`. There is no goal helper; goal checks call `chronicle_branch_is_hidden` on the goal's own branch.          |
+| 34c | The card's time totals, top five and "now" have no per-activity tier check at all | **Open, Evan's call, and not part of this change.** See below.                                                                                                                              |
+| 34d | Retire the draft's `chronicle_branch_open` name                                   | **Recommended yes.** One helper, `chronicle_branch_is_hidden`, so the rule has one spelling.                                                                                                |
+
+**34c in plain terms.** On a friend's view of a profile card, the time-by-category totals, the top
+five activities and the "now" line filter only on `not a.auto` (browsing). Nothing asks about the
+activity's own sharing level, so an activity set to Only me can already appear in a friend's top
+five, by name and minutes, whenever the card itself is visible to them. The branch change closes
+that for activities filed in a private branch, and only for those. Whether the rest should also
+follow each activity's own level is a separate decision:
+
+- **Leave it (today's behaviour).** The card's own visibility is the only gate on those three
+  parts. Cost: an Only me activity is not private from the card.
+- **Make those parts follow each activity's level**, with the same `can_see_item` test the goals
+  already use. Cost: a friend's card can show less than it does today. It would be its own change,
+  with its own before-and-after measurement.
+
+**What this machine could not do on 16 Dec**, so it waits on Evan:
+
+- The branch-schema draft (`chronicle-branch-schema-draft.md` and `chronicle-branches.DRAFT.sql`)
+  lives in a workspace this machine cannot see. Until it is pasted, the table, trigger and columns
+  are not written here, and neither are the tests that need them.
+- This session has no read-only yaya connector, and the prompt rules out the read-write one even
+  for reads. The readers' live text is rebuilt in CI instead, by replaying every migration after
+  the schema dump in order. Each of those files is pinned to what production ran
+  (`supabase/migrations/applied.md5`), so the rebuild is production's text unless something was
+  changed outside a migration. Check A on apply day reads production itself.
+
+**Where it stands, 16 Dec, late.** Evan pasted the schema draft, and Yaxa's production read of the
+four readers matched the rebuilt rollback copies byte for byte. Parts 1 and 2 are built on
+`chronicle/reader-branch-check` and nothing is applied:
+
+- `docs/2026-12-16-chronicle-branches-and-readers.DRAFT.sql`: his §1–§4 as written, the one helper,
+  the nine reader substitutions and the census. The branch writers wait for Part 4.
+- The baseline (`supabase/tests/chronicle-readers-baseline.sql`) and the test
+  (`supabase/tests/chronicle-reader-branch-check.sql`), run by db guards on a fresh database with
+  every migration after the dump replayed. db guards run 49968148590 passed all of it: the readers
+  rebuilt as production's text, seven readings identical before and after, the test failing on
+  today's readers and passing with the draft, the census naming a reader without the gate, no new
+  standing-guard finding, and the rollback back to production's text.
+
+Two things found on the way, neither changed here:
+
+- **The standing guards flag `my_lounge_presence_id`** (a Lounge function, not Chronicle): it writes
+  without refusing a suspended member. Main's job runs the guards before that migration, so this is
+  the first run that sees it. It writes only the caller's own presence row; whether a suspended
+  member should still get one is a question for the Lounge.
+- **Three of the draft's own functions keep EXECUTE for `authenticated`**: `chronicle_terms_ok` and
+  the two trigger functions are revoked from `public, anon` only, and the schema's default ACL
+  grants new functions to `authenticated`. None is SECURITY DEFINER and none can do anything when
+  called, so it is left as written; adding `authenticated` to those three revokes is one word each.
+
+✅ **APPLIED to production, 20 Dec 2026 at 1:59 AM EST**, as `chronicle_branches_and_readers`
+(version 20261220065946), with Evan's yes of 17 Dec. Check A matched production's readers exactly;
+Check B matched all five texts CI built, the grants, and an empty, deny-all `chronicle_branches`
+with nothing filed. Production's md5 of what it ran is the record file's body. No member can make
+a branch until Part 4's writers ship, so nobody sees a change yet. Next: Part 4, the branch
+management RPCs, with `chronicle_branch_set_private` last and on its own.
+
+---
+
+## 35. The 16 Dec queue: what building it left open (16 Dec 2026)
+
+Part 1 of the queue in §33: `complete_member_signup` for somebody who joins while email
+confirmation is on. **Nobody was affected.** Measured read-only on 16 Dec: all 15 accounts were
+confirmed the moment they were made, so confirmation is off in production and no account has ever
+taken that path. The two accounts with no redeemed invite are the admin's and one made in June,
+before invites existed. Both have their profile, and no backfill or migration is needed. The fix
+makes the path work for the day confirmation is switched on: signing up leaves the invite on the
+account, and the first sign-in after confirming finishes it, once (`src/auth/finishSignup.ts`).
+
+### 35a. An invite refused at the first sign-in after confirming — ⏸ PARKED 18 Dec
+
+If the invite lapses between signing up and following the emailed link, the redemption is refused.
+The account then exists, signed in, with no profile, no role and no friend. It stays pending, so
+the next sign-in after the invite is reopened finishes it. But nothing on screen says so: only the
+console does.
+
+**A second way in: a username somebody else holds.** `profiles.username` is unique, and nothing
+checks it before the account is made, so a name taken before the link is followed is refused at
+that first sign-in. Unlike a lapsed invite, nothing fixes it: the username is the one noted at
+signup, so every later sign-in asks again with the same name. Checking the name at signup would
+say whether a member exists under it, which §3 of CLAUDE.md rules out. (The immediate path has the
+same refusal today, and before this change it was not retried either.)
+
+**The ask:** leave it (neither can happen while confirmation is off); **or** a one-line notice on
+sign-in that says which it was, with a way to pick another username for the second (recommended if
+confirmation is ever switched on).
+
+⏸ **PARKED BY EVAN, 18 Dec 2026:** email confirmation is off in production, so neither can happen
+today. Left here for when the sign-up flow is next looked at.
+
+### 35b. A Snake name not claimed, on the confirmation path — ⏸ PARKED 18 Dec
+
+On the immediate path, a failed claim of a reserved Snake name is said on the welcome page. On the
+confirmation path there is no welcome page, so it is only in the console.
+
+**The ask:** leave it; **or** say it in Account the first time it is opened (recommended only
+alongside 35a).
+
+⏸ **PARKED BY EVAN, 18 Dec 2026,** with 35a and for the same reason.
+
+### 35c. A suspended member and the two rooms a visitor may read — ✅ DECIDED 18 Dec: keep
+
+Found while building Part 2, the suspended redirect for Feed, Chat and Chronicle. The redirect has
+always sent a suspended account home from the Circuit and from Investments. Both rooms are now
+also open to somebody signed out: the Circuit's public face, and Investments' demo. So a paused
+member is shut out of two rooms that signing out would show them. The test in
+`src/nav/places.test.ts` names both rooms as the known exceptions rather than assuming either way.
+
+**The ask:** keep it (recommended; a paused account sees nothing that looks like membership, and
+nothing is exposed either way); **or** let a suspended member see the visitor version of those two
+rooms, which means each room rendering its signed-out face for them.
+
+✅ **DECIDED BY EVAN, 18 Dec 2026: keep.** A suspended account is sent home from the Circuit and
+Investments as from every other members' room. The test's note says so now, rather than calling it
+open.
+
+---
+
+## 36. Snake: the run that said "Score saved!" over a 400 (21 Dec 2026)
+
+Reported from a walk-through: `submit_score` answered HTTP 400, `null value in column "player_id" of
+relation "score_history"`, while the game said "Score saved!" with "Your rank: 28", and Today and
+My runs stayed empty. Both halves are fixed on `fix/snake-submit-score`; the database half is a
+draft, not applied.
+
+**The cause.** `player_registry.player_name` is `citext`, and citext's `=` lives in the
+`extensions` schema. `submit_score` pins its search path to `public`, so it never sees that
+operator and compares names as text, case-sensitively, against an index that is
+case-insensitive. A name that differs from a registered one only in case is not found, its
+insert is refused as a duplicate, the fallback misses it the same way, and the history insert
+fails on a null player. Measured read-only in production on 21 Dec: under `search_path = public`,
+`'Abc'::extensions.citext = 'abc'::extensions.citext` is false. The client then fell through to
+its copy on this device and told the run as saved.
+
+### 36a. Apply the name-in-any-case draft — ⏸ needs Evan's yes
+
+`docs/2026-12-21-a-name-in-any-case.DRAFT.sql` names the operator's schema in `submit_score`'s two
+lookups, refuses cleanly if a run still has no player, and fixes `rename_my_handle` the same way.
+**That one is worse than Snake: it casts to `citext` under `search_path = public, pg_temp`, where
+the type cannot be found, so every handle rename raises `type "citext" does not exist`.** Measured
+read-only: under that search path, `select 'x'::citext` is that error. db guards asks today's
+functions (red), the draft (green), three wrong versions of the draft (each red for its own
+reason) and the rollback (both functions back byte for byte), in its throwaway database.
+
+The draft edits the live text and refuses if the text is not what it expects, so it cannot
+half-apply over a function that has moved on. Until it is applied, the game now says "Score not
+saved — the board refused it." for this case instead of "Score saved!".
+
+**The ask:** apply it (recommended).
+
+### 36b. Other functions with the same shape — none found
+
+Swept read-only on 21 Dec: every public function whose search path does not include `extensions`
+and whose body compares `username` or `player_name` with `=`, `<>`, `!=` or `in`. Three matched:
+`submit_score` and `rename_my_handle` (both in the draft), and `finalize_round_rpc`, whose only
+match is an assignment in an `on conflict … do update set`, not a comparison. Nothing to decide;
+the query is in the PR body for whoever adds the next one.
+
+### 36c. The chosen Mode in Snake's toolbar is tinted, not filled — default taken
+
+§33 item 5 asked for the chosen Mode to stop looking like Play and Restart. In the toolbar a
+chosen option is now the accent mixed into the control background, with an accent edge and the
+page's own text; actions keep the solid fill, and an unchosen option keeps the hollow 0.7. The
+side panel has no actions in it, so its options keep the fill. **The ask:** keep it, or name
+another look.
+
+### 36d. What a declined run and a saved run's rank say — default taken
+
+Found in review of this branch. Both problems predate it, but both are the same kind of claim this
+branch exists to remove.
+
+- **A null from `submit_score` was always told as "that name belongs to a member".** The function
+  answers null for every refusal it chooses itself, including the hourly caps (40 a name, 200 for
+  the whole board). It now reads "Score not saved. If "Zed" is a member's name, sign in as them to
+  post under it." The reason a person can act on is offered as an "if", and never asserted.
+- **"Your rank: N" was asked of the tab being viewed, not the board the run was filed on.** For a
+  save below your own best, it named a place for a run the board does not show. It is now asked of
+  the filed board and reads "This run would place #N", with "on the race board" added when that is
+  not the tab open.
+
+**The ask:** keep these, or give the server distinct answers for the caps (a code or a raised
+reason) so the words can say which one it was. That would be a function change, so it would need
+its own draft.
+
+---
+
+## 37. Invites: an optional display name, and who each account was invited for (21 Dec 2026)
+
+On `feat/invite-display-name`. The invite page asks for a **Display name (optional)**, with one
+line under it: "Shown on your profile and in chat. Leave it blank to go by your username." A
+blank is sent as null. Admin → Members shows the invite's "Who's this for?" label beside a member
+whose name does not already say it, and read-only in their edit card.
+
+**Swept before deciding a blank was safe** (every place a member's name is shown, client and SQL,
+each finding checked a second time). Every member-facing name already falls back to the username
+when `first_name` is null: profiles (signed in and public), the menu, chat, calls, presence and
+the Circuit board a member makes for themselves. What breaks is an EMPTY STRING. Those fallbacks
+are `coalesce`/`??`, which take `''` as a name and draw nothing, and `complete_member_signup`
+stores whatever it is given. So the page sends null and never `''`, and a name of only spaces is
+blank too.
+
+### 37a. Admin lists show an email prefix for a member with no name — left as is
+
+`list_members` returns `coalesce(first_name, split_part(email, '@', 1))`. For a nameless member,
+Admin → Members and the Investments member picker show the login email's local part where a name
+would be. It is admin-only (the function raises for anybody else) and repeats the email already
+on the row, so nothing is exposed. It is still a fallback to the wrong thing. Fixing it is a
+one-line `create or replace` (return the name or null, and let the client say `@username`), so
+it needs its own draft and Evan's yes.
+
+**The ask:** draft it, or leave it.
+
+### 37b. `complete_member_signup` stores the name raw — optional hardening
+
+`update_my_profile` stores `nullif(btrim(p_first_name), '')`, but `complete_member_signup` does
+not. The page sends null for a blank now, so this only matters for a caller that is not the page.
+Same shape as 37a: a small draft if wanted.
+
+### 37c. With #561: its email-confirm path fills a blank name with the username — ✅ DONE 22 Dec 2026
+
+`finishSignup` on `fix/signup-on-email-confirm` set `displayName: text(meta.full_name) ?? username`.
+This branch sends no `full_name` for a blank, so after both merge, a member who confirms by email
+would get their username stored AS their first name. That looks the same on screen, but it is a
+name they did not give, and it shows as filled in their own settings. Whichever merges second
+should make that `text(meta.full_name)` (null). Email confirmation is off in production, so
+nobody reaches that path today.
+
+✅ **Done in the merge of 22 Dec 2026.** #561 merged first, so this branch took it on when main was
+merged in: `pendingOf` reads the name as `text(meta.full_name)` and `Pending.displayName` may be
+null. The page writes `full_name` to the account only when a name was given, always beside the
+invite token and username the confirm path needs, and hands `finishSignup` the same trimmed-or-null
+value on the other path. `AcceptInvite.confirm.test.tsx` has the blank and spaces-only cases for
+the confirm path; each new case was made to fail once (the fallback put back, the name stored
+unconditionally, the raw field passed, the token left off).
+
+---
+
+## 38. Gemini's UI pass: four calls made on the way (21 Dec 2026)
+
+Part 4 of the 21 Dec overnight queue, on `fix/gemini-ui-polish`. §35–§37 are on #561, #566 and
+#570, which this branch does not contain. Each call below has a default already built. A word from
+Evan changes it.
+
+**38a. The minion steps aside rather than moving to a free spot.** It now asks what is under its
+corner. When that is something a person can press (a button, link, field, slider or tab), it
+slides off the edge until the corner is clear. This covers the five rooms Gemini named, and any
+other. It also stands one gap above Back to top while that shows, because on a long desktop page
+the corner is otherwise empty.
+
+- What this costs on a phone: at 375 the page's own controls run under the corner at most scroll
+  positions. The minion is out of sight in Instrument, Paint and the Circuit until you reach a
+  clear stretch.
+- Measured in the pane before the fix, with a 157 px Blob:
+  - 1440: on Chat's Send and message box, Paint's Tools and ⛶, and the Circuit's GitHub and
+    LinkedIn links.
+  - 375: on Instrument's Capture, Paint's swatches and the Circuit's inputs.
+- After the fix: wherever it stayed, nothing pressable was under it.
+- The alternatives are a smaller minion on phones, or a tab on the edge that brings it back.
+  **Default: step aside.** Say if it should shrink on phones instead.
+
+**38b. Ratings → Pool keeps the circuit picker, switched off.** The picker was left out of the Pool
+on purpose, because a pool has its own audience and the picker does nothing there. Gemini read its
+vanishing as a fault, and the queue asked to keep it.
+
+- **Default:** it stays on the title line on both tabs. On the Pool it is disabled, and the line
+  under it reads "Pools aren't sorted by circuit — each one has its own people", in plain text a
+  phone can read.
+- The other reading, an enabled picker on the Pool that changes the circuit shared with Reviews and
+  the Circuit, would be a control that visibly does nothing. That is why it was hidden.
+
+**38c. A silent visualiser says "♪ Moves when music plays".** Evan's page opens with a Visualiser
+block, members only. With nothing playing it drew nothing, which Gemini saw as an empty dark card
+under the header.
+
+- The loop is still stopped while it is silent; only a caption was added.
+- The caption leaves once a sound is heard, and returns about a second after the quiet settles.
+- **Default wording above.** Another option is to draw the block's own art still, when it has some.
+
+**38d. A mirror match names the side, and only a mirror match does.** It reads "Neon Bot (P1) wins",
+or "(P2)", or "(CPU)" when the machine plays. Two different names already say who won, so they stay
+"Clawbert wins".
+
+- An online bout uses seat order, which both machines share, so both screens agree.
+- **Default: tag only on a tie of names.** Say if every win line should carry the tag.
+
+---
+
+## 39. The rest of §33's Main queue: #531, #534 and #536 (21 Dec 2026)
+
+Items 6, 7 and 8 of §33 are built on `fix/main-backlog`. §35 to §38 are on their own branches, so
+this section may land before them.
+
+- **6, "· also in this browser" in either case (#531).** Built as decided. The mark is now the same
+  case-insensitive match as the question.
+- **7, the two park bugs (#534).** Both reproduced in `src/park/ParkRoom.engine.test.tsx` before
+  any fix. A creature's 3rd win reconnected the relay (joins 2, leaves 1), and a boss-picker
+  change restarted the frame loop (installs 2, cancels 1). Both are fixed.
+- **8, the relay's delete by name (#536).** Guarded with `server/lib/forgetRoom.mjs`. On the real
+  relay the gap it guards is zero wide today: the room is removed as soon as a save starts. See
+  the commit.
+
+**Open, with the default taken:**
+
+- **39a. A slot earned mid-walk still restarts the frame loop once.** It no longer touches the
+  relay, but `myMoves` and `myTraits` change with the budget and are the loop's deps. The loop
+  clock restarts, so the wanderers jump once. _Default: left alone._ It is cosmetic and rare
+  (five times in a creature's life). Fixing it means moving the moves, kit and casts behind refs
+  as well, which fits the ParkRoom split better than this branch.
+- **39b. The earned jump, glide and weight reach you where you stand, verified by reading only.**
+  The effect that gives them to your current creature has no test. The frame loop never runs in
+  happy-dom, and earning a slot in `#dev-park` takes a creature with more than four parts and
+  three wins. Worth one look in `#dev-park`: a winged creature on its 3rd win should glide at once.
+
+---
+
+## 40. Paint's morph studio: what it does, and three calls taken by default (22 Dec 2026)
+
+Wave 2, Part 1, on `feat/paint-morph`. 〰 Morph sits beside 🎬 Frames. It takes the room over the
+way 🗺 Make a map does and tweens between the drawing's own animation frames (`loopFrames`, so a
+frame named as a pose is left out), or between three built-in examples when there are fewer than
+two. It previews with a scrubber, ▶/⏸, Loop / Ping-pong / Once, a speed (2–30 fps), the in-betweens
+per pair (1–24, capped so a morph never passes 120 pictures), and ease in and out. It saves a GIF
+through the same paper, painter and encoder as ⤓ Download. Lines pair by layer, then in the order
+they were drawn; a line with no partner fades and draws itself in or out.
+
+On the way it found that **every GIF the paint room and the pets room ever exported was on black**,
+and every PNG lost its paper colour: the exporter laid the paper and then called a painter whose
+first line clears the canvas. The paper now goes underneath after the painting
+(`destination-over`, which also keeps rubbed-out paint showing the paper). Measured in the pane
+before and after.
+
+- **40a. The morph never writes into the drawing.** It is a preview and a GIF. The obvious next
+  step is "make these real frames", which would let a morph be kept, published and walked as a
+  creature. Not built, because the in-betweens multiply strokes (thirty strokes over sixty frames
+  is 1,800 of a drawing's 4,000), would go to everybody drawing together, and need an undo story.
+  _Default taken: preview and GIF only._ Say if you want "Make these frames" and it is a follow-up.
+- **40b. A straight rotation shrinks in the middle.** Points move in straight lines, so a line
+  turned 90° between two keys is shorter halfway. Fixing that means matching by angle as well
+  as position, which is a different tween. _Default taken: straight-line motion._ Adding a key in
+  the middle is the workaround, and it is the same advice any tweening tool gives.
+- **40c. A "Once" GIF still loops.** Viewers and chat apps loop GIFs whatever the file asks, so
+  its last key is held for 1.4 s (the hold a Replay GIF already uses) rather than trying for a
+  file that plays once. _Default taken: hold, then loop._
+- **40d. A morph GIF is capped by the memory it needs, not only by its count.** The encoder keeps
+  two bytes a pixel per picture until it finishes, so 120 pictures at Big is 46MB on wide paper
+  and 175MB on Phone 9:16. Past 96MiB (the frames GIF's own worst case, 87MB, with a little room)
+  ⤓ Save GIF steps down and asks for a smaller size or fewer in-betweens. _Default taken: refuse
+  and say so._ Thinning the pictures or encoding in pieces are both possible; neither is built.
+
+---
+
+## 41. What the first download holds, and what waits (22 Dec 2026, Wave 2 Part 2)
+
+Every room was already fetched on demand. What was left in the entry chunk was mostly the shell
+rendering nothing: a call dock with no call, a corner pet nobody had put out, and four dialogs and
+a form nobody had opened. Seven of those pieces now load when they are wanted:
+
+| Piece                                | When it loads now                                             | About how much left the entry |
+| ------------------------------------ | ------------------------------------------------------------- | ----------------------------- |
+| Call dock (with the call's chat)     | When a call starts. Prefetched on idle for anybody signed in. | 39 kB                         |
+| Corner pet (with the stroke painter) | When a pet is put out.                                        | 38 kB                         |
+| Music dock (with the synth)          | At first render, just after the entry runs instead of before. | 32 kB                         |
+| Appearance dialog                    | When opened. Prefetched on idle.                              | 19 kB                         |
+| Contact form                         | On the Contact page.                                          | 3.5 kB                        |
+| Keyboard help, bug report            | When opened. Prefetched on idle.                              | 2.6 kB, 2.3 kB                |
+
+The figures are attributed minified bytes from the entry's sourcemap. The built entry went from
+**442,100 to 307,177 bytes** (148,245 → 101,393 gzipped). Everything that has to run before the first
+render went from **843,354 to 708,431 bytes**, measured in the pane as the JS fetched before
+DOMContentLoaded on a cold home visit. Total JS after the page settles is about the same:
+**1,210,339 → 1,199,286 bytes, in 33 → 56 files**, because the idle prefetch still fetches most
+of it, just later. `scripts/boot-graph.test.mjs` keeps all seven out of the entry.
+
+Defaults taken, each easy to change:
+
+- **41a. The music dock is deferred, not gated.** It only appears once something is playing, but
+  what it watches (the synth's live voices) is a module store that the dock itself imports, so a
+  gate would have to import it anyway. It loads straight after the first render instead.
+- **41b. The call dock loads when a call starts**, and is prefetched on idle only for somebody
+  signed in, because nobody else can be in a call. The volume the dock used to apply when it
+  mounted is still applied at boot, by the gate.
+- **41c. A shell piece that fails to load costs only itself.** Before, a chunk that failed (an old
+  tab after a deploy, a dropped connection) would have reached main.tsx's last-resort boundary and
+  replaced the whole site. Now the call dock, the pet and the music dock disappear quietly, and a
+  dialog someone asked for shows "That didn't load" with Refresh and Close. Nothing is retried
+  beyond what lazyRetry already does, because `retryLazyPages()` would remount the room you are in.
+
+---
+
+## 42. The client audit of Chat, Feed, Lounge, Circuit and Account (22 Dec 2026, Wave 2 Part 3)
+
+Four readers went through the five areas for unsafe HTML, double submits, keyboard and
+screen-reader faults, and 320px layout; a second reader then tried to refute each finding. 28
+survived and all 28 are fixed on `fix/client-audit-wave2`. A reviewer then read each group of
+fixes and raised twelve points; eleven are fixed here and one is left as a default (42j). A 320px
+sweep in the Browser pane found three more (exercise names cut in the Log, and two names that
+became buttons under the 24px touch floor), fixed the same way. Every fix has a test that was
+seen failing with the fix taken out.
+
+Defaults taken, each easy to change:
+
+- **42a. A person's colour is checked in the client, not yet in the database.**
+  `circuit_people.color` is plain text with no CHECK, and the owner of a person can store
+  `url(https://…)` in it; every member who opened the Feed would then fetch that address. The
+  adapter now lets only a hex colour through. A CHECK on the column (like
+  `chronicle_activities_colour_check`) would close it at the source and protect any other client.
+  That is a migration, so it waits for a yes. Before writing one, count the rows that would fail
+  it: `select count(*) from circuit_people where color !~* '^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$'`.
+- **42b. There is no Content-Security-Policy.** Neither index.html nor `public/` sets one, which
+  is why a stored `url()` could reach another origin at all. An `img-src` and `style-src` policy
+  would be a second lock on this whole class. It can break things that work today (picture hosts,
+  inline styles are everywhere), so it is a project of its own, not part of this fix.
+- **42c. One toast on the page.** Each room still mounts `<Toast/>`; only the earliest one still
+  mounted draws, and it draws on `<body>`. Moving to a single mount in App was the other option;
+  this one needed no change to the five rooms, two of which (Chronicle, Instrument) are outside
+  this pass.
+- **42d. Only the top dialog answers Escape and Tab.** Before, Escape in a rating sheet opened
+  over a review closed both, and Tab could not leave the sheet's ✕. The rule lives in the shared
+  `useDialogContract`, so it also applies to the Appearance dialog, the bug report, the keyboard
+  help and the Instrument's panels. No file of theirs changed and none was driven in a browser
+  for this; they are covered by the hook's own tests.
+- **42e. Ctrl+Z belongs to the Circuit only where the hands are.** With the canvas open the
+  Circuit is mounted on every page, and Ctrl+Z in Paint was also reverting the last workout
+  logged. It now listens only while the Circuit is the page, and on its own canvas it leaves a
+  key that comes from another room's window (or from nowhere just after a press in one).
+  **What is left:** Paint and the Instrument still take every Ctrl+Z they hear. After a press
+  inside a Circuit window with Paint pinned beside it, the Circuit undoes and Paint may undo a
+  stroke as well. Closing that needs their listeners to ask the same question; Paint's is one
+  small change and the Instrument was out of scope.
+- **42f. Typing a number in the Log and changing day within 600ms saves it to the day it was
+  typed on.** Before, it was saved to the new day, or dropped. The same save now also runs when
+  you leave the Log within 600ms of typing.
+- **42g. Exercise names in the phone Log take two lines instead of an ellipsis.** The row height
+  does not change.
+- **42h. Chat author names are 15px tall and stay that way.** The checker lists them as small
+  targets; each has at least 30px clear to the next control, which WCAG 2.5.8 allows.
+- **42i. Where Chat puts the focus.** Opening a conversation puts it on Back, not the message
+  box, because a text box brings a phone's keyboard up. Back puts it on the row you came from.
+  Leaving the Lounge puts it on the list itself, which is now a named group ("Messages").
+- **42j. The "↓ N new messages" pill still drops the focus when pressed from a keyboard.** The
+  pill goes away once you are at the newest message. Handing the focus to the message log would
+  fix it and adds a Tab stop to every conversation, so it is left for a decision.
+- **42k. The Windows menu's add/remove rows are plain buttons** named by what pressing does
+  ("Add Paint", "Remove Board"), with no checked state. The other option is `role="switch"` with
+  one fixed name. Focus returns to the ⊞ button on Escape and on the button itself, and not
+  after a mouse press elsewhere.
+- **42l. The Log's person chips now look like the site's other toggles.** Giving them
+  `aria-pressed` brings the shared `.btn` ring: the chosen chip gains a 2px inner ring and the
+  others a 1px edge. Colours are unchanged.
+- **42m. The ＋ Kudos picker closes when the focus moves to another control.** In Chrome a click
+  on another button now closes it. It ignores a blur with nowhere to go on purpose, because
+  Safari does not focus a button on a click. Needs a look in Safari and Firefox.
+- **42n. The password form says its own answer, inside its own card.** "Password updated." and
+  "Saved." are said by a status line that is on the page before it has words, as the Toast does.
+  The sign-in email form's "requested" notice still arrives with its words in it, because its
+  card only exists when there is something to say.
+- **42o. Review titles and rater names are 36px tall on a phone.** Both became buttons and were
+  29×18 and 82×20. A one-line review row is 3px taller, a rater's row 4px. The rater COLUMNS of
+  the board need a signed-in account and could not be drawn in the pane, so the header's wrap
+  was measured on a copy of the cell under the real stylesheet (91px wide wrapping, 155px not).
+- **42p. A circle's name keeps at least 80px.** Below that Rename and Delete move to the next
+  line. At the ordinary text size nothing moves; at the 1.3 maximum on a 320px phone the name
+  was 19px wide before.

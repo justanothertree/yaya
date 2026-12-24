@@ -32,6 +32,16 @@ import { hueFor, party, type PartyHere } from './party'
  * are in change a few times a minute, so the grouping is rebuilt only when one of the fields it
  * shows does.
  */
+/**
+ * One person as the snapshot sees them: every field something shows — and nothing that changes
+ * when nothing does, so a heartbeat saying the same is not a change. ⚠️ `fol` IS IN IT: whom
+ * somebody follows changes no ring, but the leader's tour strip reads it, and left out of the key
+ * a follow starting or stopping would reach that strip only with the next change of somebody's
+ * room, toy or skin.
+ */
+export const hereKey = (p: PartyHere) =>
+  `${p.id}|${p.route}|${p.sub ?? ''}|${p.fol ?? ''}|${p.skin ?? ''}|${p.name}`
+
 let lastKey = ''
 let lastBy: Record<string, PartyHere[]> = {}
 function grouped(): Record<string, PartyHere[]> {
@@ -40,9 +50,7 @@ function grouped(): Record<string, PartyHere[]> {
     ? // stable order, so two people in one room do not swap rings on every heartbeat
       Object.values(state.here).sort((a, b) => a.id.localeCompare(b.id))
     : []
-  const key = people
-    .map((p) => `${p.id}|${p.route}|${p.sub ?? ''}|${p.skin ?? ''}|${p.name}`)
-    .join('\n')
+  const key = people.map(hereKey).join('\n')
   if (key === lastKey) return lastBy
   const by: Record<string, PartyHere[]> = {}
   for (const p of people) (by[p.route] ||= []).push(p)

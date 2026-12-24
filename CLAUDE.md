@@ -83,8 +83,29 @@ that render nothing at zero first**.
   and for a long time nothing asked. It runs on pre-push and in CI.
   What belongs in it is anything with a UNIT or an INVARIANT in it: the pet-height conversions,
   a jump arc, a dodge's reach, a cast's radius, the gap between a fissure's steps, a round trip
-  through a saved format. What does not is anything needing a DOM — that is what the Browser
-  pane is for.
+  through a saved format. What does not is anything needing a real browser — layout, paint,
+  focus, a frame — and that is what the Browser pane is for. A hook's wiring is the exception
+  in the next bullet.
+- **A HOOK IS TESTED WITH `renderHook`, UNDER happy-dom, AND IT OPTS IN ONE FILE AT A TIME.**
+  The step 6 review found three fixes living in useBus's wiring — the Start wake, a yes reading
+  the page at the press, Catch up reading an older offer — and undoing any of them turned nothing
+  red, because vitest had no DOM and so nothing could mount the hook. `@testing-library/react`'s
+  `renderHook` mounts the real hook; `vi.mock` fakes only the transport (voiceSession's party
+  channel), the friends on the call are pages of the real bus.ts, and fake timers drive the
+  hook's own clock (`src/lab/social/useBus.hook.test.ts`, `useFollow.hook.test.ts`). Every new
+  hook keeps that coverage, each case made to fail once. ⚠️ **A harness has defaults too**, and
+  this one's first version sat on them: friends arriving in Bo's own instant, a tab always
+  visible, a gate never shut, a wire carrying only well-formed messages — and 12 of 37 mutations
+  of the wiring stayed green behind those until each was varied. **Per file, by
+  `// @vitest-environment happy-dom` on its first line, never in vite.config.ts**: the pure
+  suites stay in node exactly as they were, and the DOM is not free — measured 30 Nov 2026, the
+  40 smallest pure files took 8.4 s under happy-dom against 3.6 s in node, about 0.12 s a file,
+  which across the whole suite would be most of a minute spent building DOMs nothing reads.
+  **And a listener count wants React's own listener paid for first**: the first root in a
+  document adds a `selectionchange` listener to it that is never removed, so an unmount case read
+  it as a leak whenever it was the first to mount (`-t` alone, or 3 of 10 shuffled seeds) and
+  passed in file order only because an earlier case had paid. Mount and unmount an empty hook in
+  `beforeAll`; a leaked `visibilitychange` still goes red with it there.
 - **IT IS NOT ONLY `src/` ANY MORE, AND THE RULE THAT GOT IT THERE IS WORTH KEEPING.** It picks up
   `server/lib/*.test.mjs` and `supabase/functions/**/*.test.ts` as well, because the same sentence
   kept being true somewhere new: a rule written where nothing can call it is a rule nobody checks.
@@ -113,7 +134,9 @@ that render nothing at zero first**.
   presence, cursors, call-table games and the tour — as a call between tabs of one browser
   (`src/dev/labCall.ts`). Open one tab per person; `kind=` (dm, circuit, profile, lounge),
   `stranger=1`, `unfriend=Cy` (one side is enough: the list travels with the tab, so the
-  friendship is broken both ways), `meter=1` and `id=` are in its header. No audio and no
+  friendship is broken both ways), `meter=1`, `admin=1` (that tab's Lab lists the toys the owner
+  hid, as an admin's does — the listing and nothing else), `id=` and `pace=` (the party tour's
+  timers, 0 < pace ≤ 1, the same on every tab) are in its header. No audio and no
   Supabase: it carries exactly the `party` envelopes a real call does, so `speaking` is always
   false and real Realtime latency is not in it. ⚠️ ITS ROSTER MUST CHANGE THE WAY A REAL CALL'S
   DOES — on a `bye` and never on silence, because a crashed peer stays on a real roster for the
@@ -813,16 +836,29 @@ Assume real users and sensitive data, because there are and it is.
   rewriting rows, anything touching another member's data. A `create or replace` is recoverable; a
   `delete` is not.
 - **A local cap that is looser than the server's is a silent half-save.** `member_library`
-  carries `check (octet_length(body::text) <= 131072)`, and `put` in `library/cloud.ts`
-  deliberately discards a refusal — it is not a crash, and the item is still exactly where it
-  was. So the only thing that can stop somebody being told "Kept" about something the account
-  will never hold is the LOCAL ceiling, and three of the four synced kinds did not have one that
+  carries `check (octet_length(body::text) <= 131072)`, and a refusal from `put` in
+  `library/cloud.ts` is not a crash — the item is still exactly where it was, owed in the outbox
+  and asked about again (since 28 Nov 2026; before that it was simply dropped). A refusal for SIZE
+  will be refused every time it is asked, though. So the only thing that can stop somebody being
+  told "Kept" about something the account will never hold is the LOCAL ceiling, and three of the four synced kinds did not have one that
   worked: the gallery's was 200KB (copied from the maps store, which does not sync and answers a
   different question), and minions and songs had none at all. They share `ACCOUNT_ITEM_BYTES`
   now. **And measure it in the server's unit**: `octet_length` counts UTF-8 bytes while
   `JSON.stringify(x).length` counts UTF-16 code units, so a name with an emoji in it measures
   smaller here than it does there — a ceiling set to exactly the right number still leaks if it
   is measured in the wrong one.
+  ⚠️ **AND THAT PARAGRAPH WAS STILL MEASURING THE WRONG TEXT, for ten weeks after it was
+  written.** `body` is jsonb, and `body::text` is the database's own rendering of it, not the JSON
+  the browser sent: a space after every comma and every colon outside a string, and `1e-7` written
+  out as `0.0000001`. A packed drawing is thousands of comma-separated numbers, so the account
+  counted about a quarter more than the fixed, byte-correct `bodyBytes` did, and three pictures
+  the Paint room had called "Kept" were refused on every load (found in Evan's console, 9 Dec
+  2026). **A client-side copy of a server-side measure is a claim about the server, and only the
+  server can check it**: `supabase/tests/library-body-bytes.json` is bodies with the sizes a real
+  Postgres gave them, asked of `bodyBytes` by vitest and of CI's database by
+  `supabase/tests/library-body-bytes.sql`, with the line itself put to the real `library_put` one
+  byte either side. When a limit lives on the server, find the expression that enforces it
+  (`pg_get_functiondef`, `pg_get_constraintdef`) and test the client against what THAT returns.
 - Do not make unrelated changes to working Supabase functionality.
 
 ## 5 · Cost and third-party services
@@ -1031,7 +1067,8 @@ Three places, each with a job, and keeping them separate is what stops any of th
 - **Commit messages** — long, and deliberately so. They explain the failure a change fixes, not
   just the change. Conventional Commits, and commitlint rejects a capitalised subject.
 
-`npm run lint && npm run build` runs on pre-push, so the remote cannot receive a broken tree.
+`.husky/pre-push` runs `npm run lint`, `npm run test` and `npm run build`, so the remote cannot
+receive a broken tree, and CI runs each of them again.
 
 The one thing that does **not** belong in any of them is a list that has to be maintained by hand
 to stay true. `docs/rpc-inventory.md` used to be a table of 116 functions; it drifted in four weeks

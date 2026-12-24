@@ -47,6 +47,7 @@ import {
 } from './boutRoom'
 import { PET_TALL, traitsOf, traitWords, type Traits } from './play'
 import { useMotionReduced } from '../ui/useMotion'
+import { winLine } from './winLine'
 
 /**
  * Two of the things you drew, hitting each other.
@@ -523,7 +524,13 @@ export function PetFight({
           })}
           {over !== null && (
             <div className="pet-fight-over">
-              <strong>{over >= 0 ? `${side[over]?.name ?? 'Nobody'} wins` : 'Nobody wins'}</strong>
+              <strong>
+                {winLine(
+                  side.map((p) => p.name),
+                  over,
+                  cpu && !online,
+                )}
+              </strong>
               {/* ⚠️ ONLINE THERE IS NO BUTTON, because a rematch is not one person's to call: the
                   next round begins on a frame both machines worked out for themselves. */}
               {online ? (
@@ -589,10 +596,16 @@ export function PetFight({
           <button
             className="btn"
             onClick={() => setCpu((c) => !c)}
+            /* ⚠️ A SWITCH, SO ONE PICTURE AND ONE NAME. It was "👤 vs 💻" / "👤 vs 👤", the match
+               you already had: with a pressed state that drew the mode you were in as off, and
+               without one it named nothing pressing would do. Two people on one keyboard is the
+               thing you turn on — the machine is the default, and the only match a phone can
+               play — so that is what this is, and pressed says whether. */
             aria-pressed={!cpu}
-            title={cpu ? 'Two people on one keyboard' : 'Play against the machine'}
+            aria-label="Two players"
+            title="Two people on one keyboard"
           >
-            {cpu ? '👤 vs 💻' : '👤 vs 👤'}
+            👤 vs 👤
           </button>
         )}
         {/* ⚠️ THE LINK IS THE INVITE, the same shape Snake's challenge already uses: no pending

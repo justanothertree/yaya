@@ -1,8 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { PetView } from './PetView'
 import { companion, cornerSize, setCompanion, subscribeCompanion } from './companion'
 import { pets, subscribePets } from './pets'
 import { useMotionReduced } from '../ui/useMotion'
+import { pressableUnder } from './cornerClear'
 
 /**
  * One of your pets, hanging about in the corner.
@@ -19,7 +20,9 @@ import { useMotionReduced } from '../ui/useMotion'
  *
  * ⚠️ IT SITS ABOVE WHATEVER ELSE IS PINNED DOWN THERE, using --bottom-guard the way the call dock
  * does — that is 0 on a desktop and the phone's nav bar height on a phone, so it needs no
- * breakpoint and cannot end up underneath the navigation.
+ * breakpoint and cannot end up underneath the navigation. The guard does not include the call's
+ * dock, so in a call it stands one gap above the dock's measured height instead (index.css): from
+ * the guard alone it sat 87 px into the dock at 375 in a call of two (16 Dec 2026).
  *
  * ⚠️ IT WATCHES YOU ACROSS THE WHOLE PAGE, which is what makes a creature in a corner read
  * as company rather than as a sticker. The rig has moved the head and the eyes since the stances
@@ -53,12 +56,85 @@ function useShortSide(): number {
 
 const REST = 0.45
 
+/**
+ * True while something a person can press is under the pet's corner — see cornerClear.ts.
+ *
+ * ⚠️ ASKED WHEN THE PAGE SETTLES, NOT AS IT MOVES. A scroll, a resize, a room change or the page's
+ * own content changing (a conversation opening, Back to top appearing) asks again a moment after
+ * it stops, so the pet does not flicker across every button a scroll passes over.
+ *
+ * ⚠️ AND ASKED OF WHERE IT STANDS, NOT WHERE IT HAS GONE. Stepping aside moves the pet's BODY
+ * with a transform; the frame it is measured by keeps its place, so the answer cannot change just
+ * because the pet moved — which is what would make it come back, find the button again, and go,
+ * for ever.
+ */
+function useStepAside(
+  frame: RefObject<HTMLDivElement | null>,
+  shown: boolean,
+  /** the pet's size in pixels: a bigger pet covers more, so it asks again */
+  size: number,
+): boolean {
+  const [aside, setAside] = useState(false)
+  useEffect(() => {
+    if (!shown) return
+    let t = 0
+    const check = () => {
+      const el = frame.current
+      if (!el) return
+      const hit = pressableUnder(
+        el.getBoundingClientRect(),
+        (x, y) => document.elementsFromPoint(x, y),
+        (n) => el.contains(n),
+      )
+      setAside(hit != null)
+    }
+    const run = () => {
+      t = 0
+      check()
+    }
+    /* a scroll is waited out: asked once it has stopped */
+    const soon = (ms: number) => {
+      window.clearTimeout(t)
+      t = window.setTimeout(run, ms)
+    }
+    /**
+     * ⚠️ BUT A CHANGING PAGE IS NOT WAITED OUT, only rationed. A room that redraws its own markup
+     * every few frames never stops changing, and a wait that restarts on each change would never
+     * ask at all — the pet would keep whatever answer it had when the room opened.
+     */
+    const atMost = (ms: number) => {
+      if (!t) t = window.setTimeout(run, ms)
+    }
+    const settled = () => soon(200)
+    soon(60)
+    /* capture, so a room that scrolls inside itself (a chat's message list) is heard too */
+    window.addEventListener('scroll', settled, { passive: true, capture: true })
+    window.addEventListener('resize', settled)
+    window.addEventListener('hashchange', settled)
+    const mo = new MutationObserver(() => atMost(250))
+    mo.observe(document.body, { childList: true, subtree: true })
+    return () => {
+      window.clearTimeout(t)
+      window.removeEventListener('scroll', settled, { capture: true })
+      window.removeEventListener('resize', settled)
+      window.removeEventListener('hashchange', settled)
+      mo.disconnect()
+    }
+  }, [frame, shown, size])
+  return shown && aside
+}
+
 export function PetCompanion() {
   const want = useSyncExternalStore(subscribeCompanion, companion, companion)
   const mine = useSyncExternalStore(subscribePets, pets, pets)
   const shortSide = useShortSide()
 
   const still = useMotionReduced()
+  const frame = useRef<HTMLDivElement>(null)
+  /* the same pet as the render below picks, asked before any early return (rules of hooks) */
+  const shown = want.on && mine.length > 0
+  const size = Math.round(cornerSize(shortSide) * want.size)
+  const aside = useStepAside(frame, shown, size)
 
   const [awake, setAwake] = useState(false)
   useEffect(() => {
@@ -74,31 +150,35 @@ export function PetCompanion() {
   if (!pet) return null
 
   return (
-    <div className="pet-corner">
-      <button
-        className="pet-corner-poke"
-        onClick={() => setAwake(true)}
-        title={still ? pet.name : `Say hello to ${pet.name}`}
-      >
-        <PetView
-          art={pet.art}
-          size={Math.round(cornerSize(shortSide) * want.size)}
-          energy={still ? 0 : awake ? 1 : REST}
-          stance={awake ? 'alert' : 'idle'}
-          watch="page"
-          label={`${pet.name}, in the corner`}
-        />
-      </button>
-      {/* ⚠️ ON THE PET, not in a settings page. See the note in companion.ts — the way to stop
+    <div ref={frame} className={'pet-corner' + (aside ? ' is-aside' : '')}>
+      {/* ⚠️ inert while aside: off the edge and out of the tab order, so a keyboard cannot land
+          on a pet nobody can see */}
+      <div className="pet-corner-body" inert={aside}>
+        <button
+          className="pet-corner-poke"
+          onClick={() => setAwake(true)}
+          title={still ? pet.name : `Say hello to ${pet.name}`}
+        >
+          <PetView
+            art={pet.art}
+            size={size}
+            energy={still ? 0 : awake ? 1 : REST}
+            stance={awake ? 'alert' : 'idle'}
+            watch="page"
+            label={`${pet.name}, in the corner`}
+          />
+        </button>
+        {/* ⚠️ ON THE PET, not in a settings page. See the note in companion.ts — the way to stop
           looking at an overlay must be where you are already looking. */}
-      <button
-        className="pet-corner-away"
-        onClick={() => setCompanion({ on: false })}
-        title={`Put ${pet.name} away — the Minions room brings them back`}
-        aria-label={`Put ${pet.name} away`}
-      >
-        ✕
-      </button>
+        <button
+          className="pet-corner-away"
+          onClick={() => setCompanion({ on: false })}
+          title={`Put ${pet.name} away — the Minions room brings them back`}
+          aria-label={`Put ${pet.name} away`}
+        >
+          ✕
+        </button>
+      </div>
     </div>
   )
 }

@@ -360,9 +360,10 @@ function ProjectNotes({ id, inline = false }: { id: string; inline?: boolean }) 
  *
  * ⚠️ TAKEN FROM PLACES RATHER THAN WRITTEN OUT. Every demo used to carry its own `open`
  * phrase — "Open the studio", "Put a song on", "Play it properly" — which read nicely and named
- * nothing a visitor could then go and find. The tab along the top says Paint; the link under the
- * pad said "Open the studio"; connecting the two was left to the reader. Now the link IS the tab's
- * own word, so a demo and its room cannot drift apart and there is no second place to keep in step.
+ * nothing a visitor could then go and find. The nav says Paint — under Play ▾ on the desktop
+ * strip, on the launcher's tile on a phone — and the link under the pad said "Open the studio";
+ * connecting the two was left to the reader. Now the link IS the nav's own word, so a demo and
+ * its room cannot drift apart and there is no second place to keep in step.
  */
 const TAB_LABEL: Record<string, string> = Object.fromEntries(PLACES.map((p) => [p.id, p.label]))
 
@@ -389,9 +390,9 @@ function DemoArt({ t }: { t: Invite }) {
  * every time — the repetition is the feature, because a label you only notice sometimes is a
  * label nobody relies on.
  *
- * ⚠️ AND THE DOOR IS NAMED AFTER THE TAB. "Open 🎨 Paint" is the word on the nav strip and
- * the icon from the invitation, so pressing it lands somewhere the reader has already seen the
- * name of — and they can get back without this page.
+ * ⚠️ AND THE DOOR IS NAMED AFTER THE ROOM. "Open 🎨 Paint" is the nav's own word for it and the
+ * icon from the invitation, so pressing it lands somewhere they can find again by that name —
+ * under Play ▾ on the desktop strip, on the launcher's tile on a phone — without this page.
  */
 function DemoFoot({ t }: { t: Invite }) {
   const href = t.href ?? `#${t.id}`

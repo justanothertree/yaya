@@ -1,3 +1,8 @@
+-- ⚠️ APPLYING THIS MEANS FLIPPING `CONVERSION_DEPLOYED` IN src/circuit/boardLoad.ts IN THE SAME
+-- CHANGE. While it is false the Circuit does not ask for circuit_manual_sums at all (1 Dec 2026: it
+-- was a 404 on every board load), so a person converted here would have their cells read from their
+-- pre-conversion circuit_logs rows.
+--
 -- ⛔ DRAFT — A PROPOSAL FOR REVIEW. NOT APPLIED, NOT APPROVED FOR PRODUCTION, AND NOT TO BE RUN
 -- AGAINST ANY PERSON'S REAL LOGS. Evan, 9 Nov 2026 (§19g(3)): "YES TO A SEPARATE CONVERSION DRAFT …
 -- This is not approval to apply the conversion to production." It has been run only in the

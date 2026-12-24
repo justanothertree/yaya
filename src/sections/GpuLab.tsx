@@ -1,10 +1,13 @@
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react'
 import {
@@ -30,6 +33,8 @@ import { YourGames } from '../lab/matches/YourGames'
 import { useFriendsOnToys, useLabMe } from '../lab/social/where'
 import { withWords } from '../lab/social/tour'
 import { TourStrip } from '../lab/social/TourStrip'
+import { BusLine } from '../lab/social/BusPanel'
+import { follows } from '../lab/social/following'
 import { hueFor } from '../party/party'
 
 /**
@@ -95,6 +100,41 @@ function reportOf(adapter: GPUAdapter, format: string): Report {
 }
 
 const GUEST: Viewer = { authed: false, suspended: false, isAdmin: false }
+
+/**
+ * ⚠️ DEV ONLY: the dev call's `admin=1` (src/dev/labCall.ts) — this tab's Lab lists the toys the
+ * owner hid, as an admin's does, so what a hidden toy does to a call (the leader's "can't come"
+ * line, a follower's wait) can be checked between tabs with no admin session. It only lists toys:
+ * the owner's tools and the catalog's calls still ask the real `viewer`, so it grants nothing.
+ * Behind import.meta.env.DEV, so the build drops it, as useBus's devPace is.
+ */
+function devAdmin(): boolean {
+  if (!import.meta.env.DEV) return false
+  try {
+    const cfg = JSON.parse(sessionStorage.getItem('dev_call') ?? 'null') as { admin?: unknown }
+    return cfg?.admin === true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * ⚠️ DEV ONLY: the dev call's `live=1` (src/dev/labCall.ts) — a probe live table under the toy on
+ * screen (src/dev/LiveProbe.tsx), so a live table can be played end to end on the stub relay while
+ * no toy is listed. The import is a constant at module scope that folds to null in a production
+ * build, so no chunk is emitted for the probe, the table, the hook or the link; `devLive` reads
+ * the dev call's key the way devAdmin does, and is false outside DEV at its first line.
+ */
+const LiveProbe = import.meta.env.DEV ? lazy(() => import('../dev/LiveProbe')) : null
+function devLive(): boolean {
+  if (!import.meta.env.DEV) return false
+  try {
+    const cfg = JSON.parse(sessionStorage.getItem('dev_call') ?? 'null') as { live?: unknown }
+    return cfg?.live === true
+  } catch {
+    return false
+  }
+}
 const KNOWN = new Set(DEMOS.map((d) => d.id))
 
 function storedFilter(): Category | 'all' {
@@ -113,8 +153,13 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
     stopRescue.current?.()
     stopRescue.current = el ? rescueFocus(el) : null
   }, [])
-  /** the friend whose toy you are going to wherever it goes (src/lab/social/TourStrip.tsx), or null */
-  const [following, setFollowing] = useState<string | null>(null)
+  /** the friend whose toy you go to whenever it is one you can play together (TourStrip.tsx's
+      Follow; useFollow waits out the rest, tour.ts's `solo`), or null — a store rather than
+      state, because your `where` tells them (party.ts reads it) */
+  const following = useSyncExternalStore(follows.subscribe, follows.get, follows.get)
+  /* ⚠️ A FOLLOW ENDS WITH THE LAB. As this component's state it went when the Lab unmounted;
+     kept in a module it would outlive the page and go on telling the leader */
+  useEffect(() => () => follows.set(null), [])
   // and a link clicked while the Lab is already open changes only the hash
   useEffect(() => {
     const on = () => {
@@ -122,7 +167,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
       /* a toy named by a link, the roster's 🧪 or a typed address is a toy YOU chose: it ends a
          follow, exactly as the picker does (a follow's own moves replace the address and fire no
          hashchange) */
-      if (linked) setFollowing(null)
+      if (linked) follows.set(null)
       if (linked && DEMOS.some((d) => d.id === linked)) setDemo(linked)
     }
     window.addEventListener('hashchange', on)
@@ -149,6 +194,9 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
      every experiment is listed exactly as it always was; the server can only take away what the
      owner hid, and add what a signed-in member may be shown. */
   const api = useMemo(() => labApi(), [])
+  const [dev] = useState(devAdmin)
+  const [probe] = useState(devLive)
+  const listsHidden = viewer.isAdmin || dev
   const [flags, setFlags] = useState<Map<string, Flags>>(() => new Map())
   /** the ids the database's catalog lists — null until it has answered, and if it never does */
   const [inCatalog, setInCatalog] = useState<Set<string> | null>(null)
@@ -209,13 +257,14 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
     }
   }, [api, viewer.authed, viewer.isAdmin])
   const all = useMemo(() => entries(DEMOS, flags), [flags])
-  const visible = useMemo(() => all.filter((e) => listed(e, viewer.isAdmin)), [all, viewer.isAdmin])
+  const visible = useMemo(() => all.filter((e) => listed(e, listsHidden)), [all, listsHidden])
   const shownDemos = useMemo(() => {
     const ids = new Set(visible.map((e) => e.id))
     return DEMOS.filter((d) => ids.has(d.id))
   }, [visible])
 
-  /** show a toy: what the picker does, and what a follow does when the friend it follows moves */
+  /** show a toy: what the picker does, what a follow does when the friend it follows moves, and the
+      party tour's hop (useBus), which ends no follow because taking the bus already did */
   const show = useCallback((id: DemoId) => {
     setDemo(id)
     try {
@@ -232,9 +281,11 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
       window.dispatchEvent(new Event(TOY_EVENT))
     }
   }, [])
-  /** a toy you chose yourself — which is also how you stop following somebody */
+  /** a toy you chose yourself — which is also how you stop following somebody. ⚠️ THE FOLLOW
+      ENDS FIRST, so the `where` the move sends names no leader (party.ts says the stop at once,
+      then the move says the toy) */
   const pick = (id: DemoId) => {
-    setFollowing(null)
+    follows.set(null)
     show(id)
   }
   const patchFlags = (id: string, patch: Partial<Flags>) =>
@@ -276,7 +327,9 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
   const kindOf = useCallback((id: string) => META[id]?.category, [])
   /* ⚠️ WHAT THE DICE MAY LAND ON IS WHAT EVERYBODY CAN OPEN. An admin's picker lists the toys the
      owner hid, and a roll is a pick the whole call is taken to: landing on a hidden one would send
-     anybody following to "a toy that isn't in your Lab", and leave them behind. */
+     anybody following to "a toy that isn't in your Lab", and leave them behind. Toys nobody can
+     play together, and Gust, are listed here and left out by the dice themselves — 🎲 Surprise us
+     and the bus's both (tour.ts's routable: ways.ts, and NEVER_A_STOP's never a tour stop). */
   const rollable = useMemo(() => all.filter((e) => listed(e, false)).map((e) => e.id), [all])
   /* every toy this Lab lists, by id — the only ones the tour's Go may open */
   const toys = useMemo(() => new Map(shownDemos.map((d) => [d.id, d.name])), [shownDemos])
@@ -298,11 +351,12 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
         toys={toys}
         onGo={pick}
         following={following}
-        onFollow={setFollowing}
+        onFollow={follows.set}
         onLead={show}
         filter={filter}
         kindOf={kindOf}
         rollable={rollable}
+        onShow={show}
       />
       <div className="lab-filter" role="group" aria-label="Show which kind">
         <button
@@ -374,10 +428,15 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
         })}
       </div>
 
-      <p className="lab-line">
+      {/* the party tour in one line, for somebody scrolled down to the toy: it reads its own store,
+          so a countdown ticking in it never renders this page (BusPanel.tsx). Before the Lab's
+          own line rather than inside it, so 🚌 is read first and ⭐ Featured after */}
+      <BusLine />
+      {/* focusable, so a bus button that goes away above it hands the focus here, unscrolled */}
+      <p className="lab-line" tabIndex={-1}>
         {currentFlags?.featured && <span className="lab-badge">⭐ Featured</span>}
         {currentFlags?.experiment && <span className="lab-badge">🧪 Rough edges</span>}
-        {viewer.isAdmin && currentFlags?.hidden && (
+        {listsHidden && currentFlags?.hidden && (
           <span className="lab-badge lab-badge-off">🙈 Hidden</span>
         )}
         {withYou && <span className="lab-badge lab-with">👥 {withYou}</span>}
@@ -389,6 +448,11 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
       <div className="lab-toy" ref={watchToy}>
         <current.Demo key={current.id} {...props} />
       </div>
+      {LiveProbe && probe && (
+        <Suspense fallback={null}>
+          <LiveProbe key={current.id} sub={current.id} name={current.name} />
+        </Suspense>
+      )}
 
       <LabFeedback
         api={noFeedback ? null : api}

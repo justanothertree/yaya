@@ -1,5 +1,5 @@
 import { bodyBytes, fitsAccount, keptAt } from '../library/kept'
-import { packDrawing, readDrawing, type Drawing } from '../draw/strokes'
+import { packDrawing, packForAccount, readDrawing, type Drawing } from '../draw/strokes'
 
 /**
  * The pets you have, kept the way the gallery keeps pictures.
@@ -24,6 +24,12 @@ export type Pet = { id: string; name: string; at: number; art: Drawing }
 export type PackedPet = { n: string; a: ReturnType<typeof packDrawing> }
 
 export const packPet = (p: Pet): PackedPet => ({ n: p.name, a: packDrawing(p.art) })
+
+/**
+ * The same minion as the ACCOUNT keeps it — see draw/dense.ts. ⚠️ Never for a profile block or a
+ * backup file: those are read by browsers that may not know the account's form of a drawing.
+ */
+export const packPetForAccount = (p: Pet) => ({ n: p.name, a: packForAccount(p.art) })
 
 /** A pet from anywhere, or null. Never throws, never trusts. */
 export function readPet(v: unknown): { name: string; art: Drawing } | null {
@@ -100,7 +106,7 @@ function write(items: Pet[]) {
 export const petsFull = (): boolean => pets().length >= MAX_PETS
 
 /** How big this minion would be on the account — the same packing that is sent. */
-export const petBytes = (p: Pet): number => bodyBytes(packPet(p))
+export const petBytes = (p: Pet): number => bodyBytes(packPetForAccount(p))
 
 /**
  * Why the last keep did not happen, or null when it did — the same shape the gallery uses.
@@ -131,7 +137,7 @@ export function savePet(name: string, art: Drawing): Pet | null {
    * not a crash — so without this the minion sits in the browser, reports success, and is
    * simply absent from the account. This store had no per-item ceiling at all.
    */
-  if (!fitsAccount(packPet(item))) {
+  if (!fitsAccount(packPetForAccount(item))) {
     trouble = 'too-big'
     return null
   }

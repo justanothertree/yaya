@@ -97,6 +97,23 @@ describe('check, made to fail', () => {
     expect(exitCode(r)).toBe(0)
   })
 
+  it('passes a file whose statement production stored WITH its final newline', () => {
+    /* apply_migration keeps whatever it is sent, and 20261130022430 was sent ending in a newline,
+       so production's md5 is of `select 1;\n` while the body rule has stripped it */
+    const r = check(
+      sandbox({ '20260101000000_a.sql': GOOD }, `20260101000000  ${md5('select 1;\n')}`),
+    )
+    expect(r.failed).toEqual([])
+    expect(r.matched).toHaveLength(1)
+  })
+
+  it('still names an edit to a file whose statement ended in a newline', () => {
+    const r = check(
+      sandbox({ '20260101000000_a.sql': GOOD }, `20260101000000  ${md5('select 2;\n')}`),
+    )
+    expect(r.failed).toHaveLength(1)
+  })
+
   it('names a file edited after production applied it', () => {
     const r = check(
       sandbox({ '20260101000000_a.sql': GOOD }, `20260101000000  ${md5('select 2;')}`),

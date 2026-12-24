@@ -1,10 +1,12 @@
 // Full-richness movie rating sheet: score + vibes + sentiment + rewatch + recommend
 // + tip-of-the-cap + tags + hot-take, for one person on one movie. Writes via the store.
-import { useMemo, useState } from 'react'
-import { circuitStore } from '../store'
+import { useEffect, useMemo, useState } from 'react'
+import { circuitStore, useCircuit } from '../store'
 import { ratingId } from '../types'
 import type { Movie, MovieReview } from '../types'
 import { Modal } from './Modal'
+import { BoardLoad } from './BoardLoad'
+import { mayRateSave, mustReseed, type RateSeed } from '../rateSheet'
 import { AddPicture } from '../../pictures/AddPicture'
 import { useSeenPicture } from '../../pictures/seen'
 import { useBigPicture } from '../../pictures/useBigPicture'
@@ -41,10 +43,14 @@ function Chip({
   children: React.ReactNode
   color?: string
 }) {
+  /* ⚠️ `aria-pressed` IS THE ONLY PLACE ON/OFF IS SAID IN WORDS. The fill is colour alone, and
+     every group in the sheet is made of these — so a screen reader heard five plain buttons under
+     "Gut reaction" with nothing to say which one was chosen, or that pressing it again clears it. */
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={on}
       style={{
         border: `1px solid ${on ? color || 'var(--accent, #7c6af7)' : 'var(--b2, rgba(127,127,127,0.35))'}`,
         background: on ? color || 'var(--accent, #7c6af7)' : 'transparent',
@@ -62,19 +68,49 @@ function Chip({
   )
 }
 
-export function MovieRate({
-  movie,
-  personId,
-  personName,
-  color,
-  onClose,
-}: {
+type RateProps = {
   movie: Movie
   personId: string
   personName: string
   color: string
   onClose: () => void
-}) {
+}
+
+/**
+ * The rating sheet.
+ *
+ * ⚠️ SAVE WAITS FOR A BOARD THAT LOADED — AND FOR A FORM FILLED FROM ONE. The form fills its
+ * fields once, from the rating the board holds, and Save writes all of them back (or deletes the
+ * rating when they look empty). Opened on ratings that did not load, it erased a review and
+ * Save-with-no-change deleted the rating (the 27 Nov 2026 audit). Holding Save while the board
+ * stayed unloaded was half of it: a Retry inside the sheet loaded the board and switched Save back
+ * on over the blank form (found in review, 28 Nov 2026). So a form filled from an unloaded board is
+ * filled again — remounted from the live rating — the moment the board loads, and Save opens only
+ * then. One filled from a loaded board is never refilled. The rules are in rateSheet.ts; the
+ * adapter refuses the write too, and this is the half people can see.
+ */
+export function MovieRate(props: RateProps) {
+  const unloaded = !!useCircuit().loadFailed?.length
+  /* the live rating, not the snapshot the opener held — that is what a refill fills from */
+  const live = useMoviesWithRatings().find((m) => m.id === props.movie.id) ?? props.movie
+  const [seed, setSeed] = useState<RateSeed & { gen: number }>(() => ({
+    gen: 0,
+    fromLoadedBoard: !unloaded,
+  }))
+  useEffect(() => {
+    if (mustReseed(seed, unloaded)) setSeed((s) => ({ gen: s.gen + 1, fromLoadedBoard: true }))
+  }, [seed, unloaded])
+  return <RateForm key={seed.gen} {...props} movie={live} canSave={mayRateSave(seed, unloaded)} />
+}
+
+function RateForm({
+  movie,
+  personId,
+  personName,
+  color,
+  onClose,
+  canSave,
+}: RateProps & { canSave: boolean }) {
   const existing = movie.ratings[personId]
   const isMovie = (movie.kind ?? 'movie') === 'movie'
   const rv = existing?.review ?? {}
@@ -126,6 +162,7 @@ export function MovieRate({
     })
 
   const save = () => {
+    if (!canSave) return
     const review: MovieReview = { sentiment, rewatch, rec, tips, tags, note: note.trim() }
     const reviewEmpty =
       sentiment == null &&
@@ -187,6 +224,7 @@ export function MovieRate({
           <button
             className="btn"
             onClick={save}
+            disabled={!canSave}
             style={{
               background: 'var(--accent, #7c6af7)',
               color: 'var(--btn-text)',
@@ -198,7 +236,10 @@ export function MovieRate({
         </>
       }
     >
-      {/* score */}
+      {/* why Save is off, said where Save is — the room's own notice is behind this sheet */}
+      <BoardLoad what="the ratings" />
+      {/* score — the caption above is a <div>, not a <label>, so each control is named itself:
+          unnamed, the slider was read as "slider, 0" and the box by its placeholder, "–" */}
       <div style={sectionLabel}>Score</div>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
         <input
@@ -206,6 +247,7 @@ export function MovieRate({
           min={0}
           max={100}
           value={score ?? 0}
+          aria-label="Score out of 100"
           onChange={(e) => setScore(Number(e.target.value))}
           style={{ flex: 1, accentColor: scoreColor(score) }}
         />
@@ -215,6 +257,7 @@ export function MovieRate({
           max={100}
           value={score ?? ''}
           placeholder="–"
+          aria-label="Score out of 100"
           onChange={(e) => setScore(e.target.value === '' ? null : Number(e.target.value))}
           style={{
             width: 64,

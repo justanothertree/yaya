@@ -301,7 +301,7 @@ describe('where a tap may go', () => {
     expect(go('#circuit?tab=feed')).toBe('https://evancook.dev/#circuit?tab=feed')
   })
 
-  it('anything else goes to the home page — and never to another site', () => {
+  it('anything else goes to the bare address — and never to another site', () => {
     const hostile = [
       'https://elsewhere.example/',
       '//elsewhere.example/',
@@ -369,7 +369,7 @@ describe('a tap', () => {
     expect(w.opened).toEqual(['https://evancook.dev/#chronicle'])
   })
 
-  it('closes the alert, and a hostile link lands on the home page', async () => {
+  it('closes the alert, and a hostile link opens the bare address', async () => {
     let closed = 0
     const w = worker()
     await w.fire('notificationclick', {

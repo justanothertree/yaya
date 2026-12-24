@@ -28,7 +28,8 @@
  *   2. the blank line between that header and the SQL — measured 4 Nov 2026, this ONE BYTE was
  *      the entire difference on 68 of 79 files, every one of them reporting a plausible-looking
  *      md5 mismatch until it was found;
- *   3. trailing newlines.
+ *   3. trailing newlines — and since 29 Nov 2026 a statement that itself ended in ONE is
+ *      matched by the body plus it, because a file cannot say whether its last newline was sent.
  *
  * A block comment is NOT a header: several migrations open their body with one and production
  * stored it, so the strip stops at the first line that is not `--`.
@@ -119,9 +120,15 @@ export function check({ dir = MIGRATIONS, manifest = MANIFEST } = {}) {
       })
       continue
     }
-    const got = md5(bodyOf(raw))
+    /* ⚠️ A STATEMENT MAY HAVE ENDED IN A NEWLINE. apply_migration stores exactly what it was
+       sent, and `20261130022430` was sent with its final newline — the first file here that was.
+       The body rule strips trailing newlines, because a file has to end in one whatever the
+       statement did, so the one byte the file cannot carry is asked about both ways. Only for
+       the applied hash: a recorded divergence pins the file's own text, which has no such doubt. */
+    const body = bodyOf(raw)
+    const got = md5(body)
     const want = row.file ?? row.applied
-    if (got !== want) {
+    if (got !== want && !(row.file === null && md5(`${body}\n`) === row.applied)) {
       out.failed.push({
         name,
         version,

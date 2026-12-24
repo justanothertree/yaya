@@ -4,7 +4,7 @@ import { PetView } from '../pets/PetView'
 import { pets as myPets, subscribePets } from '../pets/pets'
 import { gallery, subscribeGallery } from '../draw/gallery'
 import { readHandle } from '../game/handle'
-import { LANDED_AT } from '../nav/places'
+import { gamesEntrance, LANDED_AT, type GameId } from '../nav/places'
 
 /**
  * The room the games live in.
@@ -46,47 +46,19 @@ const PetsRoom = lazyRetry(
   (m) => m.PetsRoom,
 )
 
-type GameId = 'snake' | 'playground' | 'fight' | 'park' | 'minions'
-
-/** the bases that mean something IN HERE, so a landing hash of `#home` does not win over `#games` */
-const KNOWN = /^(snake|minions|pets|games)$/
-
 /**
- * Which game the address bar asked for, or null for the menu.
+ * How the address bar asks for a game — the one it names, or null for the menu.
  *
- * ⚠️ READ ONCE, AND NEVER WRITTEN BACK. A games window can be pinned to the canvas while you are
+ * ⚠️ READ, AND NEVER WRITTEN BACK. A games window can be pinned to the canvas while you are
  * reading a completely different page, so a room that kept the hash in step with its own menu
  * would be a window that changes the address bar from the corner of the screen. The hash is an
  * ENTRANCE here, not a mirror — which is all a challenge link ever needed it to be.
+ *
+ * ⚠️ THE DECISION IS gamesEntrance, in nav/places.ts, where it can be asked without a page: the
+ * hash as it is now when that names a game, and the one the tab arrived with only until the room
+ * has opened once. Module scope, because that is a fact about the visit, not about one mount.
  */
-function wantedFromHash(): GameId | null {
-  /* ⚠️ THE ONE IT ARRIVED WITH WINS, because an alias rewrites the address bar before this room
-     ever mounts: `#minions` is `#games` by the time anything here can read it, and the word that
-     said which door you came through is gone. Falling back to the current hash keeps a later
-     in-app jump to `#snake` or `#games?play=park` working, which is the other half of the job. */
-  const landed = LANDED_AT.replace(/^#/, '')
-  const now = window.location.hash.replace(/^#/, '')
-  const raw = KNOWN.test(landed.split('?')[0] ?? '') ? landed : now
-  const [base, query] = raw.split('?')
-  const q = new URLSearchParams(query ?? '')
-  // A room to join or a score to beat is a Snake link whatever the base says — and `#snake` is
-  // the alias every challenge message ever posted was built from.
-  if (base === 'snake' || q.has('room') || q.has('beat')) return 'snake'
-  /* ⚠️ a park to walk into is a park link whatever the base says — the same rule the line above
-     makes for a snake room, so an invite pasted anywhere lands in the right place */
-  if (q.has('park')) return 'park'
-  /* ⚠️ `#minions` and `#pets` were tabs and are links people hold — see SECTION_ALIASES. They
-     land on the room the tab became, which is this one, open at the creatures. */
-  if (base === 'minions' || base === 'pets') return 'minions'
-  const play = q.get('play')
-  return play === 'snake' ||
-    play === 'playground' ||
-    play === 'fight' ||
-    play === 'park' ||
-    play === 'minions'
-    ? play
-    : null
-}
+const entrance = gamesEntrance(LANDED_AT)
 
 export function GamesRoom({
   onControlChange,
@@ -101,7 +73,10 @@ export function GamesRoom({
   /** signed in to the members' side. Only the park cares, and only so it can explain itself. */
   authed?: boolean
 }) {
-  const [game, setGame] = useState<GameId | null>(() => wantedFromHash())
+  const [game, setGame] = useState<GameId | null>(() => entrance.onMount(window.location.hash))
+  /* ⚠️ SPENT ON COMMIT, NOT IN THE INITIALISER: React renders a mount twice in development and
+     may throw a render away, and a hash read once by a render nobody saw is a landing lost */
+  useEffect(() => entrance.opened(), [])
   const [live, setLive] = useState(false)
   const mine = useSyncExternalStore(subscribePets, myPets, myPets)
   /**
@@ -157,7 +132,7 @@ export function GamesRoom({
    */
   useEffect(() => {
     const onHash = () => {
-      const want = wantedFromHash()
+      const want = entrance.onHash(window.location.hash)
       if (want) setGame(want)
     }
     window.addEventListener('hashchange', onHash)

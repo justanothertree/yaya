@@ -152,6 +152,16 @@ counts UTF-16 code units. A name with an emoji measures smaller in the client th
 so a ceiling set to exactly the right number still leaks if it is measured in the wrong one —
 `bodyBytes` in `kept.ts` is the one that counts properly.
 
+**And of the text the database writes, not the text the browser sent.** `body` is jsonb, and
+`body::text` is jsonb's own rendering: a space after every comma and colon outside a string, and
+a number like `1e-7` written out in full. A packed drawing is thousands of comma-separated
+numbers, so the account counted about a quarter more than the browser's compact JSON did, and
+pictures the Paint room had called kept were refused on every load (found live, 9 Dec 2026).
+`bodyBytes` counts the database's text now. `supabase/tests/library-body-bytes.json` holds bodies
+with the sizes a real Postgres gave them; `kept.test.ts` asks `bodyBytes` about that file and
+`supabase/tests/library-body-bytes.sql` asks CI's database, so the two cannot drift apart
+unnoticed.
+
 ---
 
 ## Rule 5 — one member cannot read another

@@ -33,7 +33,7 @@ type Props = {
 
 type Source = PictureId | 'own'
 type Swatch = { lab: Lab; locked: boolean; share: number }
-const MODES = ['🖼 Picture', '🎨 Flat', '▦ Dithered'] as const
+const MODES = ['🖼️ Picture', '🎨 Flat', '▦ Dithered'] as const
 
 /** the size a picture is worked at: big enough to pick from, small enough to read back at once */
 const WORK = 1024
@@ -422,7 +422,8 @@ export function PaletteDemo({ running, setRunning, onAdapter }: Props) {
                   <button
                     className="btn btn-ghost"
                     aria-pressed={s.locked}
-                    aria-label={s.locked ? `Unlock ${h}` : `Lock ${h}`}
+                    /* one name, and pressed says which: "Unlock #c0ffee, pressed" was both */
+                    aria-label={`Lock ${h}`}
                     onClick={() => toggleLock(i)}
                   >
                     {s.locked ? '🔒' : '🔓'}

@@ -131,6 +131,7 @@ export function AddMovie({
             key={rk.id}
             type="button"
             className={'cz-chip' + (kind === rk.id ? ' cz-on' : '')}
+            aria-pressed={kind === rk.id}
             style={
               kind === rk.id
                 ? { background: 'var(--accent, #7c6af7)', color: 'var(--btn-text)' }

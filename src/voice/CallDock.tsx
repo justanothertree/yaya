@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useVoiceSession } from './useVoiceSession'
+import { readCallVolume, VOL_KEY } from './callVolume'
 import type { VoicePeer } from './voiceSession'
-import { callWord, peerWord, speakingNames } from './callWords'
+import { callWord, crowdedWord, peerWord, speakingNames } from './callWords'
 import { CallRoster } from './CallRoster'
 import { MicSettings } from './MicSettings'
 import { CallChat } from './CallChat'
@@ -20,17 +21,6 @@ import { shared } from '../party/shared'
  * It also owns the audio elements. They used to live in the chat thread, so navigating away
  * unmounted them and the other person went silent even though the connection was fine.
  */
-
-const VOL_KEY = 'voice.volume.v1'
-
-function readVol(): number {
-  try {
-    const v = parseFloat(localStorage.getItem(VOL_KEY) ?? '1')
-    return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1
-  } catch {
-    return 1
-  }
-}
 
 /**
  * The element exists to keep the remote track flowing — some browsers won't deliver one
@@ -68,6 +58,17 @@ function PeerAudio({
   return <audio ref={ref} autoPlay playsInline />
 }
 
+/**
+ * ⚠️ UP TO TWO SHARING, A 👁 EACH; FROM THREE, ONE MENU (Evan, 11 Dec 2026, OPEN-DECISIONS.md
+ * §32). A button a person was a row of the dock every few people: eleven sharing made a phone's
+ * dock five rows, 197 px. Folded, it is two rows at 820 and 1440 with three or five sharing, and
+ * three on a phone (122 px) however many share — the same as one sharer, because a phone's second
+ * row is full before anybody shares. Evan's word was "Follow…"; the opener reads "👁 Follow"
+ * because the ellipsis was the 1 px that took it onto a third row at 1440 and 820. The menu holds
+ * the same buttons, so following works the same either way.
+ */
+const OWN_FOLLOW_BUTTONS = 2
+
 /** DEV ONLY: a #dev-call tab opened with meter=1 shows the admin's meter (src/dev/labCall.ts) */
 const devMeter = () => {
   try {
@@ -84,7 +85,7 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
    * ⚠️ They all rise from the same place, directly above the dock, so two open at once is one
    * hidden behind the other. A single value makes opening one the same act as closing the rest.
    */
-  const [panel, setPanel] = useState<'roster' | 'mic' | 'chat' | null>(null)
+  const [panel, setPanel] = useState<'roster' | 'mic' | 'chat' | 'follow' | null>(null)
   /** the control on the page the chat was opened from (callChatOpen.ts), which gets the focus back
    *  when the panel's ✕ closes it; null when it was the dock's own 💬, right beside the panel */
   const [chatFrom, setChatFrom] = useState<HTMLElement | null>(null)
@@ -111,7 +112,7 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
     stopShare,
     setShareMode,
   } = useVoiceSession()
-  const [volume, setVolume] = useState(readVol)
+  const [volume, setVolume] = useState(readCallVolume)
   /* the call's chat is followed for the whole call, so its button can say something arrived */
   const chat = useCallMessages(inCall ? roomId : null, inCall ? roomKind : null, panel === 'chat')
 
@@ -127,11 +128,14 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
   /**
    * Tell the stylesheet a call is up, and how tall this thing actually is.
    *
-   * The dock is fixed and floats over whatever is beneath it, which is fine on a document and
-   * wrong on the chat screen, where the composer lives at exactly that height. Rather than
-   * writing the dock's height into the chat rule as a constant, publish it: a second line of
-   * status text or a longer room name changes this box, and the composer should move with it
-   * instead of quietly ending up underneath.
+   * The dock is fixed and floats over whatever is beneath it. That was once called fine on a
+   * document, and it was not: in a call of two a page's last 64 px (78 on a phone) sat under it
+   * with no way to scroll them clear (16 Dec 2026). So all that ends or is pinned there makes
+   * room by these two: the end of every page, the chat screen's composer, a match's corner and
+   * its floating chat, the snake games' chat, back to top, the corner pet, and where the Lab lets
+   * Tab bring a control to rest. Rather than writing the dock's height into those rules as a
+   * constant, publish it: a second line of status text or a longer room name changes this box, and
+   * what clears it should move with it instead of quietly ending up underneath.
    *
    * Set above the early return so both tokens still clear when the call ends.
    */
@@ -139,10 +143,12 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
   const sharedState = useSyncExternalStore(shared.subscribe, shared.getState, shared.getState)
   /**
    * ⚠️ Derived from the store snapshot rather than memoised on its own, so it cannot go stale:
-   * offers arrive and expire on a sweep, and a list that updated only when this component felt
-   * like it would show people who stopped sharing minutes ago.
+   * offers arrive, and go when withdrawn, when their sharer leaves the call, or on a sweep, and a
+   * list that updated only when this component felt like it would show people who stopped
+   * sharing minutes ago.
    */
   const sharers = shared.sharers()
+  const folded = sharers.length > OWN_FOLLOW_BUTTONS
   // recomputed on every render rather than watched: the dock re-renders on navigation anyway,
   // and a hashchange listener here would be a second copy of the one party.ts already keeps
   const onPrivatePage = routeIsPrivate()
@@ -159,7 +165,10 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
     }
     publish()
     const ro = node ? new ResizeObserver(publish) : null
-    if (node && ro) ro.observe(node)
+    /* ⚠️ THE BORDER BOX, the one `publish` reads. Watched by the default, the content box, a change
+       to the dock's padding or border above or below fired nothing: 150 px more padding and the
+       token stayed at 87px under a dock 237 px tall (16 Dec 2026). */
+    if (node && ro) ro.observe(node, { box: 'border-box' })
     return () => {
       ro?.disconnect()
       delete el.dataset.inCall
@@ -172,6 +181,11 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
   useEffect(() => {
     if (!inCall) setPanel(null)
   }, [inCall])
+  /* and the Follow menu to a crowd: down to two sharing, they have their own buttons again and
+     the menu's opener is gone, so it closes rather than waiting to reopen on its own at three */
+  useEffect(() => {
+    if (!folded) setPanel((was) => (was === 'follow' ? null : was))
+  }, [folded])
 
   /* the chat can also be opened from the page — a live Lab game's "Call chat" (callChatOpen.ts) —
      and only while there is a call to open it for; that button is a toggle, so it can close it too */
@@ -191,6 +205,28 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
 
   if (!inCall) return null
 
+  /* one person's 👁, on the dock or in the Follow menu: the same switch in either place */
+  const followButton = (p: (typeof sharers)[number]) => {
+    const on = sharedState.followingAll.includes(p.by)
+    return (
+      <button
+        key={p.by}
+        className={'btn' + (on ? ' is-on' : '')}
+        aria-pressed={on}
+        aria-label={`Follow ${p.name.split(' ')[0]}`}
+        onClick={() => (on ? shared.unfollowAll(p.by) : shared.followAll(p.by))}
+        title={
+          on
+            ? `Stop following ${p.name}`
+            : `Follow everything ${p.name} is showing — ${p.count} open now, and whatever they open next`
+        }
+      >
+        {on ? '👀' : '👁'} {p.name.split(' ')[0]}
+      </button>
+    )
+  }
+  const followingAny = sharers.some((p) => sharedState.followingAll.includes(p.by))
+
   return (
     <div className="call-dock" role="status" aria-live="polite" ref={dockRef}>
       <span className="voice-dot" aria-hidden />
@@ -205,7 +241,7 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
         {/* Who's talking wins over the roster while it's happening — that's the information
             you want mid-call, and it's the Discord cue Evan's friends asked for. */}
         {speakingNames(peers).length > 0 ? (
-          <span className="call-dock-talking">🗣 {speakingNames(peers).join(', ')}</span>
+          <span className="call-dock-talking">🗣️ {speakingNames(peers).join(', ')}</span>
         ) : (
           <span className="muted">{callWord(peers)}</span>
         )}
@@ -222,26 +258,37 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
           aria-label="Call volume"
         />
       </label>
-      {/* Says the size and why it matters, rather than just going choppy and leaving people
-          to guess. This is also the instrument for finding the real ceiling: when a call of
-          this size genuinely struggles, CALL_SOFT_LIMIT is the number to bring down. */}
-      {crowded && (
-        <span
-          className="muted call-dock-crowded"
-          title={`Everyone sends their voice to everyone, so each person is handling ${peers.length} streams. Big calls can get choppy.`}
-        >
-          ⚠ {peers.length + 1} in call
-        </span>
-      )}
-      {/* One roster button, showing the headcount at a glance — the same information the
-          talking-names line already implies, but as a stable count you can click through. */}
+      {/**
+       * One roster button, showing the headcount at a glance — the same information the
+       * talking-names line already implies, but as a stable count you can click through.
+       *
+       * ⚠️ ITS WORDS ARE IN WHAT IT OPENS, BECAUSE A PHONE HAS NO TOOLTIP. "Who's in this call" was
+       * only its title, so mobileAudit listed `👥 6` as wordless; and from seven on the call the
+       * reason for a separate `⚠ 7 in call` chip was only in that chip's title, on a span a thumb
+       * could not press (Evan's queue, OPEN-DECISIONS.md §32). A word on the dock costs a row: its
+       * second row had 21 px left at 375 with nobody sharing and 13 at 1440 with three (measured
+       * 16 Dec 2026). So the name is fixed, as the dock's switches' are; the roster's head says the
+       * headcount in words; and in a big call this button IS the warning, so the ⚠ you press to
+       * find out why opens the roster with the reason as its first line. One button where there
+       * were two gave that row back 45 px at 1440, and no measured state gained a row.
+       *
+       * The reason is also the instrument for finding the real ceiling: when a call of this size
+       * genuinely struggles, CALL_SOFT_LIMIT is the number to bring down.
+       */}
       <button
         className={'btn' + (rosterOpen ? ' is-on' : '')}
         onClick={() => setRosterOpen((v) => !v)}
-        aria-pressed={rosterOpen}
-        title="Who's in this call"
+        /* it opens a panel, like 💬 and ⚙ beside it — expanded, not pressed, or it alone would
+           go hollow while the dock's other two openers stayed filled */
+        aria-expanded={rosterOpen}
+        aria-label="Who's in this call"
+        /* the count, and in a big call why it warns: with the name fixed, a screen reader hears
+           this as the button's description, where the 6 would otherwise be lost */
+        title={
+          `${peers.length + 1} in this call` + (crowded ? `. ${crowdedWord(peers.length)}` : '')
+        }
       >
-        👥 {peers.length + 1}
+        {crowded ? `⚠ ${peers.length + 1} in call` : `👥 ${peers.length + 1}`}
       </button>
       {rosterOpen && (
         <CallRoster
@@ -337,6 +384,11 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
         className={'btn' + (shareAll ? ' is-on' : '')}
         onClick={() => together.setOn(!shareAll)}
         aria-pressed={shareAll}
+        /* ⚠️ ONE NAME, AND PRESSED SAYS WHETHER. These four are real switches with no words, so
+           the glyph was the whole name and it changed with the state — 🤝 / 🫱, 👀 / 👁, 🖥️ / 🖵,
+           🔇 / 🎙 — which is a label naming its state with aria-pressed beside it saying it again.
+           A fixed name keeps the switch and leaves the glyph as a picture of it. */
+        aria-label="Share everything with the call"
         title={
           onPrivatePage
             ? 'This page is never shared — you stay private here'
@@ -355,29 +407,49 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
        *
        * Still a decision, though: nobody is followed until you say so, and touching any control
        * of theirs hands that window — and the standing answer — back to you.
+       *
+       * ⚠️ ON THE DOCK FOR TWO, IN A MENU FROM THREE (OWN_FOLLOW_BUTTONS). The buttons are the
+       * same; from three they sit in a panel behind one opener, which says at a glance whether you
+       * follow anybody — lit, and 👀 — and each row says in words whose windows and how many,
+       * because the title saying it does not exist on a phone.
        */}
-      {sharers.map((p) => {
-        const on = sharedState.followingAll.includes(p.by)
-        return (
-          <button
-            key={p.by}
-            className={'btn' + (on ? ' is-on' : '')}
-            aria-pressed={on}
-            onClick={() => (on ? shared.unfollowAll(p.by) : shared.followAll(p.by))}
-            title={
-              on
-                ? `Stop following ${p.name}`
-                : `Follow everything ${p.name} is showing — ${p.count} open now, and whatever they open next`
-            }
-          >
-            {on ? '👀' : '👁'} {p.name.split(' ')[0]}
-          </button>
-        )
-      })}
+      {!folded && sharers.map(followButton)}
+      {folded && (
+        <button
+          className={'btn' + (followingAny || panel === 'follow' ? ' is-on' : '')}
+          onClick={() => setPanel((was) => (was === 'follow' ? null : 'follow'))}
+          aria-expanded={panel === 'follow'}
+          aria-label="Follow someone sharing"
+          title={`${sharers.length} people are sharing — follow one of them`}
+        >
+          {followingAny ? '👀' : '👁'} Follow
+        </button>
+      )}
+      {folded && panel === 'follow' && (
+        <div className="call-pop" role="dialog" aria-label="Follow someone sharing">
+          <div className="callroster-head">
+            <strong>Follow someone sharing</strong>
+            <button className="btn" onClick={() => setPanel(null)} aria-label="Close">
+              ✕
+            </button>
+          </div>
+          <ul className="callroster-list">
+            {sharers.map((p) => (
+              <li key={p.by} className="callroster-row call-follow-row">
+                {followButton(p)}
+                <span className="muted callroster-status">
+                  {p.count} {p.count === 1 ? 'window' : 'windows'} open
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <button
         className={'btn' + (sharing ? ' is-on' : '')}
         onClick={() => (sharing ? stopShare() : void startShare())}
         aria-pressed={sharing}
+        aria-label="Share your screen"
         title={
           shareError ?? (sharing ? 'Stop sharing your screen' : 'Share your screen with the call')
         }
@@ -387,7 +459,11 @@ export function CallDock({ isAdmin = false }: { isAdmin?: boolean }) {
       <button
         className={'btn' + (muted ? ' is-muted' : '')}
         onClick={toggleMute}
-        aria-pressed={muted}
+        /* ⚠️ PRESSED WHILE YOU CAN BE HEARD, as 🤝 and 🖥️ are while sharing. It was "Mute",
+           pressed when muted — which the shared look drew as the one lit mic in the dock, with the
+           live one hollow beside it: the opposite of what a glance at a mic should tell you. */
+        aria-pressed={!muted}
+        aria-label="Microphone"
         title={muted ? 'Unmute your microphone' : 'Mute your microphone'}
       >
         {muted ? '🔇' : '🎙'}

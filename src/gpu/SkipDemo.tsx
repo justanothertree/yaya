@@ -272,7 +272,7 @@ export function SkipDemo({ running, setRunning, onAdapter }: Props) {
               aria-pressed={sound}
               onClick={() => setSound((s) => !s)}
             >
-              {sound ? '🔊 Sound' : '🔇 Sound'}
+              <span aria-hidden>{sound ? '🔊' : '🔇'}</span> Sound
             </button>
           </div>
           <div className="sun-sliders">

@@ -2,8 +2,10 @@ import { onParty, sendParty, voiceSession } from '../voice/voiceSession'
 import { together } from './together'
 import { isCursorSkin, myCursor, onCursorChange, type CursorSkin } from '../ui/cursorSkin'
 import { labSocial } from '../lab/social/social'
-import { isToyId } from '../lab/social/gate'
+import { isToyId, labFacts, labWhere } from '../lab/social/gate'
+import { follows } from '../lab/social/following'
 import { TOY_EVENT, currentToy } from '../lab/links'
+import { livePlay } from '../lab/live/livePlay'
 import { TAP_MS } from './cursorPlace'
 
 /**
@@ -175,6 +177,17 @@ export type PartyHere = {
    * arrival (isToyId); the Lab draws it only if it names a toy it has.
    */
   sub?: string
+  /**
+   * Whom they follow on the Lab (TourStrip's Follow), told so the one they follow can see it.
+   *
+   * ⚠️ A NEW THING LEAVING YOUR MACHINE, AND GATED LIKE `sub` (Evan, 26 Nov 2026: "a leader can see
+   * who is following them"). Said only beside your toy, and only while the one you follow is
+   * showing theirs (gate.ts's labWhere) — so it reaches only people who are friends of you both —
+   * and drawn only on the leader's own screen (tour.ts's followsMe). Never stored, never a
+   * control: the leader learns it and can do nothing with it, and it goes the moment the follow
+   * does. Checked on arrival (labFacts): only beside a toy, naming somebody else.
+   */
+  fol?: string
   at: number
 }
 
@@ -233,13 +246,9 @@ export function labStage(): HTMLElement | null {
   return document.querySelector<HTMLElement>('.lab-toy .lab-stage')
 }
 
-/**
- * Where on a Lab toy a point is, when it may be said: on the Lab page, the friends-only gate
- * open, a toy named, and the point over that toy's stage. Null otherwise — and then the pointer
- * goes out exactly as it always has, as a page position.
- */
-function labSpot(clientX: number, clientY: number) {
-  if (currentRoute() !== 'lab' || !labSocial.allowed()) return null
+/** where on the Lab toy on screen a point is: on the Lab page, a toy named, the point over its stage */
+function stageSpot(clientX: number, clientY: number) {
+  if (currentRoute() !== 'lab') return null
   const sub = currentToy()
   const stage = labStage()
   if (!sub || !stage) return null
@@ -249,6 +258,22 @@ function labSpot(clientX: number, clientY: number) {
   const ty = (clientY - r.top) / r.height
   if (tx < 0 || tx > 1 || ty < 0 || ty > 1) return null
   return { sub, tx: Number(tx.toFixed(4)), ty: Number(ty.toFixed(4)) }
+}
+
+/**
+ * Where on a Lab toy a point is, when it may be said: the friends-only gate open, and the point
+ * over the toy's stage. Null otherwise — and then the pointer goes out exactly as it always has,
+ * as a page position.
+ */
+const labSpot = (clientX: number, clientY: number) =>
+  labSocial.allowed() ? stageSpot(clientX, clientY) : null
+
+/** whether an event's target is on the stage of the toy I am playing live (livePlay.ts) */
+function onLiveStage(target: EventTarget | null) {
+  const sub = livePlay.get()
+  if (sub === null || currentToy() !== sub) return false
+  const stage = labStage()
+  return !!stage && target instanceof Node && stage.contains(target)
 }
 
 let raf = 0
@@ -262,8 +287,20 @@ let detach: Array<() => void> = []
 function flush() {
   raf = 0
   if (!pending || !state.sharing) return
+  const on = stageSpot(pending.x, pending.y)
+  /* ⚠️ NOTHING OVER A TOY I AM PLAYING LIVE (livePlay.ts): there the pointer is the paddle or the
+     piece, and the game itself shows every friend where it is. Not the toy's position, and not the
+     page's either, which at SEND_HZ would cost more than the toy's. Asked before the gate, so a
+     gate shut by a stranger does not turn the paddle into a page pointer sent to them. Asked of
+     the point, whatever holds the pointer; a press that began on the stage and left it is
+     onMove's, asked of the target. And quiet is not gone: a friend's copy of my cursor stays
+     where it was until it is stale (STALE_MS) */
+  if (on && livePlay.get() === on.sub) {
+    pending = null
+    return
+  }
   const now = performance.now()
-  const spot = labSpot(pending.x, pending.y)
+  const spot = labSocial.allowed() ? on : null
   if (now - lastSent < (spot ? LAB_SEND_MS : SEND_MS)) {
     // too soon — come back on a later frame rather than dropping the sample
     raf = requestAnimationFrame(flush)
@@ -293,6 +330,15 @@ function onMove(e: PointerEvent) {
      stage is playing it, and as a stream it would be the most expensive and least readable
      thing the party could send; the tap says where, which is what a watcher wants. */
   if (e.pointerType !== 'mouse' && labSpot(e.clientX, e.clientY)) return
+  /* ⚠️ AND A PRESS ON THE STAGE OF A TOY I AM PLAYING LIVE IS THE GAME'S UNTIL IT ENDS, WHEREVER
+     THE POINT GOES. The stage's canvas captures the pointer (CanvasStage.tsx), as a finger's
+     first target does anyway, so every move of the press comes to it and the game reads it: a
+     paddle dragged past the edge is still the paddle. flush has only the point, which is off the
+     stage, and would send it as the page pointer at the page rate. So asked of the target here */
+  if (onLiveStage(e.target)) {
+    pending = null
+    return
+  }
   pending = { x: e.clientX, y: e.clientY }
   if (!raf) raf = requestAnimationFrame(flush)
 }
@@ -302,7 +348,8 @@ function onTap(e: PointerEvent) {
   if (!state.sharing || e.pointerType === 'mouse') return
   if (document.visibilityState !== 'visible') return
   const spot = labSpot(e.clientX, e.clientY)
-  if (spot) sendParty('tap', { route: 'lab', ...spot })
+  // and no tap on a toy I am playing live: a press there is a move in the game (flush, above)
+  if (spot && livePlay.get() !== spot.sub) sendParty('tap', { route: 'lab', ...spot })
 }
 
 /**
@@ -335,12 +382,19 @@ function announceHere() {
   const route = currentRoute()
   /* ⚠️ THE TOY ONLY WHEN THE LAB'S GATE SAYS SO: everyone else in the call is a friend. The page
      itself has always gone out to the whole call; which toy you are on is the new, finer fact,
-     and it goes to friends or to nobody. */
-  const toy = route === 'lab' && labSocial.allowed() ? currentToy() : null
+     and it goes to friends or to nobody. Whom you follow goes beside it, and only while they are
+     showing their own toy — one rule for both, gate.ts's labWhere. */
+  const following = follows.get()
   sendParty('where', {
     route,
     ...(id === 'system' ? {} : { skin: id }),
-    ...(toy ? { sub: toy } : {}),
+    ...labWhere({
+      route,
+      allowed: labSocial.allowed(),
+      toy: currentToy(),
+      following,
+      leader: following ? state.here[following] : undefined,
+    }),
   })
 }
 
@@ -349,7 +403,7 @@ function whereFrom(
   m: { from: string; name?: unknown },
   route: string,
   skin?: CursorSkin,
-  sub?: string | null,
+  said?: { sub?: unknown; fol?: unknown },
 ): PartyHere {
   return {
     id: m.from,
@@ -360,14 +414,10 @@ function whereFrom(
        second — rebuilt without this the skin would be wiped by the very next sample and the
        cursor would flicker back to the default arrow almost immediately. */
     skin: skin ?? state.here[m.from]?.skin,
-    /* a `where` says which toy outright (null: none); a pointer sample keeps the one known, the
-       same reason as the skin above — and a page that is not the Lab has no toy at all */
-    sub:
-      route !== 'lab'
-        ? undefined
-        : sub === undefined
-          ? state.here[m.from]?.sub
-          : (sub ?? undefined),
+    /* a `where` says which toy, and whom they follow, outright (none: none); a pointer sample
+       keeps what is known, the same reason as the skin above — and a page that is not the Lab
+       has neither (gate.ts's labFacts) */
+    ...labFacts(state.here[m.from], m.from, route, said),
     at: performance.now(),
   }
 }
@@ -413,15 +463,19 @@ export const party = {
         return
       }
       if (m.kind === 'where') {
-        const b = m.body as { route?: unknown; skin?: unknown; sub?: unknown }
+        const b = m.body as { route?: unknown; skin?: unknown; sub?: unknown; fol?: unknown }
         // somebody else's string, on its way into a lookup and a title attribute
         if (typeof b?.route !== 'string' || b.route.length > 64) return
         /* checked against the real list rather than taken as given: it decides which picture
            gets drawn, and the client that sent it is one anybody can rewrite */
         const skin = isCursorSkin(b.skin) && b.skin !== 'system' ? b.skin : undefined
-        const sub = isToyId(b.sub) ? b.sub : null
         const isNew = !state.here[m.from]
-        set({ here: { ...state.here, [m.from]: whereFrom(m, b.route, skin, sub) } })
+        set({
+          here: {
+            ...state.here,
+            [m.from]: whereFrom(m, b.route, skin, { sub: b.sub, fol: b.fol }),
+          },
+        })
         /* ⚠️ SOMEBODY HEARD FOR THE FIRST TIME IS ANSWERED AT ONCE. They may have just switched
            sharing on, and everything said before that went past them unheard (reciprocity, above)
            — so without a reply they learn where you are only at your next heartbeat, up to five
@@ -507,6 +561,11 @@ export const party = {
     window.addEventListener(TOY_EVENT, announceHere)
     // and the Lab's gate opening or closing changes what `where` may say, so say it again
     const offLab = labSocial.subscribe(announceHere)
+    /* and so does whom you follow: the one you follow sees it start and stop at once, not at the
+       next heartbeat. ⚠️ A CHANGE ONLY: the store notifies on nothing else, so this is one `where`
+       per Follow, Stop or pick that ends a follow — and the one you follow going quiet or coming
+       back sends nothing extra (the heartbeat, and the reply to a newcomer below, carry it) */
+    const offFollow = follows.subscribe(announceHere)
 
     const beat = window.setInterval(announceHere, HERE_MS)
 
@@ -564,6 +623,7 @@ export const party = {
       offVoice,
       offAll,
       offLab,
+      offFollow,
       () => window.removeEventListener(TOY_EVENT, announceHere),
       () => window.removeEventListener('pointermove', move),
       () => window.removeEventListener('pointerdown', tap),

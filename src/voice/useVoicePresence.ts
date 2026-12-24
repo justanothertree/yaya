@@ -17,7 +17,9 @@ import { useRealtimeLife } from '../finance/realtimeLife'
  * So: one channel per room, and only for rooms already in your own conversation list, which
  * list_chat_overview has access-controlled. You can only learn about rooms you're in.
  *
- * ⚠️ THE KEY MUST BE THE USER ID, NOT THE NAME
+ * ⚠️ THE KEY MUST BE ONE PER PERSON, NOT THE NAME — and in a Lounge call, not the account id
+ * either: the caller passes the id the call joined with (`presenceKeyInCall`), which there is the
+ * opaque one the server issued, because a key is read by everybody on the channel.
  *
  * It was the name, and the name was the literal 'You' for everybody, so Supabase filed all
  * participants under one presence key. Consequences, all reported from real testing: the

@@ -1,10 +1,10 @@
 import {
   computerTurn,
   myTurn,
-  outcomeFor,
   seatOf,
   teamSide,
   waitingFor,
+  waitsForSeat,
   whoseMove,
   type Action,
   type Mode,
@@ -49,14 +49,15 @@ export function tableSeats<G, M>(table: Table<G, M>, rules: Rules<G, M>) {
   const waiting = room && table.live ? waitingFor(room, rules) : null
   /**
    * ⚠️ ONLY A PLAYER LEFT ALONE IS OFFERED TO CARRY ON (Evan, 14 Nov): seated, the game still
-   * going, and either the other player gone or the call's game stopped. A watcher has no game of
-   * theirs to carry on.
+   * going, and either the other player gone, their seat empty in a versus game under way (Evan,
+   * 10 Dec: it waits for somebody to sit, room.ts's waitsForSeat), or the call's game stopped. A
+   * watcher has no game of theirs to carry on.
    */
   const leftAlone =
     !!room &&
     mySeat !== null &&
     rules.turn(room.game) !== null &&
-    (!table.live || (waiting !== null && waiting !== room.me))
+    (!table.live || (waiting !== null && waiting !== room.me) || waitsForSeat(rules, room))
   return { room, who, mySeat, waiting, leftAlone }
 }
 
@@ -75,6 +76,36 @@ export function tableLine<G, M>(
       ? 'The call’s game has stopped — carry on from here.'
       : 'The call’s game has stopped.'
   if (waiting) return `Waiting for ${who(waiting)}…`
+  /*
+   * ⚠️ A FINISHED GAME'S RESULT BEFORE ANY SEAT (Evan, queued 11 Dec 2026). Asked after the seats,
+   * the loser standing up — or the host freeing their seat a minute after they went — turned the
+   * winner's "🏆 You win!" into "Waiting for somebody to take the other seat.", which no seat
+   * could answer: sitting down there starts nothing. So the result is the line until the next
+   * game, and it names who played (room.ts's playedBy), never whoever sits in a seat now: the
+   * winner standing up must not make it "Empty seat wins", nor a watcher sitting down "You win".
+   */
+  if (rules.turn(room.game) === null) {
+    const r = rules.result?.(room.game) ?? null
+    const tail = words.score?.(room.game) ?? ''
+    if (r === 'draw') return `A draw${tail}.`
+    if (r === null) return 'Game over.'
+    const played = room.playedBy ?? room.seats
+    if (room.mode === 'together') {
+      const team = played.filter((s) => s !== null)
+      const mine = played.includes(room.me)
+      if (rules.computer && r !== teamSide(rules)) return `The computer wins${tail}.`
+      // a tab that arrived after everybody had stood up has nobody to name
+      if (!team.length) return `Game over${tail}.`
+      const names = team.map(who).join(' and ')
+      if (rules.computer)
+        return `🏆 ${mine ? 'You beat' : `${names} beat`} the computer together${tail}!`
+      return `🏆 ${mine ? 'You did it together' : `${names} did it`}${tail}!`
+    }
+    const winner = played[r]
+    // a tab that arrived after the winner had stood up has nobody to name
+    if (winner === null) return `Game over${tail}.`
+    return `🏆 ${who(winner)} ${winner === room.me ? 'win' : 'wins'}${tail}!`
+  }
   const seated = room.seats.filter((s) => s !== null)
   if (!seated.length)
     return modes.length > 1
@@ -84,23 +115,6 @@ export function tableLine<G, M>(
     return mySeat === null
       ? 'Take the other seat to play.'
       : 'Waiting for somebody to take the other seat.'
-  if (rules.turn(room.game) === null) {
-    const r = rules.result?.(room.game) ?? null
-    const tail = words.score?.(room.game) ?? ''
-    if (r === 'draw') return `A draw${tail}.`
-    if (r === null) return 'Game over.'
-    if (room.mode === 'together') {
-      const mine = outcomeFor(rules, room)
-      const team = seated.map(who).join(' and ')
-      if (rules.computer)
-        return r === teamSide(rules)
-          ? `🏆 ${mine ? 'You beat' : `${team} beat`} the computer together${tail}!`
-          : `The computer wins${tail}.`
-      return `🏆 ${mine ? 'You did it together' : `${team} did it`}${tail}!`
-    }
-    const winner = room.seats[r]
-    return `🏆 ${who(winner)} ${winner === room.me ? 'win' : 'wins'}${tail}!`
-  }
   if (computerTurn(rules, room)) return 'The computer is thinking…'
   if (rules.turn(room.game) === 'any') return words.anyTime ?? 'Play whenever you like.'
   if (myTurn(rules, room))

@@ -18,6 +18,17 @@ html:has(.lab) {
   scroll-padding-top: var(--nav-h, 0px);
   scroll-padding-bottom: var(--bottom-guard, 0px);
 }
+/* ⚠️ AND IN A CALL, ONE GAP ABOVE THE DOCK, which covers more of the window's bottom than the nav
+   does and was not part of it: tabbing through a toy's page from the top at 375 in a call of two,
+   55 of its 144 controls came to rest under the dock, up to 97 px into it, and 38 of them with the
+   dock over their centre (63, 134 px and 50 with twelve on the call; 16 Dec 2026). From the dock's
+   measured height, as everything pinned above it is placed. */
+:root[data-in-call='1']:has(.lab) {
+  scroll-padding-bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem)
+  );
+}
 
 /* ⚠️ THE STAGE HAS A HEIGHT OF ITS OWN, not one taken from the canvas. The backing store is set
    from the box (see the ResizeObserver in GpuLab), so a canvas sized by its own width/height
@@ -93,6 +104,9 @@ html:has(.lab) {
   padding: 0.45rem 0.8rem;
   min-height: 36px;
 }
+/* the Lab's only on-look for a ghost switch — 🔔 Sound, 🎤 Mic, 📱 Tilt, ➖ Take away. A ghost is
+   outside the shared hollow rule, so taking `aria-pressed` off one loses this and nothing else:
+   eighteen sound toggles did, and read on and off alike but for a word */
 .lab-controls .btn.btn-ghost[aria-pressed='true'] {
   background: color-mix(in oklab, var(--accent), transparent 78%);
   border-color: var(--accent);
@@ -178,6 +192,14 @@ html:has(.lab) {
   margin: 0;
   font-weight: 600;
   font-size: 0.95rem;
+}
+/* a bus button above it that goes away hands the focus here (BusPanel's BusLine) */
+.lab-line:focus {
+  outline: none;
+}
+.lab-line:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 /* a demo that takes keys: the wrapper holds focus, and shows it only when it came from a key */
 .lab-keys {
@@ -381,7 +403,10 @@ html:has(.lab) {
 .lab-tour-wrap {
   display: contents;
 }
-.lab-tour-follow.is-on {
+/* `is-following`, not `is-on`: the button's NAME says the state ("Stop following Ann"), on purpose
+   — see TourStrip — and `is-on` is the class that means "chosen" and must carry aria-pressed
+   (scripts/pressed-markup.test.mjs). Same wash as before. */
+.lab-tour-follow.is-following {
   background: color-mix(in oklab, var(--accent), transparent 78%);
   border-color: var(--accent);
 }
@@ -403,10 +428,51 @@ html:has(.lab) {
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
-/* Go and Stop stay side by side, so on a phone the words take a line and the two choices the next */
+/* Go and Stop stay side by side, so on a phone the words take a line and the two choices the next.
+   A Go that leaves a game says so in full ("Leave my game and join Ann"), so it may wrap its words
+   rather than run off the row with a 40-character name */
 .lab-tour-follow-acts {
   display: flex;
   gap: 0.4rem;
+  max-width: 100%;
+}
+.lab-tour-follow-acts .lab-tour-go {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* Go without asking: a line of its own under the words and the buttons, its hint beside it */
+.lab-tour-auto {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+  font-size: 0.85rem;
+}
+.lab-tour-auto-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 32px;
+  cursor: pointer;
+}
+.lab-tour-auto-box input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.lab-tour-auto-hint {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* the leader's line: who follows them now. It wraps and never ellipses — on a phone it sits
+   outside the fold under the follow row, and a summary line that ellipses would cut the names */
+.lab-tour-lead {
+  margin: 0;
+  min-width: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
 }
 .lab-tour-follow-say:focus {
   outline: none;
@@ -456,12 +522,31 @@ html:has(.lab) {
   width: 12px;
   height: 12px;
 }
-/* a phone's one row: up to four tokens, a line saying where everybody is, and Show */
+/* a phone's one row: up to four tokens, a line saying where everybody is, and Show — with 🚌 Tour
+   beside it while there is no tour to find. ⚠️ THE LINE KEEPS ROOM TO BE READ: it grows from 110px
+   and the buttons, kept together, take a row of their own before it would shrink past that —
+   squeezed beside both, three long names read "Barthol…" */
 .lab-tour-sum {
-  display: grid;
-  grid-template-columns: auto minmax(64px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+.lab-tour-sum .lab-tour-line {
+  flex: 1 1 110px;
+  min-width: 64px;
+  /* ⚠️ AND ITS TEXT NEVER WIDENS THE PAGE. In a wrapping row a one-line text's min-content is the
+     whole of it, and the grids above take a child's min-content as a floor: measured at 375, three
+     long names took the page 258px past the screen. Contained, it counts as its 110px basis */
+  contain: inline-size;
+}
+.lab-tour-sum-acts {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+.lab-tour-sum-acts .btn {
+  white-space: nowrap;
 }
 .lab-tour-stack {
   display: inline-flex;
@@ -484,15 +569,238 @@ html:has(.lab) {
 .lab-tour-line {
   font-size: 0.85rem;
 }
+/* ── the party tour, "the bus" (src/lab/social/BusPanel.tsx): a block under the strip's header on
+   a wide screen, one row under the summary on a phone. Sizes in px where they are a target or a
+   floor, as above. */
+.lab-bus {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid color-mix(in oklab, var(--accent), transparent 55%);
+}
+.lab-bus-head {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+/* the riders in turn order: a 64px floor under every name, so a long one ellipses instead of
+   vanishing, and the row wraps rather than running off the card */
+.lab-bus-riders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lab-bus-rider {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.85rem;
+}
+.lab-bus-rider .lab-tour-token {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+}
+/* the floor is 64px, or the name's own width when that is less: a short name ("You") would
+   otherwise sit in 64px with a gap before its 🎲. --len is the name in characters (BusPanel) */
+.lab-bus-rider-name {
+  min-width: min(64px, calc(var(--len, 99) * 1ch));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lab-bus-rolls,
+.lab-bus-stars,
+.lab-bus-note {
+  flex: none;
+}
+.lab-bus-note {
+  color: var(--muted);
+}
+.lab-bus-rider.is-off .lab-bus-rider-name {
+  color: var(--muted);
+}
+/* what is happening, and what you can do: the words take the room, the buttons wrap under them */
+.lab-bus-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+.lab-bus-say {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.lab-bus-say:focus {
+  outline: none;
+}
+.lab-bus-say:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lab-bus-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.lab-bus-btn {
+  min-height: 36px;
+  padding: 0.3rem 0.8rem;
+}
+/* the 3-2-1, large and for the eyes: each number arrives with a pulse */
+.lab-bus-count {
+  flex: none;
+  min-width: 1.4em;
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+  animation: lab-bus-pulse 0.9s ease-out both;
+}
+@keyframes lab-bus-pulse {
+  from {
+    transform: scale(1.4);
+    opacity: 0.35;
+  }
+}
+/* the roll's three faces: a card each, side by side while there is room for 180px, one per row on
+   a phone. A toy's name can be a long one, so it wraps anywhere rather than spilling the card */
+.lab-bus-faces {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lab-bus-face {
+  display: grid;
+  gap: 0.15rem;
+  width: 100%;
+  min-height: 36px;
+  height: 100%;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  animation: lab-bus-drop 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+div.lab-bus-face {
+  background: color-mix(in oklab, var(--accent), transparent 92%);
+}
+.lab-bus-face-name {
+  overflow-wrap: anywhere;
+}
+.lab-bus-face-kind {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+/* the faces drop in, flat: a slide and a fade, never a turn in depth */
+@keyframes lab-bus-drop {
+  from {
+    transform: translateY(-10px);
+    opacity: 0;
+  }
+}
+/* a phone's bus row sits with the summary and the follow row, so it is lighter than the block */
+.lab-bus.is-phone {
+  padding: 0.35rem 0.5rem;
+  border-color: var(--border);
+}
+/* the line above the toy (BusPanel's BusLine): a row of its own just before the Lab's line, in
+   the bus's tint so it never reads as one of that line's pills ("⭐ Featured"). As wide as it needs
+   and no wider; it wraps the button under the words rather than running off a phone — a toy's name
+   can be long, and so can "Leave this match and come too". The words have a floor in px (the root
+   size is fluid), so a long button cannot crush them to a column. */
+.lab-bus-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0.2rem 0.25rem 0.2rem 0.65rem;
+  border: 1px solid color-mix(in oklab, var(--accent), transparent 55%);
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--accent), transparent 90%);
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+/* ⚠️ THE FLOOR IS NEVER A PERCENTAGE. The line sizes itself to its content (fit-content), and a
+   percentage cannot be resolved while it does, so `min(160px, 100%)` was left out of that sum and
+   came back as 160 px at layout — wider than the words it was sized for, so the shortest line,
+   "🚌 Galaxy in 4 s", wrapped its button under them at every width (measured 28 Nov 2026: 257×76
+   at 375, 263×69 at 820, 277×72 at 1440). The viewport caps it for a screen too narrow for 160. */
+.lab-bus-line-say {
+  flex: 1 1 160px;
+  min-width: min(160px, calc(100vw - 64px));
+  overflow-wrap: anywhere;
+}
+/* a follow's Join names the leader and the toy ("Join <a 40-character name> in Four in a row"),
+   so it wraps its own words rather than taking the line past the screen */
+.lab-bus-line-btn {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 0.2rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+/* while it asks a rider something with a clock (busWords's pins), it stays in view: sticky, so it
+   keeps its slot in the page and floats under the nav only once that slot has scrolled above the
+   screen — in view nothing changes, and turning it off never moves anything. Opaque (the bus's tint
+   over --panel; --surface is a translucent sheen), so a toy scrolling under it never shows through.
+   Sticky works here since overflow-x moved to html (index.css) */
+.lab-bus-line.is-pinned {
+  position: sticky;
+  top: calc(var(--nav-h, 54px) + 6px);
+  z-index: 5;
+  background:
+    linear-gradient(
+      color-mix(in oklab, var(--accent), transparent 88%),
+      color-mix(in oklab, var(--accent), transparent 88%)
+    ),
+    var(--panel);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+/* and a control the keyboard scrolls into view comes to rest below it, not under it (WCAG 2.4.11):
+   --bus-pin-h is its height, written by BusLine while it floats */
+html:has(.lab-bus-line.is-pinned) {
+  scroll-padding-top: calc(var(--nav-h, 0px) + var(--bus-pin-h, 0px) + 12px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lab-bus-count,
+  .lab-bus-face {
+    animation: none;
+  }
+}
 @media (max-width: 640px), (pointer: coarse) {
   .lab-tour-go,
   .lab-tour-follow,
   .lab-tour-dice,
-  .lab-tour-toggle {
+  .lab-tour-toggle,
+  .lab-bus-btn,
+  .lab-bus-line-btn,
+  .lab-bus-face {
     min-height: 44px;
   }
   .lab-tour-one {
     min-height: 48px;
+  }
+  .lab-tour-auto-box {
+    min-height: 44px;
   }
 }
 
@@ -533,6 +841,39 @@ html:has(.lab) {
 .trials-gas {
   font-weight: 700;
 }
+/* friends' ghosts on a call, fastest first: each entry a dot in its ghost's tint, a name and a
+   time. ⚠️ AN ENTRY WRAPS INSIDE ITSELF, NEVER nowrap: a name can be forty characters, and on a
+   375 phone one entry kept whole would run past the card */
+.trials-ghosts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+}
+.trials-ghost {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+/* ⚠️ RINGED IN THE LEGEND'S OWN TEXT COLOUR, because the tints are picked to show on the dark
+   course and not on the page: as bare dots on the light theme they measured 1.01–2.63 to 1
+   against the legend's background (3 Dec 2026), and the white one, every fifth friend, was a name
+   with no dot at all. The ring is currentColor, which every theme already holds to its text
+   contrast against its own background, so it shows on all of them; the fill stays the shader's.
+   Measured after, the ring against the background: 17.5–17.9 to 1 on light, 16.8 and up on dark,
+   15.9 and up on alt. */
+.trials-ghost-dot {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.8em;
+  height: 0.8em;
+  /* a border, not a box-shadow, so the ring stays inside the dot's own box: the first dot on a
+     line sits on the toy's edge, and a shadow there is drawn past it */
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  vertical-align: -0.06em;
+}
 
 /* ── the film studio ─────────────────────────────────────────────── */
 .studio-what {
@@ -547,8 +888,11 @@ html:has(.lab) {
 .studio-pick select {
   min-height: 36px;
 }
-/* a colour is a button that is its colour; its name is its label for anyone who cannot see it */
-.lab-controls .btn.studio-swatch {
+/* a colour is a button that is its colour; its name is its label for anyone who cannot see it.
+   Named by its ghost class, the same weight as `.btn` was: every swatch is
+   `btn btn-ghost studio-swatch`, and a ghost never gets the shared off look's inset edge, so this
+   border is its only one (scripts/pressed-state.test.mjs asks that of every bordered `.btn`). */
+.lab-controls .btn-ghost.studio-swatch {
   width: 36px;
   min-width: 36px;
   padding: 0;
@@ -1010,8 +1354,11 @@ html:has(.lab) {
   font-weight: 700;
   border: 2px solid var(--border);
 }
+/* matched, the pots rest — faded, but each keeps its own paint, because the colours ARE the
+   puzzle you just solved: the shared disabled look's desaturation is undone */
 .mix-paint:disabled {
   opacity: 0.55;
+  filter: none;
 }
 .mix-count {
   font-weight: 400;
@@ -1048,8 +1395,12 @@ html:has(.lab) {
   outline: 3px solid var(--accent-2);
   outline-offset: 1px;
 }
+/* ⚠️ answered, not unavailable: the verdict is the outline's colour, so the shared disabled look's
+   fade AND its desaturation are both undone — `saturate(0.35)` drained right and wrong to a
+   grey-green beside a dusty pink while this rule only said `opacity` */
 .iv-answer:disabled {
   opacity: 1;
+  filter: none;
 }
 .iv-verdict strong {
   flex: 1 1 220px;
@@ -1513,6 +1864,15 @@ html:has(.lab) {
   border: 1px solid var(--border);
   min-height: 260px;
 }
+/* ⚠️ BELOW 360 PX THE FELT'S EDGE NARROWS. The board is five whole cards and their gaps, 249 px,
+   and with 16 px of felt and a 1 px border a side the table could not be narrower than 283, where
+   a 320 px phone gives the room 272: it ran 11 px past `.lab`, alone and in a match, once a hand
+   was dealt. 8 px a side makes it 267 and leaves the cards whole. */
+@media (max-width: 359.98px) {
+  .pk-table {
+    padding: 1rem 8px;
+  }
+}
 .pk-table .muted {
   color: #b9dcc7;
 }
@@ -1647,6 +2007,16 @@ html:has(.lab) {
   border-radius: 10px;
   border: 1px solid var(--accent);
   background: color-mix(in oklab, var(--accent), transparent 90%);
+}
+/* the sentence is a paragraph of its own, so the button beside it is not "a link in a sentence"
+   to mobile-audit.js — but it stays inline, and the box keeps a paragraph's size (index.css's
+   `p, li`), so the banner reads and wraps exactly as it did when it was the paragraph */
+div.beat-banner {
+  font-size: clamp(0.95rem, 0.9rem + 0.3vw, 1.05rem);
+}
+.beat-banner > p {
+  display: inline;
+  margin: 0;
 }
 .beat-banner .btn {
   margin-left: 0.25rem;
@@ -2576,6 +2946,25 @@ html:has(.lab) {
   line-height: 1;
   cursor: pointer;
 }
+/* ⚠️ BELOW 360 PX THE BOARD TIGHTENS. Nine cells across at 26 px, with 8 px round and between the
+   boards and 3 and 4 px inside them, are 308 px at their narrowest, and a 320 px phone gives the
+   room 272: the board set the page's width, 332 px. At a fingertip's 24 px, with 4 px round and
+   between the boards and 2 and 3 px inside them, it is 262, and the cells come out 25 px at 320.
+   From 360 up it is the board it was: 375 has 327 px for it and cells of 28. */
+@media (max-width: 359.98px) {
+  .ut-big {
+    gap: 4px;
+    padding: 4px;
+  }
+  .ut-small {
+    gap: 2px;
+    padding: 3px;
+  }
+  .ut-cell {
+    min-width: 24px;
+    min-height: 24px;
+  }
+}
 .ut-cell[aria-disabled='true'] {
   cursor: default;
 }
@@ -3314,6 +3703,12 @@ html:has(.lab) {
 .mn-cell.is-wrong {
   color: #e23d3d;
 }
+/* a link's board opens from the square it was opened from: marked by an outline and a ◎, never by
+   colour alone. Before the focus ring, so the keyboard's ring still wins on the same square. */
+.mn-cell.is-start {
+  outline: 3px dashed var(--mn-ink);
+  outline-offset: -5px;
+}
 .mn-cell:focus-visible {
   outline: 3px solid #ffb000;
   outline-offset: 1px;
@@ -3743,6 +4138,15 @@ html:has(.lab) {
 .ht-scores {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+/* a match names its seats after people, and "Robin (computer)" is one 85 px word: four columns on a
+   phone left each name 36 px at 320 and 48 at 375, and the names ran 37 and 23 px out of their
+   cells. Two rows of two give them 106 and 133. Alone the seats are You, West, North and East,
+   which four columns hold, so a game alone keeps its one row. */
+@media (max-width: 560px) {
+  .ht-scores.is-named {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .ht-table {
   display: grid;
   grid-template-columns: 4.5rem 1fr 4.5rem;
@@ -3810,30 +4214,69 @@ html:has(.lab) {
 .ht-played.is-s3 {
   transform: translate(30%, -50%);
 }
-/* thirteen cards across a phone: they overlap, each keeping a sliver wider than a fingertip's
-   minimum. `contain: inline-size` matters: without it the row's smallest width is all thirteen
-   cards side by side, every container above it grew to fit, and the page scrolled sideways 233px */
-.ht-hand {
+/* A fanned hand, Hearts', Spades' and Gin's (src/gpu/Fan.tsx): the cards overlap, every one but a
+   row's last showing a slice of itself at least --slice wide, a fingertip or more, and the last its
+   whole --face, a .pk-card's width. `contain: inline-size` matters: without it the row's smallest
+   width is all its cards side by side, every container above it grew to fit, and the page scrolled
+   sideways 233px.
+
+   ⚠️ AND A HAND THAT ONE ROW CANNOT HOLD TAKES TWO. Containing the row kept it from widening the
+   page's grid; it never stopped the cards drawing past the hand. One row of n is (n − 1) slices and
+   a face, and a 320 px phone gives the hand 272: thirteen cards at 24 px need 334, Gin's ten at 26
+   need 280, so Hearts and Spades laid the page out 358 px wide and Gin's hand ran 8 px past its box
+   (34 with eleven). At 375 thirteen still ran 7 px over.
+   So --over is how far one row would run past the hand, negative while it fits, and two clamps make
+   it a switch. The .fan-break after the first half takes no width at all until one row cannot hold
+   the hand, then a whole line, so thirteen go seven over six; and the card before it shows its whole
+   face, as a row's last card must. A switch rather than a media query, because whether a row holds
+   depends on how many cards are left as much as on the width: ten fit at 320, thirteen do not at
+   375. Each card grows from its slice to 50 px, which is the one row the hand always had, to the
+   pixel, wherever one row fits. */
+.ht-hand,
+.sd-hand,
+.gn-hand {
+  --over: calc((var(--fan-n) - 1) * var(--slice) + var(--face) - 100%);
   display: flex;
-  padding: 0.75rem 0 0.25rem;
+  flex-wrap: wrap;
+  /* a picked card rises 14 px: half that either side of the break's empty line, and it clears the
+     row above */
+  row-gap: 7px;
   width: 100%;
-  max-width: 680px;
   contain: inline-size;
+}
+.ht-mine,
+.sd-mine,
+.gn-mine {
+  flex: 1 1 var(--slice);
+  min-width: var(--slice);
+  max-width: 50px;
+}
+.ht-mine:last-child,
+.sd-mine:last-child,
+.gn-mine:last-child {
+  flex: 0 0 auto;
+}
+.fan-break {
+  flex-basis: clamp(0px, var(--over) * 1000, 100%);
+}
+:is(.ht-mine, .sd-mine, .gn-mine):has(+ .fan-break) {
+  min-width: clamp(var(--slice), var(--slice) + var(--over) * 1000, var(--face));
+}
+.ht-hand {
+  --slice: 24px;
+  --face: 46px;
+  padding: 0.75rem 0 0.25rem;
+  max-width: 680px;
 }
 .ht-mine {
   /* every card positioned, so they stack in hand order: a lifted card is transformed, and a
      transformed card would otherwise paint over its right-hand neighbour and take its taps */
   position: relative;
-  flex: 0 1 50px;
-  min-width: 24px;
   padding: 0;
   border: 0;
   background: none;
   cursor: pointer;
   transition: transform 0.12s;
-}
-.ht-mine:last-child {
-  flex: 0 0 auto;
 }
 .ht-mine.is-picked {
   transform: translateY(-14px);
@@ -4370,26 +4813,21 @@ html:has(.lab) {
   border: 2px dashed rgb(255 255 255 / 0.35);
   border-radius: 6px;
 }
-/* eleven cards across a phone: they overlap, each keeping a slice wider than a fingertip's minimum */
+/* eleven cards across a phone: they overlap, each keeping a slice wider than a fingertip's minimum,
+   in two rows where one cannot hold them (a fanned hand: the rules are with Hearts', .ht-hand) */
 .gn-hand {
-  display: flex;
+  --slice: 26px;
+  --face: 46px;
   padding: 0.9rem 0 0.25rem;
-  width: 100%;
   max-width: 620px;
-  contain: inline-size;
 }
 .gn-mine {
   position: relative;
-  flex: 0 1 50px;
-  min-width: 26px;
   padding: 0;
   border: 0;
   background: none;
   cursor: pointer;
   transition: transform 0.12s;
-}
-.gn-mine:last-child {
-  flex: 0 0 auto;
 }
 .gn-mine.is-picked {
   transform: translateY(-14px);
@@ -5433,7 +5871,9 @@ html:has(.lab) {
   user-select: none;
   -webkit-user-select: none;
 }
-.cu-room .btn.cu-go.is-on {
+/* while a finger is on it — not a choice, so not `is-on` and no aria-pressed: the label says
+   "Sweeping!" and a pressed state on a hold button read as "Hold to sweep, not pressed" */
+.cu-room .btn.cu-go.is-held {
   background: color-mix(in oklab, var(--accent), transparent 70%);
 }
 
@@ -5923,9 +6363,12 @@ html:has(.lab) {
 .sd-scores {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+/* the side seats give way to the middle one's name, down to their own card: "Robin (partner)" holds
+   a 57 px word, and at 5.5rem a side a 320 px phone left the middle 56, so the table ran 1 px past
+   its room. Wherever there is room the sides are 5.5rem, as before. */
 .sd-table {
   display: grid;
-  grid-template-columns: 5.5rem 1fr 5.5rem;
+  grid-template-columns: minmax(min-content, 5.5rem) 1fr minmax(min-content, 5.5rem);
   grid-template-rows: auto minmax(9.5rem, auto);
   gap: 0.5rem;
   padding: 0.75rem;
@@ -6011,25 +6454,20 @@ html:has(.lab) {
   font-size: 1.4rem;
   font-variant-numeric: tabular-nums;
 }
-/* thirteen cards across a phone, overlapping; contained so the row's width never pushes the page */
+/* thirteen cards across a phone, overlapping, in two rows where one cannot hold them: a fanned
+   hand, laid out by the rules with Hearts' (.ht-hand) */
 .sd-hand {
-  display: flex;
+  --slice: 24px;
+  --face: 46px;
   padding: 0.75rem 0 0.25rem;
-  width: 100%;
   max-width: 680px;
-  contain: inline-size;
 }
 .sd-mine {
   position: relative;
-  flex: 0 1 50px;
-  min-width: 24px;
   padding: 0;
   border: 0;
   background: none;
   cursor: pointer;
-}
-.sd-mine:last-child {
-  flex: 0 0 auto;
 }
 .sd-mine.is-dim .pk-card {
   filter: brightness(0.6);
@@ -6836,6 +7274,14 @@ html:has(.lab) {
   border: 2px solid #e6a700;
   background: color-mix(in oklab, #ffd34d, transparent 70%);
 }
+/* a box that would score 0, asking once before it is crossed out (YachtDemo): the question is
+   the box itself, in its own row, so the second press lands where the first did */
+.yt-box.is-asking {
+  border: 2px solid #c2410c;
+  background: color-mix(in oklab, #c2410c, transparent 80%);
+  font-size: 0.8rem;
+  line-height: 1.1;
+}
 .yt-done {
   font-weight: 700;
 }
@@ -7242,9 +7688,71 @@ html:has(.lab) {
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
   }
 }
+/* ⚠️ AND SO DOES WHAT BECAME OF A SEND, AT EVERY WIDTH. Only a phone's corner was sticky, and a
+   wide screen's sits under the board: measured at 820 and at 1440 by 900 high, a Gomoku refusal
+   said there began at y 970-977, below the window, and the bar that had said it before was off
+   the top whenever the tap was low on the board (y -137 at 820, -136 at 1440). With nothing else
+   to send, a sentence nobody can see is a move that vanished for no reason. */
+.match-send.is-said {
+  /* as wide as what it says, so on a wide screen it is a note at the thumb, not a banner */
+  width: fit-content;
+  max-width: 100%;
+  position: sticky;
+  bottom: calc(var(--bottom-guard, 0px) + 0.5rem);
+  z-index: 2;
+  padding: 0.4rem;
+  border-radius: 10px;
+  background: var(--panel, #fff);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+}
+/* ⚠️ AND CLEAR OF BACK TO TOP, which a phone lifts above its bottom bar (index.css) to exactly
+   the height this corner sticks at, with z-index 30 over this corner's 2. A sentence runs the full
+   width: measured at 375, the arrow (x 315-363) covered the end of "…this is the board now." by
+   291 px² and of a 403's sentence by 250. And a pair of buttons that say what they do reaches it
+   too: Sea battle's "Fire and keep this fleet" and "Move my ships" end at x 332, and the arrow
+   covered up to 29% of Move my ships at 320, 26% at 360, 13% at 375 and 1.4% at 390, where a tap
+   on the covered end scrolled the page to the top and took nothing back (3 Dec). So every corner,
+   said or not, stops short of the arrow's column, and a pair of buttons that does not fit wraps.
+   ⚠️ BOTH SELECTORS: `.match-send.is-said` above sets 100% and outranks a bare `.match-send`, so
+   naming only the bare one gave every sentence the arrow back (15% of a lost shot's at 360). */
+@media (max-width: 819.98px) {
+  .match-send,
+  .match-send.is-said {
+    max-width: calc(100% - 56px);
+  }
+}
+/* ⚠️ AND CLEAR OF THE MATCH'S CHAT, which floats in the bottom-right corner from 700px up (z-index
+   55, faded when idle) over the very band this corner sticks in. Measured from 700 to 820, a lost
+   send's sentence ran under the chat's input — 2,857 px² of it at 700, 2,021 at 768, 1,253 at 820
+   — and a tap on those words landed in the chat. So while the chat floats, the corner ends before
+   it: the chat's own 22rem, in the same fluid rem it is drawn in, plus 6rem for the page's gutter
+   on the left (49-64px across 700-1440), the chat's on the right, a classic scrollbar and some air.
+   The sentence wraps instead, and so do the buttons: Send and Undo never met the chat, but Move my
+   ships, beside Fire and keep this fleet, ran under it by up to 23% at 700, 9.8% at 710 and 3.3%
+   at 720, and a tap on the covered end landed in the chat (3 Dec). This outranks both rules
+   above. */
+html:has(.lab-chat.is-floating) .match-send {
+  max-width: min(100%, calc(100vw - 22rem - 6rem));
+}
+/* ⚠️ AND ONE GAP ABOVE THE CALL'S DOCK, in a call. Both sticky corners above (Send and Undo on a
+   phone, and a sentence at every width) were held half a rem over the bottom guard, which is
+   where the dock floats with a z-index of 900000: measured at 375 in a call of two, a refusal's
+   sentence was held 88 px into the dock and could not be read or reached at 99 of 140 scroll
+   positions. Placed as the floating chat below is, from the dock's measured height. */
+:root[data-in-call='1'] .match-send {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem)
+  );
+}
 .match-send .btn {
   min-height: 44px;
   min-width: 6rem;
+}
+/* the sentence: its own line, above Send again */
+.match-send .lab-warn {
+  flex-basis: 100%;
+  margin: 0;
 }
 .match-link {
   overflow-wrap: anywhere;
@@ -7313,7 +7821,8 @@ html:has(.lab) {
 
 /* ── a match's chat by turns (src/lab/matches/ChatHud.tsx); a live game uses the call's ─────────
    In the page on a phone, under the match bar; floating in the corner from 700px up, like the
-   snake games' chat, and faded there until something happens. */
+   snake games' chat, and faded there until something happens, when only its compose row takes
+   the pointer (below). */
 .lab-chat {
   display: flex;
   flex-direction: column;
@@ -7340,20 +7849,83 @@ html:has(.lab) {
   border-color: transparent;
   background: transparent;
   /* idle: legible but recessive, never invisible — a chat you cannot find is worse than one that
-     is slightly in the way */
+     is slightly in the way; and taps go through it to the toy, all but its compose row's (below) */
   opacity: 0.45;
   transition:
     opacity 0.25s ease,
     background-color 0.25s ease,
     border-color 0.25s ease;
 }
+/* ⚠️ AND IN A CALL, BY ONE GAP MORE, because back to top no longer stays at the window's edge
+   there: it stands one gap above the dock (index.css), and from that height the 3.5rem above left
+   the two 1.4 px apart at 768, 1.7 at 820 and 5.5 at 1440, where without a call they are 3.1, 12.6
+   and 18.4 (16 Dec 2026). One more gap gives back what the button's own gap took. */
+:root[data-in-call='1'] .lab-chat.is-floating {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem) + 3.5rem
+  );
+}
+/* ⚠️ IDLE, ONLY ITS COMPOSE ROW TAKES THE POINTER. Faded to 0.45 over a transparent background,
+   the idle panel was still a hit target over its whole box, and a tap on the toy under it landed in
+   the chat's log, or focused its box, and the toy did nothing. Swept on main (4 Dec, every scroll
+   position 4 px apart, elementFromPoint every 4 px over each control): 16 of Yacht's 18 board
+   controls under it at some position at 700 and 768, 15 at 820 and 12 at 1024 and 1440, the box
+   that scores a yacht at 51-54 of the 78-94 positions it is on screen; 49 of Sea battle's 99 cells,
+   37 of Go's 86 controls and 33 of Chess's 70 at 700. So while nothing is happening (no line in the
+   last 6 s, nothing focused in it, nothing pointing at it) only the row you write in is a target,
+   and the yacht box is under it at 16-18 positions. A mouse moving in that row makes the whole
+   section `is-pointed` (ChatHud), which keeps the log and the padding live under the pointer until
+   it leaves the panel; a tap or Tab into the box makes it :focus-within. A
+   friend's line arriving, or your typing, makes it live for 6 s, opaque and a target: what is drawn
+   solid takes the tap, what is faded lets it through, apart from the quarter-second fade each way.
+   ⚠️ AND HOVER WAKES IT ONLY WHERE A POINTER CAN HOVER. A phone or tablet keeps :hover on what was
+   tapped last, so there a panel woken by hover would stay solid and keep the taps meant for the
+   toy under it until a tap somewhere else: with :hover forced on it at 820 with touch, two taps on
+   a die under the log both landed in the log. On (hover: none) a tap in the box (focus) and a line
+   wake it, and the solid look is split the same way, so it is never solid without taking the tap
+   nor a target while faded, the fade aside. (11 Dec: the mouse's hold is `is-pointed` now, kept
+   to (hover: hover) the same way.)
+   ⚠️ AND NOT BY :hover (11 Dec), WHICH A MOUSE THAT NEVER MOVED CAN BE GIVEN. Chromium hit-tests
+   under a still mouse again at the next layout anywhere in the page (a style change alone does
+   not), so with a mouse resting on the toy under the log, a friend's line made the panel a target
+   and the panel :hover, and :hover kept it a target with no end once the 6 s were out: a press in
+   place went to the chat, at 1440 and at 820 with a mouse. `is-pointed` is set only by a pointer
+   moving in the compose row, which a target appearing under a still mouse never sends (it gets
+   pointerover, no pointermove: measured), and goes when the pointer leaves the panel.
+   ⚠️ AND A LINE YOU SEND PUTS IT TO REST AT ONCE (Evan, 10 Dec). Sent with Enter, or with a touch
+   keyboard's own key, the box keeps the focus, and :focus-within kept the whole panel solid and a
+   target: with ChatHud's 6 s for your own line already gone, the first tap on a die under the log
+   at 820 with touch still went to the chat, there only to take the focus away. So ChatHud sets
+   `is-resting` on a sent line, and the focus stops counting until the next keystroke, a press in
+   the row or a fresh focus, without being taken away (the keyboard stays up for a second line).
+   Taps 0.3, 2 and 4 s after sending now reach the die. A mouse still over the panel that came in
+   through the row keeps it by `is-pointed`, as above. */
 .lab-chat.is-floating.is-live,
-.lab-chat.is-floating:hover,
-.lab-chat.is-floating:focus-within {
+.lab-chat.is-floating:focus-within:not(.is-resting) {
   opacity: 1;
   background: var(--panel);
   border-color: var(--border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+@media (hover: hover) {
+  .lab-chat.is-floating.is-pointed {
+    opacity: 1;
+    background: var(--panel);
+    border-color: var(--border);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .lab-chat.is-floating:not(.is-live, .is-pointed, :focus-within:not(.is-resting)) {
+    pointer-events: none;
+  }
+}
+@media (hover: none) {
+  .lab-chat.is-floating:not(.is-live, :focus-within:not(.is-resting)) {
+    pointer-events: none;
+  }
+}
+.lab-chat.is-floating .lab-chat-form {
+  pointer-events: auto;
 }
 .lab-chat-log {
   /* a fixed height: a box that grew as lines arrived would push the board down mid-game */
@@ -7385,9 +7957,22 @@ html:has(.lab) {
 }
 .lab-chat-form input {
   flex: 1;
-  /* an input's min-width is its size attribute's worth of characters: without this it runs off a
-     narrow panel (CLAUDE.md §6, "flex: 1 does not shrink an input") */
-  min-width: 0;
+  /* ⚠️ width: 0 AS WELL AS A min-width, BECAUSE min-width: 0 ONLY LETS AN INPUT SHRINK IN A BOX
+     THAT ALREADY HAS A WIDTH. An input's min-width is its size attribute's worth of characters
+     (CLAUDE.md §6, "flex: 1 does not shrink an input"), and this rule said `min-width: 0` from the
+     start: enough in the floating panel, whose width is its own. In the page below 700px nothing
+     on the way up has one. The match bar, the toy's wrapper and `.lab` are grids with auto
+     columns, as wide as their widest child at its narrowest, and this row at its narrowest was
+     still the input at twenty characters (215px) beside Send: the chat 306px, the bar 332 and
+     the page at least 356 in every match (11 Dec, measured on main). So a phone at 320 panned
+     36px sideways with the nav and a score of controls past its edge, and at 360 and 375 the bar
+     ran past the room's own box. `width: 0` takes the characters out of that sum and `flex: 1`
+     hands the room back, so at 320 the box is 155px wide and the page is 320. Floored in px, not
+     rem (the root size is fluid), so a still narrower row keeps a box to type in instead of Send
+     taking all of it: low enough never to bind on a phone (a folded phone's 280px cover screen
+     leaves the box 115px), and wide enough for a word or two of what you are typing. */
+  width: 0;
+  min-width: 96px;
 }
 .lab-chat-error {
   margin: 0;
@@ -7435,4 +8020,117 @@ html:has(.lab) {
 .dm-last {
   display: grid;
   gap: 0.2rem;
+}
+
+/* ── a live table (step 6: src/lab/live/LiveTable.tsx) ─────────────── */
+.live-table {
+  margin: 0.75rem 0 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.live-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.8rem;
+}
+.live-head {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.live-line,
+.live-foot {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.live-foot {
+  font-size: 0.85rem;
+}
+/* ⚠️ THE MINIMUM IS IN px, NOT rem: the root size is fluid (CLAUDE.md §6). How many chairs share a
+   row is the toy column's width, not the viewport's, and is measured rather than assumed */
+.live-chairs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+  gap: 0.4rem;
+}
+.live-chair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+  min-width: 0;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.live-chair-label {
+  flex: 1 0 100%;
+  font-size: 0.8rem;
+}
+.live-chair-who {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* ⚠️ min-width: 0 ON THE PARENT AND A 64 px FLOOR HERE: without the floor, "let it shrink" is "let
+   it vanish", and a forty-character name became a column reading ":" once before (CLAUDE.md §6) */
+.live-chair-name {
+  min-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-chair-level {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.live-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.live-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+/* min-width: 0 and words that break anywhere: a chair is 144 px at its narrowest, and "Move
+   {a forty-character name} here" ran 17 px past it, held open by its longest word (measured on
+   the dev call at 375) */
+.live-btn {
+  min-height: 36px;
+  min-width: 0;
+  padding: 0.35rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+/* ⚠️ 44 px wherever a thumb is likely, in the Lab's touch query (a width OR a coarse pointer: a
+   width query is not a pointer, CLAUDE.md §6) — and HERE, AFTER the 36 px above. It sat in the
+   touch block near the top of this file once, and the 36 px written later at the same specificity
+   won: measured 36 at 320 and at 375 with touch */
+@media (max-width: 640px), (pointer: coarse) {
+  .live-btn {
+    min-height: 44px;
+  }
+}
+.live-btn.btn-ghost[aria-pressed='true'] {
+  background: color-mix(in oklab, var(--accent), transparent 78%);
+  border-color: var(--accent);
+}
+.live-btn[aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: progress;
+}
+.live-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }

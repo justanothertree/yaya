@@ -631,8 +631,8 @@
   .cz-tabs ~ span .btn-ghost {
     display: none !important;
   }
-  /* the tab strip owns its row and scrolls; the circuit picker (when you're in more than
-     one circuit) wraps below it rather than stealing width */
+  /* the tab strip owns its row and scrolls; anything else in the toolbar wraps below it rather
+     than stealing width (the circuit picker that used to be here lives on the title line now) */
   .cz-toolbar .cz-tabs {
     flex: 1 1 100%;
     min-width: 0;
@@ -661,7 +661,7 @@
        two parts so each is tunable: ~250px of chrome above the chat (title + tab row +
        margins), and ~84px for the bottom nav + safe-area + a little slack. Verified in the
        member preview harness that the composer clears the nav (was buried at -300px). */
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     height: calc(100dvh - 250px - 84px);
     min-height: 14rem;
   }
@@ -1208,6 +1208,32 @@
 .cz-thread-empty {
   margin: auto;
   font-size: 0.85rem;
+  /* a column of doors, not a banner: the pane is most of a wide screen */
+  max-width: 30rem;
+  padding: 0 1rem;
+}
+.cz-thread-empty > p {
+  margin: 0 0 0.8rem;
+}
+/* how to start (OPEN-DECISIONS §30e): one door per line, its sentence beside it, wrapping under
+   it where the pane is narrow — the two-pane layout starts at a 620px box */
+.cz-start {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.cz-start li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+}
+/* ⚠️ A FLOOR IN PIXELS: the root is fluid, so rem alone is not a size a finger can rely on */
+.cz-start .btn {
+  min-height: 28px;
 }
 
 /* a conversation row: icon · name + last message · time · unread badge */
@@ -1408,6 +1434,15 @@
   transition: width 0.2s;
 }
 
+/* What the account does not have, in the Account card, by name. ⚠️ A name can be 60 characters
+   with no space in it, and a sentence that cannot break one runs past the card's edge on a phone,
+   so it breaks anywhere — the same reason as .paint-gallery-off. */
+.backup-off {
+  margin: 0;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
 /* The list behind "Certain friends". Names wrap rather than scroll, for the same reason the
    tiers above them do: a friend hidden off the edge of a phone is somebody you think you have
    shared with. Indented slightly so it reads as belonging to the option that opened it. */
@@ -1477,11 +1512,17 @@
      eventually out-climb a small fixed number here. */
   z-index: 900000;
   display: flex;
+  /* rows, at every width: the dock grows taller, never wider — see the note on the name's basis */
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: var(--sp-2, 0.5rem);
-  max-width: min(92vw, 26rem);
+  row-gap: 0.35rem;
+  /* a fixed box sizes to its content, and wrapped content asks for very little: without a
+     width the dock shrank until the buttons took three rows */
+  width: min(92vw, 26rem);
   padding: 0.4rem 0.6rem;
-  border-radius: var(--r-pill, 999px);
+  border-radius: 18px;
   background: var(--panel, #1a1a28);
   border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.38);
@@ -1494,7 +1535,7 @@
   /**
    * Takes the slack and gives it back, so the buttons never move.
    *
-   * The second line swaps between "3 in call" and "🗣 Alice, Bob" as people talk, and without
+   * The second line swaps between "3 in call" and "🗣️ Alice, Bob" as people talk, and without
    * `flex: 1` + hidden overflow that width change pushed every control sideways — so the
    * mute button moved under your cursor exactly when someone started speaking, which is
    * precisely when you are most likely to be reaching for it.
@@ -1554,26 +1595,25 @@
   flex: 0 0 auto;
 }
 /**
- * ⚠️ ON A PHONE THE DOCK IS TWO ROWS. In one, every control kept its size (`flex-shrink: 0`,
+ * ⚠️ THE DOCK IS TWO ROWS, AT EVERY WIDTH. In one, every control kept its size (`flex-shrink: 0`,
  * above) and the call's name took what was left — measured with five buttons and the volume, that
  * was 2px at 390 wide and nothing at all at 320, where the row also ran past the dock's edge. So
- * the name and the volume share the first row and the buttons wrap to the second. The basis
- * reserves the dot, the volume and their gaps in PIXELS — the root size is fluid, so rem is not a
- * length here — and nothing else fits beside them, which is what makes the buttons wrap.
+ * the name and the volume share the first row and the buttons wrap below. The basis reserves the
+ * dot, the volume and their gaps in PIXELS — the root size is fluid, so rem is not a length
+ * here — and nothing else fits beside them, which is what makes the buttons wrap.
+ *
+ * ⚠️ THIS WAS A PHONE'S RULE, AND BY 11 DEC 2026 A DESKTOP HAD THE SAME FAULT. The dock had grown
+ * to seven buttons and a volume, which fill 26rem on their own: the call's name was 0px wide at
+ * 1440 and at 820 with two on the call, and everything more ran out of the dock — twelve on the
+ * call ran it 91px past its edge at 1440 and 97px at 820, and eleven of them sharing (a 👁 each)
+ * 832px, with Leave off the screen (Evan, 10 Dec: "the call dock spilling sideways with 12
+ * people"). Wrapped, that call is 164px tall at 1440 and 161px at 820, and 197px at 375 as it
+ * already was, with 340px for the name at 1440. More controls make the dock taller, never wider.
+ * And since the Follow menu (CallDock's OWN_FOLLOW_BUTTONS, 11 Dec 2026) eleven sharing is one
+ * button, not eleven: 125px at 1440, 123px at 820 and 122px at 375, the height of one sharer.
  */
-@media (max-width: 640px) {
-  .call-dock {
-    flex-wrap: wrap;
-    justify-content: center;
-    row-gap: 0.35rem;
-    border-radius: 18px;
-    /* a fixed box sizes to its content, and wrapped content asks for very little: without a
-       width the dock shrank until the buttons took three rows */
-    width: min(92vw, 26rem);
-  }
-  .call-dock .call-dock-who {
-    flex: 1 1 calc(100% - 120px);
-  }
+.call-dock .call-dock-who {
+  flex: 1 1 calc(100% - 120px);
 }
 @media (max-width: 640px), (pointer: coarse) {
   .call-vol input[type='range'] {
@@ -1656,7 +1696,7 @@
   color: var(--grn, #22cc78);
 }
 .voice-row-label.is-talking::before {
-  content: '🗣 ';
+  content: '🗣️ ';
 }
 /* the level bar, with the threshold marked on it */
 .mic-meter {
@@ -2008,9 +2048,15 @@
      minmax(200px,260px) 1fr }` was beating it — the phone kept the desktop two-column grid,
      with the empty list column still reserving its width. Result: the thread rendered 260px
      wide inside a 375px screen and roughly 90px sat unused, which is what made the call
-     panel's controls overflow. Same trap the note above describes, one property later. */
+     panel's controls overflow. Same trap the note above describes, one property later.
+     ⚠️ AND IT IS minmax(0, 1fr), NOT 1fr, like the base rule. A bare `1fr` has an `auto`
+     minimum, so the open thread could not be narrower than its widest unbreakable content: a
+     long circuit name in the head (whose ellipsis then never applied), a DM head with
+     "Christopher Robinson" and the Challenge button, a long Lounge name. Each widened the
+     thread past a 320px screen, and the fixed phone card cannot scroll sideways, so Send and
+     Leave sat off the edge. scripts/long-names-css.test.mjs holds every `.cz-chat` column to this. */
   .cz-chat {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .cz-chat[data-view='list'] .cz-chat-thread {
     display: none;
@@ -2121,8 +2167,9 @@
 }
 
 @container chat (max-width: 620px) {
+  /* minmax(0, …) for the reason in the phone block above */
   .cz-chat {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .cz-chat[data-view='list'] .cz-chat-thread {
     display: none;
@@ -2181,6 +2228,24 @@
 }
 .cz-slot-name:hover {
   opacity: 1;
+}
+/* ⚠️ TWO LINES ON A PHONE, NOT AN ELLIPSIS — AND IT HAS TO BE DECLARED HERE, after the base rule
+   above. The phone block near the top of this file also styles .cz-slot-name, but it comes
+   first and has the same specificity, so the base rule's `nowrap` beat a first attempt there.
+   On a phone the row is one line (name left, number right), which leaves the name about 54px
+   at 320: "Quad Curl" read "Quad C…" and "Mystery move" read "Myste…", beside the only field
+   that says which number you are typing. The row is already 44px tall for the input, so a
+   second line of name costs no height. Past two lines it is cut, so one long name cannot
+   stretch its row. */
+@media (max-width: 640px) {
+  .cz-slot-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
 }
 .cz-handle {
   cursor: grab;
@@ -2589,6 +2654,10 @@ li {
   gap: 10px;
 }
 .mtile {
+  /* ⚠️ the Chat tile's unread pip is positioned against this. Without it, only the entrance
+     animation's transform held the pip on its tile — so with motion reduced, which drops the
+     animation, the pip sat at the top of the sheet, nowhere near Chat */
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2691,7 +2760,7 @@ li {
   color: var(--text);
   border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
 }
-.btn-ghost:hover {
+.btn-ghost:hover:where(:not(:disabled)) {
   background: var(--icon-bg-hover);
   border-color: var(--border-strong);
 }
@@ -2721,6 +2790,15 @@ li {
   /* The bar's own padding already includes the safe area, so don't add it twice — but when
      there's no bar, the safe area still has to be cleared on its own. */
   --bottom-guard: max(var(--mnav-h), env(safe-area-inset-bottom, 0px));
+}
+/* ⚠️ AND IN A CALL THE PAGE ENDS ABOVE THE DOCK. The footer carries its own clearance for the
+   bottom bar (App), and nothing made room for the dock stacked on top of it, so the last 64 px
+   of every page sat under the dock at 1440 and 820 and the last 78 px at 375 in a call of two,
+   measured scrolled as far down as the page goes, with no way to scroll them clear. Its own
+   height and one gap, so the last line clears the dock by what it clears the bar by without a
+   call. Only in a call: with none, nothing here applies and no page moves. */
+:root[data-in-call='1'] body {
+  padding-bottom: calc(var(--dock-h) + var(--pin-gap));
 }
 /* Removed 100dvh-based min-height on main to prevent snap/jitter at high zoom */
 /* Keep content below fixed nav (fallback; see enhanced version near end) */
@@ -2925,6 +3003,69 @@ section[id] {
 .nav a[aria-current='page'] {
   background: var(--nav-current-bg);
 }
+/* ── a group's ▾ and its rooms (OPEN-DECISIONS §30b) ──
+   The button reads as one of the strip's links, because to somebody scanning the bar it is one.
+   Its panel is positioned against .nav-scroll rather than the button, so the scrolling strip does
+   not clip it — see NavStrip.tsx. */
+.nav-group-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: var(--sp-3);
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  opacity: 0.9;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  scroll-snap-align: center;
+}
+/* the room you are in is inside it, and an open one is the thing you are looking at */
+.nav-group-btn.is-current,
+.nav-group.is-open .nav-group-btn {
+  background: var(--nav-current-bg);
+}
+.nav-group-caret {
+  font-size: 0.7em;
+  opacity: 0.75;
+  transition: transform 0.12s ease;
+}
+.nav-group.is-open .nav-group-caret {
+  transform: rotate(180deg);
+}
+.nav-drop {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  z-index: 3;
+  min-width: 11rem;
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 10px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+  animation: nav-menu-in 0.12s ease-out;
+}
+.nav .nav-drop a {
+  margin-left: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.6rem;
+  scroll-snap-align: none;
+}
+.nav .nav-drop a:hover {
+  background: var(--control-bg, rgba(127, 127, 127, 0.12));
+}
+.nav-drop-ic {
+  width: 1.3em;
+  text-align: center;
+}
 .brand {
   font-weight: 700;
   letter-spacing: 0.2px;
@@ -3102,6 +3243,14 @@ section[id] {
 .nav-menu-steps .btn:hover {
   transform: none;
 }
+/* ⚠️ ONE EDGE. These already draw the hollow look with a real border, so the shared off rule's
+   inset edge (below `.btn.is-on`) drew a second band inside it: every unchosen Status and Theme
+   button had a 2px edge beside the 1px −, % and + in the same rows. Three classes, so it beats
+   the shared rule at rest and under the mouse. scripts/pressed-state.test.mjs asks it of every
+   room that borders a `.btn`. */
+.nav-menu-steps .btn:is([aria-pressed='false'], [aria-checked='false'], [aria-selected='false']) {
+  box-shadow: none;
+}
 .nav-menu-pct {
   min-width: 3rem;
   text-align: center;
@@ -3247,6 +3396,11 @@ section[id] {
   color: var(--btn-text);
   border-color: transparent;
 }
+/* bordered already, so the shared off rule's inset edge would draw a second one — see
+   `.nav-menu-steps` above */
+.cz-menu .btn:is([aria-pressed='false'], [aria-checked='false'], [aria-selected='false']) {
+  box-shadow: none;
+}
 /* hidden windows sit back until you call them up */
 .cz-menu .btn.is-min {
   background: transparent;
@@ -3306,11 +3460,16 @@ section[id] {
   color: var(--text);
   border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
 }
-.btn.btn-ghost:hover {
+/* ⚠️ A DISABLED BUTTON DOES NOT ANSWER THE MOUSE. These had no guard, so a button that would do
+   nothing still rose and brightened under the pointer exactly like a live one. The guard is
+   `:where(:not(:disabled))` rather than a bare `:not`, which would add a class's weight and start
+   beating the scoped rules that switch the lift off — `.nav-menu-steps .btn:hover` sits earlier in
+   this file at exactly the weight a bare `:not` would reach. */
+.btn.btn-ghost:hover:where(:not(:disabled)) {
   background: var(--icon-bg-hover);
   border-color: var(--border-strong);
 }
-.btn:hover {
+.btn:hover:where(:not(:disabled)) {
   transform: translateY(-1px);
 }
 /* weight: a button compresses under the press — the click answers the hand */
@@ -3326,35 +3485,108 @@ section[id] {
     transform: none;
   }
 }
+/**
+ * ⚠️ DISABLED IS ITS OWN LOOK, AND IT KEEPS ITS FILL. It was `opacity: 0.6` and nothing else, which
+ * on a bright accent fill stays bright, so a dead button and a live one were hard to tell apart.
+ * Now that hollow means OFF (below), a disabled control must not go hollow as well, or "not
+ * available" would read as "not chosen" — it fades and loses its colour instead, and reads as
+ * "not now". The filter is already in `.btn`'s transition, so it eases rather than snaps.
+ *
+ * ⚠️ THE HOLLOW RULE HAS NO `:not(:disabled)`, ON PURPOSE. A disabled SWITCH that is off is still
+ * off, and drawing it filled would say it was on; it is hollow and faded, which is both true. What
+ * must never be hollow is a disabled ACTION — and an action carries no pressed state, which is
+ * why Paint's ⤓ Download and the pets' ✚ Adopt, which open a panel, say `aria-expanded`: on
+ * `aria-pressed` they were hollow at rest and hollow AND faded with nothing to save or adopt.
+ *
+ * ⚠️ AND A ROOM THAT SAYS HOW FADED SAYS HOW GREY. Where disabled means "answered" and the colour
+ * is the answer — Intervals' verdict outlines, Mix's paint pots — the room's own `:disabled` rule
+ * set `opacity` and could not see the filter arrive, so it undoes `filter` beside it.
+ * scripts/pressed-state.test.mjs asks that of every scoped `:disabled` opacity on a `.btn`.
+ */
 .btn:disabled {
-  opacity: 0.6;
+  opacity: 0.45;
+  filter: saturate(0.35);
   cursor: not-allowed;
 }
 /**
- * ⚠️ `.is-on` WAS NEVER STYLED, AND THIRTY-THREE TOGGLES SAID IT.
+ * ⚠️ OFF IS HOLLOW, ON IS FILLED, AND THE ARIA STATE DECIDES WHICH.
  *
- * The visualiser's sway chips, Mirror and art styles; the instrument's Jam, Loop, Library and
- * metronome; paint's select, frames, playback, symmetry and echo; the piano roll's note length;
- * the profile block editor; the settings menu's status and theme; the call dock's roster,
- * pointers and share — every one of them marks its state with `'btn' + is-on`, and `.is-on` is
- * declared two dozen times in this file WITHOUT ONE OF THEM BEING `.btn.is-on`. Each use is
- * scoped to its own component class, so the bare pairing matched nothing.
+ * `.is-on` once went unstyled while thirty-three toggles said it — the visualiser's sway chips and
+ * Mirror, the instrument's Jam and metronome, paint's select and symmetry, the piano roll's note
+ * length, the profile block editor, the settings menu, the call dock. The markup was right the whole
+ * way through and a sighted person had nothing at all.
  *
- * Which means the markup was right the whole way through — aria-pressed is set, a screen reader
- * announces the state correctly — and a sighted person had nothing at all. Every one of those
- * buttons looked the same pressed as unpressed.
+ * The first repair was A RING RATHER THAN A RECOLOUR — the reasoning being that `.btn` is already
+ * solid accent, and a rule touching that many buttons should only add. It added too little. On the
+ * default theme the ring is #052e16 at 55% inside a #22c55e button, and BOTH states were still a
+ * solid accent fill: the owner reported selected and unselected buttons as identical everywhere on
+ * the site, with one exception he pointed at — the profile's "Who can see your activity?" popover,
+ * whose `.vis-opt` is hollow when off and filled when on, in the same box both ways. This copies it.
  *
- * ⚠️ A RING RATHER THAN A RECOLOUR, because `.btn` is already solid accent. Anything that
- * changed the fill would have to be louder than a solid accent button to read as "more on", and
- * a rule touching thirty-three buttons in seven rooms is the last place to start shouting. This
- * only adds.
+ * ⚠️ KEYED ON THE ATTRIBUTE, NOT A CLASS. `is-on` is a styling hook that means nothing to a screen
+ * reader; `aria-pressed`, `aria-checked` and `aria-selected` are what it announces. Making the
+ * attribute the thing that paints means a button cannot look chosen without saying so, nor say so
+ * without looking it — so every real toggle that already said so was fixed without touching its
+ * component, and every button that said so WITHOUT being a toggle was drawn wrong by it until its
+ * component stopped (below). scripts/pressed-markup.test.mjs asks the markup's half, both ways: a
+ * switched `is-on` carries one, and a `.btn` carrying one is not labelled by the state it reports.
  *
- * ⚠️ currentColor, so it is correct without knowing anything about the button. A solid `.btn`
- * sets `color: var(--btn-text)` and a `.btn-ghost` sets `color: var(--text)`, so the ring is a
- * softened version of whatever that button's own text already contrasts against — right on both
- * variants, in both themes, with no second palette to keep in step.
+ * ⚠️ THE EDGE IS AN INSET SHADOW, NOT A BORDER. `.btn` has `border: none`, so a border would make a
+ * button 2px bigger every time it was switched off and the row would jump. A room that gives a
+ * solid `.btn` a real border of its own (the settings menu's steps, the Circuit's menu, the snake's
+ * settings) clears this shadow for its off state, or the two draw a 2px edge together.
+ *
+ * ⚠️ `:where()` HOLDS IT AT TWO CLASSES' WEIGHT, so a room's own deliberate look still wins — the
+ * profile's edge previews and the snake toolbar's `[data-active]`. And
+ * `:not(.btn-ghost)` because a ghost is hollow already, with a real border an inset one would draw
+ * twice; it also leaves the lab's ghost toggles, which have their own pressed rules in lab.css,
+ * exactly as they were.
+ *
+ * ⚠️ A FOLD OPENER IS NOT A CHOICE, so `aria-expanded` is deliberately absent: an open Effects or
+ * Paper menu keeps its fill and wears the ring. And where the LABEL names the state (▶ Play /
+ * ⏹ Stop), the button carries neither the attribute nor `is-on` — it is an action that says what it
+ * will do, and it stays filled like every other action. Missed on ninety-odd buttons at first —
+ * every Lab demo's ▶ Run went hollow whenever it was paused, which for a reduced-motion visitor was
+ * every load. A switch with no words (the call dock's 🎙) keeps the attribute under a fixed
+ * `aria-label`, so the glyph pictures the state instead of naming it.
+ *
+ * ⚠️ "NAMES THE STATE" ONLY MAKES AN ACTION WHERE THE WORDS SAY WHAT PRESSING DOES. The park host's
+ * button said "🌍 Open" while the park was open — a state that reads as a command, the opposite
+ * one — and lost its pressed state for it, so it was announced "Open, button" and closed the park
+ * for every guest. It says "🌍 Close this park" now. Where the words say what is true now, or name
+ * neither (the Lab's "🎤 Mic"), it is a switch: one name, and pressed says whether. Thirty-three
+ * of the ninety-odd were that — every Lab sound toggle among them ("🔔 Sound" / "🔕 Muted"), whose
+ * attribute was also the Lab's only on-look for a ghost — and have it back.
+ * scripts/pressed-markup.test.mjs asks it as a rule where the press only flips one boolean (each
+ * label's first word against a short list of words that name a press), and holds the rest that
+ * were decided by hand to a list. A panel opener (Paint's 🐾 Make a minion) says `aria-expanded`.
  */
-.btn.is-on {
+.btn:where(:not(.btn-ghost)):is(
+    [aria-pressed='false'],
+    [aria-checked='false'],
+    [aria-selected='false']
+  ) {
+  background: var(--control-bg, rgba(127, 127, 127, 0.12));
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border, rgba(127, 127, 127, 0.25));
+}
+.btn:where(:not(.btn-ghost)):is(
+    [aria-pressed='false'],
+    [aria-checked='false'],
+    [aria-selected='false']
+  ):where(:hover:not(:disabled)) {
+  background: var(--icon-bg-hover, var(--control-bg));
+  box-shadow: inset 0 0 0 1px var(--border-strong, var(--border));
+}
+/* the ring stays, on top of the fill, as a second signal in SHAPE for whoever cannot separate the
+   two fills by brightness. currentColor, so it is a softened version of whatever the button's own
+   text already contrasts against — on a solid `.btn` or a ghost, in every theme. */
+.btn.is-on,
+.btn:where(:not(.btn-ghost)):is(
+    [aria-pressed='true'],
+    [aria-checked='true'],
+    [aria-selected='true']
+  ) {
   box-shadow: inset 0 0 0 2px color-mix(in oklab, currentColor, transparent 45%);
 }
 
@@ -3390,12 +3622,19 @@ section[id] {
    Anchored like the call dock, and for the same reason: what is playing outlives the page that
    started it, so its handle cannot live on a page. Sits ABOVE the call dock rather than beside
    it — both can be up at once, and a row that reflowed when a call started would move the
-   button you were reaching for. */
+   button you were reaching for.
+   ⚠️ ABOVE IT BY ITS REAL HEIGHT, which the call dock publishes as --dock-h. This said 3.1rem, a
+   one-row dock's height, and a phone's dock has been two rows: the audio dock sat 35px into it at
+   375 and covered the call's name. Since 11 Dec 2026 the call dock is two rows at every width, so
+   it would have at 820 too (31px, measured). With no call --dock-h is 0 and 3.1rem still holds, so
+   the player sits where it always did until a call starts, and then one gap above the dock. */
 .audio-dock {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(var(--bottom-guard) + var(--kb) + var(--pin-gap) + 3.1rem);
+  bottom: calc(
+    var(--bottom-guard) + var(--kb) + var(--pin-gap) + max(3.1rem, var(--dock-h) + var(--pin-gap))
+  );
   z-index: 900000;
   display: flex;
   align-items: center;
@@ -3839,11 +4078,11 @@ section[id] {
    descendant that exists nowhere. A selector list broken by a comment is invisible in review and
    silent at runtime — nothing is misspelt, nothing errors, the rule simply never matches.
 
-   ⚠️ AND THE CHIPS HAD NO SELECTED STATE AT ALL. They are marked `.btn.is-on`, but `.is-on`
-   is never styled on its own anywhere in this file — every one of its two dozen uses is scoped to
-   its own component. So aria-pressed was true, a screen reader said so, and the chip looked
-   exactly like its neighbours: the one control on the panel where you could not see what you had
-   turned on. */
+   ⚠️ AND THE CHIPS HAD NO SELECTED STATE AT ALL. They are marked `.btn.is-on`, and at the time
+   `.is-on` was never styled on its own anywhere in this file — every one of its two dozen uses was
+   scoped to its own component (the shared look is above `.btn.is-on` now). So aria-pressed was
+   true, a screen reader said so, and the chip looked exactly like its neighbours: the one control
+   on the panel where you could not see what you had turned on. */
 .viz-sway-keys {
   display: inline-flex;
   gap: 0.25rem;
@@ -3853,21 +4092,18 @@ section[id] {
   padding: 1px 8px;
   font-size: 0.74rem;
 }
-/* ⚠️ No fill of its own: the shared `.btn.is-on` ring does that job now, and an "on" chip is
-   simply a normal solid `.btn` while an "off" one is a ghost — the site's existing pair for loud
-   and quiet, rather than a third look invented here. See the chips' className. */
+/* ⚠️ No fill of its own: an "on" chip is a solid `.btn` and an "off" one is a ghost, which is the
+   site's hollow-off / filled-on pattern (the note above `.btn.is-on`) rather than a third look
+   invented here. See the chips' className. Disabled is the shared `.btn:disabled` too. */
 /* ⚠️ Colour is not the only signal. These chips are small and sit shoulder to shoulder, and a
-   tinted border beside an untinted one is exactly the pair that disappears for the ~8% of men who
-   cannot separate those hues. The dot says the same thing again in shape. */
+   filled chip beside a hollow one still leans on telling two fills apart. The dot says the same
+   thing again in shape — in the chip's own text colour, because it sits ON the accent fill: it was
+   `var(--accent)`, accent on accent, and so the second signal was the one thing nobody could see. */
 .viz-sway-keys .btn.is-on::before {
   content: '●';
   margin-right: 0.3em;
   font-size: 0.7em;
   vertical-align: 0.12em;
-  color: var(--accent);
-}
-.viz-sway-keys .btn:disabled {
-  opacity: 0.45;
 }
 
 /* ── saved visualiser looks ──────────────────────────────────────────────────
@@ -3971,12 +4207,20 @@ section[id] {
    twenty pixels tall on a phone — on the one row in the room built for somebody who does not play
    an instrument, and who is most likely holding a phone. A compact size is right for a dense panel
    of settings you already understand; it is wrong for the first thing anybody presses. */
-.inst-start .btn {
+.inst-start .btn,
+.inst-keep-hint .btn {
   padding: 0.35rem 0.8rem;
   font-size: 0.82rem;
 }
+/* ⚠️ THE KEEP HINT'S 📁 Songs HAS A FLOOR IN PIXELS (OPEN-DECISIONS §30e). The size above is all
+   rem, and the root is fluid: at its smallest (13.6px) that padding and type work out near 23px
+   tall, under the 24px line, on a mouse as much as a thumb. Arithmetic, not a measurement. */
+.inst-keep-hint .btn {
+  min-height: 28px;
+}
 @media (hover: none) and (pointer: coarse) {
   .inst-start .btn,
+  .inst-keep-hint .btn,
   .inst-beats .btn {
     min-height: 2.4rem;
     padding-left: 0.9rem;
@@ -4062,14 +4306,17 @@ section[id] {
 }
 
 /* armed and recording have to look different at a glance — one means "about to", the other
-   means "right now", and confusing them costs you a take */
+   means "right now", and confusing them costs you a take.
+   ⚠️ A RING, NOT A BORDER-COLOUR: `.btn` has `border: none`, so the `border-color` these used to
+   set drew nothing, and armed was `--accent-2` text on an accent fill. Recording's wash is
+   see-through, so its ground is the panel and its text is the panel's text. */
 .inst-rec.is-armed {
-  border-color: var(--accent-2);
-  color: var(--accent-2);
+  box-shadow: inset 0 0 0 2px var(--accent-2);
 }
 .inst-rec.is-rec {
-  border-color: var(--accent-2);
+  box-shadow: inset 0 0 0 2px var(--accent-2);
   background: color-mix(in oklab, var(--accent-2), transparent 70%);
+  color: var(--text);
   font-weight: 600;
 }
 .inst-playhead {
@@ -4301,6 +4548,56 @@ section[id] {
   font-size: 0.78rem;
   background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--bg), transparent 35%));
   pointer-events: none;
+}
+/* The ways out of an empty stage: that same line, with the buttons under it (see stageDoors.ts).
+   Along the bottom of the PICTURE for the reason the line is, and placed against .viz-surface
+   rather than the stage, as .viz-float is: against the stage it lands on the tray's own controls
+   wherever the tray sits under the picture.
+   ⚠️ ONLY THE BUTTONS TAKE A PRESS. The strip is as wide as the picture and most of it is still
+   the canvas, where a press belongs to the mode underneath.
+   ⚠️ SMALL, BECAUSE THE PICTURE CAN BE. With the tray open on a phone the picture is whatever the
+   tray leaves, which is far less than the stage — so this is one line and a row of compact
+   buttons, and the row wraps before anything is squeezed. */
+.viz-start {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0.5rem 0.5rem;
+  background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--bg), transparent 35%));
+  pointer-events: none;
+}
+.viz-start-say {
+  margin: 0;
+  font-size: 0.78rem;
+  text-align: center;
+}
+.viz-start-doors {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+}
+/* ⚠️ ONE FONT FOR ALL THREE, AND ONE BOX. Two are buttons and the third is a link to another
+   room: a button takes the browser's own control font and centres its words, a link takes the
+   page's font and does neither, so side by side the door would be a size up from its neighbours
+   and sit high in its box wherever the box has a minimum.
+   ⚠️ THE FLOOR IS IN PIXELS: the root size is fluid, and padding in rem alone comes out under
+   24px at the small end of it. Touch sizing is the block further down (.viz-wrap .btn). */
+.viz-start-doors > * {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0.3rem 0.7rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
 }
 /* floats over the picture, so hiding the panel gives the visuals the whole pane */
 .viz-float {
@@ -4806,6 +5103,25 @@ section[id] {
 .back-to-top {
   right: 12px;
 }
+/**
+ * ⚠️ THE FOOTER'S ICONS KEEP CLEAR OF THE BUTTON ABOVE, because the button is fixed and they are
+ * not. They end the footer's row, flush with the page's right gutter, and the gutter is narrower
+ * than the button's footprint — 12px in, 44px wide (48 at ≤700px), so it reaches 56-60px from the
+ * edge, and the gutter is as little as ~10px on a phone. Scrolled to the bottom, the stylesheet's
+ * own numbers put back-to-top over LinkedIn from about 470 to 1720px wide, and at z-index 30 it
+ * takes the click there: LinkedIn goes back to the top instead.
+ *
+ * 56px of their own, in PIXELS because the root size is fluid and the button is not, takes the
+ * worst case (a 10px gutter against 60px) clear by about 6px. On the icons and not on the row, so
+ * the copyright line gets no narrower; where the row wraps on a narrow phone the icons start their
+ * own line at the left, where this margin is empty space beside them.
+ */
+.footer-icons {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+  margin-inline-end: 56px;
+}
 @media (max-width: 700px) {
   .back-to-top {
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
@@ -4818,6 +5134,16 @@ section[id] {
   .back-to-top {
     bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   }
+}
+/* ⚠️ AND IN A CALL, ONE GAP ABOVE THE DOCK. The dock is centred, 92% of a phone's width and at
+   z-index 900000 over this button's 30, and the 84px above is the bottom bar's alone: at 375 in a
+   call of two the button sat 72 px into the dock and a tap at its centre landed on the dock (110 px
+   with twelve on the call; 16 Dec 2026). Placed as the match's corner and the snake games' chat
+   are, from the dock's measured height. At every width, as they are: from 820 up the centred dock
+   does not reach this corner, and one rule is better than a guess at the width where a dock 26rem
+   wide (the root size is fluid) starts to. Outside a call nothing here applies. */
+:root[data-in-call='1'] .back-to-top {
+  bottom: calc(var(--bottom-guard) + var(--kb) + var(--pin-gap) + var(--dock-h) + var(--pin-gap));
 }
 
 /* Mobile-friendly input defaults */
@@ -5058,6 +5384,17 @@ select {
   background: transparent;
   color: inherit;
   border: 1px solid currentColor;
+  /* one edge: a pressed state's inset ring or edge would draw inside this border */
+  box-shadow: none;
+}
+/* ⚠️ AND THE ARMED REMOVE NEEDS A LOOK OF ITS OWN HERE. Remove only ever renders in your own
+   bubble, where the rule above beats `.btn.is-danger`'s red on colour, border and hover — so once
+   the armed press moved off `is-on` (whose ring this rule never touched) it looked exactly like
+   the unarmed "Remove…". Red on the accent bubble is not a colour to count on, so it says it in
+   the bubble's own colour: a wash and a second edge, both currentColor. */
+.cz-msg.is-mine .cz-song .btn.is-danger {
+  background: color-mix(in oklab, currentColor 20%, transparent);
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 /* ⚠️ AND SO IS THE FOCUS RING: the site's is a 2px accent outline, which on your own bubble is
    accent on accent — a keyboard reaching ▶, Remove or the player saw nothing move. The bubble's
@@ -7281,11 +7618,6 @@ button.appearance-slider-val:not(:disabled):focus-visible {
   }
 }
 
-.call-dock-crowded {
-  font-size: 0.8rem;
-  white-space: nowrap;
-}
-
 /* Usage panel — one number that matters, detail underneath. */
 .usage-panel h3 {
   margin: 0 0 0.5rem;
@@ -7329,15 +7661,25 @@ button.appearance-slider-val:not(:disabled):focus-visible {
 }
 
 /* Call roster — a panel you open to look someone up, not a status strip like the dock. Anchored
-   near the dock so opening it doesn't feel like it came from nowhere. */
+   near the dock so opening it doesn't feel like it came from nowhere.
+   ⚠️ ONE GAP ABOVE THE DOCK'S OWN TOP EDGE, as the panels below are, and for their reason (read
+   their note). It said the screen's bottom, the guard and 3.2rem — a one-row dock's height — which
+   was 23px above the dock at 1440, 46px above a phone's two rows at 375, and 67px down INTO a
+   phone's dock with eleven people sharing. Since 11 Dec 2026 the dock is two rows everywhere. */
 .callroster {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(var(--bottom-guard) + var(--kb) + var(--pin-gap) + 3.2rem);
+  bottom: calc(100% + var(--pin-gap));
   z-index: 900010;
   width: min(90vw, 20rem);
-  max-height: 60vh;
+  /* and never taller than the room above the dock, as theirs: twelve rows over a phone's
+     five-row dock put its head 15px up under the nav */
+  max-height: min(
+    60vh,
+    100dvh - var(--bottom-guard) - var(--kb) - var(--dock-h) - var(--pin-gap) * 3 -
+      var(--nav-h, 52px)
+  );
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
@@ -7346,13 +7688,13 @@ button.appearance-slider-val:not(:disabled):focus-visible {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   overflow: hidden;
 }
-/* The anchor's other panels — microphone settings, and the call's chat.
+/* The anchor's other panels — microphone settings, the call's chat, and the Follow menu.
    ⚠️ `position: fixed` HERE IS RELATIVE TO THE DOCK, NOT THE VIEWPORT: .call-dock carries a
    transform (it centres itself with one), and a transformed element is the containing block for
-   its fixed descendants. Written as a viewport offset the way the roster above is, this sat 91px
+   its fixed descendants. Written as a viewport offset the way the roster above was, this sat 91px
    above the dock at 390 wide, the whole guard counted twice. So it says what it means instead:
-   one gap above the dock's own top edge, whatever height the dock turns out to be — which on a
-   phone is two rows, where a panel placed for one covers mute and Leave. */
+   one gap above the dock's own top edge, whatever height the dock turns out to be — which is two
+   rows or more at every width, where a panel placed for one covers mute and Leave. */
 .call-pop {
   position: fixed;
   left: 50%;
@@ -7488,6 +7830,26 @@ button.appearance-slider-val:not(:disabled):focus-visible {
 .callroster-actions .btn {
   padding: 0.15rem 0.4rem;
 }
+/* a sharer's row in the dock's Follow menu (CallDock.tsx): their 👁 gives way before the words
+   beside it do, down to a floor in px (the root size is fluid), so a forty-letter name ellipses
+   rather than pushing "1 window open" out of the panel — 58px past its edge at 375 without this */
+.call-follow-row .btn {
+  flex: 0 1 auto;
+  min-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* why a big call warns, as the roster's first line: the dock's ⚠ opens this panel, and a phone
+   shows no tooltip (CallDock.tsx). It stays put while the names under it scroll. In the text's
+   own colour, not the dock's amber: #e0a33e on the light card is 2.2:1 (measured), too faint. */
+.callroster-why {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  border-bottom: 1px solid var(--border);
+}
 /* the admin's Realtime meter under the roster (src/party/meter.ts) */
 .callroster-meter {
   margin: 0.4rem 0.5rem 0;
@@ -7589,6 +7951,28 @@ button.appearance-slider-val:not(:disabled):focus-visible {
      to land. Sharing the width also stops "Message" and "Friends" being different sizes. */
   .profile-head-actions > .btn {
     flex: 1 1 auto;
+    min-height: 40px;
+  }
+}
+/* ⚠️ THE QUESTION "Remove friend…" OPENS, on a row of its own under the head — the head's buttons
+   are one row that does not wrap. The words come first, so it says who before anything can be
+   pressed, and the row wraps, because at 375 the sentence and both buttons are not one line. A
+   username is one long word, so the sentence may break inside it rather than push the row wide. */
+.profile-unfriend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  margin-top: 0.6rem;
+  font-size: 0.85rem;
+}
+.profile-unfriend > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* the floor the head's own buttons keep under a thumb — and a width query is not a pointer */
+@media (max-width: 700px), (pointer: coarse) {
+  .profile-unfriend > .btn {
     min-height: 40px;
   }
 }
@@ -8364,6 +8748,8 @@ table.reconcile tfoot .reconcile-total td {
   padding: 0.3rem 0.75rem;
   font-size: 0.8rem;
   border-bottom: 1px solid var(--border);
+  /* a Lounge name is any 40 characters, spaces optional */
+  overflow-wrap: anywhere;
 }
 
 .fx-style-row {
@@ -8398,6 +8784,10 @@ table.reconcile tfoot .reconcile-total td {
    shows up on hover, where you're already pointing. */
 .cz-msg-author {
   display: block;
+  /* ⚠️ a Lounge name is any 40 characters with no spaces needed, so it has to be allowed to break
+     the way the message under it already can (.cz-msg-body), or it runs out of its bubble */
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 0.72rem;
   font-weight: 700;
   opacity: 0.85;
@@ -8426,6 +8816,22 @@ a.cz-msg-author:focus-visible {
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
+  border: 0;
+}
+/* A polite answer's line, waiting. role="status" is read out when its words CHANGE, and a region
+   that arrives already holding them is often missed — so the line is on the page before there is
+   anything to say. Empty it must take no room and no gap in the grid it sits in, and it cannot
+   be display: none, which takes it out of the accessibility tree and makes it "arrive" after
+   all. Out of flow and a pixel square, the same way .sr-only is; with words in it, an ordinary
+   paragraph. !important because every line that uses this sets its own margin inline. */
+.said-line:empty {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px !important;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
   border: 0;
 }
 /* The Board's person name is a <button> so it can be reached by keyboard, but it has to read as
@@ -8649,9 +9055,21 @@ a.cz-msg-author:focus-visible {
    block list came to 713px of mostly-black canvas. A block whose height is decided by whatever
    happens to sit beside it cannot be laid out. */
 .profile-visual {
+  position: relative;
   padding: 0;
   overflow: hidden;
   height: 12rem;
+}
+/* what a silent visualiser is for — see VisualBlock; without it the card is a blank box */
+.profile-visual-idle {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0.5rem;
+  text-align: center;
+  font-size: 0.85rem;
+  pointer-events: none;
 }
 .profile-block.profile-visual.is-small {
   height: 8rem;
@@ -9472,9 +9890,60 @@ a.cz-msg-author:focus-visible {
   bottom: calc(var(--bottom-guard, 0px) + 0.6rem);
   z-index: 600;
   pointer-events: none;
+}
+.pet-corner-body {
   display: flex;
   align-items: flex-start;
   gap: 0.1rem;
+  transition:
+    transform 0.25s ease,
+    opacity 0.25s ease;
+}
+/* ⚠️ STEPPED ASIDE: something a person can press is under the corner (PetCompanion, cornerClear).
+   The BODY slides off the edge and the frame stays put, because the frame is what the pet is
+   measured by — moving it would change the answer and bring the pet straight back. */
+.pet-corner.is-aside .pet-corner-body {
+  transform: translateX(calc(100% + 1rem));
+  opacity: 0;
+}
+.pet-corner.is-aside .pet-corner-poke,
+.pet-corner.is-aside .pet-corner-away {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-corner-body {
+    transition: none;
+  }
+}
+/* ⚠️ ONE GAP ABOVE BACK TO TOP, while it is there. It appears on every page scrolled far enough,
+   in this same corner; without this the pet would sit on it, step aside, and so be gone from
+   every long page on a desktop, where the corner is otherwise empty margin. The numbers are
+   .back-to-top's own: 14px and 44px on a desktop, 84px and 48px below 820. */
+:root:has(.back-to-top) .pet-corner {
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px) + 44px + var(--pin-gap, 0.75rem));
+}
+@media (max-width: 819.98px) {
+  :root:has(.back-to-top) .pet-corner {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px) + 48px + var(--pin-gap, 0.75rem));
+  }
+}
+/* ⚠️ AND IN A CALL, ONE GAP ABOVE THE DOCK, which the guard leaves out. The dock is centred, 92%
+   of a phone's width and at z-index 900000 over the pet's 600: at 375 in a call of two the pet sat
+   87 px into it, 6,388 px² of it covered and its ✕ 182, and a tap on either landed on the dock
+   (16 Dec 2026). At every width, because how big the pet is is the person's choice, up to twice
+   what the screen suggests: one that size reached under the dock at 820 too (11,162 px²). */
+:root[data-in-call='1'] .pet-corner {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem)
+  );
+}
+/* in a call Back to top stands one gap above the dock, so the pet stands one gap above that */
+:root[data-in-call='1']:has(.back-to-top) .pet-corner {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem) + 48px + var(--pin-gap, 0.75rem)
+  );
 }
 .pet-corner-poke {
   pointer-events: auto;
@@ -11689,6 +12158,105 @@ a.cz-msg-author:focus-visible {
   overflow-y: auto;
   /* the parts row and the move chips wrap; nothing in here wants a sideways scrollbar */
   overflow-x: hidden;
+  /* ⚠️ a scroll that reaches the end of the guide stops there, instead of carrying on into the
+     page — the drag that lost a minion started inside this box (see the save bar below) */
+  overscroll-behavior: contain;
+}
+
+/**
+ * ⚠️ THE MINION'S SAVE, PINNED ABOVE THE NAV ON A PHONE. On 27 Nov 2026 a whole minion was lost
+ * to a pull-to-refresh by somebody looking for Save — which sat at the bottom of the guide above,
+ * a box that scrolls inside a page that scrolls, below the fold of both. Below the 700px rail the
+ * guide's own button gives way to this one, so there is still one Save; above it the guide sits
+ * beside the paper and its button is on screen. Fixed rather than sticky because the room's
+ * ancestors reveal with a transform; PaintRoom portals it to <body> for the same reason.
+ */
+.paint-savebar {
+  display: none;
+}
+@media (max-width: 699.98px) {
+  .paint-savebar {
+    position: fixed;
+    z-index: 40;
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: calc(var(--bottom-guard) + var(--kb) + var(--dock-h) + var(--pin-gap));
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.45rem 0.55rem;
+    border: 1px solid var(--accent, #7c6af7);
+    border-radius: 12px;
+    background: var(--bg);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+  }
+  .paint-savebar .btn {
+    flex: 0 0 auto;
+    min-height: 44px;
+    font-weight: 700;
+  }
+  /* a floor in pixels, not rem — the root size is fluid (CLAUDE.md §6) */
+  .paint-savebar .muted {
+    min-width: 80px;
+    font-size: 0.8rem;
+  }
+  .paint-pet-guide .paint-pet-done {
+    display: none;
+  }
+  /* so the last row of the room can still be scrolled out from under the bar */
+  .paint-wrap.has-savebar {
+    padding-bottom: 5.5rem;
+  }
+}
+
+/**
+ * ⚠️ AN UNSAVED DRAFT, OFFERED BACK OVER THE PAPER — never applied over it. It covers the board so
+ * nothing is drawn underneath a question whose answer replaces the page.
+ */
+.paint-offer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 1rem;
+  text-align: center;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+.paint-offer canvas {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.paint-offer-do {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+/**
+ * The same offer for every other builder (drafts/DraftOffer.tsx): a card where the work goes, said
+ * the same way Paint says it. A card rather than an overlay because a builder's work area varies
+ * from a canvas to a grid of controls, and the builder hides its work area while this is up.
+ */
+.draft-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.7rem;
+  margin: 0 0 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--accent, #7c6af7);
+  border-radius: 10px;
+}
+.draft-offer-do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-left: auto;
 }
 .paint-pet-guide .muted {
   font-size: 0.8rem;
@@ -11955,6 +12523,19 @@ a.cz-msg-author:focus-visible {
   flex: 1 1 14rem;
 }
 /**
+ * "Showing The Crew" — which circuit is on screen, under the Circuit's heading. See `viewing`.
+ *
+ * ⚠️ `overflow-wrap: anywhere` BECAUSE A CIRCUIT'S NAME HAS NO LENGTH LIMIT (create_circuit and
+ * rename_circuit only trim it), and this line is where the whole of it has to be readable: the
+ * picker beside the heading is a select, which cannot wrap and is allowed to clip. A name with no
+ * spaces in it would otherwise run straight past the card at 375.
+ */
+.cz-viewing {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+/**
  * ⬇ Keep, which is the only thing in this row somebody has to find on their own.
  *
  * ⚠️ IT WAS THE SMALLEST BUTTON IN THE ROOM. Measured at 1440 on a fresh arrival: 64x21, against
@@ -11969,7 +12550,10 @@ a.cz-msg-author:focus-visible {
  * button in the row was ALREADY `rgb(34, 197, 94)` — `.btn` itself is accent-filled here — so the
  * colour distinguished nothing, and the matching `:disabled` override made Keep the only hollow
  * control in the row, which read as the broken one rather than the important one. `.btn:disabled`
- * already says unavailable with `opacity: 0.6`, the same way it does everywhere else.
+ * already says unavailable — faded and greyed, but still filled — the same way it does everywhere.
+ * ⚠️ AND HOLLOW HAS A MEANING NOW: a `.btn` toggle reads hollow when it is OFF (the note above
+ * `.btn.is-on`), so the toggles in this row that are off are no longer accent like the rest. Keep is
+ * an action, never a toggle, and must stay filled — a hollow Keep would now say "switched off".
  *
  * So what is left is the thing that was actually wrong: it is bigger than its neighbours, and its
  * label is bigger. Keeping is what you do to the thing you just drew — everything else in this row
@@ -12084,6 +12668,14 @@ a.cz-msg-author:focus-visible {
 .paint-wrap.is-full .paint-note {
   display: none;
 }
+/* ⚠️ EXCEPT THE ARMED DROPPER'S LINE, which is read while drawing. Fullscreen keeps the tools,
+   and a touch screen shows no `copy` cursor, so this line is the only thing saying the next tap on
+   the picture takes a colour rather than painting one. It lives in the colour row (see
+   PaintRoom), so a note inside a row is the one this brings back. */
+.paint-wrap:fullscreen .paint-row > .paint-note,
+.paint-wrap.is-full .paint-row > .paint-note {
+  display: block;
+}
 .paint-wrap:fullscreen .paint-tools-panel,
 .paint-wrap.is-full .paint-tools-panel {
   position: absolute;
@@ -12186,8 +12778,9 @@ a.cz-msg-author:focus-visible {
   outline-offset: 1px;
   border-radius: 6px;
 }
+/* a halo OUTSIDE the button, because inside it is already the accent — and no border-colour, which
+   on a `.btn` (`border: none`) drew nothing */
 .paint-fold-open.is-live {
-  border-color: var(--accent, #7c6af7);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #7c6af7) 35%, transparent);
 }
 /**
@@ -12364,6 +12957,14 @@ a.cz-msg-author:focus-visible {
 .paint-note {
   font-size: 0.8rem;
   margin: 0;
+}
+/* ⚠️ A NOTE IN A ROW IS A LINE OF ITS OWN, under the controls rather than squeezed in after the
+   last of them. The armed dropper's words live at the end of the colour row so that arming it can
+   never put a line above the button — see PaintRoom — and a full-width basis is what wraps them
+   onto the row's last line. No `order` here, or anywhere that reaches inside the row: the line
+   follows the button because the markup says so (scripts/paint-dropper-line.test.mjs). */
+.paint-row > .paint-note {
+  flex: 1 1 100%;
 }
 @media (max-width: 780px) {
   .paint-board {
@@ -12547,6 +13148,17 @@ a.cz-msg-author:focus-visible {
   flex: 0 0 auto;
   white-space: nowrap;
 }
+/* which of these the account does not have: a sentence, so it wraps where the rows do not.
+   ⚠️ AND IT BREAKS INSIDE A NAME. The rows ellipsize a long name on purpose; this line repeats
+   names in full, and a name may be 60 characters with no space in it (strokes.ts MAX_NAME) —
+   wider than this popup on a phone, and the one thing in it that cannot shrink, so the whole
+   gallery would scroll sideways for it (found in review, 10 Dec 2026; not measured in a pane). */
+.paint-gallery-off {
+  margin: 0 0 0.45rem;
+  font-size: 0.78rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* the picture, which is the thing you actually recognise a drawing by */
 .art-thumb-box {
   flex: 0 0 auto;
@@ -12629,12 +13241,21 @@ a.cz-msg-author:focus-visible {
    The editor renders the real .profile-blocks-grid, so everything below is only
    the handles laid over it. Nothing here may change how a block SIZES, or the
    thing being composed would stop being the thing that gets published. */
+/* the editor's buttons: one wrapping row with a real gap — see the note in ProfileBlocks */
+.profile-editor-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
 /* the page's own shape, in the editor head — the one row there that is not about a block */
 .profile-pageshape {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
+  /* its own cluster: a label and six choices, set off from the buttons either side */
+  margin-inline: 0.4rem;
 }
 .profile-pageshape .btn {
   font-size: 0.78rem;
@@ -12847,11 +13468,38 @@ a.cz-msg-author:focus-visible {
 .profile-canvas-tile .muted {
   font-size: 0.72rem;
 }
-/* ⚠️ The tools keep their absolute top-right corner — they are about 1.2rem tall and the
-   tile is 3.4rem, so they fit inside it. What the tile needs is room not to run underneath them,
-   and only while it is the selected one, since that is the only time they exist. */
+/* ⚠️ The tools stay absolute here, inside the tile, but NOT in its corner: the grip hangs over
+   that corner above them (z-index 4 to their 3) and covered the top of ✕, so a press on Remove
+   picked the block up instead. So they sit UNDER the grip. It reaches 26px − 0.55rem into the
+   cell, and further at a large root, where its own glyph sets its height; 1.6rem clears it at
+   both ends of the root's range, and a mouse's bar still ends inside a 3.4rem tile (a finger's
+   does not — see the rule after this one).
+
+   ⚠️ DOWN, NOT LEFT. Stepping them left by the grip's width took that 0.25rem + 40px from the
+   selected tile's name, and a third-width tile on a page set to the column width does not have
+   it: the padding came to more than the cell, so the name got nothing and the tile stuck out past
+   its own cell. The tile has height to spare and no width to spare, so the room it keeps on its
+   right is back to what it was. scripts/profile-tools-grip.test.mjs asks all three — clear of the
+   grip, inside the tile, room for the name — of a mouse and a finger, wide and narrow.
+
+   ⚠️ THAT ROOM IS NOT THE WHOLE BAR WITH A MOUSE. 7.5rem was set when the bar had five buttons; a
+   mouse gets seven now (a finger gets three), so in a narrow tile the bar still lies over the end
+   of the name, lower down than it used to. What the room does promise is a tile that never pads
+   itself past its own cell. */
+.profile-canvas.is-arranging .profile-canvas-tools {
+  top: 1.6rem;
+}
 .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
   padding-right: 7.5rem;
+}
+/* ⚠️ A finger's buttons are 34px, too tall to fit under the grip in a 3.4rem tile — so the tile
+   being worked on grows to hold them (their top, the buttons, the bar's own padding, and the
+   0.25rem they used to keep from the corner) rather than letting them hang into the gap below,
+   where the next row's grip is. From 700px only: below that the tools step left instead. */
+@media (min-width: 700px) and (hover: none) and (pointer: coarse) {
+  .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
+    min-height: calc(1.6rem + 34px + 0.3rem + 0.25rem);
+  }
 }
 .profile-canvas.is-arranging .profile-canvas-cell.is-selected {
   outline-offset: 2px;
@@ -12864,8 +13512,15 @@ a.cz-msg-author:focus-visible {
     min-height: 2.5rem;
     padding: 0.3rem 0.55rem;
   }
+  /* ⚠️ and here the tools step LEFT of the grip, not under it: a 2.5rem tile has no height to
+     put them below it, and every tile is the full width, so the room is there to give */
+  .profile-canvas.is-arranging .profile-canvas-tools {
+    top: 0.25rem;
+    right: calc(0.5rem + 40px);
+  }
   .profile-canvas.is-arranging .profile-canvas-cell.is-selected .profile-canvas-tile {
-    padding-right: 4.5rem;
+    /* the 4.5rem it always kept, plus the 0.25rem + 40px the tools stepped left */
+    padding-right: calc(4.75rem + 40px);
   }
 }
 .profile-canvas-cell.is-target {
@@ -13291,14 +13946,48 @@ a.cz-msg-author:focus-visible {
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   backdrop-filter: blur(3px);
 }
+/**
+ * ⚠️ IN THE FULL EDITOR THE TOOLS ARE A ROW ABOVE THE BLOCK, NOT A LID ON IT.
+ *
+ * Arrange mode was given room for them (its tile pads its right side, above); the full editor never
+ * was, and there the cell holds the REAL block. So the bar lay across the top of the selected card
+ * — over its heading, and over anything right-aligned in its head — at 88% opacity with a blur,
+ * which is to say unreadably, on exactly the block you had just picked to work on. On touch the
+ * buttons are 34px and it covered a line or two.
+ *
+ * ⚠️ RELATIVE, NOT STATIC. In flow is the point, but a static box paints underneath the absolute
+ * `.profile-canvas-pick` (z-index 2) that covers the whole cell, so every press on a tool would
+ * select the block instead. Relative keeps it in flow and still stacks it above the pick.
+ *
+ * ⚠️ THE RIGHT MARGIN CLEARS THE GRIP, and that is a second fix in the same line: the grip hangs
+ * over the cell's top-right corner (right 0.5rem, 34px wide, about 17px down, z-index 4), and with
+ * the bar pinned to that corner the stylesheet's own numbers put it over the top of ✕ — a press on
+ * the upper part of Remove would pick the block up instead. Arrange mode has the same corner and
+ * clears it the other way, UNDER the grip rather than beside it, because there the tools sit on a
+ * tile with no width to spare (`.profile-canvas.is-arranging .profile-canvas-tools`). Here they
+ * have a row of their own, so stepping left costs the block nothing.
+ *
+ * The cost is that selecting a block grows its cell by this row, so the blocks after it shift
+ * down while it is selected. Reserving the room in the block instead would shift them just the
+ * same; the only layout that does not move is one where the bar covers something.
+ */
+.profile-canvas:not(.is-arranging) .profile-canvas-tools {
+  position: relative;
+  top: auto;
+  right: auto;
+  width: fit-content;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin: 0 calc(0.5rem + 40px) 0.35rem auto;
+}
+/* ⚠️ NO PRESSED RULE OF ITS OWN. There was one — `border-color` and `color: var(--accent)`, written
+   for a bordered button — and on a `.btn` filled with the accent it put the pressed ▮/▮▮/▮▮▮/⇔
+   glyph in the same colour as its own background, so the chosen width was the one you could not
+   read. The shared `.btn[aria-pressed]` look (hollow off, filled on) is the whole of it now. */
 .profile-canvas-tools .btn {
   padding: 0.1rem 0.3rem;
   font-size: 0.7rem;
   line-height: 1.3;
-}
-.profile-canvas-tools .btn[aria-pressed='true'] {
-  border-color: var(--accent, #7c6af7);
-  color: var(--accent, #7c6af7);
 }
 
 @media (hover: none) and (pointer: coarse) {
@@ -13457,6 +14146,29 @@ a.cz-msg-author:focus-visible {
   .profile-canvas-cell.is-alone > .profile-block {
     max-width: 100%;
   }
+}
+
+/**
+ * The Song block's picker: a STACK, one thing per line — see SongPicker.
+ *
+ * ⚠️ It was a flex row that could not wrap, holding a dropdown that will not shrink below its
+ * longest song name, so whatever sat beside the dropdown paid for it: the autoplay sentence came
+ * out one or two words a line. `minmax(0, 1fr)` keeps the column the panel's width whatever is in
+ * it, and the dropdown may be narrower than its longest option — the name clips inside it — rather
+ * than widening the panel. The same rule `.profile-song-picked li .viz-select` gives the track
+ * rows below.
+ */
+.profile-song-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.profile-song-pick > select {
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .profile-song-auto {
@@ -14144,29 +14856,6 @@ a.cz-msg-author:focus-visible {
   filter: brightness(1.25);
 }
 
-/* ── the octave slider, down the side of the keys ─────────────────────────────
-   ⚠️ A VERTICAL RANGE, the standard way: `writing-mode: vertical-rl` with `direction: rtl` so
-   the high notes are at the top, matching the rows it scrolls. The old `-webkit-appearance:
-   slider-vertical` is kept after it for WebKit builds that predate the standard property — it is
-   ignored where the modern one works, and it is the difference between a usable control and a
-   1-pixel-wide line on an older iPad. */
-.roll-octslide {
-  display: flex;
-  flex-direction: column;
-  flex: 0 0 auto;
-  align-items: center;
-}
-.roll-oct-range {
-  writing-mode: vertical-rl;
-  direction: rtl;
-  -webkit-appearance: slider-vertical;
-  width: 1.1rem;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: ns-resize;
-  touch-action: none;
-}
-
 /* the bar ruler above the layer rows — same cell width as .inst-bar-cell so the columns line up */
 .inst-ruler {
   display: flex;
@@ -14699,6 +15388,55 @@ a.cz-msg-author:focus-visible {
 .profile-slot[data-finish='solid'] > .profile-block a,
 .profile-canvas-cell[data-finish='solid'] > .profile-block a {
   color: #fff;
+}
+/* ⚠️ AND A HOLLOW BUTTON TAKES THE PANEL'S WHITE, NOT THE THEME'S TEXT. The off look (below
+   `.btn.is-on`) and a ghost both draw in `--text`, which is #0f172a in the light theme — dark on
+   this dark panel, about 1.9:1 on a blue tint and 1.2:1 at the gradient's foot. The song block's
+   ▶ was drawn that way for every light-theme visitor on arrival, and a failed block's Retry is a
+   ghost. A filled `.btn` is accent with its own text, and reads in any theme as it is. An armed
+   delete keeps its red. */
+.profile-slot[data-finish='solid']
+  > .profile-block
+  .btn:is(.btn-ghost, [aria-pressed='false'], [aria-checked='false'], [aria-selected='false']):not(
+    .is-danger
+  ),
+.profile-canvas-cell[data-finish='solid']
+  > .profile-block
+  .btn:is(.btn-ghost, [aria-pressed='false'], [aria-checked='false'], [aria-selected='false']):not(
+    .is-danger
+  ) {
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+/* the off look's edge is an inset shadow (a ghost's is its border, recoloured above) */
+.profile-slot[data-finish='solid']
+  > .profile-block
+  .btn:where(:not(.btn-ghost)):is(
+    [aria-pressed='false'],
+    [aria-checked='false'],
+    [aria-selected='false']
+  ),
+.profile-canvas-cell[data-finish='solid']
+  > .profile-block
+  .btn:where(:not(.btn-ghost)):is(
+    [aria-pressed='false'],
+    [aria-checked='false'],
+    [aria-selected='false']
+  ) {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+.profile-slot[data-finish='solid']
+  > .profile-block
+  .btn:is(.btn-ghost, [aria-pressed='false'], [aria-checked='false'], [aria-selected='false']):not(
+    .is-danger
+  ):hover:where(:not(:disabled)),
+.profile-canvas-cell[data-finish='solid']
+  > .profile-block
+  .btn:is(.btn-ghost, [aria-pressed='false'], [aria-checked='false'], [aria-selected='false']):not(
+    .is-danger
+  ):hover:where(:not(:disabled)) {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 /* the picker */
@@ -16469,6 +17207,26 @@ a.cz-msg-author:focus-visible {
 .map-kept-bin:hover {
   background: color-mix(in srgb, #e04a4a 30%, transparent);
 }
+/* ⚠️ A QUESTION ON A LINE OF ITS OWN, under the map it is about: a ✕ that deletes from the
+   account as well, and an account map that would replace this browser's copy of its name. Its
+   own line, because inline among the chips it would wrap into the middle of somebody else's
+   maps; and the words come first, so it says which map before anything can be pressed. A map's
+   name is free text, so the sentence may break inside it rather than push the row wide. */
+.map-kept-ask {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  font-size: 0.8rem;
+}
+.map-kept-ask > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.map-kept-ask > .btn {
+  min-height: 36px;
+}
 
 /* ⚠️ THUMB-SIZED ON A PHONE, AND ONLY ON A PHONE. Measured at 375: the visualiser's controls
    came out between 16px and 25px tall — the range sliders worst at 16 — which is a row of
@@ -16659,6 +17417,19 @@ a.cz-msg-author:focus-visible {
     min-height: 36px;
     min-width: 36px;
   }
+  /* ⚠️ AND A REVIEW'S TITLE, which is a button so that a keyboard can open it. As a span it was
+     whatever its words measured, and a short one is a small thing to press: "Heat" at 320 was
+     29×18. Measured there with the rule off and on: 29×18 → 36×36, its row 47 → 50px, a title
+     that wraps and its row unchanged (137×54 in 101), the table 272 wide both ways. */
+  #ratings .cz-review-title,
+  .cz-rater-name {
+    min-height: 36px;
+    min-width: 36px;
+  }
+  /* (.cz-rater-name is the same change one sheet in: a rater's name in a review's detail, a
+     button for the same reason and 82×20 before. The sheet is drawn outside #ratings, so it is
+     named by its own class. Measured at 320: 20 → 36 tall, each rater's row 32 → 36, the sheet
+     330 → 338 with two raters, nothing wider.) */
 }
 
 /**
@@ -17090,12 +17861,119 @@ a.cz-msg-author:focus-visible {
    it was correct, and the panel stayed on screen. Specificity has to MATCH the rules it is
    overruling, not merely exist. */
 .paint-wrap.is-mapping .paint-tools-panel,
-.paint-wrap.is-mapping .paint-shape-row {
+.paint-wrap.is-mapping .paint-shape-row,
+.paint-wrap.is-morphing .paint-tools-panel,
+.paint-wrap.is-morphing .paint-shape-row {
   display: none;
 }
 /* the way out, on its own line and where the eye already is — just above the map */
 .paint-map-close {
   justify-self: start;
+}
+
+/* ── the morph studio — see MorphStudio ──────────────────────────────────────
+   ⚠️ A FULL-WIDTH COLUMN IN EVERY LAYOUT. Above 64rem the wrap is a wrapping row with a rail in
+   it; this takes the whole line so it never lands as a thin column beside nothing. Every row in
+   it wraps, and every flexible thing in it has a floor in PIXELS (the root size is fluid), so at
+   320 the controls stack rather than squeeze. */
+.paint-morph {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+}
+/* ⚠️ AND IN FULLSCREEN IT SCROLLS. Fullscreen paint is `overflow: hidden` at a fixed height,
+   which is right for a board that fits; the studio is a stage plus six rows of controls, and a
+   phone held sideways is 360px tall — so ⤓ Save GIF sat below an edge nothing could scroll past.
+   A plain column, too, rather than the wide screen's two-column grid, which would have put the
+   studio in the first cell and left the rail's column empty beside it. (0,3,0) on purpose: the
+   rules it overrules are `.paint-wrap:fullscreen` and `.paint-wrap.is-full`, some inside media
+   queries, and a lower specificity would lose to them silently. */
+.paint-wrap.is-morphing:fullscreen,
+.paint-wrap.is-morphing.is-full {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.paint-morph-head,
+.paint-morph-play,
+.paint-morph-modes,
+.paint-morph-dials,
+.paint-morph-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.paint-morph-head {
+  justify-content: space-between;
+}
+.paint-morph-source {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 1 1 200px;
+  justify-content: flex-end;
+  min-width: 0;
+}
+/* ⚠️ a select's min-width is its longest option, so without this one long preset name decides
+   how wide the head is and pushes it past a 320 screen */
+.paint-morph-source select {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 22rem;
+}
+.paint-morph-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  max-width: 46rem;
+}
+/* ⚠️ SIZED BY THE SCREEN'S HEIGHT AS WELL AS ITS WIDTH, so a wide picture on a laptop leaves the
+   controls under it on the first screen — --morph-ar is the paper's width over height */
+.paint-morph-stage {
+  display: block;
+  align-self: center;
+  width: min(100%, 720px, calc(58vh * var(--morph-ar, 1.5)));
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.paint-morph-scrub {
+  flex: 1 1 140px;
+  min-width: 0;
+  min-height: 24px;
+}
+.paint-morph-at {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.paint-morph-dial {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.paint-morph-dial input[type='range'] {
+  width: 140px;
+  max-width: 100%;
+  min-height: 24px;
+}
+.paint-morph-ease {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 24px;
+  font-size: 0.85rem;
+}
+.paint-morph-says {
+  font-size: 0.85rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* ⚠️ EVERY STAMPED PLACE ON ONE CANVAS — see Scenery. It sits in the same slot the individual
@@ -21209,11 +22087,20 @@ button.chron-runnote-n {
 }
 .feed-sub {
   font-size: 0.82em;
+  /* a circuit_log row's detail is the names of the circuits you share, and a circuit's name has
+     no length limit, so this wraps like the two lines below it */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 /* a comment's preview: the server cut it to 80 characters on one line, so it may wrap but never
    needs cutting again -- and a long word must not push the row past its card */
 .feed-quote {
   font-size: 0.86em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* a Lab note's recorded result, out of the same 80 characters, so it wraps the same way */
+.feed-result {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -21382,15 +22269,18 @@ button.chron-runnote-n {
   color: #f46b6b;
 }
 
-/* ⚠️ A DELETE THAT HAS BEEN ASKED ABOUT, and the only red button in the instrument. It exists
-   because the takes list had a one-press ✕ that destroyed the only copy of a recording; the
-   second press is a different button saying what it does, rather than a `window.confirm` the
-   Browser pane auto-dismisses. See TakesPanel. */
+/* ⚠️ A DELETE THAT HAS BEEN ASKED ABOUT. It exists because the takes list had a one-press ✕ that
+   destroyed the only copy of a recording; the second press is a different button saying what it
+   does, rather than a `window.confirm` the Browser pane auto-dismisses. See TakesPanel.
+   ⚠️ ON A GHOST: a border and a ground of its own are what this recolours. On a solid `.btn` the
+   border-colour drew nothing and the red text sat on the accent fill. The other two-press removes
+   (a sent song, a chat song, a picture) wore `is-on` for their armed press, which says "chosen" and
+   is now hollow-or-filled by aria state; armed is not a choice, it is this. */
 .btn.is-danger {
   border-color: var(--loss);
   color: var(--loss);
 }
-.btn.is-danger:hover {
+.btn.is-danger:hover:where(:not(:disabled)) {
   background: color-mix(in srgb, var(--loss) 18%, transparent);
 }
 
@@ -22337,7 +23227,13 @@ button.chron-runnote-n {
   font-size: 0.75rem;
   line-height: 1;
 }
-.inst-word-cell.is-on {
+/* ⚠️ `has-words`, NOT `is-on`: a bar with words in it is a fact about the song, not a choice — the
+   cell opens the lyrics at that bar, it does not switch anything — and `is-on` is the class that
+   means "chosen" and has to say so in aria (scripts/pressed-markup.test.mjs). Same fill as a
+   sounding bar's `.inst-bar-cell.is-on`, so the strip reads the same as the parts above it. */
+.inst-word-cell.has-words {
+  background: var(--accent);
+  border-color: var(--accent);
   color: var(--bg);
 }
 .inst-lyric-bars {
@@ -22432,4 +23328,19 @@ button.chron-runnote-n {
   border-left: 3px solid #f59e0b;
   border-radius: 6px;
   background: color-mix(in oklab, #f59e0b, transparent 88%);
+}
+
+/* ── a shell piece that could not be fetched — see components/ShellPiece.tsx ─────────────────
+   Pinned over the page, because the dialog it stands in for would have been, and inside the
+   width of a 320px screen with the room the call dock publishes below it. */
+.shell-missed {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + var(--dock-h, 0px));
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: min(22rem, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
 }

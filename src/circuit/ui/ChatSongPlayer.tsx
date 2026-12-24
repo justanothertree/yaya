@@ -136,7 +136,7 @@ export function ChatSongPlayer({ song, roomId }: { song: ChatSong; roomId: strin
         <div className="cz-song-mine">
           {sure && <span className="cz-song-sure">Remove it for everyone?</span>}
           <button
-            className={'btn btn-ghost cz-song-remove' + (sure ? ' is-on' : '')}
+            className={'btn btn-ghost cz-song-remove' + (sure ? ' is-danger' : '')}
             onClick={() => void remove()}
             disabled={!!busy}
           >

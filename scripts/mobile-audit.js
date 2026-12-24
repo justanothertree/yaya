@@ -31,9 +31,11 @@
  * the opening states; it is not an answer about the site.
  *
  * ⚠️ AND IT FOLLOWS THE VIEWER, so signing in is worth doing before a sweep. The navigation it
- * reads offers ten rooms to a stranger and eighteen places exist — chat, people, admin and the
- * rest appear once there is somebody to show them to, and get measured without this file knowing
- * their names.
+ * reads offers a stranger only the rooms open to everybody; the members' rooms, and the admin's,
+ * appear once there is somebody to show them to, and get measured without this file knowing
+ * their names. How many that is belongs to `navFor` in src/nav/places.ts and is not written
+ * here, where it would be a count of somebody else's list. `auditRooms` says the number before
+ * it starts, so read that line and ask whether it is the site you meant.
  *
  * ⚠️ AND THE BAR IS AN OUTSIDE ONE. 24×24 CSS pixels is WCAG 2.5.8 (AA), not a preference —
  * which matters because "that button looks small" is an argument and "that button is 21px tall
@@ -720,7 +722,7 @@ export function mobileAudit(root = document) {
 /**
  * Which rooms there are, asked of the page rather than written down here.
  *
- * ⚠️ THE LIST USED TO BE FIVE NAMES IN THIS FILE AND THE SITE HAS TEN ROOMS. Circuit, Ratings,
+ * ⚠️ THE LIST USED TO BE FIVE NAMES IN THIS FILE WHEN THE SITE HAD TEN ROOMS. Circuit, Ratings,
  * Investments, Sign in and Contact were never swept by anything, and nothing said so — a sweep
  * that reports "all clean" while skipping half the site is worse than no sweep, because it is
  * believed. Investments turned out to be holding seven controls two pixels under the bar, found
@@ -733,12 +735,37 @@ export function mobileAudit(root = document) {
  * in and the admin and usage rooms appear, and get swept too, without this file knowing they
  * exist.
  *
+ * ⚠️ AND IT READS WHAT THE NAV SAYS IT OFFERS, NOT THE LINKS IT HAPPENS TO DRAW. This walked
+ * `nav a[href^="#"]`, which was every room for as long as every room had a link on the strip.
+ * Then the strip grew groups (OPEN-DECISIONS §30b): a room under a ▾ is a link only while that
+ * panel is open, and the ⚙ menu's places and the phone launcher's tiles are buttons. The same
+ * call found two or three rooms, swept them, and reported the site clean — the first paragraph
+ * of this note, a second time, with nothing in this file having changed. The strip now carries
+ * the whole list as `data-places`, from the one list every nav draws from, so it is right at 375
+ * where the strip itself is hidden; src/nav/NavStrip.test.tsx holds it to `navFor` for every
+ * viewer there can be, and scripts/mobile-audit.test.mjs holds this to reading it.
+ *
  * ⚠️ `#content` IS A SKIP LINK, NOT A ROOM. It is the first anchor on the page and it points at
  * the main element, so a naive sweep opens it first and audits whatever was already on screen.
  */
-const navRooms = () => {
+export const navRooms = (doc = document) => {
+  const said = doc.querySelector('nav [data-places]')
+  if (said) {
+    const out = []
+    for (const id of (said.getAttribute('data-places') || '').split(/\s+/))
+      if (id && !out.includes('#' + id)) out.push('#' + id)
+    if (out.length) return out
+  }
+  /* a build from before the strip said what it offers. The links are all there is to go on, and
+     on a grouped strip that is a fraction of the rooms — so it is said, not passed off as the
+     whole list */
+  console.warn(
+    'navRooms: the nav does not say what it offers (no data-places), so these are only the ' +
+      'rooms it draws as links. On a strip with groups that leaves out every room under a ▾ ' +
+      'and every place on the ⚙ menu.',
+  )
   const out = []
-  for (const a of document.querySelectorAll('nav a[href^="#"]')) {
+  for (const a of doc.querySelectorAll('nav a[href^="#"]')) {
     const h = (a.getAttribute('href') || '').trim()
     if (!h || h === '#content' || h.startsWith('#content?') || out.includes(h)) continue
     out.push(h)
@@ -748,6 +775,16 @@ const navRooms = () => {
 
 /** Walk the rooms and report each. Hash navigation, so the page never reloads out from under it. */
 export async function auditRooms(rooms = navRooms()) {
+  /* ⚠️ SAID BEFORE IT STARTS, AS A NUMBER. A sweep of three rooms and a sweep of thirteen both
+     come back as a list of clean results, and nobody counts a list — which is how a sweep that
+     had quietly shrunk to the strip's own links went on being believed. Read this line first. */
+  console.log(
+    'auditRooms: ' +
+      rooms.length +
+      (rooms.length === 1 ? ' room' : ' rooms') +
+      ' to sweep — ' +
+      rooms.join(' '),
+  )
   const all = []
   for (const r of rooms) {
     location.hash = r

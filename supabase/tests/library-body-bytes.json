@@ -1,0 +1,66 @@
+[
+  { "what": "numbers in a list", "body": [1, 2, 3], "bytes": 9 },
+  { "what": "an object holding a list", "body": { "a": 1, "b": [1, 2] }, "bytes": 21 },
+  { "what": "one string, as the dense strokes are", "body": { "z": "AAEC" }, "bytes": 13 },
+  { "what": "a comma and a colon inside a string", "body": { "n": "a,b:c" }, "bytes": 14 },
+  { "what": "a comma and a colon inside a key", "body": { "a:b,c": 1 }, "bytes": 12 },
+  { "what": "a quote and a backslash, escaped", "body": ["a\"b\\c"], "bytes": 11 },
+  { "what": "a string that ends in a backslash", "body": ["a\\", 1], "bytes": 10 },
+  { "what": "a line break and a tab, escaped", "body": { "n": "line\nbreak\ttab" }, "bytes": 25 },
+  { "what": "a control character with no short escape", "body": ["\u001f"], "bytes": 10 },
+  { "what": "a character past the basic plane", "body": { "n": "🎨" }, "bytes": 13 },
+  {
+    "what": "two-byte and three-byte letters, in a key too",
+    "body": { "名前": "é こんにちは" },
+    "bytes": 32
+  },
+  { "what": "a line separator, which neither side escapes", "body": ["a\u2028b"], "bytes": 9 },
+  { "what": "empty things", "body": { "a": [], "b": {}, "": "" }, "bytes": 26 },
+  {
+    "what": "lists in a list",
+    "body": [
+      [1, 2],
+      [3, 4]
+    ],
+    "bytes": 16
+  },
+  { "what": "nesting", "body": { "a": { "b": { "c": [{ "d": [] }] } } }, "bytes": 32 },
+  { "what": "words that are not strings", "body": [true, false, null], "bytes": 19 },
+  { "what": "fractions and signs", "body": [0.5, -0.25, -3, 0], "bytes": 19 },
+  { "what": "a small number the browser writes with an exponent", "body": [1e-7], "bytes": 11 },
+  { "what": "the same with more digits", "body": [1.5e-7, -2.25e-9], "bytes": 28 },
+  { "what": "a big number the browser writes with an exponent", "body": [1e21], "bytes": 24 },
+  { "what": "the same with more digits and a sign", "body": [-2.5e22, 1.2345e25], "bytes": 54 },
+  { "what": "the smallest number there is", "body": [5e-324], "bytes": 328 },
+  {
+    "what": "a drawing as its rows",
+    "body": {
+      "v": 5,
+      "n": "Dawn",
+      "r": 1.5,
+      "b": "fa0012",
+      "l": ["body", "arm"],
+      "fp": 8,
+      "s": [
+        [0, "4a7c3f", 100, 30, 6, 3, 1, 2, 300, 300, 700, -700],
+        [3, 1, 50, 12, 0, 0, 0, -1, 10, 20, 30, 40, "hi, there: you"]
+      ]
+    },
+    "bytes": 204
+  },
+  {
+    "what": "a drawing as the account is sent it",
+    "body": {
+      "v": 6,
+      "n": "Dawn",
+      "r": 1.5,
+      "b": "fa0012",
+      "l": ["body", "arm"],
+      "fp": 8,
+      "c": ["4a7c3f"],
+      "x": ["hi, there: you"],
+      "z": "AAJkHgYDAQMI2ATYBKAG9woDATIMAAAAAAkUKCgo"
+    },
+    "bytes": 168
+  }
+]

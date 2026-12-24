@@ -88,7 +88,16 @@ const intoWorld = (s: { x: number; y: number }) => ({
   y: MID.y + s.y * VIEW.h,
 })
 
-export function TryField({ art, onDone }: { art: Drawing; onDone: () => void }) {
+export function TryField({
+  art,
+  allowed = -1,
+  onDone,
+}: {
+  art: Drawing
+  /** the parts it may use in the park, as movesOf takes it — see budget.ts */
+  allowed?: number
+  onDone: () => void
+}) {
   const [you, setYou] = useState<Walker>(() => restingWalker(MID.x, MID.y))
   /**
    * ⚠️ THE AIM IS KEPT WITH THE THROW, which is how the park does it and why it has eight
@@ -131,7 +140,9 @@ export function TryField({ art, onDone }: { art: Drawing; onDone: () => void }) 
     [art, tall, mob.scale],
   )
 
-  const moves = useMemo(() => movesOf(art), [art])
+  /* ⚠️ BUDGETED, AS THE PARK'S ARE, so an asleep hit cannot be thrown here and then not there.
+     The pose below is not: the park poses a creature off every layer it drew. */
+  const moves = useMemo(() => movesOf(art, allowed), [art, allowed])
   /* ⚠️ beside the moves and memoised with them, for the reason MoveShow's is: a rig walk per
      frame, in a loop that already has a flock in it. See posedAt. */
   const tell = useMemo(() => stagesOf(art), [art])

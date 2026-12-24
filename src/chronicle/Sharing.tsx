@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getSupabaseClient } from '../finance/client'
 import { previewMember } from '../dev/previewMember'
 import { VisibilityPicker } from '../components/VisibilityPicker'
@@ -6,6 +6,8 @@ import { TIER_SHORT } from '../components/visibilityLabels'
 import { timelineSays, goalsSays, type Reach } from './sharingCopy'
 import { inkOf } from './record'
 import type { VisibilityTier } from '../circuit/types'
+import { read } from '../lib/read'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 
 /**
  * Who can see a chronicle, in the room where the chronicle is: the timeline switch and what it
@@ -69,16 +71,6 @@ type Goal = Row & { title: string; done: boolean }
  * timeline's.
  */
 type Sharing = Reach & { activities: Act[]; goals: Goal[] }
-
-const EMPTY: Sharing = {
-  timeline: false,
-  hasCard: false,
-  wantsGoals: false,
-  timelineReaches: false,
-  goalsReach: false,
-  activities: [],
-  goals: [],
-}
 
 /**
  * The dev harness has no session, so the switch would otherwise render its signed-out self.
@@ -170,6 +162,13 @@ function previewSharing(): Sharing {
 }
 
 /**
+ * What a failed save says. ⚠️ "MAY NOT", because an error does not prove nothing was written: a
+ * connection dropped after the server committed answers one too. The panel reads itself again
+ * after every save, so what it shows next is the server's answer either way.
+ */
+const MAY_NOT_HAVE_SAVED = 'That may not have saved.'
+
+/**
  * One row for both lists, because they are the same control over the same ladder.
  *
  * ⚠️ A FOLD PER ROW, NOT A PICKER PER ROW. Three levels, a hint and a list of friends is four
@@ -180,6 +179,7 @@ function previewSharing(): Sharing {
  * The two lists differ in their table, their setter and one optional word in the summary. A second
  * copy of this would be a second place for the "reaches nobody" line to go stale.
  */
+
 function ShareRow({
   name,
   colour,
@@ -189,6 +189,7 @@ function ShareRow({
   reaches,
   busy,
   onChange,
+  onListSaved,
 }: {
   name: string
   colour?: string | null
@@ -199,6 +200,8 @@ function ShareRow({
   reaches: boolean
   busy: boolean
   onChange: (t: VisibilityTier) => void
+  /** a save of the row's Certain list was sent: `reaches`, and the summary above, are from before it */
+  onListSaved: (failed: boolean) => void
 }) {
   return (
     <li>
@@ -233,6 +236,7 @@ function ShareRow({
           disabled={busy}
           onChange={onChange}
           certainItem={item}
+          onCertainSaved={onListSaved}
         />
       </details>
     </li>
@@ -264,19 +268,43 @@ export function Sharing({
   }, [ask])
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /**
+   * The last read failed.
+   *
+   * ⚠️ NEVER AN EMPTY PANEL. A failure used to become every switch off and no goals, so a member
+   * whose Chronicle IS shared with friends was told it was not — by the one control that can
+   * change it, which would then have turned it on from a state nobody had read (Supabase failure
+   * audit, Sharing.tsx:274). The reloads after the switch and after a level change are reads like
+   * any other, so a failure there drops what was drawn rather than leave a guess on screen.
+   */
+  const [failed, setFailed] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  /**
+   * Which reload is the newest.
+   *
+   * ⚠️ NEWEST WINS, THE RULE `useRead`'s `live` AND THE ROSTER'S `generation` KEEP. `busy` names one
+   * row, so a second row's level can be set while the first row's reload is still out — and that
+   * reload was answered before the second write committed. Landing last, it used to clear a newer
+   * failure or overwrite a newer answer, drawing the second row at "Only me" while friends can see
+   * it. Only the most recent question's answer is drawn.
+   */
+  const asked = useRef(0)
 
   const load = useCallback(async () => {
+    const mine = ++asked.current
     if (!authed) return
     if (previewMember) {
       setState(previewSharing())
       return
     }
-    const { data, error: e } = await getSupabaseClient().rpc('chronicle_sharing_mine')
-    if (e || !data) {
-      setState(EMPTY)
+    const r = await read(getSupabaseClient().rpc('chronicle_sharing_mine'))
+    if (mine !== asked.current) return
+    setFailed(!r.ok)
+    if (!r.ok) {
+      setState(null)
       return
     }
-    const d = data as Record<string, unknown>
+    const d = r.data as Record<string, unknown>
     setState({
       timeline: d.timeline === true,
       hasCard: d.hasCard === true,
@@ -292,26 +320,52 @@ export function Sharing({
     void load()
   }, [load])
 
-  if (!authed || state === null) return null
+  if (!authed) return null
+
+  if (failed)
+    return (
+      <section className="chron-sharing">
+        <CouldNotLoad
+          what="who can see your Chronicle"
+          retrying={retrying}
+          onRetry={() => {
+            setRetrying(true)
+            void load().finally(() => setRetrying(false))
+          }}
+        />
+        {/* a save that failed before the reload did is still worth saying */}
+        {error && <p className="chron-sharing-err">{error}</p>}
+      </section>
+    )
+
+  if (state === null) return null
 
   const setTimeline = async (on: boolean) => {
     setBusy('timeline')
     setError(null)
-    /* optimistic, and put back on failure -- a switch that waits a round trip before moving
-       reads as not having been pressed, which is how you get pressed twice */
+    /* optimistic -- a switch that waits a round trip before moving reads as not having been
+       pressed, which is how you get pressed twice. Never put back by hand: see below. */
     setState((s) => (s ? { ...s, timeline: on } : s))
     if (previewMember) {
       setBusy(null)
       return
     }
     const { error: e } = await getSupabaseClient().rpc('chronicle_share_timeline', { p_on: on })
-    if (e) {
-      setState((s) => (s ? { ...s, timeline: !on } : s))
-      setError('That did not save. Try again?')
-    } else {
-      await load()
-    }
+    /* ⚠️ READ AGAIN EITHER WAY, as setTier does. A failed reply is not a refusal: a connection
+       dropped after the server committed answers `error` as well, and putting the switch back
+       said "Off. Nobody can see your sittings" about a timeline friends could see (found in
+       review). The reload ends at the server's answer or at the panel's "couldn't load". */
+    if (e) setError(MAY_NOT_HAVE_SAVED)
+    await load()
     setBusy(null)
+  }
+
+  /** a row's Certain list was sent — see CertainForItem's `onSaved` */
+  const listSaved = async (failed: boolean) => {
+    /* ⚠️ SAID BY THE PANEL: a failed reload takes the chooser and its own error line off the
+       screen, and the dropped connection that failed the save usually fails the reload too */
+    setError(failed ? MAY_NOT_HAVE_SAVED : null)
+    await load()
   }
 
   /**
@@ -354,7 +408,7 @@ export function Sharing({
       which === 'activity' ? 'chronicle_activity_set_visibility' : 'chronicle_goal_set_visibility',
       { p_id: id, p_tier: tier },
     )
-    if (e) setError('That did not save. Try again?')
+    if (e) setError(MAY_NOT_HAVE_SAVED)
     /* reload either way, rather than trust the returned tier on its own: the row's `reaches`
        depends on a list this call did not touch, and the panel's count is built from it */
     await load()
@@ -390,6 +444,7 @@ export function Sharing({
                 reaches={a.reaches}
                 busy={busy === a.id}
                 onChange={(t) => void setTier('activity', a.id, t)}
+                onListSaved={(failed) => void listSaved(failed)}
               />
             ))}
           </ul>
@@ -427,6 +482,7 @@ export function Sharing({
               reaches={g.reaches}
               busy={busy === g.id}
               onChange={(t) => void setTier('goal', g.id, t)}
+              onListSaved={(failed) => void listSaved(failed)}
             />
           ))}
         </ul>

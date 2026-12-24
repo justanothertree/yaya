@@ -969,8 +969,7 @@ export function CurlingDemo() {
         </span>
         {sliding ? (
           <button
-            className={`btn cu-go${sweeping ? ' is-on' : ''}`}
-            aria-pressed={sweeping}
+            className={`btn cu-go${sweeping ? ' is-held' : ''}`}
             onPointerDown={(e) => {
               setSweep(true)
               try {

@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import {
   ALL_SECTIONS,
+  gameFromHash,
+  gamesEntrance,
+  landingOf,
+  MINIONS_AT,
+  menuFor,
+  NAV_GROUPS,
   navFor,
   PLACES,
   SECTION_ALIASES,
   SECTION_TITLES,
   sectionOf,
+  stripOf,
+  suspendedAway,
   type Section,
+  type StripItem,
   type Viewer,
 } from './places'
 
@@ -201,6 +210,66 @@ describe('old links still land', () => {
 })
 
 /**
+ * Where a visit starts (OPEN-DECISIONS §30a): "Members land on Feed, only when there is no hash or
+ * straight after signing in; a typed #home still opens the portfolio, and visitors are unchanged."
+ *
+ * ⚠️ "NOT KNOWN YET" IS NOT A VIEWER App EVER HANDS THIS. App boots from the session stored in the
+ * browser, so the first paint always has an answer, right or wrong; correcting a wrong one is
+ * useLanding's job and is tested there. The one visit that truly starts unknown — a sign-in link,
+ * its session still in the address — starts at an address that is not bare, so it is in the
+ * table below as a hash, read as a visitor.
+ */
+describe('where a visit starts', () => {
+  const adminV = viewer({ authed: true, isAdmin: true, canFinance: true })
+  /** everybody who has a Feed of their own, and everybody who does not */
+  const withFeed = { member: memberV, 'an admin with Investments': adminV }
+  const withoutFeed = {
+    visitor,
+    'a suspended member': suspendedV,
+    'a member on a build with no members side': noFinanceV,
+  }
+  const everybody = { ...withFeed, ...withoutFeed }
+
+  it('takes a member who opens the bare address to Feed', () => {
+    for (const [who, v] of Object.entries(withFeed)) {
+      expect(landingOf('', v), who).toBe('feed')
+      expect(landingOf('#', v), who).toBe('feed')
+    }
+  })
+
+  /** a visitor exactly as before, and nobody is landed on a Feed that has nothing for them */
+  it('leaves everybody without a Feed on the portfolio at the bare address', () => {
+    for (const [who, v] of Object.entries(withoutFeed)) {
+      expect(landingOf('', v), who).toBe('home')
+      expect(landingOf('#', v), who).toBe('home')
+    }
+  })
+
+  it('opens a typed #home on the portfolio, for a member too', () => {
+    for (const [who, v] of Object.entries(everybody))
+      expect(landingOf('#home', v), who).toBe('home')
+  })
+
+  /**
+   * ⚠️ ANY HASH IS SOMEBODY ASKING FOR A ROOM, and who is reading must not change which. Asked of
+   * every routable id, every old word, and the links that only work by their query, for everybody.
+   */
+  it('opens the room any hash names, whoever is reading', () => {
+    for (const [who, v] of Object.entries(everybody)) {
+      for (const id of ALL_SECTIONS) expect(landingOf('#' + id, v), `${who} #${id}`).toBe(id)
+      for (const [word, room] of Object.entries(SECTION_ALIASES))
+        expect(landingOf('#' + word, v), `${who} #${word}`).toBe(room)
+      expect(landingOf('#circuit?tab=chat', v), who).toBe('chat')
+      expect(landingOf('#snake?room=abc', v), who).toBe('games')
+      expect(landingOf('#invite?token=abc', v), who).toBe('invite')
+      expect(landingOf('#nothing-by-this-name', v), who).toBe('home')
+      /* a sign-in link before supabase-js has read it: not bare, so not answered by who you are */
+      expect(landingOf('#access_token=a&refresh_token=b&type=signup', v), who).toBe('home')
+    }
+  })
+})
+
+/**
  * ⚠️ THE SPELLING ON SCREEN MUST BE A DOOR, which is the general form of a real miss: the
  * visualiser's id is `visualizer` and every word the site shows for it is "Visualiser", so the one
  * spelling anybody could read was the one the URL refused — it landed on home, silently, which is
@@ -234,5 +303,252 @@ describe('a room can be reached by the name it shows', () => {
       expect(SECTION_ALIASES[to]).toBeUndefined()
       expect(sectionOf('#' + from)).toBe(to)
     }
+  })
+})
+
+/**
+ * Which game the games room opens, given the hash the tab arrived with and the hash it has now.
+ *
+ * ⚠️ THE ONE IT ARRIVED WITH USED TO WIN WHENEVER IT WAS A GAMES HASH, so a tab opened on
+ * `#games` — or refreshed while on the Minions room, whose address bar says `#games` — opened
+ * the menu for every later link, including `#games?play=minions`. Paint's "find them in 🐾
+ * Minions" could not be a link that worked in exactly the tabs most likely to follow it.
+ */
+describe('the game a hash names', () => {
+  it('follows a link that names a game, whatever the tab landed on', () => {
+    for (const landed of ['', '#home', '#games', '#paint', '#minions', '#snake?room=abc'])
+      expect([landed, gameFromHash(landed, '#games?play=minions')]).toEqual([landed, 'minions'])
+  })
+
+  /* ⚠️ the alias case the landing hash exists for: App rewrites `#minions` to `#games` first */
+  it('still opens the room a tab arrived for, once the address bar has been rewritten', () => {
+    expect(gameFromHash('#minions', '#games')).toBe('minions')
+    expect(gameFromHash('#pets', '#games')).toBe('minions')
+    expect(gameFromHash('#snake?room=abc', '#games?room=abc')).toBe('snake')
+  })
+
+  it('opens the menu when neither hash names a game', () => {
+    expect(gameFromHash('#paint', '#games')).toBeNull()
+    expect(gameFromHash('#home', '#games')).toBeNull()
+    expect(gameFromHash('', '#games')).toBeNull()
+  })
+
+  /* ⚠️ `?room=` is Chat's too — see App's room links — so only a games base may name Snake */
+  it('does not take a chat thread for a snake room', () => {
+    expect(gameFromHash('#home', '#chat?room=abc')).toBeNull()
+    expect(gameFromHash('#games', '#chat?room=abc')).toBeNull()
+  })
+
+  it('takes a park invite and a play= from the current hash over an older landing', () => {
+    expect(gameFromHash('#snake?room=abc', '#games?play=park&park=host')).toBe('park')
+    expect(gameFromHash('#minions', '#games?play=snake')).toBe('snake')
+  })
+})
+
+/**
+ * The games room's way in, over a whole visit.
+ *
+ * ⚠️ THE LANDING HASH IS GOOD FOR ONE OPENING. It is kept because App rewrites an alias like
+ * `#minions` to a bare `#games` before the room mounts — but it was asked on EVERY mount and every
+ * hashchange for the life of the tab, so a tab opened from a Snake challenge reopened Snake each
+ * time Games was pressed in the nav, and a pinned games window jumped back to the landing game
+ * whenever somebody walked to `#paint`.
+ */
+describe('the games room, over a visit', () => {
+  it('opens a Snake challenge on the first mount, and the menu when Games is pressed later', () => {
+    const e = gamesEntrance('#snake?room=abc')
+    /* App keeps the query when it rewrites the alias, so either hash the mount sees is Snake */
+    expect(e.onMount('#snake?room=abc')).toBe('snake')
+    expect(e.onMount('#games?room=abc')).toBe('snake')
+    e.opened()
+    /* walked to #paint, the room unmounted; the nav's Games link is a bare #games */
+    expect(e.onMount('#games')).toBeNull()
+    /* or pressed from the room's own menu, which never writes the hash back */
+    expect(e.onHash('#games')).toBeNull()
+  })
+
+  it('opens the Minions room a tab landed on, once', () => {
+    for (const landed of ['#minions', '#pets']) {
+      const e = gamesEntrance(landed)
+      /* before App's rewrite and after it */
+      expect([landed, e.onMount(landed), e.onMount('#games')]).toEqual([
+        landed,
+        'minions',
+        'minions',
+      ])
+      e.opened()
+      expect([landed, e.onMount('#games')]).toEqual([landed, null])
+    }
+  })
+
+  /* ⚠️ "Navigating to #paint names no game, so this leaves the room on whatever it was showing" */
+  it('leaves a pinned games window alone when somebody walks to a page that names no game', () => {
+    for (const landed of ['#snake?room=abc', '#minions', '#pets', '#games?play=park&park=host']) {
+      const e = gamesEntrance(landed)
+      e.onMount(landed)
+      e.opened()
+      for (const to of ['#paint', '#chat', '#chat?room=abc', '#home', '#games'])
+        expect([landed, to, e.onHash(to)]).toEqual([landed, to, null])
+    }
+  })
+
+  it('still follows a later link that names a game, on a hashchange or a mount', () => {
+    const e = gamesEntrance('#minions')
+    e.opened()
+    expect(e.onHash('#games?room=xyz')).toBe('snake')
+    expect(e.onHash(MINIONS_AT)).toBe('minions')
+    expect(e.onMount('#games?play=park&park=host')).toBe('park')
+  })
+
+  /* ⚠️ React renders a mount twice in development and may throw a render away; only a COMMITTED
+     mount spends the landing hash, or StrictMode alone would open the menu for #minions */
+  it('keeps the landing hash for every render until a mount is committed', () => {
+    const e = gamesEntrance('#minions')
+    for (let i = 0; i < 3; i++) expect(e.onMount('#games')).toBe('minions')
+  })
+
+  it('opens the menu for a tab that landed on no game, from the first mount', () => {
+    for (const landed of ['', '#home', '#paint', '#games', '#chat?room=abc']) {
+      const e = gamesEntrance(landed)
+      expect([landed, e.onMount('#games')]).toEqual([landed, null])
+    }
+  })
+})
+
+describe('the way into the Minions room', () => {
+  /**
+   * ⚠️ NOT `#minions`. That is an alias, so App rewrites it to a bare `#games` before a room that
+   * was not already open can read it, and the games room then has only the landing hash to go on
+   * — which is the menu in most tabs. A hash whose base IS its section is left alone, query and
+   * all.
+   */
+  it('is a hash App leaves alone, so its query survives', () => {
+    const base = MINIONS_AT.replace(/^#/, '').split('?')[0]
+    expect(sectionOf(MINIONS_AT)).toBe('games')
+    expect(base).toBe(sectionOf(MINIONS_AT))
+  })
+
+  it('opens the Minions room from any tab', () => {
+    for (const landed of ['', '#home', '#games', '#paint?make=minion', '#snake?room=abc'])
+      expect([landed, gameFromHash(landed, MINIONS_AT)]).toEqual([landed, 'minions'])
+  })
+})
+
+/**
+ * The desktop strip's groups (OPEN-DECISIONS §30b). Thirteen links did not fit at 1440px, so the
+ * rooms that are one activity each sit under Trackers ▾ and Play ▾, and Account, Admin and Contact
+ * moved to the ⚙ menu. Every assertion is over every viewer there can be, because a group is a
+ * field on a place and a mistake in one would show for somebody, not for everybody.
+ */
+describe('the desktop strip', () => {
+  const FLAGS = ['financeOn', 'authed', 'suspended', 'isAdmin', 'canFinance'] as const
+  const everyViewer: Viewer[] = Array.from(
+    { length: 1 << FLAGS.length },
+    (_, n) => Object.fromEntries(FLAGS.map((k, i) => [k, (n & (1 << i)) !== 0])) as Viewer,
+  )
+  const drawn = (items: StripItem[]) =>
+    items.flatMap((i) => (i.kind === 'place' ? [i.place.id] : i.places.map((p) => p.id)))
+
+  it('draws every offered place exactly once, on the strip or on the ⚙ menu', () => {
+    for (const v of everyViewer) {
+      const reached = [...drawn(stripOf(navFor(v))), ...menuFor(v).map((p) => p.id)]
+      expect([...reached].sort(), JSON.stringify(v)).toEqual(offered(v).sort())
+      expect(new Set(reached).size).toBe(reached.length)
+    }
+  })
+
+  /* the strip draws a group where its first room falls, so a room parted from the rest of its
+     group would be visited out of turn by the arrow keys and listed out of turn by the launcher */
+  it("keeps a group's rooms next to each other in the one order", () => {
+    for (const v of everyViewer) {
+      const order = navFor(v)
+      for (const g of NAV_GROUPS) {
+        const at = order.flatMap((p, i) => (p.group === g.id ? [i] : []))
+        if (at.length) expect(at[at.length - 1] - at[0], g.id).toBe(at.length - 1)
+      }
+      expect(drawn(stripOf(order))).toEqual(
+        order.filter((p) => p.group !== 'menu').map((p) => p.id),
+      )
+    }
+  })
+
+  it('never draws a group with nothing in it', () => {
+    for (const v of everyViewer)
+      for (const item of stripOf(navFor(v)))
+        if (item.kind === 'group') expect(item.places.length).toBeGreaterThan(0)
+  })
+
+  /* the whole point: a member's strip is five words, not thirteen */
+  it('reads Home, Feed, Chat, Trackers, Play for a member', () => {
+    const words = stripOf(navFor(memberV)).map((i) =>
+      i.kind === 'place' ? i.place.label : i.label,
+    )
+    expect(words).toEqual(['Home', 'Feed', 'Chat', 'Trackers', 'Play'])
+  })
+
+  /* a visitor still has a way in and a way to the rooms, and Sign in stays an action after them */
+  it('reads Home, Trackers, Play, Sign in for a visitor', () => {
+    const words = stripOf(navFor(visitor)).map((i) =>
+      i.kind === 'place' ? i.place.label : i.label,
+    )
+    expect(words).toEqual(['Home', 'Trackers', 'Play', 'Sign in'])
+  })
+
+  /* Account was on the strip AND on the ⚙ menu; Admin is one person's tool; Contact has the home
+     page's own two buttons as well — none of them needed a slot on a bar that ran out of room */
+  it('puts Account, Admin and Contact on the ⚙ menu, for whoever is offered them', () => {
+    const admin = viewer({ authed: true, isAdmin: true })
+    expect(menuFor(admin).map((p) => p.id)).toEqual(['account-settings', 'admin', 'contact'])
+    expect(menuFor(visitor).map((p) => p.id)).toEqual(['contact'])
+  })
+})
+
+/**
+ * A suspended account opening a members' room by its address (OPEN-DECISIONS §30a (e), queued
+ * 11 Dec 2026). The nav already withheld Feed, Chat and Chronicle; the redirect did not, so the
+ * address opened a room the server then refused at every call. One claim per room, as the
+ * account that was paused, beside the same account in good standing.
+ */
+describe('a suspended account is sent home from the members rooms', () => {
+  const asked = (hash: string, v: Viewer) => suspendedAway(sectionOf(hash), v)
+
+  it('is sent home from Feed', () => {
+    expect(asked('#feed', suspendedV)).toBe('home')
+    expect(asked('#feed', memberV)).toBeNull()
+  })
+
+  /* Chat has two addresses: its own, and the Circuit's chat tab that was its home before */
+  it('is sent home from Chat, by either address', () => {
+    expect(asked('#chat', suspendedV)).toBe('home')
+    expect(asked('#circuit?tab=chat', suspendedV)).toBe('home')
+    expect(asked('#chat', memberV)).toBeNull()
+  })
+
+  it('is sent home from Chronicle, and its old name', () => {
+    expect(asked('#chronicle', suspendedV)).toBe('home')
+    expect(asked('#now', suspendedV)).toBe('home')
+    expect(asked('#chronicle', memberV)).toBeNull()
+  })
+
+  /**
+   * The rule the three were missing from, so a fourth members' room cannot be: whatever the nav
+   * withholds from a suspended member as members-only, the address does too.
+   */
+  it('covers every room the nav withholds as members-only', () => {
+    expect(membersOnly.length).toBeGreaterThan(0)
+    for (const id of membersOnly) expect([id, suspendedAway(id, suspendedV)]).toEqual([id, 'home'])
+  })
+
+  /**
+   * ⚠️ EXCEPT THE CIRCUIT AND INVESTMENTS, which a visitor may read (the Circuit's public face,
+   * Investments' demo) and a suspended member may not. Both redirects are older than the public
+   * versions, and Evan decided on 18 Dec 2026 to keep them (OPEN-DECISIONS §35c): a paused account
+   * sees nothing that looks like membership. Named here so that changing it is a decision too.
+   */
+  it('leaves the public rooms open to it, but for the two older ones', () => {
+    const open = PLACES.filter((p) => p.nav(visitor)).map((p) => p.id)
+    const shut = open.filter((id) => suspendedAway(id, suspendedV) === 'home')
+    expect(open).toContain('home')
+    expect(shut.sort()).toEqual(['circuit', 'investments'])
   })
 })

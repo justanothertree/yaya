@@ -206,7 +206,8 @@ export function DotsDemo() {
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
      the board over whatever else was showing; leaving it puts the toy back as it was. A drawn line
-     shows at once and waits for Send, and a closed box keeps the turn here as everywhere. */
+     shows at once and goes, as it does on the call's table, and a closed box keeps the turn here as
+     everywhere. */
   const lm = useLabMatch('dots')
   const inMatch = !!lm.id
   const inMatchRef = useRef(false)
@@ -286,7 +287,7 @@ export function DotsDemo() {
   }
 
   const draw1 = (l: number) => {
-    // in a match the line waits for Send; the server plays it and the board comes back
+    // in a match the line goes now; the server plays it and the board comes back
     if (inMatchRef.current) return void (!game.current.drawn[l] && lm.play(l))
     // in the call the host decides: this asks it, and the board comes back with everybody's
     if (modeRef.current === 'call') return lab.act({ t: 'move', move: l })

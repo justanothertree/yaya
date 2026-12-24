@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Drawing, Stroke } from './strokes'
+import { packDrawing, packForAccount, type Drawing, type Stroke } from './strokes'
 import { ACCOUNT_ITEM_BYTES, bodyBytes } from '../library/kept'
 import type { MapDoc } from '../park/mapDoc'
 
@@ -560,15 +560,36 @@ describe('nothing a synced store keeps is bigger than the account takes', () => 
     ),
   })
 
-  /* ⚠️ 200x200 IS 162KB, WHICH IS THE POINT — it lands in the window between what the account
-     takes (128KB) and what the gallery's old ceiling allowed (200KB). A fatter fixture would be
-     refused either way and would prove nothing about the ceiling being wrong. */
+  /* 60,000 coordinates that jump about: past the line even in the form the account is sent */
   it('the gallery refuses one the account would', async () => {
     const g = await theGallery()
-    const big = fat(200, 200)
+    const big = fat(300, 200)
     expect(g.artBytes(big), 'the fixture is not over the line').toBeGreaterThan(ACCOUNT_ITEM_BYTES)
     expect(g.saveArt(big)).toBeNull()
     expect(g.keepTrouble()).toBe('too-big')
+  })
+
+  /**
+   * ⚠️ THE PICTURE THE LIVE SITE LOST, AS A FIXTURE. 200x200 is 162KB of compact text, which the
+   * database writes out as 204KB — over the account's line by half as much again. This store's
+   * ceiling measured the compact text, so it said "Kept"; the account measured its own and said
+   * no, on that keep and on every load after it (three pictures, found 9 Dec 2026).
+   *
+   * Both halves are asserted, because either alone is the old bug with a new name: the rows as
+   * packDrawing writes them really are over the account's line, and the same picture in the form
+   * the account is SENT really is under it — in `bodyBytes`, whose unit a real Postgres checks
+   * (supabase/tests/library-body-bytes.sql).
+   */
+  it('and keeps the picture the account used to refuse, because what is sent now fits', async () => {
+    const g = await theGallery()
+    const lost = fat(200, 200)
+    expect(
+      bodyBytes(packDrawing(lost)),
+      'the rows alone are no longer over the line',
+    ).toBeGreaterThan(ACCOUNT_ITEM_BYTES)
+    expect(bodyBytes(packForAccount(lost))).toBeLessThanOrEqual(ACCOUNT_ITEM_BYTES)
+    expect(g.saveArt(lost)).not.toBeNull()
+    expect(g.keepTrouble()).toBeNull()
   })
 
   it('and keeps one just under it', async () => {
@@ -581,7 +602,7 @@ describe('nothing a synced store keeps is bigger than the account takes', () => 
 
   it('minions refuse one too', async () => {
     const m = await import('../pets/pets')
-    expect(m.savePet('Chonk', fat(200, 200))).toBeNull()
+    expect(m.savePet('Chonk', fat(300, 200))).toBeNull()
     expect(m.petsTrouble()).toBe('too-big')
     expect(m.savePet('Slim', fat(20, 40)), 'and keep an ordinary one').not.toBeNull()
     expect(m.petsTrouble()).toBeNull()

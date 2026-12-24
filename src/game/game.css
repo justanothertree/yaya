@@ -63,17 +63,50 @@
    controls looked broken even though they worked. */
 .snake-toolbar .btn[data-active],
 .snake-side-settings .btn[data-active] {
-  opacity: 1;
   background: var(--accent);
   color: var(--btn-text);
   border: 1px solid var(--border);
 }
-.snake-toolbar .btn:not([data-active]),
-.snake-side-settings .btn:not([data-active]) {
+/* ⚠️ A CHOSEN MODE IS NOT AN ACTION (OPEN-DECISIONS §33, item 5, from #531). The toolbar row holds
+   Solo and Multiplayer beside Play and Restart, and the chosen Mode was the same solid accent as
+   the two buttons you press to play — so the row read as three things to press. In the toolbar a
+   chosen option is TINTED instead: the accent mixed into the control background, an accent edge,
+   and the page's own text. It is still plainly chosen beside an unchosen one's hollow 0.7, and no
+   longer the look of an action. Spectate, pressed, is a chosen state too and takes the same tint.
+   The side panel holds no actions, so its options keep the fill. */
+.snake-toolbar .btn[data-active]:not(.snake-act) {
+  background: color-mix(in oklab, var(--accent) 24%, var(--control-bg, transparent));
+  color: var(--text);
+  border: 1px solid var(--accent);
+}
+/* ⚠️ NOT ON A DISABLED ONE. Three classes outweigh `.btn:disabled`, so this used to hold a guest's
+   host-only settings and Force start at the 0.7 they had when they worked — and the chosen one's
+   old `opacity: 1` kept it at full strength — while the shared fade never arrived. A disabled
+   button here takes that fade like any other (scripts/pressed-state.test.mjs). */
+/* ⚠️ `:not(.snake-act)` — see the rule after the next: an action is not an unchosen option */
+.snake-toolbar .btn:not([data-active]):not(.snake-act):not(:disabled),
+.snake-side-settings .btn:not([data-active]):not(:disabled) {
   opacity: 0.7;
+}
+.snake-toolbar .btn:not([data-active]):not(.snake-act),
+.snake-side-settings .btn:not([data-active]) {
   background: var(--control-bg);
   color: var(--text);
   border: 1px solid var(--border);
+  /* one edge: the shared off look (index.css, below `.btn.is-on`) draws an inset one for a
+     `.btn` that has no border, and this one has — together every unchosen Apples, Edges and
+     Mode read as a 2px edge beside the 1px Restart */
+  box-shadow: none;
+}
+/* ⚠️ PLAY / PAUSE AND RESTART ARE ACTIONS, AND AN ACTION ON THIS SITE IS FILLED (decided 4 Dec
+   2026). The two rules above drew every button in the toolbar without `[data-active]` hollow at
+   0.7 — the look of an option nobody chose — so the two things you press to play sat in the row
+   looking like the Mode you had not picked. An action carries no pressed state (index.css, the
+   note above the shared off look), so it keeps `.btn`'s own accent fill and the shared disabled
+   fade, and only borrows the 1px edge its neighbours have so the row does not jump by 2px. */
+.snake-toolbar .btn.snake-act {
+  border: 1px solid var(--border);
+  box-shadow: none;
 }
 .snake-toolbar .btn--stable {
   min-width: 96px;
@@ -343,6 +376,13 @@
 .snake-beat-x:hover {
   opacity: 1;
 }
+/* Why "Tell them" did not go. A whole line of its own under the banner's row, at the banner's own
+   size: the row is already full on a phone, and a sentence put into it would send the ✕ down to
+   a line by itself. */
+.snake-beat-err {
+  flex: 1 1 100%;
+  color: var(--red, #ff5566);
+}
 
 /* ── in-match chat, as a HUD ────────────────────────────────────────────────
    Anchored to the bottom of the screen and faded while you play, coming back to full strength
@@ -350,8 +390,8 @@
    moment it matters. Enter focuses it from anywhere, Escape puts you back on the snake.
 
    Fixed rather than in the page flow, because in flow it sat in an odd spot AND grew the page
-   when messages arrived. It clears whatever else is pinned down there via the shared
-   --bottom-guard chain, so it can't land on the mobile nav or the call dock. */
+   when messages arrived. It clears the mobile nav via the shared --bottom-guard chain, and the
+   call dock by the dock's own measured height (below): the dock is not in that chain. */
 .snake-chat {
   position: fixed;
   left: var(--pin-gap, 0.75rem);
@@ -372,6 +412,15 @@
     opacity 0.25s ease,
     background-color 0.25s ease,
     border-color 0.25s ease;
+}
+/* ⚠️ IN A CALL, ONE GAP ABOVE THE DOCK. The note above said the chain cleared the call dock, and
+   it did not: the chat sat at the dock's own bottom edge, so wherever the two met the dock
+   (z-index 900000) covered it, and its box was what reached the dock's span at 820. */
+:root[data-in-call='1'] .snake-chat {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem)
+  );
 }
 /* a message arrived, you're typing, or you're pointing at it */
 .snake-chat.is-live,

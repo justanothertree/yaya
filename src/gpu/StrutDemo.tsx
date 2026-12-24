@@ -325,7 +325,7 @@ export function StrutDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <button className="btn" onClick={() => setRunning((r) => !r)} aria-pressed={running}>
+          <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Play'}
           </button>
           <button className="btn btn-ghost" onClick={restart}>
@@ -349,7 +349,7 @@ export function StrutDemo({ running, setRunning, onAdapter }: Props) {
             aria-pressed={sound}
             onClick={() => setSound((v) => !v)}
           >
-            {sound ? '🔔 Sound' : '🔕 Muted'}
+            <span aria-hidden>{sound ? '🔔' : '🔕'}</span> Sound
           </button>
         </div>
       )}

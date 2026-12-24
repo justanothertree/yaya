@@ -1,5 +1,21 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { dropWriters } from './profile/writerRegistry'
+import { noteAccount } from './library/notKept'
+import {
+  forgetLookIntent,
+  keepLookIntent,
+  lookLanded,
+  lookRefused,
+  lookRetryIn,
+  lookSending,
+  lookSig,
+  planLook,
+  profileLookSig,
+  readLookIntent,
+  replayVerdict,
+  type LookMemo,
+} from './profile/lookPublish'
+import { errText } from './ui/errText'
 import { applyLook, registerLookApplier, type Look } from './ui/looks'
 import { lazyRetry } from './lazyRetry'
 import { VizFloat } from './audio/VizFloat'
@@ -7,36 +23,54 @@ import { vizFloat, useVizFloating } from './audio/floatingViz'
 import { ErrorBoundary } from './ErrorBoundary'
 import { PresenceBeacon } from './components/PresenceBeacon'
 import type { ReactNode } from 'react'
-import { ContactForm } from './sections/ContactForm'
 import { EvanCook, homePanes } from './sections/EvanCook'
 import { useVisits } from './chronicle/useVisits'
 import { site } from './config/site'
 import { IconGitHub, IconLinkedIn } from './components/Icons'
 import { SettingsMenu } from './components/SettingsMenu'
-import { WhatsHere } from './components/WhatsHere'
 import { CHRONICLE_KEYS } from './chronicle/keys'
 import { MobileNav } from './components/MobileNav'
 import { AmbientBackdrop } from './components/AmbientBackdrop'
 import { installClickFx, setClickFxEnabled, setClickFxStyle, type FxStyle } from './ui/clickFx'
 import { FX_STYLES } from './ui/fxStyles'
 import { applyCursorSkin, isCursorSkin, type CursorSkin } from './ui/cursorSkin'
-import { SECTION_ALIASES, SECTION_TITLES, navFor, sectionOf, type Section } from './nav/places'
+import {
+  SECTION_ALIASES,
+  SECTION_TITLES,
+  landingOf,
+  menuFor,
+  navFor,
+  sectionOf,
+  suspendedAway,
+  type Section,
+} from './nav/places'
+import { NavStrip, STRIP_HERE } from './nav/NavStrip'
+import { useLanding } from './nav/useLanding'
+import { whenFollowed } from './nav/followHere'
 import { isTypingTarget } from './nav/typing'
-import { occupancy, usePartyHere } from './party/whereEveryone'
-import { AppearanceDialog } from './components/AppearanceDialog'
-import { BugReport } from './components/BugReport'
+import {
+  NAV_FLAGS_KEY,
+  readNavFlags,
+  settleNavFlag,
+  storeNavFlags,
+  type FlagKey,
+} from './nav/flags'
+import { usePartyHere } from './party/whereEveryone'
 import { installMouseTrail, isTrailStyle, setTrailStyle, type TrailStyle } from './ui/mouseTrail'
 
 import { ShareStage } from './voice/ShareStage'
 import { UsagePanel } from './components/UsagePanel'
 import { voiceSession } from './voice/voiceSession'
-import { CallDock } from './voice/CallDock'
-import { PetCompanion } from './pets/PetCompanion'
+import { CallDockGate } from './voice/CallDockGate'
+import { PetCompanionGate } from './pets/PetCompanionGate'
+import { DidNotLoad, ShellPiece } from './components/ShellPiece'
 import { PartyCursors } from './party/PartyCursors'
-import { AudioDock } from './audio/AudioDock'
 import { useReveal } from './hooks/useReveal'
+import { useNoPullToRefresh } from './hooks/useNoPullToRefresh'
 import { useNotifications, type Notice } from './hooks/useNotifications'
+import { useMe } from './hooks/useMe'
 import { useVoicePresence } from './voice/useVoicePresence'
+import { presenceKeyInCall, presenceNameInCall } from './circuit/callName'
 import { armRingtone, playCallSound } from './voice/ringtone'
 import { startIdleWatch } from './hooks/presenceStatus'
 import { useVoiceSession } from './voice/useVoiceSession'
@@ -45,14 +79,14 @@ import { hasFinanceSupabaseEnv } from './finance/env'
 import {
   cameFromPasswordReset,
   forgetResetMark,
-  getSessionUser,
   onAuthStateChange,
   peekPersistedUserId,
   readLiveSession,
   signOut,
 } from './finance/auth'
 import { forgetPersistedSession, getSupabaseClient } from './finance/client'
-import { previewMember, PREVIEW_ME, PREVIEW_VOICE_IN } from './dev/previewMember'
+import { finishSignup, onSignupFinished } from './auth/finishSignup'
+import { previewMember, PREVIEW_VOICE_IN } from './dev/previewMember'
 
 // Lazy-load heavier sections (declared at module scope so they don't remount on each App render)
 /**
@@ -71,6 +105,40 @@ const GamesRoom = lazyRetry(
 const PaintRoom = lazyRetry(
   () => import('./sections/PaintRoom'),
   (m) => m.PaintRoom,
+)
+/**
+ * ⚠️ THE SHELL'S OWN PIECES, fetched when they are wanted rather than in the first download.
+ *
+ * Every room was already lazy; what was left in the entry chunk was the shell, and much of the
+ * shell renders nothing until somebody asks. Measured from the entry's sourcemap on 22 Dec 2026:
+ * the appearance dialog with its palette editor, the keyboard help, the bug report, the contact
+ * form, the music dock with the synth it polls, the corner pet with the stroke painter, and the
+ * call dock with the call's chat. See docs/OPEN-DECISIONS.md §41 for the figures, and
+ * src/components/ShellPiece.tsx for why each of these has a boundary of its own.
+ *
+ * The dialogs and the call dock are fetched on idle by `warm` below, so opening one is no slower
+ * than it was; the music dock is asked for at first render, just after the first paint rather
+ * than before it. scripts/boot-graph.test.mjs keeps all of them out of the entry.
+ */
+const ContactForm = lazyRetry(
+  () => import('./sections/ContactForm'),
+  (m) => m.ContactForm,
+)
+const AppearanceDialog = lazyRetry(
+  () => import('./components/AppearanceDialog'),
+  (m) => m.AppearanceDialog,
+)
+const WhatsHere = lazyRetry(
+  () => import('./components/WhatsHere'),
+  (m) => m.WhatsHere,
+)
+const BugReport = lazyRetry(
+  () => import('./components/BugReport'),
+  (m) => m.BugReport,
+)
+const AudioDock = lazyRetry(
+  () => import('./audio/AudioDock'),
+  (m) => m.AudioDock,
 )
 const SignIn = lazyRetry(
   () => import('./sections/SignIn'),
@@ -255,30 +323,8 @@ if (import.meta.env.DEV) {
 // The persisted Supabase session is peeked synchronously (peekPersistedUserId) so a
 // returning user boots signed-in on the very first paint instead of flashing "Sign in"
 // until a network round-trip confirms. Same for the gated tabs: the last confirmed
-// admin/finance flags are cached per user and re-verified in the background.
-type NavFlags = { uid: string; admin: boolean; finance: boolean; suspended: boolean }
-const NAV_FLAGS_KEY = 'nav_flags_v1'
-function readNavFlags(uid: string): NavFlags | null {
-  try {
-    const f = JSON.parse(localStorage.getItem(NAV_FLAGS_KEY) || 'null') as NavFlags | null
-    return f && f.uid === uid ? f : null
-  } catch {
-    return null
-  }
-}
-function writeNavFlags(patch: Partial<NavFlags> & { uid: string }) {
-  try {
-    const cur = readNavFlags(patch.uid) ?? {
-      uid: patch.uid,
-      admin: false,
-      finance: false,
-      suspended: false,
-    }
-    localStorage.setItem(NAV_FLAGS_KEY, JSON.stringify({ ...cur, ...patch }))
-  } catch {
-    /* ignore */
-  }
-}
+// admin/finance flags are cached per user and re-verified in the background — see nav/flags.ts,
+// which is also where a check that FAILED is told apart from one that answered.
 
 // remembers whether this visitor chose canvas mode last time
 const CANVAS_PREF = 'canvas_mode_v1'
@@ -319,8 +365,6 @@ if (import.meta.env.DEV) {
 }
 
 export default function App() {
-  const initialSection: Section = sectionOf(window.location.hash)
-  const [active, setActive] = useState<Section>(initialSection)
   // boot from the persisted session + last-confirmed flags (verified in the background)
   const [boot] = useState(() => {
     const uid = hasFinanceSupabaseEnv() ? peekPersistedUserId() : null
@@ -329,16 +373,6 @@ export default function App() {
   const uidRef = useRef<string | null>(boot.uid)
   // DEV member preview (previewMember): render the signed-in UI with fake data, no login
   const [isFinanceAuthed, setIsFinanceAuthed] = useState(!!boot.uid || previewMember)
-  /**
-   * ⚠️ TIME ON THE SITE, RECORDED HERE BECAUSE THIS IS WHERE THE ROOM IS KNOWN. Asked for as the
-   * online time and which module, which are one thing — see chronicle/useVisits. It writes
-   * finished spans a heartbeat extends, so it never touches the single open-entry slot the
-   * hand-started timer owns, and it stops counting the moment the tab is not being looked at.
-   *
-   * ⚠️ AND ONLY FOR A SIGNED-IN MEMBER. A visitor has no account to write to and nothing here
-   * leaves the browser for one — the hook returns before any call when authed is false.
-   */
-  useVisits(SECTION_TITLES[active] ?? null, isFinanceAuthed)
   const [isAdmin, setIsAdmin] = useState(boot.flags?.admin ?? false)
   /**
    * May this viewer edit the home page — used by BOTH the normal page and the canvas window, so
@@ -351,7 +385,8 @@ export default function App() {
    */
   // 'finance' feature flag for this account: null = still loading (don't redirect yet).
   // A cached true paints the tab immediately; a cached false stays "loading" so a
-  // deep link to #investments can't be bounced before the server weighs in.
+  // deep link to #investments can't be bounced before the server weighs in. A check that
+  // FAILED is not the server weighing in, so it leaves this where it was (nav/flags.ts).
   const [canFinance, setCanFinance] = useState<boolean | null>(
     previewMember ? true : boot.flags?.finance ? true : null,
   )
@@ -374,6 +409,27 @@ export default function App() {
     }),
     [isFinanceAuthed, suspended, isAdmin, canFinance],
   )
+  /**
+   * The room on screen. A member opening the bare address starts on Feed and everybody else on
+   * the room the hash names (landingOf, §30a); nav/useLanding.ts puts that right if the stored
+   * session turns out not to be what this first paint assumed, and `land` is the same choice
+   * made straight after signing in.
+   *
+   * ⚠️ BELOW `viewer` BECAUSE IT IS DECIDED BY IT. It used to be the first state in App, read
+   * from the hash alone, when who was looking made no difference to where a visit began.
+   */
+  const [active, setActive] = useState<Section>(() => landingOf(window.location.hash, viewer))
+  const land = useLanding(viewer, active, setActive)
+  /**
+   * ⚠️ TIME ON THE SITE, RECORDED HERE BECAUSE THIS IS WHERE THE ROOM IS KNOWN. Asked for as the
+   * online time and which module, which are one thing — see chronicle/useVisits. It writes
+   * finished spans a heartbeat extends, so it never touches the single open-entry slot the
+   * hand-started timer owns, and it stops counting the moment the tab is not being looked at.
+   *
+   * ⚠️ AND ONLY FOR A SIGNED-IN MEMBER. A visitor has no account to write to and nothing here
+   * leaves the browser for one — the hook returns before any call when authed is false.
+   */
+  useVisits(SECTION_TITLES[active] ?? null, isFinanceAuthed)
   const [theme, setTheme] = useState<'light' | 'dark' | 'alt'>(() => {
     const saved = localStorage.getItem('theme') as 'light' | 'dark' | 'alt' | null
     if (saved) return saved
@@ -421,7 +477,9 @@ export default function App() {
   // (see the effect below) — same shape/mechanism Circuit already uses for "Log today"
   const [focusPane, setFocusPane] = useState<{ id: string; nonce: number } | null>(null)
   /**
-   * Bumped on every nav click, INCLUDING a click on the tab you're already on.
+   * Bumped on every nav click, INCLUDING a click on the tab you're already on — and on every
+   * in-site link pressed through followHere, which is the same request from inside a page, and
+   * on every goHere, which is that request made without the press (Paint's errand return).
    *
    * On the canvas, "go to Chat" means "pan the camera to the Chat window". Once you're on
    * Chat and have panned away, clicking Chat again is the obvious way back — but `active`
@@ -502,6 +560,11 @@ export default function App() {
   useEffect(() => installMouseTrail(), [])
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [bugOpen, setBugOpen] = useState(false)
+  /* ⚠️ MOUNTED FROM THE FIRST OPEN ON, NOT ONLY WHILE OPEN. It renders null when closed rather
+     than unmounting, which is what keeps a half-written report when it is closed and opened
+     again; fetching it on first open must not quietly start throwing that draft away. */
+  const [bugSeen, setBugSeen] = useState(false)
+  if (bugOpen && !bugSeen) setBugSeen(true)
   /* held here so the cog AND the phone's bottom bar can open the same panel — see SettingsMenu */
   const [settingsOpen, setSettingsOpen] = useState(false)
 
@@ -658,7 +721,15 @@ export default function App() {
    * published this browser's defaults over a real profile, which is the bug the note above
    * describes; production builds do not double-mount, so the live site never had it.
    */
-  const lookPublished = useRef<{ uid: string; look: string } | null>(null)
+  /**
+   * ⚠️ AND A PUBLISH THAT FAILED WAS LOST. The look was recorded as published before the write and
+   * the write's result was ignored, so a dropped connection left the profile on the old look with
+   * nothing anywhere to retry it — not this page, and not a reload. The decisions now live in
+   * profile/lookPublish.ts: what the profile is known to hold is recorded only when a write LANDS,
+   * a failed one is retried with a bounded backoff, and a look chosen here stays owed in
+   * localStorage until it lands, so the next change or the next load finishes it.
+   */
+  const lookMemo = useRef<LookMemo | null>(null)
   useEffect(() => {
     /* the harness writes nothing real, the way every chronicle writer guards itself — see
        chronicle/cloud.ts, where the module that writes asks rather than each of its callers */
@@ -671,27 +742,92 @@ export default function App() {
       p_flair: sparksOn ? sparksStyle : null,
       p_backdrop: background === 'none' ? null : background,
     }
-    const sig = JSON.stringify(look)
-    /* a different person is a first run of their own, or signing in as somebody else on a shared
-       browser would publish the look the last one happened to be using */
-    if (lookPublished.current?.uid !== uid) {
-      lookPublished.current = { uid, look: sig }
-      return
-    }
-    if (lookPublished.current.look === sig) return
-    lookPublished.current = { uid, look: sig }
-    const t = setTimeout(() => {
+    const sig = lookSig(look)
+    const intent = readLookIntent()
+    const plan = planLook(lookMemo.current, intent, uid, sig)
+    lookMemo.current = plan.memo
+    if (plan.forgetIntent) forgetLookIntent(uid)
+    if (!plan.publish && !plan.verify) return
+    let live = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const giveUp = (error: unknown) =>
+      console.warn('[profile] your look did not reach your profile: ' + errText(error))
+    const attempt = (n: number) => {
+      if (!live) return
+      if (lookMemo.current) lookMemo.current = lookSending(lookMemo.current, uid)
       void getSupabaseClient()
         .rpc('set_my_profile_look', look)
-        .then(() => {})
-    }, 600) // dragging a colour picker shouldn't be one write per frame
-    return () => clearTimeout(t)
+        .then(
+          ({ error, status }) => ({ error, status }),
+          (e: unknown) => ({ error: e ?? 'failed', status: 0 }),
+        )
+        .then(({ error, status }) => {
+          /* a newer run owns the look now — it sends its own, and reads its own answer. But a
+             write that LANDED is still paid: left owed, a later load would send it again */
+          if (!live) {
+            if (!error) forgetLookIntent(uid, sig)
+            return
+          }
+          if (!error) {
+            if (lookMemo.current) lookMemo.current = lookLanded(lookMemo.current, uid, sig)
+            forgetLookIntent(uid, sig)
+            return
+          }
+          if (lookRefused({ status })) {
+            forgetLookIntent(uid, sig)
+            giveUp(error)
+            return
+          }
+          const wait = lookRetryIn(n, { status })
+          /* out of tries: the look stays owed, and the next change or load sends it */
+          if (wait === null) giveUp(error)
+          else timer = setTimeout(() => attempt(n + 1), wait)
+        })
+    }
+    if (plan.verify && intent) {
+      /**
+       * ⚠️ A LOOK OWED FROM AN EARLIER VISIT IS CHECKED BEFORE IT IS SENT. In between, a newer one
+       * may have been chosen on another device; replayed blind, the older look overwrote it. So
+       * the profile is read first and the newest choice wins — see replayVerdict.
+       */
+      void getSupabaseClient()
+        .from('profiles')
+        .select('look_theme, look_palette, look_flair, look_backdrop')
+        .eq('user_id', uid)
+        .maybeSingle()
+        .then(
+          ({ data, error }) => (error || !data ? undefined : profileLookSig(data)),
+          () => undefined,
+        )
+        .then((now) => {
+          if (!live) return
+          const verdict = replayVerdict(intent, now)
+          if (verdict === 'send') return attempt(0)
+          if (verdict === 'landed') {
+            if (lookMemo.current) lookMemo.current = lookLanded(lookMemo.current, uid, sig)
+            forgetLookIntent(uid, sig)
+          } else if (verdict === 'superseded' && now !== undefined) {
+            /* the profile holds a newer look: that is what it is known to have now */
+            lookMemo.current = { uid, sent: now }
+            forgetLookIntent(uid, sig)
+          }
+          /* 'wait': the profile could not be read — still owed, for the next change or load */
+        })
+      return () => {
+        live = false
+        clearTimeout(timer)
+      }
+    }
+    /* chosen now: remember the version it was chosen over, so a later replay can check it */
+    keepLookIntent({ uid, look: sig, base: plan.memo.sent })
+    // dragging a colour picker shouldn't be one write per frame
+    timer = setTimeout(() => attempt(0), 600)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
   }, [isFinanceAuthed, theme, customPalette, paletteTick, sparksOn, sparksStyle, background])
 
-  // Who the cog menu greets. The email is peeked from the LOCAL session so it paints
-  // instantly and can never flash or gate anything; the real name follows from the profile
-  // a moment later. An address is not a name — an address starting with an initial made the
-  // avatar the wrong letter for the person it belonged to.
   /**
    * Reduce motion, as a site setting.
    *
@@ -705,43 +841,8 @@ export default function App() {
     return onMotionChange(() => setMotionOff(motionReduced()))
   }, [])
 
-  const [me, setMe] = useState<{
-    name: string | null
-    email: string | null
-    username: string | null
-  }>({ name: null, email: null, username: null })
-  useEffect(() => {
-    if (previewMember) {
-      setMe({ name: PREVIEW_ME.name, email: PREVIEW_ME.email, username: PREVIEW_ME.username })
-      return
-    }
-    if (!hasFinanceSupabaseEnv() || !isFinanceAuthed) {
-      setMe({ name: null, email: null, username: null })
-      return
-    }
-    let live = true
-    void (async () => {
-      const u = await getSessionUser().catch(() => null)
-      if (!live) return
-      setMe((m) => ({ ...m, email: u?.email ?? null }))
-      try {
-        const { data } = await getSupabaseClient().rpc('get_my_profile')
-        const row = (Array.isArray(data) ? data[0] : data) as {
-          username?: string | null
-          first_name?: string | null
-          last_name?: string | null
-        } | null
-        if (!live || !row) return
-        const full = [row.first_name, row.last_name].filter(Boolean).join(' ')
-        setMe((m) => ({ ...m, name: full || row.username || null, username: row.username ?? null }))
-      } catch {
-        // no profile row (not a member yet) — the email still greets them
-      }
-    })()
-    return () => {
-      live = false
-    }
-  }, [isFinanceAuthed])
+  /* who the cog menu greets, and the handle every "your page" link is built from — see useMe */
+  const { me, failed: meFailed, retry: retryMe, renamed: meRenamed } = useMe(isFinanceAuthed)
   // ANY mounted canvas (home's or the Circuit's own) announces itself; the global zoom
   // is suspended while one is up — CSS zoom fights the fixed full-screen surface and
   // used to push a "full screen" window past the viewport (scroll to see it all).
@@ -760,8 +861,12 @@ export default function App() {
   const voice = useVoiceSession()
   const livePresence = useVoicePresence(
     previewMember ? [] : notifications.rooms.map((r) => r.id),
-    peekPersistedUserId(),
-    me.name ?? 'Someone',
+    /* the key the call joined with — the issued id in a Lounge call, never the account id, which
+       every Lounge member could read off the channel (see callName.ts) */
+    presenceKeyInCall(voice, peekPersistedUserId()),
+    /* the name the call joined with — the Lounge name in a Lounge call, never the full real name,
+       which every Lounge member's room list and bell would show (see callName.ts) */
+    presenceNameInCall(voice, me.name ?? 'Someone'),
     // the room the CALL is in, which is not necessarily the one on screen — you can browse
     // other conversations, or other pages entirely, without leaving the call
     voice.inCall ? voice.roomId : null,
@@ -868,6 +973,12 @@ export default function App() {
       void import('./sections/SignIn')
       void import('./sections/Circuit')
       void import('./sections/Profile')
+      /* the shell's dialogs, so the first one opened is as quick as it was when they were eager */
+      void import('./components/AppearanceDialog')
+      void import('./components/WhatsHere')
+      void import('./components/BugReport')
+      /* and the call dock for anybody who can be in a call, so it is cached before one starts */
+      if (isFinanceAuthed) void import('./voice/CallDock')
       if (desktop) void import('./circuit/ui/CircuitCanvas')
       if (isFinanceAuthed) void import('./sections/AccountSettings')
       if (isAdmin) void import('./sections/AdminPanel')
@@ -886,7 +997,6 @@ export default function App() {
     else setTimeout(warm, 1500)
   }, [desktop, isFinanceAuthed, isAdmin, canFinance])
   const liveRef = useRef<HTMLDivElement>(null)
-  const navLinksRef = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLElement>(null)
   /**
    * Whether a game currently owns the keyboard.
@@ -926,35 +1036,28 @@ export default function App() {
 
     // Admin = the server's source of truth (is_admin() → admin_users), so the client
     // never disagrees with the security-definer RPCs the Admin panel calls. Each check
-    // also refreshes the per-user cache the next boot paints from.
-    async function checkAdmin() {
-      const { data } = await getSupabaseClient().rpc('is_admin')
+    // also refreshes the per-user cache the next boot paints from. Feature flags: only show
+    // Investments if the 'finance' feature is on for this account. Account status: an admin
+    // can pause (suspend) a member's access.
+    /* ⚠️ A check that FAILED changes nothing — not the state, not the stored flag — so a blip
+       can neither hide Admin/Investments nor reopen a paused member's UI. It is asked again on
+       the next sign-in event. See nav/flags.ts. */
+    async function check(key: FlagKey, fn: string, set: (v: boolean) => void) {
+      const res = await getSupabaseClient().rpc(fn)
       if (!alive) return
-      setIsAdmin(data === true)
-      if (uidRef.current) writeNavFlags({ uid: uidRef.current, admin: data === true })
-    }
-    // Feature flags: only show Investments if the 'finance' feature is on for this account.
-    async function checkFeatures() {
-      const { data } = await getSupabaseClient().rpc('my_features')
-      if (!alive) return
-      const fin = !!(data as { feature: string; enabled: boolean }[] | null)?.find(
-        (f) => f.feature === 'finance',
-      )?.enabled
-      setCanFinance(fin)
-      if (uidRef.current) writeNavFlags({ uid: uidRef.current, finance: fin })
-    }
-    // Account status: an admin can pause (suspend) a member's access.
-    async function checkAccount() {
-      const { data } = await getSupabaseClient().rpc('my_account')
-      if (!alive) return
-      const sus = !!(data as { suspended: boolean }[] | null)?.[0]?.suspended
-      setSuspended(sus)
-      if (uidRef.current) writeNavFlags({ uid: uidRef.current, suspended: sus })
+      const uid = uidRef.current
+      const settled = settleNavFlag(uid ? readNavFlags(uid) : null, uid ?? '', key, res)
+      if (!settled) return
+      set(settled.value)
+      if (uid) storeNavFlags(settled.flags)
     }
     const onSignedIn = () => {
-      void checkAdmin()
-      void checkFeatures()
-      void checkAccount()
+      /* what one account would not take is nothing to do with a DIFFERENT one; both callers set
+         uidRef first. Nothing is forgotten on sign-out — see noteAccount in library/notKept.ts */
+      if (uidRef.current) noteAccount(uidRef.current)
+      void check('admin', 'is_admin', setIsAdmin)
+      void check('finance', 'my_features', setCanFinance)
+      void check('suspended', 'my_account', setSuspended)
     }
     const onSignedOut = () => {
       uidRef.current = null
@@ -1025,24 +1128,38 @@ export default function App() {
      * returning browser — so the saving here is far smaller than it was. Syncing once is still
      * right: a page load has one library, and two sweeps of it answer the same question twice.
      *
-     * A boolean set synchronously is the whole fix. It is deliberately not reset on failure —
-     * the effect tears down and re-runs on sign-out, which is the moment a fresh attempt is
-     * actually warranted.
+     * A boolean set synchronously is the whole fix. It is deliberately not reset on failure.
+     *
+     * ⚠️ AND IT IS NOT RESET ON SIGN-OUT EITHER, whatever this note used to say. It claimed "the
+     * effect tears down and re-runs on sign-out", and this effect has no dependencies, so it runs
+     * once per page load and `startedSync` stays true until the next one. So a member who signs
+     * out and back in within one visit gets no second sync, and something kept while they were
+     * out — which the watcher saw while it was nobody's to send — reaches the account on the next
+     * load's sync instead (that path is the one src/draw/paintNote.test.ts models). Resetting it
+     * here is not a one-line change: the watcher still running from the first sign-in sees a
+     * second sync's pulls as fresh edits and sends them back — measured 2 Dec 2026, an item pulled
+     * by `syncLibrary` under a live watcher went straight back out as a `library_put`.
      */
     let startedSync = false
     const startLibrarySync = () => {
-      if (startedSync) return
+      /* both callers set uidRef first; whose account this is decides whose outbox is sent */
+      const uid = uidRef.current
+      if (startedSync || !uid) return
       startedSync = true
       void import('./library/cloud')
         .then(async (m) => {
           /**
            * ⚠️ THE RESULT IS READ NOW. This was a bare `await m.syncLibrary()`, and the function
            * returned null on failure, so a library that would not sync did so in total silence —
-           * a 500 in the network tab with nothing anywhere saying what had not happened. The
-           * console is the honest place for it: this runs once per sign-in, long after any button
-           * was pressed, so there is no screen it belongs on and no action to offer.
+           * a 500 in the network tab with nothing anywhere saying what had not happened.
+           *
+           * ⚠️ AND THE CONSOLE IS NO LONGER THE ONLY PLACE. This note said a refusal had "no
+           * screen it belongs on", and three pictures were refused on every load for weeks with
+           * nobody told. An item the account does not have is said beside the item now — the
+           * sync writes library/notKept.ts, Paint's gallery and the Account page read it — and
+           * the account's own sentence is kept here for whoever is looking for the reason.
            */
-          const sync = await m.syncLibrary()
+          const sync = await m.syncLibrary(uid)
           if (sync.why) console.warn('[library] nothing synced: ' + sync.why)
           else if (sync.refused.length) {
             console.warn(
@@ -1050,7 +1167,16 @@ export default function App() {
               sync.refused.map((r) => `${r.kind} "${r.name}" — ${r.why}`),
             )
           }
-          stopWatch = m.watchLibrary()
+          if (sync.tooBig.length) {
+            console.warn(
+              '[library] too big for the account, so not sent — still in this browser:',
+              sync.tooBig.map((r) => `${r.kind} "${r.name}"`),
+            )
+          }
+          /* asked on every pass: sign-out does not stop the watcher, and a change is owed to
+             whoever was signed in when it happened (library/outbox.ts). What the sync was
+             refused waits in it, to be asked again when a delete makes room. */
+          stopWatch = m.watchLibrary(() => uidRef.current, { uid, refused: sync.refused })
         })
         .catch(() => {
           /* the migration is not in yet, or the network is not there: the local stores are
@@ -1107,6 +1233,9 @@ export default function App() {
         setIsFinanceAuthed(true)
         onSignedIn()
         startLibrarySync()
+        /* joining with an invite while email confirmation is on finishes here, on the first
+           sign-in after confirming; anybody with nothing pending costs nothing */
+        void finishSignup(getSupabaseClient(), session.user)
       } else if (event === 'SIGNED_OUT') {
         /* the profile page's writers are per session (profile/pageWriterLive.ts) */
         dropWriters()
@@ -1116,9 +1245,19 @@ export default function App() {
       }
       // other null-session events (INITIAL_SESSION mid-refresh etc.) change nothing
     })
+    /* ⚠️ AND THE FLAGS ARE ASKED AGAIN ONCE JOINING IS FINISHED. The sign-in above asks them at the
+       moment it starts the run, before `complete_member_signup` has written the role, so a family
+       invitee hears `my_features` say no finance. What used to put that right was a side effect:
+       the run clears its note with `auth.updateUser`, whose USER_UPDATED is another session event.
+       That call's failure is swallowed, and then nothing asked again until the next sign-in event.
+       This asks on the run's own word instead, as useMe does for the profile. */
+    const offSignup = onSignupFinished((id) => {
+      if (id === uidRef.current) onSignedIn()
+    })
     return () => {
       alive = false
       data.subscription.unsubscribe()
+      offSignup()
       stopWatch?.()
     }
   }, [])
@@ -1198,11 +1337,21 @@ export default function App() {
   }, [active])
 
   // Read hash when it changes (deep links + back/forward)
+  /* ⚠️ sectionOf, NOT landingOf, and it has to be. A bare address only arrives here by Back to
+     the entry a visit began on, or from supabase-js clearing a sign-in link's tokens. Back is
+     somebody asking for the page they were on, not for a fresh landing; and the sign-in link is
+     useLanding's to put right, once the session it carried has actually arrived. */
   useEffect(() => {
     const onHash = () => setActive(sectionOf(window.location.hash))
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
+  /* ⚠️ and a link that was PRESSED goes where a nav tab goes — on the canvas the address bar
+     only names the last section pressed, so a link into it changes nothing `active` can see,
+     and navPing is the only thing that pans to its window or reopens a closed one. See
+     followHere, and goHere for the same move made without a press. goTo only calls setters, so
+     the one it closed over first is as good as any. */
+  useEffect(() => whenFollowed(goTo), [])
 
   // Announce section and sync hash when active changes
   useEffect(() => {
@@ -1230,8 +1379,6 @@ export default function App() {
   // redirect to Sign in (when finance is configured).
   useEffect(() => {
     const financeConfigured = hasFinanceSupabaseEnv()
-    const isFinanceSection =
-      active === 'investments' || active === 'account-settings' || active === 'admin'
 
     // account-settings/admin require a login; investments falls back to a public
     // demo when signed out, so it isn't bounced to sign-in.
@@ -1243,9 +1390,10 @@ export default function App() {
       setActive('signin')
       return
     }
-    // A suspended account loses access to all member areas.
-    if (suspended && (active === 'circuit' || isFinanceSection)) {
-      setActive('home')
+    // A suspended account loses access to all member areas (nav/places.ts says which).
+    const away = suspendedAway(active, { suspended })
+    if (away) {
+      setActive(away)
       return
     }
     // Investments also requires the 'finance' feature. Only redirect once we KNOW
@@ -1255,10 +1403,16 @@ export default function App() {
       return
     }
 
+    /* ⚠️ THE ONE "AFTER SIGNING IN" THERE IS, and it is a landing rather than a step (§30a): a
+       member goes where the bare address would take them, Feed, and `#signin` is REPLACED. It
+       used to push `#home`, so Back from home went to `#signin` and this sent you forward again —
+       a Back button that could never get past the sign-in page. The other doors into an account
+       keep their own rooms: a reset link lands on Account (landReset above), and a new member's
+       invite page offers its own two. */
     if (financeConfigured && active === 'signin' && isFinanceAuthed) {
-      setActive('home')
+      land()
     }
-  }, [active, isFinanceAuthed, canFinance, suspended])
+  }, [active, isFinanceAuthed, canFinance, suspended, land])
 
   /**
    * Arrow keys move between sections.
@@ -1300,7 +1454,9 @@ export default function App() {
       // room out from under the creature being steered.
       const allowPageNav = !gameHasControl
       if (allowPageNav) {
-        /* the same list the nav strip draws, so the arrows visit exactly what you can see */
+        /* the same list the nav strip and the launcher draw, in their order — a group's rooms
+           are next to each other in it, so the arrows walk into Trackers and out the other side,
+           then on to the ⚙ menu's places at the end (§30b) */
         const order = navFor(viewer).map((p) => p.id)
         const idx = order.indexOf(active)
         if (key === 'ArrowLeft' && idx > 0) {
@@ -1377,16 +1533,11 @@ export default function App() {
    * Done here rather than in CSS because the bounce belongs to the document element, and
    * `data-page` lives on a div inside body — a descendant selector can't reach up to <html>.
    * Scoped to chat so the rest of the site keeps pull-to-refresh.
+   *
+   * ⚠️ THROUGH THE SHARED COUNT now that Paint turns it off too — see useNoPullToRefresh for why
+   * two owners each restoring "the old value" leave the page in the wrong state.
    */
-  useEffect(() => {
-    if (active !== 'chat') return
-    const el = document.documentElement
-    const prev = el.style.overscrollBehavior
-    el.style.overscrollBehavior = 'none'
-    return () => {
-      el.style.overscrollBehavior = prev
-    }
-  }, [active])
+  useNoPullToRefresh(active === 'chat')
 
   /**
    * Keep the message box above the on-screen keyboard.
@@ -1429,48 +1580,17 @@ export default function App() {
   // Swipe still works where it's asked for and scoped to an element: Snake's controls, the
   // nav link strip, the sub-tab strips.
 
-  // Keep active nav link visible in the top bar on section change
+  // Keep where you are visible in the top bar on section change: the room's own link, or the ▾
+  // of the group it is under. The selector lives beside the strip's markup — see STRIP_HERE for
+  // what happened while it lived here. A ⚙ menu place has nothing on the strip to show.
   useEffect(() => {
-    const el = document.querySelector('.nav-links a[aria-current="page"]') as HTMLElement | null
+    const el = document.querySelector<HTMLElement>(STRIP_HERE)
     el?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
   }, [active])
 
-  // Which way is there more nav to see? Drives the edge fade AND the arrows: a phone can
-  // swipe the strip, but on a mouse there was nothing to tell you links existed off the
-  // edge, let alone a way to reach them. Directional on purpose — fading the left edge
-  // while you're scrolled hard-left dims a link that isn't cut off.
-  const [navMore, setNavMore] = useState({ l: false, r: false })
   /* co-presence: empty unless you are sharing your own pointer, which is the whole
      reciprocity rule — you do not get to watch where people go without being seen */
   const whoIsWhere = usePartyHere()
-  useEffect(() => {
-    const el = navLinksRef.current
-    if (!el) return
-    const check = () => {
-      const l = el.scrollLeft > 2
-      const r = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
-      setNavMore((p) => (p.l === l && p.r === r ? p : { l, r }))
-    }
-    check()
-    const ro = new ResizeObserver(check)
-    ro.observe(el)
-    // the link set itself changes on sign-in / admin, not just on resize
-    const mo = new MutationObserver(check)
-    mo.observe(el, { childList: true, subtree: true })
-    el.addEventListener('scroll', check, { passive: true })
-    window.addEventListener('resize', check)
-    return () => {
-      ro.disconnect()
-      mo.disconnect()
-      el.removeEventListener('scroll', check)
-      window.removeEventListener('resize', check)
-    }
-  }, [])
-  const nudgeNav = (dir: 1 | -1) =>
-    navLinksRef.current?.scrollBy({
-      left: dir * navLinksRef.current.clientWidth * 0.75,
-      behavior: 'smooth',
-    })
 
   // Back-to-top visibility on scroll
   useEffect(() => {
@@ -1569,16 +1689,16 @@ export default function App() {
     investments: '📈 Investments',
     'account-settings': '👤 Account',
     games: '🎮 Games',
-    visualizer: '🎚️ Visualiser',
+    visualizer: '🌈 Visualiser',
     instrument: '🎹 Instrument',
     paint: '🎨 Paint',
     lab: '🧪 Lab',
     contact: '✉️ Contact',
-    admin: '🛠 Admin',
+    admin: '🛠️ Admin',
     signin: '🔑 Sign in',
     chat: '💬 Chat',
     ratings: '📝 Ratings',
-    profile: '🪪 Profile',
+    profile: '🧑 Profile',
   }
   /**
    * The inner content for a single-window tab (mirrors the section body).
@@ -1599,7 +1719,12 @@ export default function App() {
         )
       case 'account-settings':
         return isFinanceAuthed ? (
-          <AccountSettings canFinance={canFinance === true} />
+          <AccountSettings
+            canFinance={canFinance === true}
+            username={me.username}
+            /* a rename on that page: the handle it confirmed is yours from now — see useMe */
+            onRenamed={meRenamed}
+          />
         ) : (
           <p className="muted">Sign in to manage your account.</p>
         )
@@ -1617,7 +1742,7 @@ export default function App() {
       case 'instrument':
         return <InstrumentRoom inCanvas username={me.username} />
       case 'paint':
-        return <PaintRoom />
+        return <PaintRoom viewer={viewer} />
       case 'lab':
         return <GpuLab viewer={viewer} />
       case 'contact':
@@ -1838,7 +1963,7 @@ export default function App() {
     if (!u) return
     openAndFocus({
       id: 'profile:' + u.toLowerCase(),
-      title: '🪪 @' + u,
+      title: '🧑 @' + u,
       node: <Profile authed={isFinanceAuthed} username={u} />,
     })
   }
@@ -1915,34 +2040,40 @@ export default function App() {
           inside the cog: the cog CLOSES when it opens, and a dialog owned by a component that has
           just unmounted itself is a dialog that closes with it. */}
       {/* reachable from every page, so a bug can be reported where it happened */}
-      <BugReport open={bugOpen} onClose={() => setBugOpen(false)} />
+      {bugSeen && (
+        <ShellPiece failed={bugOpen ? <DidNotLoad onClose={() => setBugOpen(false)} /> : null}>
+          <BugReport open={bugOpen} onClose={() => setBugOpen(false)} />
+        </ShellPiece>
+      )}
       {appearanceOpen && (
-        <AppearanceDialog
-          onClose={() => setAppearanceOpen(false)}
-          controls={{
-            theme,
-            onTheme: chooseTheme,
-            customPalette,
-            onCustomPalette: setCustomPalette,
-            background,
-            onBackground: chooseBackground,
-            sparksOn,
-            onToggleSparks: toggleSparks,
-            cursor,
-            setCursor,
-            sparksStyle,
-            onSparksStyle: setSparksStyle,
-            trailStyle,
-            onTrailStyle: chooseTrail,
-          }}
-        />
+        <ShellPiece failed={<DidNotLoad onClose={() => setAppearanceOpen(false)} />}>
+          <AppearanceDialog
+            onClose={() => setAppearanceOpen(false)}
+            controls={{
+              theme,
+              onTheme: chooseTheme,
+              customPalette,
+              onCustomPalette: setCustomPalette,
+              background,
+              onBackground: chooseBackground,
+              sparksOn,
+              onToggleSparks: toggleSparks,
+              cursor,
+              setCursor,
+              sparksStyle,
+              onSparksStyle: setSparksStyle,
+              trailStyle,
+              onTrailStyle: chooseTrail,
+            }}
+          />
+        </ShellPiece>
       )}
       {/* A call outlives the screen it started on, so its controls and its audio live at app
           level — otherwise you'd navigate away and be stuck in a call you can't hear or end. */}
       {/* Being here is a property of the person, not of the page — see PresenceBeacon, and the
           call dock directly below for the same argument about a call. Renders nothing. */}
       <PresenceBeacon />
-      <CallDock isAdmin={isAdmin} />
+      <CallDockGate isAdmin={isAdmin} />
       {/* Over everything, drawing nothing until you turn pointer sharing on — see party.ts for
           why that toggle is off by default and why it does not persist. */}
       <PartyCursors />
@@ -1950,10 +2081,12 @@ export default function App() {
           you anywhere. Renders nothing at all until somebody says yes in the Minions room, which is
           the same shape as PartyCursors above and for the same reason: this one is over every
           page on the site, including other people's. */}
-      <PetCompanion />
+      <PetCompanionGate />
       {/* Sits with the call dock for the same reason it exists: the sound outlives the page that
           started it, so its handle has to live above the pages. */}
-      <AudioDock onOpen={() => goTo('visualizer')} />
+      <ShellPiece>
+        <AudioDock onOpen={() => goTo('visualizer')} />
+      </ShellPiece>
       <ShareStage />
       <a href="#content" className="skip-link">
         Skip to content
@@ -1966,59 +2099,16 @@ export default function App() {
           <a className="brand" href="#home" aria-label="Home">
             {site.name}
           </a>
-          {/* the arrows are a pointer affordance: touch already swipes this strip, and the
-              keyboard reaches the links by tabbing (which scrolls them into view), so they
-              stay out of the tab order rather than adding two dead stops to it */}
           <div className="nav-right">
-            <div
-              className={'nav-scroll' + (navMore.l ? ' can-l' : '') + (navMore.r ? ' can-r' : '')}
-            >
-              <button
-                className="nav-arrow nav-arrow-l"
-                onClick={() => nudgeNav(-1)}
-                tabIndex={-1}
-                aria-hidden
-                title="More"
-              >
-                ‹
-              </button>
-              {/**
-               * ⚠️ ONE LIST, not a run of hand-written links. There were twelve of these, each
-               * carrying its own copy of "who may see this" — and the phone's launcher carried a
-               * thirteenth list of its own, which is how Paint ended up on the desktop and
-               * nowhere else. Both navs now render whatever nav/places.ts says this viewer gets,
-               * so a room cannot exist in one and not the other.
-               */}
-              <div className="nav-links" ref={navLinksRef}>
-                {navFor(viewer).map((place) => {
-                  /* who from your call is standing in this room — a ring in their own colour,
-                     drawn inside the link because this strip clips anything that leaves it */
-                  const mark = occupancy(whoIsWhere[place.id])
-                  return (
-                    <a
-                      key={place.id}
-                      href={`#${place.id}`}
-                      onClick={() => goTo(place.id)}
-                      aria-current={active === place.id ? 'page' : undefined}
-                      style={mark?.style}
-                      title={mark?.title}
-                    >
-                      {place.label}
-                      {mark && <span className="sr-only"> — {mark.label}</span>}
-                    </a>
-                  )
-                })}
-              </div>
-              <button
-                className="nav-arrow nav-arrow-r"
-                onClick={() => nudgeNav(1)}
-                tabIndex={-1}
-                aria-hidden
-                title="More"
-              >
-                ›
-              </button>
-            </div>
+            {/**
+             * ⚠️ ONE LIST, not a run of hand-written links. There were twelve of these, each
+             * carrying its own copy of "who may see this" — and the phone's launcher carried a
+             * thirteenth list of its own, which is how Paint ended up on the desktop and
+             * nowhere else. Both navs now render whatever nav/places.ts says this viewer gets,
+             * so a room cannot exist in one and not the other. The strip groups them (§30b);
+             * the places it leaves out are on the ⚙ menu below, from the same list.
+             */}
+            <NavStrip places={navFor(viewer)} active={active} onGo={goTo} whoIsWhere={whoIsWhere} />
             {(isFinanceAuthed || previewMember) && !suspended && (
               <NotificationBell notifications={withCalls} />
             )}
@@ -2048,7 +2138,8 @@ export default function App() {
               email={me.email}
               onAppearance={() => setAppearanceOpen(true)}
               onReportBug={() => setBugOpen(true)}
-              onAccount={() => goTo('account-settings')}
+              elsewhere={menuFor(viewer)}
+              onGo={goTo}
               onProfile={
                 me.username
                   ? () => {
@@ -2057,6 +2148,7 @@ export default function App() {
                     }
                   : undefined
               }
+              profileFailed={meFailed ? { retry: retryMe } : undefined}
               onSignIn={() => goTo('signin')}
               onSignOut={() => {
                 void signOut().catch(() => {
@@ -2431,7 +2523,11 @@ export default function App() {
                     </div>
                   }
                 >
-                  <AccountSettings canFinance={canFinance === true} />
+                  <AccountSettings
+                    canFinance={canFinance === true}
+                    username={me.username}
+                    onRenamed={meRenamed}
+                  />
                 </Suspense>
               ) : (
                 <div className="card">
@@ -2524,7 +2620,7 @@ export default function App() {
                * exactly this. One press does all three from the page you are already looking at.
                */}
               <div className="viz-head">
-                <h2>🎚️ Visualiser</h2>
+                <h2>🌈 Visualiser</h2>
                 {!vizFloating && (
                   <button
                     className="btn btn-ghost no-print"
@@ -2594,7 +2690,7 @@ export default function App() {
                * has ever seen it. This deletes it rather than hiding it at a second breakpoint.
                */}
               <Suspense fallback={<div aria-busy>Loading…</div>}>
-                <PaintRoom />
+                <PaintRoom viewer={viewer} />
               </Suspense>
             </section>
           )}
@@ -2612,7 +2708,9 @@ export default function App() {
           )}
           {!sharedCanvasShowing && active === 'contact' && (
             <section id="contact" className="card reveal">
-              <ContactForm />
+              <Suspense fallback={<div aria-busy>Loading…</div>}>
+                <ContactForm />
+              </Suspense>
             </section>
           )}
         </ErrorBoundary>
@@ -2663,7 +2761,8 @@ export default function App() {
               What&apos;s here?
             </button>
           </span>
-          <span style={{ display: 'inline-flex', gap: 12, alignItems: 'center' }}>
+          {/* ⚠️ its own clearance from the fixed back-to-top button — see .footer-icons */}
+          <span className="footer-icons">
             <a
               href={site.socials.github}
               className="icon-link"
@@ -2712,6 +2811,7 @@ export default function App() {
           suspended={suspended}
           unreadChats={notifications.unreadChats}
           friendRequests={notifications.friendRequests}
+          profileFailed={meFailed ? { retry: retryMe } : undefined}
           onProfile={
             me.username
               ? () => {
@@ -2725,21 +2825,23 @@ export default function App() {
 
       {/* Keyboard help overlay */}
       {helpOpen && (
-        <WhatsHere
-          viewer={viewer}
-          onClose={() => setHelpOpen(false)}
-          onGo={(sec) => goTo(sec)}
-          onAppearance={() => setAppearanceOpen(true)}
-          onProfile={me.username ? () => goTo('profile') : null}
-          onReportBug={() => setBugOpen(true)}
-          onToggleCanvas={toggleCanvas}
-          canvasOpen={canvasOpen}
-          canvasCapable={canvasCapable}
-          desktop={desktop}
-          roomKeys={
-            active === 'chronicle' ? { room: 'Chronicle', keys: CHRONICLE_KEYS } : undefined
-          }
-        />
+        <ShellPiece failed={<DidNotLoad onClose={() => setHelpOpen(false)} />}>
+          <WhatsHere
+            viewer={viewer}
+            onClose={() => setHelpOpen(false)}
+            onGo={(sec) => goTo(sec)}
+            onAppearance={() => setAppearanceOpen(true)}
+            onProfile={me.username ? () => goTo('profile') : null}
+            onReportBug={() => setBugOpen(true)}
+            onToggleCanvas={toggleCanvas}
+            canvasOpen={canvasOpen}
+            canvasCapable={canvasCapable}
+            desktop={desktop}
+            roomKeys={
+              active === 'chronicle' ? { room: 'Chronicle', keys: CHRONICLE_KEYS } : undefined
+            }
+          />
+        </ShellPiece>
       )}
     </div>
   )

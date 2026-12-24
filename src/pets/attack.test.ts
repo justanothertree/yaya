@@ -10,6 +10,7 @@ import {
   pairOf,
   petWide,
   posedAt,
+  reachRuler,
   stagesOf,
   NO_STAGES,
   wound,
@@ -536,5 +537,115 @@ describe('a drawn follow-through', () => {
     const b = movesOf(withAfter).find((m) => m.from === 'hit')!
     expect(b.reach, 'reach').toBeCloseTo(a.reach, 10)
     expect(b.bite, 'bite').toBe(a.bite)
+  })
+})
+
+/**
+ * The reach ruler Paint draws over a hit layer.
+ *
+ * ⚠️ IT MUST STAND WHERE THE PARK'S SCORING SAYS FULL REACH IS, WITH THE BUDGET. The number
+ * beside it is movesOf(art, allowed), which measures a hit against a body that includes any part
+ * past the allowance — inPlay turns an asleep tell into body, and body is what reach is measured
+ * in. The ruler measured the body with every tell left out, so with a tell asleep it stood short
+ * of where full reach is, and a hit drawn exactly to it read less than full beside it.
+ *
+ * ⚠️ ASKED THROUGH THE PARK'S OWN DOOR, not through a body box: a hit is drawn out to the ruler's
+ * far mark and another to the edge of the page, and movesOf scores both. Full reach is the edge
+ * here, because the asleep tell makes the body too tall for 1.6 of it to fit the page.
+ *
+ * ⚠️ ONE-SIDED, AND SAYS SO: the ruler's box is padded (see reachRuler), so its mark sits past
+ * where full reach begins. What is asserted is that it is never SHORT of it.
+ */
+describe('the reach ruler', () => {
+  /** body, wing, head and leg around (0.49, 0.65); a tall wind-up raised above the head; a hit */
+  const raised = (hitTo: number): Drawing => ({
+    v: 1,
+    name: 'raised',
+    ratio: 1,
+    bg: null,
+    layers: ['body', 'hit', 'wing', 'head', 'leg', 'tell'],
+    strokes: [
+      stroke({ l: 0, p: [0.45, 0.6, 0.55, 0.7] }),
+      stroke({ l: 1, p: [0.5, 0.65, hitTo, 0.65] }),
+      stroke({ l: 2, p: [0.42, 0.6, 0.47, 0.64] }),
+      stroke({ l: 3, p: [0.48, 0.56, 0.52, 0.6] }),
+      stroke({ l: 4, p: [0.47, 0.7, 0.49, 0.74] }),
+      stroke({ l: 5, p: [0.5, 0.3, 0.5, 0.56] }),
+    ],
+  })
+  const reachAt = (hitTo: number, allowed: number) =>
+    movesOf(raised(hitTo), allowed).find((m) => m.from === 'hit')!.reach
+
+  it('names the layers as the parts they say', () => {
+    expect(rigOf(raised(0.6)).map((p) => p.kind)).toEqual(raised(0.6).layers)
+  })
+
+  it('is never short of the full reach the park scores, with the tell asleep or awake', () => {
+    /* four allowed: hit, wing, head, leg — the tell is the fifth and sleeps. five: it wakes. */
+    for (const allowed of [4, 5]) {
+      const ruler = reachRuler(raised(0.6), allowed)!
+      expect([allowed, reachAt(ruler.right, allowed)]).toEqual([allowed, reachAt(1, allowed)])
+    }
+  })
+
+  /* ⚠️ and the asleep case is the one that moves it: the body it measures is taller */
+  it('stands further out while the tell sleeps than once it wakes', () => {
+    expect(reachRuler(raised(0.6), 4)!.right).toBeGreaterThan(reachRuler(raised(0.6), 5)!.right)
+  })
+})
+
+/**
+ * The reach ruler over a hit that is itself asleep.
+ *
+ * ⚠️ THE LAYER IT IS DRAWN OVER IS WHAT IT MEASURES, NEVER THE BODY. An asleep part is body to
+ * every OTHER layer — that is what inPlay does to it, and what the suite above holds the ruler
+ * to — but a hit past the allowance is still the stroke being aimed. Counted as body, each slash
+ * pushed the body's box out after it, so the middle and the far mark walked away from the pen
+ * as it drew — any hit after four other parts on a new minion, which the wizard makes easy.
+ *
+ * ⚠️ ASKED AGAINST THE PAGE BEFORE THE FIRST SLASH, which shares no arithmetic with the fix:
+ * with nothing on the hit layer the rig has no hit at all, so that ruler is the body as it
+ * stands — and drawing the hit out, short or to the edge, must leave it exactly there.
+ */
+describe('the reach ruler over a hit that sleeps', () => {
+  /** body, wing, head, leg, tail and a tell, then the hit: its sixth part, asleep at four */
+  const late = (hitTo: number | null): Drawing => ({
+    v: 1,
+    name: 'late',
+    ratio: 1,
+    bg: null,
+    layers: ['body', 'wing', 'head', 'leg', 'tail', 'tell', 'hit'],
+    strokes: [
+      stroke({ l: 0, p: [0.45, 0.6, 0.55, 0.7] }),
+      stroke({ l: 1, p: [0.42, 0.6, 0.47, 0.64] }),
+      stroke({ l: 2, p: [0.48, 0.56, 0.52, 0.6] }),
+      stroke({ l: 3, p: [0.47, 0.7, 0.49, 0.74] }),
+      stroke({ l: 4, p: [0.55, 0.66, 0.58, 0.68] }),
+      stroke({ l: 5, p: [0.5, 0.45, 0.5, 0.56] }),
+      ...(hitTo === null ? [] : [stroke({ l: 6, p: [0.5, 0.65, hitTo, 0.65] })]),
+    ],
+  })
+  const HIT = 6
+
+  it('names the layers as the parts they say, and the park has no hit at four', () => {
+    expect(rigOf(late(0.9)).map((p) => p.kind)).toEqual(late(0.9).layers)
+    /* through the park's own door: asleep is no move at all, awake is one */
+    expect(movesOf(late(0.9), 4).some((m) => m.from === 'hit')).toBe(false)
+    expect(movesOf(late(0.9), -1).some((m) => m.from === 'hit')).toBe(true)
+  })
+
+  it('stays where it stood before the first slash, however far the slash goes', () => {
+    const before = reachRuler(late(null), 4, HIT)
+    expect(before).not.toBeNull()
+    for (const to of [0.6, 0.75, 0.9, 1]) {
+      expect([to, reachRuler(late(to), 4, HIT)]).toEqual([to, before])
+    }
+  })
+
+  /* ⚠️ and only the layer it is drawn over: the asleep TELL is still body, as it is to movesOf */
+  it('still counts the other asleep part as body', () => {
+    const noTell = late(0.9)
+    noTell.strokes = noTell.strokes.filter((k) => k.l !== 5)
+    expect(reachRuler(late(0.9), 4, HIT)!.right).toBeGreaterThan(reachRuler(noTell, 4, HIT)!.right)
   })
 })

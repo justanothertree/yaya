@@ -1021,8 +1021,9 @@ export function PianoRoll({
     >
       <div className="roll-bar">
         <strong>Notes</strong>
+        {/* one string, so a tool that reads the page node by node gets "2 notes", not "2 note s" */}
         <span className="muted">
-          {shown.length} note{shown.length === 1 ? '' : 's'} · {layer.len.toFixed(1)}s
+          {`${shown.length} note${shown.length === 1 ? '' : 's'} · ${layer.len.toFixed(1)}s`}
         </span>
         <span className="muted roll-hint">
           Click to add · drag to move · drag the grip to resize ·{' '}

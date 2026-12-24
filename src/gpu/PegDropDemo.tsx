@@ -231,7 +231,7 @@ export function PegDropDemo() {
           </button>
         )}
         <button className="btn btn-ghost" aria-pressed={sound} onClick={() => setSound((v) => !v)}>
-          {sound ? '🔊 Sound' : '🔇 Sound'}
+          <span aria-hidden>{sound ? '🔊' : '🔇'}</span> Sound
         </button>
       </div>
       <p className="sun-reading" aria-live="polite">

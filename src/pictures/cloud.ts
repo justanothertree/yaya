@@ -281,17 +281,26 @@ async function askWhy(): Promise<string | null> {
 /** what the ceiling has spoken for, which is not what the list adds up to — see the server */
 export type Used = { count: number; ready: number; bytes: number }
 
-export async function myPictures(): Promise<{ pictures: Kept[]; used: Used | null }> {
+/**
+ * ⚠️ `failed`, FOR THE REASON `seenPictures` BELOW HAS ONE. This returned an empty list when the
+ * whole `view` call failed, and an empty list is an answer: the room drew "Nothing kept yet" over
+ * an account full of pictures, on one dropped connection (found in PR 521's review).
+ */
+export type Mine = { pictures: Kept[]; used: Used | null; failed: boolean }
+
+export async function myPictures(): Promise<Mine> {
   if (previewMember) {
     const pictures = pvPictures()
-    return { pictures, used: pvUsed() }
+    return { pictures, used: pvUsed(), failed: false }
   }
   const { data, error } = await getSupabaseClient().functions.invoke('pictures', {
     body: { op: 'view' },
   })
-  if (error) return { pictures: [], used: null }
-  const out = data as { pictures?: Kept[]; used?: Used } | null
-  return { pictures: out?.pictures ?? [], used: out?.used ?? null }
+  if (error) return { pictures: [], used: null, failed: true }
+  /* a 200 whose body is not the shape agreed is also not an answer */
+  const out = (data ?? {}) as { pictures?: Kept[]; used?: Used }
+  if (!Array.isArray(out.pictures)) return { pictures: [], used: null, failed: true }
+  return { pictures: out.pictures, used: out.used ?? null, failed: false }
 }
 
 /**

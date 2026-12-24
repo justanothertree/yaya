@@ -6,6 +6,7 @@
 // store keeps a 30-step undo/redo history. Signing in or out resets it; a realtime
 // change from somebody else does not — see adoptState for why.
 import { CellRefused } from './cellRefused'
+import { BoardNotLoaded, boardToShow } from './boardLoad'
 import { useSyncExternalStore } from 'react'
 import type { CircuitAdapter } from './adapter'
 import { showToast } from './toast'
@@ -128,6 +129,8 @@ function inverseOf(s: CircuitState, op: Op): Op {
 function reasonFor(err: unknown): string {
   /* ⚠️ a cell the server refused for a reason it can name says that reason — see CellRefused */
   if (err instanceof CellRefused) return `Not saved — ${err.message}`
+  /* a write made from a board that did not load — see boardLoad.ts */
+  if (err instanceof BoardNotLoaded) return 'Not saved — the board didn’t load. Retry first.'
   const msg = String((err as { message?: unknown })?.message ?? '')
   if (/row-level security|violates row-level/i.test(msg))
     return 'Not saved — the database refused it. That is a bug here, not something you did.'
@@ -165,7 +168,9 @@ export function createCircuitStore(): CircuitStore {
    */
   const recent = new Map<string, { op: Op; at: number }>()
   const RECENT_MS = 4000
-  let refreshing = false
+  /** the refresh that is out, and the one to run after it — see refresh */
+  let refreshing: Promise<void> | null = null
+  let queued: Promise<void> | null = null
 
   const emit = () => listeners.forEach((l) => l())
   const refreshHist = () => {
@@ -238,8 +243,10 @@ export function createCircuitStore(): CircuitStore {
    * party/transport.ts). A stale undo is survivable; an undo button that quietly stops working
    * is not.
    */
+  /* ⚠️ through boardToShow: a load that FAILED keeps the board on screen and only marks it, so a
+     blip never trades somebody's board for a blank (see boardLoad.ts) */
   const adoptState = (next: CircuitState) => {
-    state = next
+    state = boardToShow(state, next)
     emit()
   }
   /** An incoming board, with our own too-recent writes put back on top. See `recent`. */
@@ -293,7 +300,13 @@ export function createCircuitStore(): CircuitStore {
       }
       adapter = a
       recent.clear()
-      replaceState(await a.load())
+      /* ⚠️ WITH WHAT WAS TYPED WHILE IT WAS OUT PUT BACK ON TOP. The first load can be the last to
+         land: on an invite link the join's refresh brings a board first, and a cell can be typed
+         on it. A save still on its way when this arrived was wiped off the screen and then
+         succeeded — and the next cell typed on that day sent the wiped one back to its old value
+         as if that had been typed (review, 10 Dec 2026). `recent` was cleared a line above, so
+         all it can hold here is writes made on THIS adapter since. */
+      replaceState(withRecent(await a.load()))
       // Every board from elsewhere lands straight away — including the echo of our own write,
       // which is why `recent` exists to put the last few seconds of our edits back on top.
       unsub = a.subscribe((external) => adoptState(withRecent(external)))
@@ -309,19 +322,41 @@ export function createCircuitStore(): CircuitStore {
      * It lands the way a realtime board does — adopted, our last few seconds of writes replayed on
      * top, undo kept — because it IS the same board, newer. One at a time; a failure leaves the
      * board on screen as it was, which is what it was before this existed.
+     *
+     * ⚠️ ONE AT A TIME, AND A CALL WHILE ONE IS OUT RUNS AGAIN AFTER IT — it used to return at once.
+     * The one in flight was asked before whatever the new caller just did, so dropping the call
+     * dropped the very change it was made for: a circuit joined while the Circuit was refreshing
+     * was not on the board (found 4 Dec 2026). Every caller in that window shares the one run
+     * after, so a burst still costs two fetches, and each caller's promise settles once the board
+     * includes the moment it asked.
+     *
+     * ⚠️ THIS ORDERS refresh() AGAINST refresh() AND NOTHING ELSE. The room's first load, the
+     * refresh behind a kept board and a friend's edit all fetch the board too, outside this queue —
+     * so it is the ADAPTER that keeps a board asked for earlier from landing over one asked for
+     * later (`landed` in supabaseAdapter.ts), which on an invite link is the case that matters.
      */
-    async refresh() {
-      const a = adapter
-      if (!a?.reload || refreshing) return
-      refreshing = true
-      try {
-        const next = await a.reload()
-        if (adapter === a) adoptState(withRecent(next))
-      } catch {
-        /* the board on screen stays; the next change or reload brings the rest */
-      } finally {
-        refreshing = false
+    refresh: function refresh(): Promise<void> {
+      if (!adapter?.reload) return Promise.resolve()
+      if (refreshing) {
+        queued ??= refreshing.then(() => {
+          queued = null
+          return refresh()
+        })
+        return queued
       }
+      const a = adapter
+      const reload = a.reload!
+      refreshing = (async () => {
+        try {
+          const next = await reload()
+          if (adapter === a) adoptState(withRecent(next))
+        } catch {
+          /* the board on screen stays; the next change or reload brings the rest */
+        }
+      })().finally(() => {
+        refreshing = null
+      })
+      return refreshing
     },
     getState: () => state,
     subscribe(listener) {

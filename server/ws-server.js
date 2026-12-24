@@ -22,9 +22,15 @@ import { r2Operations, r2Storage } from './lib/r2ops.mjs'
 import { clientAddr, makeConnGate } from './lib/connGate.mjs'
 /* "did Supabase answer, or could it not be asked", and how long to keep a yes: see tokenAnswer */
 import { keepYes, sureOf } from './lib/supabaseAnswer.mjs'
+/* what an `auth` frame's answers mean, and when a doubt is asked again — see the header there */
+import { nextTry, signInStep, standingOf } from './lib/signIn.mjs'
+import { adminOf, refusalFor } from './lib/adminCheck.mjs'
+import { turnSecondsLeft } from './lib/turnLife.mjs'
+import { OWNER_RETRY_MS, makeParkHosts, ownerOfRoom } from './lib/parkHost.mjs'
 import { stampOfServer } from './lib/buildStamp.mjs'
 /* the largest frame read from a client, and why it is that size — see the header of that file */
 import { MAX_MSG_BYTES } from './lib/frameCap.mjs'
+import { forgetRoom } from './lib/forgetRoom.mjs'
 /* every decision about a Lab table room — see the header of that file, and the note under isBout */
 import {
   LAB,
@@ -71,11 +77,12 @@ const BUILD = (() => {
 /**
  * ⚠️ HOW LONG THE RELAY WAITS ON ANYTHING OUTSIDE ITSELF. Every `fetch` below had no timeout at
  * all, so a Supabase or Cloudflare endpoint that accepts a connection and then says nothing holds
- * the handler open indefinitely — and in `tokenAnswer`/`standingAnswer`/`isAdmin` that means a
+ * the handler open indefinitely — and in `tokenAnswer`/`standingAnswer`/`adminAnswer` that means a
  * join request that never answers rather than one that is refused.
  *
- * Every one of those three catches, and a catch lets nobody in (`isAdmin` returns false; the two
- * answers say 'unsure', which their boolean wrappers read as no). The two Cloudflare ones and
+ * Every one of those three catches, and a catch lets nobody in: all three say 'unsure', which no
+ * door reads as a yes — the `auth` frame asks again, inside PARK_VOUCH_MS, and every HTTP door
+ * answers 503 "could not check" and hands out nothing. The two Cloudflare ones and
  * `finalize_round_rpc` either catch or throw into a caller that does — so a timeout lands on the
  * existing failure path and the auth checks stay FAIL-CLOSED, which is the property that mattered
  * before adding this. scripts/relay-fail-closed.test.mjs holds every door to that.
@@ -152,17 +159,6 @@ let labTimes = []
 const labPersonTimes = new Map()
 
 /**
- * Who owns a hosted park, if it is one.
- *
- * ⚠️ THE RELAY IS THE ONLY PLACE A HOST CAN BE ESTABLISHED, because it is the only place a
- * socket is tied to an account Supabase has verified. A client saying "I am the host" is a
- * client saying anything it likes; the room's owner is a row, and this is the only code that
- * can read the row and the socket's identity at the same time.
- *
- * ⚠️ THE ROOM ID IS THE ROW ID, so an answer can be kept for ever — park_rooms.id never changes
- * hands. A miss is cached as null too, or a room that is not a hosted map asks on every message.
- */
-/**
  * Keep a Map bounded by dropping its OLDEST entries.
  *
  * ⚠️ THREE CACHES HERE USED `.clear()` AT CAPACITY, which empties the whole thing. That is not
@@ -185,25 +181,24 @@ function capMap(map, max) {
   }
 }
 
-const parkHosts = new Map()
+/**
+ * Who owns a hosted park, if it is one — see server/lib/parkHost.mjs, which holds the rule for
+ * what may be remembered: an answer for good, a failure for PARK_OWNER_RETRY_MS. Shortened by the
+ * environment for a test, never lengthened, as OUTBOUND_TIMEOUT_MS is.
+ */
+const PARK_OWNER_RETRY_MS = Math.min(
+  OWNER_RETRY_MS,
+  Number(process.env.PARK_OWNER_RETRY_MS) || OWNER_RETRY_MS,
+)
+const parkHosts = makeParkHosts({
+  ask: (id) => ownerOfRoom(createSupabaseServiceClient(), id, OUTBOUND_TIMEOUT_MS),
+  retryMs: PARK_OWNER_RETRY_MS,
+})
 async function hostOfParkRoom(roomId) {
   if (!isPark(roomId)) return null
   const id = roomId.slice(PARK_PREFIX.length + 1)
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null
-  if (parkHosts.has(id)) return parkHosts.get(id)
-  const sb = createSupabaseServiceClient()
-  if (!sb) return null
-  let owner = null
-  try {
-    const { data } = await sb.from('park_rooms').select('owner').eq('id', id).maybeSingle()
-    owner = data?.owner ?? null
-  } catch {
-    owner = null
-  }
-  /* bounded, because a room id is whatever anybody typed into a hello */
-  parkHosts.set(id, owner)
-  capMap(parkHosts, 500)
-  return owner
+  return parkHosts(id)
 }
 const carriesArt = (roomId) => isPark(roomId) || isBout(roomId)
 /**
@@ -240,6 +235,12 @@ const WALK_WINDOW_MS = 1000
  * and then its token, and verifying the token is a round trip to Supabase — so there is always a
  * window where somebody is in the room and not yet vouched for. The window is what is bounded
  * here; what happens INSIDE it is bounded by broadcastPark, which sends them nothing.
+ *
+ * ⚠️ AND IT IS THE `auth` FRAME'S WINDOW FOR ASKING AGAIN, in every kind of room. A check that
+ * Supabase did not answer is retried only while it would start inside this many ms of the frame
+ * (server/lib/signIn.mjs's nextTry), so a sign-in is settled by about the time the park says
+ * who it is for — and one that lands a moment after still lets them in, because the roster
+ * clears the message on the client.
  *
  * Shortened by the environment for a test, never lengthened, as OUTBOUND_TIMEOUT_MS is.
  */
@@ -971,7 +972,7 @@ function bearer(req) {
 /**
  * Verify a bare access token and return the user it belongs to, or null.
  *
- * Split out of verifyUser so the WebSocket side can use it too: a socket has no Authorization
+ * Split out of the HTTP side's check so the WebSocket side can use it too: a socket has no Authorization
  * header, but a signed-in player still needs to be able to prove who they are — without that,
  * finalize_round_rpc refuses to credit any claimed handle and multiplayer results go nowhere.
  *
@@ -980,10 +981,12 @@ function bearer(req) {
  * accepting a userId the client typed would let anyone post scores to anyone's handle, which is
  * exactly what the RPC's claimed-handle rule exists to prevent.
  *
- * Every existing caller wants exactly that — a user or null — and gets it from `verifyToken`.
- * `tokenAnswer` underneath also says how SURE the null is (server/lib/supabaseAnswer.mjs):
+ * Every caller asks `tokenAnswer`, which also says how SURE a null user is
+ * (server/lib/supabaseAnswer.mjs):
  * 'no' when Supabase refused the token, 'unsure' when it could not be asked. A door that turns
- * people away with words needs the difference; one that only lets them in or not does not.
+ * people away with words needs the difference, and so does one that is only ever asked once:
+ * the WebSocket `auth` frame asks again on 'unsure' (server/lib/signIn.mjs), and the HTTP routes
+ * answer it with a 503 "could not check" rather than as a refusal (server/lib/adminCheck.mjs).
  */
 async function tokenAnswer(token) {
   /* no token, or one no real session could have: definite, and never worth a round trip */
@@ -996,7 +999,7 @@ async function tokenAnswer(token) {
    * outbound round trip — and not caching it means the junk cannot take a slot in a bounded map,
    * which would otherwise let somebody push every real session out with garbage. The `auth`
    * frame has its own 4096 check at the call site; this is the one that covers every OTHER
-   * caller, including the HTTP side through `verifyUser`.
+   * caller, including the HTTP side (/ice and the import's commit, through tokenAnswer).
    */
   if (token.length > 4096) return { user: null, sure: 'no' }
   const hit = tokenCache.get(token)
@@ -1047,10 +1050,6 @@ async function tokenAnswer(token) {
   return answer
 }
 
-async function verifyToken(token) {
-  return (await tokenAnswer(token)).user
-}
-
 /**
  * Is this account in good standing?
  *
@@ -1066,12 +1065,17 @@ async function verifyToken(token) {
  * wait rather than to wave them through.
  *
  * `standingAnswer` says which kind of no it was, as `tokenAnswer` does: 'no' for a suspended
- * account (or a refused token), 'unsure' when nobody could be asked. `inGoodStanding` is the
- * yes-or-no every existing caller reads, and reads 'unsure' as no.
+ * account (or a refused token), 'unsure' when nobody could be asked. Both callers — the Lab's
+ * door and the `auth` frame (signInStep) — let somebody in on 'yes' alone; the `auth` frame asks
+ * again on 'unsure', and neither ever reads it as a yes.
  *
  * ⚠️ ONLY A 2xx IS CACHED, as before, because only a 2xx is a fact about THE PERSON. The cache is
  * keyed by user, and a 401 here is about the token in hand — keeping it would refuse that
  * person's next, perfectly good token for a minute.
+ *
+ * ⚠️ AND ONLY A 2xx THAT SAYS SOMETHING IS AN ANSWER (standingOf). Until 27 Nov 2026 a 2xx NULL
+ * counted as good standing — the one way through this door that failed OPEN. It is 'unsure' now:
+ * never cached, asked again by the auth frame's retry, and never a yes.
  */
 const standingCache = new Map()
 
@@ -1093,18 +1097,14 @@ async function standingAnswer(token, userId) {
     })
     const sure = sureOf(r.status)
     if (sure !== 'yes') return sure
-    const suspended = await r.json()
-    const answer = suspended === true ? 'no' : 'yes'
+    const answer = standingOf(r.status, await r.json())
+    if (answer === 'unsure') return answer
     standingCache.set(userId, { at: Date.now(), answer })
     capMap(standingCache, 200)
     return answer
   } catch (err) {
     return sureOf(err)
   }
-}
-
-async function inGoodStanding(token, userId) {
-  return (await standingAnswer(token, userId)) === 'yes'
 }
 
 /**
@@ -1155,14 +1155,16 @@ async function friendAnswer(token, me, other) {
   }
 }
 
-async function verifyUser(req) {
-  return verifyToken(bearer(req))
-}
-
 /** Admin per the database's own rule (is_admin -> admin_users), never a copy of it here. */
-async function isAdmin(req) {
+/**
+ * ⚠️ 'yes', 'no' OR 'unsure' — NEVER false FOR AN OUTAGE. This answered false for a 5xx, a timeout
+ * and a throw exactly as for a real "not an admin", so a Supabase blip told the admin "admin only"
+ * on every admin route (server/lib/adminCheck.mjs says the rest). No token, or a relay with no
+ * Supabase configured, is a definite no: neither can ever become a yes by asking again.
+ */
+async function adminAnswer(req) {
   const token = bearer(req)
-  if (!token || !SUPABASE_URL || !SUPABASE_ANON_KEY) return false
+  if (!token || !SUPABASE_URL || !SUPABASE_ANON_KEY) return 'no'
   try {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/is_admin`, {
       method: 'POST',
@@ -1174,11 +1176,17 @@ async function isAdmin(req) {
       body: '{}',
       signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
     })
-    if (!r.ok) return false
-    return (await r.json()) === true
-  } catch {
-    return false
+    return adminOf(r.status, r.ok ? await r.json().catch(() => undefined) : null)
+  } catch (err) {
+    return adminOf(err, null)
   }
+}
+
+/** Answer a door's refusal: 403 for a real "not an admin", 503 "could not check" for a doubt. */
+function refuse(res, answer) {
+  const { status, body } = refusalFor(answer)
+  res.writeHead(status, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify(body))
 }
 
 const CF_ACCOUNT_ID = process.env.CF_ACCOUNT_ID || ''
@@ -1409,12 +1417,8 @@ const server = createServer((req, res) => {
       return
     }
     // What the account has spent is the operator's business and nobody else's.
-    void isAdmin(req).then(async (ok) => {
-      if (!ok) {
-        res.writeHead(403, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: 'admin only' }))
-        return
-      }
+    void adminAnswer(req).then(async (answer) => {
+      if (answer !== 'yes') return refuse(res, answer)
       /**
        * ⚠️ R2 ARRIVES AS A SIBLING FIELD, AND AN OLDER BROWSER MUST NOT NOTICE. The Realtime
        * fields stay exactly where they were at the top level; `r2` is added beside them. A
@@ -1447,10 +1451,24 @@ const server = createServer((req, res) => {
      * expired, to protect a resource they may not even need. Falling back to STUN costs a
      * stranger nothing that was ours and still connects the majority of calls.
      */
-    void verifyUser(req).then(async (user) => {
+    /* ⚠️ a check that could not be made hands out nothing: a 503, which the client answers by
+       keeping the config it had — while it still works — and asking again. It used to be STUN
+       alone with `relay: false`, which could replace a working config and blamed the relay. Only
+       a relay with no Supabase configured — which can never check — still gives STUN as its
+       definite answer. TURN goes out with `expiresIn`, its seconds left, which is how the client
+       knows when what it kept has stopped working (server/lib/turnLife.mjs). */
+    void tokenAnswer(bearer(req)).then(async ({ user, sure }) => {
+      if (sure === 'unsure' && SUPABASE_URL && SUPABASE_ANON_KEY) return refuse(res, 'unsure')
       const servers = user ? await iceServers() : FALLBACK_ICE
+      const minted = servers === iceCache.servers
       res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ iceServers: servers, relay: !!user }))
+      res.end(
+        JSON.stringify({
+          iceServers: servers,
+          relay: !!user,
+          ...(minted && { expiresIn: turnSecondsLeft(iceCache.at, TURN_TTL, Date.now()) }),
+        }),
+      )
     })
     return
   }
@@ -1513,12 +1531,8 @@ const server = createServer((req, res) => {
       res.end()
       return
     }
-    void isAdmin(req).then((ok) => {
-      if (!ok) {
-        res.writeHead(403, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: 'admin only' }))
-        return
-      }
+    void adminAnswer(req).then((answer) => {
+      if (answer !== 'yes') return refuse(res, answer)
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(
         JSON.stringify({
@@ -1628,7 +1642,11 @@ async function handleImport(req, res, rawUrl) {
     res.writeHead(code, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(body))
   }
-  if (!(await isAdmin(req))) return say(403, { error: 'admin only' })
+  const admin = await adminAnswer(req)
+  if (admin !== 'yes') {
+    const { status, body } = refusalFor(admin)
+    return say(status, body)
+  }
 
   /**
    * Refuse on the declared size BEFORE reading a byte.
@@ -1691,8 +1709,12 @@ async function handleImport(req, res, rawUrl) {
   // ── the write half ────────────────────────────────────────────────────────
   // Same two RPCs the CLI calls, in the same order. The owner is the signed-in admin rather
   // than an environment variable, which is one fewer thing to get wrong.
-  const me = await verifyUser(req)
-  if (!me?.id) return say(403, { error: 'admin only' })
+  /* the same token, asked again: a blip between the two checks is "could not check", not a 403 */
+  const { user: me, sure } = await tokenAnswer(bearer(req))
+  if (!me?.id) {
+    const { status, body } = refusalFor(sure === 'unsure' ? 'unsure' : 'no')
+    return say(status, body)
+  }
 
   const rpc = async (fn, body) => {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
@@ -1760,7 +1782,7 @@ if (schedulerClient) {
 
 /**
  * The last line of defence. Several call sites are `void somePromise()` — handleImport,
- * isAdmin(req).then(...), tryFinalize(...).finally(...) — and a throw inside any of those
+ * adminAnswer(req).then(...), tryFinalize(...).finally(...) — and a throw inside any of those
  * callbacks reaches here, where the default behaviour is to exit. For a relay whose whole
  * job is to still be running, logging and carrying on is the right trade: the alternative is
  * an outage of multiplayer, voice TURN and the import route together.
@@ -1952,7 +1974,7 @@ wss.on('connection', (ws, req) => {
     /* windows that are spent, which this account's is not if it sent anything this second */
     if (st?.vouched) forgetSpent(labPersonTimes, Date.now())
     if (room.clients.size === 0) {
-      if (rooms.get(roomId) === room) rooms.delete(roomId)
+      forgetRoom(rooms, roomId, room)
       return
     }
     for (const frame of leaveFrames(id, !!st?.vouched)) broadcastVouched(room, frame)
@@ -2893,25 +2915,57 @@ wss.on('connection', (ws, req) => {
          * userId would hand anyone else's handle to anyone who asked.
          *
          * Never broadcast: peers learn names, never account ids.
+         *
+         * ⚠️ A DOUBT IS ASKED AGAIN, BECAUSE THIS FRAME IS NEVER SENT TWICE. The client sends it
+         * once per socket, so until 27 Nov 2026 one 503 or timeout here was the answer for the
+         * socket's whole life: a claimed handle uncredited for the round, a member never let into
+         * a park or a bout and told at PARK_VOUCH_MS that it is for people with an account. Now a
+         * refused token or a suspended account is final, as before, and anything Supabase did not
+         * answer is asked again a few times inside PARK_VOUCH_MS — what each answer means and how
+         * long to wait are server/lib/signIn.mjs's, and only a 'yes' ever lets anybody in.
+         * scripts/relay-signin-retry.test.mjs plays it against a Supabase that blips;
+         * scripts/relay-fail-closed.test.mjs still holds an outage that lasts to a refusal.
          */
         if (typeof msg.token !== 'string' || msg.token.length > 4096) break
         /* see authInFlight above: cheap frames with an expensive tail, counted here because
-           nothing else counts them — the only general ceiling is a frame's size */
+           nothing else counts them — the only general ceiling is a frame's size. It is held
+           for every retry below, so a client cannot start a second check beside them. */
         if (!takeAuthSlot()) break
         const token = msg.token
-        void verifyToken(token)
-          .then(async (user) => {
-            if (!user?.id) return null
-            const st0 = room.state.get(id)
-            if (!st0) return null // left while we were checking
-            st0.userId = user.id
-            room.state.set(id, st0)
-            /* ⚠️ only rooms that carry a drawing pay for this round trip — Snake credits scores
-               off the token alone and always has, and asking twice there would slow every join
-               to buy nothing */
-            if (!carriesArt(joinedRoomId)) return null
-            return (await inGoodStanding(token, user.id)) ? user : null
-          })
+        /* the room this frame was sent in, which is the only door it is an answer for */
+        const authRoomId = joinedRoomId
+        const needsStanding = carriesArt(authRoomId)
+        const startedAt = Date.now()
+        /* ⚠️ still in that room. A hello elsewhere deletes this socket's entry here (leavePrevious);
+           a close keeps it, on purpose — a Snake player who drops keeps their score in the round,
+           and an answer already on its way still credits it — so asking AGAIN also needs the
+           socket open. Nobody is asked about once they have gone. */
+        const stillHere = () => joinedRoomId === authRoomId && !!room.state.get(id)
+        const worthAsking = () => stillHere() && ws.readyState === ws.OPEN
+        void (async () => {
+          for (let attempt = 1; ; attempt++) {
+            const t = await tokenAnswer(token)
+            if (!stillHere()) return null
+            let standing
+            if (t.sure === 'yes') {
+              const st0 = room.state.get(id)
+              st0.userId = t.user.id
+              room.state.set(id, st0)
+              /* ⚠️ only rooms that carry a drawing pay for this round trip — Snake credits scores
+                 off the token alone and always has, and asking twice there would slow every join
+                 to buy nothing */
+              if (needsStanding) standing = await standingAnswer(token, t.user.id)
+              if (!stillHere()) return null
+            }
+            const step = signInStep({ token: t.sure, standing, needsStanding })
+            if (step === 'vouched') return t.user
+            if (step !== 'retry' || !worthAsking()) return null
+            const wait = nextTry(attempt, startedAt, Date.now(), PARK_VOUCH_MS)
+            if (wait === null) return null
+            await new Promise((resolve) => setTimeout(resolve, wait))
+            if (!worthAsking()) return null
+          }
+        })()
           .then((user) => {
             if (!user?.id) return
             const st = room.state.get(id)
@@ -3295,7 +3349,8 @@ wss.on('connection', (ws, req) => {
       // then delete — otherwise the async finalize races the delete and loses.
       const r = room.round
       if (r && r.active && !r.finalized && !r.finalizing) {
-        void tryFinalize(room, joinedRoomId).finally(() => rooms.delete(joinedRoomId))
+        /* ⚠️ AFTER AN AWAIT, SO BY IDENTITY AND NOT BY NAME — see forgetRoom (#536) */
+        void tryFinalize(room, joinedRoomId).finally(() => forgetRoom(rooms, joinedRoomId, room))
       } else {
         rooms.delete(joinedRoomId)
       }

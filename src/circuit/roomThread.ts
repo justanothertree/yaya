@@ -20,6 +20,7 @@ import {
 } from '../dev/previewMember'
 import type { Msg } from './chatRooms'
 import { mergeSongs, songsIn, type ChatSong } from './chatSongs'
+import { sessionOf } from '../lib/read'
 
 export type ThreadState = {
   msgs: Msg[]
@@ -117,6 +118,16 @@ function previewRead(roomId: string, kind: string): Msg[] {
   }))
 }
 
+/** a chat_messages row as realtime delivers it */
+type Row = {
+  id: string
+  room_id: string
+  user_id: string | null
+  author_name: string
+  body: string
+  created_at: string
+}
+
 function start(roomId: string, kind: string): () => void {
   if (previewMember) {
     set(roomId, { msgs: previewRead(roomId, kind), loaded: true })
@@ -126,11 +137,24 @@ function start(roomId: string, kind: string): () => void {
   const sb = getSupabaseClient()
   let live = true
   /* who "me" is, for recognising our own message in a realtime row. Resolved here rather than
-     passed in: two callers passing two answers is a disagreement this file would have to settle */
+     passed in: two callers passing two answers is a disagreement this file would have to settle.
+     ⚠️ A SESSION READ THAT FAILED IS NOT "NOBODY". A refresh that failed on the network answers
+     `session: null`, and that read as signed out — so every echo of your own message from another
+     tab or device was drawn as somebody else's. It is asked again when the next row arrives that
+     could be yours, and rows wait for that answer in the order they came. */
   let me: string | null = null
-  void sb.auth.getSession().then(({ data }) => {
-    me = data.session?.user.id ?? null
-  })
+  let unsure = false
+  let again: Promise<void> | null = null
+  const whoAmI = async () => {
+    try {
+      const s = sessionOf(await sb.auth.getSession())
+      unsure = s.state === 'unknown'
+      if (s.state !== 'unknown') me = s.state === 'signed-in' ? s.user.id : null
+    } catch {
+      unsure = true
+    }
+  }
+  void whoAmI()
   // ⚠️ Through the RPC, not `from('chat_messages').select('*')`. The RPC returns an identity
   // only where it's the author's to show. The table itself no longer holds one for the
   // Lounge at all — see the lounge_message_authors migration — so neither this read nor the
@@ -157,58 +181,13 @@ function start(roomId: string, kind: string): () => void {
       (payload) => {
         // The raw table row. `user_id` is null for every lounge message now — the column
         // holds nothing there, so this payload cannot carry the alias away with it.
-        const row = payload.new as {
-          id: string
-          room_id: string
-          user_id: string | null
-          author_name: string
-          body: string
-          created_at: string
-        }
-        const t = threads.get(roomId)
-        if (!t) return
-        // Resolve the username the way the RPC would, from authors already loaded for THIS
-        // room, rather than trusting anything in the payload. Guarded on a non-null id:
-        // matching null against null would pair a lounge message with the first other
-        // lounge message in the list, which is the exact link this is meant to prevent.
-        const known = row.user_id
-          ? t.state.msgs.find((x) => x.author_user_id === row.user_id)
-          : null
-        add(roomId, {
-          id: row.id,
-          room_id: row.room_id,
-          author_user_id: known ? row.user_id : null,
-          author_name: row.author_name,
-          author_username: known?.author_username ?? null,
-          // A lounge echo of your OWN message has no id to match, so it can't be recognised
-          // as yours here — send() already added it with mine:true, and this dedupes by id.
-          mine: !!row.user_id && row.user_id === me,
-          body: row.body,
-          created_at: row.created_at,
-        })
-        /**
-         * A song may have arrived with it, so the room's songs are asked again.
-         *
-         * ⚠️ THE PREFIX IS A CHEAP FILTER, NEVER THE ANSWER. Every song's message begins `🎵 `
-         * (send_chat_song writes it), so a message that does not cannot be one and costs nothing;
-         * a message that does is only a song if `chat_songs_in` says so, because anybody can type
-         * the same text. The message and its song are written in one transaction and realtime
-         * delivers after the commit, so the song is there to be found.
-         */
-        if (typeof row.body === 'string' && row.body.startsWith('🎵 ')) askSongs(roomId)
-        /**
-         * Somebody is looking at it, so keep it read. The bell reloads off this same INSERT,
-         * so without announcing after the write lands it races us and badges a room you are
-         * actively reading — with nothing left to re-read and clear it.
-         *
-         * ⚠️ ONLY WHILE SOMEBODY IS LOOKING. The call anchor follows a call's conversation the
-         * whole time you are in the call, panel open or not, so it can tell you a message
-         * arrived. Marking read on arrival for THAT watcher would clear the unread of a
-         * message nobody has seen — the bell would go quiet about exactly the thing the
-         * anchor's own badge is announcing.
-         */
-        if (t.viewers > 0)
-          void sb.rpc('mark_room_read', { p_room: row.room_id }).then(() => notificationsChanged())
+        const row = payload.new as Row
+        if (row.user_id && unsure && !again)
+          again = whoAmI().finally(() => {
+            again = null
+          })
+        if (!again) return take(row)
+        void again.then(() => live && take(row))
       },
     )
     .subscribe((status, err) => {
@@ -217,6 +196,51 @@ function start(roomId: string, kind: string): () => void {
           `[realtime] chat:<room>: ${status}${err ? ` — ${err.message}` : ''} (not live)`,
         )
     })
+
+  function take(row: Row) {
+    const t = threads.get(roomId)
+    if (!t) return
+    // Resolve the username the way the RPC would, from authors already loaded for THIS
+    // room, rather than trusting anything in the payload. Guarded on a non-null id:
+    // matching null against null would pair a lounge message with the first other
+    // lounge message in the list, which is the exact link this is meant to prevent.
+    const known = row.user_id ? t.state.msgs.find((x) => x.author_user_id === row.user_id) : null
+    add(roomId, {
+      id: row.id,
+      room_id: row.room_id,
+      author_user_id: known ? row.user_id : null,
+      author_name: row.author_name,
+      author_username: known?.author_username ?? null,
+      // A lounge echo of your OWN message has no id to match, so it can't be recognised
+      // as yours here — send() already added it with mine:true, and this dedupes by id.
+      mine: !!row.user_id && row.user_id === me,
+      body: row.body,
+      created_at: row.created_at,
+    })
+    /**
+     * A song may have arrived with it, so the room's songs are asked again.
+     *
+     * ⚠️ THE PREFIX IS A CHEAP FILTER, NEVER THE ANSWER. Every song's message begins `🎵 `
+     * (send_chat_song writes it), so a message that does not cannot be one and costs nothing;
+     * a message that does is only a song if `chat_songs_in` says so, because anybody can type
+     * the same text. The message and its song are written in one transaction and realtime
+     * delivers after the commit, so the song is there to be found.
+     */
+    if (typeof row.body === 'string' && row.body.startsWith('🎵 ')) askSongs(roomId)
+    /**
+     * Somebody is looking at it, so keep it read. The bell reloads off this same INSERT,
+     * so without announcing after the write lands it races us and badges a room you are
+     * actively reading — with nothing left to re-read and clear it.
+     *
+     * ⚠️ ONLY WHILE SOMEBODY IS LOOKING. The call anchor follows a call's conversation the
+     * whole time you are in the call, panel open or not, so it can tell you a message
+     * arrived. Marking read on arrival for THAT watcher would clear the unread of a
+     * message nobody has seen — the bell would go quiet about exactly the thing the
+     * anchor's own badge is announcing.
+     */
+    if (t.viewers > 0)
+      void sb.rpc('mark_room_read', { p_room: row.room_id }).then(() => notificationsChanged())
+  }
   return () => {
     live = false
     void sb.removeChannel(ch)

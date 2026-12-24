@@ -55,7 +55,8 @@ export function CubeDemo() {
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
      the cube over whatever else was showing; leaving it puts the toy back as it was. A mark
-     shows at once and waits for Send; the server places it and the cube comes back. */
+     shows at once and goes, as it does on the call's table; the server places it and the cube
+     comes back. */
   const lm = useLabMatch('cube')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()

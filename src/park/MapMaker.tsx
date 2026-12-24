@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { ArtThumb } from '../draw/ArtThumb'
+import { DraftOffer } from '../drafts/DraftOffer'
+import { useKeptDraft } from '../drafts/useKeptDraft'
 import { gallery, subscribeGallery } from '../draw/gallery'
 import {
   loopFrames,
@@ -9,9 +19,12 @@ import {
   type Stroke,
   type Tool,
 } from '../draw/strokes'
+import type { Read } from '../lib/read'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { MapGuide } from './MapGuide'
 import {
   fetchMyMap,
+  heldAs,
   myPublished,
   saveMapToAccount,
   signedIn,
@@ -21,6 +34,7 @@ import {
 import {
   cropToInk,
   MAX_PIECES,
+  readMapDoc,
   worldOf,
   type Door,
   type Life,
@@ -272,6 +286,29 @@ const MAX_POINTS = 400
  */
 const MAX_GROUND = 800
 
+/**
+ * Whether a list already has a map that keeping under this name would replace.
+ *
+ * The name as keeping files it — trimmed, and "Map" when blank, see `doc` — and in either case,
+ * which is this browser's rule (saveMap). The account's is exact, so asking it this way says
+ * Replace once or twice when it would not have, which is the side to be wrong on.
+ */
+const keyOf = (name: string) => (name.trim() || 'Map').toLowerCase()
+const named = <T extends { name: string }>(list: readonly T[], name: string) =>
+  list.filter((m) => m.name.toLowerCase() === keyOf(name))
+const holds = (list: readonly { name: string }[], name: string) => named(list, name).length > 0
+
+/**
+ * Which copy the account holds under a name: its rows' ids and write times. Every write stamps
+ * `updated_at` afresh, so a write from anywhere — another device, this page — is a different answer
+ * here, and the same answer means nobody has written that name since.
+ */
+const copyOf = (rows: readonly PublishedMap[]) =>
+  rows
+    .map((r) => `${r.id} ${r.updated_at}`)
+    .sort()
+    .join(',')
+
 export function MapMaker() {
   const kept = useSyncExternalStore(subscribeGallery, gallery, gallery)
   /** the maps already kept, live — so one saved here is in this list without a reload */
@@ -288,38 +325,102 @@ export function MapMaker() {
   const [scatter, setScatter] = useState(true)
   const [said, setSaid] = useState<string | null>(null)
   /**
-   * Which of my maps are on the account, so other people can walk into them.
-   *
-   * ⚠️ PUBLISHING IS A SEPARATE PRESS FROM KEEPING, and deliberately so. A map you made is yours
-   * and local; a published one is a copy other people can fetch and stand in. Rolling the two
-   * into one button would mean every doodle you saved became something somebody could walk into,
-   * which is the one thing worse than a map that is not shared.
-   *
-   * ⚠️ AND IT IS ASKED FOR ONCE, NOT WATCHED. Nothing else changes this list — only the two
-   * buttons below — so a subscription would be a socket for news that always comes from here.
+   * A Keep still out: the button stays down until it is answered, as the park's Share does with
+   * parksBusy. ⚠️ A SECOND PRESS INSIDE THE FIRST ONE'S ROUND TRIPS READ THE SAME LIST, so it wrote
+   * expecting the same copy, was refused as lost over the first press's own write, and finished
+   * last — "Not kept — changed just now" about a map that was kept, and "a reload offers it back"
+   * with the draft already cleared (found in review).
    */
+  const [keeping, setKeeping] = useState(false)
   /**
    * What is on the account, which is not the same list as what is in this browser.
    *
    * ⚠️ THE DIFFERENCE IS THE WHOLE POINT OF THE ACCOUNT. A map made on a phone, or made here
    * before this browser ran out of room, exists and is not in localStorage — and before this it
    * was invisible, which made the account look like it had lost it.
+   *
+   * ⚠️ AND IT IS ASKED, NOT WATCHED — SO IT IS A HINT, NEVER THE CHECK. It is read on mount, by
+   * Retry and ✕, and by every Keep. Another device changes it whenever somebody keeps a map there,
+   * and nothing here hears that; so what it says can be hours old in an editor left open, and the
+   * button's word is drawn from it while Keep asks again at the press before writing (see keep).
    */
-  const [shared, setShared] = useState<PublishedMap[] | null>(null)
+  /* ⚠️ and a failed read stays one, said with Retry — it was `[]`, which drew an account that
+     had eaten every map on it (the Supabase failure audit, mapsCloud.ts:132). `null` is "not
+     answered yet", and neither is read as "nothing there". */
+  const [shared, setShared] = useState<Read<PublishedMap[]> | null>(null)
+  const [sharedRetrying, setSharedRetrying] = useState(false)
+  /**
+   * The account's copy of a name that a press may replace without asking: `copyOf` its rows, as
+   * read. Set when this page wrote it, when it was opened from the account, or when a press has
+   * just said the account holds it — and good only while the account still answers the same, so a
+   * write from anywhere else since makes the next press ask again. See keep.
+   *
+   * ⚠️ ONE PER NAME, BY `keyOf` — a Map, so a map called "constructor" is not a record somebody
+   * already holds. It was a single slot, so keeping this board as "Pond", or a press asking about
+   * "Lake", overwrote the record of the "Garden" it was opened from; renamed back, the board had
+   * no record for its own name and the list's copy — a phone's by then — was gone over unasked
+   * (found in review). Only openDoc empties it: a different board is a different copy.
+   * `''` is a record of a copy nobody knows, which matches nothing, so the next press asks once.
+   */
+  const [agreed, setAgreed] = useState<ReadonlyMap<string, string>>(() => new Map())
+  const agree = (key: string, copy: string) => setAgreed((a) => new Map(a).set(key, copy))
+  /**
+   * ⚠️ WHICH BOARD AN AGREEMENT WAS EARNED FOR — bumped by every openDoc. A press sets its
+   * agreement after a round trip, and a board opened inside that trip is a different copy: the
+   * read after a too-big write said "an older copy is still in this browser", and opening that
+   * copy before the read came back let the agreement earned by the big board replace the
+   * account's newer map from the old one, with no confirming press (found in review).
+   */
+  const board = useRef(0)
   /** undefined until asked — "signed out" and "haven't looked" are different answers */
   const [signedInNow, setSignedInNow] = useState<boolean | undefined>(undefined)
   const [pulling, setPulling] = useState<string | null>(null)
+  /**
+   * The kept map whose ✕ is asking, by id. ⚠️ ONE PRESS DELETED A MAP BY NAME, from this browser
+   * and — signed in — from the account too, and neither is a copy anything can put back: this
+   * browser's may be the only one there is, and the account's may be a different map of that name
+   * kept on a phone, which this page has never read. An undo could restore at most the half it
+   * holds, so the ✕ asks instead, naming where it goes from.
+   */
+  const [binAsk, setBinAsk] = useState<string | null>(null)
+  /* Keep it hands focus back to the ✕ that asked, rather than to the page */
+  const binOpener = useRef<HTMLButtonElement>(null)
+  /**
+   * The account map, by name, that asks before it opens — one this browser has a map of the same
+   * name as. ⚠️ THAT ROW WAS HIDDEN, and hiding was what kept this browser's copy safe: opened from
+   * the account, the board is the account's copy and Keep may replace it there without asking
+   * (`agree`), and keeping writes this browser's copy of the name as well. The two may be
+   * different maps — one kept signed out, or before a phone kept that name — so the row is shown,
+   * marked, and its press says what keeping it here would replace before it opens anything.
+   *
+   * ⚠️ "THE SAME NAME" HERE IS KEEPING'S, NOT THE MARK'S (found in review). The mark is exact, but
+   * saveMap files a name in either case, so "Garden" opened from the account and kept goes over
+   * this browser's "garden" just the same. Asked by the exact rule, that row opened at the first
+   * press and the replace it exists to warn about went through unasked — so the question is
+   * asked by `holds`, the rule that does the replacing.
+   */
+  const [twinAsk, setTwinAsk] = useState<string | null>(null)
+  const twinOpener = useRef<HTMLButtonElement>(null)
+  /**
+   * Who is signed in, then the account's list for them. ⚠️ "Could not tell" is a FAILED READ of
+   * that list, said with Retry — it stopped here, so the list never drew and nothing said why,
+   * which is the silence the alert exists for (found in review). The last answer about who you are
+   * stands, as at the press.
+   */
+  const askAccount = useCallback(async (): Promise<Read<PublishedMap[]> | null> => {
+    const yes = await signedIn()
+    if (yes === null)
+      return { ok: false, why: 'Couldn’t check that you’re signed in.', transient: true }
+    setSignedInNow(yes)
+    return yes ? myPublished() : null
+  }, [])
   useEffect(() => {
     let gone = false
-    void signedIn().then((yes) => {
-      if (gone) return
-      setSignedInNow(yes)
-      if (yes) void myPublished().then((rows) => !gone && setShared(rows))
-    })
+    void askAccount().then((r) => !gone && setShared(r))
     return () => {
       gone = true
     }
-  }, [])
+  }, [askAccount])
   const wide = outBy(fat)
 
   /** stamping things down, drawing the ground under them, or saying where you arrive */
@@ -510,6 +611,53 @@ export function MapMaker() {
         : null,
     [name, palette, pieces, inkDoc, spawn, block, doors],
   )
+
+  /** Put a whole map on the board to work on — a kept one, or an unsaved one brought back. */
+  const openDoc = (d: MapDoc) => {
+    setName(d.name)
+    setPalette(d.palette)
+    setPieces(d.pieces)
+    setGround(d.ground?.strokes ?? [])
+    setSpawn(d.spawn)
+    cells.current = readZone(d.block) ?? blankZone()
+    setBlockTick((n) => n + 1)
+    setDoors(d.doors)
+    /* ⚠️ a different map is a different history. Keeping it would let Undo put a piece of the
+       last map into this one, which is the worst thing an undo can do: quietly mix two
+       documents. */
+    setHist(emptyHistory<Step>())
+    setErasing(false)
+    board.current++
+    /* ⚠️ and a different map is a different copy: whatever a press had agreed to replace on the
+       account was agreed about the last board. A copy from this browser is never the account's
+       on its own say-so — see keep — so only the account's own door sets it again. */
+    setAgreed(new Map())
+  }
+
+  /**
+   * ⚠️ THE MAP BEING MADE OUTLIVES A RELOAD AND ✕ CLOSE (drafts/useKeptDraft). It was React state
+   * here and nothing else until ⬇ Keep, so closing the maker, leaving Paint, a reload or a
+   * pull-down on a phone threw a map away — the way a whole minion was lost in this same room on
+   * 27 Nov 2026. It goes through readMapDoc on the way back, the reader a stranger's map comes
+   * through, and is offered rather than put back because it replaces the board.
+   */
+  const wip = useKeptDraft<MapDoc | null>({
+    kind: 'map',
+    value: doc,
+    isEmpty: (d) => !d,
+    parse: readMapDoc,
+    restore: (d) => {
+      if (!d) return
+      openDoc(d)
+      /* ⚠️ A COPY NOBODY KNOWS, not no record (found in review). The draft holds the map and not
+         where it came from — one opened from the account and edited is exactly what it carries
+         across a reload — and with no record, the list read on the way in, showing a phone's
+         newer copy by then, counted as one the press may go over. So the first press asks. */
+      agree(keyOf(d.name), '')
+      setSaid(`Brought back "${d.name}", not kept yet.`)
+    },
+    offer: true,
+  })
   /**
    * ⚠️ THE PARK IS THE SIZE IT IS, AND THIS SAID OTHERWISE. It read out worldOf — how
    * big a world would hold everything placed — as though that were the size you get, so
@@ -1221,37 +1369,195 @@ export function MapMaker() {
    *
    * ⚠️ SIGNED OUT IT IS THE OLD RULE EXACTLY, because then the browser IS the only copy and a
    * refusal is the honest answer. Nothing silently loses a map either way.
+   *
+   * ⚠️ AND SIGNED IN IT NEVER WRITES BY NAME ON THE STRENGTH OF A FAILED, MISSING OR STALE READ.
+   * park_map_put replaced by name and checked nothing about which copy it replaced, so a map kept
+   * on a phone was overwritten from a laptop by a press that said Keep and a sentence that said
+   * `Kept "Map".` So EVERY signed-in press asks park_map_mine first — one round trip — because the
+   * list on screen is only as new as the last time this page asked, and another device keeps maps
+   * whenever it likes:
+   *   - it fails: nothing is written ANYWHERE, and it says so. Not even a copy here: one made on a
+   *     check that never happened turned the button to Replace for a reason nobody checked, and
+   *     would mark an account map of that name "also in this browser" about what may be a
+   *     different map. The board is not lost — the draft (useKeptDraft) holds unkept work until
+   *     something is kept, through a reload too.
+   *   - it lists the name, and this press was not already agreed to replace THAT copy: nothing is
+   *     written anywhere (a copy here would mark the account's as this browser's too), the
+   *     answer is stored so the button turns to Replace, and it says what the account holds.
+   *   - otherwise it writes, both copies.
+   *
+   * ⚠️ AND A REPLACE THIS BROWSER'S COPY EARNED IS NOT A REPLACE ON THE ACCOUNT. Maps do not sync,
+   * so "Garden" here and "Garden" there may be two different maps — a phone's newer one, or the
+   * one this browser was too small to hold — and the list that shows the account's can say only
+   * that the name is in both places, never that they are one map. A press may replace the
+   * account's copy without asking only when the page knows that copy: it wrote it, it opened it
+   * from the account, or the button said Replace because of the account's list alone and the
+   * account still answers the same. Otherwise the first press says so and the button reads
+   * "Replace it on your account too";
+   * the second press writes, if nobody else has written that name in between.
+   * Why a press and not a cleverer check: the only way to know two copies are the same map is to
+   * fetch the account's — up to 2MB — on every Keep, and the cost of being wrong is somebody's
+   * map. So opening your own map, editing and keeping costs one extra press, once per opening, and
+   * only when the account holds that name too; keeping again after that costs nothing.
+   *
+   * ⚠️ AND THE TWO ROUND TRIPS EITHER SIDE OF THE WRITE ARE CLOSED BY THE SERVER, the only place
+   * they can be. Between the ask and the write, a phone's Keep of the same name was gone over at
+   * once; between the write and the read after it, a phone's Keep was what that read saw, recorded
+   * as this page's own copy, and gone over at the next press instead (found in review). park_map_put
+   * kept the row id and answered with nothing, so nothing here could tell the two copies apart.
+   * The write now names the copy the press read (heldAs: the list's own stamp for exactly this
+   * name, or none), and park_map_put_expecting refuses it over any other as LOST: nothing is
+   * written anywhere, and the press says the account's copy changed, as the ask does. It answers
+   * with the stamp it wrote, so the read after it counts as this page's copy only when it shows
+   * that stamp; otherwise the next press asks once.
    */
+  /**
+   * What the button says. It is drawn from the lists as last read, so it is a forecast: the press
+   * is what checks.
+   */
+  const label = (n: string) => {
+    const here = holds(mine, n)
+    const there = shared?.ok ? named(shared.data, n) : []
+    if (!here && !there.length) return '⬇ Keep the map'
+    if (here && there.length && agreed.get(keyOf(n)) === copyOf(there))
+      return '⬇ Replace it on your account too'
+    return '⬇ Replace that map'
+  }
   const keep = () => {
+    if (keeping) return
     if (!doc) return setSaid('Put something on it first.')
-    const local = saveMap(doc)
+    /* ⚠️ THE MAP AS IT WAS WHEN KEEP WAS PRESSED, which is what both copies store. The account
+       answers after a round trip, and anything placed meanwhile is NOT in either copy — so that,
+       not the board when the answer comes, is what markSaved is told (found in review). */
+    const saving = doc
+    const unkept = wip.unsaved
+    const key = keyOf(saving.name)
+    const here = holds(mine, saving.name)
+    /* the account's copies this press may replace: one already agreed, and the one the button
+       said Replace for when only the account's list held the name — which the person was shown,
+       listed below under "On your account" */
+    const listed = shared?.ok ? named(shared.data, saving.name) : []
+    /* the board this press is about — an agreement it earns is set only while it is still up */
+    const asOf = board.current
+    /* ⚠️ THE LIST'S COPY ONLY WHERE THE PAGE HAS NO RECORD OF ITS OWN for that name. A board
+       fetched or kept from here knows which copy it is; read again after a phone kept the name,
+       the list's copy was the phone's, and counting it let the press go over it unasked (found
+       in review). With an agreement, a different copy is "changed since", which asks. */
+    const mayReplace = [
+      agreed.get(key) ?? null,
+      !here && listed.length && !agreed.has(key) ? copyOf(listed) : null,
+    ]
+    setKeeping(true)
     void (async () => {
       /**
-       * ⚠️ ASKED AGAIN IF THE ANSWER HAS NOT ARRIVED. `signedInNow` starts undefined and is
-       * filled by a round trip on mount — so pressing Keep in the first moment after the page
-       * loads would read "not signed in" and quietly save to the browser only, which is the
-       * exact failure this whole change exists to remove. Undefined means "do not know", and
-       * the honest response to not knowing is to find out.
+       * ⚠️ ASKED AT EVERY PRESS, NOT TAKEN FROM MOUNT. The mount's answer is a round trip late in
+       * the first moment after the page loads — read as "not signed in", that quietly saved to the
+       * browser only, the exact failure this whole change exists to remove — and it is stale for
+       * the rest of the page's life: a sign-out in another tab left every press asking the
+       * account as nobody and saying "Not kept… Press again" about a press that could never work,
+       * and a sign-in elsewhere left every press saving to the browser only (found in review).
+       *
+       * ⚠️ AND "COULD NOT TELL" IS A FAILED ASK, NOT A SIGN-OUT. It is mostly a local read, but
+       * with the token expired it is a network refresh, and one that fails answers no session —
+       * read as signed out, that saved to this browser only and said Kept (found in review). So it
+       * writes nothing anywhere, like a failed park_map_mine below, and the last answer stands.
        */
-      const yes = signedInNow ?? (await signedIn())
-      const cloud = yes ? await saveMapToAccount(doc) : null
+      const yes = await signedIn()
+      if (yes === null)
+        return setSaid(
+          `Not kept — couldn’t check that you’re signed in.${unkept ? ' It is still on this board, and a reload offers it back.' : ''} Press again to try.`,
+        )
+      setSignedInNow(yes)
+      /* the account's stamp for exactly this name as the press read it, or none: the one copy the
+         write below may replace, and the server refuses it over any other */
+      let replacing: string | null = null
+      /* the account, asked at the press — every press, see the note above */
+      if (yes) {
+        const now = await myPublished()
+        setShared(now)
+        /* ⚠️ "a reload offers it back" only while the board holds unkept work: the draft is
+           dropped once the board is what was last kept or opened, and then nothing is at risk */
+        if (!now.ok)
+          return setSaid(
+            `Not kept — couldn’t check the maps on your account.${unkept ? ' It is still on this board, and a reload offers it back.' : ''} Press again to try.`,
+          )
+        const there = named(now.data, saving.name)
+        const copy = copyOf(there)
+        if (there.length && !mayReplace.includes(copy)) {
+          /* nothing written anywhere; the next press may replace this copy, and only this one —
+             if this is still the board it was asked about */
+          if (board.current === asOf) agree(key, copy)
+          return setSaid(
+            mayReplace.some(Boolean)
+              ? `"${saving.name}" on your account has changed since this page read it. Press again to replace it.`
+              : here
+                ? `Your account has a map called "${saving.name}" too, which may not be this one. Press again to replace it there as well.`
+                : `Your account already has a map called "${saving.name}". Press again to replace it, or rename this one.`,
+          )
+        }
+        replacing = heldAs(now.data, saving.name)
+      }
+      /* ⚠️ THE ACCOUNT FIRST, THEN THIS BROWSER, because a write the account refuses as lost writes
+         nothing here either: a copy here would hide the account's newer one from the list that
+         fetches it, the rule the ask above keeps, met one round trip later. The board is not lost —
+         the draft holds unkept work, through a reload too. */
+      const cloud = yes ? await saveMapToAccount(saving, replacing) : null
+      if (cloud && !cloud.ok && cloud.lost) {
+        const after = await myPublished()
+        setShared(after)
+        /* the copy just read is the one the next press may replace, as after the ask above */
+        if (board.current === asOf)
+          agree(key, after.ok ? copyOf(named(after.data, saving.name)) : '')
+        const offered = unkept ? ' It is still on this board, and a reload offers it back.' : ''
+        return setSaid(
+          cloud.held === null
+            ? `Not kept — "${saving.name}" was deleted from your account just now.${offered} Press again to keep it there.`
+            : `Not kept — "${saving.name}" on your account changed just now.${offered} Press again to replace it.`,
+        )
+      }
+      const local = saveMap(saving)
+      if (cloud?.ok || local) wip.markSaved(saving)
       if (cloud?.ok) {
         /* ⚠️ it is safe at this point whatever the browser did, so the sentence says the thing
-           that is true rather than the thing that happened most recently */
+           that is true rather than the thing that happened most recently. And when this browser
+           refused it for its size, an older copy of that name may still be here — it is not
+           this page's to delete, but "not stored here" would be false about it */
+        const notHere = holds(parkMaps(), saving.name)
+          ? 'It is too big for this browser, which still has an older copy.'
+          : bytes > MAP_LIMIT.bytes
+            ? 'It is too big for this browser, so it is not stored here.'
+            : 'This browser is full, so it is not stored here.'
         setSaid(
-          local
-            ? `Kept "${doc.name}".`
-            : `Kept "${doc.name}" on your account. This browser is full, so it is not stored here.`,
+          local ? `Kept "${saving.name}".` : `Kept "${saving.name}" on your account. ${notHere}`,
         )
+        /* ⚠️ AND THE LIST IS TOLD, because it was read before this write and would otherwise
+           say Keep for a name the account now holds — the browser-full case, where `mine` does
+           not have it either. The copy it now names is taken as this page's own — so the next
+           press may replace it without asking — only when it carries the stamp this write
+           answered with. Another device's Keep inside this round trip carries its own, and is
+           asked about. A failed re-read is said, and the next press asks. */
+        const after = await myPublished()
+        setShared(after)
+        /* ⚠️ A FAILED READ-BACK STILL LEAVES A RECORD, of a copy nobody knows (''). Cleared, the
+           list's copy of the name counted for the next press — and a Retry after a phone kept
+           that name made the phone's copy the list's, which was then written over unasked
+           (found in review). An unknown copy matches nothing, so the next press asks once. */
+        if (board.current === asOf)
+          agree(
+            key,
+            after.ok && heldAs(after.data, saving.name) === cloud.at
+              ? copyOf(named(after.data, saving.name))
+              : '',
+          )
         return
       }
       if (local) {
-        setSaid(cloud ? `Kept "${doc.name}" here — ${cloud.why}` : `Kept "${doc.name}".`)
+        setSaid(cloud ? `Kept "${saving.name}" here — ${cloud.why}` : `Kept "${saving.name}".`)
         return
       }
       /* nowhere took it: say which wall was hit, and which part is heavy — see biggestPart */
       if (bytes > MAP_LIMIT.bytes) {
-        const worst = biggestPart(doc)
+        const worst = biggestPart(saving)
         const over = `Too big for this browser — ${Math.round(bytes / 1024)}KB of ${Math.round(MAP_LIMIT.bytes / 1024)}KB.`
         const why = cloud ? ` ${cloud.why}` : ' Sign in and it will be kept on your account.'
         return setSaid(
@@ -1262,10 +1568,28 @@ export function MapMaker() {
       }
       if (mapsFull()) return setSaid('No room for another map in this browser — delete one.')
       setSaid(cloud ? cloud.why : 'That could not be kept.')
-    })()
+    })().finally(() => setKeeping(false))
   }
 
   const drawing = mode === 'draw'
+
+  /**
+   * ⚠️ ONLY THE QUESTION UNTIL IT IS ANSWERED. While a draft is offered nothing new is kept — or
+   * the empty board would write over the thing being offered — so a maker left usable under the
+   * card let somebody build a map no reload would bring back, and then Bring it back replaced it
+   * without asking (found in review). One press either way, and the maker is back.
+   */
+  if (wip.offered)
+    return (
+      <section className="card map-maker">
+        <DraftOffer
+          draft={wip.offered}
+          what="map"
+          onBringBack={wip.bringBack}
+          onStartFresh={wip.startFresh}
+        />
+      </section>
+    )
 
   return (
     <section className="card map-maker">
@@ -1283,11 +1607,14 @@ export function MapMaker() {
         />
         {/* ⚠️ IT SAYS WHICH IT IS. Keeping under a name already taken REPLACES it — the rule
             the gallery and the minions share — and a button that said "keep" either way would
-            be the only warning somebody got that their other map had gone. */}
-        <button className="btn" onClick={keep} disabled={!doc}>
-          {mine.some((m) => m.name.toLowerCase() === (name.trim() || 'Map').toLowerCase())
-            ? '⬇ Replace that map'
-            : '⬇ Keep the map'}
+            be the only warning somebody got that their other map had gone.
+            ⚠️ TAKEN ON THE ACCOUNT COUNTS, because keeping there replaces by name too. This
+            asked only this browser, so a map kept on another device — listed further down, under
+            "On your account" — was replaced by a press that said Keep. The lists it is drawn
+            from can be old or unanswered, so it is a forecast and keep asks at every press; and
+            "on your account too" is said only once the page knows which copy that is — see keep. */}
+        <button className="btn" onClick={keep} disabled={!doc || keeping}>
+          {label(name)}
         </button>
         {/* ⚠️ ALWAYS THERE, IN EVERY MODE, and next to the field rather than inside a
             tool row. Zoom is not a property of the brush you are holding; it is where you are
@@ -1506,7 +1833,9 @@ export function MapMaker() {
             <span className="muted map-size-say">{say(zfat)}</span>
           </label>
           <button
-            className="btn"
+            /* ghost: an action in a row whose other two buttons are a choice, where a solid fill
+               now means "the one chosen" — solid, it would read as a third option, switched on */
+            className="btn btn-ghost"
             disabled={!block}
             onClick={() => {
               /* ⚠️ it was one-way too, like everything here that is not a ground stroke */
@@ -1664,12 +1993,15 @@ export function MapMaker() {
             >
               ✧ Scatter
             </button>
+            {/* a switch for the mode you turn on: "✕ Taking things off" named the mode you were
+                in, a state rather than what pressing does, so the name stays put and pressed
+                says whether. Hollow is placing, filled is taking off. */}
             <button
               className={'btn' + (erasing ? ' is-on' : '')}
               aria-pressed={erasing}
               onClick={() => setErasing((v) => !v)}
             >
-              {erasing ? '✕ Taking things off' : '✕ Take things off'}
+              ✕ Take things off
             </button>
           </div>
         </>
@@ -1766,93 +2098,191 @@ export function MapMaker() {
             {mine.length} of {MAP_LIMIT.items} kept
           </span>
           {mine.map((m) => (
-            <span key={m.id} className="map-kept-one">
-              <button
-                className="map-kept-open"
-                title={`Work on ${m.name}`}
-                onClick={() => {
-                  setName(m.doc.name)
-                  setPalette(m.doc.palette)
-                  setPieces(m.doc.pieces)
-                  setGround(m.doc.ground?.strokes ?? [])
-                  setSpawn(m.doc.spawn)
-                  cells.current = readZone(m.doc.block) ?? blankZone()
-                  setBlockTick((n) => n + 1)
-                  setDoors(m.doc.doors)
-                  /* ⚠️ a different map is a different history. Keeping it would let Undo put a
-                     piece of the last map into this one, which is the worst thing an undo can
-                     do: quietly mix two documents. */
-                  setHist(emptyHistory<Step>())
-                  setErasing(false)
-                  setSaid(`Working on "${m.doc.name}".`)
-                }}
-              >
-                🗺 {m.name}
-                <span className="muted"> · {m.doc.pieces.length}</span>
-              </button>
-              {/* ⚠️ THE SHARE TOGGLE IS GONE, because every map is on the account the moment it is
-                  kept — see the note on keep. It used to mean "put a copy where others can reach
-                  it", which was storage and sharing rolled into one press; sharing is opening a
-                  park on it, which lives in the park. A button whose state nothing reads is a
-                  button that teaches the wrong model. */}
-              <button
-                className="map-kept-bin"
-                aria-label={`Delete ${m.name}`}
-                title={`Delete ${m.name}`}
-                onClick={() => {
-                  /* ⚠️ BOTH COPIES, because there are two now. Deleting only the local one would
-                     leave it on the account to reappear the next time this browser syncs, which
-                     reads as a delete button that does not work. */
-                  removeMap(m.id)
-                  setSaid(`Deleted "${m.name}".`)
-                  if (signedInNow)
-                    void unpublishMap(m.name).then(async () => setShared(await myPublished()))
-                }}
-              >
-                ✕
-              </button>
-            </span>
+            <Fragment key={m.id}>
+              <span className="map-kept-one">
+                <button
+                  className="map-kept-open"
+                  title={`Work on ${m.name}`}
+                  onClick={() => {
+                    /* ⚠️ it replaces the board, and what is on it may be the only copy */
+                    if (
+                      wip.unsaved &&
+                      !window.confirm(`Open "${m.name}" instead of the map you have not kept?`)
+                    )
+                      return
+                    openDoc(m.doc)
+                    /* a kept map, so not unsaved until it is changed */
+                    wip.markSaved()
+                    setSaid(`Working on "${m.doc.name}".`)
+                  }}
+                >
+                  🗺 {m.name}
+                  <span className="muted"> · {m.doc.pieces.length}</span>
+                </button>
+                {/* ⚠️ THE SHARE TOGGLE IS GONE, because every map is on the account the moment it
+                    is kept — see the note on keep. It used to mean "put a copy where others can
+                    reach it", which was storage and sharing rolled into one press; sharing is
+                    opening a park on it, which lives in the park. A button whose state nothing
+                    reads is a button that teaches the wrong model. */}
+                {/* the ✕ asks rather than deletes — see `binAsk` — and the question is the row
+                    under this one, so it is the next thing the keyboard reaches */}
+                <button
+                  ref={binAsk === m.id ? binOpener : undefined}
+                  className="map-kept-bin"
+                  aria-label={`Delete ${m.name}…`}
+                  title={`Delete ${m.name}`}
+                  aria-expanded={binAsk === m.id}
+                  onClick={() => setBinAsk((on) => (on === m.id ? null : m.id))}
+                >
+                  ✕
+                </button>
+              </span>
+              {binAsk === m.id && (
+                <span className="map-kept-ask" role="group" aria-label={`Delete “${m.name}”?`}>
+                  {/* where it goes from is what the press below does: the account only while
+                      this page knows somebody is signed in */}
+                  <span>
+                    <strong>
+                      {signedInNow
+                        ? `Delete “${m.name}” here and from your account?`
+                        : `Delete “${m.name}” from this browser?`}
+                    </strong>{' '}
+                    <span className="muted">There is no undo.</span>
+                  </span>
+                  <button
+                    className="btn btn-ghost is-danger"
+                    onClick={() => {
+                      setBinAsk(null)
+                      /* ⚠️ BOTH COPIES, because there are two now. Deleting only the local one
+                         would leave it on the account to reappear the next time this browser
+                         syncs, which reads as a delete button that does not work. */
+                      removeMap(m.id)
+                      setSaid(`Deleted "${m.name}".`)
+                      if (signedInNow)
+                        void unpublishMap(m.name).then(async () => setShared(await myPublished()))
+                    }}
+                  >
+                    Delete
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      setBinAsk(null)
+                      binOpener.current?.focus()
+                    }}
+                  >
+                    Keep it
+                  </button>
+                </span>
+              )}
+            </Fragment>
           ))}
         </div>
       )}
       {/* ⚠️ ON YOUR ACCOUNT BUT NOT IN THIS BROWSER. Listing only what localStorage holds made
           the other copies invisible, so an account that was holding a map perfectly well looked
           like it had eaten it. Pressing one fetches it and opens it for editing. */}
-      {!!shared?.some((r) => !mine.some((m) => m.name === r.name)) && (
+      {shared?.ok === false && (
+        <CouldNotLoad
+          what="the maps on your account"
+          retrying={sharedRetrying}
+          onRetry={() => {
+            setSharedRetrying(true)
+            void askAccount().then((r) => {
+              setShared(r)
+              setSharedRetrying(false)
+            })
+          }}
+        />
+      )}
+      {/* ⚠️ EVERY MAP ON THE ACCOUNT, and one this browser has by the same name MARKED rather
+          than left out (decided 4 Dec 2026). Left out, a map kept on a phone under a name this
+          browser also used could not be seen from here at all, which read as the account not
+          having it. ⚠️ The MARK is keeping's "same name", in either case, as the question a
+          press asks first already was (#531, decided 11 Dec): it was this list's own exact match,
+          so "pond" here and "Pond" there asked "Open it from your account?" about a map that was
+          not marked as being here at all. One rule for the mark and the question — see `twinAsk`. */}
+      {shared?.ok && shared.data.length > 0 && (
         <div className="map-kept">
-          <span className="muted map-count">On your account, not in this browser</span>
-          {shared
-            .filter((r) => !mine.some((m) => m.name === r.name))
-            .map((r) => (
-              <button
-                key={r.id}
-                className="map-kept-open"
-                disabled={pulling === r.name}
-                title={`Fetch "${r.name}" and work on it`}
-                onClick={() => {
-                  setPulling(r.name)
-                  void fetchMyMap(r.name).then((d) => {
-                    setPulling(null)
-                    if (!d) return setSaid(`Could not fetch "${r.name}".`)
-                    setName(d.name)
-                    setPalette(d.palette)
-                    setPieces(d.pieces)
-                    setGround(d.ground?.strokes ?? [])
-                    setSpawn(d.spawn)
-                    cells.current = readZone(d.block) ?? blankZone()
-                    setBlockTick((n) => n + 1)
-                    setDoors(d.doors)
-                    /* a different map is a different history — see the note on the list above */
-                    setHist(emptyHistory<Step>())
-                    setErasing(false)
-                    setSaid(`Working on "${d.name}".`)
-                  })
-                }}
-              >
-                ⤓ {r.name}
-                <span className="muted"> · {Math.round(r.bytes / 1024)}KB</span>
-              </button>
-            ))}
+          <span className="muted map-count">On your account</span>
+          {shared.data.map((r) => {
+            /* this browser's map that keeping this one would replace — saveMap's rule, so in
+               either case, and named as this browser has it */
+            const ours = named(mine, r.name).at(0)
+            const twin = ours !== undefined
+            /* the existing door, unchanged: fetch it and put it on the board */
+            const open = () => {
+              /* the same door as a kept map: it replaces the board, so it asks first */
+              if (
+                wip.unsaved &&
+                !window.confirm(`Open "${r.name}" instead of the map you have not kept?`)
+              )
+                return
+              setPulling(r.name)
+              /* the copy this list said the account held: what the board now IS, so Keep may
+                 replace it without asking — unless the account answers differently by then */
+              const copy = copyOf(named(shared.data, r.name))
+              void fetchMyMap(r.name).then((d) => {
+                setPulling(null)
+                if (!d) return setSaid(`Could not fetch "${r.name}".`)
+                openDoc(d)
+                agree(keyOf(r.name), copy)
+                /* a kept map, so not unsaved until it is changed */
+                wip.markSaved()
+                setSaid(`Working on "${d.name}".`)
+              })
+            }
+            return (
+              <Fragment key={r.id}>
+                <button
+                  ref={twinAsk === r.name ? twinOpener : undefined}
+                  className="map-kept-open"
+                  disabled={pulling === r.name}
+                  title={`Fetch "${r.name}" and work on it`}
+                  aria-expanded={ours ? twinAsk === r.name : undefined}
+                  onClick={() =>
+                    ours ? setTwinAsk((on) => (on === r.name ? null : r.name)) : open()
+                  }
+                >
+                  ⤓ {r.name}
+                  <span className="muted"> · {Math.round(r.bytes / 1024)}KB</span>
+                  {twin && <span className="muted"> · also in this browser</span>}
+                </button>
+                {ours && twinAsk === r.name && (
+                  <span
+                    className="map-kept-ask"
+                    role="group"
+                    aria-label={`Open “${r.name}” from your account?`}
+                  >
+                    <span>
+                      <strong>Open “{r.name}” from your account?</strong>{' '}
+                      <span className="muted">
+                        Keeping it then replaces the “{ours.name}” in this browser.
+                      </span>
+                    </span>
+                    <button
+                      className="btn btn-ghost"
+                      onClick={() => {
+                        setTwinAsk(null)
+                        open()
+                      }}
+                    >
+                      Open it
+                    </button>
+                    <button
+                      className="btn btn-ghost"
+                      onClick={() => {
+                        setTwinAsk(null)
+                        twinOpener.current?.focus()
+                      }}
+                    >
+                      Leave it
+                    </button>
+                  </span>
+                )}
+              </Fragment>
+            )
+          })}
         </div>
       )}
       <p className="muted map-note">

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getSupabaseClient } from '../finance/client'
 import { site } from '../config/site'
+import { finishSignup, PENDING } from '../auth/finishSignup'
 
 /**
  * ⚠️ THE SENDER IS NAMED, not "your host".
@@ -31,6 +32,8 @@ export function AcceptInvite() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
+  /** the reserved Snake name was asked for and not given — said on the welcome page */
+  const [claimFailed, setClaimFailed] = useState(false)
   const [needsConfirm, setNeedsConfirm] = useState(false)
 
   const [username, setUsername] = useState('')
@@ -64,6 +67,7 @@ export function AcceptInvite() {
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
+    if (!token) return
 
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
       setError('Username must be 3–20 characters: letters, numbers, or underscores only.')
@@ -78,36 +82,48 @@ export function AcceptInvite() {
       return
     }
 
+    /* ⚠️ OPTIONAL, AND BLANK IS NULL. A friend who only wants a handle leaves this empty, and
+       every place a name is shown falls back to @username — but only for a missing name: `??`
+       does not catch an empty string, and complete_member_signup writes what it is given. So the
+       blank is sent as null, never as ''. */
+    const shownAs = displayName.trim() || null
+
     setSubmitting(true)
     try {
+      /* ⚠️ WHAT FINISHING NEEDS GOES ON THE ACCOUNT, because with email confirmation on there is
+         no session yet and this page is not where joining finishes: the app's sign-in listener
+         is (auth/finishSignup.ts). Nothing else carried the token across that gap. */
       const { data: signUpData, error: signUpErr } = await sb.auth.signUp({
         email,
         password,
-        options: { data: { full_name: displayName } },
+        options: {
+          /* the name goes on the account only when one was given: a blank kept there would be
+             read back on the first sign-in after confirming, and '' is not "no name" */
+          data: {
+            ...(shownAs ? { full_name: shownAs } : {}),
+            [PENDING.token]: token,
+            [PENDING.username]: username,
+          },
+        },
       })
       if (signUpErr) throw signUpErr
 
       if (signUpData.session) {
-        // Email confirmation disabled — signed in immediately
-        const { error: rpcErr } = await sb.rpc('complete_member_signup', {
-          p_token: token,
-          p_username: username,
-          p_display_name: displayName,
-          p_contact_email: email,
+        // Email confirmation off — signed in already, so it finishes here, through the same
+        // step the sign-in listener uses: whichever asks first, it runs once.
+        const r = await finishSignup(sb, signUpData.session.user, {
+          token,
+          username,
+          displayName: shownAs,
+          email,
         })
-        if (rpcErr) throw rpcErr
-        // A leaderboard name was reserved for this member before they had an account (see
-        // player_registry). Claim it now so their existing Snake scores are theirs from the
-        // first sign-in, rather than sitting under a handle nobody owns. Best-effort: a
-        // failure here must never block finishing signup.
-        try {
-          await sb.rpc('claim_my_reserved_snake_name')
-        } catch {
-          /* nothing reserved, or it's already claimed */
-        }
+        if (r.outcome === 'refused') throw new Error(r.why)
+        // ⚠️ A failed claim is read, not swallowed: this page is never shown again, so the
+        // welcome says where to claim the reserved Snake name by hand.
+        if (r.outcome === 'done' && r.claimWhy) setClaimFailed(true)
         setDone(true)
       } else {
-        // Email confirmation is on — user must confirm before profile can be saved
+        // Email confirmation on — it finishes on the first sign-in after confirming
         setNeedsConfirm(true)
       }
     } catch (e: unknown) {
@@ -204,6 +220,14 @@ export function AcceptInvite() {
           Your account is set up and you&apos;re signed in — and you and {site.name} are already
           connected, so there is nobody to add before anything works.
         </p>
+        {/* "If", because a failed claim cannot say whether there was a name waiting: most people
+            never played Snake before joining, and the sentence must read right to them too */}
+        {claimFailed && (
+          <p className="muted">
+            If you played Snake before you had an account, those scores didn’t link to you. You can
+            claim them in Account.
+          </p>
+        )}
         {/* ⚠️ NOT "Go to The Circuit", which is where this used to send everybody. The Circuit
             is a fitness board, and a brand-new member's is empty — the first thing the site
             showed someone it had just let in was a blank grid of somebody else's hobby. Home is
@@ -267,18 +291,25 @@ export function AcceptInvite() {
           />
         </label>
 
-        <label style={{ display: 'grid', gap: 4 }}>
-          <span className="muted" style={{ fontSize: '0.82rem' }}>
-            Your name <span style={{ opacity: 0.5 }}>(what we call you)</span>
+        {/* the help sits outside the label, so the field's name stays "Display name (optional)"
+            and the sentence is read as its description */}
+        <div style={{ display: 'grid', gap: 4 }}>
+          <label style={{ display: 'grid', gap: 4 }}>
+            <span className="muted" style={{ fontSize: '0.82rem' }}>
+              Display name <span style={{ opacity: 0.5 }}>(optional)</span>
+            </span>
+            <input
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="e.g. your first name"
+              autoComplete="nickname"
+              aria-describedby="invite-display-help"
+            />
+          </label>
+          <span id="invite-display-help" className="muted" style={{ fontSize: '0.76rem' }}>
+            Shown on your profile and in chat. Leave it blank to go by your username.
           </span>
-          <input
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            required
-            placeholder="your first name"
-            autoComplete="given-name"
-          />
-        </label>
+        </div>
 
         <label style={{ display: 'grid', gap: 4 }}>
           <span className="muted" style={{ fontSize: '0.82rem' }}>
@@ -325,7 +356,7 @@ export function AcceptInvite() {
         <button
           className="btn"
           type="submit"
-          disabled={submitting || !username || !displayName || !email || !password || !confirm}
+          disabled={submitting || !username || !email || !password || !confirm}
           style={{
             background: 'var(--accent,#7c6af7)',
             color: 'var(--btn-text)',

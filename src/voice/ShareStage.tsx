@@ -120,7 +120,7 @@ export function ShareStage() {
         onClick={() => setHidden(false)}
         title="Show the shared screen again"
       >
-        🖥 {theirs.length + (mine ? 1 : 0)} sharing
+        🖥️ {theirs.length + (mine ? 1 : 0)} sharing
       </button>
     )
   }

@@ -4,8 +4,8 @@ import { useSyncExternalStore } from 'react'
  * "Open the call's chat", from anywhere on the page — and whether it is open, for the control
  * that asked.
  *
- * The panel belongs to the dock (CallDock.tsx keeps its three panels in one slot, so opening one
- * closes the rest), and the dock is mounted once in App, while what wants to open it — a live Lab
+ * The panel belongs to the dock (CallDock.tsx keeps its panels in one slot, so opening one closes
+ * the rest), and the dock is mounted once in App, while what wants to open it — a live Lab
  * game's table, which has no chat of its own — is lazy-loaded on the other side of the tree. So a
  * window event rather than a prop chain, the same shape as notifySignal.ts and the `yaya:*` events.
  *

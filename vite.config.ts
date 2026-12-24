@@ -10,6 +10,9 @@ export default defineConfig({
   // Custom domain deploy uses root path
   base: '/',
   test: {
+    /* ⚠️ NO `environment` HERE, ON PURPOSE: every suite runs in node, and a hook test opts in to a
+       DOM on its own first line, `// @vitest-environment happy-dom`. A DOM costs about 0.12 s a
+       file to build, so set here it would be spent on every pure suite (CLAUDE.md §2). */
     /**
      * ⚠️ WORKTREES LIVE INSIDE THE REPO, AND VITEST WAS RUNNING ALL OF THEM. The desktop app
      * puts a background task's checkout in `.claude/worktrees/<name>/`, which is gitignored but
@@ -50,6 +53,16 @@ export default defineConfig({
      */
     testTimeout: 20000,
     hookTimeout: 20000,
+    /**
+     * ⚠️ A STYLESHEET ASKED FOR `?raw` IS TEXT, AND VITEST HANDED IT OVER EMPTY. Vitest blanks
+     * every module whose id looks like CSS (`vitest:css-disable`), query or not, so when
+     * src/site/glyphs.test.ts globbed src's stylesheets with `query: '?raw'` it got an empty
+     * string for every one, and its "everywhere in src, stylesheets included" passed while
+     * reading nothing. Vite's build gives the file's text, and Vite's own CSS plugins step aside
+     * for `?raw`, so only a raw request is let through. A stylesheet imported for its styles is
+     * still blanked, as before.
+     */
+    css: { include: [/\.css\?raw$/] },
   },
   define: {
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(

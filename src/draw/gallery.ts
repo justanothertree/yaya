@@ -1,5 +1,5 @@
 import { ACCOUNT_ITEM_BYTES, bodyBytes, keptAt } from '../library/kept'
-import { packDrawing, readDrawing, type Drawing } from './strokes'
+import { packDrawing, packForAccount, readDrawing, type Drawing } from './strokes'
 
 /**
  * The pictures you have kept.
@@ -41,10 +41,17 @@ const KEY = 'paint_gallery_v1'
  */
 const MAX_ITEMS = 120
 /**
- * ⚠️ ONE PICTURE'S CEILING, reasoned from the worst case like the maps store beside it:
- * a single drawing reaches about 80KB at the stroke limit, and this is comfortably above that,
- * so it is not a limit anybody drawing will meet. It is the one that stops a single pasted
- * monster taking the whole budget.
+ * ⚠️ ONE PICTURE'S CEILING IS THE ACCOUNT'S, ASKED OF THE COPY THE ACCOUNT WOULD HOLD. A keep
+ * that the account will refuse is a keep that only half-happens, so the wall is put here, where
+ * the room can say which wall it was.
+ *
+ * ⚠️ AND THIS NOTE USED TO SAY NOBODY DRAWING WOULD MEET IT — "a single drawing reaches about
+ * 80KB at the stroke limit". The stroke limit is 4,000 strokes of 2,000 points; three ordinary
+ * pictures met it on the live site, and worse, met it on the ACCOUNT's side only: this measured
+ * the compact text while the database measures its own, a quarter bigger (library/kept.ts), so
+ * the room said "Kept" and the account said no on every load. The measure is the account's now,
+ * and what is measured is the form the account is sent (strokes.ts packForAccount), which is
+ * about a third the size — so the same wall stands roughly three times further out.
  */
 const MAX_ONE = ACCOUNT_ITEM_BYTES
 /**
@@ -151,8 +158,11 @@ export const galleryRoom = (): { items: number; bytes: number } => {
   return { items: items.length, bytes: bodyOf(items).length }
 }
 
-/** How big one picture would be once kept — the same function that writes it, not a second sum. */
-export const artBytes = (art: Drawing): number => bodyBytes(packDrawing(art))
+/**
+ * How big one picture would be ON THE ACCOUNT — the form library/cloud.ts sends, in the unit the
+ * account counts. Not what it takes on this disk: that is `bodyOf`, and has its own budget.
+ */
+export const artBytes = (art: Drawing): number => bodyBytes(packForAccount(art))
 
 /**
  * ⚠️ NO SLICE. It used to cap here, which made every caller's list advisory and the

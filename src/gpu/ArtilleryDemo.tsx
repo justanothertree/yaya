@@ -66,9 +66,9 @@ export function ArtilleryDemo() {
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
      the field over whatever else was showing; leaving it puts the toy back as it was.
-     ⚠️ NO PREVIEW: a shot shown landing before Send would let it be aimed, watched and taken
-     back until it hits. Fire only proposes it; the server fires it and the shell flies when the
-     field comes back, as a call's shots do. */
+     ⚠️ NO PREVIEW: a shot shown landing before the server fired it could be watched and taken
+     back until it hit. 💥 Fire sends it, angle and charge as set; the server fires it and the
+     shell flies when the field comes back, as a call's shots do. */
   const lm = useLabMatch('artillery', { preview: false })
   const inMatch = !!lm.id
   const signedIn = useSignedIn()

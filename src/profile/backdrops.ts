@@ -59,8 +59,9 @@ export const BACKDROPS: Array<[BackdropId, string, string]> = [
    * meant two animated layers nobody asked for. One list, one answer, and None is in it.
    */
   ['glow', '🌫', 'Glow'],
-  /* whatever is playing, drawn behind everything — see audioBackdrop.ts */
-  ['audio', '🎚️', 'Audio'],
+  /* whatever is playing, drawn behind everything — see audioBackdrop.ts. It IS the Visualiser,
+     so it wears the Visualiser's 🌈 rather than the level slider Windows 10 draws as a box. */
+  ['audio', '🌈', 'Audio'],
   ['stars', '✦', 'Stars'],
   ['rain', '🌧', 'Rain'],
   ['grid', '▦', 'Grid'],

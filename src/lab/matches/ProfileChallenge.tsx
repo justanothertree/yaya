@@ -8,7 +8,7 @@ import { matchHash } from './words'
  * for together. It sends the same challenge the toy's own button does, and opens the match at its
  * own address in the Lab.
  *
- * ⚠️ SHOWN ONLY BESIDE "✓ Friends", and the server asks again: `lab_match_challenge` refuses
+ * ⚠️ SHOWN ONLY BESIDE "Remove friend", and the server asks again: `lab_match_challenge` refuses
  * anybody who is not an accepted friend with the answer a stranger gets. A profile names a
  * username and a challenge needs an id, so the friend is found in the same directory the toy's
  * picker reads; somebody not in it as a friend is not offered a button that would only fail.

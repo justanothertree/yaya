@@ -294,7 +294,7 @@ export function OrbitDemo({ running, setRunning, onAdapter }: Props) {
             aria-pressed={sound}
             onClick={() => setSound((s) => !s)}
           >
-            {sound ? '🔔 Sound' : '🔕 Muted'}
+            <span aria-hidden>{sound ? '🔔' : '🔕'}</span> Sound
           </button>
         </div>
       )}

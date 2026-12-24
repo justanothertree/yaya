@@ -48,7 +48,8 @@ import {
   weightedPick,
 } from '../poolRoll'
 import { useScrollFade } from '../../hooks/useScrollFade'
-import { getSupabaseClientOrNull } from '../../finance/client'
+import { usePoolNames } from './usePoolNames'
+import { CouldNotLoad } from '../../ui/CouldNotLoad'
 import { peekPersistedUserId } from '../../finance/auth'
 import { PoolSheet } from './PoolSheet'
 import { voteId, type Pool, type WatchlistItem } from '../types'
@@ -102,7 +103,6 @@ export function Watchlist() {
   const [libOpen, setLibOpen] = useState(false)
   const [libKind, setLibKind] = useState('')
   const [sheet, setSheet] = useState<'new' | 'edit' | null>(null)
-  const [names, setNames] = useState<Record<string, string>>({})
   const boxRef = useRef<HTMLInputElement | null>(null)
   /* the strip is one swipeable row on a phone — this fades its right edge only while swiping
      still gets you somewhere, so a half-cut chip reads as an invitation, not as clipping */
@@ -199,22 +199,10 @@ export function Watchlist() {
    */
   const voteCount = allVotes.length
   const namesFor = shareable ? pool.id : null
-  useEffect(() => {
-    const sb = getSupabaseClientOrNull()
-    if (!sb || !namesFor) return
-    let live = true
-    void sb.rpc('pool_names', { p_pool: namesFor }).then(({ data }) => {
-      if (!live) return
-      const map: Record<string, string> = {}
-      for (const r of (data as { user_id: string; name: string }[] | null) ?? [])
-        map[r.user_id] = r.name
-      setNames(map)
-    })
-    return () => {
-      live = false
-    }
-    // a new voter needs a name, so the vote count is a dependency on purpose
-  }, [namesFor, voteCount])
+  /* signed out, nobody is asked — see usePoolNames. ⚠️ Read FRESH each render, not the `meId`
+     taken at mount: signing in with this tab open left the names unasked (found in review) */
+  const poolNames = usePoolNames(namesFor, voteCount, !!peekPersistedUserId())
+  const names = poolNames.names
 
   const nameOf = useCallback(
     (id: string) => (id === voter ? 'You' : (names[id] ?? 'Someone')),
@@ -452,20 +440,7 @@ export function Watchlist() {
   }
 
   const sortBtn = (k: SortW, label: string) => (
-    <button
-      key={k}
-      className="btn cz-tap"
-      onClick={() => setSort(k)}
-      style={
-        sort === k
-          ? {
-              background: 'var(--accent,#7c6af7)',
-              color: 'var(--btn-text)',
-              borderColor: 'transparent',
-            }
-          : {}
-      }
-    >
+    <button key={k} className="btn cz-tap" onClick={() => setSort(k)} aria-pressed={sort === k}>
       {label}
     </button>
   )
@@ -504,6 +479,14 @@ export function Watchlist() {
 
   return (
     <div>
+      {/* who these people are could not be read: said, rather than every one of them "Someone" */}
+      {poolNames.failed && (
+        <CouldNotLoad
+          what="who these people are"
+          onRetry={poolNames.retry}
+          retrying={poolNames.retrying}
+        />
+      )}
       {/* ── which pool, and who it is for ── */}
       <div className="cz-pool-head">
         <h3 style={{ margin: 0 }}>
@@ -591,20 +574,7 @@ export function Watchlist() {
                   aria-label="Rotten Tomatoes score, optional"
                 />
               )}
-              <button
-                className="btn cz-tap"
-                onClick={addTyped}
-                disabled={!typed}
-                style={
-                  typed
-                    ? {
-                        background: 'var(--accent,#7c6af7)',
-                        color: 'var(--btn-text)',
-                        borderColor: 'transparent',
-                      }
-                    : {}
-                }
-              >
+              <button className="btn cz-tap" onClick={addTyped} disabled={!typed}>
                 ＋ Add
               </button>
             </div>
@@ -616,6 +586,7 @@ export function Watchlist() {
                   <button
                     key={k.id}
                     className={'cz-chip' + (kind === k.id ? ' cz-on' : '')}
+                    aria-pressed={kind === k.id}
                     style={
                       kind === k.id
                         ? { background: 'var(--accent,#7c6af7)', color: 'var(--btn-text)' }
@@ -764,6 +735,7 @@ export function Watchlist() {
             >
               <button
                 className={'cz-chip' + (kindFilter === '' ? ' cz-on' : '')}
+                aria-pressed={kindFilter === ''}
                 style={
                   kindFilter === ''
                     ? { background: 'var(--accent,#7c6af7)', color: 'var(--btn-text)' }
@@ -779,6 +751,7 @@ export function Watchlist() {
                   <button
                     key={k.id}
                     className={'cz-chip' + (kindFilter === k.id ? ' cz-on' : '')}
+                    aria-pressed={kindFilter === k.id}
                     style={
                       kindFilter === k.id
                         ? { background: 'var(--accent,#7c6af7)', color: 'var(--btn-text)' }
@@ -820,7 +793,8 @@ export function Watchlist() {
                     className={'cz-up' + (mine ? ' is-on' : '')}
                     onClick={() => toggleVote(item)}
                     aria-pressed={mine}
-                    aria-label={mine ? `Not up for ${item.title}` : `Up for ${item.title}`}
+                    /* one name, and pressed says whether: "Not up for X, pressed" said both */
+                    aria-label={`Up for ${item.title}`}
                     title={mine ? 'You are up for it — tap to take it back' : "I'm up for it"}
                   >
                     👍{voters.length > 0 && <b>{voters.length}</b>}
@@ -867,6 +841,7 @@ export function Watchlist() {
                 <div className="cz-lib-head">
                   <button
                     className={'btn cz-tap' + (libKind === '' ? ' is-on' : '')}
+                    aria-pressed={libKind === ''}
                     onClick={() => setLibKind('')}
                   >
                     All
@@ -875,6 +850,7 @@ export function Watchlist() {
                     <button
                       key={k}
                       className={'btn cz-tap' + (libKind === k ? ' is-on' : '')}
+                      aria-pressed={libKind === k}
                       onClick={() => setLibKind(k)}
                       title={k}
                     >

@@ -2,8 +2,10 @@ name: db guards
 
 # Runs supabase/tests/visibility-guards.sql, then supabase/tests/chronicle-daily-flow.sql, then
 # supabase/tests/lab-nudge-guards.sql, then the profile page version checks and race, then the chat
-# songs checks, then the phone alerts checks, then the cron log trim checks, then the database speed
-# tidy-up checks, against a throwaway local database on every push.
+# songs checks, then the phone alerts checks, then the cron log trim checks, then the Lounge presence
+# id checks, then the map compare-and-swap checks and race, then the library body size checks, then
+# the database speed tidy-up checks, then the Chronicle branch checks, then the Snake name-in-any-case
+# checks, against a throwaway local database on every push.
 #
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
@@ -90,7 +92,24 @@ jobs:
         with:
           version: 2.122.0
 
-      # ⚠️ WITHOUT THE MAIL CATCHER, BECAUSE IT IS THE ONE CONTAINER THAT HAS EVER FAILED HERE.
+      # ⚠️ AND 54322 HAS GONE THE SAME WAY ON AT LEAST FOUR RUNS BY 2 Dec, never to another container:
+      # 43818691474 on 16 Nov, 44032429852 and 44173594054 on 17 Nov, 61bcdec on 1 Dec — two of them
+      # with no rate limit in sight. At 61bcdec
+      # `supabase_db_yaya` failed to bind 0.0.0.0:54322 on a fresh VM where this job had started
+      # nothing yet — so there was no leftover to hold it. The likely holder is the kernel itself:
+      # 54320–54329 sit inside Linux's ephemeral range (32768–60999), from which every OUTGOING
+      # connection takes its local port, and the step had just made dozens of them pulling images.
+      # Any one of them landing on 54322 is enough. That is a likely cause, not a proven one — the
+      # connection is gone by the time anybody looks — but reserving the range costs one line and
+      # takes those ports out of the draw entirely; a reserved port can still be bound by name,
+      # which is all Docker does. The retry in scripts/supabase-start.mjs covers it either way.
+      - name: Keep the stack's ports out of the kernel's ephemeral range
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+          sysctl net.ipv4.ip_local_port_range
+
+      # ⚠️ WITHOUT THE MAIL CATCHER, BECAUSE IT WAS THE FIRST CONTAINER TO FAIL HERE THIS WAY — and
+      # not the last: the database has lost 54322 the same way since (see the step above).
       # Twice in two days this job died on
       #   failed to bind host port 0.0.0.0:54324/tcp: address already in use
       # starting `supabase_inbucket_yaya`, after the schema had seeded and before a line of SQL
@@ -113,7 +132,7 @@ jobs:
       # documents `--exclude` as taking `rest, auth, realtime, storage, functions, studio, mail,
       # analytics, pooler`, which is a LATER CLI. Against 2.122.0, `mail` is not a valid value and
       # neither are `auth`, `rest`, `functions`, `analytics` or `pooler`; even `storage` is wrong,
-      # the key being `storage-api`. The list that governs this line is
+      # the key being `storage-api`. The list that governs `START` in scripts/supabase-start.mjs is
       # `apps/cli/src/command-internal/service-catalog.ts` at the tag this workflow pins, and it
       # must be re-read when that pin moves.
       #
@@ -126,10 +145,15 @@ jobs:
       # unused by `db reset` and psql and could go the same way; they are left alone because none
       # of them has ever broken this job, and this job is what stands between a bad migration and
       # the live database.
+      #
+      # scripts/supabase-start.mjs: a clean slate before each attempt, and ONE more attempt after a
+      # wait, only for a registry rate limit or a port already in use. A seed that does not load
+      # also fails `supabase start` (it loads the baseline dump and seed.sql; migrations are off in
+      # config.toml), and that stays a single red run. Its log holds every attempt's output, so the
+      # two checks below read all of it.
       - name: Start a throwaway database, without the mail catcher
         run: |
-          set -o pipefail
-          supabase start -x mailpit 2>&1 | tee /tmp/supabase-start.log
+          node scripts/supabase-start.mjs /tmp/supabase-start.log
 
           # the typo case: a bad -x value is a stderr warning, not a failure
           if grep -q 'not valid to exclude' /tmp/supabase-start.log; then
@@ -299,6 +323,140 @@ jobs:
             echo "RED as it should be: $wrong"; grep -h "ERROR" /tmp/trim.out | head -2
           done
 
+      # ✅ APPLIED 29 Nov 2026 as 20261130022430_lounge_presence_ids: the opaque id Lounge presence is
+      # keyed by, so an alias cannot be read back to its account. Loaded in one transaction as
+      # production ran it, then asked about. THEN MADE TO FAIL, every run: four wrong versions are
+      # loaded in turn, each inside a transaction the test's own failure rolls back, and the same
+      # file must go RED on every one — the account id handed out, an id that never changes with
+      # the name, a new id on every call, and a guest let in. A wrong version whose sed matched
+      # nothing is the right function, so it passes, and that fails this step too.
+      - name: Run the Lounge presence id checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          M=supabase/migrations/20261130022430_lounge_presence_ids.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$M"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/lounge-presence-id.sql
+          fn() { sed -n '/^create function/,/^\$\$;/p' "$M" | sed 's/^create function/create or replace function/'; }
+          for wrong in account-id never-rotates every-call guest; do
+            case "$wrong" in
+              account-id)     sql="$(fn | sed 's/^  return v_id;$/  return v_uid;/')" ;;
+              never-rotates)  sql="$(fn | sed 's/is distinct from excluded.issued_for/is distinct from l.issued_for/')" ;;
+              every-call)     sql="$(fn | sed 's/^    where l.issued_for is distinct from excluded.issued_for;$/    ;/')" ;;
+              guest)          sql="grant execute on function public.my_lounge_presence_id() to anon;" ;;
+            esac
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f supabase/tests/lounge-presence-id.sql > /tmp/lp.out 2>&1; then
+              echo "::error::the Lounge presence id test passed a wrong function: $wrong"; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -h -A3 "cases failed" /tmp/lp.out | head -4
+          done
+
+      # ✅ APPLIED 11 Dec 2026 as 20261211201305_park_map_put_expecting: a map written to the account
+      # only over the copy it names (docs/applied/2026-12-10-park-map-compare-and-swap.DRAFT.sql).
+      # ⚠️ `db reset` builds from the 4 Nov dump, so the migration is loaded here, in one transaction
+      # as production ran it, after production's default grants go back; the test then asks it inside
+      # a transaction the test file rolls back. THEN MADE TO FAIL, every run: four wrong versions are
+      # swapped in the same way, the real one dropped inside the transaction and a wrong one made in
+      # its place, and the same file must go red on each for its own reason — the compare dropped
+      # from the write, a write expecting no copy going over one, the stamp taken from the
+      # transaction's clock, and anon left holding EXECUTE. Made after those grants go back, the anon
+      # version meets the world it would meet in production. A sed that matched nothing is
+      # the right function and passes, which fails this step; so does a wrong version that went red
+      # only because it no longer loads.
+      #
+      # The race needs committed rows, so it runs against the migrated function, then again with the
+      # compare dropped (which must fail: the harness has to be able to see two writes win), and the
+      # migration's own text is made again at the end. That is the only check of the one thing the
+      # transaction cannot ask: whether the compare and the write are one statement.
+      - name: Run the map compare-and-swap checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          # ⚠️ A DRAFT GOES INTO THE WORLD IT WILL MEET — see the profile page step above. Saying
+          # these again when another step already has changes nothing.
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q \
+            -c "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role"
+          D=supabase/migrations/20261211201305_park_map_put_expecting.sql
+          T=supabase/tests/park-map-cas.sql
+          DROP_IT="drop function public.park_map_put_expecting(text, jsonb, timestamptz)"
+          # a new function only: nothing that already exists is dropped, altered or replaced
+          if grep -inE '^[[:space:]]*(drop|alter|create[[:space:]]+or[[:space:]]+replace)[[:space:]]' "$D"; then
+            echo "::error::the map compare-and-swap migration changes something that already exists"; exit 1
+          fi
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f "$T"
+          for wrong in compare-dropped null-overwrites transaction-clock anon; do
+            case "$wrong" in
+              compare-dropped)   sql="$(sed 's/ and m\.updated_at = p_expected$//' "$D")" ;;
+              null-overwrites)   sql="$(sed 's/on conflict (owner, name) do nothing/on conflict (owner, name) do update set body = excluded.body, updated_at = excluded.updated_at/' "$D")" ;;
+              transaction-clock) sql="$(sed -e 's/greatest(clock_timestamp(), m\.updated_at + interval .1 microsecond.)/now()/' -e 's/p_body, clock_timestamp())/p_body, now())/' "$D")" ;;
+              anon)              sql="$(sed 's/ from public, anon;$/ from public;/' "$D")" ;;
+            esac
+            if [ "$sql" = "$(cat "$D")" ]; then echo "::error::a perturbation changed nothing: $wrong"; exit 1; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$DROP_IT" -c "$sql" -f "$T" > /tmp/pm.out 2>&1; then
+              echo "::error::the map compare-and-swap test passed a wrong version: $wrong"; exit 1
+            fi
+            if ! grep -q 'PARK MAP CAS FAILED' /tmp/pm.out; then
+              echo "::error::the wrong version '$wrong' went red for some other reason:"; cat /tmp/pm.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -h -A4 'PARK MAP CAS FAILED' /tmp/pm.out | head -6
+          done
+          # the race: the migrated function raced, a wrong one raced, and the migration's made again
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c "select 'public.park_map_put_expecting(text,jsonb,timestamptz)'::regprocedure"
+          bash supabase/tests/park-map-cas-race.sh "$DB_URL"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c "$DROP_IT"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -c "$(sed 's/ and m\.updated_at = p_expected$//' "$D")"
+          if bash supabase/tests/park-map-cas-race.sh "$DB_URL" > /tmp/pmr.out 2>&1; then
+            psql "$DB_URL" -q -c "$DROP_IT" || true
+            echo "::error::the map race passed with the compare dropped, so it cannot see two writes win"; exit 1
+          fi
+          if ! grep -q 'FAIL: 1. two writes naming the same copy: the second write went through' /tmp/pmr.out; then
+            psql "$DB_URL" -q -c "$DROP_IT" || true
+            echo "::error::the map race went red with the compare dropped, but not for that:"; cat /tmp/pmr.out; exit 1
+          fi
+          echo "RED as it should be: the race, compare dropped"; grep -h 'FAIL:' /tmp/pmr.out | head -3
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c "$DROP_IT"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+
+      # How big a library item is to the ACCOUNT. `library_put` refuses on the bytes of jsonb's own
+      # text, and the browser's measure (bodyBytes, src/library/kept.ts) has to count what that
+      # counts, or it says "Kept" about something the account then refuses: three pictures, on
+      # every load, found live on 9 Dec 2026. One file of bodies and their sizes is put to this
+      # database here and to bodyBytes in vitest, so neither can drift alone; and the line itself
+      # is asked of the real function as a seeded member. No migration: it asks the schema as it
+      # stands. THEN MADE TO FAIL, every run: a file with one size wrong in it, and a library_put
+      # whose line has moved by a byte, must each turn the same test RED.
+      - name: Run the library body size checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          T=supabase/tests/library-body-bytes.sql
+          cases="$(tr -d '\n' < supabase/tests/library-body-bytes.json)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -v cases="$cases" -f "$T"
+
+          wrong="$(printf '%s' "$cases" | sed 's/"bytes": 21\([^0-9]\)/"bytes": 22\1/')"
+          if [ "$wrong" = "$cases" ]; then echo "::error::a perturbation changed nothing"; exit 1; fi
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -v cases="$wrong" -f "$T" > /tmp/lb.out 2>&1; then
+            echo "::error::the library body size test passed a file with a wrong size in it"; exit 1
+          fi
+          echo "RED as it should be: a wrong size in the file"; grep -h -A2 "cases failed" /tmp/lb.out | head -3
+
+          fn="$(sed -n '/^CREATE OR REPLACE FUNCTION "public"."library_put"/,/^\$\$;/p' supabase/migrations/00000000000000_baseline.sql)"
+          moved="${fn/> 131072 then/> 131073 then}"
+          if [ -z "$fn" ] || [ "$moved" = "$fn" ]; then echo "::error::a perturbation changed nothing"; exit 1; fi
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -v cases="$cases" -c "begin" -c "$moved" -f "$T" > /tmp/lb.out 2>&1; then
+            echo "::error::the library body size test passed a library_put whose line had moved"; exit 1
+          fi
+          echo "RED as it should be: the line moved by a byte"; grep -h -A3 "cases failed" /tmp/lb.out | head -4
+
       # ✅ APPLIED 26 Nov 2026 as 20261126161949_db_speed_tidy: the database speed tidy-up — an index
       # under each foreign key the advisors listed as unindexed, and `auth.uid()` made once per query
       # in the 54 policies they listed as slow (docs/applied/2026-11-25-db-speed-tidy.DRAFT.sql).
@@ -323,6 +481,224 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f docs/2026-11-25-db-speed-tidy.ROLLBACK.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -q -v phase=rolled_back -f supabase/tests/db-speed-tidy-look.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -v want=rolled_back -f supabase/tests/db-speed-tidy-compare.sql
+
+      # CHRONICLE BRANCHES (OPEN-DECISIONS §34), applied to production 20 Dec 2026 as
+      # `chronicle_branches_and_readers`. This step proves it on a fresh database, because the 4 Nov dump predates every change to the four readers
+      # it patches: every migration after the dump is replayed in order, and the readers that come out
+      # must be production's exact text (the md5s read from production on 16 Dec) before anything else
+      # is asked. Each check below is made to speak: the baseline catches a reader that changed, the
+      # test fails against the readers as they are today, and the census fires on a reader rebuilt
+      # without the gate and on a new reader that never had it.
+      - name: Run the Chronicle branch checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          D=supabase/migrations/20261220065946_chronicle_branches_and_readers.sql
+          RB=docs/2026-12-16-chronicle-branches-and-readers.ROLLBACK.sql
+          T=supabase/tests/chronicle-reader-branch-check.sql
+          B=supabase/tests/chronicle-readers-baseline.sql
+          R=docs/2026-12-16-chronicle-readers-rollback
+          supabase db reset
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q \
+            -c "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role" \
+            -c "alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role"
+          ok=0; failed=""
+          for f in $(ls supabase/migrations/2*.sql | sort); do
+            v=$(basename "$f" | cut -d_ -f1)
+            if [ "$v" \< "20261104171729" ]; then continue; fi
+            # everything production had BEFORE this migration: the steps below apply it themselves
+            if [ "$f" = "$D" ]; then continue; fi
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
+          done
+          echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"
+
+          # 1. the readers are production's text, or nothing below is about production
+          readers="$(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select string_agg(w.fn || ' ' || md5(pg_get_functiondef(p.oid)) || ' ' || md5(p.prosrc), ',' order by w.fn)
+              from (values ('chronicle_friends_log'), ('chronicle_sharing_mine'), ('feed_recent'), ('get_member_chronicle')) as w(fn)
+              join pg_proc p on p.proname = w.fn and p.pronamespace = 'public'::regnamespace and p.prokind = 'f'")"
+          want="chronicle_friends_log 7276a266d1bcf7cb6ccccdbc9b10c139 377de6b6bdea3c6ed6cf15bf3a86a46a,chronicle_sharing_mine 58f5b3931aaceccdfa0c2c0acd78558f 702f1932689bcdd33b16f0171dbe9b89,feed_recent 2b4cfe33a631366d31700c80969d5492 5fe92f634f8f7dc53a3fc6f99acb9a6f,get_member_chronicle 3a8bb9d910481e5775ece8a4d06c8188 ae31965d4220269491da5b0b1f59f6ed"
+          echo "the four readers: $readers"
+          if [ "$readers" != "$want" ]; then
+            echo "::error title=Not production's readers::the replay did not rebuild the four readers production holds"; exit 1
+          fi
+          # the standing guards on production's schema as it is, so the draft is held to adding nothing
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/vg-before.out 2>&1 || true
+          grep -q "all visibility guards hold\|VISIBILITY GUARDS FAILED" /tmp/vg-before.out \
+            || { cat /tmp/vg-before.out; echo "::error title=The standing guards did not run::see above"; exit 1; }
+          { grep '^  - ' /tmp/vg-before.out || true; } | sort > /tmp/vg-before.txt
+
+          # 2. with no branch in use every reader answers exactly as before the draft...
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$B" -f "$D" -f "$B"
+          # ...and that comparison can fail: a draft that changes one reader's answer is caught
+          printf '%s\n' "create or replace function public.chronicle_friends_log(p_from timestamptz, p_to timestamptz)" \
+            "returns jsonb language sql stable as 'select ''[]''::jsonb';" > /tmp/sabotage.sql
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$B" -f "$D" -f /tmp/sabotage.sql -f "$B" > /tmp/b.out 2>&1; then
+            echo "::error title=Baseline cannot fail::a changed friends log passed the before/after comparison"; exit 1
+          fi
+          grep -q "answers differently with no branch in use: .*friend friends_log" /tmp/b.out \
+            || { cat /tmp/b.out; echo "::error title=Baseline failed for another reason::see above"; exit 1; }
+          echo "the baseline names a changed reader: $(grep -o 'answers differently[^;]*' /tmp/b.out | head -1)"
+
+          # 3. the test against the readers as they are today: the schema in, the readers restored
+          for f in chronicle_friends_log feed_recent get_member_chronicle chronicle_sharing_mine; do
+            cat "$R/$f.sql"; printf ';\n'
+          done > /tmp/readers-as-today.sql
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f "$D" -f /tmp/readers-as-today.sql -f "$T" > /tmp/t.out 2>&1; then
+            echo "::error title=The test cannot fail::it passed against today's readers"; exit 1
+          fi
+          grep -q "what the friend sees: .*shows Check: hidden gym" /tmp/t.out \
+            || { cat /tmp/t.out; echo "::error title=The control failed for another reason::see above"; exit 1; }
+          echo "against today's readers the test says: $(grep -o 'what the friend sees: .*' /tmp/t.out | head -1)"
+
+          # 4. the draft, then the test
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select 'after the draft: ' || p.proname || ' ' || md5(pg_get_functiondef(p.oid))
+              from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+               and p.proname in ('chronicle_friends_log', 'feed_recent', 'get_member_chronicle',
+                                 'chronicle_sharing_mine', 'chronicle_branch_is_hidden')
+             order by 1"
+
+          # 5. applying it again is refused by its own guard and changes nothing
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D" > /tmp/a.out 2>&1; then
+            echo "::error title=The draft ran twice::its guard did not refuse"; exit 1
+          fi
+          grep -q "is not the text this was written against" /tmp/a.out \
+            || { cat /tmp/a.out; echo "::error title=The second apply failed for another reason::see above"; exit 1; }
+
+          # 6. the census speaks: a reader rebuilt without the gate, and a new reader that never had it
+          sed -n '/^-- ── 7\. THE CENSUS/,$p' "$D" > /tmp/census.sql
+          { cat "$R/chronicle_friends_log.sql"; printf ';\n'; } > /tmp/one-reader-as-today.sql
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/one-reader-as-today.sql -f /tmp/census.sql -c "rollback" > /tmp/c.out 2>&1; then
+            echo "::error title=The census cannot fail::a reader without the gate passed"; exit 1
+          fi
+          grep -q "a reader is missing its branch gate: chronicle_friends_log has 0, needs 1" /tmp/c.out \
+            || { cat /tmp/c.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          printf '%s\n' "create function public.zz_leaky_reader() returns bigint language sql stable security definer" \
+            "set search_path = public, pg_temp as 'select count(*) from public.chronicle_activities a" \
+            "where public.can_see_item(a.owner, a.visibility, ''chronicle_activity'', a.id::text)';" > /tmp/leaky.sql
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -f /tmp/leaky.sql -f /tmp/census.sql -c "rollback" > /tmp/c.out 2>&1; then
+            echo "::error title=The census cannot fail::a new leaky reader passed"; exit 1
+          fi
+          grep -q "without the branch gate: zz_leaky_reader" /tmp/c.out \
+            || { cat /tmp/c.out; echo "::error title=The census failed for another reason::see above"; exit 1; }
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -c "begin" -f /tmp/census.sql -c "rollback"
+          echo "the census names both, and passes the draft as applied"
+
+          # 7. the standing guards, with the draft in place: it must add no finding to what production has
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/visibility-guards.sql > /tmp/vg-after.out 2>&1 || true
+          grep -q "all visibility guards hold\|VISIBILITY GUARDS FAILED" /tmp/vg-after.out \
+            || { cat /tmp/vg-after.out; echo "::error title=The standing guards did not run::see above"; exit 1; }
+          { grep '^  - ' /tmp/vg-after.out || true; } | sort > /tmp/vg-after.txt
+          added="$(comm -13 /tmp/vg-before.txt /tmp/vg-after.txt)"
+          if [ -n "$added" ]; then
+            echo "$added"; echo "::error title=The draft trips a standing guard::see above"; exit 1
+          fi
+          if [ -s /tmp/vg-before.txt ]; then
+            echo "::warning title=Standing guards on production's schema, before this draft::$(tr '\n' ' ' < /tmp/vg-before.txt)"
+          fi
+          echo "standing guards: $(wc -l < /tmp/vg-before.txt) finding(s) before the draft, $(wc -l < /tmp/vg-after.txt) after, none added"
+          # ...and that comparison can fail: anon given the helper, inside the guards' own rollback
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" \
+            -c "grant execute on function public.chronicle_branch_is_hidden(uuid) to anon" \
+            -f supabase/tests/visibility-guards.sql > /tmp/vg-perturbed.out 2>&1 || true
+          { grep '^  - ' /tmp/vg-perturbed.out || true; } | sort > /tmp/vg-perturbed.txt
+          caught="$(comm -13 /tmp/vg-before.txt /tmp/vg-perturbed.txt)"
+          if [ -z "$caught" ]; then
+            cat /tmp/vg-perturbed.out; echo "::error title=The guard comparison cannot fail::anon on the helper went unnoticed"; exit 1
+          fi
+          echo "the comparison names an added finding: $caught"
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select has_function_privilege('anon', 'public.chronicle_branch_is_hidden(uuid)', 'execute')" | grep -q t; then
+            echo "::error title=The perturbation outlived its rollback::anon still executes the helper"; exit 1
+          fi
+
+          # 8. the rollback puts production's readers back, byte for byte, and takes the rest away
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$RB"
+          after="$(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select string_agg(w.fn || ' ' || md5(pg_get_functiondef(p.oid)) || ' ' || md5(p.prosrc), ',' order by w.fn)
+              from (values ('chronicle_friends_log'), ('chronicle_sharing_mine'), ('feed_recent'), ('get_member_chronicle')) as w(fn)
+              join pg_proc p on p.proname = w.fn and p.pronamespace = 'public'::regnamespace and p.prokind = 'f'")"
+          left="$(psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            select (to_regclass('public.chronicle_branches') is not null)::int
+                 + (to_regprocedure('public.chronicle_branch_is_hidden(uuid)') is not null)::int
+                 + (select count(*) from information_schema.columns
+                     where table_schema = 'public' and column_name = 'branch_id' and table_name like 'chronicle%')")"
+          if [ "$after" != "$want" ] || [ "$left" != "0" ]; then
+            echo "readers after the rollback: $after; objects left: $left"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          echo "rolled back: the readers are production's again, and nothing the draft made is left"
+
+      # ⏸ DRAFT, NOT APPLIED: a Snake name in any case (docs/2026-12-21-a-name-in-any-case.DRAFT.sql,
+      # OPEN-DECISIONS §36a). citext's `=` lives in `extensions`, so under a pinned `public` search
+      # path submit_score compared names case-sensitively against a case-insensitive unique index —
+      # an HTTP 400 for a name differing only in case from a registered one — and rename_my_handle
+      # could not find the type at all. ⚠️ `db reset` builds from the 4 Nov dump, which holds both
+      # functions as production has them, so TODAY's functions are asked first and the test must
+      # go red for its own reason. Then the draft is loaded and it must pass. Then wrong versions
+      # made from the draft inside the test's transaction, each of which must go red for its own
+      # reason (a replace that changed nothing fails the step). Then the rollback, which must give
+      # back both functions byte for byte.
+      - name: Run the Snake name-in-any-case checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          D=docs/2026-12-21-a-name-in-any-case.DRAFT.sql
+          R=docs/2026-12-21-a-name-in-any-case.ROLLBACK.sql
+          T=supabase/tests/a-name-in-any-case.sql
+          SS="'public.submit_score(text,integer,text,integer,integer,timestamptz)'::regprocedure"
+          RN="'public.rename_my_handle(text)'::regprocedure"
+          md5s() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select md5(pg_get_functiondef($SS)) || ' ' || md5(pg_get_functiondef($RN))"; }
+          before="$(md5s)"
+
+          # 1. today's functions: red, and for this file's reason
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T" > /tmp/nc.out 2>&1; then
+            echo "::error::the name-in-any-case test passed today's functions, so it cannot see the bug"; exit 1
+          fi
+          if ! grep -q 'A NAME IN ANY CASE FAILED' /tmp/nc.out; then
+            echo "::error::today's functions went red, but not for that:"; cat /tmp/nc.out; exit 1
+          fi
+          echo "RED as it should be: today's functions"; grep -h -A16 'A NAME IN ANY CASE FAILED' /tmp/nc.out | head -18
+
+          # 2. the draft: green
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T"
+
+          # 3. wrong versions of the draft, each made inside the transaction the test rolls back
+          for wrong in text-compare no-guard rename-bare; do
+            case "$wrong" in
+              text-compare) fn="$SS"; from="'operator(extensions.=) v_name::extensions.citext'"; to="'= v_name::extensions.citext'" ;;
+              no-guard)     fn="$SS"; from="E'  if v_player_id is null then\\n    return null;\\n  end if;\\n\\n'"; to="''" ;;
+              rename-bare)  fn="$RN"; from="'set player_name = v_new::extensions.citext'"; to="'set player_name = v_new::citext'" ;;
+            esac
+            sql="do \$w\$ declare v text := pg_get_functiondef($fn); w text; begin w := replace(v, $from, $to); if w = v then raise exception 'NAME CASE PERTURBATION CHANGED NOTHING'; end if; execute w; end \$w\$;"
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f "$T" > /tmp/nw.out 2>&1; then
+              echo "::error::the name-in-any-case test passed a wrong version: $wrong"; exit 1
+            fi
+            if ! grep -q 'A NAME IN ANY CASE FAILED' /tmp/nw.out; then
+              echo "::error::the wrong version '$wrong' went red for some other reason:"; cat /tmp/nw.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -h -A6 'A NAME IN ANY CASE FAILED' /tmp/nw.out | head -8
+          done
+          if [ "$(md5s)" = "$before" ]; then
+            echo "::error::the draft is not in place after the wrong versions rolled back"; exit 1
+          fi
+
+          # 4. the rollback gives back both functions, byte for byte
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$R"
+          after="$(md5s)"
+          if [ "$after" != "$before" ]; then
+            echo "before: $before"; echo "after:  $after"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          echo "rolled back: submit_score and rename_my_handle are today's again"
 
       - name: Stop the database
         if: always()

@@ -41,8 +41,10 @@ export type TradeReviewProps = {
    *
    * ⚠️ FROM THE SERVER, NOT FROM `trades.length`. The list is capped at 200, so a deeper backlog
    * would have described itself as exactly 200 — a number that looks precise and is a ceiling.
+   * Null when it is not known (the count's read failed, or has not answered) and the list is full:
+   * the heading then says "at least" rather than state the ceiling as the backlog.
    */
-  total: number
+  total: number | null
   /** the last answers, so one can be changed */
   recent: RecentReview[]
   /** answer one or many trades with the same fraction; resolves when the writes are done */
@@ -85,7 +87,7 @@ export function TradeReview({
    */
   const groups = useMemo(() => groupForReview(shown), [shown])
   const pending = trades.filter((t) => decided[t.id] == null).length
-  const backlog = Math.max(0, total - (trades.length - pending))
+  const backlog = total === null ? pending : Math.max(0, total - (trades.length - pending))
 
   async function answer(key: string, ids: string[], fraction: number) {
     setInFlight((b) => ({ ...b, [key]: true }))
@@ -135,7 +137,9 @@ export function TradeReview({
       {backlog > 0 ? (
         <>
           <strong>
-            {backlog} trade{backlog === 1 ? '' : 's'} — was any of this for the family?
+            {backlog}
+            {total === null ? '+' : ''} trade{backlog === 1 && total !== null ? '' : 's'} — was any
+            of this for the family?
           </strong>
           <p className="muted" style={{ margin: '0.2rem 0 0.6rem', fontSize: '0.82rem' }}>
             Everything since the fund started on a symbol you haven&apos;t already settled one way

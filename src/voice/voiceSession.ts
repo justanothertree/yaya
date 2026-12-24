@@ -91,6 +91,17 @@ export type VoiceState = {
   roomName: string
   roomKind: RoomKind | null
   inCall: boolean
+  /**
+   * The name this call joined with — what voice told everybody in it, and so the only name voice
+   * presence may carry for the call's room. In the Lounge it is the Lounge name (callName.ts).
+   */
+  myName: string | null
+  /**
+   * The id this call joined with — the `from` on everything it sends, and so the only key voice
+   * presence may carry for the call's room. In the Lounge it is the id the server issued, never
+   * the account id (callName.ts).
+   */
+  myId: string | null
   /** true from pressing Call until the room accepts (or refuses) us — the button says so,
    *  and a second press while it's set is ignored rather than double-opening the mic */
   joining: boolean
@@ -345,6 +356,13 @@ function relayHttpBase(): string | null {
 
 /** true once the servers we hold actually include a relay, not just STUN */
 let haveTurn = false
+/**
+ * When the TURN credentials we hold stop working. The relay says how long they have left
+ * (`expiresIn`, seconds); one that does not say re-mints at half its TTL, so it only ever
+ * promised half an hour.
+ */
+let iceExpiresAt = 0
+const ICE_PROMISED_S = 30 * 60
 let icePending: Promise<RTCConfiguration> | null = null
 
 /**
@@ -383,16 +401,28 @@ async function loadIce(): Promise<RTCConfiguration> {
       })
       clearTimeout(t)
       if (!r.ok) throw new Error(String(r.status))
-      const data = (await r.json()) as { iceServers?: RTCIceServer[] }
+      const data = (await r.json()) as { iceServers?: RTCIceServer[]; expiresIn?: unknown }
       if (Array.isArray(data.iceServers) && data.iceServers.length) {
         iceConfig = { iceServers: data.iceServers }
         iceFetchedAt = Date.now()
         haveTurn = data.iceServers.some((s) =>
           [s.urls].flat().some((u) => String(u).startsWith('turn')),
         )
+        const left =
+          typeof data.expiresIn === 'number' && data.expiresIn >= 0
+            ? data.expiresIn
+            : ICE_PROMISED_S
+        iceExpiresAt = iceFetchedAt + left * 1000
       }
     } catch {
-      /* keep whatever we had — STUN-only still connects for most people */
+      /* keep what we had — STUN-only still connects for most people. ⚠️ BUT NOT PAST ITS EXPIRY:
+         this only refetches once its copy is half an hour old, so what it falls back to may be
+         dead, and keeping it said "relay ready" — and hid the "relay wasn't reachable" error —
+         about a relay nobody could use (found in review). */
+      if (haveTurn && Date.now() >= iceExpiresAt) {
+        iceConfig = ICE
+        haveTurn = false
+      }
     } finally {
       icePending = null
     }
@@ -419,6 +449,8 @@ const IDLE: VoiceState = {
   roomName: '',
   roomKind: null,
   inCall: false,
+  myName: null,
+  myId: null,
   joining: false,
   muted: false,
   peers: [],
@@ -733,7 +765,16 @@ export function devCall(
     offRoster()
   }
   meter = newMeter(performance.now())
-  set({ inCall: true, roomId: 'dev-call', roomName: 'Dev call', roomKind, muted: true, peers: [] })
+  set({
+    inCall: true,
+    roomId: 'dev-call',
+    roomName: 'Dev call',
+    roomKind,
+    myName: me.name,
+    myId: me.id,
+    muted: true,
+    peers: [],
+  })
   return () => voiceSession.leave(true)
 }
 
@@ -1505,7 +1546,16 @@ export const voiceSession = {
 
     resetDiag()
     meter = newMeter(performance.now())
-    set({ inCall: true, roomId, roomName, roomKind: roomKind ?? null, muted: false, peers: [] })
+    set({
+      inCall: true,
+      roomId,
+      roomName,
+      roomKind: roomKind ?? null,
+      myName: displayName,
+      myId: userId,
+      muted: false,
+      peers: [],
+    })
     // Sampled rather than summed at the end, so a call that crashes or a tab that closes still
     // accounts for the traffic it already used.
     clearInterval(usageTimer)
@@ -1720,10 +1770,11 @@ export const voiceSession = {
    * Start fetching ICE before anyone presses Call.
    *
    * Called when the call UI appears, so the relay's cold start overlaps with the user reading
-   * the page instead of with the handshake that needs the result.
+   * the page instead of with the handshake that needs the result. Resolves to what it now holds,
+   * which is what the next join is built with; it never rejects.
    */
-  warmIce() {
-    void loadIce()
+  warmIce(): Promise<RTCConfiguration> {
+    return loadIce()
   },
 
   /**

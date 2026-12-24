@@ -3,6 +3,8 @@ import { getSupabaseClient } from '../finance/client'
 import { fetchRecentReviews, setSymbolDesignation, type RecentReview } from '../finance/portfolio'
 import { type ReviewTrade } from '../finance/reviewGroups'
 import { TradeReview } from './TradeReview'
+import { loadBacklogSize } from '../sections/accountReads'
+import { CouldNotLoad } from '../ui/CouldNotLoad'
 
 /**
  * Importing a broker CSV without a terminal.
@@ -75,6 +77,9 @@ type Health = {
   canImport: boolean
 }
 
+/** how many undecided trades the review asks for — the backlog can be deeper */
+const REVIEW_CAP = 200
+
 export function ImportPanel() {
   const [csv, setCsv] = useState<{ name: string; text: string } | null>(null)
   const [summary, setSummary] = useState<Summary | null>(null)
@@ -98,6 +103,9 @@ export function ImportPanel() {
    * that looks precise and is a ceiling.
    */
   const [undecidedTotal, setUndecidedTotal] = useState<number | null>(null)
+  /** ⚠️ the backlog's size could not be read: said, never the capped list's length in its place */
+  const [totalFailed, setTotalFailed] = useState(false)
+  const [totalRetrying, setTotalRetrying] = useState(false)
   /**
    * What the price pass after an import did — or why it could not.
    *
@@ -126,18 +134,23 @@ export function ImportPanel() {
    */
   const loadUndecided = useCallback(async () => {
     const { data, error } = await getSupabaseClient().rpc('admin_unallocated_trades', {
-      p_limit: 200,
+      p_limit: REVIEW_CAP,
       p_imported_since: null,
     })
     if (error) {
       setReviewErr(error.message)
+      /* a Retry of the count runs through here too, and must not stay on "Retrying…" */
+      setTotalRetrying(false)
       return
     }
     setUndecided((data ?? []) as Undecided[])
     /* the real depth of the backlog, which the capped list above cannot tell you */
-    const { data: att } = await getSupabaseClient().rpc('admin_attention')
-    const n = (att as { undecided?: number } | null)?.undecided
-    if (typeof n === 'number') setUndecidedTotal(n)
+    const n = await loadBacklogSize(getSupabaseClient())
+    setTotalRetrying(false)
+    setTotalFailed(!n.ok)
+    /* ⚠️ a failed count clears the last one rather than leaving it stated as exact: a designation
+       or an import changes the backlog by more than the rows that were answered (found in review) */
+    setUndecidedTotal(n.ok ? n.data : null)
   }, [])
 
   const loadRecent = useCallback(async () => {
@@ -216,6 +229,9 @@ export function ImportPanel() {
         const r = await fetch(`${relayBase()}/relay-config`, {
           headers: { Authorization: `Bearer ${token}` },
         })
+        /* ⚠️ a refusal (403) or "could not check" (503) is not the relay's health: parsed as one,
+           it threw during render and took the whole Admin page with it (Supabase failure audit) */
+        if (!r.ok) return
         const text = await r.text()
         if (!alive) return
         if (text.trim() === 'ok') {
@@ -587,10 +603,26 @@ export function ImportPanel() {
        * answered nothing and this list was always empty. The writes stay here; the screen is
        * `TradeReview`, and the arithmetic is in `src/finance/reviewGroups.ts` with its own tests.
        */}
+      {/* only a FULL list leaves the total unknown: under the cap, its length is the backlog */}
+      {totalFailed && (undecided?.length ?? 0) >= REVIEW_CAP && (
+        <CouldNotLoad
+          what="how many wait in all"
+          onRetry={() => {
+            setTotalRetrying(true)
+            void loadUndecided()
+          }}
+          retrying={totalRetrying}
+        />
+      )}
       {(undecided !== null || recent !== null) && (
         <TradeReview
           trades={undecided ?? []}
-          total={undecidedTotal ?? undecided?.length ?? 0}
+          /* ⚠️ never the capped length as the backlog: under the cap it IS the backlog, at the
+             cap it is a ceiling — said as "at least" until the server's count has answered */
+          total={
+            undecidedTotal ??
+            ((undecided?.length ?? 0) < REVIEW_CAP ? (undecided?.length ?? 0) : null)
+          }
           recent={recent ?? []}
           error={reviewErr}
           onAnswer={answerTrades}

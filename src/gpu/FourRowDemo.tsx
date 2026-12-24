@@ -25,7 +25,7 @@ import { useKept } from './kept'
 import { fourRowRules, type FourGame } from './fourrowRoom'
 import { useLabRoom } from '../lab/social/useLabRoom'
 import { CallChatButton } from '../lab/social/CallChatButton'
-import { myTurn, seatOf, waitingFor } from '../lab/social/room'
+import { myTurn, seatOf, waitingFor, waitsForSeat } from '../lab/social/room'
 import { useLabMatch } from '../lab/matches/useLabMatch'
 import { MatchBar, MatchSend } from '../lab/matches/MatchBar'
 import { MatchChallenge } from '../lab/matches/MatchChallenge'
@@ -182,7 +182,8 @@ export function FourRowDemo() {
 
   /* ── a match by turns, when the address names one (src/lab/matches/useLabMatch.ts). It takes
      the grid over whatever else was showing; leaving it puts the toy back as it was. A dropped
-     disc shows at once and waits for Send; the server plays it and the grid comes back. */
+     disc shows at once and goes, as it does on the call's table; the server plays it and the grid
+     comes back. */
   const lm = useLabMatch('fourrow')
   const inMatch = !!lm.id
   const signedIn = useSignedIn()
@@ -251,7 +252,7 @@ export function FourRowDemo() {
     mode === 'bot' && !inMatch && g.turn !== null && g.turn !== g.you && !g.falling
 
   const dropIn = (col: number) => {
-    // in a match the disc waits for Send; the server plays it and the grid comes back
+    // in a match the disc goes now; the server plays it and the grid comes back
     if (inMatch) return void (game.current.g.heights[col] < game.current.g.rows && lm.play(col))
     // in the call the host decides: this asks it, and the board arrives back with everybody's
     if (mode === 'call') return lab.act({ t: 'move', move: col })
@@ -383,14 +384,15 @@ export function FourRowDemo() {
   }
   /**
    * ⚠️ ONLY A PLAYER LEFT ALONE IS OFFERED IT (Evan, 14 Nov): seated, the game still going, and
-   * either the other player gone or the call's game stopped. Somebody who was watching has no game
-   * of theirs to carry on — the opponents above are still there for them to choose.
+   * either the other player gone, their seat empty in a game under way (10 Dec: it waits for
+   * somebody to sit, room.ts's waitsForSeat), or the call's game stopped. Somebody who was
+   * watching has no game of theirs to carry on — the opponents above are still there for them.
    */
   const leftAlone =
     !!room &&
     mySeat !== null &&
     room.game.turn !== null &&
-    (!lab.live || (waiting !== null && waiting !== room.me))
+    (!lab.live || (waiting !== null && waiting !== room.me) || waitsForSeat(roomRules, room))
   /** what the line under the board says in the call, from the room alone */
   const callLine = (): string => {
     if (!room) return 'Joining the call’s game…'
@@ -399,14 +401,18 @@ export function FourRowDemo() {
         ? 'The call’s game has stopped — carry on against the computer from here.'
         : 'The call’s game has stopped.'
     if (waiting) return `Waiting for ${who(waiting)}…`
+    /* a finished game's result before any seat, named after who played it (room.ts's playedBy),
+       until the next game — table.ts's tableLine says why */
+    if (room.game.turn === null) {
+      if (!room.game.winner) return 'The grid is full — a draw.'
+      const winner = (room.playedBy ?? room.seats)[room.game.winner - 1]
+      if (winner === null) return 'Game over.'
+      return `🏆 ${who(winner)} ${winner === room.me ? 'win' : 'wins'}!`
+    }
     if (room.seats.includes(null))
       return mySeat === null
         ? 'Take a seat to play; anyone else in the call watches.'
         : 'Waiting for somebody to take the other seat.'
-    if (room.game.turn === null)
-      return room.game.winner
-        ? `🏆 ${who(room.seats[room.game.winner - 1])} ${room.seats[room.game.winner - 1] === room.me ? 'win' : 'wins'}!`
-        : 'The grid is full — a draw.'
     return myTurn(roomRules, room) ? 'Your turn.' : `${who(room.seats[room.game.turn - 1])}’s turn.`
   }
   const colAt = (e: PointerEvent<HTMLCanvasElement>) => {

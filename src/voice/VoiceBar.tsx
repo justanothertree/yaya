@@ -3,6 +3,7 @@ import { useVoiceSession } from './useVoiceSession'
 import { callWord, callHelp, peerWord, speakingNames } from './callWords'
 import { MicSettings } from './MicSettings'
 import type { RoomKind } from './voiceSession'
+import { heldBecause } from '../circuit/callName'
 
 /**
  * The call strip inside a conversation.
@@ -28,8 +29,18 @@ export function VoiceBar({
 }: {
   roomId: string
   roomName: string
-  meId: string
-  myName: string
+  /**
+   * Who the call is, on the wire — the `from` on every message — or null for "not known yet". In
+   * the Lounge it is the id the server issued, and ⚠️ NULL HOLDS THE CALL for the reason the name
+   * does: the only id there is to fall back to is the account's.
+   */
+  meId: string | null
+  /**
+   * Who the call announces you as, or null for "not known yet" — the Lounge before its name has
+   * loaded. ⚠️ NULL HOLDS THE CALL rather than falling back to anything, because the only name
+   * there is to fall back to is the real one, which is what the Lounge exists not to show.
+   */
+  myName: string | null
   /** how many are already in this room's call, from voice presence */
   occupancy?: number
   /** circuit, lounge or dm — said here because the call itself cannot know */
@@ -46,23 +57,30 @@ export function VoiceBar({
    * the one that has to wait for it, or give up on it.
    */
   useEffect(() => {
-    v.warmIce()
+    void v.warmIce()
     // once per mount; the session caches the result
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const mine = v.inCall && v.roomId === roomId
+  /* why Call is held, if it is — the Lounge is named only in the Lounge */
+  const held = heldBecause(roomKind, myName, meId)
 
   if (!mine) {
     return (
       <div className="voice-bar">
         <button
           className="btn"
-          disabled={v.joining}
-          onClick={() => void v.join(roomId, roomName, meId, myName, occupancy, roomKind)}
+          disabled={v.joining || myName === null || meId === null}
+          onClick={() => {
+            if (myName !== null && meId !== null)
+              void v.join(roomId, roomName, meId, myName, occupancy, roomKind)
+          }}
           title={
-            v.inCall
-              ? `Leave ${v.roomName} and join this call instead`
-              : `Start a voice call in ${roomName}`
+            held !== null
+              ? held
+              : v.inCall
+                ? `Leave ${v.roomName} and join this call instead`
+                : `Start a voice call in ${roomName}`
           }
         >
           {/* Switching used to be blocked until you'd left the other call first. It just
@@ -87,7 +105,7 @@ export function VoiceBar({
         <span className="voice-dot" aria-hidden />
         <span className="voice-status" title={v.peers.map(peerWord).join('\n')}>
           {speakingNames(v.peers).length > 0 ? (
-            <span className="voice-talking">🗣 {speakingNames(v.peers).join(', ')}</span>
+            <span className="voice-talking">🗣️ {speakingNames(v.peers).join(', ')}</span>
           ) : (
             callWord(v.peers)
           )}
@@ -95,10 +113,17 @@ export function VoiceBar({
         <button
           className={'btn' + (v.muted ? ' is-muted' : '')}
           onClick={v.toggleMute}
-          aria-pressed={v.muted}
+          /* ⚠️ A SWITCH, THE SAME WAY ROUND AS THE CALL DOCK'S MIC, which is on screen beside
+             it whenever you are in a call. "🔇 Muted" said what was true rather than what
+             pressing does, so with no pressed state it was announced "Muted, button" — and
+             pressing it unmuted. It is "Mic", pressed while you can be heard, as the dock's
+             "Microphone" is: live is filled, and muted keeps this bar's own red `is-muted`.
+             The glyph and the "off" are markers for the eye. */
+          aria-pressed={!v.muted}
           title={v.muted ? 'Unmute your microphone' : 'Mute your microphone'}
         >
-          {v.muted ? '🔇 Muted' : '🎙 Mute'}
+          <span aria-hidden>{v.muted ? '🔇' : '🎙'}</span> Mic
+          <span aria-hidden>{v.muted ? ' off' : ''}</span>
         </button>
         <button
           className="btn"

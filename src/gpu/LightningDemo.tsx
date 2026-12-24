@@ -257,7 +257,7 @@ export function LightningDemo({ running, setRunning, onAdapter }: Props) {
             aria-pressed={sound}
             onClick={() => setSound((s) => !s)}
           >
-            {sound ? '🔊 Thunder' : '🔇 Thunder'}
+            <span aria-hidden>{sound ? '🔊' : '🔇'}</span> Thunder
           </button>
         </div>
       )}
