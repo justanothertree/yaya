@@ -1,6 +1,7 @@
 # The signed-out front door, rebuilt (22 Dec 2026)
 
-Three branches, stacked, none merged and none deployed:
+Three branches, stacked, one pull request each (#586, #593 and #595). They were built and reviewed
+as drafts, and on 24 Dec 2026 Evan gave the word to merge them in that order:
 
 | Part | Branch                        | What it is                                                    |
 | ---- | ----------------------------- | ------------------------------------------------------------- |
@@ -54,7 +55,8 @@ a picture and a door into the room that does it. The pictures are not screenshot
 - Steps 2 and 3 show a small hand-drawn park, stored in the same format a real map is, with three
   minions standing in it: two small ones and a big one, the boss.
 - Step 3 says the one thing a visitor needs before pressing: "Walking in needs an account. Drawing
-  does not."
+  does not." (Part 3 made that "Walking in needs an account, and accounts are by invitation.
+  Drawing is open to everyone.")
 
 **The Lab.** "A room of small things to poke at", with what is actually in it named in ordinary
 words, and a picture of soap bubbles whose colours are worked out by the Lab's own physics rather
@@ -365,22 +367,28 @@ What every visitor downloads before the page can appear, built on one machine wi
 | Part 2                                 | 327,658 (108,727) | 275,391 (51,653) |
 | Part 3, which is all three             | 329,845 (109,495) | 277,257 (52,160) |
 
-So the whole front door adds 20,256 bytes (7,360 gzipped) of script and 8,510 (1,862) of styles to the first download,
-and fetching the pictures took 35,312 bytes (13,678 gzipped) back out of it. The pictures are four small files asked
-for together, 37,194 bytes (15,536 gzipped) in all: the page's own drawing code, `PetView`, the rig, and the stroke
-painter, which is the same file the paint room uses.
+So the whole front door adds 20,256 bytes (7,360 gzipped) of script and 8,510 (1,862) of styles
+to the first download, and fetching the pictures took 35,312 bytes (13,678 gzipped) back out of
+it. The pictures are four small files asked for together, 37,194 bytes (15,536 gzipped) in all:
+the page's own drawing code, `PetView`, the rig, and the stroke painter, which is the same file
+the paint room uses. (On Part 1 alone they are five: a 159-byte piece is split out on its own.)
 
 ### Part 3 — what was verified, and how
 
-**Tests.** The page has 14 test files of its own, 389 tests. They pass together with `main`'s two
+**Tests.** `src/site/` has 14 test files and 389 tests. They pass together with `main`'s two
 guards, on the first download and on motion, and the whole suite runs before every push. Each new
-test was made to fail once, by a deliberate fault that was then put back: 41, 63, 37 and 29 in the four commits of the review, and 98 in the fetched pictures across
-the three branches. Five were not caught at the first asking. One is held by a different test
-file from the one that was asked. One is right to pass: `main`'s own guard names two files and
-not the rig, and the page's own test is what holds the rig out. And three were one gap, found on
-Part 1 and again on Part 3: nothing could see whether a drawn creature is padded by the room that
-was measured for it, because the test canvas measures nothing. Both branches have a test for it
-now, and all three faults turn it red.
+test was made to fail once, by a deliberate fault that was then put back: 41, 63, 37 and 29 in
+the four commits of the review, and 97 in the fetched pictures across the three branches. Six
+were not caught at the first asking:
+
+- One showed a gap that was closed in the same commit. The reduced-motion tests sent only a
+  click, and a sky that also acted on the press passed them.
+- One is held by a different test file from the one that was asked.
+- One is right to pass: `main`'s own guard names two files and not the rig, and the page's own
+  test is what holds the rig out.
+- Three were one gap, found on Part 1 and again on Part 3: nothing could see whether a drawn
+  creature is padded by the room that was measured for it, because the test canvas measures
+  nothing. Both branches have a test for it now, and all three faults turn it red.
 
 One push was refused by the gate, which is the gate working: a new test called the browser's
 reduced-motion query directly, which only `src/ui/motion.ts` may do. It had been checked with the
@@ -419,13 +427,13 @@ landing tests alone, and the rule lives in `scripts/`. Nothing went out, and the
 
 ## Summary — what changed, and why a visitor will notice
 
-Written on the morning of 23 Dec 2026, not at noon on the 22nd. The work was stopped several
-times when the session ran out of its usage allowance, and each time it was picked up again at
-Evan's word. All three parts are finished, pushed, and open as draft pull requests, each stacked
-on the one before. Nothing is merged and nothing is deployed: evancook.dev is exactly as it was
-until they are.
+Written on the morning of 23 Dec 2026 and corrected on the 24th, not at noon on the 22nd. The work
+was stopped several times when the session ran out of its usage allowance, and each time it was
+picked up again at Evan's word. All three parts were finished and pushed as draft pull requests,
+each stacked on the one before, with nothing merged and nothing deployed. On 24 Dec Evan gave the
+word to merge them in order, and merging is what puts them on evancook.dev.
 
-Once they are, somebody arriving signed out will notice six things.
+Somebody arriving signed out will notice six things.
 
 1. **The first screen says what this is.** The headline, one line listing what is inside, and the
    buttons all sit above the toys now. Before, the buttons were under them, and on a phone that

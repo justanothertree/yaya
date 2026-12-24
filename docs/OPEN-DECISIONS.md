@@ -2787,10 +2787,11 @@ Defaults taken, each easy to change:
 
 ## 43. The signed-out front door: twelve calls taken by default (22 and 23 Dec 2026)
 
-The landing page was rebuilt on `landing/part1-front-door` (and the two branches stacked on it).
-Nothing is merged and nothing is deployed. Twelve of the choices are Evan's to make, not mine, so
-each was given the safest default and is written down here with what it costs to reverse: four
-from building it (43a to 43d) and eight from the review pass (43e to 43l).
+The landing page was rebuilt on `landing/part1-front-door` and the two branches stacked on it
+(#586, #593 and #595), and on 24 Dec 2026 Evan gave the word to merge them in that order. Twelve
+of the choices in them are Evan's to make, not mine, so each was given the safest default and is
+written down here with what it costs to reverse: four from building it (43a to 43d) and eight
+from the review pass (43e to 43l).
 `docs/2026-12-22-landing-front-door.md` has the audit and the measurements.
 
 | #   | What                                                   | Default taken                                                | To reverse                                                                                  |
@@ -2877,13 +2878,13 @@ invitation. Drawing is open to everyone." That is held to the code by a test: th
 the one place an account is made. It does not say "ask me for one", because that sentence invites
 strangers to write to Evan, and whether he wants that is his call.
 
-**43h, the accent colour.** In the light and alt themes the accent colour is a fill, not an ink: small
-words in it measured as low as 2.6:1 in light and 2.3:1 in alt against the page, and 4.5:1 is the
-line. The landing page has an ink of its own now (`--lp-ink`): the accent itself in dark, and the
-accent mixed toward the text colour in light (60% accent) and alt (50%). Ten points more accent
-fails in both. It is the least change that passes, and it is still a change to how the page looks
-in two themes, which makes it Evan's to look at. `landing.contrast.test.tsx` fails if either mix
-is weakened.
+**43h, the accent colour.** In the light and alt themes the accent colour is a fill, not an ink:
+small words in it measured as low as 2.6:1 in light and 2.3:1 in alt against the page, and 4.5:1 is
+the line. The landing page has an ink of its own now (`--lp-ink`): the accent itself in dark, and
+the accent mixed toward the text colour in light (60% accent) and alt (50%). Ten points more accent
+fails in both. It is the least change that passes, and it is still a change to how the page looks in
+two themes, which makes it Evan's to look at. `landing.contrast.test.tsx` fails if either mix is
+weakened.
 
 **43i, the printed page.** "Résumé (PDF)" prints this page. From the dark theme that was
 near-white words on white paper, the headings at 1.15:1. Paper now gets the light theme's colours
@@ -2893,11 +2894,11 @@ decision, and a bigger job than a fix.
 
 **43j, the reading order.** In step one the creature and its four switches come before the step's
 heading, "Draw a minion", and in the Lab feature the sky and its two buttons come before its
-heading, "A room of small things to poke". By eye that is right: picture first, words beside it.
-By ear the controls arrive before the words that say what they are for. Each group has a label of its own ("Its layers. Press one to rub it out,
-and again to draw it back."), so nothing is unnamed. Swapping the order in the markup and putting
-the look back with css `order` would read better aloud; it also changes the Tab order, which is
-why it was not done without asking.
+heading, "A room of small things to poke". By eye that is right: picture first, words beside it. By
+ear the controls arrive before the words that say what they are for. Each group has a label of its
+own ("Its layers. Press one to rub it out, and again to draw it back."), so nothing is unnamed.
+Swapping the order in the markup and putting the look back with css `order` would read better aloud;
+it also changes the Tab order, which is why it was not done without asking.
 
 **43k, Paint's goodbye.** The doors in steps one and two open `#paint?make=minion` and
 `#paint?make=map`, the addresses the Minions room uses to send somebody to Paint on an errand.
