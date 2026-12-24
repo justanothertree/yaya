@@ -2782,3 +2782,28 @@ Defaults taken, each easy to change:
 - **42p. A circle's name keeps at least 80px.** Below that Rename and Delete move to the next
   line. At the ordinary text size nothing moves; at the 1.3 maximum on a 320px phone the name
   was 19px wide before.
+
+---
+
+## 49. Paint's paper in a canvas window (24 Dec 2026)
+
+On `fix/paint-paper-floor`. With Paint open as a window on the canvas, choosing any Shape other
+than Free left the paper 18px wide beside the tools. Seen in the Browser pane at 1280×800 in the
+default window, and gone after the fix. Not checked in Firefox or Safari.
+
+The cause: tools beside the paper is chosen by the screen's width, and a window can be much
+narrower than the screen. The paper is capped to leave the tools their column, and in a narrow
+window nothing was left. The window's own width chooses now.
+
+### 49a. Where a window switches layouts — default taken
+
+Under 44rem inside (775px at this screen's text size) the paper takes a whole line and the tools
+go under it. At 44rem and wider they sit side by side, as on the page. 44rem is where the paper
+beside the tools would be narrower than the tools. Say if you want the switch earlier or later.
+
+### 49b. Left as they were
+
+- A tall shape (Portrait, Phone) in a narrow window is as tall as the screen allows, so the
+  tools are a scroll away. The paper does not follow the window's height on a wide screen.
+- Paint as a normal page is unchanged: none of the new rules can match outside a window.
+- Widths between the default window and full size were set by script in the pane, not dragged.

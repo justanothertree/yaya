@@ -13056,6 +13056,52 @@ a.cz-msg-author:focus-visible {
   flex: 1 1 auto;
   min-height: 6rem;
 }
+/**
+ * ⚠️ A CANVAS WINDOW IS AS WIDE AS SOMEBODY DRAGGED IT, AND THE RAIL LAYOUT ASKS THE SCREEN.
+ * "The controls go beside the paper once there is room" is decided by `min-width: 64rem` on the
+ * viewport, which a 400px window on a 1280px screen passes. The shaped paper is then capped at
+ * `100% - 22rem` to leave the rail its column, and in a window narrower than the rail that is
+ * nothing. Seen on 23 Dec 2026 and measured again on the 24th: a default window (406px of
+ * layout inside), Shape set to Wide 16:9, and the paper was 18.45px wide beside a 370px rail.
+ * Every fixed shape did it. Free did not, because an unshaped paper has no cap and wrapped.
+ *
+ * So in a window the same two layouts are chosen by the WINDOW's width. Under `--paint-stack`
+ * the paper and the tools each take a whole line, paper first; at or above it they sit side by
+ * side exactly as on the page. 44rem is where the paper beside a 21rem rail and its gap would
+ * be narrower than the rail itself.
+ *
+ * ⚠️ NO CONTAINER QUERY, though that is what this is. The box to ask would be the window's
+ * body, and "Fit to content" measures that body at `width: max-content`: a query container's
+ * own width cannot come from its contents, so it would measure as empty. Putting the container
+ * on the wrap instead turns anything past its `height: 100%` into overflow the window cannot
+ * scroll to. The switch below needs neither: a percentage here is a percentage of the wrap, so
+ * `(44rem - 100%) * 999` is hugely positive in a narrow window and hugely negative in a wide
+ * one, and `min()` and `max()` pick a layout from the sign.
+ *
+ * ⚠️ INSIDE THE SAME MEDIA QUERY AS THE RAIL. Below 64rem the wrap is a column, where a flex
+ * basis is a HEIGHT, and none of this applies.
+ */
+@media (min-width: 64rem) {
+  .paint-wrap.is-inwindow {
+    --paint-stack: calc((44rem - 100%) * 999);
+  }
+  .paint-wrap.is-inwindow:not(.tools-hidden) .paint-tools-panel {
+    flex: 0 0 max(21rem, min(100%, var(--paint-stack)));
+    width: auto;
+    max-width: 100%;
+  }
+  .paint-wrap.is-inwindow:not(.tools-hidden) .paint-board {
+    flex: 1 1 max(0px, min(100%, var(--paint-stack)));
+  }
+  .paint-wrap.is-inwindow:not(.tools-hidden) .paint-board.has-shape {
+    flex: 0 1 auto;
+    width: min(
+      100%,
+      calc(var(--paint-h) * var(--paint-ar)),
+      max(calc(100% - 22rem), var(--paint-stack))
+    );
+  }
+}
 
 /* Pictures you have kept, and who you are drawing with. */
 /**
