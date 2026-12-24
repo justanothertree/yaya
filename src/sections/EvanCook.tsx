@@ -14,6 +14,7 @@ import { TileArt } from '../site/TileArt'
 import { IconGitHub, IconLinkedIn } from '../components/Icons'
 import { moveTab } from '../ui/tabStrip'
 import { motionReduced } from '../ui/motion'
+import { useMotionReduced } from '../ui/useMotion'
 import { projects, skills, SKILL_NOTES, type Project } from './work'
 import { HOME } from '../site/homeContent'
 import { HeroPlay } from '../site/HeroPlay'
@@ -572,6 +573,17 @@ function LabFeature() {
   )
 }
 
+/**
+ * What a demo says about itself, in words that are true for this visitor.
+ *
+ * The snake's line says it is playing itself. For somebody who asked for less motion it holds
+ * still until it is pressed (HomeSnake), so they are told that and not the other.
+ */
+function DemoLine({ t }: { t: Invite }) {
+  const still = useMotionReduced()
+  return <p className="muted demo-line">{(still && t.lineStill) || t.line}</p>
+}
+
 function DemoArt({ t }: { t: Invite }) {
   return t.live === 'scribble' ? (
     <HomeScribble />
@@ -695,7 +707,7 @@ function Demos({ authed }: { authed: boolean }) {
                     </span>
                     <strong>{t.title}</strong>
                   </p>
-                  <p className="muted demo-line">{t.line}</p>
+                  <DemoLine t={t} />
                   <DemoFoot t={t} />
                   {t.project && <ProjectNotes id={t.project} />}
                 </div>

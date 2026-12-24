@@ -33,6 +33,11 @@ export type Invite = {
   title: string
   /** one sentence, said to a person rather than about a feature */
   line: string
+  /**
+   * The same sentence for a visitor who asked for less motion, where `line` would not be true
+   * for them: the snake's says it is playing itself, and for that visitor it holds still.
+   */
+  lineStill?: string
   /** signed-in only — shown to members, hidden from visitors who could not open it anyway */
   members?: boolean
   /**
@@ -198,6 +203,8 @@ export const TRY_THESE: Invite[] = [
     icon: '🎮',
     title: 'Play Snake',
     line: 'It is playing itself — tap anywhere and it goes where you pointed. It hands itself back when you stop. The full one keeps scores and lets people race each other.',
+    lineStill:
+      'It moves one square each time you tap, toward where you tapped. The arrow keys work too. The full one keeps scores and lets people race each other.',
   },
   {
     id: 'circuit',

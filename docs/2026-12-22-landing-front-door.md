@@ -9,8 +9,12 @@ as drafts, and on 24 Dec 2026 Evan gave the word to merge them in that order:
 | 2    | `landing/part2-live-previews` | The showcase cards become things you can play with            |
 | 3    | `landing/part3-review-pass`   | An independent review, and a fix for everything it found      |
 
-The twelve choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §43, each
-with the default taken and how to reverse it.
+A fourth branch follows them, `landing/part4-snake-and-polish`: the fix Evan asked for on 24 Dec
+(the small snake holds still under less motion) and a polish pass at three screen sizes. It is a
+draft pull request and is not one of the three being merged. Its notes are "Part 4" below.
+
+The choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §43, each with the
+default taken and how to reverse it.
 
 ---
 
@@ -236,6 +240,7 @@ a mouse; the two buttons under the sky are 36px on a phone and 41px on a laptop.
   **Corrected 24 Dec:** that count missed the small snake among the demos. It was there before
   this work, it runs whenever it is on screen, and it does not hold still for this setting. It
   was measured on Part 3 and is parked for Evan there, as §43e of `docs/OPEN-DECISIONS.md`.
+  (Evan asked for the fix on 24 Dec, and Part 4 below is it.)
 - **Found by looking, and fixed.** On a wide screen the sky thinned out to three small bubbles in
   one corner: a breath was sized in pixels, the sky only refilled below three, and a resize left
   every bubble where the smaller sky had been. A breath is a share of the sky now, the sky keeps
@@ -425,6 +430,71 @@ landing tests alone, and the rule lives in `scripts/`. Nothing went out, and the
   reading away, and keep a picture that never moves as the control.
 - **The Lab itself.** Not opened in the pane, because the dev build here talks to the real backend.
 
+## Part 4 — the small snake holds still when asked (24 Dec 2026)
+
+On its own branch, `landing/part4-snake-and-polish`, as a draft pull request. It is not one of the
+three Evan gave the word to merge.
+
+**What was wrong.** §43e, found on Part 3 and parked there because Snake's files were not that
+work's to edit. On a page set to "reduce motion" the creatures, the bubbles and the strings held
+still, and the small snake among the demos went on playing itself: `src/site/HomeSnake.tsx`
+started its loop whenever it was on screen and never asked. On 24 Dec Evan asked for the fix.
+
+**What it does now.** For a visitor who asked for less motion, through the system's setting or
+the site's own switch, the board has no clock at all: no animation frame, and no look once a
+second either. It is a picture of a snake and an apple, and a press moves the snake one square:
+an arrow key, or a tap toward where it should go. A held key counts once. It is still the game,
+a square at a time, so it can be walked onto the apple, where it grows, or into the wall, where
+it starts over. Flipping the switch with the page open stops the snake where it is, and flipping
+it back sets it playing again from there.
+
+Two sentences changed with it, because both said "playing itself" to somebody for whom it is
+not: the board's own label, which a screen reader reads, and the line under "Play Snake". Each
+has a second wording now and the visitor gets the one that is true for them.
+
+The other way to do it was to start the loop at the first press. It was not taken: six seconds
+after the last press the board takes itself back and plays on, which is the thing that visitor
+asked it not to do. That choice is Evan's to overturn, so it is §43m.
+
+### Part 4 — what was verified, and how
+
+- **`src/site/landing.snake.test.tsx`, 22 tests.** happy-dom paints nothing, so the canvas there
+  is a pen that writes down the squares it is asked to draw, and where the snake is, is read off
+  the board's own drawing. 30 deliberate faults were put into the snake, the page, the caption and
+  the motion module, one at a time. Every one turned a test red at the first asking, and each of
+  the 22 tests failed at least once.
+- **One of those tests is about the whole page.** With less motion asked for, nothing on the front
+  door asks for an animation frame after its first second. Take the snake's fix out and it fails;
+  its control, with motion allowed, counts frames still arriving.
+- **In the pane at 1280 by 860**, on the dev server, with the site's own switch (the pane cannot
+  emulate the system's setting; the tests cover that one with a stand-in). Each reading is the
+  board's own pixels, 700ms apart, the first one thrown away:
+
+  | What was done                              | What the board did                                 |
+  | ------------------------------------------ | -------------------------------------------------- |
+  | Motion allowed                             | 5 readings, 5 different pictures                   |
+  | "Reduce motion" switched on, page open     | 5 readings, 1 picture; label and line both changed |
+  | A real tap three squares above the head    | Head from (23, 4) to (23, 3), and there 1.5s later |
+  | A real press of the left arrow             | (23, 3) to (22, 3), and there 1.5s later           |
+  | Left, left, up                             | (22, 3) to (20, 2): three presses, three squares   |
+  | Down, which is straight back               | Nothing                                            |
+  | The page loaded with the switch already on | A snake and an apple, not an empty box             |
+  | The board made narrower, 707 to 554 wide   | Cleared by the resize and drawn again in one go    |
+  | "Reduce motion" switched off again         | 5 readings, 5 different pictures                   |
+
+  The arrow keys never changed the room: the address stayed `#home` through all of it.
+
+- **Two things about the pane, for whoever measures here next.** It was hidden, and a hidden pane
+  renders nothing: `requestAnimationFrame` gave 0 frames in 600ms. Left like that, "the snake
+  holds still" would have been true of everything on the page. So the page's own
+  `requestAnimationFrame` was stood in with a timer, from a script element (the pane's console is
+  a world of its own and cannot reach the page's), and the first row above is the proof that the
+  reading can see movement. And `resize_window` moved the layout but the browser's own `resize`
+  event and `ResizeObserver` never arrived, because both are part of rendering. The narrower
+  board above was a `resize` event sent by hand.
+- **Not verified.** The operating system's setting on a real machine; a finger on a real phone; a
+  screen reader reading the new label; Firefox and Safari.
+
 ## Summary — what changed, and why a visitor will notice
 
 Written on the morning of 23 Dec 2026 and corrected on the 24th, not at noon on the 22nd. The work
@@ -459,7 +529,8 @@ Somebody arriving signed out will notice six things.
 And four things they should never have to notice: it fits a 320px phone with nothing running off
 the side; every new control works from a keyboard and says what it is to a screen reader; the new
 toys and the creatures hold still for a visitor who has asked for less motion (the small snake
-among the demos, which was there before, does not: §43e); and the page costs a first visit about
+among the demos, which was there before, did not until Part 4: §43e); and the page costs a first
+visit about
 9 kB more than it did, gzipped, because the part that draws is fetched after the words.
 
 Twelve choices are Evan's rather than mine. They are in `docs/OPEN-DECISIONS.md` §43, each with

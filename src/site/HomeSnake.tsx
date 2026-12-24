@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
+import { useMotionReduced } from '../ui/useMotion'
 
 /**
  * A snake playing itself on the front page, which you can take over.
@@ -6,6 +7,18 @@ import { useCallback, useEffect, useRef } from 'react'
  * ⚠️ IT PLAYS ITSELF FIRST. A dead board waiting to be pressed is indistinguishable from a
  * picture, and the point of a live tile is that a visitor sees movement and understands without
  * being told. So it runs on its own, and the moment you steer it, it is yours.
+ *
+ * ⚠️ UNLESS THE VISITOR ASKED FOR LESS MOTION, AND THEN IT HAS NO CLOCK AT ALL. This tile never
+ * asked. It started its loop whenever it was on screen, so on a page set to "reduce motion",
+ * where the creatures, the bubbles and the strings all held still, the one thing left moving was
+ * a snake nobody was playing (docs/OPEN-DECISIONS.md §43e). For that visitor the board is a
+ * picture of a snake and an apple, and a press moves it ONE SQUARE: the visitor is the clock.
+ * It is the answer the bubbles give (HomeBubbles: a tap sets one down), and it leaves the game a
+ * game, since a square at a time it can still be walked onto the apple or into the wall.
+ *
+ * Starting the loop on the first press was the other choice, and it was not taken. Six seconds
+ * after the last press the autopilot takes the board back, and from then on it is moving on its
+ * own again, for somebody who asked it not to.
  *
  * ⚠️ THE AUTOPILOT IS DELIBERATELY MEDIOCRE — greedy toward the apple, and it only refuses a
  * move that kills it on the very next step. A perfect solver fills the board and then has
@@ -53,6 +66,8 @@ const DIRS: Record<string, P> = {
 }
 
 export function HomeSnake() {
+  /** asked for less motion, by the system or by the site's own switch: no clock, see the top */
+  const still = useMotionReduced()
   const ref = useRef<HTMLCanvasElement | null>(null)
   const raf = useRef(0)
   const lastStep = useRef(0)
@@ -204,11 +219,38 @@ export function HomeSnake() {
     [step, draw],
   )
 
+  /* the board and its first picture, which every visitor gets */
   useEffect(() => {
     onCols.current = reset
     fit()
     reset()
     draw()
+    /**
+     * ⚠️ A RESIZED CANVAS IS A CLEARED ONE, so a new size is followed by a new picture. With the
+     * loop running nobody would see the difference: the next frame repaints it. With no clock
+     * nothing would, and the board would sit empty until somebody pressed it.
+     */
+    const refit = () => {
+      fit()
+      draw()
+    }
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refit)
+    if (ro && ref.current) ro.observe(ref.current)
+    window.addEventListener('resize', refit)
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', refit)
+    }
+  }, [reset, fit, draw])
+
+  /**
+   * The clock, which a visitor who asked for less motion does not get.
+   *
+   * ⚠️ ITS OWN EFFECT, so that asking for less motion with the page open stops the snake where
+   * it is. In one effect with the board above, the switch would also start the game over.
+   */
+  useEffect(() => {
+    if (still) return
     const start = () => {
       if (!raf.current && visible.current) {
         lastStep.current = performance.now()
@@ -234,21 +276,15 @@ export function HomeSnake() {
     /* the belt to the braces: even with every event missed, this picks it up within a second, and
        an idle 1Hz rect read is nothing next to a 60Hz game loop */
     const poll = window.setInterval(check, 1000)
-
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => fit())
-    if (ro && ref.current) ro.observe(ref.current)
-    window.addEventListener('resize', fit)
     return () => {
-      ro?.disconnect()
       window.clearInterval(poll)
       window.removeEventListener('scroll', check)
       window.removeEventListener('resize', check)
-      window.removeEventListener('resize', fit)
       document.removeEventListener('visibilitychange', check)
       cancelAnimationFrame(raf.current)
       raf.current = 0
     }
-  }, [reset, fit, draw, loop])
+  }, [loop, still])
 
   /** Takes the turn, or says it could not — see the tap handler for why the answer matters. */
   const steer = (d: P) => {
@@ -256,6 +292,11 @@ export function HomeSnake() {
     if (d.x === -dir.current.x && d.y === -dir.current.y) return false
     dir.current = d
     humanAt.current = performance.now()
+    /* with no clock the press is the tick: one square, and the picture of it */
+    if (still) {
+      step()
+      draw()
+    }
     return true
   }
 
@@ -265,12 +306,20 @@ export function HomeSnake() {
       className="hag-art hag-board"
       tabIndex={0}
       role="application"
-      aria-label="A snake playing itself — click or tap it, then steer with the arrow keys"
+      aria-label={
+        still
+          ? 'A snake holding still — tap it or press an arrow key to move it one square'
+          : 'A snake playing itself — click or tap it, then steer with the arrow keys'
+      }
       onKeyDown={(e) => {
         const d = DIRS[e.key]
         if (!d) return
         e.preventDefault()
         e.stopPropagation()
+        /* ⚠️ A HELD KEY REPEATS, and with no clock every repeat would be a square: the snake
+           would run for somebody who asked for less motion, and faster than its own loop steps
+           it for anybody else. One press, one square. The key is still swallowed. */
+        if (still && e.repeat) return
         steer(d)
       }}
       onPointerDown={(e) => {
