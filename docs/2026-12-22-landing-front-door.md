@@ -173,18 +173,20 @@ answer when they are pressed. Both are the real mechanic at a small size, not an
 **1. The sample minion's layers are switches.** Step one says a layer called `wing` flaps. The
 four names beside the creature are buttons now: press `wing` and the wing is rubbed out, press it
 again and it is drawn back, flapping. The names are the drawing's own layer names and the verb
-beside each comes from the rig (`PART_DOES` in `src/pets/rig.ts`), so the page cannot show a part
-the paint room would not move. A rubbed-out layer is painted in invisible ink rather than removed:
+beside each is the rig's (`PART_DOES` in `src/pets/rig.ts`), written down beside the sample and
+held to the rig by a test, so the page cannot show a part the paint room would not move. A
+rubbed-out layer is painted in invisible ink rather than removed:
 a minion is cropped to its own ink, so removing strokes would make what is left jump and grow at
 the moment of the press.
 
 **2. The Lab's bubbles can be blown and popped.** Hold the sky and a bubble grows on your finger;
 let go and it leaves the way your finger was moving; tap one and it bursts. Two buttons under the
-sky do the same for a keyboard, "Blow a bubble" and "Pop one", beside a count of how many are in
-the air, and each says what it did to a screen reader ("Blew a bubble. 7 in the air."). Every frame is `stepBubbles` from `src/gpu/bubbles.ts`, the function the Lab's own toy
-runs, and every colour is the Lab's thin-film sum. It is not the Lab's renderer: that one shades
-each pixel on the graphics card, and a front page should not ask a visitor's browser for that
-before it has shown them anything. Both toys carry the `PREVIEW` tag the page's other demos do.
+sky do the same for a keyboard, "Blow a bubble" and "Pop one", beside a count of how many are in the
+air, and each says what it did to a screen reader ("Blew a bubble. 7 in the air."). Every frame is
+`stepBubbles` from `src/gpu/bubbles.ts`, the function the Lab's own toy runs, and every colour is
+the Lab's thin-film sum. It is not the Lab's renderer: that one shades each pixel on the graphics
+card, and a front page should not ask a visitor's browser for that before it has shown them
+anything. Both toys carry the `PREVIEW` tag the page's other demos do.
 
 What they cost, and when:
 
@@ -227,6 +229,9 @@ a mouse; the two buttons under the sky are 36px on a phone and 41px on a laptop.
   operating system's): no animation frame was requested anywhere on the page in four seconds, the
   sky's pixels held still, and the count still went 6, 7, 6, 7, 6 as the sky was tapped, a bubble
   was tapped, and each button was pressed. The hint read "Tap the sky for a bubble."
+  **Corrected 24 Dec:** that count missed the small snake among the demos. It was there before
+  this work, it runs whenever it is on screen, and it does not hold still for this setting. It
+  was measured on Part 3 and is parked for Evan there, as §43e of `docs/OPEN-DECISIONS.md`.
 - **Found by looking, and fixed.** On a wide screen the sky thinned out to three small bubbles in
   one corner: a breath was sized in pixels, the sky only refilled below three, and a resize left
   every bubble where the smaller sky had been. A breath is a share of the sky now, the sky keeps
@@ -320,5 +325,7 @@ Once they are, somebody arriving signed out will notice five things.
    instead of a blank one.
 
 And three things they should never have to notice: it fits a 320px phone with nothing running off
-the side, every new control works from a keyboard and says what it is to a screen reader, and for
-a visitor who has asked for less motion nothing moves at all.
+the side, every new control works from a keyboard and says what it is to a screen reader, and the
+new toys and the creatures hold still for a visitor who has asked for less motion. (Corrected 24
+Dec: this said nothing on the page moves at all. The small snake among the demos, which was there
+before this work, still does: §43e on Part 3.)
