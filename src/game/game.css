@@ -181,6 +181,11 @@
 .snake-hint[data-show] {
   opacity: 1;
 }
+/* The words leave the moment the board lets go of the keys (ControlsHint.tsx), so the chip
+   goes with them rather than fading out as an empty pill. */
+.snake-hint:empty {
+  transition: none;
+}
 
 /* Stable status row to avoid toolbar reflow */
 .snake-status {

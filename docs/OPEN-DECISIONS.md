@@ -2782,3 +2782,36 @@ Defaults taken, each easy to change:
 - **42p. A circle's name keeps at least 80px.** Below that Rename and Delete move to the next
   line. At the ordinary text size nothing moves; at the 1.3 maximum on a 320px phone the name
   was 19px wide before.
+
+---
+
+## 47. Snake: Space, the board, and what the page is told (24 Dec 2026)
+
+On `fix/snake-space-scroll`. From the 22 Dec playtest: pressing Space pushed the top of the board
+off the screen. Seen again in the Browser pane in a short window (1280×620), and gone after the
+fix. Not checked in Firefox, Safari, on a real phone, or in a live multiplayer round.
+
+It was not Space scrolling the page. When the board takes the keyboard, the browser scrolls it
+into view by its nearest edge and does not know the menu bar covers the top. The game decides the
+scroll itself now.
+
+The other report, "Debug refreshed" over the menu bar, was already fixed on main after the build
+that was tested. A test holds it in place now.
+
+### 47a. When the board does not fit, its bottom is cut — default taken
+
+The score row goes right under the menu bar and the bottom of the board is off the screen. The
+other choice is to shrink the board to the window. When it does fit, the page moves only as far as
+it has to, or not at all.
+
+### 47b. A click on the board can move the page once — default taken
+
+Only on the click that gives the board the keys, and by the same rule. Clicks after that never
+move the page. Before, that first click could hide the score row.
+
+### 47c. Left as they were
+
+- Space still scrolls the page when the board does not have the keys. That is what Space does on
+  any page.
+- Pressing Tab until the board is selected still uses the browser's own scroll, so in a short
+  window it can still hide the score row.
