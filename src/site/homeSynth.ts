@@ -2,9 +2,10 @@
  * The one way the front page is allowed to touch the synth.
  *
  * ⚠️ THE FRONT PAGE MUST NEVER BE THE REASON THE SYNTH SHIPS. A static import from any of the
- * home toys would quietly make this page an importer of audio/synth.ts, so the day somebody
- * untangles the other nine, the front door would be the thing still pinning it to first paint.
- * Everything here loads it on first touch and never on render.
+ * home toys would make this page an importer of audio/synth.ts and pin it to first paint. That
+ * used to be a promise about the future, while the audio dock was pinning it there anyway; since
+ * 22 Dec 2026 the dock is fetched (docs/OPEN-DECISIONS.md §41) and this file is what keeps the
+ * synth out of the first download. Everything here loads it on first touch and never on render.
  *
  * ⚠️ AND ONE LOAD, NOT THREE. The hero keys, the sequencer and the visualiser each carried a
  * private copy of this — three `let pending` module-level promises, so three toys on one page
