@@ -2788,17 +2788,17 @@ Defaults taken, each easy to change:
 ## 43. The signed-out front door: the calls taken by default (22 to 25 Dec 2026)
 
 The landing page was rebuilt on `landing/part1-front-door` and the two branches stacked on it
-(#586, #593 and #595), and on 24 Dec 2026 Evan gave the word to merge them in that order. Twelve
-of the choices in them are Evan's to make, not mine, so each was given the safest default and is
-written down here with what it costs to reverse: four from building it (43a to 43d) and eight
-from the review pass (43e to 43l).
+(#586, #593 and #595), and merged in that order on 25 Dec 2026 at Evan's word. Twelve of the
+choices in them are Evan's to make, not mine, so each was given the safest default and is written
+down here with what it costs to reverse: four from building it (43a to 43d) and eight from the
+review pass (43e to 43l).
 `docs/2026-12-22-landing-front-door.md` has the audit and the measurements.
 
 **Since then (24 Dec 2026).** Evan answered 43e: the small snake is to hold still under less motion.
-It is built on a follow-up branch, `landing/part4-snake-and-polish`, which is a draft and is not one
-of the three being merged. The fix had one choice inside it, which is 43m. A polish pass on the same
-branch, at a phone's size, a tablet's and a desktop's, left thirteen more, in two tables of their
-own after 43m: 43n to 43s, and then 43t to 43z, which came from looking at the page in the light
+It is built on a follow-up branch, `landing/part4-snake-and-polish` (#602), which was not one of
+those three. The fix had one choice inside it, which is 43m. A polish pass on the same branch, at a
+phone's size, a tablet's and a desktop's, left thirteen more, in two tables of their own after 43m:
+43n to 43s, and then 43t to 43z, which came from looking at the page in the light
 theme, before the app has arrived, and from the addresses that lead to it. Three more looks at that
 branch, on 25 Dec, left no new letter. What they found is fixed, apart from what 43i and the list at
 the end of this section say was left. Where a fix was a choice Evan may want back, or made something
@@ -3262,9 +3262,10 @@ looks like, and on a wide screen the words would move a little when the toy arri
 so it wants a look from Evan first.
 
 **Added 25 Dec 2026: the wait is shorter.** Drawn in two goes, the top of the page and then the
-rest (`src/site/Later.tsx`), the first words come at 2.2 seconds on a slowed phone, where `main`
-takes 2.35 and this branch had been taking 2.65. The notes have how it was measured. The proposal
-above would still be the bigger gain, since most of what is left is the script on its way.
+rest (`src/site/Later.tsx`), the first words come at 2.2 seconds on a slowed phone. The site took
+2.35 before any of this, and the three parts merged without this branch take 2.7. The notes have how
+it was measured. The proposal above would still be the bigger gain, since most of what is left is
+the script on its way.
 
 **And the same script names the text size.** Somebody who had changed the site's Text size got the
 page at the normal size first, and then at theirs, with everything under the heading moving: on a

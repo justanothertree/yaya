@@ -1,7 +1,7 @@
 # The signed-out front door, rebuilt (22 Dec 2026)
 
 Three branches, stacked, one pull request each (#586, #593 and #595). They were built and reviewed
-as drafts, and on 24 Dec 2026 Evan gave the word to merge them in that order:
+as drafts, and merged in that order on 25 Dec 2026, at Evan's word:
 
 | Part | Branch                        | What it is                                                    |
 | ---- | ----------------------------- | ------------------------------------------------------------- |
@@ -11,7 +11,10 @@ as drafts, and on 24 Dec 2026 Evan gave the word to merge them in that order:
 
 A fourth branch follows them, `landing/part4-snake-and-polish`: the fix Evan asked for on 24 Dec
 (the small snake holds still under less motion) and a polish pass at three screen sizes. It is a
-draft pull request and is not one of the three being merged. Its notes are "Part 4" below.
+pull request of its own (#602) and was not one of those three. Its notes are "Part 4" below.
+
+Where these notes compare the page with `main`, they mean `main` as it was before any of this
+(277726e5), unless they say otherwise.
 
 The choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §43, each with the
 default taken and how to reverse it.
@@ -433,8 +436,8 @@ landing tests alone, and the rule lives in `scripts/`. Nothing went out, and the
 
 ## Part 4 — the small snake holds still when asked (24 Dec 2026)
 
-On its own branch, `landing/part4-snake-and-polish`, as a draft pull request. It is not one of the
-three Evan gave the word to merge.
+On its own branch, `landing/part4-snake-and-polish`, as a pull request of its own (#602). It was
+not one of the three Evan gave the word to merge.
 
 **What was wrong.** §43e, found on Part 3 and parked there because Snake's files were not that
 work's to edit. On a page set to "reduce motion" the creatures, the bubbles and the strings held
@@ -512,8 +515,8 @@ first visit gets on any device set to light; the page **before the app has arriv
 with the old state measured and the way back.
 
 - **The page appears sooner, and stays where it appeared.** On a slowed phone the first words come
-  at 2.2 seconds, where the site as it is today takes 2.35. And everything on the page used to move
-  by five or six pixels just after it appeared. "The first words, sooner" below has both.
+  at 2.2 seconds, where the site took 2.35 before any of this. And everything on the page used to
+  move by five or six pixels just after it appeared. "The first words, sooner" below has both.
 - **On a phone, the sentence that says what this is comes before the toys.** At 360 by 800 it was
   1,062px down, under both of the things it is about. It is under the heading now, and the keys
   and the note grid are still on the first screen (§43n).
@@ -579,7 +582,10 @@ everything on the page goes, 0.56 of a second at that speed. It has to do that s
 it was doing it for the whole page before it had shown any of it.
 
 Loaded again on the finished build, after the two reviews below, the middle of seven was 2,260 ms
-for `main` and 2,148 for this branch.
+for `main` and 2,148 for this branch. And once more as the three parts were merged without this
+branch: 2,348 for `main` before them, 2,724 for the three parts, and 2,252 for this branch. So from
+that day until this branch is merged, a slow phone waits nearly 0.4 of a second longer for its first
+words than it did before any of this.
 
 The page is handed over in two goes now (`src/site/Later.tsx`): the hero and the heading after it,
 and then, as soon as those are up, the rest. The second go waits for no scroll and no timer, so
@@ -678,11 +684,12 @@ somebody who never scrolls still has the whole page. Three things had to be righ
   the pressed skill.
 - **What it costs.** Built from one folder with no settings file, so these are a little under the
   sizes in Part 3's table, and counted as they come over the wire for a whole first load. A first
-  visit downloads 15.1 kB more than it does today: 461 kB in all where `main` is 446, on a phone.
-  The first script is 333,510 bytes (111.3 kB compressed) where `main`'s is 308,977 (102.2), and the
-  styles 278,983 (52.6) where they are 268,747 (50.3). The page's own HTML is 2.8 kB more,
-  compressed, more than half of it the comments in `index.html`, and the pictures' file is 1.3. The
-  first words still come about a tenth of a second sooner.
+  visit downloads 15.1 kB more than it did: 461 kB in all where `main` was 446, on a phone, and 458
+  with the three parts and not this branch. The first script is 333,510 bytes (111.3 kB compressed)
+  where `main`'s was 308,977 (102.2), and the styles 278,983 (52.6) where they were 268,747 (50.3).
+  The page's own HTML is 2.8 kB more, compressed, more than half of it the comments in
+  `index.html`, and the pictures' file is 1.3. The first words still come about a tenth of a second
+  sooner.
 - **Faults put in on purpose.** 200 new ones, each to see a test go red. Two got past the tests at
   first, and the tests were tightened until they did not. The ones from the snake's half were run
   again where they still fitted the code. One of those got past as well, because the line it takes
@@ -699,8 +706,8 @@ Six reviewers who had not seen the work took the finished page a side each: the 
 the words, the tests, a visitor's eye, and whatever the other five had missed. They worked on the
 built page in Chrome, Firefox and Safari's engine, and a second reader tried to knock down what each
 of the first five reported before anything was changed. 58 findings came out of it. 53 of them went
-to a second reader and every one stood; the five from the sixth reviewer did not go to one. Many are
-on the site as it is today as well. What was fixed, and who would have met it:
+to a second reader and every one stood; the five from the sixth reviewer did not go to one. Many
+were on the site before any of this as well. What was fixed, and who would have met it:
 
 - **Two hands.** Two fingers on the hero's keys rattled between two notes and played neither
   properly, and on the scratch pad they drew bars back and forth between them. Each finger has its
@@ -839,7 +846,8 @@ Written on the morning of 23 Dec 2026 and corrected on the 24th and the 25th, no
 22nd. The work was stopped several times when the session ran out of its usage allowance, and each
 time it was picked up again at Evan's word. All three parts were finished and pushed as draft pull
 requests, each stacked on the one before, with nothing merged and nothing deployed. On 24 Dec Evan
-gave the word to merge them in order, and merging is what puts them on evancook.dev.
+gave the word to merge them in order, and on the 25th they were merged one at a time, each seen
+working on evancook.dev before the next.
 
 Somebody arriving signed out will notice six things.
 
