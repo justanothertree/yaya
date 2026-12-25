@@ -1,0 +1,67 @@
+/* ── the Tree of Life: one branch's own panel ───────────────────────────────────────────────────────
+ *
+ * Imported by TreeInspector.tsx, so it arrives with the room and a build without the tree does not
+ * carry it. The panel's frame, its rows of fields and its badges are in index.css (search it for
+ * "the Tree of Life"); the picture, the list and touch sizes are in tree.css.
+ */
+
+/* ── what is filed here: each thing, and its two ways out ── */
+.tree-filed {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.tree-filed > .btn {
+  justify-self: start;
+}
+.tree-filed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  min-width: 0;
+}
+.tree-filed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  min-width: 0;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 25%, transparent);
+}
+.tree-filed-row:last-child {
+  border-bottom: 0;
+}
+/* the name is what gives, down to a floor in pixels (CLAUDE.md §6): under that the buttons go
+   beneath it rather than squeeze it to a column of letters */
+.tree-filed-what {
+  flex: 1 1 0;
+  min-width: 120px;
+  overflow-wrap: anywhere;
+}
+.tree-filed-what .tree-badge {
+  margin-left: 0.35rem;
+  white-space: nowrap;
+}
+.tree-filed-acts {
+  flex: none;
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+.tree-filed-acts .btn {
+  min-height: 32px;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.85rem;
+}
+/* the list of places and the question each take a line of their own, under the thing they are about */
+.tree-filed-to,
+.tree-filed-row > .tree-ask {
+  flex: 1 1 100%;
+}
+.tree-filed-say {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

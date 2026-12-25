@@ -24,8 +24,11 @@ import {
   setBranchPrivate,
 } from './branchCloud'
 import type { Season } from './vitality'
+import { TreeLeaves } from './TreeLeaves'
 import { TreeTerms } from './TreeTerms'
-import { KIND_SAYS, SEASON_SAYS, type Leaf } from './treeWords'
+import { whichShow, type FiledLeaf } from './treeFiled'
+import { SEASON_SAYS, type Leaf } from './treeWords'
+import './treePanel.css'
 
 const things = (n: number) => `${n} ${n === 1 ? 'thing' : 'things'}`
 
@@ -45,6 +48,7 @@ export function TreeInspector({
   node,
   season,
   leaves,
+  only,
   onChanged,
   onSelect,
   onDropped,
@@ -52,7 +56,10 @@ export function TreeInspector({
   rows: readonly ChronicleBranch[]
   node: BranchNode
   season: Season
-  leaves: readonly Leaf[]
+  /** everything filed here, whatever the filter strip is showing: opening and dropping count it all */
+  leaves: readonly FiledLeaf[]
+  /** the one kind the filter strip is showing, or null for all of them */
+  only: Leaf['kind'] | null
   /** reload the tree; resolves when it has */
   onChanged: () => Promise<void>
   onSelect: (id: string) => void
@@ -100,6 +107,11 @@ export function TreeInspector({
   const targets = moveTargets(rows as ChronicleBranch[], node.id)
   const named = new Map(flatten(branchTree(rows as ChronicleBranch[])).map((n) => [n.id, n]))
   const toId = to === '' ? undefined : to === 'trunk' ? null : to
+  /* which ones: the number alone leaves somebody to work out which two of nine it means */
+  const which = (n: number) => {
+    const said = whichShow(leaves, n)
+    return said && `: ${said}`
+  }
   const closesOnMove = toId !== undefined && !node.private && privateAfterMove(rows, node.id, toId)
 
   return (
@@ -131,18 +143,16 @@ export function TreeInspector({
       )}
 
       {/* ── what is here ── */}
-      <h4>Filed here</h4>
-      {leaves.length === 0 ? (
-        <p className="muted tree-small">Nothing yet.</p>
-      ) : (
-        <ul className="tree-leaves">
-          {leaves.map((l) => (
-            <li key={`${l.kind}:${l.id}`}>
-              <span className="tree-kind">{KIND_SAYS[l.kind]}</span> {l.name}
-            </li>
-          ))}
-        </ul>
-      )}
+      <TreeLeaves
+        /* another branch is another list: no half-made move or "Put it back" may cross over */
+        key={node.id}
+        rows={rows}
+        node={node}
+        leaves={leaves}
+        only={only}
+        locked={busy}
+        onChanged={onChanged}
+      />
 
       {/* ── privacy ── */}
       <h4>Who sees it</h4>
@@ -174,8 +184,8 @@ export function TreeInspector({
         ) : (
           <div className="tree-ask" role="group" aria-labelledby={`${ids}-ask`}>
             <p id={`${ids}-ask`}>
-              {things(opening)} filed here would start showing to the people their own settings
-              name. Open it?
+              {things(opening)} filed here would start showing to the people their own settings name
+              {which(opening)}. Open it?
             </p>
             <button
               type="button"
@@ -413,7 +423,7 @@ export function TreeInspector({
           <p id={`${ids}-drop-ask`}>
             {dropping === 'sure'
               ? `Drop ${node.name}? What is filed in it goes back to the Root Bed.`
-              : `${things(dropping)} in it would start showing to the people their own settings name. Drop it anyway?`}
+              : `${things(dropping)} in it would start showing to the people their own settings name${which(dropping)}. Drop it anyway?`}
           </p>
           <button
             type="button"

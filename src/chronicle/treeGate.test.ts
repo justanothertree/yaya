@@ -50,7 +50,23 @@ afterEach(() => {
   vi.resetModules()
 })
 
+/* and every other module here named for it, so one added later is covered without being listed: a
+   list kept by hand is the kind that goes stale. treeLink is the gate itself. */
+for (const path of Object.keys(SOURCES))
+  if (
+    /^\.\/[Tt]ree[A-Z]/.test(path) &&
+    nameOf(path) !== 'treeLink' &&
+    !TREE_ONLY.includes(nameOf(path))
+  )
+    TREE_ONLY.push(nameOf(path))
+TREE_ONLY.push('treePanel.css')
+
 describe('the tree’s gate', () => {
+  it('covers the modules named for the tree that nobody listed', () => {
+    expect(TREE_ONLY).toEqual(expect.arrayContaining(['TreeLeaves', 'treeFiled', 'treePanel.css']))
+    expect(TREE_ONLY).not.toContain('treeLink')
+  })
+
   it('is shut in a production build', async () => {
     vi.stubEnv('DEV', false)
     vi.resetModules()

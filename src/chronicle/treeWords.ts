@@ -24,3 +24,22 @@ export const KIND_SAYS: Record<FileKind, string> = {
   routine: 'Routine',
   note: 'Note',
 }
+
+/** more than one of a kind, in a sentence: "No goals here" */
+export const KIND_MANY: Record<FileKind, string> = {
+  activity: 'activities',
+  goal: 'goals',
+  routine: 'routines',
+  note: 'notes',
+}
+
+/**
+ * What a filed thing is called when nothing named it. A day note older than the window the room
+ * reads (400 days) is only ever this; the others are here when their own list did not load.
+ */
+export const UNREAD_SAYS: Record<FileKind, string> = {
+  activity: 'An activity',
+  goal: 'A goal',
+  routine: 'A routine',
+  note: 'A day note',
+}

@@ -16,7 +16,6 @@ import {
   btrim,
   flatten,
   whyNotCreate,
-  type BranchNode,
   type ChronicleBranch,
   type Filed,
   type Filing,
@@ -30,6 +29,7 @@ import type { Goal } from './goal'
 import type { DayNote } from './journal'
 import { TreeCanopy } from './TreeCanopy'
 import { TreeInspector } from './TreeInspector'
+import { filedHere } from './treeFiled'
 import { type BedLeaf, type Leaf } from './treeWords'
 import { TreeBranches } from './TreeBranches'
 import { TreeComposer } from './TreeComposer'
@@ -86,11 +86,14 @@ const countIn = (f: Filed, key: keyof Filed | null) =>
 
 const short = (s: string) => (s.length > 70 ? s.slice(0, 69) + '…' : s)
 
-/** what each filed thing is called, among the ones the branch counts: live activities, open goals */
+/**
+ * what each of your things is called, finished and archived ones included: they stay filed where
+ * they were, and a branch's panel lists them (treeFiled.ts has what leaving them out cost)
+ */
 function namesOf(d: Loaded): Map<string, string> {
   const out = new Map<string, string>()
-  for (const a of d.acts) if (!a.archived) out.set(`activity:${a.id}`, a.name)
-  for (const g of d.goals) if (!g.done) out.set(`goal:${g.id}`, g.title)
+  for (const a of d.acts) out.set(`activity:${a.id}`, a.name)
+  for (const g of d.goals) out.set(`goal:${g.id}`, g.title)
   for (const r of d.routines) out.set(`routine:${r.id}`, r.name)
   for (const n of d.notes) out.set(`note:${n.id}`, short(n.body))
   return out
@@ -206,16 +209,10 @@ export function TreeOfLife() {
     if (picked && data && !nodes.some((n) => n.id === picked)) setPicked(null)
   }, [picked, nodes, data])
 
-  const leavesOf = (n: BranchNode): Leaf[] => {
-    if (!data) return []
-    const want = KIND_OF[filter]
-    return data.filings
-      .filter((f) => f.branch === n.id && (want == null || f.kind === want))
-      .flatMap((f) => {
-        const name = names.get(`${f.kind}:${f.id}`) ?? (f.kind === 'note' ? 'A day note' : null)
-        return name == null ? [] : [{ kind: f.kind, id: f.id, name }]
-      })
-  }
+  const here = useMemo(
+    () => (data && node ? filedHere(data, names, node.id) : []),
+    [data, names, node],
+  )
 
   if (failed && !data)
     return (
@@ -313,7 +310,8 @@ export function TreeOfLife() {
               rows={data.rows}
               node={node}
               season={seasons.get(node.id) ?? 'spring'}
-              leaves={leavesOf(node)}
+              leaves={here}
+              only={KIND_OF[filter]}
               onChanged={load}
               onSelect={setPicked}
               onDropped={() => {

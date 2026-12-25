@@ -3122,6 +3122,9 @@ export const pvDayNotes = (from: string, to: string): DayNote[] => {
     .map((n) => ({ ...n }))
 }
 
+/** whether a day note is still there, however old: pvDayNotes only ever reads 400 days of them */
+export const pvHasDayNote = (id: string): boolean => db().dayNotes.some((n) => n.id === id)
+
 export const pvNoteAdd = (entry: string, body: string): { why: string } | null => {
   const text = body.trim()
   if (!text) return { why: 'nothing to write down' }
