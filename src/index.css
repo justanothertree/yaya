@@ -22696,10 +22696,13 @@ button.chron-runnote-n {
   font-size: 0.68rem;
 }
 
-/* THE TOOLS: four doors in a row, and whichever one is open under them */
+/* THE TOOLS: doors in a row, and whichever one is open under them. ⚠️ A column each however many
+   there are: it was a fixed four, and after Beats moved up beside ✎ New part a quarter of the row
+   stood empty while "Songs" ran past the edge of its button at 320 */
 .inst-tools {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 0.35rem;
 }
 .inst-tool-open {

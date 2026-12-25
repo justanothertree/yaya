@@ -31,8 +31,10 @@ const site = vi.hoisted(() => ({
 vi.mock('./context', () => ({ sharedCtx: () => site.ctx }))
 
 const built = vi.fn()
+/** everything said to a processor, across every node made */
+let told: unknown[] = []
 class Worklet {
-  port = { postMessage: () => {}, onmessage: null }
+  port = { postMessage: (m: unknown) => void told.push(m), onmessage: null }
   constructor() {
     built()
   }
@@ -66,6 +68,7 @@ beforeEach(async () => {
   vi.stubGlobal('AudioWorkletNode', Worklet)
   site.ctx.audioWorklet.addModule.mockClear()
   built.mockClear()
+  told = []
   site.ctx.currentTime = 5
   synth.peak = 0
   synth.reduction = 0
@@ -88,6 +91,14 @@ describe('coming back to the room', () => {
     /* a second load is a second registerProcessor of one name: "Uncaught" at a blob: address */
     expect(site.ctx.audioWorklet.addModule).toHaveBeenCalledTimes(1)
     expect(built).toHaveBeenCalledTimes(3)
+  })
+
+  it('ends each visit by telling its processor to stop', async () => {
+    for (let visit = 0; visit < 3; visit++) {
+      await health.startHealth()
+      health.stopHealth()
+    }
+    expect(told.filter((m) => m === 'stop')).toHaveLength(3)
   })
 
   it('leaving while it loads builds nothing and leaves no timer running', async () => {

@@ -26,6 +26,15 @@ let stream: MediaStream | null = null
 let node: AnalyserNode | null = null
 let source: MediaStreamAudioSourceNode | null = null
 let monitor: GainNode | null = null
+/**
+ * Which request for the microphone is the one still wanted.
+ *
+ * ⚠️ THE PROMPT CAN OUTLIVE THE PAGE THAT ASKED (21 Dec 2026). It stays up until it is answered, so
+ * somebody can leave with it open and allow it afterwards, and the microphone then came on with
+ * nothing on screen to stop it. Every stop moves this on, and an answer to an older request closes
+ * what it was given and touches nothing else.
+ */
+let asked = 0
 
 export function localMicOn(): boolean {
   return node != null
@@ -34,10 +43,16 @@ export function localMicOn(): boolean {
 /** Must be called from a gesture — getUserMedia prompts, and a prompt with no cause is hostile. */
 export async function startLocalMic(): Promise<boolean> {
   if (node) return true
+  const mine = ++asked
   try {
     // No processing flags set either way: this is for watching a waveform, and echoCancellation
     // or noise suppression would show you a cleaned-up signal rather than the room.
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    const got = await navigator.mediaDevices.getUserMedia({ audio: true })
+    if (mine !== asked) {
+      got.getTracks().forEach((t) => t.stop())
+      return false
+    }
+    stream = got
     ctx = sharedCtx()
     const src = ctx.createMediaStreamSource(stream)
     node = ctx.createAnalyser()
@@ -50,14 +65,20 @@ export async function startLocalMic(): Promise<boolean> {
     return true
   } catch {
     // Denied, or no device. Both are ordinary answers, and the caller shows the same message.
-    stopLocalMic()
+    if (mine === asked) stopLocalMic()
     return false
   }
 }
 
 export function stopLocalMic() {
+  asked++
   registerTap('local', null)
   setMonitor(false)
+  try {
+    if (node) source?.disconnect(node)
+  } catch {
+    /* already apart */
+  }
   node = null
   source = null
   monitor = null

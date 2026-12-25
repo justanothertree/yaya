@@ -204,17 +204,23 @@ let peakMax = 0
  * says should have is the only honest measure of a missed deadline, and it cannot be faked by a
  * main thread that is itself stuttering.
  */
-const WORKLET = `
+/* ⚠️ AND IT HAS TO BE TOLD TO STOP (21 Dec 2026). A processor whose process() answers true is kept
+   running by the browser whether or not anything still holds or hears its node, so disconnecting it
+   was not enough: after five mounts of the room, five of these were still counting every block on
+   the home page. Answering false is the only way one ends. */
+export const WORKLET = `
 class H extends AudioWorkletProcessor {
   constructor () { super(); this.n = 0; this.t0 = currentTime; this.gaps = 0; this.last = currentTime
-    this.port.onmessage = () => {
+    this.on = true
+    this.port.onmessage = (e) => {
+      if (e.data === 'stop') { this.on = false; return }
       this.port.postMessage({ n: this.n, elapsed: currentTime - this.t0, gaps: this.gaps })
       this.n = 0; this.gaps = 0; this.t0 = currentTime
     } }
   process () {
     const dt = currentTime - this.last; this.last = currentTime
     if (this.n > 0 && dt > (128 / sampleRate) * 1.5) this.gaps++
-    this.n++; return true
+    this.n++; return this.on
   }
 }
 registerProcessor('audio-health', H)
@@ -398,6 +404,7 @@ export function stopHealth() {
     fastTimer = 0
   }
   try {
+    node?.port.postMessage('stop')
     node?.disconnect()
   } catch {
     /* already gone */

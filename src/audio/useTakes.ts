@@ -137,6 +137,16 @@ export function useTakes() {
   const goingRef = useRef<Going | null>(null)
   /** false from the moment this room is taken off the screen — see `begin` */
   const alive = useRef(true)
+  /**
+   * Which press of ▶ is the one still wanted.
+   *
+   * ⚠️ A TAKE IS OPENED BEFORE IT SOUNDS, and a long one takes a second or more. Leaving in that gap
+   * played it over the next page to its end, and pressing a second take in it played both, with
+   * only the later one ever able to be stopped. Everything that stops a take moves this on.
+   */
+  const asked = useRef(0)
+  /** stops a stem bounce that is under way */
+  const bounce = useRef<AbortController | null>(null)
   /* which takes are on the loop, straight from the transport so the two cannot disagree */
   const [onLoop, setOnLoop] = useState(() => loopState().takes)
   /** which take's controls are showing, if any */
@@ -216,6 +226,7 @@ export function useTakes() {
     const waiting = pend.current
     return () => {
       alive.current = false
+      bounce.current?.abort()
       try {
         out.current?.src.stop()
       } catch {
@@ -254,6 +265,7 @@ export function useTakes() {
   }, [going])
 
   const stopPlaying = useCallback(() => {
+    asked.current++
     const on = out.current
     if (!on) return
     out.current = null
@@ -324,8 +336,10 @@ export function useTakes() {
   const play = useCallback(
     async (row: TakeRow) => {
       stopPlaying()
+      const mine = asked.current
       resumeAudio()
       const whole = await decodeTake(row.blob)
+      if (!alive.current || mine !== asked.current) return
       if (!whole) return setSay('That take will not play in this browser.')
       /**
        * ⚠️ THE EDITED AUDIO, FROM THE SAME FUNCTION THE EDITOR AND THE LOOP ASK. This used to
@@ -513,11 +527,15 @@ export function useTakes() {
   const doBounce = useCallback(async (sing?: SingLap) => {
     setStems([])
     setSay('')
+    const ctl = new AbortController()
+    bounce.current = ctl
     try {
-      const got = await bounceStems(setBouncing, sing)
+      const got = await bounceStems(setBouncing, sing, ctl.signal)
+      if (ctl.signal.aborted) return
       setStems(got)
       if (!got.length) setSay('Nothing to bounce — record a layer or a take first.')
     } finally {
+      bounce.current = null
       setBouncing(null)
     }
   }, [])
