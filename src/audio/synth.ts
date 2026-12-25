@@ -1609,8 +1609,13 @@ function applyKnobs() {
  * immutable as far as the graph is concerned, so generating 2.2 seconds of stereo noise once and
  * pointing every reverb at it costs one buffer rather than fourteen.
  */
-function makeBus(c: AudioContext): Bus {
+function makeBus(c: AudioContext, gain?: number): Bus {
   const input = c.createGain()
+  /* ⚠️ AT ITS OWN LEVEL FROM THE START, and not at 1 to be ramped down by the first note's `level`.
+     That ramp begins when the note is ASKED FOR, so one struck there and then, the first drawn in a
+     part that has not played yet, opened with most of a full-level strike and a hat was over before
+     it arrived. The looper asks ahead, so only a late tick let its first beat out like that. */
+  input.gain.value = busGain(gain)
   /* voices ─► poly ─► input ─► fx.  New buses start at whatever the current polyphony says,
      not at 1, or a layer joining a busy arrangement would jump in 3dB too loud. */
   const poly = c.createGain()
@@ -1812,12 +1817,14 @@ function busFor(c: AudioContext, part: string, fx: Fx, gain?: number): Bus {
   let b = buses.get(part)
   if (!b) {
     if (buses.size >= MAX_BUSES) evictBus(c)
-    b = makeBus(c)
+    b = makeBus(c, gain)
     buses.set(part, b)
   }
   b.used = c.currentTime
   b.set(fx)
-  if (gain !== undefined) b.level(gain)
+  /* ⚠️ NONE MEANS 1, HERE TOO, as it does on Layer.gain and every fader. Skipped, a recorded part
+     whose first volume change was undone read 100% and went on playing at the old level */
+  b.level(gain ?? 1)
   return b
 }
 

@@ -1984,15 +1984,15 @@ type BackingMark = typeof BEAT_MARK | typeof CHORD_MARK | typeof BASS_MARK | typ
  * How loud a new row of the backing arrives.
  *
  * ⚠️ ONE TABLE, BECAUSE WHAT MATTERS IS THE SUM. A Style lays the beat, the chords and the bass in
- * one press, and the kick, the root and the chord all land on the same beat. Each used to have its
- * own number where it was laid (0.55, 0.42 and 0.5), and the Fill had none and took the beat's, so
- * its bar was the same kit twice at the same level.
+ * one press, and in most of them the kick, the root and the chord strike together. Each used to
+ * have its own number where it was laid (0.55, 0.42 and 0.5), and the Fill had none and took the
+ * beat's, so its bar was the same kit twice at the same level.
  *
  * Measured 25 Dec 2026, every Style with the Fill on, nothing played over it, at the limiter:
  *
  *   before    0.82 to 1.58 going in, and up to 5.8dB taken off; eight of the ten past the 3dB
  *             where the room tells you to pull a part down
- *   after     0.57 to 0.88, and up to 1.9dB. Three notes struck over it on Keys: up to 2.8
+ *   after     0.54 to 0.88, and up to 2.2dB. Three notes struck over it on Keys: up to 2.8
  *
  * Without the Fill it was 2.5dB at worst and is 0.3. The three rows came down by the same 3dB or
  * so, which leaves the balance between them as it was chosen by ear.
