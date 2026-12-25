@@ -3340,6 +3340,17 @@ is still in its window for them, because the app makes the windows without sayin
   and they can see each other doing it." (`src/circuit/ui/Watchlist.tsx`, seen signed out on 25
   Dec 2026.) It is kept in their own browser, where nobody else can see it. The Ratings tile on the
   front page leads there, and says so correctly.
+- **In Paint, a hand resting on the paper spoils a line drawn with a pen.** Seen on 25 Dec 2026 on
+  `main`'s own build, with a pen and a touch sent through Chrome's own input. The hand comes down
+  while the pen is drawing, and the line so far is gone. What is drawn instead goes from the hand to
+  the pen and back, and it stops when the hand lifts, with the pen still down. With the hand there
+  first, the line jumps to it as soon as it moves. `onDown` in `src/sections/PaintRoom.tsx` takes
+  the first press of any kind for the only thing on the glass, and the room has one stroke that
+  every pointer adds to. The front page's own pad did much the same, and on the follow-up branch it
+  does not: a line for each finger in `src/site/HomeScribble.tsx`, and `gone` in
+  `src/site/press.ts`. A tablet that holds a resting hand back by itself would not show it, and no
+  real one was tried. The front page sends people there to draw a minion, so of all these it is the
+  one most worth doing.
 - Leaving somebody's profile puts this device's saved palette back without asking whether it is
   switched on (the clean-up beside `theirLook` in `src/sections/Profile.tsx`), so a palette made
   once and switched off could come back until the page is reloaded. Read in the code, not tried.

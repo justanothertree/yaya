@@ -811,7 +811,8 @@ of their findings stood.
   the line stop where the pen was, and a key held with a pen went out in the same way. The fix above
   for a lift the page is never told of had brought it in: a finger that is the first on the glass
   was taken for the only thing there, and a browser calls a pen and a hand each the first of its
-  kind. The kind is asked now (`gone` in `src/site/press.ts`).
+  kind. The kind is asked now (`gone` in `src/site/press.ts`). The Paint room has the same fault,
+  older and worse. It was not this work's to change, and is in the list at the end of §43.
 - **What was written down.** Four sentences in these notes, one in §43u, three in the pull request
   and one comment. The one most worth putting right said that two quick presses turn the small
   snake round. They only stop ending its game.
