@@ -54,6 +54,7 @@ export function HarmonographDemo({ running, setRunning, onAdapter }: Props) {
   const inks = useRef(0)
   const press = useRef<{ x: number; y: number } | null>(null)
   const notes = useRef(0)
+  const wiped = useRef<() => void>(() => {})
 
   const play = (r: RatioId) => {
     if (!now.current.sound) return
@@ -79,11 +80,17 @@ export function HarmonographDemo({ running, setRunning, onAdapter }: Props) {
     if (!running) setRunning(true)
   }
 
+  /** a clean sheet, and it is seen at once: a still room draws no next frame to show it */
+  const clean = () => {
+    engine.current?.clear()
+    wiped.current()
+  }
+
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
     const k = e.key.toLowerCase()
     if (k === ' ' || k === 'enter') swing([0.7, 0.4 * (Math.random() - 0.5)])
-    else if (k === 'c') engine.current?.clear()
+    else if (k === 'c') clean()
     else if (/^[1-5]$/.test(k)) setRatio(RATIO_IDS[Number(k) - 1])
     else if (k === 's') setSpeed((s) => (s === 'steady' ? 'quick' : 'steady'))
     else return
@@ -137,6 +144,12 @@ export function HarmonographDemo({ running, setRunning, onAdapter }: Props) {
             if (d && d.t < END && !runningRef.current) lay(Math.ceil((END - d.t) / SEG))
           }
           if (motionReduced()) finish()
+          /* a figure cleaned off a still sheet is over: kept, turning the phone would draw it back */
+          wiped.current = () => {
+            if (runningRef.current) return
+            drawing.current = null
+            lay(0)
+          }
           return {
             frame: draw,
             resize: () => {
@@ -147,6 +160,7 @@ export function HarmonographDemo({ running, setRunning, onAdapter }: Props) {
             destroy: () => {
               v.destroy()
               engine.current = null
+              wiped.current = () => {}
             },
           }
         }}
@@ -210,7 +224,7 @@ export function HarmonographDemo({ running, setRunning, onAdapter }: Props) {
               </button>
             ))}
           </div>
-          <button className="btn btn-ghost" onClick={() => engine.current?.clear()}>
+          <button className="btn btn-ghost" onClick={clean}>
             ✕ Clean paper
           </button>
           <button

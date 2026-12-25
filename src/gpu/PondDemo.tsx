@@ -51,11 +51,17 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
     for (let k = 0; k < 6; k++) drop(raindrop(w, h, Math.random), wake)
   }
 
+  /* switching the rain on asks for water that moves, as a splash does; switching it off does not */
+  const toggleRain = () => {
+    if (!rain && !runningRef.current) setRunning(true)
+    setRain(!rain)
+  }
+
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
     const k = e.key.toLowerCase()
     if (k === ' ') setRunning((r) => !r)
-    else if (k === 'r') setRain((r) => !r)
+    else if (k === 'r') toggleRain()
     else if (k === 'd') setDepth((d) => (d === 'shallow' ? 'deep' : 'shallow'))
     else if (k === 'x') splash()
     else if (/^[1-3]$/.test(k)) setFloor(FLOOR_IDS[Number(k) - 1])
@@ -169,7 +175,7 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
-          <button className="btn btn-ghost" aria-pressed={rain} onClick={() => setRain((r) => !r)}>
+          <button className="btn btn-ghost" aria-pressed={rain} onClick={toggleRain}>
             🌧 Rain
           </button>
           <button className="btn btn-ghost" onClick={() => splash()}>

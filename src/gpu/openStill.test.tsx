@@ -1,12 +1,17 @@
 // @vitest-environment happy-dom
 /**
  * Under reduced motion the Lab is still until somebody asks (GpuLab), and a toy that opens still
- * should open on a picture. Three things, on the stand-in stage with each engine a recorder, so
+ * should open on a picture. Four things, on the stand-in stage with each engine a recorder, so
  * what is asserted is what a toy hands its engine and the room — never a pixel:
- *   - no toy starts the room itself, or plays a note, as it opens (nor Lightning, on a resize)
+ *   - none of the toys below starts the room itself, or plays a note, as it opens (nor Lightning,
+ *     on a resize)
  *   - Pond, the kaleidoscope and the harmonograph open on what they would have drawn, not on a
- *     flat pond, a black square and blank paper
+ *     flat pond, a black square and blank paper — and a resize leaves a picture as well
+ *   - what is pressed in a still room is seen: a Clear shows, a new floor shows
  *   - and the room still moves when somebody asks it to
+ *
+ * ⚠️ NOT EVERY TOY IN THE LAB. Marbling also starts the room itself under reduced motion, and has no
+ * Run button to wait for: it needs its finished sheet laid as well, which PR 591 does (its row 39j).
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentType } from 'react'
@@ -36,8 +41,8 @@ const rec = vi.hoisted(() => {
   /** the engines that take the frame's stroke or splat and clear it, which their toys rely on */
   const taking = (key: string) =>
     engine({
-      frame: (dt: number, input: Record<string, unknown>) => {
-        log('frame', [dt, input])
+      frame: (dt: number, input: Record<string, unknown>, ...rest: unknown[]) => {
+        log('frame', [dt, input, ...rest])
         input[key] = null
       },
     })
@@ -56,6 +61,11 @@ vi.mock('../audio/synth', async (original) => ({
   ...(await original<object>()),
   noteOn: (...args: unknown[]) => rec.log('noteOn', args),
   noteOff: () => {},
+}))
+/* a bubble's pop reads the audio clock, and happy-dom has none */
+vi.mock('../audio/context', async (original) => ({
+  ...(await original<object>()),
+  sharedCtx: () => ({ currentTime: 0 }),
 }))
 
 type Toy = ComponentType<{
@@ -83,6 +93,15 @@ async function open(Toy: Toy, running = false) {
 /** what the stage does while the room runs, or once to repaint a still one (0) */
 const frame = (dt: number) => act(() => stage.demo!.frame(dt))
 const frames = <T,>() => rec.calls.filter((c) => c.what === 'frame').map((c) => c.args as T)
+/** the canvas is another size: the toy is told, and LabStage repaints it if the room is still */
+const resizeTo = (w: number, h: number, still = true) =>
+  act(() => {
+    Object.assign(canvas(), { width: w, height: h })
+    stage.demo!.resize!()
+    if (still) stage.demo!.frame(0)
+  })
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+const key = (k: string) => fireEvent.keyDown(document.querySelector('.lab-keys')!, { key: k })
 
 beforeEach(() => {
   rec.calls.length = 0
@@ -124,6 +143,18 @@ describe('under reduced motion a toy opens still, and moves when asked', () => {
   })
   /* a still room with motion allowed is a pause carried over from the toy before. These toys lift
      it, as they always have: whether they should is a decision (OPEN-DECISIONS), not a side effect */
+  it.each(OPENERS)(
+    '$name: turning the phone does not start it, or play a note',
+    async ({ Toy }) => {
+      reduceMotion()
+      const { setRunning, started } = await open(Toy)
+      setRunning.mockClear()
+      rec.calls.length = 0
+      resizeTo(750, 240)
+      expect(started()).toBe(false)
+      expect(rec.calls.map((c) => c.what)).not.toContain('noteOn')
+    },
+  )
   it.each(OPENERS)('$name still opens moving where motion is allowed', async ({ Toy }) => {
     expect((await open(Toy)).started()).toBe(true)
   })
@@ -161,27 +192,76 @@ describe('and what it opens on is a picture', () => {
     expect(water().at(-1)?.steps).toBeLessThan(10)
   })
 
-  type Painted = [number, { stroke: { a: number[]; b: number[] } | null }]
+  it('Pond: a floor or a depth pressed while still is the one drawn, and the water stays put', async () => {
+    type Bed = [{ floor: string; depth: number; steps: number }]
+    reduceMotion()
+    await open(PondDemo)
+    const { depth: shallow } = frames<Bed>().at(-1)![0]
+    const bed = (ask: () => void) => {
+      rec.calls.length = 0
+      ask()
+      expect(frames<Bed>().every(([f]) => f.steps === 0)).toBe(true)
+      return frames<Bed>().at(-1)?.[0]
+    }
+    expect(bed(() => press('Sand'))?.floor).toBe('sand')
+    expect(bed(() => key('2'))?.floor).toBe('pebbles')
+    expect(bed(() => press('Deep'))?.depth).toBeGreaterThan(shallow)
+    expect(bed(() => key('d'))?.depth).toBe(shallow)
+  })
+  /* a room paused under a toy that lifts the pause: it is about to move, so nothing is finished */
+  it('Pond: with motion allowed, a pause carried over does not open on spread rings', async () => {
+    await open(PondDemo)
+    expect(water().length).toBeGreaterThan(0)
+    expect(water().every((f) => f.steps === 0)).toBe(true)
+  })
+
+  type Painted = [number, { stroke: { a: number[]; b: number[] } | null }, boolean?]
   const strokes = () => frames<Painted>().filter(([, i]) => i.stroke)
+  const seconds = () => strokes().reduce((t, [dt]) => t + dt, 0)
 
   it('Kaleidoscope: a whole doodle is drawn, end to end, and then nothing until Run', async () => {
     reduceMotion()
     await open(KaleidoDemo)
     const drawn = strokes()
-    /* a doodle closes on itself, so its last point is where its curve came in, a turn later */
     const joined = drawn.slice(1).every(([, i], k) => {
       const end = drawn[k][1].stroke!.b
       return i.stroke!.a[0] === end[0] && i.stroke!.a[1] === end[1]
     })
     expect(joined).toBe(true)
-    /* all of its 2.4 seconds */
-    expect(drawn.reduce((t, [dt]) => t + dt, 0)).toBeCloseTo(2.4, 1)
+    /* all of its 2.4 seconds, in steps no longer than a running room's at 60 frames a second:
+       a stroke is straight, so longer ones put corners in the curve */
+    expect(seconds()).toBeCloseTo(2.4, 1)
+    expect(Math.max(...drawn.map(([dt]) => dt))).toBeLessThanOrEqual(1 / 60)
+    /* the screen is drawn once for the lot, by the stage's own frame after it */
+    expect(drawn.every(([, , shown]) => shown === false)).toBe(true)
+    expect(frames<Painted>().at(-1)![2]).not.toBe(false)
     frame(0)
     frame(0)
     expect(strokes()).toHaveLength(drawn.length)
     /* Run draws the next one over it, rather than moving nothing */
     frame(1 / 60)
     expect(strokes()).toHaveLength(drawn.length + 1)
+  })
+  /* the engine carries the painting to the new size (kaleidoEngine.test.ts), so it is left alone */
+  it('Kaleidoscope: turned over while still, nothing is painted on top of it', async () => {
+    reduceMotion()
+    await open(KaleidoDemo)
+    rec.calls.length = 0
+    resizeTo(750, 240)
+    expect(rec.calls.map((c) => c.what)).toEqual(['resize', 'frame'])
+    expect(strokes()).toHaveLength(0)
+  })
+  it('Kaleidoscope: with motion allowed, a pause carried over does not open on a finished doodle', async () => {
+    await open(KaleidoDemo)
+    expect(frames()).not.toHaveLength(0)
+    expect(strokes()).toHaveLength(0)
+  })
+  it('Kaleidoscope: in a room already moving, it is drawn as the room moves', async () => {
+    reduceMotion()
+    await open(KaleidoDemo, true)
+    expect(strokes()).toHaveLength(0)
+    for (let i = 0; i < 3; i++) frame(1 / 60)
+    expect(strokes().length).toBeGreaterThan(0)
   })
 
   type Inked = [{ first: number; segments: number; dt: number }]
@@ -209,6 +289,11 @@ describe('and what it opens on is a picture', () => {
       expect(drawn()).toBeCloseTo(swingEnds(0.035), 1)
     }
   })
+  it('Harmonograph: with motion allowed, a pause carried over opens on paper for the pen', async () => {
+    await open(HarmonographDemo)
+    expect(ink()).not.toHaveLength(0)
+    expect(drawn()).toBe(0)
+  })
   it('Harmonograph: in a room already moving, the pen draws it a frame at a time', async () => {
     reduceMotion()
     await open(HarmonographDemo, true)
@@ -218,20 +303,203 @@ describe('and what it opens on is a picture', () => {
     expect(drawn()).toBeLessThan(1)
   })
 
+  const bursts = () =>
+    frames<[number, { splat: unknown }]>().flatMap(([, i]) => (i.splat ? [i.splat] : []))
+
   it('Fluid: one burst shows, and the rest wait for Run however often it is repainted', async () => {
     reduceMotion()
     await open(FluidDemo)
-    const bursts = () => frames<[number, { splat: unknown }]>().filter(([, i]) => i.splat).length
     for (let i = 0; i < 4; i++) frame(0)
-    expect(bursts()).toBe(1)
+    expect(bursts()).toHaveLength(1)
     for (let i = 0; i < 6; i++) frame(1 / 60)
-    expect(bursts()).toBe(5)
+    expect(bursts()).toHaveLength(5)
+  })
+  it('Fluid: turned over and over while still, it is that same burst each time', async () => {
+    reduceMotion()
+    await open(FluidDemo)
+    const [first] = bursts()
+    rec.calls.length = 0
+    for (let i = 0; i < 6; i++) resizeTo(...((i % 2 ? [600, 400] : [750, 240]) as [number, number]))
+    expect(bursts()).toEqual(Array(6).fill(first))
+    /* and Run still has the other four to land */
+    rec.calls.length = 0
+    for (let i = 0; i < 6; i++) frame(1 / 60)
+    expect(bursts()).toHaveLength(4)
+    expect(bursts()).not.toContainEqual(first)
+    /* they have moved since, so there is no waiting burst to put back */
+    rec.calls.length = 0
+    resizeTo(750, 240)
+    expect(bursts()).toHaveLength(0)
+  })
+  it('Fluid: in a room already moving, a resize lands no burst out of turn', async () => {
+    reduceMotion()
+    await open(FluidDemo, true)
+    rec.calls.length = 0
+    resizeTo(750, 240, false)
+    frame(0)
+    expect(bursts()).toHaveLength(0)
   })
   it('Bubbles: some are already in the air', async () => {
     reduceMotion()
     await open(BubblesDemo)
-    const seen = rec.calls.filter((c) => c.what === 'draw').at(-1)?.args[0] as unknown[]
-    expect(seen.length).toBeGreaterThan(0)
+    expect(air().length).toBeGreaterThan(0)
+  })
+  it('Bubbles: turned over while still, every one is on the new stage', async () => {
+    reduceMotion()
+    await open(BubblesDemo)
+    const before = air()
+    /* a phone turned to landscape: they hung at 340 of 400, which is under this floor */
+    expect(before.every((b) => b.y > 240)).toBe(true)
+    resizeTo(750, 240)
+    expect(air()).toHaveLength(before.length)
+    for (const b of air()) {
+      expect(b.x).toBeGreaterThanOrEqual(b.r)
+      expect(b.x).toBeLessThanOrEqual(750 - b.r)
+      expect(b.y).toBeGreaterThanOrEqual(b.r)
+      expect(b.y).toBeLessThanOrEqual(240 - b.r)
+    }
+  })
+  it('Bubbles: in a room already moving, a resize leaves them to its walls', async () => {
+    reduceMotion()
+    await open(BubblesDemo, true)
+    const before = air()
+    resizeTo(750, 240, false)
+    frame(0)
+    expect(air()).toEqual(before)
+  })
+})
+
+type Afloat = { x: number; y: number; r: number }
+/** the bubbles as last drawn */
+const air = () => rec.calls.filter((c) => c.what === 'draw').at(-1)!.args[0] as Afloat[]
+
+describe('what is pressed in a still room is seen', () => {
+  type Blank = (args: unknown[]) => boolean
+  const CLEARS: { name: string; Toy: Toy; button: string | RegExp; blank: Blank }[] = [
+    {
+      name: 'Kaleidoscope',
+      Toy: KaleidoDemo,
+      button: 'Clear',
+      blank: ([dt, i, shown]) => dt === 0 && !(i as { stroke: unknown }).stroke && shown !== false,
+    },
+    {
+      name: 'Fluid',
+      Toy: FluidDemo,
+      button: 'Clear',
+      blank: ([dt, i]) => dt === 0 && !(i as { splat: unknown }).splat,
+    },
+    {
+      name: 'Harmonograph',
+      Toy: HarmonographDemo,
+      button: /Clean paper/,
+      blank: ([f]) => (f as { segments: number }).segments === 0,
+    },
+  ]
+  const WAYS = CLEARS.flatMap((c) => [
+    { ...c, how: 'the button', ask: () => press(c.button) },
+    { ...c, how: 'C', ask: () => key('c') },
+  ])
+  it.each(WAYS)('$name, cleared with $how, is drawn once, empty', async ({ Toy, ask, blank }) => {
+    reduceMotion()
+    const { setRunning } = await open(Toy)
+    rec.calls.length = 0
+    ask()
+    expect(rec.calls.map((c) => c.what)).toEqual(['clear', 'frame'])
+    expect(blank(rec.calls[1].args)).toBe(true)
+    expect(setRunning).not.toHaveBeenCalled()
+  })
+  it.each(CLEARS)('$name, cleared and then turned over, stays clear', async (c) => {
+    reduceMotion()
+    await open(c.Toy)
+    press(c.button)
+    rec.calls.length = 0
+    resizeTo(750, 240)
+    expect(frames<unknown[]>().length).toBeGreaterThan(0)
+    expect(frames<unknown[]>().every((args) => c.blank(args))).toBe(true)
+  })
+  it.each(WAYS)('$name, cleared with $how while moving, waits for its next frame', async (c) => {
+    reduceMotion()
+    await open(c.Toy, true)
+    rec.calls.length = 0
+    c.ask()
+    expect(rec.calls.map((r) => r.what)).toEqual(['clear'])
+  })
+  /* there is no Run button to start it again with */
+  it('Harmonograph: cleaned while moving, the pen goes on drawing', async () => {
+    await open(HarmonographDemo, true)
+    frame(1 / 60)
+    press(/Clean paper/)
+    rec.calls.length = 0
+    frame(1 / 60)
+    expect(frames<[{ segments: number }]>()[0][0].segments).toBeGreaterThan(0)
+  })
+  it('Fluid: cleared while still, the splash that was waiting for Run does not refill it', async () => {
+    reduceMotion()
+    await open(FluidDemo)
+    press('Clear')
+    rec.calls.length = 0
+    for (let i = 0; i < 6; i++) frame(1 / 60)
+    const landed = frames<[number, { splat: unknown }]>().map(([, i]) => i.splat)
+    expect(landed).toEqual(Array(6).fill(null))
+  })
+  it('Kaleidoscope: how many ways it repeats, and its mirror, change the picture already there', async () => {
+    reduceMotion()
+    const { setRunning } = await open(KaleidoDemo)
+    const folds = (ask: () => void) => {
+      rec.calls.length = 0
+      ask()
+      expect(rec.calls.map((c) => c.what)).toEqual(['frame'])
+      const [, i] = frames<[number, { n: number; mirror: boolean; stroke: unknown }]>()[0]
+      expect(i.stroke).toBeNull()
+      return [i.n, i.mirror]
+    }
+    expect(folds(() => press('4'))).toEqual([4, true])
+    expect(folds(() => key('s'))).toEqual([6, true])
+    expect(folds(() => press('Mirror'))).toEqual([6, false])
+    expect(folds(() => key('m'))).toEqual([6, true])
+    expect(setRunning).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { how: 'the button', ask: () => press(/Rain/) },
+    { how: 'R', ask: () => key('r') },
+  ])('Pond: rain switched on with $how starts the room, and off does not', async ({ ask }) => {
+    reduceMotion()
+    const { setRunning, started } = await open(PondDemo)
+    const raining = () => screen.getByRole('button', { name: /Rain/ }).getAttribute('aria-pressed')
+    ask()
+    expect(raining()).toBe('true')
+    expect(started()).toBe(true)
+    setRunning.mockClear()
+    ask()
+    expect(raining()).toBe('false')
+    expect(setRunning).not.toHaveBeenCalled()
+  })
+
+  it('Bubbles: a tap on one starts the room, and it bursts', async () => {
+    reduceMotion()
+    const { started } = await open(BubblesDemo)
+    const { length } = air()
+    const { x, y } = air()[0]
+    fireEvent.pointerDown(canvas(), { clientX: x, clientY: y, pointerId: 1 })
+    fireEvent.pointerUp(canvas(), { clientX: x, clientY: y, pointerId: 1 })
+    expect(started()).toBe(true)
+    for (let i = 0; i < 20; i++) frame(1 / 60)
+    expect(air()).toHaveLength(length - 1)
+  })
+  it.each([
+    { how: 'the button', ask: () => press(/Pop them all/) },
+    { how: 'P', ask: () => key('p') },
+  ])('Bubbles: popped all at once with $how, they burst; none left, nothing starts', async (c) => {
+    reduceMotion()
+    const { setRunning, started } = await open(BubblesDemo)
+    c.ask()
+    expect(started()).toBe(true)
+    for (let i = 0; i < 20; i++) frame(1 / 60)
+    expect(air()).toHaveLength(0)
+    setRunning.mockClear()
+    c.ask()
+    expect(setRunning).not.toHaveBeenCalled()
   })
 })
 

@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { motionReduced } from '../ui/motion'
 import { touchOnly } from '../ui/pointerKind'
 import { LabStage } from './LabStage'
@@ -92,6 +92,19 @@ export function KaleidoDemo({ running, setRunning, onAdapter }: Props) {
     kalRef.current?.frame(0, i)
   }
 
+  /** show what has just been changed: a still room draws no next frame to show it */
+  const showStill = () => {
+    if (!runningRef.current) kalRef.current?.frame(0, input.current)
+  }
+
+  const clear = () => {
+    kalRef.current?.clear()
+    showStill()
+  }
+
+  /* the folds are made as the picture is shown, so these two change what is already painted */
+  useEffect(showStill, [n, mirror])
+
   const startDoodle = (wake = true) => {
     doodling.current = { t: 0, seed: Math.floor(Math.random() * 1000) }
     pens.current.delete(DOODLE)
@@ -112,7 +125,7 @@ export function KaleidoDemo({ running, setRunning, onAdapter }: Props) {
     if (k === ' ') setRunning((r) => !r)
     else if (k === 's') cycleN()
     else if (k === 'm') setMirror((v) => !v)
-    else if (k === 'c') kalRef.current?.clear()
+    else if (k === 'c') clear()
     else if (k === 'd') startDoodle()
     else if (/^[1-4]$/.test(k)) setPalette(PALETTE_IDS[Number(k) - 1])
     else return
@@ -129,22 +142,24 @@ export function KaleidoDemo({ running, setRunning, onAdapter }: Props) {
         make={async ({ device, context, format, canvas }) => {
           const kal = await createKaleido(device, context, format, canvas)
           kalRef.current = kal
-          const paint = (dt: number) => {
+          const paint = (dt: number, show = true) => {
             moveDoodle(dt)
             nextStroke()
-            kal.frame(dt, i)
+            kal.frame(dt, i, show)
           }
-          /* it opens drawing a doodle. Under reduced motion the room is still until somebody asks
-             (GpuLab), so the doodle is there already drawn, rather than a black square, and Run
-             draws the next one. With motion allowed, a still room here is a pause carried over from
-             the toy before, and the doodle lifts it as it always has */
+          /* it opens drawing a doodle. With motion allowed, a still room here is a pause carried
+             over from the toy before, and the doodle lifts it as it always has. Under reduced
+             motion the room is still until somebody asks (GpuLab), so the doodle is there already
+             drawn, rather than a black square, and Run draws the next one. It is drawn in the steps
+             a running room takes, so its curves are as smooth; only the last of them needs showing,
+             and LabStage draws that frame itself once this is made */
           startDoodle(!motionReduced())
           if (motionReduced() && !runningRef.current) {
-            while (doodling.current) paint(1 / 20)
+            while (doodling.current) paint(1 / 60, false)
             startDoodle(false)
           }
           return {
-            frame: paint,
+            frame: (dt) => paint(dt),
             resize: () => kal.resize(),
             destroy: () => {
               kal.destroy()
@@ -177,7 +192,7 @@ export function KaleidoDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn btn-ghost" onClick={() => startDoodle()}>
             ✨ Doodle
           </button>
-          <button className="btn btn-ghost" onClick={() => kalRef.current?.clear()}>
+          <button className="btn btn-ghost" onClick={clear}>
             Clear
           </button>
           <div className="lab-group" role="group" aria-label="Symmetry">

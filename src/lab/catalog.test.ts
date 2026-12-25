@@ -50,8 +50,8 @@ describe('the registry, the catalog and the database agree', () => {
   })
 
   // ⚠️ A KIND THAT HOLDS NEARLY HALF THE LAB NARROWS NOTHING, which is why games and puzzles were
-  // split at 20 of 61 and why games split again at 61 of 133. The bar is a third: past it, choosing
-  // the kind still leaves a wall of toys to scroll
+  // split at 20 of 61 and why games split again at 61 of 133 (13 Nov). The bar is a third: past it,
+  // choosing the kind still leaves a wall of toys to scroll
   it('no kind holds a third of the Lab', () => {
     for (const c of CATEGORIES)
       expect(DEMO_IDS.filter((id) => META[id].category === c.id).length).toBeLessThan(

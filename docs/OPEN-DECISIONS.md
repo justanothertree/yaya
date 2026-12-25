@@ -2787,12 +2787,15 @@ Defaults taken, each easy to change:
 
 On `claude/lab-quick-wins`, cut from `main`. "The audit" is the Lab WebGPU audit on
 `claude/lab-gpu-audit` (PR 591), whose parked calls are the table in that branch's §39. This
-branch settles two of them ahead of it. Numbered 52 for the reason §51 gives.
+branch settles two of them ahead of it. Numbered 52 because 43 to 47, 49 and 50 are taken on other
+open branches, and 51 is Part A's (PR 605).
 
 **The count.** No page said "133 toys": the only count on screen is the filter's "All 133", and it
 and the count beside each kind were already added up from the catalog. Five comments had the number
-written in and now have none; dated measurements ("61 of 133, 13 Nov") are left as records. A new
-test adds a toy to the list and watches the number go up, and fails if any copy states one.
+written in and now have none; dated measurements ("61 of 133, 13 Nov") are left as records. One
+undated comment still says 133, in `src/party/whereEveryone.ts`, which is outside the Lab. A new
+test adds a toy to the list and watches the number go up, and fails on a line of copy like "133
+toys" or "130+ little experiments". Other wordings are not caught.
 
 **From the audit, brought to `main`'s code:**
 
@@ -2805,6 +2808,13 @@ test adds a toy to the list and watches the number go up, and fails if any copy 
   still picture. Pond's rings have spread, Kaleidoscope shows a whole doodle, and Harmonograph
   shows its whole figure. Without that they would open on flat water, a black square and blank
   paper, and Harmonograph has no Run button to say there is more.
+- A room that opens still has to answer when it is pressed, and a review found it did not. Clear
+  shows at once in Kaleidoscope, Fluid and Harmonograph, and so do a new floor or depth in Pond,
+  and Kaleidoscope's repeats and mirror. Popping a bubble, or switching Pond's rain on, starts the
+  room. Turning the phone leaves a picture in all five, and a cleared one stays clear.
+
+Marbling also starts itself under reduced motion, and is left to PR 591 (39j): it has no Run button
+either, so it needs its finished sheet laid as well, which 591 does.
 
 Defaults taken, each easy to change:
 
@@ -2819,7 +2829,8 @@ Defaults taken, each easy to change:
   Harmonograph still plays its two notes on opening (39o). Not changed here.
 
 **Merging this with PR 591.** Both change the same toys, so whichever goes second has conflicts in
-some of them. Keep this branch's side in Pond, Kaleidoscope, Harmonograph and Fluid: it contains
-591's fix for each. Everything else in 591 is still needed from 591.
+some of them. Keep this branch's side in Pond, Kaleidoscope, Harmonograph, Fluid and Bubbles: it
+contains 591's fix for each. Kaleidoscope's engine is 591's own with an option added. Everything
+else in 591 is still needed from 591.
 
 Needs a look on a real phone with reduced motion on, and in Firefox and Safari.
