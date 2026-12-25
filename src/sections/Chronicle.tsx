@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { moveTab } from '../ui/tabStrip'
 import { buzz } from '../ui/haptics'
 import { useFresh } from '../ui/useFresh'
@@ -59,6 +69,7 @@ import { daysText, maskOn } from '../chronicle/weekdays'
 import { Timer } from '../chronicle/Timer'
 import { latestOnly } from '../chronicle/latest'
 import { dayAsked } from '../chronicle/dayLink'
+import { TREE_OPEN, treeAsked } from '../chronicle/treeLink'
 import { Friends } from '../chronicle/Friends'
 import { Sharing } from '../chronicle/Sharing'
 import { Looking } from '../chronicle/Looking'
@@ -142,7 +153,7 @@ type View = {
  * see docs/2026-10-23-chronicle-friends-timeline.sql. The Journal is the newest, and the only one
  * that is a way into the others: each row opens its sitting on the Day half.
  */
-type Half = 'day' | 'aims' | 'journal' | 'friends'
+type Half = 'day' | 'aims' | 'journal' | 'friends' | 'tree'
 
 /**
  * The questions the room answers, which used to be answered at once.
@@ -162,7 +173,32 @@ const HALVES: Array<[Half, string, string]> = [
    */
   ['journal', 'Journal', 'what you wrote'],
   ['friends', 'Friends', 'what they have been up to'],
+  /**
+   * ⚠️ LAST, AND ONLY WHERE `TREE_OPEN` SAYS SO: the development build, until the branch writers
+   * and the switch are applied (OPEN-DECISIONS §43l). Filtered out below rather than added here
+   * conditionally, so the list reads the same either way.
+   */
+  ['tree', 'Tree', 'where it all grows'],
 ]
+const SHOWN = TREE_OPEN ? HALVES : HALVES.filter(([id]) => id !== 'tree')
+
+/**
+ * The tree, fetched only where `TREE_OPEN` says there is one.
+ *
+ * ⚠️ LOADED BEHIND THE GATE, NOT MERELY HIDDEN BEHIND IT. This was a plain import with
+ * `TREE_OPEN && <TreeOfLife />` under it, and that folds the PAGE out of a production build and
+ * leaves the rest in: TreeCanopy's limbs are `memo(...)` calls at module scope, which a bundler
+ * cannot prove do nothing and so keeps, and `tree.css` is an import for its effect, which ships
+ * with any module still in the graph. Found on 24 Dec 2026: the heading "Your branches" was in 0
+ * chunks, which is what every check had asked, while the Chronicle chunk held the picture's leaf
+ * shapes and the Chronicle stylesheet held all of tree.css. With the import itself inside the
+ * folded branch there is no path to any of it. `treeGate.test.ts` keeps it written this way; the
+ * proof is a grep of `dist/` for a string from the PICTURE and one from the STYLESHEET, not only
+ * the page's heading (the release checklist has the three).
+ */
+const TreeOfLife = TREE_OPEN
+  ? lazy(() => import('../chronicle/TreeOfLife').then((m) => ({ default: m.TreeOfLife })))
+  : null
 
 const VIEWS: View[] = [
   {
@@ -329,9 +365,13 @@ export function Chronicle({
    * Read again on a hash change, so a second link works while the room is already open.
    */
   const [asked, setAsked] = useState<string | null>(() => dayAsked(window.location.hash))
-  const [half, setHalf] = useState<Half>(() => (asked ? 'day' : 'aims'))
+  const [half, setHalf] = useState<Half>(() =>
+    asked ? 'day' : TREE_OPEN && treeAsked(window.location.hash) ? 'tree' : 'aims',
+  )
   useEffect(() => {
     const onHash = () => {
+      /* the tree's address names no branch, and nothing else is read from it (treeLink.ts) */
+      if (TREE_OPEN && treeAsked(window.location.hash)) return setHalf('tree')
       const d = dayAsked(window.location.hash)
       if (!d) return
       setAsked(d)
@@ -1280,8 +1320,8 @@ export function Chronicle({
        * for a screen reader and lies to it about what it holds. Two pressed buttons is what this
        * is, so that is what it says.
        */}
-      <div className="chron-halves">
-        {HALVES.map(([id, label, hint]) => {
+      <div className={'chron-halves' + (SHOWN.length > 4 ? ' is-five' : '')}>
+        {SHOWN.map(([id, label, hint]) => {
           /**
            * ⚠️ WHAT IS DUE, ON THE BUTTON THAT LEADS TO IT. This is the Today tab's own count,
            * moved up one level: the same `counts` the horizon strip draws, never a second sum,
@@ -1367,6 +1407,12 @@ export function Chronicle({
        * filter rather than a second navigation. Splitting them would leave a horizon chooser on
        * screen with nothing on screen for it to choose between.
        */}
+      {TreeOfLife && half === 'tree' && (
+        <Suspense fallback={null}>
+          <TreeOfLife />
+        </Suspense>
+      )}
+
       {half === 'friends' && (
         <>
           {/* ⚠️ THE SWITCH SITS ABOVE THE LIST IT GOVERNS. This is the screen that is empty

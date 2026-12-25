@@ -18186,6 +18186,360 @@ a.cz-msg-author:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/**
+ * ⚠️ FIVE HALVES ONLY WHERE THE TREE IS OFFERED (treeLink.ts, TREE_OPEN). On a phone five in a row
+ * is 60px a button and every hint ellipsed to a word, so they go three and two.
+ */
+.chron-halves.is-five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+@media (max-width: 560px) {
+  .chron-halves.is-five {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ── the Tree of Life (src/chronicle/Tree*.tsx) ───────────────────────────────────────────── */
+.tree {
+  display: grid;
+  gap: 0.8rem;
+  margin-top: 0.4rem;
+  min-width: 0;
+}
+.tree-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.tree-filters .btn {
+  min-height: 36px;
+  padding: 0.3rem 0.7rem;
+}
+.tree-body {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+/* the picture beside the list from a laptop's width; under it on anything narrower */
+@media (min-width: 900px) {
+  .tree-body {
+    grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+    align-items: start;
+  }
+}
+.tree-picture {
+  min-width: 0;
+}
+/* the tree stays in view while the inspector beside it scrolls, so a change is seen as it lands */
+@media (min-width: 900px) {
+  .tree-picture {
+    position: sticky;
+    top: calc(var(--nav-h, 56px) + 0.5rem);
+  }
+}
+.tree-canopy {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 70vh;
+}
+/* the picture's wood, leaves and pot are drawn by src/chronicle/tree.css, which arrives with the
+   room: their colours come from the theme there, and a build without the tree does not carry them */
+.tree-side {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  align-content: start;
+}
+.tree-side h3 {
+  margin: 0;
+}
+.tree-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.tree-list .tree-list {
+  padding-left: 0.9rem;
+  margin-top: 0.25rem;
+}
+.tree-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tree-item.is-on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+/* the name is what gives if anything does, down to a floor in pixels (CLAUDE.md §6) */
+.tree-item-name {
+  flex: 1 1 auto;
+  min-width: 60px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-item-meta {
+  flex: none;
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tree-inspector,
+.tree-composer {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-width: 0;
+}
+.tree-inspector h3,
+.tree-inspector h4,
+.tree-composer h3 {
+  margin: 0.3rem 0 0;
+}
+.tree-inspector h4 {
+  font-size: 0.9rem;
+}
+.tree-inspector-name {
+  overflow-wrap: anywhere;
+}
+/* a button is as wide as its words, not the column */
+.tree-inspector > .btn {
+  justify-self: start;
+}
+.tree-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0;
+  font-size: 0.85rem;
+}
+.tree-badge {
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+.tree-badge.is-open {
+  color: var(--accent);
+}
+.tree-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  min-width: 0;
+}
+.tree-row input,
+.tree-row select {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.tree-row .btn {
+  flex: none;
+}
+/* the room's own floor for a field beside a 36px button, on a mouse only: on touch the site's
+   40px for every field already holds, and this, being more specific, would lower it */
+@media (min-width: 641px) and (pointer: fine) {
+  .tree-row input,
+  .tree-row select,
+  .tree-terms-add input {
+    min-height: 36px;
+  }
+}
+.tree-inspector textarea,
+.tree-composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.tree-small {
+  font-size: 0.82rem;
+  margin: 0;
+}
+.tree-why {
+  color: var(--accent-2, #ef4444);
+  font-size: 0.85rem;
+  margin: 0;
+}
+.tree-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+.tree-leaves {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.15rem;
+}
+.tree-leaves li {
+  overflow-wrap: anywhere;
+}
+/* the Root Bed's triage: each thing on its own line, its choice under it once the side is narrow */
+.tree-triage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.tree-triage-row {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 25%, transparent);
+}
+.tree-triage-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.tree-triage-name {
+  overflow-wrap: anywhere;
+  min-width: 80px;
+}
+.tree-triage .tree-hint {
+  flex: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.tree-kind {
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.tree-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.tree-ask p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.tree-terms {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.tree-terms-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+.tree-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.tree-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  max-width: 100%;
+  padding-left: 0.55rem;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 999px;
+  font-size: 0.85rem;
+}
+.tree-chip span {
+  min-width: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-chip-x {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 999px;
+}
+.tree-terms-add {
+  display: flex;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.tree-terms-add input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tree-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.tree-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 0.85rem;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 999px;
+  cursor: pointer;
+}
+/* the radio stays a radio for the keyboard and a screen reader; the pill is what is drawn */
+.tree-pill input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.tree-pill:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tree-pill.is-on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.tree-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  margin: 0;
+}
+.tree-hint {
+  min-height: 32px;
+  padding: 0.2rem 0.7rem;
+}
 /* the chosen half is the one with content under it, so it reads as filled rather than ringed */
 .chron-halves .btn.is-on small {
   color: inherit;

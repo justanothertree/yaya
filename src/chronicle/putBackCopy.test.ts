@@ -13,6 +13,8 @@ const none: Putback = {
   notes: 0,
   sets: 0,
   links: 0,
+  branches: 0,
+  held: 0,
   skipped: 0,
 }
 
@@ -48,11 +50,30 @@ describe('what putting a file back says', () => {
       notes: 8,
       sets: 9,
       links: 10,
+      branches: 12,
+      held: 0,
       skipped: 11,
     }
     expect(putBackSays(got)).toEqual({
-      text: 'Added 48 — 2 sessions, 1 activities, 3 goals, 6 check-offs, 8 notes, 9 sets, 10 linked exercises.',
-      added: 48,
+      text: 'Added 60 — 2 sessions, 1 activities, 3 goals, 6 check-offs, 8 notes, 9 sets, 10 linked exercises, 12 branches.',
+      added: 60,
     })
+  })
+
+  it('counts a file of branches alone as having added something', () => {
+    expect(putBackSays({ ...none, branches: 3 })).toEqual({
+      text: 'Added 3 — 0 sessions, 0 activities, 0 goals, 3 branches.',
+      added: 3,
+    })
+  })
+
+  it('says what came back as Only me, and never counts it twice', () => {
+    expect(putBackSays({ ...none, activities: 2, goals: 1, held: 1 })).toEqual({
+      text: 'Added 3 — 0 sessions, 2 activities, 1 goals. 1 thing came back as Only me, because its private branch did not.',
+      added: 3,
+    })
+    expect(putBackSays({ ...none, activities: 2, held: 2 }).text).toMatch(
+      / 2 things came back as Only me, because their private branch did not\.$/,
+    )
   })
 })

@@ -1,0 +1,750 @@
+/* ── the Tree of Life, the keyboard's tree, the outline, the search and the seasons moving ─────────
+ *
+ * Imported by TreeOfLife.tsx, so it arrives with the room. The tree's first rules are in index.css
+ * (search it for "the Tree of Life"); these come after them, and where one changes a rule from
+ * there it says which.
+ *
+ * ⚠️ REDUCE MOTION NEEDS NOTHING HERE, AS IN THE CHRONICLE'S OWN FEEDBACK (index.css, "Feedback
+ * you can see"): `:root[data-motion='reduce']` flattens every animation and transition on the site
+ * to 1ms, and motion.ts sets it from the system's prefers-reduced-motion as well as from the site's
+ * own switch. So these are plain transitions and keyframes, and that blanket rule is the guard. A
+ * second copy here would be the one that drifts.
+ */
+
+/* the filter strip and the view switch share a row, and wrap as one on a phone */
+.tree-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.35rem 0.8rem;
+}
+
+/* ── the list as a tree view: the item takes the focus, the line inside it is what is drawn ── */
+/**
+ * ⚠️ EVERY BOX FROM THE SIDE DOWN TO A BRANCH'S LINE MAY SHRINK, OR ONE LONG NAME WIDENS THE PAGE.
+ * A grid item's `min-width: auto` is its content's width, and a branch's name does not wrap, so a
+ * 60-letter name three levels down made the list 568px wide inside a 272px column: the whole tree
+ * scrolled sideways on a phone (measured at 320px, 22 Dec 2026). The name already had its ellipsis
+ * and its 60px floor in index.css; nothing above it was letting it use them.
+ */
+.tree-branches,
+.tree-node {
+  min-width: 0;
+}
+.tree-node {
+  border-radius: 8px;
+}
+/* where the name's floor and the count cannot share a line, the count goes under the name:
+   four levels in on a 320px screen there is not room for both, and the name is what must show */
+.tree-list .tree-item {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.tree-list .tree-item-name {
+  flex: 1 1 0;
+}
+.tree-list .tree-item-meta {
+  margin-left: auto;
+}
+/* the site's own ring would go round the branch AND everything inside it, so it goes on the line */
+.tree-node:focus-visible {
+  outline: none;
+}
+.tree-node:focus-visible > .tree-item {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* the mouse's way to open and close a branch; the keyboard's is Right and Left */
+.tree-twisty {
+  flex: none;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  margin: -0.35rem 0 -0.35rem -0.35rem;
+  color: var(--muted);
+}
+.tree-twisty.is-still {
+  cursor: inherit;
+}
+/* a branch shown only because something inside it matched the search */
+.tree-item.is-above .tree-item-name {
+  color: var(--muted);
+}
+.tree-find {
+  display: grid;
+  gap: 0.2rem;
+}
+.tree-find input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* ── the outline: the picture in words, the list in its place ── */
+.tree-body.is-outline {
+  grid-template-columns: minmax(0, 1fr);
+}
+.is-outline .tree-item {
+  flex-wrap: wrap;
+}
+.tree-item-more {
+  flex: 1 1 100%;
+  padding-left: 24px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+/* from a laptop's width the open branch sits beside the outline, as it sits beside the picture */
+@media (min-width: 900px) {
+  .tree-body.is-outline .tree-side {
+    grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+    align-items: start;
+  }
+  .tree-body.is-outline .tree-side > :not(.tree-branches) {
+    grid-column: 2;
+    grid-row: 1;
+    position: sticky;
+    top: calc(var(--nav-h, 56px) + 0.5rem);
+  }
+}
+
+/* ── the picture, drawn: canopyArt.ts is its geometry, TreeCanopy.tsx its layers ───────────────────
+ *
+ * ⚠️ EVERY COLOUR IS MIXED FROM THE THEME, AND NONE IS A HEX ON ITS OWN. The first tree was six
+ * fixed colours in index.css: a brown, three greens, an amber and a grey, chosen on the dark theme
+ * and never asked about another. Wood and clay keep a brown of their own here, but mixed into the
+ * theme's muted and panel tones, so they sit in a light theme as they sit in a dark one; summer is
+ * the theme's accent, spring a quieter mix of it, and autumn an amber pulled toward the text
+ * colour, which lightens it on a dark page and deepens it on a light one.
+ *
+ * ⚠️ SO SUMMER IS WHATEVER THE THEME'S ACCENT IS, red included (OPEN-DECISIONS §47a). That is why
+ * a season is never said by colour alone: canopyArt.ts bends the limb, thins its leaves and
+ * changes their shape as well.
+ *
+ * ⚠️ A LEAF'S COLOURS ARE CUSTOM PROPERTIES SET ON ITS LIMB. The leaves are `<use>` copies of
+ * shapes drawn once, and a selector cannot reach into a copy; an inherited property can.
+ */
+.tree-canopy {
+  --tree-wood: color-mix(in srgb, #8b6244 70%, var(--muted) 30%);
+  --tree-wood-far: color-mix(in srgb, var(--tree-wood) 78%, var(--bg) 22%);
+  --tree-wood-lit: color-mix(in srgb, var(--tree-wood) 64%, var(--text) 36%);
+  --tree-wood-shade: color-mix(in srgb, var(--tree-wood) 68%, var(--bg) 32%);
+  --tree-wood-bare: color-mix(in srgb, var(--tree-wood) 50%, var(--muted) 50%);
+  --tree-summer: color-mix(in srgb, var(--accent) 88%, var(--text) 12%);
+  --tree-spring: color-mix(in srgb, var(--accent) 56%, var(--muted) 44%);
+  --tree-autumn: color-mix(in srgb, #cf8f3d 74%, var(--text) 26%);
+  --tree-bud: color-mix(in srgb, var(--text) 55%, var(--muted) 45%);
+  --tree-clay: color-mix(in srgb, var(--panel) 54%, #9c6244 46%);
+  --tree-clay-lit: color-mix(in srgb, var(--tree-clay) 78%, var(--text) 22%);
+  --tree-soil: color-mix(in srgb, var(--bg) 52%, #594433 48%);
+  --tree-moss: color-mix(in srgb, var(--accent) 44%, var(--tree-soil) 56%);
+  --tree-shelf: color-mix(in srgb, var(--b2) 60%, #7d5b42 40%);
+}
+/* under the list on anything narrower than a laptop, and never so tall that the list and the Root
+   Bed are a screen away: on a tablet held upright the picture alone was most of the page */
+@media (max-width: 899px) {
+  .tree-canopy {
+    max-height: 44svh;
+  }
+}
+.tree-hearth-in {
+  stop-color: var(--accent);
+  stop-opacity: 0.09;
+}
+.tree-hearth-out {
+  stop-color: var(--accent);
+  stop-opacity: 0;
+}
+
+/* the wood: one opaque colour a level, so which limb is drawn first cannot show at a joint */
+.tree-trunk,
+.tree-wood {
+  fill: var(--tree-wood);
+}
+.tree-limb.is-far .tree-wood {
+  fill: var(--tree-wood-far);
+}
+.tree-limb.is-winter .tree-wood {
+  fill: var(--tree-wood-bare);
+}
+.tree-grain {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.tree-grain.is-lit {
+  stroke: var(--tree-wood-lit);
+  stroke-opacity: 0.55;
+}
+.tree-grain.is-shade {
+  stroke: var(--tree-wood-shade);
+  stroke-opacity: 0.6;
+}
+/**
+ * What a finger or a pointer lands on: a fat invisible line down the limb.
+ *
+ * ⚠️ ITS WIDTH IS IN SCREEN PIXELS, NOT IN THE PICTURE'S UNITS. The picture is 1000 units wide and
+ * a phone shows it about 270 pixels wide, so the old 34-unit line was 9 pixels across there: a
+ * twig nobody could touch. `non-scaling-stroke` keeps this one 30 pixels on every screen.
+ *
+ * ⚠️ AND IT ONLY SAYS "SOMEWHERE ON A LIMB", NEVER WHICH ONE. At that width the bands of a young
+ * tree overlap, so TreeCanopy measures the press against every bend and takes the nearest. The
+ * list beside the picture is still the control that reaches every branch by name.
+ */
+.tree-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-linecap: round;
+  stroke-width: 30px;
+  vector-effect: non-scaling-stroke;
+}
+.tree-limb,
+.tree-pot {
+  cursor: pointer;
+}
+.tree-limb-halo {
+  fill: none;
+  stroke: var(--accent);
+  stroke-opacity: 0.4;
+  stroke-linecap: round;
+}
+
+/* the seasons are a picture for the owner, never a score: no number anywhere.
+   The leaf a waiting thing would become is a new one, so it is spring's whatever limb it is for */
+.tree-limb,
+.tree-pot,
+.tree-aim {
+  --leaf: var(--tree-spring);
+  --leaf-hi: color-mix(in srgb, var(--tree-spring) 76%, var(--text) 24%);
+  --leaf-edge: color-mix(in srgb, var(--tree-spring) 68%, var(--bg) 32%);
+}
+.tree-limb.is-summer {
+  --leaf: var(--tree-summer);
+  --leaf-hi: color-mix(in srgb, var(--accent) 70%, var(--text) 30%);
+  --leaf-edge: color-mix(in srgb, var(--accent) 68%, var(--bg) 32%);
+}
+.tree-limb.is-autumn {
+  --leaf: var(--tree-autumn);
+  --leaf-hi: color-mix(in srgb, var(--tree-autumn) 72%, var(--text) 28%);
+  --leaf-edge: color-mix(in srgb, var(--tree-autumn) 70%, var(--bg) 30%);
+}
+.tree-limb.is-winter {
+  --leaf: var(--tree-bud);
+  --leaf-edge: color-mix(in srgb, var(--tree-bud) 60%, var(--bg) 40%);
+}
+.tree-leaf-fill {
+  fill: var(--leaf);
+  stroke: var(--leaf-edge);
+  stroke-width: 1;
+}
+.tree-leaf-hi {
+  fill: var(--leaf-hi);
+  stroke: var(--leaf-edge);
+  stroke-width: 0.9;
+}
+.tree-leaf-vein {
+  fill: none;
+  stroke: var(--leaf-hi);
+  stroke-opacity: 0.65;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+.tree-leaf-eye {
+  fill: var(--text);
+  fill-opacity: 0.85;
+}
+/* winter's leaf is an outline: what is left of one, and a place for the next */
+.tree-leaf-line {
+  fill: none;
+  stroke: color-mix(in srgb, var(--muted) 80%, var(--text) 20%);
+  stroke-width: 1.35;
+  stroke-opacity: 0.8;
+}
+.tree-leaf-line.is-vein {
+  stroke-width: 0.95;
+}
+.tree-bud {
+  fill: var(--tree-bud);
+}
+.tree-bud.is-sprig,
+.tree-bud.is-new {
+  fill: var(--leaf);
+  stroke: var(--leaf-edge);
+  stroke-width: 1;
+}
+
+/* the soft shapes behind the big boughs. The opacity is on the group, so three rounds that overlap
+   make one even wash rather than a darker patch where they cross */
+.tree-cloud {
+  fill: var(--tree-spring);
+  opacity: 0.13;
+  transition: opacity 0.3s ease;
+}
+.tree-cloud.is-summer {
+  fill: var(--tree-summer);
+  opacity: 0.17;
+}
+.tree-cloud.is-autumn {
+  fill: var(--tree-autumn);
+  opacity: 0.12;
+}
+.tree-cloud.is-winter {
+  fill: var(--tree-wood-bare);
+  opacity: 0.08;
+}
+.tree-canopy.has-pick .tree-cloud:not(.is-kept),
+.tree-canopy .tree-cloud.is-faint {
+  opacity: 0.04;
+}
+
+/* the pot the trunk stands in, which is the Root Bed, on its shelf */
+.tree-shelf {
+  fill: var(--tree-shelf);
+}
+.tree-shelf-grain {
+  fill: none;
+  stroke: var(--text);
+  stroke-opacity: 0.14;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.tree-bowl {
+  fill: var(--tree-clay);
+}
+.tree-bowl-rib {
+  fill: none;
+  stroke: var(--tree-clay-lit);
+  stroke-opacity: 0.45;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.tree-soil {
+  fill: var(--tree-soil);
+}
+.tree-moss {
+  fill: none;
+  stroke: var(--tree-moss);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.tree-rim {
+  fill: var(--tree-clay-lit);
+}
+.tree-rim-lit {
+  fill: none;
+  stroke: var(--text);
+  stroke-opacity: 0.3;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.tree-pot.is-on .tree-rim {
+  fill: var(--accent);
+}
+/* the count is words, so it is the theme's own text on the theme's own panel */
+.tree-bed-dot {
+  fill: var(--panel);
+  stroke: var(--border-strong);
+  stroke-width: 2;
+}
+.tree-bed-count {
+  font:
+    600 26px system-ui,
+    sans-serif;
+  fill: var(--text);
+}
+
+/* ── the picture: where the keyboard is, and what a search did not find ── */
+.tree-limb-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+.tree-pot.is-ring .tree-rim {
+  stroke: var(--accent);
+  stroke-width: 4;
+}
+.tree-limb {
+  transition: opacity 0.3s ease;
+}
+/* a branch is picked: it, the ones above it and everything inside it stay as they are (is-kept),
+   and the rest of the tree steps back. Said on the picture, so a pick redraws only those few */
+.tree-canopy.has-pick .tree-limb:not(.is-kept) {
+  opacity: 0.34;
+}
+.tree-canopy .tree-limb.is-faint {
+  opacity: 0.25;
+}
+
+/* ── the seasons, moving: a branch that wakes up greens over a moment rather than at once ──
+   `d` is the wood's own outline, so where a browser can ease it (Chromium and Firefox) a limb
+   lifts out of its droop as well; elsewhere it is simply in its new place */
+.tree-wood {
+  transition:
+    fill 0.8s ease,
+    d 0.55s ease;
+}
+.tree-leaf-fill,
+.tree-leaf-hi {
+  transition: fill 0.8s ease;
+}
+.tree-leaf {
+  /* opacity, never transform: a leaf's turn is its `transform` attribute, and CSS would replace it.
+     ⚠️ AND NO FILL MODE. With `both` the browser kept every leaf on a layer of its own for as long
+     as the page stayed open, long after the half second: 174 layers on a hundred branches against
+     49 (Chrome, 24 Dec 2026). The fade ends where a leaf rests, so it needs nothing held */
+  animation: tree-leaf-in 0.5s ease-out;
+}
+/**
+ * The leaves stir: wider and quicker in summer, barely in spring and autumn, not at all in winter,
+ * whose stillness is the point. Each limb starts somewhere else in the cycle (its own
+ * animation-delay, from its id), so the tree does not nod as one.
+ *
+ * ⚠️ ONLY THE LEAVES, AND ONLY `transform`. The wood stays put, because a branch growing from this
+ * one's tip is not inside this group and would be left behind. Reduce motion needs no rule here:
+ * the site's blanket rule runs each of these once, for a millisecond, and both end where they began.
+ *
+ * ⚠️ IN STEPS, NOT EASED, AND EACH STEP IS TOO SMALL TO SEE. An eased sway is a different picture
+ * on every frame, and whenever anything else on the page is asking for frames (a desktop always
+ * is) the browser lays the tree out and paints it for each one. Cut into steps, a hundred
+ * branches cost the main thread about half of what they cost eased. The figures, and the window
+ * and frame rate they were taken at, are in docs/OPEN-DECISIONS.md §47f and nowhere else, so
+ * that there is one copy to go stale. The same swing cut into eight steps between each of eight
+ * points on a sine moves the farthest leaf of the longest limb under half a pixel a step at the
+ * widest the picture is ever drawn, and changes the picture seven to eleven times a second in
+ * place of every frame. treeMotion.test.ts holds both ends: no step a jump anyone could see, and
+ * not so many that it is every frame again.
+ *
+ * ⚠️ AND `transform`, NOT THE `rotate` PROPERTY, which reads as the tidier way to write it. Chrome
+ * moves an SVG group's `transform` without the main thread when nothing else needs a frame, and
+ * will not do that for `rotate`: tried at a phone's width on 24 Dec 2026, `rotate` kept the main
+ * thread busy for most of every second and `transform` did not.
+ */
+.tree-limb.is-summer .tree-foliage {
+  animation: tree-sway-wide 5.8s steps(8) infinite;
+}
+.tree-limb.is-spring .tree-foliage {
+  animation: tree-sway 8.5s steps(8) infinite;
+}
+.tree-limb.is-autumn .tree-foliage {
+  animation: tree-sway 9.5s steps(8) infinite;
+}
+/* eight points on a sine, so the stepped swing still slows as it turns */
+@keyframes tree-sway-wide {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  12.5% {
+    transform: rotate(1.13deg);
+  }
+  25% {
+    transform: rotate(1.6deg);
+  }
+  37.5% {
+    transform: rotate(1.13deg);
+  }
+  50% {
+    transform: rotate(0deg);
+  }
+  62.5% {
+    transform: rotate(-1.13deg);
+  }
+  75% {
+    transform: rotate(-1.6deg);
+  }
+  87.5% {
+    transform: rotate(-1.13deg);
+  }
+}
+@keyframes tree-sway {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  12.5% {
+    transform: rotate(0.57deg);
+  }
+  25% {
+    transform: rotate(0.8deg);
+  }
+  37.5% {
+    transform: rotate(0.57deg);
+  }
+  50% {
+    transform: rotate(0deg);
+  }
+  62.5% {
+    transform: rotate(-0.57deg);
+  }
+  75% {
+    transform: rotate(-0.8deg);
+  }
+  87.5% {
+    transform: rotate(-0.57deg);
+  }
+}
+@keyframes tree-leaf-in {
+  from {
+    opacity: 0;
+  }
+}
+.tree-limb-halo,
+.tree-limb-ring {
+  animation: tree-fade-in 0.2s ease-out;
+}
+@keyframes tree-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── where a waiting thing would go: a dotted line from the Root Bed to its limb ──
+ *
+ * Drawn while a row in the Root Bed is under the pointer or has the keyboard, and it takes no
+ * press: whatever is under it still hears one.
+ *
+ * ⚠️ THE DOTS DO NOT MARCH. A dash that moves is `stroke-dashoffset`, which a browser repaints on
+ * the main thread for every step (the sway's note above has what that costs), for a line whose
+ * whole job is to be read at a glance. So it is still, and reduce motion has nothing to stop.
+ *
+ * ⚠️ AND THEY ARE SIZED IN SCREEN PIXELS, like the band a finger hits: in the picture's own units
+ * a 3-unit dot is under a pixel on a phone.
+ */
+.tree-aim {
+  pointer-events: none;
+  animation: tree-fade-in 0.2s ease-out;
+}
+.tree-aim-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3px;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 9;
+  vector-effect: non-scaling-stroke;
+}
+
+/* ── a limb that has just taken something: lit for a moment, then as it was ──
+ *
+ * TreeOfLife draws this for GLOW_MS after a load in which the branch came back holding more.
+ *
+ * ⚠️ IT RESTS AT NOTHING, AND THE FADE STARTS FROM LIT. The other way round (resting lit, fading
+ * out) needs the last frame held, and a held frame keeps a layer (the leaf fade's note above).
+ *
+ * ⚠️ AND REDUCE MOTION IS GIVEN THE SAME NEWS, STILL. The site's rule runs every animation for a
+ * millisecond, which would leave this at its rest, which is nothing: somebody who asked for less
+ * motion would be told less. So for them it is simply lit, and gone when the moment is over. This
+ * is the one rule in this sheet that names the switch, because it adds something for it and
+ * stops nothing.
+ */
+.tree-limb-glow {
+  fill: none;
+  stroke: var(--leaf);
+  stroke-linecap: round;
+  opacity: 0;
+  animation: tree-glow 1.4s ease-out;
+}
+@keyframes tree-glow {
+  from {
+    opacity: 0.6;
+  }
+}
+:root[data-motion='reduce'] .tree-limb-glow {
+  opacity: 0.45;
+}
+
+/* ── touch: every button, pill and suggestion a thumb's height ──
+   index.css draws them 32–36px for a mouse. The site's own touch line is 44px, and a width query
+   is not a pointer (CLAUDE.md §6), so a tablet held in the hand gets the same. */
+@media (max-width: 640px), (pointer: coarse) {
+  /* every button in the room: Plant, Grow it, File and the Root Bed's own were 34px. Not the ✕
+     on a word chip, which is 32px beside its word on purpose: twenty of those at 44px is a wall */
+  .tree .btn:not(.tree-chip-x),
+  .tree .tree-pill {
+    min-height: 44px;
+  }
+  /* 32px by the row's full 44: a thumb's target, without pushing every name 40px in at 320px */
+  .tree .tree-twisty {
+    width: 32px;
+    margin-right: -0.25rem;
+  }
+}
+
+/**
+ * On a phone the File button stays in reach while the Root Bed is scrolled: a page of twenty
+ * choices is several screens at 320px, and File was under the last of them.
+ *
+ * ⚠️ PINNED ABOVE THE SITE'S BOTTOM BAR, NOT AT THE BOTTOM OF THE SCREEN. `bottom: 0` put it behind
+ * the bar: its box measured in view (top 639 of 700) and a screenshot showed no button, because
+ * the bar is drawn over the last 60px. --bottom-guard is that bar's measured height, or the safe
+ * area where there is no bar, and --dock-h is the call dock's when there is a call (index.css,
+ * "the bottom bar, measured by MobileNav").
+ */
+@media (max-width: 640px) {
+  .tree-triage .tree-file-bar {
+    position: sticky;
+    bottom: calc(var(--bottom-guard, 0px) + var(--dock-h, 0px));
+    z-index: 1;
+    margin-inline: -0.7rem;
+    padding: 0.5rem 0.7rem;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+  }
+}
+
+/* ── forced colours: Windows' contrast themes, and anything else that takes the page's colours ──────
+ *
+ * ⚠️ A BROWSER FORCES THE PAGE'S COLOURS AND LEAVES A PICTURE'S ALONE. In this mode text, borders
+ * and backgrounds are replaced with the person's own few colours, and a `fill` or `stroke` inside
+ * an `<svg>` is kept as written. Every paint above is mixed from the theme, and the theme was
+ * chosen for a page that is no longer behind it. Measured in Chrome with the mode on, before this
+ * block: 19 of the picture's 24 painted parts were still this site's greens, browns and greys, on
+ * whatever background the person had asked for instead.
+ *
+ * So the picture is redrawn in their colours. Wood, leaves and soil are the text colour on the
+ * page colour, a silhouette. What is picked, ringed, lit or pointed at is the highlight colour.
+ * The washes behind the boughs, the glow behind the tree and the grain on the wood are left out:
+ * each is a tint, and a tint of two fixed colours is a third colour nobody chose.
+ *
+ * ⚠️ THE SEASONS LOSE NOTHING, BECAUSE NONE WAS EVER SAID BY COLOUR ALONE: a limb's bend, how many
+ * leaves it keeps, their shape, summer's crown and winter's outlines are all still here.
+ *
+ * ⚠️ EVERY PAINT ABOVE IS ANSWERED HERE, AND TreeCanopy.test.tsx CHECKS THAT ONE BY ONE. A token
+ * is given a system colour, and a rule that reaches a theme colour with no token between is given
+ * its own rule under the same selector. A shape added above with a colour of its own fails that
+ * test until it has one too.
+ *
+ * ⚠️ LAST IN THE FILE ON PURPOSE. Its rules are no more specific than the ones they answer, so
+ * they win by coming later.
+ */
+@media (forced-colors: active) {
+  .tree-canopy {
+    --tree-wood: CanvasText;
+    --tree-wood-far: CanvasText;
+    --tree-wood-lit: Canvas;
+    --tree-wood-shade: Canvas;
+    --tree-wood-bare: CanvasText;
+    --tree-summer: CanvasText;
+    --tree-spring: CanvasText;
+    --tree-autumn: CanvasText;
+    --tree-bud: CanvasText;
+    --tree-clay: Canvas;
+    --tree-clay-lit: CanvasText;
+    --tree-soil: CanvasText;
+    --tree-moss: Canvas;
+    --tree-shelf: CanvasText;
+  }
+  /* a leaf is the text colour, edged and veined in the page's so that two leaves, or a leaf and
+     its limb, are still two things. Named season by season, to answer each season's own rule */
+  .tree-limb,
+  .tree-limb.is-summer,
+  .tree-limb.is-autumn,
+  .tree-limb.is-winter {
+    --leaf: CanvasText;
+    --leaf-hi: Canvas;
+    --leaf-edge: Canvas;
+  }
+  /* the leaves lying in the pot are on its soil, which is the text colour: so they are the page's */
+  .tree-pot {
+    --leaf: Canvas;
+    --leaf-hi: CanvasText;
+    --leaf-edge: CanvasText;
+  }
+  /* and the leaf shown where a waiting thing would land is the colour of the line that points */
+  .tree-aim {
+    --leaf: Highlight;
+    --leaf-hi: Canvas;
+    --leaf-edge: Canvas;
+  }
+  /* one colour to a leaf: the lighter half above is a tint, and here it would be a hole */
+  .tree-leaf-hi {
+    fill: var(--leaf);
+  }
+  .tree-leaf-vein {
+    stroke-opacity: 1;
+  }
+  .tree-leaf-eye {
+    fill: var(--leaf-hi);
+    fill-opacity: 1;
+  }
+  .tree-leaf-line {
+    stroke: CanvasText;
+    stroke-opacity: 1;
+  }
+  .tree-hearth,
+  .tree-cloud,
+  .tree-grain,
+  .tree-shelf-grain,
+  .tree-rim-lit {
+    display: none;
+  }
+  .tree-hearth-in,
+  .tree-hearth-out {
+    stop-color: Canvas;
+  }
+  /* the pot is an outline: a bowl in the page's own colour with no edge would not be there */
+  .tree-bowl {
+    stroke: CanvasText;
+    stroke-width: 3;
+  }
+  .tree-bowl-rib {
+    stroke-opacity: 1;
+  }
+  .tree-bed-dot {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+  .tree-bed-count {
+    fill: CanvasText;
+  }
+  /* what is picked, where the keyboard is, where a thing would go and where one has just gone */
+  .tree-limb-halo {
+    stroke: Highlight;
+    stroke-opacity: 1;
+  }
+  .tree-limb-ring,
+  .tree-pot.is-ring .tree-rim,
+  .tree-aim-line,
+  .tree-limb-glow {
+    stroke: Highlight;
+  }
+  .tree-pot.is-on .tree-rim {
+    fill: Highlight;
+  }
+  /* stepped back, and still plainly there: a third of the text colour is a grey too near the page */
+  .tree-canopy.has-pick .tree-limb:not(.is-kept),
+  .tree-canopy .tree-limb.is-faint {
+    opacity: 0.55;
+  }
+
+  /* ── beside the picture: which branch is picked, which kind is shown, what is being planted ──
+   *
+   * ⚠️ ALL THREE WERE SAID BY A COLOUR, AND THIS MODE TAKES IT. Every border becomes the one
+   * colour, a fill becomes the button colour and a shadow is dropped: so the picked branch looked
+   * like every other row in the list, and "Goals" pressed looked like "Goals" not pressed (seen in
+   * Chrome, light and dark).
+   *
+   * So each is filled, as the picked line of any list is. A thing that says its own colours here
+   * has to say all of them, since asking not to be recoloured is asked for everything inside it
+   * as well: so the quiet text in a row is named too, and so is the keyboard's ring.
+   */
+  .tree .tree-item.is-on,
+  .tree .tree-pill.is-on,
+  .tree .tree-filters .btn[aria-pressed='true'] {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .tree .tree-item.is-on .tree-twisty,
+  .tree .tree-item.is-on .tree-item-name,
+  .tree .tree-item.is-on .tree-item-meta,
+  .tree .tree-item.is-on .tree-item-more {
+    color: HighlightText;
+  }
+  .tree .tree-node:focus-visible > .tree-item.is-on,
+  .tree .tree-pill.is-on:focus-within,
+  .tree .tree-filters .btn[aria-pressed='true']:focus-visible {
+    outline-color: CanvasText;
+  }
+}
