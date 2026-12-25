@@ -2552,3 +2552,54 @@ nothing is out of reach, and a keyboard move is a design call rather than a fix.
 **Seen and left alone:** a recording's picture (`TakeEditor`) starts a selection on any mouse
 button too, so it has the same fault. It needs a recorded take to drive and has no component test
 to hold a fix, so it is named here instead of changed blind.
+
+## 44. Ctrl+Z in the Instrument, on the canvas (24 Dec 2026)
+
+Built on `instrument/undo-ownership`. This is the Instrument's half of 42e, which is the Circuit's
+and lives on `main`. The number is 44 because `main` already has a 41 and a 42 and the
+`instrument/honest-warnings` branch has a 43.
+
+On the canvas the Instrument is one window among several, and it took every Ctrl+Z, Ctrl+Shift+Z
+and Ctrl+Y on the page. Now it takes one only when the hands are in its own window, or in a sheet
+or panel opened from it. In the browser, with Paint beside it and a part's notes open (the first and
+last rows were measured before and after; the other two were read from the old code and measured
+after):
+
+|                                                      | before                            | after               |
+| ---------------------------------------------------- | --------------------------------- | ------------------- |
+| a stroke in Paint, then Ctrl+Z                       | the stroke and the last note go   | the stroke goes     |
+| a note drawn after picking a Paint tool, then Ctrl+Z | the note goes                     | the note goes       |
+| Ctrl+Z with the Instrument minimised                 | the song's last change goes       | nothing             |
+| dragging a blank part of the note panel              | slides the whole canvas behind it | the canvas is still |
+
+Off the canvas nothing has changed: the room is the page, and the key answers from anywhere on it.
+
+**How it decides:** the window last pressed or focused in. If that press was in no window (the empty
+canvas), the window the focus is still in. The press comes first because drawing a note, dragging a
+title bar and panning the canvas all leave the focus where it was.
+
+**Defaults to overturn if you disagree:**
+
+- **a.** With nothing focused, Ctrl+Z after pressing the empty canvas or the site's header does
+  nothing. The Circuit answers such a key while it is the page. The Instrument does not, because
+  the profile editor stands aside for a key another room has taken, and would lose its own.
+- **b.** The pop-out Visualiser and the Visualiser's own window do not count as the Instrument.
+  Neither has anything to undo.
+- **c.** A key from the panel still counts while the Instrument's window is minimised, because the
+  panel stays on screen.
+
+**What is left, and where:**
+
+- **d. Paint still takes every Ctrl+Z it hears**, so pressing it in the Instrument's window also
+  takes back a stroke. It is the small change in Paint that 42e names, and Paint is another lane.
+- **e. The Circuit asks the focus first and the last press second.** After a press that leaves the
+  focus behind (a note drawn while a Circuit button has the focus) both answer, as they do today.
+  After pressing a Circuit window's title bar with a piano key focused, neither does. Both go if
+  the Circuit asks `src/instrument/keyOwner.ts` the same question.
+- **f. The Instrument's other keys still answer from any window on the canvas**: letters play
+  notes, Space plays the song, and in the note editor Ctrl+C, X, V, Delete and Escape. The request
+  was undo and redo. The same question would cover them.
+- **g. Ctrl+Alt+Z undoes in the note editor and not in the room.** It always has; left alone.
+
+**Not covered:** Safari and Firefox. Safari does not focus a button on a click, which the rule
+allows for, but it was not run there.

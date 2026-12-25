@@ -1,5 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { InCanvasWindow } from '../circuit/ui/canvasContext'
 import { useDialogContract } from '../ui/dialogContract'
 import { useMediaQuery } from '../ui/media'
 
@@ -36,7 +37,9 @@ export const PANEL_IS_SHEET = '(max-width: 1199px)'
  * asked rather than raced.)
  *
  * ⚠️ PORTALLED TO THE BODY, for the reason Sheet gives: `position: fixed` inside a transformed
- * ancestor measures from that ancestor.
+ * ancestor measures from that ancestor. And it carries the canvas window's id for the reason Sheet
+ * gives, which the note editor depends on: this takes the focus as it opens, so without the id
+ * every key pressed in it would come from no window at all, and its Ctrl+Z would stop answering.
  */
 export function Panel({
   title,
@@ -61,6 +64,7 @@ export function Panel({
   const sheet = useMediaQuery(PANEL_IS_SHEET)
   const box = useRef<HTMLDivElement | null>(null)
   const titleId = useId()
+  const { paneId } = useContext(InCanvasWindow)
   const close = () => {
     if (escape && !escape()) return
     onClose()
@@ -72,6 +76,8 @@ export function Panel({
   const body = (
     <div
       ref={box}
+      /* on the backdrop instead when there is one, so a press on that counts too */
+      data-czid={sheet ? undefined : (paneId ?? undefined)}
       className={(sheet ? 'inst-sheet inst-panel-sheet ' : 'inst-panel ') + className}
       role="dialog"
       aria-modal={sheet ? 'true' : 'false'}
@@ -95,6 +101,7 @@ export function Panel({
     sheet ? (
       <div
         className="inst-sheet-back"
+        data-czid={paneId ?? undefined}
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose()
         }}
