@@ -14,6 +14,9 @@ import { setMotionReduced } from './motion'
  * already on screen.
  */
 
+/* no sound here: what is asked is whether the line moves, and there is no AudioContext to play it */
+vi.mock('../site/homeSynth', () => ({ withSynth: () => {}, onStopAll: () => () => {} }))
+
 const step = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
 const flip = (on: boolean) => act(() => setMotionReduced(on))
 
