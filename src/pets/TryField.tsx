@@ -88,14 +88,24 @@ const intoWorld = (s: { x: number; y: number }) => ({
   y: MID.y + s.y * VIEW.h,
 })
 
+/** with nobody to ask, every key is the field's — which is how it is as a page of its own */
+const EVERY_KEY = () => true
+
 export function TryField({
   art,
   allowed = -1,
+  ownsKey = EVERY_KEY,
   onDone,
 }: {
   art: Drawing
   /** the parts it may use in the park, as movesOf takes it — see budget.ts */
   allowed?: number
+  /**
+   * Is this key the room's to act on? The room this field is drawn in answers, because in a
+   * canvas window it is one room of several and only it knows where the hands are — see ownsKey
+   * in PaintRoom.
+   */
+  ownsKey?: (e: KeyboardEvent) => boolean
   onDone: () => void
 }) {
   const [you, setYou] = useState<Walker>(() => restingWalker(MID.x, MID.y))
@@ -170,6 +180,13 @@ export function TryField({
 
   useEffect(() => {
     const set = (e: KeyboardEvent, on: boolean) => {
+      /* ⚠️ A KEY THAT GOES DOWN IN SOMEBODY ELSE'S WINDOW IS THEIRS. With this room in a canvas
+         window the field took W, A, S, D, F, G and 1 2 3 from whatever was being typed in the
+         window beside it — preventDefault on a letter is that letter never reaching the box —
+         and walked the creature about while it did. A key coming UP is always let go, whoever's
+         it is by then: one held here and released after a press next door would otherwise walk
+         for ever. */
+      if (on && !ownsKey(e)) return
       const k = KEYS[e.key]
       if (k) {
         e.preventDefault()
@@ -208,7 +225,7 @@ export function TryField({
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', drop)
     }
-  }, [moves, casts])
+  }, [moves, casts, ownsKey])
 
   /**
    * One step of the crowd: think, be hit, and be drawn.

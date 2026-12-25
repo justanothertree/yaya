@@ -2744,10 +2744,31 @@ Defaults taken, each easy to change:
   Circuit is mounted on every page, and Ctrl+Z in Paint was also reverting the last workout
   logged. It now listens only while the Circuit is the page, and on its own canvas it leaves a
   key that comes from another room's window (or from nowhere just after a press in one).
-  **What is left:** Paint and the Instrument still take every Ctrl+Z they hear. After a press
-  inside a Circuit window with Paint pinned beside it, the Circuit undoes and Paint may undo a
-  stroke as well. Closing that needs their listeners to ask the same question; Paint's is one
-  small change and the Instrument was out of scope.
+  **Paint's side is done (23 Dec 2026, on `fix/paint-undo-ownership`).** In a canvas window
+  Paint now acts on a key only when it comes from inside its own window, or from nowhere in
+  particular while its window is the last one pressed or focused. That covers Paint's own keys
+  (Ctrl+Z, Ctrl+Shift+Z, Escape, Delete, Backspace, Ctrl+C/X/V/A), the Try field's keys (W A S D,
+  the arrows, F, G, 1 2 3) and the morph studio's Escape. As a page of its own nothing changed.
+  Driven in the pane with Paint beside the Log: Ctrl+Z after a press in the Log left the stroke;
+  after a press on Paint's title bar it took the stroke; after a press on the bare canvas it took
+  the stroke.
+  Defaults taken, each a small change:
+  - Dragging the bare canvas does not take the keys away from Paint. After a press like that,
+    Paint leaves a key another room already answered, so the two do not both undo.
+  - A key pressed with the focus on a control outside every window (Tile, Fit all, a nav link)
+    is not Paint's.
+  - Paint still acts on keys while its window is minimised, until a press in another window.
+
+  **What is left:**
+  - The Instrument still takes every Ctrl+Z it hears. It was out of scope both times.
+  - The Try field has no typing guard: with it open, W A S D, F, G and 1 2 3 typed into a field
+    inside Paint's own window, or into any field when Paint is a page of its own, do not arrive.
+  - After dragging the bare canvas on the Circuit's own page, which of Paint and the Circuit
+    takes the next Ctrl+Z depends on which listener runs first. Making it follow the last window
+    used needs the Circuit to remember that too.
+  - Not checked on a touch screen: a finger stroke may leave the focus on a button in another
+    window, and the next key then goes to that window.
+
 - **42f. Typing a number in the Log and changing day within 600ms saves it to the day it was
   typed on.** Before, it was saved to the new day, or dropped. The same save now also runs when
   you leave the Log within 600ms of typing.
