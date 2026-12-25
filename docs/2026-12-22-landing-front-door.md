@@ -48,7 +48,7 @@ it, one line says what is here: "a workout league, film and game ratings, a pain
 minions you draw and a park to walk them in, and a lab full of toys." On a laptop the words and
 the three buttons are on the left and the playable keys are on the right, all on the first screen.
 On a phone the order is name, headline, buttons, keys. (Part 4 put the sentence back above the
-buttons, on a phone tall enough for both.)
+buttons, on a phone tall enough for both, and turned "a synth" into "an instrument to play".)
 
 **"Start here": draw a minion, draw it a park, walk in together.** Three numbered steps, each with
 a picture and a door into the room that does it. The pictures are not screenshots:
@@ -135,7 +135,7 @@ Three things the first run of that audit found, all fixed in this part:
   feature went from roughly three screens to 813px.
 
 On a 1440×900 laptop the hero is 604px tall and the buttons end at 532px. At 375×812 the buttons
-are at 207–293px and the keys start at 317px.
+are at 207–293px, the toy starts at 317px and its keys at 428px.
 
 **In tests** (`npm run test`), six new files under `src/site/`:
 
@@ -259,11 +259,11 @@ a mouse; the two buttons under the sky are 36px on a phone and 41px on a laptop.
 
 **Tests** — 53 new, 227 in `src/site` in all:
 
-| File                    | What it holds                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------------- |
-| `bubbleToy.test.ts`     | A press, a drag, a release, a breath and a pop, each passed through the Lab's own step; a hidden layer  |
-| `landing.live.test.tsx` | Both toys driven as a visitor drives them: finger, keyboard, reduced motion, off screen, and the wiring |
-| `landing.320.test.tsx`  | Added: the toy row wraps, the switches stack, a switch is 32px on a phone, the sky leaves scroll alone  |
+| File                    | What it holds                                                                                                   |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `bubbleToy.test.ts`     | A press, a drag, a release, a breath and a pop, each passed through the Lab's own step; a hidden layer          |
+| `landing.live.test.tsx` | Both toys driven as a visitor drives them: finger, keyboard, reduced motion, off screen, and the wiring         |
+| `landing.320.test.tsx`  | Added: the toy row wraps, the switches stack, a switch is at least 32px on a phone, the sky leaves scroll alone |
 
 Every one was made to fail once: 52 deliberate breakages, 43 in the two toys and 9 in the
 stylesheet, each put back from a copy held in memory. 51 turned a test red at the first asking
@@ -578,6 +578,9 @@ asks how wide its paper is before it is drawn, and to answer that the browser ha
 everything on the page goes, 0.56 of a second at that speed. It has to do that sooner or later, but
 it was doing it for the whole page before it had shown any of it.
 
+Loaded again on the finished build, after the two reviews below, the middle of seven was 2,260 ms
+for `main` and 2,148 for this branch.
+
 The page is handed over in two goes now (`src/site/Later.tsx`): the hero and the heading after it,
 and then, as soon as those are up, the rest. The second go waits for no scroll and no timer, so
 somebody who never scrolls still has the whole page. Three things had to be right with it:
@@ -585,18 +588,23 @@ somebody who never scrolls still has the whole page. Three things had to be righ
 - **"See my work" goes to a heading by its name**, and can be pressed as soon as it can be seen, so
   that heading is in the first go. What is under it is not, and an empty space stands in for it, or
   the footer would show under the hero and then be pushed away.
-- **Back has to land where it did.** Firefox puts a returning visitor back where they were, and does
-  it in the moment between the two goes. With one screen's height kept for the second, somebody at
-  2,600px who looked into a room and came back landed at 913, because the page ended there just
-  then. The space is 8,000px now, longer than what fills it at any width measured (3,823 to 6,210px
-  at sixteen widths from 300 to 1920), and Firefox lands at 2,600, as it does on `main`. Chrome and
-  Safari's engine go to the top on Back, before this work and after it: that is the shell's choice.
+- **Back has to land where it did.** At 820 and 1280 wide Firefox puts a returning visitor back
+  where they were, if the room they looked into was no taller than the window (Ratings, the Games
+  menu). It does it in the moment between the two goes. With one screen's height kept for the
+  second, somebody at 2,600px who looked into Ratings and came back landed at 913, because the page
+  ended there just then. The space is 8,000px now, longer than what fills it at any width measured
+  (3,823 to 6,210px at sixteen widths from 300 to 1920), and Firefox lands at 2,600 again, as it
+  does on `main`. From a taller room (Paint and the Lab at both widths, The Circuit at 1280) it goes
+  to the top, and so does `main`, because the shell's own scroll to the top cuts it short. At 360 it
+  goes to the top from any room, before this work and after it, and so do Chrome and Safari's engine
+  at any width: that is the shell's choice.
 - **The page moved just after it appeared.** `main` does it too: the page is padded by the height of
   the bar at the top, and until the bar has been measured the stylesheet guesses 54px. It is 48 on
   a phone and 59 on a 1280 desktop. The bar's height is a sum the stylesheet already holds, its
   padding, its one row and its hairline, and the front page starts from that sum. It is the bar's
   real height to within half a pixel in Chrome, Firefox and Safari's engine, read at 27 widths from
-  320 to 2560, and nothing on the page moves now at 360, 820 or 1280 wide.
+  320 to 2560, and nothing on the page moves now at 360, 820 or 1280 wide. (That was true at the
+  normal text size and at no other until the second review: see below.)
 
 `src/site/landing.boot.test.tsx` looks at the page between the two goes, and
 `src/site/landing.320.test.tsx` holds that sum to the bar's own rules.
@@ -638,8 +646,9 @@ somebody who never scrolls still has the whole page. Three things had to be righ
   stopping and starting again.
 - **The text at its largest and smallest** (130% and 85%, the ends of the site's own control), at
   360 by 740 and 320 by 568. Nothing ran off the side. §43n has what 130% does to the first screen.
-- **Eleven phones, with the order §43n chose.** Heights are from the top of the page, which opens
-  scrolled down by 14px (15 at 600 wide). Nothing ran off the side of any of them:
+- **Eleven phones, with the order §43n chose.** Heights are with the page at its very top. It opens
+  scrolled down by 14px (15 at 600 wide), so on arrival everything but the bar sits that much
+  higher. Nothing ran off the side of any of them:
 
   | Screen     | Heading  | Sentence      | Buttons   | Keys      | Note grid | The app's bar starts at |
   | ---------- | -------- | ------------- | --------- | --------- | --------- | ----------------------- |
@@ -664,14 +673,17 @@ somebody who never scrolls still has the whole page. Three things had to be righ
   the system asks for less motion, and moved one square at a press; and a wrong address got the
   page of its own and the way home from it. No sound was asked of WebKit, which has none on Windows.
 - **Nothing moves once it is up.** The browser's own count of things that shifted was 0 at 360, 820
-  and 1280 wide, slowed and not.
+  and 1280 wide, slowed and not, and since the second review at every text size tried as well.
 - **Windows' high contrast**, as Chrome pretends it, looked at: the buttons, the open question and
   the pressed skill.
 - **What it costs.** Built from one folder with no settings file, so these are a little under the
-  sizes in Part 3's table. The first script is 332,134 bytes (110.8 kB compressed) where `main`'s
-  is 308,977 (102.2), and the styles 277,910 (52.3) where they are 268,747 (50.3). So a first visit
-  downloads 10.7 kB more than it does today, and sees its first words 0.14 seconds sooner.
-- **Faults put in on purpose.** 202 new ones, each to see a test go red. Two got past the tests at
+  sizes in Part 3's table, and counted as they come over the wire for a whole first load. A first
+  visit downloads 15.1 kB more than it does today: 461 kB in all where `main` is 446, on a phone.
+  The first script is 333,345 bytes (111.2 kB compressed) where `main`'s is 308,977 (102.2), and the
+  styles 278,983 (52.6) where they are 268,747 (50.3). The page's own HTML is 2.8 kB more,
+  compressed, more than half of it the comments in `index.html`, and the pictures' file is 1.3. The
+  first words still come about a tenth of a second sooner.
+- **Faults put in on purpose.** 205 new ones, each to see a test go red. Two got past the tests at
   first, and the tests were tightened until they did not. 33 older ones were run again; one of
   those had got past as well, and was closed the same way.
 - **Not verified.** Safari on a real iPhone or a Mac. A real finger, and a phone's own browser bars,
@@ -680,13 +692,120 @@ somebody who never scrolls still has the whole page. Three things had to be righ
   opposed to a browser pretending them. And that the host serves `404.html`, which cannot be seen
   until it is deployed: open any wrong address once it is.
 
+### Part 4 — a second review, and what it found (25 Dec 2026)
+
+Six reviewers who had not seen the work took the finished page a side each: the code, the layout,
+the words, the tests, a visitor's eye, and whatever the other five had missed. They worked on the
+built page in Chrome, Firefox and Safari's engine, and a second reader tried to knock down what each
+of the first five reported before anything was changed. 58 findings came out of it. 53 of them went
+to a second reader and every one stood; the five from the sixth reviewer did not go to one. Many are
+on the site as it is today as well. What was fixed, and who would have met it:
+
+- **Two hands.** Two fingers on the hero's keys rattled between two notes and played neither
+  properly, and on the scratch pad they drew bars back and forth between them. Each finger has its
+  own key and its own line now. A child does this first.
+- **A browser with no sound.** One tap on the note grid put the "That page had a problem" card in
+  place of the whole front page. It is silence now (§43v).
+- **A keyboard.** Going back up the page at 1280 by 800, 13 of 56 stops were wholly behind the bar
+  at the top, most of them the hero's keys. None is now, at 1280 by 800 or 640 by 400 in any of the
+  three browsers, or at 360 by 800 in Chrome.
+- **Another text size.** Anybody who had changed it saw the page come up at the normal size and jump
+  to theirs (§43x). The browser's count of what shifted was 0.10 to 0.44, and is 0.
+- **A tablet on its side.** The GitHub and LinkedIn icons dropped onto a line of their own from 992
+  to 1220 wide. They stand beside the buttons.
+- **The small pictures.** On "See a profile page" each name was half on a banner of its owner's
+  colour, Bo's score was 1.01:1 on a light page, and the song had no waveform. The names are clear
+  of the banner and every score is 5:1 or better, in all three themes. The bars on "Log a workout"
+  were cut off at the sides on most phones, and for a member on a phone the one talking was cut out
+  of "Talk and share a screen". Both are whole.
+- **Paper.** The app's bottom bar is not printed, and the second sheet is not two thirds empty
+  (§43i).
+- **The doors.** "Open Lab" opens the bubbles somebody was just playing with. And a click on any
+  door with Ctrl, Cmd or Shift held opens a new tab or a new window, where it used to leave the
+  page.
+- **A screen reader.** The five demos and Dollar-a-Day are in its list of headings, and the note
+  under a skill comes straight after the row the skill is in. That is also the end of a press that
+  seemed to do nothing: on a phone the note used to open below the screen.
+- **The right button.** It left a key lit and silent, or the pad drawing with nothing held down, on
+  a machine where the menu opens as the button goes down.
+- **Less motion.** A string that was ringing as it was scrolled away stayed bent when it came back.
+- **A finger that lands on the snake's board** when half of it is off the screen no longer makes the
+  page jump to show the rest.
+- **What the page says.** A handful more lines that were not so, and two that were not so for a
+  member (§43s). And eighteen in these notes and in the comments, which are corrected where they
+  stand.
+
+How it was checked:
+
+- **98 faults put in on purpose**, one at a time. Every one turned red the test it was meant for.
+  `src/site/` had 20 test files and 792 tests by then.
+- **The toys**, in Chrome with touch and a mouse, and the page with no sound in Safari's engine too:
+  two fingers on the keys and on the pad, a mouse dragged in from outside, the right button, a
+  string left ringing, a board half off the screen.
+- **The layout**, in all three browsers: the row of buttons at 19 widths, every stop of the Tab key
+  down and back up at two sizes, all 16 doors plain and with Ctrl. In Chrome: the Tab key again on a
+  phone's size, fourteen cases of window and text size for anything that moves, the profile picture
+  from 320 to 1920 wide in three themes, and the page printed to Letter and A4 and looked at.
+- **Not verified.** Everything the list above this one says, and: a Mac, which the right button was
+  imitated for; and the rooms with somebody signed in, which were read in the code.
+
+### Part 4 — a third look, at those fixes (25 Dec 2026)
+
+The second review's fixes were a large change themselves, so three more reviewers read those alone:
+the toys, the layout and the words. All 22 of their findings went to a second reader, and 21 stood.
+What was fixed:
+
+- **A key asked for by its name, in Firefox.** A screen reader, or somebody working the page by
+  voice, presses a button by asking the browser to. Firefox passed that on as a click and nothing
+  else, the keys were listening for a finger, and nothing sounded. They play now (§43u).
+- **A lift the page is never told of.** The key that finger was on stayed lit and silent until the
+  page was left, and the pad went on drawing behind a mouse with nothing held down. The next finger
+  to come down alone puts both right.
+- **The top edge of a key.** A key that is pressed is drawn 2px lower, so a finger on its top edge
+  pressed it, lost it and pressed it again, up to 20 times a second. A pressed key keeps the edge it
+  had.
+- **A key reached with Tab, then pressed with the mouse.** In Safari's engine it went dark as it was
+  struck. It stays lit until it is let go.
+- **A new theme, chosen in the last half second of a ringing note**, left the strings in the old
+  colour for somebody who has asked for less motion.
+- **The little profile page.** With the site's text at its largest the foot of it was cut off on
+  anything narrower than 928px, and at 820 that went through the word SCORE. The banner gives up the
+  room now. The ring round each face had never been drawn, and the middle of the wheel on "Decide
+  what to watch" was black on a white page. Both asked for a colour that is really a gradient.
+- **Paper.** "Say hello" had come to be alone on the last sheet of Letter. The goodbye is kept in
+  one piece, and the little profile page asks to be printed with its colours.
+- **Headings.** The one over the write-up read "Dollar-a-Day Building · 2026 — ongoing" to a screen
+  reader. It is the name alone, and the line it stands in is the size of a paragraph again. With
+  Canvas on, each project's window has a heading of the right rank.
+- **What was written down.** Three sentences in these notes and in §43, and three comments in the
+  code. They are corrected where they stand.
+- **The tests.** Eleven lines of the toys could be taken out with every test still green, and the
+  snake's tests failed on a machine that paused for a third of a second as one began. Each of those
+  lines has a test now, and the snake has a clock of its own.
+
+One was left because it belongs to the shell: the glow behind the page goes on moving when "Reduce
+motion" is pressed on an open page. It is in the list at the end of §43.
+
+How it was checked:
+
+- **49 more faults put in on purpose**, every one of them caught. `src/site/` has 20 test files and
+  820 tests.
+- **In Chrome, Firefox and Safari's engine**, on the built page: everything in the line about three
+  browsers above, again; a theme chosen at nine moments of a ringing note; a mouse held at five
+  heights of one key; and anything cut off by its own box, at 130% and at 85%, at four sizes. That
+  last one was made to find the profile page with its old rule put back.
+- **By name.** Windows' own accessibility service was asked to press "Play E" in Chrome, and
+  Firefox's own to press it in Firefox. Each struck it once. A tap on a touch screen strikes once in
+  Chrome and in Safari's engine.
+- **Not verified.** The same as before, and: a key asked for by name in Safari.
+
 ## Summary — what changed, and why a visitor will notice
 
-Written on the morning of 23 Dec 2026 and corrected on the 24th, not at noon on the 22nd. The work
-was stopped several times when the session ran out of its usage allowance, and each time it was
-picked up again at Evan's word. All three parts were finished and pushed as draft pull requests,
-each stacked on the one before, with nothing merged and nothing deployed. On 24 Dec Evan gave the
-word to merge them in order, and merging is what puts them on evancook.dev.
+Written on the morning of 23 Dec 2026 and corrected on the 24th and the 25th, not at noon on the
+22nd. The work was stopped several times when the session ran out of its usage allowance, and each
+time it was picked up again at Evan's word. All three parts were finished and pushed as draft pull
+requests, each stacked on the one before, with nothing merged and nothing deployed. On 24 Dec Evan
+gave the word to merge them in order, and merging is what puts them on evancook.dev.
 
 Somebody arriving signed out will notice six things.
 
@@ -717,7 +836,7 @@ And four things they should never have to notice: it fits a 320px phone with not
 the side; every new control works from a keyboard and says what it is to a screen reader; the new
 toys and the creatures hold still for a visitor who has asked for less motion (the small snake
 among the demos, which was there before, did not until Part 4: §43e); and the page costs a first
-visit about 11 kB more than it did, gzipped, and shows its first words a little sooner, because the
+visit about 15 kB more than it did, gzipped, and shows its first words a little sooner, because the
 part that draws is fetched after the words and, since Part 4, the top of the page is drawn first.
 
 The choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §43, each with the
