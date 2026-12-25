@@ -3373,3 +3373,29 @@ is still in its window for them, because the app makes the windows without sayin
 - On a phone the shell's floating "↑" button, which is fixed to the bottom right corner, sits
   over whatever part of the page has scrolled under it. Seen in screenshots at 360 wide on 24 Dec
   2026 and not measured. It is the shell's button, on every room.
+
+**Four more, from an independent look at the live site on 25 Dec 2026**, after the three parts were
+merged. The old front page did the first three as well. None is fixed here, because this work was to
+stop at the follow-up branch:
+
+- **On a phone, the site's own "You're playing" pill comes up over the toy that started it.** Tap
+  the note grid at an iPhone's size (390 by 664) and the pill lies over 16 of its 60 squares for as
+  long as the tune runs, and those squares do not answer. At 360 by 800 it is 8 squares on the live
+  page and 14 on the follow-up branch, where the grid is a little lower. On a very small phone (320
+  by 568) it lies over six of the eight keys. It can be dragged away by its dots. It is the app's
+  audio dock (`src/audio/AudioDock.tsx`, and `.audio-dock` in `src/index.css`), on every room.
+- **Somebody who comes back within ten minutes, with a deploy in between, can meet an empty page
+  until they reload.** The host lets a browser keep each file for ten minutes and counts them one by
+  one, so the script's copy can run out before the page's. The page then asks for a script the
+  deploy has taken away, and nothing says so or tries again. Seen in Chrome and Firefox on local
+  copies with the host's own headers. On the live site only the two copies running out apart was
+  seen. The likeliest person to meet it is whoever has just deployed and gone back to look. A few
+  lines in `index.html` that reload the page, once, when that script fails cured it in both
+  browsers, and did not go round and round when the script was gone for good.
+- The resting picture under the keys is stiller in Firefox and in Safari's engine than in Chrome:
+  its rings fade and do not grow. The sizes in `@keyframes hag-ring` and `hag-core`
+  (`src/index.css`) have no unit, which only Chrome takes. With `px` on them all three agree.
+- On a page the browser has translated, the number beside the bubbles stays at 6. The number and the
+  words after it are two pieces of text (`src/site/HomeBubbles.tsx`), and the translator puts its
+  own in place of the one React changes. Written as one piece it would move. Seen with an imitation
+  of Chrome's translator, not the real one.
