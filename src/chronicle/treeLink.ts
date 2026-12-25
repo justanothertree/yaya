@@ -29,7 +29,9 @@ export function treeAsked(hash: string): boolean {
  * tree makes goes to a function that production does not have yet, so a live tree would draw the
  * branches and refuse every change with "could not find the function". In a production build this
  * folds to false, the Tree half is not offered, `#chronicle?view=tree` opens the room as it always
- * did, and the tree's components are dropped from the bundle (checked by grepping `dist/` for a
- * sentence only they contain). Making it live is this one line.
+ * did, and none of the tree is in the bundle: the room fetches it from inside this gate's true
+ * branch (sections/Chronicle.tsx), so a production build has no path to its page, its picture or
+ * its stylesheet. Checked by grepping `dist/` for a string from each of the three, since the
+ * page's heading alone answered 0 while the other two shipped. Making it live is this one line.
  */
 export const TREE_OPEN: boolean = import.meta.env.DEV
