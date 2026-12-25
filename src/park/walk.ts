@@ -151,7 +151,15 @@ export const VIEW = { w: 1 / PARK.across, h: 1 / PARK.down }
 export type Mark = {
   /** where it sits, in world units across the whole park */
   at: Spot
-  /** how wide it is, as a fraction of a screenful — used for the drawing and nothing else */
+  /**
+   * How big it is: a RADIUS, in screen-heights — for a stamp, the circle inside the box it is
+   * drawn in (see placesOf in mapDoc.ts, the one place a saved width becomes this).
+   *
+   * ⚠️ NOT ONLY A PICTURE'S SIZE, WHICH IS WHAT THIS USED TO SAY. The drawing reads it, and so
+   * does markAt in world.ts, which is how the park knows which place you are standing at, and
+   * so does stir.ts, where it is how near a swing or a cast has to land to rock a stamp. None
+   * of those is the fight — a landmark still decides nothing.
+   */
   size: number
   /**
    * ⚠️ `flat` IS FOR DRAWN MAPS. The built-in park has four kinds and uses all of them;

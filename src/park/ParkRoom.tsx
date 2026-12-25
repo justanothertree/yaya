@@ -137,6 +137,22 @@ import { BOLT_UP, CAST, castSlot, inPatch, patchesOf, type CastKind, type Patch 
 import { ALL_CASTS, castsFor, loadout, setLoadout } from './loadout'
 import { shapeOf, type CastShape } from './castShape'
 import { SwipePatch } from './SwipePatch'
+import {
+  MOTE,
+  moteAt,
+  moteRadius,
+  stampMatrix,
+  standOf,
+  stepJolts,
+  stepMotes,
+  stirUp,
+  swayOf,
+  swayShare,
+  type Jolt,
+  type Mote,
+  type StampMatrix,
+  type Stand,
+} from './stir'
 import { biteOf, biteSpan, biting, flinchOf, minionOf, type Minion } from './minion'
 import { FLOCK, ringOf, stepSwarm, waveSize, type Mob } from './swarm'
 import { bakePose, bakeSpell, bakeWalk, blitBaked, type Baked } from '../pets/bake'
@@ -526,7 +542,7 @@ const bake = (art: Drawing, frame?: number): HTMLCanvasElement => {
  *
  * ⚠️ AND RUNNING OUT IS A STILL PICTURE, NOT A FAILURE. A picture that cannot be afforded is
  * baked once and drawn as its first frame, which is what it looked like before any of this. The
- * map still works; some of it just does not move.
+ * map still works; some of it just does not play. (It sways, as any still picture here does.)
  */
 const STAMP_FRAMES_MOST = 120
 
@@ -590,6 +606,13 @@ const bakeGround = (art: Drawing, wide: number): HTMLCanvasElement => {
  * gradients with a rim that grows out of `--top`; moving them here would mean rewriting that in
  * canvas for no gain, on the one park everybody shares. Marks with a picture come here, marks
  * without stay as they were.
+ *
+ * ⚠️ AND THESE MOVE, ALTHOUGH `.park-mark` SAYS A LANDMARK NEVER DOES. That note is about the
+ * five mounds above, and its reason — a field of pulsing ponds is one nobody can read a
+ * telegraph in — is kept here as a limit rather than broken: how far a stamp may lean and how
+ * many may do it at once are both capped (SWAY in stir.ts), they are out of step with each
+ * other, and reduced motion draws the park exactly as it was drawn before. What a stamp does
+ * when your swing or cast reaches it is stir.ts's to decide; this only draws the answer.
  */
 function Scenery({
   marks,
@@ -598,6 +621,8 @@ function Scenery({
   w,
   h,
   raised,
+  jolts,
+  still,
 }: {
   marks: Mark[]
   ground: Drawing | null
@@ -605,6 +630,10 @@ function Scenery({
   w: number
   h: number
   raised: Map<string, number>
+  /** the stamps that are rocking right now — the room's own, read here and never written */
+  jolts: ReadonlyMap<Mark, Jolt>
+  /** reduced motion: nothing sways and nothing rocks */
+  still: boolean
 }) {
   const cv = useRef<HTMLCanvasElement | null>(null)
   /**
@@ -616,6 +645,16 @@ function Scenery({
   /** how much of STAMP_FRAMES_MOST the current palette has spent */
   const framesBaked = useRef(0)
   const sod = useRef<{ art: Drawing; wide: number; pic: HTMLCanvasElement } | null>(null)
+  /**
+   * How many stamps on screen COULD sway, as of the last frame — what the budget is shared
+   * between. A frame late on purpose: counting them first would be a second walk over
+   * everything on the map before the one that draws it, to be right one frame sooner.
+   */
+  const swayers = useRef(0)
+  /* ⚠️ ONE OF EACH, WRITTEN OVER FOR EVERY STAMP, so a field of leaning stamps is not a
+     hundred and twenty objects a frame for the collector — see stir.ts on its scratch arguments */
+  const pose = useRef<Stand>({ lean: 0, sx: 1, sy: 1 })
+  const posed = useRef<StampMatrix>([1, 0, 0, 1, 0, 0])
 
   /* ⚠️ no dependency array on purpose: the camera moves every frame, and this IS the frame */
   useEffect(() => {
@@ -672,6 +711,8 @@ function Scenery({
     /* ⚠️ ONE CLOCK FOR THE WHOLE FIELD, read once rather than per stamp, so everything that
        shares a phase stays in step with itself across a frame. */
     const now = performance.now() / 1000
+    const share = swayShare(swayers.current)
+    let could = 0
     for (const m of marks) {
       if (!m.art) continue
       const p = onScreen(m.at, cam)
@@ -717,8 +758,33 @@ function Scenery({
         ctx.fill()
         ctx.restore()
       }
-      ctx.drawImage(sp, px - mw / 2, py - mh / 2, mw, mh)
+      /**
+       * ⚠️ HELD STILL UNDER REDUCED MOTION, AND UNDER ANYBODY'S FEET. The creature standing on
+       * a stamp is drawn by something else and would not move with it, so one you can stand on
+       * neither leans nor rocks. One with frames of its own already moves and is left to.
+       */
+      const held = still || up > 0
+      const idle = !held && strip.length === 1
+      if (idle) could++
+      /* ⚠️ from the height it is DRAWN, not from m.size, so the lean follows the picture if
+         the box a stamp is drawn in ever changes shape */
+      const st = standOf(
+        mh / (PARK_TALL * h),
+        jolts.get(m),
+        idle ? swayOf(m.at, now, share) : 0,
+        held,
+        pose.current,
+      )
+      if (st) {
+        const t = stampMatrix(st, px, py + mh / 2, dpr, posed.current)
+        ctx.setTransform(t[0], t[1], t[2], t[3], t[4], t[5])
+        ctx.drawImage(sp, -mw / 2, -mh, mw, mh)
+        /* ⚠️ PUT BACK AT ONCE. The next stamp's shadow and its plain blit both assume this
+           transform, and one left leaning moves everything drawn after it. */
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      } else ctx.drawImage(sp, px - mw / 2, py - mh / 2, mw, mh)
     }
+    swayers.current = could
   })
 
   return <canvas ref={cv} className="park-scenery" aria-hidden />
@@ -2207,6 +2273,29 @@ export function ParkRoom({
    * wanderer that is left alone for a second is exactly where the clock says it should be.
    */
   const nudges = useRef<Array<{ x: number; y: number; till: number }>>([])
+  /**
+   * The stamps that are rocking, and the bits in the air — see stir.ts.
+   *
+   * ⚠️ YOURS ALONE, LIKE THE NUDGES ABOVE. Nothing here is sent and nothing here is read by
+   * the fight: it is what YOUR swing and YOUR cast did to the scenery on YOUR screen. In a
+   * hosted map a friend sees the stamps their own blows reach, and not yours.
+   *
+   * ⚠️ REFS, NOT STATE. The loop writes them and the canvases read them every frame as it is;
+   * as state they would be one more thing the loop's effect could be restarted by.
+   */
+  const jolts = useRef(new Map<Mark, Jolt>())
+  const motes = useRef<Mote[]>([])
+  const moteSpot = useRef({ dx: 0, dy: 0 })
+  /**
+   * ⚠️ AND NOT LEFT PAINTED WHEN YOU WALK OUT. The loop is what clears that canvas and the
+   * canvas is there whether or not anybody is walking, so whatever the last frame drew — a bit
+   * in mid-air, or one of a wave — would hang over the empty field until somebody walked in.
+   */
+  useEffect(() => {
+    if (!walking) return
+    const cv = swarmCv.current
+    return () => cv?.getContext('2d')?.clearRect(0, 0, cv.width, cv.height)
+  }, [walking])
   const [shownYou, setShownYou] = useState<Striker>(() => restingStriker(restingWalker()))
   /**
    * ⚠️ THE WINDOW EASES RATHER THAN SNAPPING, the same as the platformer's. Locked to you exactly,
@@ -2279,6 +2368,12 @@ export function ParkRoom({
     setWorld(drawn ? { places, blocks: drawn.blocks(), room: drawn.room ?? null } : null)
     /* you have just been put down somewhere, possibly on a door — see doorArmed */
     doorArmed.current = false
+    /* ⚠️ and the last map's scenery is not this one's. A mote is drawn at a place in the world,
+       so one left over from a blow thrown a moment before a door would hang in the air at the
+       same coordinates of the map behind it — and a rock belonging to a stamp that is no longer
+       here would still be holding one of the few places there are for them. */
+    jolts.current.clear()
+    motes.current.length = 0
     /**
      * ⚠️ IN THE MIDDLE OF WHAT YOU DREW, when you drew it.
      *
@@ -3339,6 +3434,40 @@ export function ParkRoom({
         }
       }
 
+      /**
+       * The scenery feels it too — see stir.ts.
+       *
+       * ⚠️ AFTER EVERYTHING THAT CAN BE HURT, AND IT TOUCHES NONE OF IT. `area` was worked out
+       * before any of the tests above ran, so a swing that landed on the dummy this frame still
+       * rocks the tree behind it — and a stamp never sets `spent`, never adds hit-stop and never
+       * stands between a blow and anything. Nothing below writes you, the boss, the wave or the
+       * relay.
+       *
+       * ⚠️ AND NOT AT ALL UNDER REDUCED MOTION, so `jolts` and `motes` stay empty and both
+       * canvases draw exactly what they drew before this existed. Emptied rather than only not
+       * filled, because the switch can be thrown while something is in the air.
+       */
+      if (stillRef.current) {
+        jolts.current.clear()
+        motes.current.length = 0
+      } else if (area || mine) {
+        /* every patch, live or not: which of them count is stir.ts's rule, not a filter here */
+        const thrown = mine
+          ? patchesOf(
+              mine.kind,
+              you.current,
+              you.current.aim,
+              mine.t,
+              1,
+              mine.charge,
+              myShape.current,
+            )
+          : []
+        stirUp(worldMarks(), area, thrown, jolts.current, motes.current)
+      }
+      stepJolts(jolts.current, dt)
+      stepMotes(motes.current, dt)
+
       if (dummy.current && dummy.current.lit > 0)
         dummy.current = { ...dummy.current, lit: Math.max(0, dummy.current.lit - dt) }
 
@@ -4270,6 +4399,37 @@ export function ParkRoom({
             }
             blitBaked(g, k.baked, q.x * w, q.y * h, clockRef.current + m.x * 0.6, m.vx < 0 ? -1 : 1)
             if (down) g.restore()
+          }
+
+          /**
+           * The bits a blow knocked off the scenery — see stir.ts. Last, so they are over the
+           * crowd on this canvas; and this canvas is the first thing in the field, so every
+           * telegraph and every creature that is an element still draws over them.
+           *
+           * ⚠️ BOTH AXES ARE SCALED BY THE CANVAS'S HEIGHT. A mote's offset is in pet-heights,
+           * which are the same distance across as down, and one screen-height is `h` of this
+           * canvas's own pixels whichever way it is laid — the 16:10 is already in `w`.
+           *
+           * ⚠️ AND DROPPED BY WHERE THE BIT IS, NOT WHERE ITS STAMP IS. The biggest stamp is two
+           * screens tall, so the middle of the rug you are standing on can be well off the
+           * screen while what you just knocked off it is at your feet.
+           */
+          if (motes.current.length) {
+            const pet = PARK_TALL * h
+            const r = moteRadius(w, h, sizeRef.current.w)
+            for (const mo of motes.current) {
+              const q = onScreen(mo.from, cam.current)
+              const off = moteAt(mo, moteSpot.current)
+              const mx = q.x * w + off.dx * pet
+              const my = q.y * h + off.dy * pet
+              if (mx < -r || mx > w + r || my < -r || my > h + r) continue
+              g.globalAlpha = Math.max(0, 1 - mo.age / MOTE.life)
+              g.fillStyle = mo.ink
+              g.beginPath()
+              g.arc(mx, my, r, 0, Math.PI * 2)
+              g.fill()
+            }
+            g.globalAlpha = 1
           }
         }
       }
@@ -5561,6 +5721,10 @@ ${parkLink(hostName)}`
               w={size.w}
               h={size.h}
               raised={raised}
+              /* ⚠️ the Map itself, which the loop writes in place — this element is drawn
+                 every frame anyway, so there is no render to miss a change in */
+              jolts={jolts.current}
+              still={still}
             />
           )}
           {/**
