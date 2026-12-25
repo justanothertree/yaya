@@ -1,11 +1,22 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { toSong } from '../audio/songFile'
 import { putSongOnProfile } from '../profile/putOnProfile'
 import { writerFor } from '../profile/pageWriterLive'
 import { getSupabaseClient } from '../finance/client'
 import { previewMember, PREVIEW_ME } from '../dev/previewMember'
 import { loopState as benchNow } from '../audio/looper'
+import { NameRow } from './NameRow'
 import { setSongName, songName, subscribeSongName } from './songName'
+
+/** the member at the keys, asked at the press; null when there is nobody signed in to ask for */
+async function pressedBy(): Promise<string | null> {
+  if (import.meta.env.DEV && previewMember) return PREVIEW_ME.id
+  try {
+    return (await getSupabaseClient().auth.getSession()).data.session?.user.id ?? null
+  } catch {
+    return null
+  }
+}
 
 /**
  * 🎵 Put it on my profile, in 📁 Songs. Evan, 21 Nov 2026: "yes to a 'Put it on my profile'
@@ -26,45 +37,49 @@ import { setSongName, songName, subscribeSongName } from './songName'
  *
  * Not offered to somebody signed out or without a profile: there is no page to put it on.
  *
- * ⚠️ WHOSE ACCOUNT IT IS IS TAKEN WHEN THE BUTTON IS PRESSED, before the name is asked: the
- * question can stay open while you sign in as somebody else in another tab, and an answer given
- * after that must write nothing (profile/putOnProfile.ts).
+ * ⚠️ WHOSE ACCOUNT IT IS IS TAKEN WHEN THE BUTTON IS PRESSED, before the name is asked, and not
+ * again at Save: the box can stay open while you sign in as somebody else in another tab, and an
+ * answer given after that must write nothing (profile/putOnProfile.ts).
+ *
+ * ⚠️ AND THIS TAB HEARING OF IT TAKES ALL OF THIS WITH IT, the box and the line under it. There is
+ * nobody for a moment between two members (useMe.ts), and what follows is mounted only while there
+ * is somebody: kept, the next member read "Added …" about a page that is not theirs. Your own
+ * handle changing is not that, and leaves a name half typed where it is.
  */
-export function ProfileSong({
-  loop,
-  username,
-  askName,
-  confirmIt,
-}: {
+type Props = {
   loop: ReturnType<typeof benchNow>
   username: string | null
-  /** the room's own name prompt, which lets go of every sounding note first */
-  askName: (question: string, offered?: string) => string
-  /** the room's own yes-or-no, which does the same */
+  /** the room's own yes-or-no, which lets go of every sounding note first */
   confirmIt: (question: string) => boolean
-}) {
+}
+export function ProfileSong({ username, ...rest }: Props) {
+  return username ? <PutIt {...rest} username={username} /> : null
+}
+
+function PutIt({ loop, username, confirmIt }: Props & { username: string }) {
   const kept = useSyncExternalStore(subscribeSongName, songName, songName)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
   /** the page's name as the writer last proved it, for "Open it" */
   const [pageName, setPageName] = useState<string | null>(null)
-  if (!username) return null
+  /** whose press opened the box */
+  const by = useRef<Promise<string | null>>(Promise.resolve(null))
   const notes = loop.layers.some((l) => l.events.some((e) => e.on))
 
-  const put = async () => {
-    const uid0 =
-      import.meta.env.DEV && previewMember
-        ? PREVIEW_ME.id
-        : (await getSupabaseClient().auth.getSession()).data.session?.user.id
-    if (!uid0) return setSaid({ ok: false, text: 'Sign in again to put it on your page.' })
-    const name = askName('Name this song on your page', kept ?? '')
-    if (!name) return
-    /* what the bench was when this was asked, so a song opened while it saves is not renamed */
+  const put = async (name: string): Promise<boolean> => {
+    /* what the bench is at Save, so a song opened while it saves is not renamed */
     const keptThen = songName()
     const benchThen = benchNow().layers
     setBusy(true)
     setSaid(null)
     try {
+      /* ⚠️ ASKED AGAIN ONLY IF THE PRESS FOUND NOBODY: a session that could not be refreshed reads
+         as none, and the box, still open once you are signed in, could never have saved */
+      const uid0 = (await by.current) ?? (await (by.current = pressedBy()))
+      if (!uid0) {
+        setSaid({ ok: false, text: 'Sign in again to put it on your page.' })
+        return false
+      }
       const writer = writerFor(uid0)
       const r = await putSongOnProfile({
         writer,
@@ -82,8 +97,10 @@ export function ProfileSong({
           text: `${r.how === 'updated' ? 'Updated' : 'Added'} “${r.name}”. Visitors hear the notes alone: no words, recordings, levels or arrangement.`,
         })
       } else setSaid({ ok: false, text: r.say })
+      return r.ok
     } catch {
       setSaid({ ok: false, text: 'Your page did not save. Try again.' })
+      return false
     } finally {
       setBusy(false)
     }
@@ -91,20 +108,33 @@ export function ProfileSong({
 
   return (
     <div className="inst-profile-song">
-      <div className="inst-row">
-        <button
-          className="btn btn-ghost"
-          disabled={!notes || busy}
-          onClick={() => void put()}
-          title="Put this song's notes in a song block on your profile"
-        >
-          {busy ? 'Putting it on your page…' : '🎵 Put it on my profile'}
-        </button>
-        {/* a disabled button says why, where a phone can see it */}
-        {!notes && <span className="muted inst-note">Play or draw some notes first.</span>}
-      </div>
+      <NameRow
+        title="Put this song's notes in a song block on your profile"
+        label="Name on your page"
+        offered={kept ?? ''}
+        disabled={!notes}
+        busy={busy}
+        busyWords="Putting it on your page…"
+        onOpen={() => {
+          setSaid(null)
+          const now = (by.current = pressedBy())
+          /* said at the press, not after a name has been typed */
+          void now.then((uid) => {
+            if (!uid && by.current === now)
+              setSaid({ ok: false, text: 'Sign in again to put it on your page.' })
+          })
+        }}
+        onSave={put}
+        /* a disabled button says why, where a phone can see it. Not `inst-note`, which is hidden on
+           a phone held sideways, and so was every word below about how a save went */
+        beside={
+          !notes && <span className="muted inst-send-say">Play or draw some notes first.</span>
+        }
+      >
+        🎵 Put it on my profile
+      </NameRow>
       {/* ⚠️ always mounted, so a reader hears it change rather than a region arriving full */}
-      <p className="muted inst-note inst-profile-said" role="status">
+      <p className="muted inst-send-say inst-profile-said" role="status">
         {said && (
           <>
             {said.text}

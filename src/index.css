@@ -3478,7 +3478,9 @@ section[id] {
  * set `opacity` and could not see the filter arrive, so it undoes `filter` beside it.
  * scripts/pressed-state.test.mjs asks that of every scoped `:disabled` opacity on a `.btn`.
  */
-.btn:disabled {
+/* the second is one that is busy and still holding the focus: see NameRow.tsx */
+.btn:disabled,
+.inst-send-form .btn[aria-disabled='true'] {
   opacity: 0.45;
   filter: saturate(0.35);
   cursor: not-allowed;
@@ -23036,6 +23038,13 @@ button.chron-runnote-n {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
+}
+/* ⚠️ 16px UNDER A FINGER. An iPhone zooms the page into a smaller field as it takes the focus, and
+   the name box takes it as it opens. Safari's rule, not run here. */
+@media (max-width: 640px), (pointer: coarse) {
+  .inst-send-name input {
+    font-size: max(16px, 1em);
+  }
 }
 .inst-send-say {
   margin: 0.3rem 0 0;

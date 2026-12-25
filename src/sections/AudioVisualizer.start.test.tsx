@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { ReactElement } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -14,17 +15,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 let micAnswer: (ok: boolean) => void = () => {}
 const startLocalMic = vi.fn(() => new Promise<boolean>((r) => (micAnswer = r)))
 const playFile = vi.fn<(file: File) => Promise<string | null>>(async () => null)
+let hearingIt = false
 let reducedMotion = false
 /** following somebody else's shared visualiser, and the call that lets go of it */
 let following = false
 const stopFollowing = vi.fn()
 
 vi.mock('../audio/localMic', () => ({
-  localMicOn: () => false,
-  monitorOn: () => false,
-  setMonitor: () => {},
+  localMicOn: () => hasTap('local'),
+  monitorOn: () => hearingIt,
+  setMonitor: (on: boolean) => void (hearingIt = on),
   startLocalMic: () => startLocalMic(),
-  stopLocalMic: () => {},
+  /* the microphone itself is its tap, and closing it takes that away */
+  stopLocalMic: () => {
+    hearingIt = false
+    registerTap('local', null)
+  },
 }))
 vi.mock('../audio/musicSource', () => ({
   musicName: () => 'tune.mp3',
@@ -62,6 +68,7 @@ vi.mock('../party/useSharedWindow', () => ({
 
 const { hasTap, registerTap } = await import('../audio/audioTap')
 const { AudioVisualizer } = await import('./AudioVisualizer')
+const { vizFloat } = await import('../audio/floatingViz')
 
 /** the buttons drawn over the picture, by the words on them */
 const stage = () => document.querySelector<HTMLElement>('.viz-start')
@@ -107,6 +114,7 @@ afterEach(() => {
   HTMLInputElement.prototype.click = realClick
   act(() => {
     registerTap('music', null)
+    registerTap('local', null)
     registerTap('peers', null)
     registerTap('ring', null)
     registerTap('instrument', null)
@@ -243,7 +251,7 @@ describe('an empty stage', () => {
     render(<AudioVisualizer embedded />)
     expect(stage()).toBeNull()
     expect(document.querySelector('.viz-still')?.textContent).toBe(
-      'Nothing playing on anything yet. Drop a track on this page, use your mic, or play the instrument.',
+      'Nothing playing on Instrument yet. Play a key.',
     )
   })
 
@@ -418,7 +426,7 @@ describe('with the ringtone armed, as every visit has it after one press', () =>
     act(() => registerTap('ring', silentBus()))
     render(<AudioVisualizer embedded />)
     expect(document.querySelector('.viz-still')?.textContent).toBe(
-      'Nothing playing on anything yet. Drop a track on this page, use your mic, or play the instrument.',
+      'Nothing playing on Instrument yet. Play a key.',
     )
     cleanup()
     /* the controls duck away only over something worth watching (IDLE_MS is 2.6s) */
@@ -533,7 +541,7 @@ describe('after a note played on another page', () => {
     const synth = instrument(0)
     act(() => registerTap('instrument', synth.node))
     render(<AudioVisualizer embedded />)
-    expect(line()?.textContent).toMatch(/^Nothing playing/)
+    expect(line()?.textContent).toBe('Nothing playing on Instrument yet. Play a key.')
     synth.at.level = 0.2
     act(() => vi.advanceTimersByTime(100))
     expect(line()).toBeNull()
@@ -550,5 +558,201 @@ describe('after a note played on another page', () => {
     act(() => registerTap('instrument', null))
     expect(vi.getTimerCount()).toBe(before)
     expect(onStage()).toEqual(allThree)
+  })
+})
+
+/**
+ * What is watched beside the keys: the Instrument, until somebody picks something else there. The
+ * page's own choice is another one, kept apart (Gemini's playtest, 22 Dec 2026: the room opened on
+ * Ringtone, because Ringtone had once been pressed on the Visualiser's page).
+ */
+describe('beside the keys', () => {
+  const PAGE = 'viz_src_v1'
+  const KEYS = 'viz_src_inst_v1'
+  /** the one source lit in 🔊 Sound */
+  const lit = () => {
+    fireEvent.click(screen.getByRole('tab', { name: /Sound/ }))
+    const row = within(screen.getByRole('group', { name: 'Sound source' }))
+    const on = row.getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true')
+    expect(on).toHaveLength(1)
+    return on[0].textContent
+  }
+  const pick = (name: RegExp) => {
+    fireEvent.click(screen.getByRole('tab', { name: /Sound/ }))
+    const row = within(screen.getByRole('group', { name: 'Sound source' }))
+    fireEvent.click(row.getByRole('button', { name }))
+  }
+  /** the room's panel, and the window popped out of it */
+  const both = [
+    ['the panel', <AudioVisualizer embedded />],
+    ['the window popped out of it', <AudioVisualizer besideKeys />],
+  ] as const
+
+  it.each(both)('%s opens on the Instrument whatever the page was left on', (_name, el) => {
+    for (const left of ['ring', 'all', 'mic', null]) {
+      if (left) localStorage.setItem(PAGE, left)
+      else localStorage.removeItem(PAGE)
+      render(el)
+      expect(lit()).toMatch(/Instrument/)
+      cleanup()
+      /* opening it is not a choice, on either side */
+      expect(localStorage.getItem(PAGE)).toBe(left)
+      expect(localStorage.getItem(KEYS)).toBeNull()
+    }
+  })
+
+  it.each(both)('%s remembers a source picked in it, and the page keeps its own', (_name, el) => {
+    localStorage.setItem(PAGE, 'music')
+    for (const [name, id] of [
+      [/^All/, 'all'],
+      [/Ringtone/, 'ring'],
+      [/My mic/, 'mic'],
+      [/Instrument/, 'instrument'],
+    ] as const) {
+      render(el)
+      pick(name)
+      cleanup()
+      expect([localStorage.getItem(KEYS), localStorage.getItem(PAGE)]).toEqual([id, 'music'])
+      render(el)
+      expect(lit()).toMatch(name)
+      cleanup()
+    }
+    render(<AudioVisualizer />)
+    expect(lit()).toMatch(/Music/)
+  })
+
+  it('a pick on the page is not the panel’s', () => {
+    render(<AudioVisualizer />)
+    pick(/Ringtone/)
+    cleanup()
+    expect(localStorage.getItem(PAGE)).toBe('ring')
+    render(<AudioVisualizer embedded />)
+    expect(lit()).toMatch(/Instrument/)
+  })
+
+  it('a track opened there is watched, and is gone from the panel when it is next opened', async () => {
+    render(<AudioVisualizer embedded />)
+    const file = new File(['x'], 'tune.mp3', { type: 'audio/mpeg' })
+    fireEvent.drop(document.querySelector('.viz-stage')!, { dataTransfer: { files: [file] } })
+    await settle()
+    expect(lit()).toMatch(/Music/)
+    cleanup()
+    expect(localStorage.getItem(KEYS)).toBeNull()
+    render(<AudioVisualizer embedded />)
+    expect(lit()).toMatch(/Instrument/)
+  })
+
+  it('popped out while it watches a track, the window watches the track too', async () => {
+    render(<AudioVisualizer embedded />)
+    const file = new File(['x'], 'tune.mp3', { type: 'audio/mpeg' })
+    fireEvent.drop(document.querySelector('.viz-stage')!, { dataTransfer: { files: [file] } })
+    await settle()
+    act(() => vizFloat.open(true))
+    /* the panel has gone by the time the window is drawn */
+    cleanup()
+    const { besideKeys, startOn } = vizFloat.get()
+    act(() => vizFloat.close())
+    render(<AudioVisualizer besideKeys={besideKeys} startOn={startOn} />)
+    expect(lit()).toMatch(/Music/)
+    cleanup()
+    expect(localStorage.getItem(KEYS), 'and still nothing is written down').toBeNull()
+    /* with no panel there is nothing to hand over, whatever the page is on */
+    localStorage.setItem(PAGE, 'ring')
+    render(<AudioVisualizer />)
+    act(() => vizFloat.open(true))
+    expect(vizFloat.get().startOn).toBeNull()
+    act(() => vizFloat.close())
+    cleanup()
+    /* and popped out from the page it is not asked */
+    render(<AudioVisualizer embedded />)
+    act(() => vizFloat.open())
+    expect(vizFloat.get().startOn).toBeNull()
+    act(() => vizFloat.close())
+  })
+
+  it('My mic pressed on the popped-out window’s picture is not remembered', async () => {
+    render(<AudioVisualizer besideKeys />)
+    fireEvent.click(within(stage()!).getByRole('button', { name: /My mic/ }))
+    /* the browser says no, and the next visit must not open on a microphone that is not on */
+    await act(async () => micAnswer(false))
+    expect(lit()).toMatch(/My mic/)
+    expect(localStorage.getItem(KEYS)).toBeNull()
+  })
+
+  /* the panel and the window swap in one go, so the one arriving is drawn while the other still
+     holds the microphone */
+  it.each(['closed', 'opened'])(
+    'the window %s with My mic on: pressing it asks again',
+    async (how) => {
+      const show = (out: boolean) =>
+        out ? (
+          <AudioVisualizer key="out" besideKeys startOn="mic" />
+        ) : (
+          <AudioVisualizer key="in" embedded />
+        )
+      const { rerender } = render(show(how === 'closed'))
+      const chip = () => screen.getByRole('button', { name: 'My mic' })
+      fireEvent.click(screen.getByRole('tab', { name: /Sound/ }))
+      fireEvent.click(chip())
+      await act(async () => {
+        registerTap('local', instrument(0).node)
+        micAnswer(true)
+      })
+      expect(startLocalMic).toHaveBeenCalledTimes(1)
+      fireEvent.click(screen.getByRole('button', { name: /Hear myself/ }))
+      expect(document.body.textContent).toContain('Headphones')
+      rerender(show(how === 'opened'))
+      expect(hasTap('local')).toBe(false)
+      fireEvent.click(screen.getByRole('tab', { name: /Sound/ }))
+      expect(screen.queryByRole('button', { name: /Stop mic/ })).toBeNull()
+      expect(document.body.textContent).not.toContain('Headphones')
+      fireEvent.click(chip())
+      expect(startLocalMic).toHaveBeenCalledTimes(2)
+      await act(async () => {
+        registerTap('local', instrument(0).node)
+        micAnswer(true)
+      })
+      expect(screen.getByRole('button', { name: /Stop mic/ })).toBeTruthy()
+      expect(document.body.textContent, 'and nobody asked to hear it').not.toContain('Headphones')
+    },
+  )
+
+  it('a look kept there and loaded again leaves the Instrument watched', () => {
+    render(<AudioVisualizer embedded />)
+    const name = screen.getByRole('textbox', { name: 'Name for the look you are saving' })
+    fireEvent.change(name, { target: { value: 'Mine' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const [kept] = JSON.parse(localStorage.getItem('viz_presets_v1')!)
+    expect([kept.name, kept.s.src]).toEqual(['Mine', 'all'])
+    const load = (el: ReactElement) => {
+      cleanup()
+      render(el)
+      fireEvent.change(screen.getByRole('combobox', { name: 'Load a saved look' }), {
+        target: { value: kept.id },
+      })
+    }
+    load(<AudioVisualizer embedded />)
+    expect(lit()).toMatch(/Instrument/)
+    /* anywhere else, or with something else picked, it is the look's own */
+    localStorage.setItem(KEYS, 'ring')
+    load(<AudioVisualizer embedded />)
+    expect(lit()).toMatch(/^All/)
+    localStorage.setItem(PAGE, 'instrument')
+    load(<AudioVisualizer />)
+    expect(lit()).toMatch(/^All/)
+  })
+
+  it('a stored name no source has any more opens on the Instrument', () => {
+    localStorage.setItem(KEYS, 'gramophone')
+    render(<AudioVisualizer embedded />)
+    expect(lit()).toMatch(/Instrument/)
+  })
+
+  it('the popped-out window says where to play, since it follows you off the page', () => {
+    render(<AudioVisualizer besideKeys />)
+    expect(document.body.textContent).toContain(
+      'Nothing playing on Instrument yet. Play something there.',
+    )
+    expect(document.body.textContent).not.toContain('Open the Instrument page')
   })
 })

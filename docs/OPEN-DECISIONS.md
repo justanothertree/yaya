@@ -455,6 +455,10 @@ with a number attached that anybody would notice.
 
 ### 13a. The shipped backing gains were chosen over the bug
 
+✅ **CHANGED 25 Dec 2026, from the 22 Dec playtest.** A new row arrives at 0.4 (beat), 0.3 (chords),
+0.35 (bass) and 0.2 (fill), from one table, `BACKING_GAIN` in `looper.ts`. The reason and the figures
+are in "The Instrument's playtest fixes" below. What follows is what was measured in November.
+
 The beat-and-chord picker drops its layers in at **0.4, 0.5, 0.55 and 0.55** — `BEAT_GAIN` is 0.55
 and has its own paragraph in `looper.ts` about a beat being the thing you play over. Every one of
 those numbers was picked by ear while a layer at 0.4 was counting its full patch level against the
@@ -2610,3 +2614,78 @@ title bar and panning the canvas all leave the focus where it was.
 
 **Not covered:** Safari and Firefox. Safari does not focus a button on a click, which the rule
 allows for, but it was not run there.
+
+## 45. The Instrument's playtest fixes (25 Dec 2026)
+
+Built on `instrument/playtest-fixes`, from three findings in Gemini's playtest of 22 Dec. As with 44,
+the number may change when this is merged.
+
+### 45a. The Visuals beside the keys start on Instrument
+
+They opened on whichever Sound source the Visualiser's own page was last left on, which on a first
+visit is All and after watching the ringtone is Ringtone. Beside the keys they start on **Instrument**
+now, and a source picked there is remembered for there alone. The Visualiser's page keeps its own.
+
+**Defaults to overturn if you disagree:**
+
+- They start on Instrument even when a track or a call is already playing. With nothing played yet
+  the stage says so: "Nothing playing on Instrument yet. Play a key."
+- Only a source pressed in the Sound tab is remembered. A track dropped on the panel is watched until
+  the panel closes, and ⧉ Pop out takes it along. Closing that window brings the panel back on the
+  remembered source, with the track still playing.
+- The microphone still goes off whenever the panel or the window closes, so popping out while watching
+  it needs My mic pressed again. That press used to do nothing, and works now.
+- A look saved or shared from beside the keys says All rather than Instrument, so it moves for
+  somebody who is not playing. Loading a look that says All, while the keys are being watched, leaves
+  them watched.
+- Recorded and sung takes feed none of the sources, All included, so nothing is lost by the change
+  and nothing is gained: the picture is still through a take. Older than this, and left alone.
+
+### 45b. A Style arrives with room left in the mix
+
+|                      | before      | now         |
+| -------------------- | ----------- | ----------- |
+| beat                 | 0.55        | 0.4         |
+| chords               | 0.42        | 0.3         |
+| bass                 | 0.5         | 0.35        |
+| fill                 | 0.55        | 0.2         |
+| a Style alone        | up to 2.5dB | up to 0.3dB |
+| a Style and the Fill | up to 5.8dB | up to 2.2dB |
+
+The last two rows are what the limiter took off, over all ten Styles, with nothing played on top. The
+room says "squashed" from 3dB, which eight of the ten passed with the Fill on and none does now.
+
+**The playtest's -14.3dB was mostly something else.** It is what the limiter reports in its first
+second, and `instrument/honest-warnings` already stopped counting it. That is at the bottom of this
+stack and is not on `main`, so the live site still shows it until the stack is merged.
+
+**Defaults to overturn if you disagree, and this one wants ears:**
+
+- The fill came down the most. It plays the same kit as the beat, so its bar was the beat twice.
+- Only a new row gets the new level. A song you have kept opens exactly as loud as it was, and
+  swapping a Style keeps the volume the row has.
+- A big chord on top can still reach the line. Three notes on Keys over Rock read 2.5dB and four read
+  4.2. That is 38's open question, notes struck together, and is not changed here.
+- A song on a profile plays every part at one level, whatever its faders say. Not changed.
+
+### 45c. A song is named in the page
+
+🎵 Put it on my profile used the browser's own prompt. **So did ⬇ Keep this song**, so there was no
+in-page box to match. Both open the same one now, under their own button, and the song plays on while
+you type. A refused save leaves the box open with the name in it, and the reason under it.
+
+**Defaults to overturn if you disagree:**
+
+- 🎵 offers the song's name, already selected. ⬇ opens empty, as its prompt did.
+- A name you have typed stays as you typed it, even if you open another song before pressing Save. What
+  is saved is the song that is open then.
+
+**Left on the browser's own boxes, and one word from you moves them:**
+
+- Keeping one part as a loop still asks for its name with the prompt.
+- "Replace “…” on your page with this?" is still the browser's yes-or-no, like every other yes-or-no
+  in the room.
+
+**Not covered:** Safari and Firefox, and a real account. The profile half was run in the browser and
+in tests against the stand-in for the server, not against the live one. The box's text is 16px on a
+phone, because an iPhone zooms the page into anything smaller. That wants a look on one.
