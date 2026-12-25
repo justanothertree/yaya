@@ -1,7 +1,16 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { noteOff, noteOn } from '../audio/synth'
+import { motionReduced } from '../ui/motion'
 import { touchOnly } from '../ui/pointerKind'
-import { INKS, RATIOS, pendulumsFor, semitones, type Pendulums, type RatioId } from './harmonograph'
+import {
+  INKS,
+  RATIOS,
+  pendulumsFor,
+  semitones,
+  swingEnds,
+  type Pendulums,
+  type RatioId,
+} from './harmonograph'
 import { createHarmonograph, type HarmonographView } from './harmonographEngine'
 import { LabStage } from './LabStage'
 
@@ -20,6 +29,8 @@ type Speed = keyof typeof SPEEDS
 const SPEED_IDS = Object.keys(SPEEDS) as Speed[]
 /** the swing's fade, a second of pen time */
 const FADE = 0.035
+/** the pen time a figure is finished at */
+const END = swingEnds(FADE)
 
 /**
  * A harmonograph: flick the paper to swing the pendulums, and the pen draws their figure as they
@@ -34,6 +45,8 @@ export function HarmonographDemo({ running, setRunning, onAdapter }: Props) {
   const [sound, setSound] = useState(true)
   const now = useRef({ ratio, detune, speed, sound })
   now.current = { ratio, detune, speed, sound }
+  const runningRef = useRef(running)
+  runningRef.current = running
 
   const engine = useRef<HarmonographView | null>(null)
   /** the drawing in progress: its pendulums, how far along the pen is, and its ink */
@@ -51,13 +64,17 @@ export function HarmonographDemo({ running, setRunning, onAdapter }: Props) {
     }
   }
 
-  /** a new drawing over whatever is on the paper, from a flick (fractions of the canvas) */
-  const swing = (flick: readonly [number, number], r = now.current.ratio) => {
+  /**
+   * a new drawing over whatever is on the paper, from a flick (fractions of the canvas). One that
+   * nobody `asked` for is only set up: it plays no notes and does not start the room.
+   */
+  const swing = (flick: readonly [number, number], r = now.current.ratio, asked = true) => {
     drawing.current = {
       p: pendulumsFor(r, now.current.detune, FADE, flick),
       t: 0,
       ink: INKS[inks.current++ % INKS.length],
     }
+    if (!asked) return
     play(r)
     if (!running) setRunning(true)
   }
@@ -83,21 +100,18 @@ export function HarmonographDemo({ running, setRunning, onAdapter }: Props) {
         make={async ({ device, context, format, canvas }) => {
           const v = await createHarmonograph(device, context, format, canvas)
           engine.current = v
-          if (!drawing.current) swing([0.8, 0.35])
-          const draw = (dt: number) => {
+          /* it opens swinging — except under reduced motion, where the room is still until
+             somebody asks (GpuLab): the figure is there, finished, and its interval is not played.
+             There is no Run here; a flick, a key or a ratio swings it, as asking always has.
+             With motion allowed, a still room here is a pause carried over from the toy before,
+             and the swing lifts it, with its two notes, as it always has */
+          if (!drawing.current) swing([0.8, 0.35], now.current.ratio, !motionReduced())
+          else drawing.current.t = 0 // a Try again: the paper is new, so the pen starts over
+          /** `segments` more of the pen's path; none shows the paper as it is */
+          const lay = (segments: number) => {
             const d = drawing.current
-            let segments = 0
-            let first = 0
-            if (d && dt > 0) {
-              /* stop once the swing has died to almost nothing */
-              const left = Math.exp(-FADE * 0.9 * d.t)
-              if (left > 0.03) {
-                const advance = SPEEDS[now.current.speed][1] * Math.min(dt, 1 / 20)
-                segments = Math.ceil(advance / SEG)
-                first = d.t
-                d.t += segments * SEG
-              }
-            }
+            const first = d?.t ?? 0
+            if (d) d.t += segments * SEG
             v.frame({
               first,
               dt: SEG,
@@ -106,11 +120,29 @@ export function HarmonographDemo({ running, setRunning, onAdapter }: Props) {
               pendulums: d?.p ?? pendulumsFor('unison', 0, 1, [0, 0]),
             })
           }
+          const draw = (dt: number) => {
+            const d = drawing.current
+            const swinging = d && dt > 0 && d.t < END
+            lay(
+              swinging ? Math.ceil((SPEEDS[now.current.speed][1] * Math.min(dt, 1 / 20)) / SEG) : 0,
+            )
+          }
+          /* ⚠️ A STILL ROOM GETS THE WHOLE FIGURE AT ONCE. The pen only moves while the room does,
+             so under reduced motion this opened on blank paper, and with no Run button nothing said
+             there was more to it; turning the phone blanked a finished figure the same way. The ink
+             is added a segment at a time whatever order they come in, so this is the very figure
+             the pen would have reached, in one frame */
+          const finish = () => {
+            const d = drawing.current
+            if (d && d.t < END && !runningRef.current) lay(Math.ceil((END - d.t) / SEG))
+          }
+          if (motionReduced()) finish()
           return {
             frame: draw,
             resize: () => {
               v.paper([canvas.width, canvas.height])
               if (drawing.current) drawing.current.t = 0
+              finish()
             },
             destroy: () => {
               v.destroy()

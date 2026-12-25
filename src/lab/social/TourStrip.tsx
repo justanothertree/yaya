@@ -47,7 +47,7 @@ import { followOffWords } from './busWords'
  * this only reads the call and draws the answer (docs/2026-11-22-lab-tour.md).
  *
  * ⚠️ IT OWNS ITS SUBSCRIPTIONS SO THE LAB DOES NOT. Who is talking flips several times a second in
- * a lively call, and the Lab above this is a 133-button picker around a toy that may be drawing at
+ * a lively call, and the Lab above this is a button for every toy, round one that may be drawing at
  * 60fps; a speaking flip re-renders this strip and nothing else.
  */
 
@@ -438,7 +438,7 @@ export function TourStrip({
       </div>
     )
 
-  /* ⚠️ A PHONE GETS ONE ROW, NOT ONE ROW PER PERSON: above the kinds and a 133-toy picker, a
+  /* ⚠️ A PHONE GETS ONE ROW, NOT ONE ROW PER PERSON: above the kinds and a button for every toy, a
      strip of twelve 44px rows would push the toy itself two screens down. The line says where
      everybody is; the list is a press away. A button with aria-expanded rather than a <details>,
      because a closed fold hides its contents where no computed style can see it (CLAUDE.md §2). */

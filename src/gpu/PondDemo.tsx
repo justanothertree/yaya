@@ -1,4 +1,5 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { motionReduced } from '../ui/motion'
 import { touchOnly } from '../ui/pointerKind'
 import { LabStage } from './LabStage'
 import { FLOORS, FLOOR_IDS, raindrop, type Drop, type Floor } from './pond'
@@ -13,6 +14,8 @@ type Props = {
 /** a cell of water is this many CSS pixels */
 const CELL = 4
 const STEPS = 2
+/** how far the rings of a pond that opens still have spread: about half a second of water */
+const SPREAD = STEPS * 30
 const DEPTHS = { shallow: ['Shallow', 6], deep: ['Deep', 14] } as const
 type Depth = keyof typeof DEPTHS
 
@@ -33,14 +36,19 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
   const fingers = useRef(new Map<number, readonly [number, number]>())
   const clock = useRef(0)
   const redraw = useRef<() => void>(() => {})
+  /* a still pond is drawn again when its floor or its depth changes. ⚠️ FROM AN EFFECT, once the
+     render has written `now`: the redraw used to run in the click itself, which reads `now` before
+     React has, so a paused pond showed every floor one press late — and the keys and the depth
+     not at all, since they never asked */
+  useEffect(() => redraw.current(), [floor, depth])
 
-  const drop = (d: Drop) => {
+  const drop = (d: Drop, wake = true) => {
     pending.current.push(d)
-    if (!runningRef.current) setRunning(true)
+    if (wake && !runningRef.current) setRunning(true)
   }
-  const splash = () => {
+  const splash = (wake = true) => {
     const [w, h] = grid.current
-    for (let k = 0; k < 6; k++) drop(raindrop(w, h, Math.random))
+    for (let k = 0; k < 6; k++) drop(raindrop(w, h, Math.random), wake)
   }
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -78,8 +86,10 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
             pond.fill(w, h)
           }
           fit()
-          /* it opens with a few drops already spreading, so it is never a still blue card */
-          splash()
+          /* it opens with a few drops already spreading, so it is never a still blue card. With
+             motion allowed, a still room here is a pause carried over from the toy before, and the
+             splash lifts it as it always has; under reduced motion it starts nothing (GpuLab) */
+          splash(!motionReduced())
           const draw = (steps: number) => {
             const n = now.current
             pond.frame({
@@ -95,6 +105,11 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
           redraw.current = () => {
             if (!runningRef.current) draw(0)
           }
+          /* ⚠️ UNDER REDUCED MOTION THE DROPS HAVE ALREADY SPREAD, and are held there until Run: left
+             to wait for a room that is still, they were not in the picture at all, and it opened on
+             exactly the blue card the splash is for */
+          const still = () => motionReduced() && !runningRef.current
+          if (still()) draw(SPREAD)
           return {
             frame: (dt) => {
               if (dt > 0) {
@@ -107,7 +122,12 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
               }
               draw(dt > 0 ? STEPS : 0)
             },
-            resize: fit,
+            resize: () => {
+              fit()
+              if (!still()) return
+              splash(false)
+              draw(SPREAD)
+            },
             destroy: () => {
               pond.destroy()
               pondRef.current = null
@@ -152,7 +172,7 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn btn-ghost" aria-pressed={rain} onClick={() => setRain((r) => !r)}>
             🌧 Rain
           </button>
-          <button className="btn btn-ghost" onClick={splash}>
+          <button className="btn btn-ghost" onClick={() => splash()}>
             💦 Splash
           </button>
           <div className="lab-group" role="group" aria-label="Floor">
@@ -161,10 +181,7 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
                 key={f}
                 className="btn btn-ghost"
                 aria-pressed={floor === f}
-                onClick={() => {
-                  setFloor(f)
-                  redraw.current()
-                }}
+                onClick={() => setFloor(f)}
               >
                 {FLOORS[f]}
               </button>

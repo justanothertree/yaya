@@ -47,7 +47,7 @@ export function labShareAllowed(a: {
  * A toy id as it may arrive from somebody else's client: the shape the lab_demos table itself
  * enforces (`^[a-z0-9][a-z0-9-]{0,39}$`), and nothing more. The Lab shows only a toy it can find
  * in its own list, so a well-formed id that names nothing is simply never drawn — this keeps the
- * 133-toy catalog out of the site's main bundle, where the party lives.
+ * whole catalog out of the site's main bundle, where the party lives.
  */
 export const isToyId = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(v)
