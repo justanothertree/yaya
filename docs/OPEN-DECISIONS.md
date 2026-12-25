@@ -2782,3 +2782,68 @@ Defaults taken, each easy to change:
 - **42p. A circle's name keeps at least 80px.** Below that Rename and Delete move to the next
   line. At the ordinary text size nothing moves; at the 1.3 maximum on a 320px phone the name
   was 19px wide before.
+
+## 51. The Lab on a phone: the filter hides, and the toy comes to you (24 Dec 2026, Part A)
+
+From the Gemini playtest at 360×800, on `claude/lab-mobile-filter`. Numbered 51 because 43 to 47,
+49 and 50 are taken on other open branches.
+
+What was found on `main`, measured in headless Chromium:
+
+- The filter faded the other kinds and left their buttons in place, so Sand's stage started
+  2,349px down the page whichever kind was chosen. It hides them now: under Poke at nature Sand's
+  stage starts at 685px.
+- Sand's own controls do fit above the bottom nav (last one 730px, nav at 734px), but only with
+  the toy's line exactly at the top of the screen, and nothing put it there. Scrolled by hand to
+  the middle of the stage, Hourglass, Shelves and Empty box were under the nav.
+- Every toy, line at the top, counting toys with all their controls clear of the nav:
+
+  | screen  | `main`    | this branch | controls under the nav |
+  | ------- | --------- | ----------- | ---------------------- |
+  | 360×800 | 14 of 133 | 42 of 133   | 1,450 → 1,203          |
+  | 320×640 | 3 of 133  | 6 of 133    | 2,791 → 2,596          |
+
+  No toy got worse at either size. A 1440×900 desktop draws the same sizes as before.
+
+A review of the first version found that it broke things `main` did not, all fixed on this branch:
+
+- The stage's height followed the call dock, and about fifteen of the drawing and simulation toys
+  start again when their stage changes size, so a friend pressing Share wiped your drawing. Now
+  nothing that moves in a call resizes a stage. The window and the site's text size still do, as
+  on `main`.
+- Putt, the lander, darts, bowling and keepy-uppy had no smallest size, and on a phone held
+  sideways Putt was 109px wide. All five have the 240px-tall floor the shared stage has.
+- Reload and Back were thrown down to the toy. They leave the page where the browser puts it, as on
+  `main`: only following a link moves it, so reloading one opens at the top.
+- A toy chosen by keyboard left the focus on its button, off the top of the screen, and Tab threw
+  the page back up. The focus goes to the toy's line now, and Tab goes on into the toy. Back
+  returns it to the link that was pressed.
+
+Defaults taken, each easy to change:
+
+- **51a. Two buttons stay under a filter that does not match them, faded.** The toy on screen,
+  because its pressed button is what says which toy you are looking at; and any toy a friend in
+  the call is on, because Go moves the keyboard focus to that button first. The other choice is to
+  hide those too, and give Go somewhere else to put the focus.
+- **51b. On a phone, choosing a toy scrolls to it, and so does opening a link that names one.** This
+  was not asked for by name. It is what clears Sand's controls: hiding buttons does nothing for a
+  link, or for a pick under All. It happens only where the bottom nav is showing, never when a
+  follow or the bus moves you, not on Back or a reload, and stops the moment you touch, scroll or
+  type. To take it out, delete `bringToy` in GpuLab.tsx, and `arrival.ts` with it.
+- **51c. All still puts every button above the toy**, 2,299px of them at 360×800. Seeing every toy
+  at once was the point of All (9 Nov), so it is left. Opening the Lab on the last kind used
+  already works, since the choice is remembered.
+- **51d. 91 toys are still taller than a phone** (their controls, not their stage) and scroll as
+  before. Fitting those means changing each toy's own controls. A cheaper general answer would be
+  controls that stick above the nav, which is a design choice for all of them at once.
+- **51e. A phone's stage is smaller: 496px to 425px at 360×800.** It is now 62% of the space
+  between the two bars rather than of the whole window. Tablets below 820px wide change too,
+  because they have the same nav.
+- **51f. In a call on a phone, more of a toy's controls start under the dock**, as they do on `main`,
+  and have to be scrolled to. Making the stage smaller while a call is on would clear some of
+  them, but it would start about fifteen toys again each time the dock changed. The other way is
+  to teach those fifteen to keep their picture through a resize.
+
+Needs a look on a real phone, and in Firefox and Safari: the stage is sized from `svh`, and the
+scroll on arrival is corrected while the page is still loading. Only Chromium was measured. A
+browser without `svh` keeps the old sizes.

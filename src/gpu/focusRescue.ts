@@ -69,8 +69,11 @@ const usable = (el: HTMLElement) =>
   el.getAttribute('aria-disabled') !== 'true' &&
   el.checkVisibility()
 
-/** Watch a region; returns the function that stops watching */
-export function rescueFocus(region: HTMLElement): () => void {
+/**
+ * Watch a region; returns the function that stops watching. `how` is for a region that may be off
+ * the screen when a control in it goes, where moving the focus must not move the page with it.
+ */
+export function rescueFocus(region: HTMLElement, how?: FocusOptions): () => void {
   let last: HTMLElement | null = null
   let around: HTMLElement[] = []
   let hints: string[] = []
@@ -96,7 +99,7 @@ export function rescueFocus(region: HTMLElement): () => void {
   }
   const resting = () => [...region.querySelectorAll<HTMLElement>(REST)].find(usable) ?? null
   const put = (next: HTMLElement) => {
-    next.focus()
+    next.focus(how)
     if (next.matches(REST)) rested = next
   }
 
@@ -133,7 +136,7 @@ export function rescueFocus(region: HTMLElement): () => void {
     // the toy is yours again while the focus still rests where the rescue put it: back to the board
     if (rested && active === rested && rested.hasAttribute(BACK) && document.hasFocus()) {
       const back = controls(null)[0]
-      if (back) back.focus()
+      if (back) back.focus(how)
       return
     }
     if (waiting) {
