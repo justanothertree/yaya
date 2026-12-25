@@ -45,7 +45,7 @@ import { remember } from '../audio/capture'
 import { sharedCtx } from '../audio/context'
 import { InstrumentScope } from '../audio/InstrumentScope'
 import { lazyRetry } from '../lazyRetry'
-import { useVizFloating, vizFloat } from '../audio/floatingViz'
+import { useVizFloating, useVizFromKeys, vizFloat } from '../audio/floatingViz'
 
 /**
  * ⚠️ THE REAL VISUALISER, not a second one.
@@ -392,6 +392,7 @@ export function InstrumentRoom({
   /* if it is floating over the page, that IS the visualiser — a second one in here would be two
      pipelines drawing the same sound, and the floating one is the one they asked for */
   const vizFloating = useVizFloating()
+  const vizFromHere = useVizFromKeys()
   const [showViz, setShowViz] = useState(() => {
     const phone = window.matchMedia(PHONE_KEYBOARD).matches
     try {
@@ -1754,8 +1755,10 @@ export function InstrumentRoom({
       </p>
       {/* ⚠️ ONLY WHEN THE ROOM'S OWN VISUALS ARE NOT SHOWING. This predates the theatre below,
           and told everybody to go to another tab for what was already on the screen; it still
-          helps whoever hid them, popped them out or is on the canvas. */}
-      {!visualsShown && (
+          helps whoever hid them or is on the canvas. Not whoever popped them out of here: that
+          window opens on what the panel was watching, its own Sound tab is where to change it, and
+          the Visualiser's page has nothing to pick while it is out. */}
+      {!visualsShown && !vizFromHere && (
         <p className="muted inst-note">
           Open the <strong>🌈 Visualiser</strong> and pick <strong>Instrument</strong> to watch
           yourself play.

@@ -42,6 +42,13 @@ it('its panel, and the window popped out of it, are both told they are beside th
   localStorage.setItem('inst_show_viz_v1', '1')
   render(<InstrumentRoom />)
   await vi.waitFor(() => expect(given).toEqual({ embedded: true }))
+  const goAndPick = () => document.body.textContent!.includes('pick Instrument to watch')
+  expect(goAndPick()).toBe(false)
   fireEvent.click(screen.getByRole('button', { name: /Pop out/ }))
   expect(vizFloat.get()).toMatchObject({ open: true, besideKeys: true })
+  /* that window took over from the panel, so nobody is sent to the page to pick a source */
+  expect(goAndPick()).toBe(false)
+  act(() => vizFloat.close())
+  act(() => vizFloat.open())
+  expect(goAndPick()).toBe(true)
 })

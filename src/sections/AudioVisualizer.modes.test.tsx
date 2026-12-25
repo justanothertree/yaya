@@ -420,8 +420,8 @@ describe('what is drawn beside the keys', () => {
     }
   })
 
-  /* whoever follows it, or loads the look on the page, may have no instrument to watch */
-  it('is sent and kept as All, and any other source as itself', () => {
+  /* whoever follows it may have no instrument to watch. A look kept there is in start.test */
+  it('is sent as All, and any other source as itself', () => {
     const sent = () => (shared!.read() as { src: string }).src
     render(<AudioVisualizer embedded />)
     expect(sent()).toBe('all')

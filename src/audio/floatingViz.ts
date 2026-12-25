@@ -21,11 +21,12 @@ export type VizFloatState = {
   w: number
   h: number
   /**
-   * Popped out of the Instrument room, so it opens on what the panel there was watching and
-   * remembers a pick where that panel does (AudioVisualizer's `besideKeys`). Not kept between
-   * visits, as `open` is not.
+   * Popped out of the Instrument room, so it remembers a pick where the panel there does
+   * (AudioVisualizer's `besideKeys`). Not kept between visits, as `open` is not.
    */
   besideKeys: boolean
+  /** and what that panel was watching as it was popped out, a track opened there included */
+  startOn: string | null
 }
 
 export const MIN_W = 260
@@ -38,7 +39,11 @@ const DEFAULTS: VizFloatState = {
   w: 420,
   h: 340,
   besideKeys: false,
+  startOn: null,
 }
+
+/** what the Instrument room's own panel is watching, while there is one */
+let panel: string | null = null
 
 let state: VizFloatState = read()
 const subs = new Set<() => void>()
@@ -55,6 +60,7 @@ function read(): VizFloatState {
          asked for it on this visit. The SIZE and PLACE are worth remembering; the state is not. */
       open: false,
       besideKeys: false,
+      startOn: null,
       x: num(v.x, DEFAULTS.x),
       y: num(v.y, DEFAULTS.y),
       w: Math.max(MIN_W, num(v.w, DEFAULTS.w)),
@@ -87,7 +93,7 @@ export const vizFloat = {
   get: () => state,
   open(besideKeys = false) {
     if (state.open) return
-    state = { ...state, open: true, besideKeys }
+    state = { ...state, open: true, besideKeys, startOn: besideKeys ? panel : null }
     emit()
   },
   close() {
@@ -107,6 +113,14 @@ export const vizFloat = {
   settle() {
     save()
   },
+  /**
+   * The panel saying what it watches, or null as it goes. ⚠️ NOT PART OF THE STATE, so it wakes
+   * nobody: only `open` reads it, at the press, while the panel is still on the page. By the time
+   * the window is drawn the panel has gone, and its track plays on with nothing written down.
+   */
+  panelWatches(src: string | null) {
+    panel = src
+  },
 }
 
 export function useVizFloat(): VizFloatState {
@@ -117,3 +131,7 @@ export function useVizFloat(): VizFloatState {
 export function useVizFloating(): boolean {
   return useVizFloat().open
 }
+
+/** true while that window is the one popped out of the Instrument room */
+export const useVizFromKeys = (): boolean =>
+  useSyncExternalStore(vizFloat.subscribe, () => state.open && state.besideKeys)

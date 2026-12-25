@@ -24,8 +24,9 @@ import {
   subscribeTaps,
   type TapId,
 } from '../audio/audioTap'
+import { vizFloat } from '../audio/floatingViz'
 import { usePlayingTaps } from '../audio/usePlayingTaps'
-import { localMicOn, monitorOn, setMonitor, startLocalMic, stopLocalMic } from '../audio/localMic'
+import { monitorOn, setMonitor, startLocalMic, stopLocalMic } from '../audio/localMic'
 import { stageDoors } from '../audio/stageDoors'
 import { playCallSound } from '../voice/ringtone'
 import {
@@ -291,11 +292,15 @@ function VolumeRow({ c, label }: { c: Channel; label: string }) {
  * `besideKeys` — watching the Instrument unless told otherwise, and remembering that apart from
  * the page's own choice. The room's panel, and the window popped out of it. Fixed for as long as
  * this is mounted.
+ *
+ * `startOn` — what the panel was watching when that window was popped out of it, which may be a
+ * track or a shared tab nobody chose in the Sound source row and so nothing has written down.
  */
 export function AudioVisualizer({
   embedded = false,
   besideKeys = embedded,
-}: { embedded?: boolean; besideKeys?: boolean } = {}) {
+  startOn = null,
+}: { embedded?: boolean; besideKeys?: boolean; startOn?: string | null } = {}) {
   const host = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -303,9 +308,16 @@ export function AudioVisualizer({
   const [mode, setMode] = useState<VisualId>(() => readStored(MODE_KEY, VISUAL_IDS, 'bars'))
   const [src, setSrc] = useState<SrcChoice>(() =>
     besideKeys
-      ? readStored<SrcChoice>(SRC_KEYS_KEY, TAP_IDS, 'instrument')
+      ? (TAP_IDS.find((t) => t === startOn) ??
+        readStored<SrcChoice>(SRC_KEYS_KEY, TAP_IDS, 'instrument'))
       : readStored(SRC_KEY, TAP_IDS, ALL),
   )
+  /* the panel says what it is watching for as long as it is here, for a pop-out to open on */
+  useEffect(() => {
+    if (!embedded) return
+    vizFloat.panelWatches(src)
+    return () => vizFloat.panelWatches(null)
+  }, [embedded, src])
   const [gain, setGain] = useState(() => {
     const v = Number(localStorage.getItem(GAIN_KEY))
     return Number.isFinite(v) && v >= 0.5 && v <= 4 ? v : 1.5
@@ -736,7 +748,6 @@ export function AudioVisualizer({
   // a canvas window sizes itself; see the note on the wrapper's class below
   const { inWindow } = useContext(InCanvasWindow)
   const [micBusy, setMicBusy] = useState(false)
-  const [micOn, setMicOn] = useState(localMicOn)
   const [micDenied, setMicDenied] = useState(false)
   // ⚠️ Never restored from storage: a playback-of-your-own-mic setting that came back on by
   // itself would greet somebody with feedback on load.
@@ -841,7 +852,14 @@ export function AudioVisualizer({
    * took Open a track away before its click arrived, with the ringtone chosen as much as with All.
    */
   const playing = usePlayingTaps(embedded ? Infinity : undefined)
-  const micLive = liveSet.includes('mic') || liveSet.includes('local')
+  /**
+   * The microphone this page opened. ⚠️ ASKED OF THE TAPS, NEVER REMEMBERED. The panel and the window
+   * popped out of it swap in one go: the one arriving is drawn before the one leaving lets go of the
+   * microphone (the release below), so a copy taken as it arrived said On about one that was off, and
+   * My mic, which does nothing while it is on, was dead until somebody found ⏹ Stop mic.
+   */
+  const micOn = liveSet.includes('local')
+  const micLive = liveSet.includes('mic') || micOn
   /**
    * Is the chosen source silent? Read twice: once by the hint that says so, and once by the idle
    * watcher below, which must not tidy the controls away over a canvas with nothing on it. The
@@ -2267,9 +2285,10 @@ export function AudioVisualizer({
   const askForMic = async () => {
     if (micBusy || micOn) return
     setMicBusy(true)
+    /* the last one's "Hear myself" went with it, whoever closed it */
+    setHearing(monitorOn())
     const ok = await startLocalMic()
     setMicBusy(false)
-    setMicOn(ok)
     setMicDenied(!ok)
   }
 
@@ -2294,8 +2313,8 @@ export function AudioVisualizer({
    * so the browser's permission prompt, "Asking…", the refusal and the file picker's one hidden
    * input are the same ones whichever of the two was pressed.
    */
-  const pickMic = () => {
-    choose('mic')
+  const pickMic = (watch: (s: SrcChoice) => void) => {
+    watch('mic')
     // picking the microphone is what turns the microphone on
     if (!micLive) void askForMic()
   }
@@ -2543,7 +2562,7 @@ export function AudioVisualizer({
                 <button className="btn" onClick={openTrack}>
                   🎵 Open a track
                 </button>
-                <button className="btn" disabled={micBusy} onClick={pickMic}>
+                <button className="btn" disabled={micBusy} onClick={() => pickMic(setSrc)}>
                   {micBusy ? 'Asking…' : '🎤 My mic'}
                 </button>
                 {/* a link, like every other door between rooms: it goes where its words say */}
@@ -2685,7 +2704,12 @@ export function AudioVisualizer({
                   const hit = presets.find((x) => x.id === e.target.value)
                   setChosen(e.target.value)
                   if (hit) {
-                    applySettings(hit.s)
+                    /* ⚠️ A LOOK THAT SAYS ALL LEAVES THE KEYS WATCHED. It is what a look says when
+                       nobody chose a source, and what one kept beside the keys says for the
+                       Instrument (readSettings), so loading one for its colours took the panel off
+                       what it is here for */
+                    const stay = besideKeys && src === 'instrument' && hit.s.src === ALL
+                    applySettings(stay ? { ...hit.s, src } : hit.s)
                     /* so Save overwrites the one you just loaded rather than making a twin */
                     setPresetName(hit.name)
                   }
@@ -2874,7 +2898,7 @@ export function AudioVisualizer({
                         className={'fx-style-btn viz-src' + (chosen ? ' is-on' : '')}
                         aria-pressed={chosen}
                         disabled={mic && micBusy}
-                        onClick={() => (mic ? pickMic() : choose(t.id))}
+                        onClick={() => (mic ? pickMic(choose) : choose(t.id))}
                         title={
                           mic
                             ? on
@@ -3521,7 +3545,6 @@ export function AudioVisualizer({
                       className="btn"
                       onClick={() => {
                         stopLocalMic()
-                        setMicOn(false)
                         setHearing(false)
                         setMicDenied(false)
                       }}
@@ -3559,7 +3582,7 @@ export function AudioVisualizer({
                   </button>
                 </div>
               )}
-              {hearing && (
+              {micOn && hearing && (
                 <p className="muted viz-note viz-warn">
                   ⚠️ Headphones — on speakers your mic will hear itself and start to howl.
                 </p>

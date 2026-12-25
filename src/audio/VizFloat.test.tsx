@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * The pop-out window's own gestures. The Visualiser inside it is left out: this is about the bar,
  * the grip, and what ends a drag.
  */
-let given: { besideKeys?: boolean } = {}
+let given: { besideKeys?: boolean; startOn?: string | null } = {}
 vi.mock('../sections/AudioVisualizer', () => ({
-  AudioVisualizer: (p: { besideKeys?: boolean }) => {
+  AudioVisualizer: (p: typeof given) => {
     given = p
     return null
   },
@@ -131,10 +131,13 @@ describe('the pop-out Visualiser window', () => {
   })
 
   it('knows whether it was popped out of the Instrument, and only for as long as it is open', async () => {
-    await vi.waitFor(() => expect(given).toEqual({ besideKeys: false }))
+    await vi.waitFor(() => expect(given).toEqual({ besideKeys: false, startOn: null }))
     act(() => vizFloat.close())
+    vizFloat.panelWatches('music')
     act(() => vizFloat.open(true))
-    await vi.waitFor(() => expect(given).toEqual({ besideKeys: true }))
+    /* the panel goes as the window comes */
+    vizFloat.panelWatches(null)
+    await vi.waitFor(() => expect(given).toEqual({ besideKeys: true, startOn: 'music' }))
     /* already up: a second press opens nothing and changes nothing */
     act(() => vizFloat.open())
     expect(vizFloat.get().besideKeys).toBe(true)
@@ -142,6 +145,6 @@ describe('the pop-out Visualiser window', () => {
     expect(localStorage.getItem('viz_float_v1')).not.toContain('besideKeys')
     act(() => vizFloat.close())
     act(() => vizFloat.open())
-    await vi.waitFor(() => expect(given).toEqual({ besideKeys: false }))
+    await vi.waitFor(() => expect(given).toEqual({ besideKeys: false, startOn: null }))
   })
 })
