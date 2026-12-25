@@ -35,7 +35,16 @@ export function bring(
     done = true
     clearTimeout(timer)
     ro?.disconnect()
-    for (const t of TAKEN) window.removeEventListener(t, stop, true)
+    for (const t of TAKEN) window.removeEventListener(t, taken, true)
+  }
+  /* ⚠️ A SMOOTH SCROLL OUTLIVES THE WATCHING. Letting go of the corrections left the scroll itself
+     running, so a Tab pressed 50 ms into it put the focus on a button that the page then carried
+     off the top of the screen. It is ended where it has got to. A key held down is not a new
+     press: the Enter that chose the toy, held a moment long, would stop its own scroll halfway. */
+  const taken = (e: Event) => {
+    if ((e as KeyboardEvent).repeat) return
+    stop()
+    if (behavior === 'smooth') window.scrollTo({ top: window.scrollY, behavior: 'instant' })
   }
   /* ⚠️ THE FIRST CALLBACK COUNTS TOO, though nothing has changed size since the observe. A pick
      scrolls from its own press, before React has drawn what the press changed, so by the time the
@@ -45,7 +54,7 @@ export function bring(
   const ro =
     typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => void (done || to()))
   ro?.observe(watch)
-  for (const t of TAKEN) window.addEventListener(t, stop, { capture: true, passive: true })
+  for (const t of TAKEN) window.addEventListener(t, taken, { capture: true, passive: true })
   const timer = setTimeout(stop, ms)
   return stop
 }

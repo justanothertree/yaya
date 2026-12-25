@@ -8,12 +8,15 @@ import { SETTLE_MS, bring } from './bring'
 
 /** a ResizeObserver the test can resize: the real one calls back once on observe, then on a change */
 let resized: (() => void)[] = []
+/** what is being watched, in the order it was asked for */
+let watched: Element[] = []
 class FakeObserver {
   private cb: () => void
   constructor(cb: () => void) {
     this.cb = cb
   }
-  observe() {
+  observe(what: Element) {
+    watched.push(what)
     resized.push(this.cb)
     this.cb()
   }
@@ -28,6 +31,7 @@ let scrolled: ScrollIntoViewOptions[]
 beforeEach(() => {
   vi.useFakeTimers()
   resized = []
+  watched = []
   vi.stubGlobal('ResizeObserver', FakeObserver)
   el = document.createElement('p')
   document.body.append(el)
@@ -54,11 +58,16 @@ describe('bringing a toy to the top of a page that is still arriving', () => {
     expect(scrolled).toHaveLength(2)
   })
   it('and each time the page changes size after that', () => {
-    bring(el, 'auto', document.body)
+    bring(el, 'smooth', document.body)
+    /* the page and not the element: the element is a line of text and never changes size */
+    expect(watched).toEqual([document.body])
     scrolled = []
     grow()
     grow()
-    expect(scrolled).toHaveLength(2)
+    expect(scrolled).toEqual([
+      { block: 'start', behavior: 'smooth' },
+      { block: 'start', behavior: 'smooth' },
+    ])
   })
   it('lets go as soon as somebody scrolls, presses or types, and never fights them', () => {
     for (const taken of ['touchstart', 'wheel', 'keydown', 'pointerdown']) {
@@ -69,6 +78,24 @@ describe('bringing a toy to the top of a page that is still arriving', () => {
       expect(scrolled, taken).toEqual([])
       expect(resized, taken).toEqual([])
     }
+  })
+  it('ends a smooth scroll where it has got to, and leaves one that is already over alone', () => {
+    const to = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    bring(el, 'smooth', document.body)
+    vi.stubGlobal('scrollY', 640)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
+    expect(to.mock.calls).toEqual([[{ top: 640, behavior: 'instant' }]])
+    bring(el, 'auto', document.body)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
+    expect(to).toHaveBeenCalledTimes(1)
+    to.mockRestore()
+  })
+  it('is not stopped by the key that asked for it being held down', () => {
+    bring(el, 'smooth', document.body)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true }))
+    scrolled = []
+    grow()
+    expect(scrolled).toHaveLength(1)
   })
   it('lets go after a while, so a page that changes later is left where it is', () => {
     bring(el, 'auto', document.body)

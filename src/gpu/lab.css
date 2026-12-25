@@ -38,8 +38,15 @@ html:has(.lab) {
    Measured over all 133 toys that day (24 Dec), 42 have every control clear of the nav, from
    14; the rest are taller than a phone and scroll, as they did.
    It counts from svh, the window with the browser's own toolbar showing, because that is how a
-   page opens and vh is the window without it. In a call the dock is stacked above the nav, so it
-   comes off too. The nav's own breakpoint: a desktop has no nav, keeps 1vh and moves by nothing.
+   page opens and vh is the window without it. The nav's own breakpoint: a desktop has no nav
+   and keeps 1vh.
+   ⚠️ THE BARS ARE A NUMBER HERE, NOT THE HEIGHTS THE SITE PUBLISHES, because about fifteen of the
+   drawing and simulation toys start again when their stage changes size: a finished marbling goes
+   back to blank paper. Read live, this followed the call dock, and somebody ELSE pressing Share
+   grew the dock by a row and wiped what you were drawing (24 Dec, two tabs, 360×800). Now nothing
+   that moves in a call resizes a stage; the window and the site's text size still do. At the
+   ordinary text size the two bars are 114 px from 320 to 430 wide and 121 by 819, and a stage
+   takes 62% of any difference.
    Every vh below goes through it (labVh.test.ts), so a new toy gets it without being told. */
 .lab {
   --lab-vh: 1vh;
@@ -47,16 +54,7 @@ html:has(.lab) {
 @supports (height: 1svh) {
   @media (max-width: 819.98px) {
     .lab {
-      --lab-vh: calc((100svh - var(--nav-h, 0px) - var(--bottom-guard, 0px)) / 100);
-    }
-    :root[data-in-call='1'] .lab {
-      --lab-vh: calc(
-        (
-            100svh - var(--nav-h, 0px) - var(--bottom-guard, 0px) - var(--dock-h, 0px) - 2 *
-              var(--pin-gap, 0.75rem)
-          ) /
-          100
-      );
+      --lab-vh: calc((100svh - 114px) / 100);
     }
   }
 }
@@ -5107,10 +5105,13 @@ div.beat-banner {
   background: #1f2a1c;
 }
 /* the wrap carries the size: a percentage inside a shrink-to-fit box has nothing to be a percentage
-   of, and a canvas then falls back to its own 300px — which is what the hole was, everywhere */
+   of, and a canvas then falls back to its own 300px — which is what the hole was, everywhere.
+   The floor is the 240px .lab-stage gives any stage, said as a width as the height follows it:
+   without one a phone on its side drew this green 109px wide (24 Dec, 750×342). The lander, darts,
+   bowling and keepy-uppy are sized the same way and have the same floor. */
 .pt-wrap {
   border-radius: 12px;
-  width: min(100%, 440px, calc(72 * var(--lab-vh, 1vh) * 2 / 3));
+  width: min(100%, 440px, max(160px, 72 * var(--lab-vh, 1vh) * 2 / 3));
 }
 .pt-wrap:focus-visible {
   outline: 3px solid var(--accent);
@@ -5440,7 +5441,7 @@ div.beat-banner {
    of, and a canvas then falls back to its own 300px */
 .ld-wrap {
   border-radius: 12px;
-  width: min(100%, 720px, calc(66 * var(--lab-vh, 1vh) * 4 / 3));
+  width: min(100%, 720px, max(320px, 66 * var(--lab-vh, 1vh) * 4 / 3));
 }
 .ld-wrap:focus-visible {
   outline: 3px solid var(--accent);
@@ -5492,7 +5493,7 @@ div.beat-banner {
 /* the wrap carries the size, so the canvas is never left at its own default width */
 .dt-wrap {
   border-radius: 12px;
-  width: min(100%, 560px, 70 * var(--lab-vh, 1vh));
+  width: min(100%, 560px, max(240px, 70 * var(--lab-vh, 1vh)));
 }
 .dt-wrap:focus-visible {
   outline: 3px solid var(--accent);
@@ -5644,7 +5645,7 @@ div.beat-banner {
 /* the wrap carries the size, so the canvas is never left at its own default width */
 .bw-wrap {
   border-radius: 12px;
-  width: min(100%, 480px, calc(66 * var(--lab-vh, 1vh) * 3 / 4));
+  width: min(100%, 480px, max(180px, 66 * var(--lab-vh, 1vh) * 3 / 4));
 }
 .bw-wrap:focus-visible {
   outline: 3px solid var(--accent);
@@ -6052,7 +6053,7 @@ div.beat-banner {
 /* the wrap carries the size: as wide as it can be while the whole field fits in the window */
 .kp-wrap {
   border-radius: 12px;
-  width: min(100%, 460px, calc(72 * var(--lab-vh, 1vh) / 1.4));
+  width: min(100%, 460px, max(172px, 72 * var(--lab-vh, 1vh) / 1.4));
 }
 .kp-wrap:focus-visible {
   outline: 3px solid var(--accent);
