@@ -120,6 +120,7 @@ async function visit({ arrives = true } = {}) {
   const rtl = await import('@testing-library/react')
   const { EvanCook } = await import('../sections/EvanCook')
   const { HomeMinion } = await import('./HomeMinion')
+  const { MinionParts } = await import('./MinionParts')
   const sample = await import('./sampleMinion')
   const { SAMPLE_PARK } = await import('./samplePark')
   tidy = () => rtl.cleanup()
@@ -139,6 +140,7 @@ async function visit({ arrives = true } = {}) {
     rtl,
     EvanCook,
     HomeMinion,
+    MinionParts,
     Room,
     sample,
     SAMPLE_PARK,
@@ -178,7 +180,7 @@ describe('before the front door’s pictures have been fetched', () => {
   it('everything is there but the drawing: each picture has its box and its name', async () => {
     const { rtl, EvanCook } = await visit()
     const { container } = rtl.render(<EvanCook />)
-    /* the sample beside its layers, and the three who stand in the park */
+    /* the one with switches, and the three who stand in the park */
     const boxes = waiting(container)
     expect(boxes.length).toBe(4)
     for (const c of boxes) {
@@ -193,14 +195,34 @@ describe('before the front door’s pictures have been fetched', () => {
       expect((c.getAttribute('aria-label') ?? '').length).toBeGreaterThan(20)
       expect((c.parentElement as HTMLElement).style.background).not.toBe('')
     }
-    /* and the words, which are what the first download is for */
+    /* and the words, which are what the first download is for: the four switches among them */
     expect(container.querySelectorAll('h1').length).toBe(1)
-    expect([...container.querySelectorAll('.lp-parts li')].map((li) => li.textContent)).toEqual([
+    expect([...container.querySelectorAll('.lp-part')].map((b) => b.textContent)).toEqual([
       'tail wags',
       'wing flaps',
       'ear twitches',
       'eye blinks',
     ])
+  })
+
+  it('a switch pressed before the picture is here is still a switch', async () => {
+    /* ⚠️ THE BUTTONS ARE IN THE FIRST DOWNLOAD AND THE PICTURE IS NOT, so there is a moment in
+       which somebody can press `wing` over an empty box. It has to do what it says: the button
+       is pressed, the waiting picture is renamed, and the creature that then arrives is the one
+       with no wing. */
+    const { rtl, MinionParts, sample, land } = await visit()
+    const { container } = rtl.render(<MinionParts />)
+    const wing = rtl.screen.getByRole('button', { name: /wing/ })
+    expect(wing.getAttribute('aria-pressed')).toBe('true')
+    rtl.fireEvent.click(wing)
+    expect(wing.getAttribute('aria-pressed')).toBe('false')
+    expect(named(waiting(container))).toEqual(['A sample minion with no wing'])
+    expect(door.measured).toEqual([])
+    await land()
+    expect(named(drawn(container))).toEqual(['A sample minion with no wing'])
+    /* and what was measured and drawn is that picture, not the whole creature */
+    expect(door.measured).toContain(sample.hideLayers(sample.SAMPLE_MINION, ['wing']))
+    expect(door.measured).not.toContain(sample.SAMPLE_MINION)
   })
 
   it('nothing has been measured or painted', async () => {

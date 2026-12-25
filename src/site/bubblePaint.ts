@@ -52,8 +52,14 @@ export function bubblePoint(
   return [lift(r), lift(g), lift(b), 0.03 + 0.64 * k * k * k]
 }
 
-/** how many pixels across a baked bubble is: it is stamped smaller or larger than this */
-const SPRITE = 160
+/**
+ * How many pixels across a baked bubble is: it is stamped smaller or larger than this.
+ * ⚠️ SMALL ON PURPOSE. A draining bubble needs a new picture about four times a second, so a sky of
+ * eight bakes thirty a second, and each one is this number squared. A bubble is soft all the way
+ * across and its crisp edge is the stroked rim, not the picture, so stretching 112px costs nothing
+ * anybody can see and is half the work of 160.
+ */
+const SPRITE = 112
 /** films this many nanometres apart share a picture; the eye cannot tell them apart */
 export const FILM_STEP = 6
 /** how many pictures are remembered: a sky of bubbles draining for a minute stays under this */

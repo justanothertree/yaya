@@ -18,9 +18,10 @@ import { paddingFor, sampleBox, SAMPLE_MINION, SAMPLE_ROOM } from './sampleMinio
  *
  * ⚠️ THE BOX COMES FROM NUMBERS WRITTEN DOWN, NOT FROM THE RIG. Sizing a creature properly means
  * asking the rig (`petBox`), and the rig is part of what is being fetched. The front door only
- * ever shows one shape — the sample, in three coats — so its proportions are a constant in
- * sampleMinion.ts that showcase.test.ts holds to the rig's own answer. A different drawing
- * passed as `art` would wait in the sample's box and be given its own when it is drawn.
+ * ever shows one shape — the sample, in three coats, with parts rubbed out in invisible ink — so
+ * its proportions are a constant in sampleMinion.ts that showcase.test.ts holds to the rig's own
+ * answer. A different drawing passed as `art` would wait in the sample's box and be given its
+ * own when it is drawn.
  *
  * ⚠️ A PICTURE THAT NEVER ARRIVES COSTS ONLY ITSELF. The fetch is retried the way a room's is
  * (lazyRetry.tsx). If it still fails — a tab left open across a deploy, a connection that

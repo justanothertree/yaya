@@ -106,6 +106,33 @@ describe.each([320, 375])('the showcase at %ipx', (width) => {
   })
 })
 
+describe.each([320, 375])('the two toys at %ipx', (width) => {
+  it('lets the row under the sky wrap: two buttons and a count are not owed one line', () => {
+    const row = page(width).ask('.lp-toy-row')
+    expect(row.display).toBe('flex')
+    expect(row.flexWrap).toBe('wrap')
+  })
+
+  it('stacks a minion’s switches in one column', () => {
+    const parts = page(width).ask('.lp-parts')
+    expect(parts.display).toBe('grid')
+    expect(tracks(parts.gridTemplateColumns)).toBe(1)
+  })
+
+  it('leaves up-and-down scrolling over the sky to the page', () => {
+    expect(page(width).ask('canvas.home-lab-sky').touchAction).toBe('pan-y')
+  })
+})
+
+describe('a switch with a mouse', () => {
+  it('is over the 24px floor, in real pixels', () => {
+    const part = page(1440).ask('.lp-part')
+    /* in px: the root size is fluid here, so a rem is not a measurement */
+    expect(part.minHeight).toMatch(/^\d+px$/)
+    expect(parseFloat(part.minHeight)).toBeGreaterThanOrEqual(24)
+  })
+})
+
 describe('the showcase on a wide screen — the control', () => {
   /* without this, every "one column" above would pass against a sheet that never loaded */
   it('lays the steps three across and the Lab two', () => {
@@ -256,6 +283,30 @@ describe('landing.css asks a phone for nothing it cannot give', () => {
       for (const d of decls(r.body))
         if (d.prop === 'white-space')
           expect(d.value, `${r.selector} { white-space }`).not.toMatch(/nowrap|pre\b/)
+  })
+
+  it('gives a switch its thumb size on a phone AND on any touch screen, in real pixels', () => {
+    /* Read from the sheet, because happy-dom cannot weigh a media query with a comma in it — and
+       the comma is the point. A tablet in the hand is wider than 40rem and is still a thumb, so
+       the gate must be a width OR a coarse pointer; a width query is not a pointer. */
+    const flat = landingCss.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
+    const m = /@media ([^{]+?) ?\{ ?\.lp-part ?\{ ?min-height: ?(\d+)px;? ?\} ?\}/.exec(flat)
+    expect(m, 'the touch rule for .lp-part').not.toBeNull()
+    expect(m![1]).toMatch(/max-width:\s*40rem/)
+    expect(m![1]).toMatch(/pointer:\s*coarse/)
+    expect(Number(m![2])).toBeGreaterThanOrEqual(32)
+  })
+
+  it('never takes the page’s scroll away from a finger', () => {
+    /* `touch-action: none` on a band the width of a phone is a place the page cannot be scrolled
+       from. The sky asks for `pan-y`: up and down is the page's, the rest is the toy's. */
+    const asked = rules.flatMap((r) =>
+      decls(r.body)
+        .filter((d) => d.prop === 'touch-action')
+        .map((d) => ({ selector: r.selector, value: d.value })),
+    )
+    expect(asked.map((a) => a.selector)).toContain('.home-lab-sky')
+    for (const a of asked) expect(a.value, a.selector).toBe('pan-y')
   })
 
   it('lets every grid and flex child shrink: no bare 1fr, which is min-content wide', () => {

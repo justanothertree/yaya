@@ -185,6 +185,7 @@ describe('what the front door brings in by name', () => {
       '/src/site/showcase.ts',
       '/src/site/HomeMinion.tsx',
       '/src/site/HomeParkArt.tsx',
+      '/src/site/MinionParts.tsx',
       '/src/site/sampleMinion.ts',
       '/src/gpu/bubbles.ts',
       '/src/nav/places.ts',
@@ -228,9 +229,9 @@ describe('what the front door brings in by name', () => {
 
   it('stays small: a page’s worth of modules, not a site’s', async () => {
     const { files } = await closureOf(ENTRY)
-    /* 28 on 23 Dec 2026 (36 the day before, when the painter was still imported by name). The
-       bound is not that number: it is "an order of magnitude under the whole site", so a few
-       new pieces pass and a room's worth does not. */
+    /* 32 on 23 Dec 2026, with the painter fetched and not counted. The bound is not that number:
+       it is "an order of magnitude under the whole site", so a few new pieces pass and a room's
+       worth does not. */
     expect(files.size).toBeLessThan(70)
     expect(Object.keys(sources).length).toBeGreaterThan(10 * files.size)
   })
