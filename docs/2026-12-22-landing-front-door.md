@@ -531,8 +531,8 @@ with the old state measured and the way back.
   were cut off flat and the pointer that says where it landed was outside the picture.
 - **A mistyped address gets a page of this site's own**, with a way to the front page on it, where
   the host's grey one had none (§43y).
-- **The small snake can be turned round.** Two quick presses, Up and then Left while it is heading
-  right, used to end the game (§43o).
+- **Two quick presses no longer end the small snake's game.** Up and then Left, while it is heading
+  right, used to. The first counts now, and Left has to be pressed again a square later (§43o).
 
 **What only some visitors will.**
 
@@ -679,13 +679,14 @@ somebody who never scrolls still has the whole page. Three things had to be righ
 - **What it costs.** Built from one folder with no settings file, so these are a little under the
   sizes in Part 3's table, and counted as they come over the wire for a whole first load. A first
   visit downloads 15.1 kB more than it does today: 461 kB in all where `main` is 446, on a phone.
-  The first script is 333,345 bytes (111.2 kB compressed) where `main`'s is 308,977 (102.2), and the
+  The first script is 333,510 bytes (111.3 kB compressed) where `main`'s is 308,977 (102.2), and the
   styles 278,983 (52.6) where they are 268,747 (50.3). The page's own HTML is 2.8 kB more,
   compressed, more than half of it the comments in `index.html`, and the pictures' file is 1.3. The
   first words still come about a tenth of a second sooner.
-- **Faults put in on purpose.** 205 new ones, each to see a test go red. Two got past the tests at
-  first, and the tests were tightened until they did not. 33 older ones were run again; one of
-  those had got past as well, and was closed the same way.
+- **Faults put in on purpose.** 200 new ones, each to see a test go red. Two got past the tests at
+  first, and the tests were tightened until they did not. The ones from the snake's half were run
+  again where they still fitted the code. One of those got past as well, because the line it takes
+  out had become spare, and that line is gone.
 - **Not verified.** Safari on a real iPhone or a Mac. A real finger, and a phone's own browser bars,
   which none of these has. Whether the silent switch silences the page (§43w). A browser inside
   another app. A real screen reader. The system's own reduced-motion and high-contrast settings, as
@@ -756,11 +757,13 @@ the toys, the layout and the words. All 22 of their findings went to a second re
 What was fixed:
 
 - **A key asked for by its name, in Firefox.** A screen reader, or somebody working the page by
-  voice, presses a button by asking the browser to. Firefox passed that on as a click and nothing
-  else, the keys were listening for a finger, and nothing sounded. They play now (§43u).
+  voice, presses a button by asking the browser to. Firefox passed that on as a touch and a mouse
+  click, and left out the pointer events, which are what the keys were listening for, so nothing
+  sounded. They play now (§43u).
 - **A lift the page is never told of.** The key that finger was on stayed lit and silent until the
-  page was left, and the pad went on drawing behind a mouse with nothing held down. The next finger
-  to come down alone puts both right.
+  page was left, and the pad went on drawing behind a mouse with nothing held down. Both toys let go
+  now: of a finger when the next one comes down alone, and of a mouse as soon as it moves with
+  nothing pressed.
 - **The top edge of a key.** A key that is pressed is drawn 2px lower, so a finger on its top edge
   pressed it, lost it and pressed it again, up to 20 times a second. A pressed key keeps the edge it
   had.
@@ -788,8 +791,8 @@ motion" is pressed on an open page. It is in the list at the end of §43.
 
 How it was checked:
 
-- **49 more faults put in on purpose**, every one of them caught. `src/site/` has 20 test files and
-  820 tests.
+- **49 more faults put in on purpose**, every one of them caught. `src/site/` had 20 test files and
+  820 tests by then.
 - **In Chrome, Firefox and Safari's engine**, on the built page: everything in the line about three
   browsers above, again; a theme chosen at nine moments of a ringing note; a mouse held at five
   heights of one key; and anything cut off by its own box, at 130% and at 85%, at four sizes. That
@@ -798,6 +801,36 @@ How it was checked:
   Firefox's own to press it in Firefox. Each struck it once. A tap on a touch screen strikes once in
   Chrome and in Safari's engine.
 - **Not verified.** The same as before, and: a key asked for by name in Safari.
+
+### Part 4 — a last look, at those fixes and at these notes (25 Dec 2026)
+
+Two more reviewers, one for the code and one for the words, and a second reader for each. All eight
+of their findings stood.
+
+- **A pen and a hand.** Somebody drawing on the pad with a pen, whose hand then came down on it, had
+  the line stop where the pen was, and a key held with a pen went out in the same way. The fix above
+  for a lift the page is never told of had brought it in: a finger that is the first on the glass
+  was taken for the only thing there, and a browser calls a pen and a hand each the first of its
+  kind. The kind is asked now (`gone` in `src/site/press.ts`).
+- **What was written down.** Four sentences in these notes, one in §43u, three in the pull request
+  and one comment. The one most worth putting right said that two quick presses turn the small
+  snake round. They only stop ending its game.
+
+Running the older faults again over the changed files found a line that nothing needed any more.
+The hero's strings looked up the theme's colour once a second, and since the third look they are
+told when it changes. The line is gone, and a test holds what it was careful about: the browser is
+not asked what a style works out to every time a picture is drawn.
+
+How it was checked:
+
+- **16 more faults put in on purpose**, every one of them caught. `src/site/` has 20 test files and
+  823 tests.
+- **A pen and a touch, on the built page**, sent through the browser's own input. In Chrome the pen
+  drew from 40 to 400 across the pad and a hand landed when it was at 200: the line stopped at 200
+  before, and goes to 400 now. The second reader found the same in Firefox, before and after.
+- **The strings, in Chrome, Firefox and Safari's engine:** each theme chosen while they moved, the
+  nine moments of a ringing note again, and a visitor's own colours, moving and still.
+- **Not verified.** A real pen, and a pen in Safari.
 
 ## Summary — what changed, and why a visitor will notice
 

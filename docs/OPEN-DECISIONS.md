@@ -2799,7 +2799,7 @@ It is built on a follow-up branch, `landing/part4-snake-and-polish`, which is a 
 of the three being merged. The fix had one choice inside it, which is 43m. A polish pass on the same
 branch, at a phone's size, a tablet's and a desktop's, left thirteen more, in two tables of their
 own after 43m: 43n to 43s, and then 43t to 43z, which came from looking at the page in the light
-theme, before the app has arrived, and from the addresses that lead to it. Two more reviews of that
+theme, before the app has arrived, and from the addresses that lead to it. Three more looks at that
 branch, on 25 Dec, left no new letter. What they found is fixed, apart from what 43i and the list at
 the end of this section say was left. Where a fix was a choice Evan may want back, or made something
 written here untrue, the paragraph it belongs to says so with that date.
@@ -3194,9 +3194,10 @@ key", which on a desktop can be read as a key on the keyboard, and the letter ke
 (each key on the page is a button: press it, or Tab to it and press Enter or Space). It is Evan's
 sentence and was not touched. **Added 25 Dec 2026:** a key could be asked for by its name and still
 not play. Chrome tells the page about such a press the way a mouse would, and there it did. Firefox
-tells it only that the button was clicked, and the keys were listening for a finger. They play there
-now (`isByName` in `src/site/press.ts`). It was tried by having Windows' own accessibility service
-press "Play E" in Chrome, and Firefox's own press it in Firefox. Safari has not been tried.
+sends it a touch and a mouse click, and none of the pointer events the keys were listening for. They
+play there now (`isByName` in `src/site/press.ts`). It was tried by having Windows' own
+accessibility service press "Play E" in Chrome, and Firefox's own press it in Firefox. Safari has
+not been tried.
 
 **43v, the synth's file.** The synth is a file of its own (22 kB, 7 compressed), and the front page
 asks for it when a toy is first played and not before (`src/site/homeSynth.ts`). Two things in that
