@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FILM_N, WAVELENGTHS } from '../gpu/bubbles'
-import { bubblePoint, filmAt, SAG } from './bubblePaint'
+import { bakeBubble, bubblePoint, filmAt, SAG } from './bubblePaint'
 
 /**
  * The front door's bubbles, held to what a soap film does rather than to the code that draws them.
@@ -95,5 +95,139 @@ describe('a point on a bubble', () => {
       [300, 380, 450, 520, 690, 840].map((film) => bubblePoint(film, 0.5, 0.1)!.slice(0, 3).join()),
     )
     expect(seen.size).toBe(6)
+  })
+})
+
+/* ── the whole picture ──────────────────────────────────────────────────────────────────── */
+
+/**
+ * ⚠️ A DIFFERENT KIND OF TEST FROM THE ONES ABOVE, ON PURPOSE. `bakeBubble` is `bubblePoint`
+ * unrolled so that a picture costs a look-up a pixel instead of a call: the geometry is kept, and
+ * the sine is read from a table. So what it is held to is `bubblePoint` itself, which shares
+ * none of that — the Lab's `filmColour`, three real sines, a pixel at a time. The optics are held
+ * above; this holds that the fast way is still the same picture.
+ */
+
+/** a picture `size` pixels square, baked into a clear sheet */
+function baked(film: number, size: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(size * size * 4)
+  bakeBubble(film, size, out)
+  return out
+}
+
+/** the middle of pixel `i` of `size`, measured from the picture's middle in bubble radii */
+const middleOf = (i: number, size: number) => (i + 0.5 - size / 2) / (size / 2)
+
+/** thin, thick, the six on the front door, and the two ends a film is ever drawn at */
+const FILMS = [0, 12, 300, 380, 450, 520, 690, 840, 1260]
+
+describe.each([112, 31, 8])('a picture baked %i pixels square', (size) => {
+  it('is the point-by-point sum at the middle of every pixel, to one part in 255', () => {
+    let asked = 0
+    let exact = 0
+    let worst = 0
+    let where = ''
+    let stray = ''
+    for (const film of FILMS) {
+      const out = baked(film, size)
+      for (let j = 0; j < size; j++)
+        for (let i = 0; i < size; i++) {
+          const at = (j * size + i) * 4
+          const p = bubblePoint(film, middleOf(i, size), middleOf(j, size))
+          if (!p) {
+            /* outside the bubble: nothing was written at all */
+            if (out[at] || out[at + 1] || out[at + 2] || out[at + 3]) stray = `${film}nm ${i},${j}`
+            continue
+          }
+          for (let c = 0; c < 3; c++) {
+            const d = Math.abs(out[at + c] - p[c])
+            asked++
+            if (d === 0) exact++
+            if (d > worst) {
+              worst = d
+              where = `${film}nm at ${i},${j} channel ${c}: ${out[at + c]} for ${p[c]}`
+            }
+          }
+        }
+    }
+    expect(stray, 'a pixel outside the bubble was written').toBe('')
+    expect(worst, where).toBeLessThanOrEqual(1)
+    /* a sweep that looked at nothing would also report no difference */
+    expect(asked).toBeGreaterThan(FILMS.length * 3 * 0.7 * size * size)
+    /* and nearly every channel is not merely close but the same number: 98 in 100, measured. One
+       that was off everywhere by one would be a different table, not a rounding */
+    expect(exact / asked).toBeGreaterThan(0.95)
+  })
+
+  it('is as solid as the film says, and fades only in its last pixel', () => {
+    const out = baked(450, size)
+    const half = size / 2
+    let inside = 0
+    let faded = 0
+    for (let j = 0; j < size; j++)
+      for (let i = 0; i < size; i++) {
+        const dx = middleOf(i, size)
+        const dy = middleOf(j, size)
+        const p = bubblePoint(450, dx, dy)
+        if (!p) continue
+        const got = out[(j * size + i) * 4 + 3]
+        const full = Math.round(255 * p[3])
+        /* how many pixels this one's middle is from the rim */
+        const fromRim = (1 - Math.hypot(dx, dy)) * half
+        if (fromRim >= 1) {
+          inside++
+          expect(got, `${i},${j}`).toBe(full)
+        } else {
+          /* the last pixel: less solid than the film there, so the edge is not a staircase */
+          expect(got, `${i},${j}`).toBeLessThanOrEqual(full)
+          if (got < full) faded++
+        }
+      }
+    expect(inside).toBeGreaterThan(0)
+    expect(faded).toBeGreaterThan(0)
+    /* and how solid it is has nothing to do with the film */
+    const other = baked(840, size)
+    for (let at = 3; at < out.length; at += 4) expect(other[at]).toBe(out[at])
+  })
+
+  it('writes every pixel inside the bubble, whatever the film', () => {
+    /* a channel is never drawn darker than 70, so a written pixel cannot be mistaken for a
+       clear one — which is how the first case above knows nothing strayed outside */
+    for (const film of FILMS) {
+      const out = baked(film, size)
+      for (let j = 0; j < size; j++)
+        for (let i = 0; i < size; i++) {
+          if (!bubblePoint(film, middleOf(i, size), middleOf(j, size))) continue
+          const at = (j * size + i) * 4
+          expect(
+            Math.min(out[at], out[at + 1], out[at + 2]),
+            `${film}nm ${i},${j}`,
+          ).toBeGreaterThanOrEqual(70)
+        }
+    }
+  })
+
+  it('is the same picture whatever was baked before it', () => {
+    const first = baked(520, size)
+    baked(300, size)
+    baked(1260, size)
+    expect(baked(520, size)).toEqual(first)
+    /* and a different film is a different picture */
+    expect(baked(526, size)).not.toEqual(first)
+  })
+
+  it('is the same on the left as on the right', () => {
+    const out = baked(690, size)
+    for (let j = 0; j < size; j++)
+      for (let i = 0; i < size / 2; i++) {
+        const a = (j * size + i) * 4
+        const b = (j * size + (size - 1 - i)) * 4
+        expect([out[a], out[a + 1], out[a + 2], out[a + 3]], `${i},${j}`).toEqual([
+          out[b],
+          out[b + 1],
+          out[b + 2],
+          out[b + 3],
+        ])
+      }
   })
 })

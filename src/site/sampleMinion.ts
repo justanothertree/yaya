@@ -87,8 +87,8 @@ export const SAMPLE_MINION: Drawing = {
  * ⚠️ COPIED, AND TWO OF THE THREE ARE HELD TO THE SOURCE BY A TEST. The rig (src/pets/rig.ts) is
  * what measures a creature and decides what each of its layers does, and it comes with the stroke
  * painter, which is fetched on its own (HomeMinion.tsx has why). The front door needs three of
- * its answers before it arrives: how wide this creature is for its height, what its moving
- * layers do, and how far a pose reaches past its box. They are below as plain numbers and
+ * its answers before it arrives: how wide this creature is for its height, what its four
+ * moving layers do, and how far a pose reaches past its box. They are below as plain numbers and
  * words. showcase.test.ts asks the rig for the first two again, so if a tail is retuned to swish,
  * or the sample is redrawn a different shape, a test says so and the page does not go on quietly
  * saying something the rig no longer does. The third needs a real canvas to ask, so it is a
@@ -100,7 +100,7 @@ export const SAMPLE_RATIO = 0.9258626580116158
 
 /**
  * The box the sample is drawn in when it is `size` tall: what `petBox` answers, for a creature
- * taller than it is wide. Every coat is the same shape, so the same box.
+ * taller than it is wide. Every coat and every rubbed-out part is the same shape, so the same box.
  */
 export const sampleBox = (size: number): { w: number; h: number } => ({
   w: Math.round(size * SAMPLE_RATIO),
@@ -110,7 +110,7 @@ export const sampleBox = (size: number): { w: number; h: number } => ({
 /**
  * How far past its own box the sample's poses reach, as a share of that box: the answer `poseRoom`
  * gives for it, to the last digit. Asked in the Browser pane on 23 Dec 2026, and it is one answer
- * for every coat.
+ * for all 48 pictures three coats and four switches can make (the page shows eighteen of them).
  *
  * ⚠️ THE ONE NUMBER HERE NO TEST CAN ASK FOR. `poseRoom` measures with a real canvas, and the
  * test runner has none: there it answers nought. So this is a measurement with a date on it, and
@@ -118,11 +118,11 @@ export const sampleBox = (size: number): { w: number; h: number } => ({
  *
  * ⚠️ IT IS ONLY USED UNTIL THE REAL ANSWER IS IN. A creature that is not drawn yet still has to
  * take up exactly the room it will need, or the page moves when it arrives. With these digits the
- * padding is the same to the pixel before and after, at every size from 12 to 400 (to three
- * places it was a pixel out at nineteen of those sizes, the smallest of them 187). Once a
- * creature is drawn, the measured number is what pads it. So if the rig is retuned and this goes
- * stale, the cost is a pixel or two of movement the first time a creature appears — never a
- * wrong picture, and never a creature hanging out of its box.
+ * padding is the same to the pixel before and after, at every size from 12 to 400 (asked of all
+ * 48 pictures; to three places it was a pixel out at nineteen of those sizes, the smallest of
+ * them 187). Once a creature is drawn, the measured number is what pads it. So if the rig is
+ * retuned and this goes stale, the cost is a pixel or two of movement the first time a creature
+ * appears — never a wrong picture, and never a creature hanging out of its box.
  */
 export const SAMPLE_ROOM = { x: 0.10692586403181117, y: 0.07709981597344268 }
 
@@ -131,7 +131,7 @@ export const paddingFor = (box: { w: number; h: number }, room: { x: number; y: 
   `${Math.round(box.h * room.y)}px ${Math.round(box.w * room.x)}px`
 
 /**
- * What each of the sample's layers does, in the rig's own words (`PART_DOES`): the four whose
+ * What each layer worth a switch does, in the rig's own words (`PART_DOES`): the four whose
  * motion can be seen at the size the front door draws them.
  */
 export const SAMPLE_DOES = {
@@ -140,6 +140,19 @@ export const SAMPLE_DOES = {
   ear: 'twitches',
   eye: 'blinks',
 } as const
+
+/**
+ * How tall the sample is drawn on a sheet of paper `paper` css pixels wide, beside its switches.
+ *
+ * A share of the paper, between a size at which its eye can still be seen to blink and the size
+ * it has when there is room to spare. The share is what leaves the longest switch its one line on
+ * the narrowest sheets the page makes — measured in the pane, see MinionParts.tsx. Before the
+ * paper has been measured there is nothing to take a share of, and it is the full size.
+ */
+export const MINION_SMALL = 84
+export const MINION_BIG = 124
+export const minionSize = (paper: number): number =>
+  paper > 0 ? Math.max(MINION_SMALL, Math.min(MINION_BIG, Math.round(paper * 0.38))) : MINION_BIG
 
 /**
  * The same creature in other colours — the friends it meets in the park.
@@ -181,4 +194,35 @@ export function withLayers(d: Drawing, keep: readonly string[]): Drawing {
     ...d,
     strokes: d.strokes.filter((s) => on.has(d.layers?.[s.l ?? 0] ?? '')),
   }
+}
+
+/**
+ * The sample with some of its layers drawn in invisible ink — what the front door's "press a
+ * part" toy shows when a part has been rubbed out.
+ *
+ * ⚠️ HIDDEN, NOT REMOVED, and the difference is the whole creature jumping. A minion is cropped to
+ * its own ink (`pictureBox` in src/pets/rig.ts), so taking the tail's strokes away would re-crop
+ * the picture and everything left would shift and grow at the moment you pressed. Ink at alpha 0
+ * keeps the box, keeps the rig, and draws nothing.
+ *
+ * ⚠️ AND REMEMBERED, because every new drawing object is measured from scratch: `poseRoom` walks
+ * every stance of a creature it has not seen, which is the most expensive thing the front door
+ * does (inTurn.ts has the figures). Four parts are sixteen pictures; each is built once and
+ * handed back after that, so each is measured once.
+ */
+const HIDDEN = new WeakMap<Drawing, Map<string, Drawing>>()
+export function hideLayers(d: Drawing, hidden: readonly string[]): Drawing {
+  if (!hidden.length) return d
+  const key = [...hidden].sort().join('|')
+  let made = HIDDEN.get(d)
+  if (!made) HIDDEN.set(d, (made = new Map()))
+  const had = made.get(key)
+  if (had) return had
+  const off = new Set(hidden)
+  const next: Drawing = {
+    ...d,
+    strokes: d.strokes.map((s) => (off.has(d.layers?.[s.l ?? 0] ?? '') ? { ...s, a: 0 } : s)),
+  }
+  made.set(key, next)
+  return next
 }

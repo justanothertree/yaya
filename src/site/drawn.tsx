@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { paintDrawing } from '../draw/strokes'
 import { PetView } from '../pets/PetView'
 import { poseRoom } from '../pets/paint'
 import { petBox } from '../pets/rig'
 import { useMotionReduced } from '../ui/useMotion'
-import type { MinionProps } from './HomeMinion'
-import { paddingFor, SAMPLE_MINION } from './sampleMinion'
+import { MinionWaiting, type MinionProps } from './HomeMinion'
+import { inTurn } from './inTurn'
+import { hideLayers, paddingFor, SAMPLE_MINION, SAMPLE_ROOM } from './sampleMinion'
 import { SAMPLE_PARK } from './samplePark'
 import { useOnScreen } from './useOnScreen'
 
@@ -27,13 +28,19 @@ import { useOnScreen } from './useOnScreen'
  * this one and the ones it shares with the paint room and the corner pet
  * (docs/2026-12-22-landing-front-door.md has their sizes).
  *
- * Nothing here is imported by name from anywhere but a test. HomeMinion.tsx and HomeParkArt.tsx
- * each ask for it with `import('./drawn')`, and landing.boundary.test.ts holds that those two are
- * the only way in.
+ * Nothing here is imported by name from anywhere but a test. HomeMinion.tsx, HomeParkArt.tsx and
+ * MinionParts.tsx each ask for it with `import('./drawn')`, and landing.boundary.test.ts holds
+ * that those three are the only way in.
  */
 
 /**
  * A minion on the front door, drawn by the same code that draws every other one.
+ *
+ * ⚠️ IT WAITS TWICE, AND LOOKS THE SAME BOTH TIMES. Until this file arrives, HomeMinion.tsx shows
+ * an empty box of the creature's size with the creature's name. Once it is here the box is still
+ * empty, because mounting a `PetView` measures its creature (see inTurn.ts for the numbers) and
+ * that is not something to do in the middle of drawing a page: the creature is drawn into the box
+ * when its turn comes. A screen reader is told one thing the whole way through.
  *
  * ⚠️ STILL WHEN IT SHOULD BE. `PetView` paints one frame and lets go of its loop at zero energy,
  * so that is what reduced motion gets, and what a creature three sections off the screen gets:
@@ -58,23 +65,33 @@ export function DrawnMinion({
   const still = useMotionReduced()
   const box = useRef<HTMLSpanElement>(null)
   const seen = useOnScreen(box)
+  /* drawn yet? Not on the first render: see the note above, and inTurn.ts */
+  const [awake, setAwake] = useState(false)
+  useEffect(() => inTurn(() => setAwake(true)), [])
+  const size2d = useMemo(() => petBox(art, size), [art, size])
   /* the same sum PetView makes for its own margin: the room a pose needs, on this creature at
-     this size. `poseRoom` remembers its answer per drawing, so this is a lookup after the first. */
-  const padding = useMemo(() => paddingFor(petBox(art, size), poseRoom(art)), [art, size])
+     this size. `poseRoom` remembers its answer per drawing, so this is a lookup once PetView has
+     asked — and it is not asked at all until then. */
+  const room = awake ? poseRoom(art) : SAMPLE_ROOM
+  const name = label ?? `${art.name}, a sample minion`
   return (
     <span
       ref={box}
       className={'home-minion' + (className ? ' ' + className : '')}
-      style={{ padding }}
+      style={{ padding: paddingFor(size2d, room) }}
     >
-      <PetView
-        art={art}
-        size={size}
-        facing={facing}
-        energy={still || !seen ? 0 : 1}
-        watch={watch && !still ? 'hover' : undefined}
-        label={label ?? `${art.name}, a sample minion`}
-      />
+      {awake ? (
+        <PetView
+          art={art}
+          size={size}
+          facing={facing}
+          energy={still || !seen ? 0 : 1}
+          watch={watch && !still ? 'hover' : undefined}
+          label={name}
+        />
+      ) : (
+        <MinionWaiting w={size2d.w} h={size2d.h} name={name} />
+      )}
     </span>
   )
 }
@@ -114,5 +131,32 @@ export function ParkGround({ canvas }: { canvas: RefObject<HTMLCanvasElement | n
     ro?.observe(c)
     return () => ro?.disconnect()
   }, [canvas])
+  return null
+}
+
+/**
+ * The sample with each of `next` rubbed out, measured before anybody asks to see it. Draws
+ * nothing.
+ *
+ * ⚠️ THE NEXT PICTURE IS MEASURED BEFORE IT IS ASKED FOR. Every combination of parts is a drawing
+ * the painter has not seen, and measuring one is the 15 to 23ms described in inTurn.ts — paid,
+ * without this, between a press and anything on screen changing. So the pictures one press away
+ * from the one showing take their turns in the background while it is being looked at, and only
+ * then: a toy nobody scrolls to costs nothing.
+ */
+export function MeasureAhead({
+  next,
+  seen,
+}: {
+  /** for each picture one press away, the layers rubbed out in it */
+  next: readonly (readonly string[])[]
+  /** whether the sheet is on screen, which is the only time a press can be coming */
+  seen: boolean
+}) {
+  useEffect(() => {
+    if (!seen) return
+    const undo = next.map((off) => inTurn(() => void poseRoom(hideLayers(SAMPLE_MINION, off))))
+    return () => undo.forEach((take) => take())
+  }, [next, seen])
   return null
 }
