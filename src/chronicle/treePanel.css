@@ -1,9 +1,228 @@
-/* ── the Tree of Life: one branch's own panel ───────────────────────────────────────────────────────
+/* ── the Tree of Life: one branch's own panel, and how the list and the outline read ─────────────────
  *
  * Imported by TreeInspector.tsx, so it arrives with the room and a build without the tree does not
  * carry it. The panel's frame, its rows of fields and its badges are in index.css (search it for
- * "the Tree of Life"); the picture, the list and touch sizes are in tree.css.
+ * "the Tree of Life"); the picture, the list's boxes and touch sizes are in tree.css.
+ *
+ * ⚠️ THIS SHEET COMES BEFORE tree.css, so a rule here that changes one from there names the room as
+ * well (`.tree …`) rather than relying on being last.
  */
+
+/* ── the small drawings (TreeMarks.tsx) ──────────────────────────────────────────────────────────
+ *
+ * ⚠️ THE SEASONS ARE MIXED THE WAY THE PICTURE MIXES THEM (tree.css on #604, OPEN-DECISIONS §47a and
+ * §48e), so a branch is one colour in the tree and beside its name. Everything is `currentColor`,
+ * so a drawing is recoloured by its `color` alone. A high-contrast theme does not do that by
+ * itself: it leaves an <svg>'s colour as the page set it, so it is named at the end of this part.
+ */
+.tree-mark,
+.tree-caret {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tree-mark .is-solid {
+  fill: currentColor;
+}
+.tree-mark.is-summer {
+  color: color-mix(in srgb, var(--accent) 88%, var(--text) 12%);
+}
+.tree-mark.is-spring {
+  color: color-mix(in srgb, var(--accent) 56%, var(--muted) 44%);
+}
+.tree-mark.is-autumn {
+  color: color-mix(in srgb, #cf8f3d 74%, var(--text) 26%);
+}
+.tree-mark.is-winter {
+  color: color-mix(in srgb, var(--muted) 80%, var(--text) 20%);
+}
+.tree-mark.is-pot {
+  color: color-mix(in srgb, #9c6244 64%, var(--text) 36%);
+  stroke-width: 0.6;
+}
+.tree-caret {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.8;
+  transition: transform 0.15s ease;
+}
+.tree-caret.is-open {
+  transform: rotate(90deg);
+}
+
+/* ── the list: lines with a rule down each branch's own, not a hundred boxes ── */
+.tree-branches {
+  display: grid;
+  gap: 0.35rem;
+}
+.tree-branches-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+.tree-branches-head .btn {
+  min-height: 32px;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.85rem;
+}
+.tree .tree-bed {
+  gap: 0.45rem;
+  padding-left: 6px;
+}
+.tree .tree-list {
+  gap: 1px;
+}
+.tree .tree-list .tree-item {
+  gap: 0 0.45rem;
+  padding: 0.15rem 0.5rem 0.15rem 2px;
+  border-color: transparent;
+}
+/* the rule runs from under the arrow that closes what it is beside */
+.tree .tree-list .tree-list {
+  margin: 1px 0 0 14px;
+  padding-left: 4px;
+  border-left: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
+}
+@media (hover: hover) {
+  .tree .tree-list .tree-item:not(.is-on):hover {
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+  }
+}
+.tree .tree-item.is-on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: none;
+}
+.tree .tree-list .tree-twisty {
+  margin: 0;
+  min-height: 24px;
+}
+/* a name gets two lines before it is cut, and a word is only broken when it is longer than one */
+.tree .tree-list .tree-item-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-width: 92px;
+  overflow-wrap: break-word;
+  white-space: normal;
+  line-height: 1.25;
+}
+.tree-item.is-away .tree-item-name {
+  color: var(--muted);
+}
+.tree-item.is-away .tree-mark {
+  opacity: 0.6;
+}
+/* most branches are Private and hold little: what is Open, and what holds something, stands out */
+.tree-count {
+  color: var(--text);
+  font-weight: 600;
+}
+/* small text, so the accent is deepened: as it comes it is 3.3 to 1 on the light theme's white */
+.tree-open,
+.tree .tree-badge.is-open {
+  color: color-mix(in srgb, var(--accent) 55%, var(--text) 45%);
+}
+.tree-open {
+  font-weight: 600;
+}
+@media (min-width: 641px) and (pointer: fine) {
+  .tree .tree-list .tree-item {
+    min-height: 34px;
+  }
+}
+
+/* ── the outline: the same list, for reading rather than for finding your way ── */
+.tree .is-outline .tree-list .tree-item {
+  /* a name here takes as many lines as it needs: the arrow, the leaf and the count are beside its
+     first, not halfway down it */
+  align-items: flex-start;
+  padding-block: 0.3rem;
+}
+.tree .is-outline .tree-list .tree-twisty {
+  align-self: flex-start;
+}
+.tree .is-outline .tree-list .tree-mark {
+  margin-top: 4px;
+}
+.tree .is-outline .tree-list .tree-item-meta {
+  line-height: 24px;
+}
+.tree .is-outline .tree-list .tree-item-name {
+  line-height: 24px;
+}
+.tree .is-outline .tree-list .tree-item-name {
+  display: block;
+  font-weight: 600;
+}
+.tree .is-outline .tree-item-more {
+  /* under the name, past the arrow and the leaf */
+  padding-left: calc(24px + 16px + 0.9rem);
+}
+/* tree.css makes the arrow a thumb's width and gives 4px of it back; the line under it follows */
+@media (max-width: 640px), (pointer: coarse) {
+  .tree .tree-list .tree-twisty {
+    margin-right: -4px;
+  }
+  .tree .is-outline .tree-item-more {
+    padding-left: calc(28px + 16px + 0.9rem);
+  }
+}
+
+/* a high-contrast theme draws the borders that were clear, which put a box back round every line,
+   and takes the tint off the one that is open: so the lines give up theirs, and the open one is
+   filled, as the picked line of any list is. Asking not to be recoloured is asked for everything
+   inside it, so the quiet text in it is named too, and so is the keyboard's ring */
+@media (forced-colors: active) {
+  .tree .tree-mark {
+    color: CanvasText;
+  }
+  .tree .tree-list .tree-item {
+    border-color: Canvas;
+  }
+  .tree .tree-list .tree-item.is-on,
+  .tree .tree-item.is-on {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .tree .tree-item.is-on * {
+    color: HighlightText;
+  }
+  .tree .tree-node:focus-visible > .tree-item.is-on {
+    outline-color: CanvasText;
+  }
+}
+
+/* ── the fields: the site's own type and corners, and an edge that can be seen in every theme ── */
+.tree input:not([type='radio'], [type='checkbox']),
+.tree select,
+.tree textarea {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid color-mix(in srgb, var(--muted) 80%, transparent);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+}
+.tree textarea {
+  line-height: 1.4;
+}
+.tree ::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.tree-find input {
+  min-height: 36px;
+}
 
 /* ── the panel within reach of the list ──────────────────────────────────────────────────────────
  *
@@ -33,8 +252,9 @@
     z-index: 2;
     align-self: flex-start;
     min-height: 44px;
-    border-color: var(--border-strong, var(--border));
+    border: 1px solid var(--muted);
     background: var(--panel);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
     color: var(--text);
   }
   .tree .tree-inspector {
@@ -56,6 +276,128 @@
   .tree .tree-body.is-outline .tree-side > .tree-inspector {
     max-height: calc(100vh - var(--nav-h, 56px) - var(--dock-h, 0px) - 1rem);
     overflow-y: auto;
+  }
+}
+
+/* ── the panel: where the branch is and what it is for, then its parts, a line between each ── */
+.tree .tree-inspector {
+  gap: 0.7rem;
+  padding: 0.8rem;
+}
+.tree-about {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.tree-path {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.tree-path button {
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.tree-path button:hover {
+  color: var(--text);
+}
+.tree .tree-about .tree-inspector-name {
+  margin: 0;
+  font-size: 1.3rem;
+  line-height: 1.2;
+}
+.tree-season {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.tree-words {
+  margin: 0.15rem 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.tree-part,
+.tree .tree-about + .tree-filed {
+  padding-top: 0.7rem;
+  border-top: 1px solid color-mix(in srgb, var(--muted) 25%, transparent);
+}
+.tree-part {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.tree .tree-part h4,
+.tree .tree-filed h4 {
+  margin: 0;
+}
+.tree-part > .btn,
+.tree-fold-in > .btn {
+  justify-self: start;
+}
+.tree-inside {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tree-inside li {
+  max-width: 100%;
+}
+.tree-inside .btn {
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0.25rem 0.7rem;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+/* the parts that are one line until they are pressed: closer together, and the whole line presses */
+.tree-part.is-fold {
+  gap: 0;
+  padding-top: 0;
+}
+.tree-part.is-fold + .is-fold {
+  margin-top: -0.7rem;
+}
+.tree-fold button {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.tree-fold-in {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+  padding: 0.2rem 0 0.8rem;
+}
+.tree-fold-in[hidden] {
+  display: none;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .tree-fold button,
+  .tree-path button {
+    min-height: 44px;
   }
 }
 
@@ -93,6 +435,9 @@
   flex: 1 1 0;
   min-width: 120px;
   overflow-wrap: anywhere;
+}
+.tree-filed-what .tree-kind {
+  display: block;
 }
 .tree-filed-what .tree-badge {
   margin-left: 0.35rem;

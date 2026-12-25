@@ -44,6 +44,9 @@ const row = (name: string) =>
   rows().find((r) => r.querySelector('.tree-filed-name')?.textContent === name)!
 const button = (name: string | RegExp) =>
   within(filed()).getByRole('button', { name }) as HTMLButtonElement
+/** open one of the panel's three folded parts */
+const unfold = (title: string) =>
+  fireEvent.click(within(panel()).getByRole('button', { name: title }))
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))))
 /** a press from the keyboard: the button has the focus, and goes grey or goes away under it */
 const press = async (el: HTMLElement) => {
@@ -131,6 +134,7 @@ describe('the list and the questions agree about what is filed', () => {
   it('and so does Drop', async () => {
     put('activity', guitar, 'Work')
     await open('Work')
+    unfold('Put it away')
     fireEvent.click(within(panel()).getByRole('button', { name: 'Drop' }))
     fireEvent.click(within(panel()).getByRole('button', { name: 'Drop it' }))
     await within(panel()).findByText(

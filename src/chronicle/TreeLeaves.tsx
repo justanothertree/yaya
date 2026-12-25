@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { fileThing, isWhy } from './branchCloud'
 import { fileTargets, hiddenHere, type BranchNode, type ChronicleBranch } from './branches'
 import type { FiledLeaf } from './treeFiled'
+import { useLand } from './treeLand'
 import { KIND_MANY, KIND_SAYS, type Leaf } from './treeWords'
 
 /** rows shown at once: the panel's other sections are under this list, and a phone scrolls past it */
@@ -31,8 +32,7 @@ type Ask = { leaf: FiledLeaf; from: string | null; to: string | null; opens: boo
  * went carries "Put it back".
  *
  * ⚠️ EVERY PRESS HERE GREYS OR REMOVES THE BUTTON THAT WAS PRESSED, and a browser then puts the
- * keyboard at the top of the page. `land` says where it goes instead, and `[data-land]` marks the
- * places. Somebody who has gone elsewhere on the page meanwhile is left where they are.
+ * keyboard at the top of the page. `land` says where it goes instead (treeLand.ts).
  */
 export function TreeLeaves({
   rows,
@@ -66,7 +66,7 @@ export function TreeLeaves({
     text: string
     back: Omit<Ask, 'opens'> | null
   } | null>(null)
-  const [land, setLand] = useState<{ at: string } | null>(null)
+  const land = useLand(root, 'head', true)
 
   const targets = useMemo(
     () => fileTargets(rows as ChronicleBranch[]).filter((t) => t.id !== node.id),
@@ -78,26 +78,13 @@ export function TreeLeaves({
   const locked = busy || panelBusy || ask != null
   const chosen = targets.find((t) => t.id === to)
 
-  useEffect(() => {
-    const list = root.current
-    if (!land || !list) return
-    /* ⚠️ AROUND THE LIST IS NOT ELSEWHERE. Safari does not focus a button that is clicked: the
-       focus goes to the nearest thing around it that takes one, which here is the page's <main>.
-       Asked only whether it was the body, that read as somebody who had moved on (WebKit, 24 Dec) */
-    const on = document.activeElement
-    if (on && !on.contains(list) && !list.contains(on)) return
-    const spots = [...list.querySelectorAll<HTMLElement>('[data-land]')]
-    const spot = spots.find((el) => el.dataset.land === land.at)
-    ;(spot ?? spots.find((el) => el.dataset.land === 'head'))?.focus()
-  }, [land])
-
   const spotFor = (leaf: FiledLeaf, dest: string | null) =>
     `${keyOf(leaf)}/${dest == null ? 'unfile' : 'move'}`
 
   const question = (q: Ask) => {
     setMoving(null)
     setAsk(q)
-    setLand({ at: 'ask' })
+    land('ask')
   }
 
   /**
@@ -138,7 +125,7 @@ export function TreeLeaves({
     /* a refusal reloads too: it means this list and the account no longer agree */
     await onChanged()
     setBusy(false)
-    setLand({ at: isWhy(r) ? spotFor(leaf, dest) : 'head' })
+    land(isWhy(r) ? spotFor(leaf, dest) : 'head')
   }
 
   const went = (leaf: FiledLeaf, dest: string | null) =>
@@ -153,7 +140,7 @@ export function TreeLeaves({
   const stop = (at: string) => {
     setMoving(null)
     setAsk(null)
-    setLand({ at })
+    land(at)
   }
   const onEscape = (at: string) => (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || busy) return
@@ -267,7 +254,7 @@ export function TreeLeaves({
                         setSay(null)
                         setTo('')
                         setMoving(moving === k ? null : k)
-                        if (moving !== k) setLand({ at: 'to' })
+                        if (moving !== k) land('to')
                       }}
                     >
                       Move
@@ -330,8 +317,7 @@ export function TreeLeaves({
           className="btn btn-ghost"
           onClick={() => {
             /* the last press takes the button away, so the keyboard goes to the first new row */
-            if (listed.length <= shown + FILED_PAGE)
-              setLand({ at: `${keyOf(listed[shown])}/unfile` })
+            if (listed.length <= shown + FILED_PAGE) land(`${keyOf(listed[shown])}/unfile`)
             setShown((n) => n + FILED_PAGE)
           }}
         >

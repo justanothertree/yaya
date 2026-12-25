@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from 'react'
 import type { BranchNode, Filed } from './branches'
+import { Caret, PotMark, SeasonMark } from './TreeMarks'
 import { shutAbove, treeKey, typeAhead, visibleOrder, type Found } from './treeNav'
 import { SEASON_SAYS } from './treeWords'
 import type { Season } from './vitality'
@@ -140,6 +141,9 @@ export function TreeBranches({
     setCursor(id)
     item(id)?.focus()
   }
+  /* what a closed list would leave: only the branches on the trunk */
+  const parents = useMemo(() => nodes.filter((n) => n.children.length > 0), [nodes])
+  const allShut = parents.every((n) => shut.has(n.id))
   const toggle = (id: string, open: boolean) =>
     setShut((s) => {
       const next = new Set(s)
@@ -241,9 +245,22 @@ export function TreeBranches({
 
   return (
     <div className="tree-branches">
-      <h3 id={`${ids}-list`} ref={headRef} tabIndex={-1}>
-        Your branches
-      </h3>
+      <div className="tree-branches-head">
+        <h3 id={`${ids}-list`} ref={headRef} tabIndex={-1}>
+          Your branches
+        </h3>
+        {nodes.length >= FIND_FROM && parents.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            /* a search shows what it found, closed or not */
+            disabled={searching}
+            onClick={() => setShut(new Set(allShut ? [] : parents.map((n) => n.id)))}
+          >
+            {allShut ? 'Open all' : 'Close all'}
+          </button>
+        )}
+      </div>
       <button
         type="button"
         className={'tree-item tree-bed' + (picked === '' ? ' is-on' : '')}
@@ -252,11 +269,9 @@ export function TreeBranches({
         onFocus={(e) => onCursor(keyboardHere(e.currentTarget) ? '' : null)}
         onBlur={onBlur}
       >
+        <PotMark />
         <span className="tree-item-name">Root Bed</span>
-        <span className="tree-item-meta">
-          {bed}
-          <span className="sr-only"> not filed</span>
-        </span>
+        <span className="tree-item-meta">{bed} not filed</span>
       </button>
       {nodes.length >= FIND_FROM && (
         <div className="tree-find">
@@ -356,7 +371,12 @@ const BranchRow = memo(function BranchRow({
   return (
     <div
       id={id}
-      className={'tree-item' + (on ? ' is-on' : '') + (lit === 'above' ? ' is-above' : '')}
+      className={
+        'tree-item' +
+        (on ? ' is-on' : '') +
+        (lit === 'above' ? ' is-above' : '') +
+        (n.archived ? ' is-away' : '')
+      }
       onClick={() => onPick(n.id)}
     >
       {/* the mouse's way to open and close; the keyboard's is Right and Left */}
@@ -369,14 +389,15 @@ const BranchRow = memo(function BranchRow({
           onToggle(n.id, !open)
         }}
       >
-        {kids ? (open ? '▾' : '▸') : ''}
+        {kids && <Caret open={open} />}
       </span>
+      <SeasonMark season={season} />
       <span className="tree-item-name">{n.name}</span>
       <span className="tree-item-meta">
-        {count}
+        <span className={count ? 'tree-count' : undefined}>{count}</span>
         <span className="sr-only"> filed</span>
         {' · '}
-        {n.hidden ? 'Private' : 'Open'}
+        {n.hidden ? 'Private' : <span className="tree-open">Open</span>}
         {n.archived ? ' · Archived' : ''}
         {!outline && <span className="sr-only">. {SEASON_SAYS[season]}</span>}
       </span>

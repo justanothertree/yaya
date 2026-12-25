@@ -25,6 +25,9 @@ const item = (name: string) =>
   )!
 const treeitem = (name: string) => item(name).closest<HTMLElement>('[role="treeitem"]')!
 const inspector = () => screen.getByRole('region', { name: /./ })
+/** open one of the panel's three folded parts */
+const unfold = (title: string) =>
+  fireEvent.click(within(inspector()).getByRole('button', { name: title }))
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))))
 
 const mount = async () => {
@@ -105,6 +108,7 @@ describe('the rules, said before anything is pressed', () => {
   it('a rename that would clash is greyed with the server’s sentence', async () => {
     await mount()
     await pick('Work')
+    unfold('Name and words')
     const box = within(inspector()).getByLabelText('Name') as HTMLInputElement
     fireEvent.change(box, { target: { value: 'music' } })
     expect(
@@ -161,6 +165,7 @@ describe('words on a branch', () => {
   it('chips up to twenty, with a counter, and each one removable by name', async () => {
     await mount()
     await pick('Work')
+    unfold('Name and words')
     const keywords = within(inspector()).getByLabelText('Keywords', {
       selector: 'input',
     }) as HTMLInputElement
@@ -247,6 +252,7 @@ describe('growing and dropping', () => {
   it('a drop asks once, then sends focus back to the list', async () => {
     await mount()
     await pick('Music')
+    unfold('Put it away')
     fireEvent.click(within(inspector()).getByRole('button', { name: 'Drop' }))
     expect(within(inspector()).getByText(/^Drop Music\?/)).toBeTruthy()
     fireEvent.click(within(inspector()).getByRole('button', { name: 'Drop it' }))
@@ -258,6 +264,7 @@ describe('growing and dropping', () => {
   it('a branch with branches inside cannot be dropped, and says why', async () => {
     await mount()
     await pick('Family')
+    unfold('Put it away')
     const drop = within(inspector()).getByRole('button', { name: 'Drop' }) as HTMLButtonElement
     expect(drop.disabled).toBe(true)
     expect(document.getElementById(drop.getAttribute('aria-describedby')!)!.textContent).toBe(
@@ -271,6 +278,7 @@ describe('a branch’s name goes nowhere but the account', () => {
     const title = document.title
     await mount()
     await pick('Kids')
+    unfold('Name and words')
     fireEvent.change(within(inspector()).getByLabelText('Name'), {
       target: { value: 'Secret garden' },
     })
