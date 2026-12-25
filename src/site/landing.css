@@ -1,0 +1,448 @@
+/* ─ the front door, second pass ───────────────────────────────────────────────────────────────
+   Everything the signed-out landing page adds on top of index.css lives here, in a file of its
+   own, for two reasons that are both about being able to check it:
+
+   ⚠️ A TEST READS THIS FILE. landing.css.test.ts parses these rules and holds them to the 320px
+   contract — nothing here may ask for a column, a width or a flex-basis a narrow phone cannot
+   give — which it can only do for a stylesheet small enough to be about one page.
+
+   ⚠️ AND THE RULES IT OVERRIDES ARE NAMED BY A LONGER SELECTOR, never by coming later. index.css
+   is imported first today; a rule that only wins because of the order two files were bundled in
+   is a rule that loses the day somebody moves an import. `.home-page .home-h1` beats `.home-h1`
+   wherever it lands.
+
+   Units: the root font-size is fluid, so `rem` is type and rhythm here and never a measurement.
+   Anything that has to be a real size — a tap target, a floor under a flexible column — is px. */
+
+/* ─ hero ─────────────────────────────────────────────────────────────────────────────────── */
+
+/* ⚠️ THE STATEMENT WAS THE SIZE OF A SUBHEADING. At 2.55rem and 24 characters a line it sat in
+   the top-left corner of a 1440px screen like a caption, with the right half of the first screen
+   empty. It is the one sentence every visitor reads, so it is set like one. */
+.home-page .home-h1 {
+  font-size: clamp(1.85rem, 1.05rem + 3.3vw, 3.35rem);
+  line-height: 1.04;
+  letter-spacing: -0.028em;
+  max-width: 17ch;
+}
+.home-page .home-lede {
+  max-width: 46ch;
+  font-size: 1.06rem;
+  line-height: 1.6;
+}
+
+/* what is in here, in one line of plain words — text, not links: the doors are the showcase */
+.hero-inside {
+  margin: 0.85rem 0 0;
+  max-width: 46ch;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.hero-inside strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+/* ⚠️ THREE BUTTONS, ONE SIZE. `.btn` sets no font-size, so a <button> wearing it takes the
+   browser's own 13.33px and an <a> wearing it inherits the page's — "Get in touch" stood a third
+   taller than the two buttons beside it. In a row that is the first thing a visitor is asked to
+   press, they are one size. */
+.home-page .home-cta .btn {
+  font-size: 0.92rem;
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+/* ⚠️ THE ORDER ON A PHONE, AND WHY IT IS SAFE. index.css put the toy before the paragraph there
+   (measured at 375: the lede pushed the keys below the fold) by giving every child of the hero
+   an explicit `order`, and noted that it was safe only because nothing in the paragraph takes
+   focus. That rule is kept exactly, with one more child and the buttons moved up:
+
+     name · heading · buttons · keys · visualiser · paragraph · "in here"
+
+   The buttons are before the toys in the document now (see Hero in EvanCook.tsx), so they are
+   before them here too, and only the two paragraphs — which nothing can tab to — are moved.
+   Reading down the screen and pressing Tab visit the same things in the same order. */
+@media (max-width: 40rem) {
+  .home-page .home-cta {
+    order: 3;
+    margin-top: 0.85rem;
+  }
+  .home-page .hero-play {
+    order: 4;
+  }
+  .home-page .hero-seen {
+    order: 5;
+  }
+  .home-page .home-lede {
+    order: 6;
+    font-size: 0.95rem;
+  }
+  .home-page .hero-inside {
+    order: 7;
+    font-size: 0.86rem;
+  }
+}
+
+/* ⚠️ TWO COLUMNS ONCE THERE IS ROOM. Words and buttons on the left, the instrument on the right,
+   so the first screen is a sentence and something to press side by side instead of a narrow
+   column with a blank half beside it — and the buttons are level with the keys rather than a
+   screen below them. The visualiser runs under both as one wide band: it is what the keys above
+   it sound like, so it reads along the bottom of the pair like a caption.
+
+   Left column, right column, then the band — the same order as the document, so the same order
+   as the Tab key. */
+@media (min-width: 62rem) {
+  .home-page .home-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    /* the first and last rows share what is left over, which centres the words beside the toy */
+    grid-template-rows: minmax(0, 1fr) auto auto auto auto auto minmax(0, 1fr) auto;
+    column-gap: clamp(1.5rem, 3.2vw, 3.75rem);
+    align-items: start;
+  }
+  .home-page .home-eyebrow {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .home-page .home-h1 {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .home-page .home-lede {
+    grid-column: 1;
+    grid-row: 4;
+  }
+  .home-page .hero-inside {
+    grid-column: 1;
+    grid-row: 5;
+  }
+  .home-page .home-cta {
+    grid-column: 1;
+    grid-row: 6;
+    margin-top: 1.35rem;
+  }
+  /* the column sets its width now — the 44rem cap was for a toy alone in a wide page */
+  .home-page .hero-play {
+    grid-column: 2;
+    grid-row: 1 / span 7;
+    margin: 0;
+    max-width: none;
+  }
+  .home-page .hero-seen {
+    grid-column: 1 / -1;
+    grid-row: 8;
+    max-width: none;
+    margin-top: 1.25rem;
+    display: grid;
+    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+    column-gap: clamp(1.5rem, 3.2vw, 3.75rem);
+    align-items: center;
+    --tile-art-h: 132px;
+  }
+  .home-page .hero-seen-line {
+    margin-top: 0;
+    font-size: 0.92rem;
+    max-width: 52ch;
+  }
+}
+
+/* ─ the showcase ─────────────────────────────────────────────────────────────────────────── */
+
+/* ⚠️ THE SECTION HEADING WAS QUIETER THAN THE THINGS UNDER IT. 1.25rem above a full-width
+   drawing pad reads as a label on a drawer. This is the second most important line on the page:
+   it is where "See my work" lands. */
+.home-page .demos > .section-title {
+  font-size: clamp(1.45rem, 1.1rem + 1.4vw, 2.05rem);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.home-page .demos-lede {
+  max-width: 62ch;
+  font-size: 0.95rem;
+}
+
+/* ⚠️ THE ONE BOXED THING IN THE SHOWCASE, ON PURPOSE. index.css is right that the demos are bands
+   and not tiles — a border round every one made the page a form. The same argument run the other
+   way is why this has one: when nothing else is boxed, a box means "look here first", which is
+   exactly what a feature is. The hero does the identical thing with its toy. */
+.lp-feature {
+  margin-top: 1.6rem;
+  padding: clamp(1rem, 0.6rem + 1.8vw, 1.9rem);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--surface);
+  min-width: 0;
+}
+.lp-loop {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+  background:
+    radial-gradient(
+      120% 90% at 0% 0%,
+      color-mix(in srgb, var(--accent) 11%, transparent),
+      transparent 62%
+    ),
+    var(--surface);
+}
+.lp-labf {
+  background:
+    radial-gradient(
+      120% 90% at 100% 0%,
+      color-mix(in srgb, #7c8cff 12%, transparent),
+      transparent 62%
+    ),
+    var(--surface);
+}
+
+.lp-eyebrow {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.lp-title {
+  margin: 0.35rem 0 0.4rem;
+  font-size: clamp(1.25rem, 1rem + 1.25vw, 1.85rem);
+  line-height: 1.12;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+.lp-lead {
+  margin: 0;
+  max-width: 58ch;
+  font-size: 0.98rem;
+  line-height: 1.6;
+}
+
+/* ─ the three steps ──────────────────────────────────────────────────────────────────────── */
+
+/* one column until three will fit with room to read — and the arrow between them turns with it */
+.lp-steps {
+  list-style: none;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 54rem) {
+  .lp-steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(1rem, 2vw, 1.75rem);
+  }
+}
+.lp-step {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.lp-step-words {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+/* ⚠️ BETWEEN A PHONE AND THREE COLUMNS, A STEP IS A ROW. Measured at 820px: in one column each
+   step's picture was 705px wide and 441px tall with a 124px creature in the middle of it — three
+   screens of scrolling to read three sentences. So from where a picture and a paragraph fit side
+   by side, a step is its picture on the left and its words beside it. */
+@media (min-width: 36rem) and (max-width: 53.99rem) {
+  .lp-step {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    column-gap: clamp(1rem, 3vw, 1.6rem);
+    align-items: center;
+  }
+  .lp-step-words > .lp-step-title {
+    margin-top: 0;
+  }
+}
+.lp-step-art {
+  border-radius: var(--r-md, 12px);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  aspect-ratio: 1.6;
+  position: relative;
+  background: var(--b1);
+}
+.lp-step-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.8rem 0 0.25rem;
+  font-size: 1.05rem;
+  line-height: 1.25;
+}
+/* the number is the order, so it is drawn like one and not like an icon */
+.lp-step-n {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.55em;
+  height: 1.55em;
+  border-radius: 50%;
+  font-size: 0.82em;
+  font-weight: 800;
+  color: var(--btn-text);
+  background: var(--accent);
+}
+.lp-step-line {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+.lp-note {
+  margin: 0.45rem 0 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--text);
+}
+/* the door sits on the bottom edge of its step, so three doors line up whatever the copy above */
+.lp-step-words > .demo-foot {
+  margin-top: auto;
+  padding-top: 0.55rem;
+}
+/* ⚠️ A DOOR IS AT LEAST A FINGERTIP WITH A MOUSE AS WELL. index.css gives these links 40px on a
+   phone or under a finger and leaves them a line of text otherwise — 21px, measured at 820 and at
+   1440, under the 24px WCAG 2.5.8 asks of a target. Padding and not `min-height`, on purpose: a
+   min-height here would outrank the 40px one and take it away from the phone. */
+.home-page .demo-go {
+  padding-block: 3px;
+}
+
+/* ─ step 1: the creature, and what each of its layers is called ───────────────────────────── */
+.lp-sheet {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.5rem, 3%, 1.25rem);
+  padding: 0.5rem 0.75rem;
+  /* squared paper, faintly — this is a drawing still on the page it was drawn on */
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--text) 6%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--text) 6%, transparent) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.home-minion {
+  display: inline-flex;
+  flex: none;
+  line-height: 0;
+}
+.lp-parts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  color: var(--muted);
+}
+.lp-parts code {
+  font-family: var(--mono);
+  font-size: 0.95em;
+  font-weight: 700;
+  color: var(--text);
+  padding: 0 0.3em;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+/* ─ steps 2 and 3: the park, and who is in it ─────────────────────────────────────────────── */
+.home-park {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.home-park-ground {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* a creature stands ON its spot: the point given is where its feet are, not its top-left corner */
+.home-park-pet {
+  position: absolute;
+  transform: translate(-50%, -88%);
+  line-height: 0;
+  pointer-events: none;
+}
+
+/* ─ the Lab ──────────────────────────────────────────────────────────────────────────────── */
+.lp-labf {
+  display: grid;
+  gap: 1.1rem;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+}
+/* two columns from where the picture can still be a picture: the same line the steps turn at */
+@media (min-width: 36rem) {
+  .lp-labf {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: clamp(1.25rem, 2.6vw, 2.5rem);
+  }
+}
+.lp-lab-art {
+  min-width: 0;
+  border-radius: var(--r-md, 12px);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  aspect-ratio: 1.9;
+}
+/* ⚠️ ITS OWN NIGHT SKY IN EITHER THEME. A soap film is light thrown back off something nearly
+   clear; on a pale page it is a grey ring. The Lab draws its bubbles on dark for the same reason. */
+.home-lab {
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(130% 110% at 28% 0%, #22305a 0%, #0d1326 68%);
+}
+.home-lab-sky {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.lp-lab-body {
+  min-width: 0;
+}
+.lp-lab-line {
+  margin: 0.5rem 0 0;
+  max-width: 58ch;
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+.lp-lab-body > .lp-note {
+  font-weight: 400;
+  color: var(--muted);
+}
+.lp-lab-body > .demo-foot {
+  margin-top: 0.7rem;
+}
+
+/* ─ the runs ─────────────────────────────────────────────────────────────────────────────── */
+
+/* ⚠️ A HEADING, NOT A LABEL ON A DRAWER. The runs were 0.82rem of muted capitals — quieter than
+   the caption of the demo underneath them — so "On your own" and "With other people", which is
+   the argument of the whole section, was the least visible text in it. */
+.home-page .demo-run-title {
+  font-size: 1.12rem;
+  letter-spacing: -0.005em;
+  text-transform: none;
+  color: var(--text);
+}
+.home-page .demo-run-lead {
+  font-size: 0.9rem;
+}
+/* three classes, so it outranks index.css's `.demo-run:first-of-type` wherever this file lands:
+   the first run no longer follows the lede, it follows two features, and wants the full gap */
+.home-page .demos .demo-run {
+  margin-top: 3rem;
+}

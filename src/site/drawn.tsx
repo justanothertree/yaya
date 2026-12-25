@@ -1,0 +1,118 @@
+import { useEffect, useMemo, useRef, type RefObject } from 'react'
+import { paintDrawing } from '../draw/strokes'
+import { PetView } from '../pets/PetView'
+import { poseRoom } from '../pets/paint'
+import { petBox } from '../pets/rig'
+import { useMotionReduced } from '../ui/useMotion'
+import type { MinionProps } from './HomeMinion'
+import { paddingFor, SAMPLE_MINION } from './sampleMinion'
+import { SAMPLE_PARK } from './samplePark'
+import { useOnScreen } from './useOnScreen'
+
+/**
+ * Everything on the front door that needs the painter, in one file so the page asks once.
+ *
+ * ⚠️ THIS FILE IS FETCHED, NOT SHIPPED. The stroke painter, the rig and `PetView` are what draw
+ * every minion on the site, and since 22 Dec 2026 they are kept out of the first download: the
+ * corner pet that used to bring them is fetched only for somebody who has one out
+ * (docs/OPEN-DECISIONS.md §41), and scripts/boot-graph.test.mjs fails if `PetView` or the painter
+ * is reachable from main.tsx again. The front door draws four creatures and a park with them, all
+ * of it at or below the fold — so the page's words, boxes and buttons go in the first download
+ * and this arrives a moment later, into boxes that are already the right size.
+ *
+ * ⚠️ "A MOMENT LATER" IS NOT "LATER ON". The page asks for this while it is first rendering, and
+ * is painted without waiting for the answer. Nothing holds the request back until the page is
+ * idle: the pictures are part of the page, and the sooner they are asked for the less time there
+ * is to look at an empty box. What the build makes of the one ask is a handful of small files,
+ * this one and the ones it shares with the paint room and the corner pet
+ * (docs/2026-12-22-landing-front-door.md has their sizes).
+ *
+ * Nothing here is imported by name from anywhere but a test. HomeMinion.tsx and HomeParkArt.tsx
+ * each ask for it with `import('./drawn')`, and landing.boundary.test.ts holds that those two are
+ * the only way in.
+ */
+
+/**
+ * A minion on the front door, drawn by the same code that draws every other one.
+ *
+ * ⚠️ STILL WHEN IT SHOULD BE. `PetView` paints one frame and lets go of its loop at zero energy,
+ * so that is what reduced motion gets, and what a creature three sections off the screen gets:
+ * a front page with four of these breathing out of sight is a battery cost for nothing.
+ *
+ * ⚠️ AND ITS BOX IS AS BIG AS ITS BITMAP. `PetView` draws on a canvas wider than the creature, so
+ * a wing has somewhere to swing, and then pulls that canvas back with negative margins to the
+ * size the layout asked for — which is right for a creature walking a park and means that here
+ * its ink hangs a few pixels outside its own box. Measured at 320px: 12px past this wrapper, and
+ * scripts/mobile-audit.js reported it as a spill. The wrapper is padded by exactly that room, so
+ * what is drawn and what is laid out are the same rectangle and nothing beside it can be
+ * overlapped by a wingtip.
+ */
+export function DrawnMinion({
+  art = SAMPLE_MINION,
+  size = 132,
+  facing = 1,
+  label,
+  watch = true,
+  className,
+}: MinionProps) {
+  const still = useMotionReduced()
+  const box = useRef<HTMLSpanElement>(null)
+  const seen = useOnScreen(box)
+  /* the same sum PetView makes for its own margin: the room a pose needs, on this creature at
+     this size. `poseRoom` remembers its answer per drawing, so this is a lookup after the first. */
+  const padding = useMemo(() => paddingFor(petBox(art, size), poseRoom(art)), [art, size])
+  return (
+    <span
+      ref={box}
+      className={'home-minion' + (className ? ' ' + className : '')}
+      style={{ padding }}
+    >
+      <PetView
+        art={art}
+        size={size}
+        facing={facing}
+        energy={still || !seen ? 0 : 1}
+        watch={watch && !still ? 'hover' : undefined}
+        label={label ?? `${art.name}, a sample minion`}
+      />
+    </span>
+  )
+}
+
+/**
+ * The park's ground, painted into the canvas its frame already holds. Draws nothing of its own.
+ *
+ * ⚠️ ONE PAINT, NOT A LOOP. The ground does not move, so it is drawn when this arrives and again
+ * only if the box changes size. Anything alive in the park is a creature placed over it — those
+ * own their own frames, and stop them when nobody is looking.
+ *
+ * ⚠️ THE BITMAP IS THIS FILE'S AND THE BOX IS THE FRAME'S. Setting a canvas's width clears it, so
+ * only the thing that can paint it again may do that. HomeParkArt.tsx measures the box, for the
+ * creatures' sake, and never touches the bitmap.
+ */
+export function ParkGround({ canvas }: { canvas: RefObject<HTMLCanvasElement | null> }) {
+  useEffect(() => {
+    const c = canvas.current
+    if (!c) return
+    const paint = () => {
+      const r = c.getBoundingClientRect()
+      if (r.width < 2 || r.height < 2) return
+      /* capped: a 3x phone would otherwise paint nine times the pixels of a picture this soft */
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      const w = Math.round(r.width * dpr)
+      const h = Math.round(r.height * dpr)
+      if (c.width !== w || c.height !== h) {
+        c.width = w
+        c.height = h
+      }
+      const g = c.getContext('2d')
+      if (g) paintDrawing(g, SAMPLE_PARK, w, h)
+    }
+    paint()
+    /* a ResizeObserver where there is one; the first paint above does not depend on it */
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(paint) : null
+    ro?.observe(c)
+    return () => ro?.disconnect()
+  }, [canvas])
+  return null
+}
