@@ -2843,3 +2843,36 @@ app. It is written in Evan's voice but it is not his sentence, so it is his to r
   home page that works. From another room the router reads an unknown hash as "home", so the link
   may change rooms rather than skip. Not verified, not changed: it needs a look at the router, and
   App.tsx is outside this thread's scope.
+
+---
+
+## 57. A new review or a new pool, saved by somebody who is not an admin (25 Dec 2026)
+
+Josh could not add a review: it appeared and vanished. The database was refusing it, for everybody
+except you. It happened once before, in September. That fix was undone on 3 November by a change to
+the same rule for another reason, and it kept working for you, so nothing showed.
+
+On `fix/a-review-can-be-added`. Not merged, and nothing has been run on the real database.
+
+### 57a. The app stops asking the question that was refused — default taken
+
+A new review is now sent as "add this" and no longer as "add this, or change it if it is there". The
+database only refuses the second kind. So **merging this branch is enough to fix it for Josh**, with
+no change to the database.
+
+### 57b. The rule in the database — needs your yes
+
+The rule itself is still written in the way that refuses. A corrected one is drafted and tested in a
+throwaway database, with a way back. Nobody sees anything they could not see before: three people
+were asked about every review, before and after.
+
+- **Say yes** and it is applied after the merge. It protects anybody whose tab is still running the
+  old version, and anything built later that saves the other way.
+- **Leave it** and the app works, as long as nothing goes back to saving the old way.
+
+I would say yes. The draft is `docs/2026-12-25-new-reviews-and-pools-can-be-saved.DRAFT.sql`.
+
+### 57c. Pools had the same fault — default taken
+
+You asked about reviews. Making a new pool from the same page is refused in the same way, for the
+same reason, so both halves of this cover pools too. Say so if you want the pools half left out.

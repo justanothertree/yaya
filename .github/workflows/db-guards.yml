@@ -5,7 +5,7 @@ name: db guards
 # songs checks, then the phone alerts checks, then the cron log trim checks, then the Lounge presence
 # id checks, then the map compare-and-swap checks and race, then the library body size checks, then
 # the database speed tidy-up checks, then the Chronicle branch checks, then the Snake name-in-any-case
-# checks, against a throwaway local database on every push.
+# checks, then the new review and new pool checks, against a throwaway local database on every push.
 #
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
@@ -699,6 +699,79 @@ jobs:
             echo "::error title=The rollback is not a way back::see above"; exit 1
           fi
           echo "rolled back: submit_score and rename_my_handle are today's again"
+
+      # ⏸ DRAFT, NOT APPLIED: a member who is not an admin can save a new review and a new pool
+      # (docs/2026-12-25-new-reviews-and-pools-can-be-saved.DRAFT.sql, OPEN-DECISIONS §57). Both
+      # tables' SELECT policies ask a function that looks the row up in the table it is being added
+      # to, so an upsert of a NEW row is refused (42501) for everybody but the admin. ⚠️ `db reset`
+      # builds from the 4 Nov dump, which holds both policies as production has them, so TODAY's are
+      # asked first: they must go red for the new saves AND FOR NOTHING ELSE — that is also what
+      # says the plain insert the app sends instead works without the draft. Then the draft, green.
+      # Then wrong versions of it, each made inside the transaction the test rolls back, each red.
+      # Then the rollback, which must give both policies back.
+      - name: Run the new review and new pool checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          D=docs/2026-12-25-new-reviews-and-pools-can-be-saved.DRAFT.sql
+          R=docs/2026-12-25-new-reviews-and-pools-can-be-saved.ROLLBACK.sql
+          T=supabase/tests/new-reviews-and-pools.sql
+          policies() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select polrelid::regclass || ' ' || polname || ' ' || polcmd || ' ' || pg_get_expr(polqual, polrelid) from pg_policy where polname in ('circuit_movies_select', 'pools_select') order by 1"; }
+          before="$(policies)"
+          echo "$before"
+
+          # 1. today's policies: red, for the five new saves and nothing else
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T" > /tmp/nr.out 2>&1; then
+            echo "::error::the new-review test passed today's policies, so it cannot see the bug"; exit 1
+          fi
+          if ! grep -q 'NEW REVIEWS AND POOLS FAILED' /tmp/nr.out; then
+            echo "::error::today's policies went red, but not for that:"; cat /tmp/nr.out; exit 1
+          fi
+          grep -E 'NEW REVIEWS AND POOLS FAILED|^  [A-H] ' /tmp/nr.out
+          refused="$(grep -cE '(A a member could not save a new review|G a member could not save a new pool).*42501' /tmp/nr.out || true)"
+          named="$(grep -cE '(FAILED: |^  )[A-H] ' /tmp/nr.out || true)"
+          if [ "$refused" != "5" ] || [ "$named" != "5" ]; then
+            echo "::error::today's policies should fail exactly the 5 new saves; $refused of them did, and $named checks in all"
+            cat /tmp/nr.out; exit 1
+          fi
+          echo "RED as it should be: today's policies, for the 5 new saves and nothing else"
+
+          # 2. the draft: green
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T"
+
+          # 3. wrong versions of the draft
+          for wrong in no-creator no-member no-rated everybody no-owner; do
+            case "$wrong" in
+              no-creator) t=circuit_movies; from='(created_by = ( SELECT auth.uid() AS uid))'; to=false ;;
+              no-member)  t=circuit_movies; from='circuit_is_member(group_id)'; to=false ;;
+              no-rated)   t=circuit_movies; from='(r.user_id = ( SELECT auth.uid() AS uid))'; to=false ;;
+              everybody)  t=circuit_movies; from='circuit_is_member(group_id)'; to=true ;;
+              no-owner)   t=pools; from='(owner_user_id = ( SELECT auth.uid() AS uid))'; to=false ;;
+            esac
+            sql="do \$w\$ declare v text; w text; begin select pg_get_expr(polqual, polrelid) into v from pg_policy where polrelid = 'public.$t'::regclass and polname = '${t}_select'; w := replace(v, '$from', '$to'); if w = v then raise exception 'NEW REVIEWS PERTURBATION CHANGED NOTHING: %', v; end if; execute 'alter policy ${t}_select on public.$t using (' || w || ')'; end \$w\$;"
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f "$T" > /tmp/nw.out 2>&1; then
+              echo "::error::the new-review test passed a wrong version: $wrong"; exit 1
+            fi
+            if ! grep -q 'NEW REVIEWS AND POOLS FAILED' /tmp/nw.out; then
+              echo "::error::the wrong version '$wrong' went red for some other reason:"; cat /tmp/nw.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -E 'NEW REVIEWS AND POOLS FAILED|^  [A-H] ' /tmp/nw.out
+          done
+          if [ "$(policies)" = "$before" ]; then
+            echo "::error::the draft is not in place after the wrong versions rolled back"; exit 1
+          fi
+
+          # 4. the rollback gives both policies back
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$R"
+          after="$(policies)"
+          if [ "$after" != "$before" ]; then
+            echo "before: $before"; echo "after:  $after"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          echo "rolled back: both SELECT policies are today's again"
 
       - name: Stop the database
         if: always()
