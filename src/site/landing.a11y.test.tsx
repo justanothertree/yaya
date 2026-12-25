@@ -13,26 +13,45 @@
  * ⚠️ `getContext` IS NULL HERE, so every canvas toy on the page returns before it draws or starts
  * a loop. That is the right default for this file — it is not about them — and the one test that
  * is about a loop gives the canvas a context of its own.
+ *
+ * ⚠️ AND THE BROWSER IS ALWAYS IDLE HERE, so a creature is drawn in the render that asks for it.
+ * On the page each one waits for an idle moment first (inTurn.ts), and landing.boot.test.tsx
+ * holds that order; this file is about the document once everything on it has arrived.
  */
-import { cleanup, render, within } from '@testing-library/react'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, within } from '@testing-library/react'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sectionOf } from '../nav/places'
 import { EvanCook, homePanes } from '../sections/EvanCook'
+import { skills, SKILL_NOTES } from '../sections/work'
+import { setMotionReduced } from '../ui/motion'
 import { picturesFetched } from './__fixtures__/pictures'
 import { HomeMinion } from './HomeMinion'
 import { HOME } from './homeContent'
 import { LAB, LOOP } from './showcase'
 import { TRY_THESE } from './tryThese'
 
+/** happy-dom's own, which scrolls nothing: one test below stands in for it and it is put back */
+const realScrollIntoView = Element.prototype.scrollIntoView
+
+/** a browser with nothing else to do: whatever waits for a quiet moment is done at once */
+function alwaysIdle() {
+  vi.stubGlobal('requestIdleCallback', (run: () => void) => {
+    run()
+    return 0
+  })
+}
 /* the page as a visitor has it a second after it is up: its pictures fetched (the second before
    is landing.pictures.test.tsx's) */
 beforeAll(picturesFetched)
-
+beforeEach(alwaysIdle)
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
+  /* the site's own motion switch, which one test below turns on */
+  document.documentElement.removeAttribute('data-motion')
+  Element.prototype.scrollIntoView = realScrollIntoView
 })
 
 /** what a screen reader would call it: its label, or failing that the words inside it */
@@ -69,7 +88,18 @@ const rect = (left: number, top: number, width: number, height: number): DOMRect
 
 /** a 2D context that accepts anything: enough for PetView to draw its frame and carry on */
 const anything: unknown = new Proxy(function () {}, {
-  get: (_t, key) => (key === 'canvas' ? document.createElement('canvas') : anything),
+  get: (_t, key) => {
+    /* a number where one is wanted: `poseRoom` multiplies a transform's fields */
+    if (key === Symbol.toPrimitive) return () => 0
+    if (key === 'canvas') return document.createElement('canvas')
+    if (key === 'createImageData')
+      return (w: number, h: number) => ({
+        width: w,
+        height: h,
+        data: new Uint8ClampedArray(w * h * 4),
+      })
+    return anything
+  },
   set: () => true,
   apply: () => anything,
 })
@@ -229,9 +259,38 @@ describe('the landing page, signed out: links and buttons', () => {
     expect(new Set(said).size).toBe(said.length)
   })
 
+  it('says one picture once: who stands in the park is in the park’s own label', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(rect(28, 40, 264, 165))
+    const { container } = render(<EvanCook />)
+    const art = [...container.querySelectorAll('.lp-feature canvas')]
+    const told = art.filter((c) => !c.closest('[aria-hidden="true"]'))
+    /* what a screen reader is read: a minion, the park, the park with company, and the bubbles */
+    expect(told.length).toBe(4)
+    const unsaid = art.filter((c) => c.closest('[aria-hidden="true"]'))
+    expect(unsaid.length).toBe(3)
+    /* the three left out are the three standing in one park, and that park is still described:
+       its label is the account of them, so nothing has gone missing — it is said once, not four
+       times */
+    const parks = new Set(unsaid.map((c) => c.closest('.home-park')))
+    expect(parks.size).toBe(1)
+    const [park] = [...parks]
+    expect(park).not.toBeNull()
+    const ground = park!.querySelector('canvas.home-park-ground')!
+    expect(told).toContain(ground)
+    expect(ground.getAttribute('aria-label')).toMatch(/three minions/)
+    expect(ground.getAttribute('aria-label')).toMatch(/boss/)
+    /* and nothing that takes the keyboard is in what was hidden */
+    for (const c of unsaid)
+      expect(c.closest('[aria-hidden="true"]')!.querySelector('a, button, [tabindex]')).toBeNull()
+  })
+
   it('sizes who stands in the park from the park, so a boss fits a phone', () => {
     /** how tall each of the three is drawn, as a share of the park's own height */
     const sharesAt = (parkWidth: number) => {
+      /* ⚠️ AGAIN, because the tidying at the end of this function takes every stub away, this
+         one included — and a page left waiting on a real timer keeps the NEXT test's creatures
+         waiting behind it: the queue is one list for the whole page (inTurn.ts). */
+      alwaysIdle()
       /* PetView sizes its canvas only once it has a context to draw with */
       drawable()
       vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
@@ -260,6 +319,110 @@ describe('the landing page, signed out: links and buttons', () => {
   })
 })
 
+describe('“See my work” takes the keyboard where it takes the screen', () => {
+  /** press it, and say how the page was asked to scroll and where the keyboard is afterwards */
+  function press() {
+    const scrolls: { el: Element; how: unknown }[] = []
+    /* happy-dom scrolls nothing; this writes down what was asked of whom */
+    Element.prototype.scrollIntoView = function (this: Element, how?: unknown) {
+      scrolls.push({ el: this, how })
+    }
+    const focused = vi.spyOn(HTMLElement.prototype, 'focus')
+    const { container } = render(<EvanCook />)
+    const button = within(container).getByRole('button', { name: 'See my work' })
+    button.focus()
+    focused.mockClear()
+    fireEvent.click(button)
+    return { container, scrolls, focused }
+  }
+
+  it('moves focus to the heading of what it scrolled to', () => {
+    const { container, scrolls, focused } = press()
+    expect(scrolls.length).toBe(1)
+    expect(scrolls[0].el.id).toBe('projects-showcase')
+    const heading = document.activeElement
+    expect(heading?.tagName).toBe('H2')
+    expect(heading?.textContent).toBe('What I have built')
+    expect(scrolls[0].el.contains(heading)).toBe(true)
+    expect(container.contains(heading)).toBe(true)
+    /* ⚠️ WITHOUT A SCROLL OF ITS OWN. Focus scrolls to what it lands on, at once — which would
+       cut the glide that was just asked for and put the heading wherever the browser liked. */
+    expect(focused).toHaveBeenCalledTimes(1)
+    expect(focused.mock.calls[0][0]).toEqual({ preventScroll: true })
+  })
+
+  it('makes that heading something a script can focus and Tab never stops at', () => {
+    const { container } = render(<EvanCook />)
+    const heading = container.querySelector('#projects-showcase h2')
+    expect(heading?.getAttribute('tabindex')).toBe('-1')
+    /* the only heading on the page that takes focus at all */
+    expect(
+      container.querySelectorAll('h1[tabindex], h2[tabindex], h3[tabindex], h4[tabindex]').length,
+    ).toBe(1)
+  })
+
+  it('glides there, unless the visitor asked for less motion', () => {
+    expect(press().scrolls[0].how).toEqual({ behavior: 'smooth', block: 'start' })
+    cleanup()
+    /* the site's own switch. A behaviour passed by name outranks every stylesheet, so the
+       blanket `scroll-behavior: auto` in index.css never reached this one. */
+    setMotionReduced(true)
+    expect(press().scrolls[0].how).toEqual({ behavior: 'auto', block: 'start' })
+  })
+
+  it('and the same under the system’s setting', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: /prefers-reduced-motion:\s*reduce/.test(q),
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    }))
+    expect(press().scrolls[0].how).toEqual({ behavior: 'auto', block: 'start' })
+  })
+})
+
+describe('pressing a skill says what it was used for, to somebody who cannot see the page', () => {
+  const first = skills[0].items[0]
+  const second = skills[0].items[1]
+
+  it('has two skills with something to say, or this is about nothing', () => {
+    expect(SKILL_NOTES[first]).toBeTruthy()
+    expect(SKILL_NOTES[second]).toBeTruthy()
+    expect(SKILL_NOTES[first]).not.toBe(SKILL_NOTES[second])
+  })
+
+  it('keeps a place for the answer on the page from the start, empty', () => {
+    const { container } = render(<EvanCook />)
+    const live = container.querySelector('.skills-card [aria-live]')
+    /* a region added together with its words is a region no screen reader was listening to */
+    expect(live).not.toBeNull()
+    expect(live!.getAttribute('aria-live')).toBe('polite')
+    expect(live!.textContent).toBe('')
+  })
+
+  it('puts the answer in that same place, and changes it there', () => {
+    const { container } = render(<EvanCook />)
+    const card = container.querySelector('.skills-card') as HTMLElement
+    const live = card.querySelector('[aria-live]')!
+    fireEvent.click(within(card).getByRole('button', { name: first }))
+    expect(live.textContent).toContain(SKILL_NOTES[first])
+    expect(card.querySelector('[aria-live]')).toBe(live)
+    fireEvent.click(within(card).getByRole('button', { name: second }))
+    expect(live.textContent).toContain(SKILL_NOTES[second])
+    expect(live.textContent).not.toContain(SKILL_NOTES[first])
+    expect(card.querySelector('[aria-live]')).toBe(live)
+    /* pressed again it is put away, and the place for it stays */
+    fireEvent.click(within(card).getByRole('button', { name: second }))
+    expect(live.textContent).toBe('')
+    expect(card.querySelector('[aria-live]')).toBe(live)
+    /* and the answer is nowhere else on the page as well, to be read twice */
+    fireEvent.click(within(card).getByRole('button', { name: first }))
+    expect(container.textContent!.split(SKILL_NOTES[first]).length - 1).toBe(1)
+  })
+})
+
 describe('the landing page keeps what is for members off a stranger’s screen', () => {
   const membersOnly = TRY_THESE.filter((t) => t.members)
 
@@ -276,16 +439,66 @@ describe('the landing page keeps what is for members off a stranger’s screen',
     for (const t of membersOnly) expect(inside.container.textContent).toContain(t.title)
   })
 
-  it('reads nothing from this browser to draw its pictures', () => {
-    /* somebody's saved minions and pictures live in localStorage; a stranger at this machine must
-       not be shown them, so the page must not ask */
-    const get = vi.spyOn(localStorage, 'getItem')
-    render(<EvanCook />)
-    const asked = get.mock.calls.map((c) => String(c[0]))
-    /* the control: the spy does see this page read — it asks for the motion preference — so an
-       empty list of saved-work keys is a finding and not a spy that never fired */
-    expect(asked).toContain('reduce_motion_v1')
-    for (const key of asked) expect(key).not.toMatch(/pets|minion|gallery|park_maps|paint_/i)
+  it('reads one thing from this browser, and it is not somebody’s work', () => {
+    /* ⚠️ AN ALLOWLIST, BECAUSE THE LIST OF WHAT A STRANGER MUST NOT BE SHOWN HAS NO END. Saved
+       minions, pictures, maps and songs, the companion, park wins, the name typed for Snake:
+       this used to name five of them by pattern, and every other key got through, along with
+       sessionStorage, IndexedDB and anything read after the first render. What the page MAY
+       read is one key — whether this visitor asked for less motion — so that is what is held,
+       through the first render and through every toy on it being played with.
+
+       landing.boundary.test.ts asks the same of the source; this asks it of the page running. */
+    const MAY_READ = ['reduce_motion_v1']
+    const asked = (store: Storage) => ({
+      get: vi.spyOn(store, 'getItem'),
+      set: vi.spyOn(store, 'setItem'),
+      remove: vi.spyOn(store, 'removeItem'),
+      /* walking the keys is reading all of them */
+      key: vi.spyOn(store, 'key'),
+    })
+    const local = asked(localStorage)
+    const session = asked(sessionStorage)
+    const opened = vi.fn()
+    vi.stubGlobal('indexedDB', { open: opened })
+    const fetched = vi.fn(() => Promise.reject(new Error('the front door asked the network')))
+    vi.stubGlobal('fetch', fetched)
+    const dialled = vi.fn()
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        constructor(url: string) {
+          dialled(url)
+        }
+      },
+    )
+
+    const { container } = render(<EvanCook />)
+    const home = container.querySelector('.home-page')!
+    /* and play with it: a read on a press is a read. Every switch, both buttons under the sky,
+       a skill and a question — not the hero's keys, which fetch the synth (that file's own
+       storage is the boundary test's business, and there is no sound to make here) */
+    const pressed = [
+      ...home.querySelectorAll('.lp-part'),
+      ...home.querySelectorAll('.lp-toy-row button'),
+      home.querySelector('.skill-chip'),
+      home.querySelector('.about-q:not(.is-on)'),
+    ]
+    expect(pressed.length).toBe(8)
+    for (const el of pressed) fireEvent.click(el!)
+
+    const keys = [...new Set(local.get.mock.calls.map((c) => String(c[0])))]
+    /* the control: the spy does see this page read, so a short list is a finding and not a spy
+       that never fired */
+    expect(keys).toContain('reduce_motion_v1')
+    expect(keys.filter((k) => !MAY_READ.includes(k))).toEqual([])
+    expect(local.key).not.toHaveBeenCalled()
+    /* it keeps nothing here either: a stranger's visit leaves this browser as it found it */
+    expect(local.set).not.toHaveBeenCalled()
+    expect(local.remove).not.toHaveBeenCalled()
+    for (const spy of Object.values(session)) expect(spy).not.toHaveBeenCalled()
+    expect(opened).not.toHaveBeenCalled()
+    expect(fetched).not.toHaveBeenCalled()
+    expect(dialled).not.toHaveBeenCalled()
   })
 })
 

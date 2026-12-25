@@ -3,11 +3,12 @@
  * The second before the front door's pictures arrive, the moment they do, and the visit on which
  * they never do.
  *
- * The creatures and the park's ground are in drawn.tsx, which is fetched on its own, not in the
- * first download (HomeMinion.tsx has why). Every other test file here asks for it before its
- * first test (`picturesFetched`) and so sees the page a second after it is up. This is the file
- * about the second before: what a visitor has while the file is on its way, what changes when it
- * lands, and that a fetch which fails costs the pictures and nothing else.
+ * The creatures, the park's ground and the measuring ahead of a press are in drawn.tsx, which is
+ * fetched on its own, not in the first download (HomeMinion.tsx has why). Every other test file
+ * here asks for it before its first test (`picturesFetched`) and so sees the page a second after
+ * it is up. This is the file about the second before: what a visitor has while the file is on its
+ * way, that nothing moves when it lands, and that a fetch which fails costs the pictures and
+ * nothing else.
  *
  * ⚠️ EACH TEST GETS A PAGE THAT HAS NEVER FETCHED ANYTHING. A fetched component is fetched once
  * per page load and remembered, so "before it arrives" can only be seen once in a module's life.
@@ -15,11 +16,11 @@
  * all imported again inside the test, together, so they are one React and not two.
  *
  * ⚠️ THE FILE THAT ARRIVES IS THE REAL ONE. `./drawn` is held at a door this file opens, and then
- * it is the module on disk: nothing about what it draws is stood in for. `poseRoom` is watched,
- * not replaced; the park's painter is only written down, because happy-dom has no canvas to
- * paint on.
+ * it is the module on disk: nothing about what it draws is stood in for. `poseRoom` and
+ * `paintDrawing` are watched, not replaced, in the way landing.boot.test.tsx watches the first:
+ * the park's painter is only written down, because happy-dom has no canvas to paint on.
  *
- * What this cannot say is that a creature's box is the same to the pixel once it is drawn in it,
+ * What this cannot say is that the box is the same to the pixel once a creature is drawn in it,
  * or how long the wait is on a real connection: both were measured in the Browser pane
  * (docs/2026-12-22-landing-front-door.md).
  */
@@ -47,12 +48,14 @@ const door = {
  * and does not forget what a mock's factory answered: written as `vi.mock`, the first test that
  * let the file through settled the question for every test after it. The door stopped holding
  * anything, "never arrives" arrived, and the copy of drawn.tsx that turned up belonged to an
- * earlier test's page.
+ * earlier test's page — measured: two tests red, one on a drawing that was equal to the right
+ * one and was not it.
  *
  * ⚠️ AND ONE ANSWER CAN BE GIVEN FOR THE PAINTER, BECAUSE HERE ITS OWN IS NOUGHT. `poseRoom`
- * measures with a canvas, and with none it says a pose needs no room at all — which is also what
- * a creature that had measured nothing would be padded by. So a test that is about the measured
- * room being the one used sets `door.room` to a number nothing else on the page would arrive at.
+ * measures with a canvas, and with none it says a pose needs no room at all. So a test that is
+ * about the measured room being the one used sets `door.room` to a number nothing else on the
+ * page would arrive at. Without it, a creature padded by the written-down room for ever passed
+ * every test in this file.
  */
 function standAtTheDoor() {
   vi.doMock('./drawn', async () => {
@@ -81,6 +84,7 @@ function standAtTheDoor() {
   })
 }
 
+let idle: Array<() => void> = []
 let tidy: (() => void) | undefined
 
 const box: DOMRect = {
@@ -95,7 +99,7 @@ const box: DOMRect = {
   toJSON: () => ({}),
 }
 
-/** a page load: nothing fetched, and everything on screen */
+/** a page load: nothing fetched, an idle queue run by hand, and everything on screen */
 async function visit({ arrives = true } = {}) {
   vi.resetModules()
   standAtTheDoor()
@@ -106,7 +110,8 @@ async function visit({ arrives = true } = {}) {
   let open!: () => void
   door.wait = new Promise<void>((done) => (open = done))
 
-  /* a box for everything, so the park is measured and the creatures in it are rendered */
+  idle = []
+  vi.stubGlobal('requestIdleCallback', (run: () => void) => idle.push(run))
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(box)
   /* a canvas that can be painted, for the park's ground only: a creature's own painter has
      nothing to draw on here, exactly as in every other file */
@@ -120,9 +125,20 @@ async function visit({ arrives = true } = {}) {
   const rtl = await import('@testing-library/react')
   const { EvanCook } = await import('../sections/EvanCook')
   const { HomeMinion } = await import('./HomeMinion')
+  const { MinionParts } = await import('./MinionParts')
   const sample = await import('./sampleMinion')
   const { SAMPLE_PARK } = await import('./samplePark')
-  tidy = () => rtl.cleanup()
+
+  /** one idle moment passes */
+  const moment = () => rtl.act(() => idle.shift()?.())
+  /** as many as it takes for nothing to be waiting */
+  const settle = () => {
+    for (let n = 0; idle.length && n < 80; n++) moment()
+  }
+  tidy = () => {
+    rtl.cleanup()
+    settle()
+  }
 
   /** the room round the page: what a failure nobody caught would land on */
   class Room extends react.Component<{ children: ReactNode }, { broke: boolean }> {
@@ -139,9 +155,12 @@ async function visit({ arrives = true } = {}) {
     rtl,
     EvanCook,
     HomeMinion,
+    MinionParts,
     Room,
     sample,
     SAMPLE_PARK,
+    moment,
+    settle,
     /** the file lands, or fails to, and React has heard */
     land: () =>
       rtl.act(async () => {
@@ -172,13 +191,12 @@ const room = (c: Element) =>
     (c as HTMLElement).style.height,
     (c.parentElement as HTMLElement).style.padding,
   ].join(' / ')
-const named = (canvases: Element[]) => canvases.map((c) => c.getAttribute('aria-label'))
 
 describe('before the front door’s pictures have been fetched', () => {
   it('everything is there but the drawing: each picture has its box and its name', async () => {
     const { rtl, EvanCook } = await visit()
     const { container } = rtl.render(<EvanCook />)
-    /* the sample beside its layers, and the three who stand in the park */
+    /* the one with switches, and the three who stand in the park */
     const boxes = waiting(container)
     expect(boxes.length).toBe(4)
     for (const c of boxes) {
@@ -193,21 +211,17 @@ describe('before the front door’s pictures have been fetched', () => {
       expect((c.getAttribute('aria-label') ?? '').length).toBeGreaterThan(20)
       expect((c.parentElement as HTMLElement).style.background).not.toBe('')
     }
-    /* and the words, which are what the first download is for */
+    /* and the words and the buttons, which are what the first download is for */
     expect(container.querySelectorAll('h1').length).toBe(1)
-    expect([...container.querySelectorAll('.lp-parts li')].map((li) => li.textContent)).toEqual([
-      'tail wags',
-      'wing flaps',
-      'ear twitches',
-      'eye blinks',
-    ])
+    expect(rtl.screen.getByRole('button', { name: 'wing flaps' })).toBeTruthy()
   })
 
-  it('nothing has been measured or painted', async () => {
+  it('nothing has been measured or painted, and nothing is waiting its turn to be', async () => {
     const { rtl, EvanCook } = await visit()
     rtl.render(<EvanCook />)
     expect(door.measured).toEqual([])
     expect(door.painted).toEqual([])
+    expect(idle.length).toBe(0)
   })
 
   it('a waiting creature takes up the box the rig will give it, at any size', async () => {
@@ -229,40 +243,64 @@ describe('before the front door’s pictures have been fetched', () => {
       expect(boxes[i].style.height, `height at ${size}`).toBe(`${h}px`)
     })
   })
+
+  it('a part can be rubbed out already, and the picture’s name says so', async () => {
+    const { rtl, MinionParts } = await visit()
+    const { container } = rtl.render(<MinionParts />)
+    const wing = rtl.screen.getByRole('button', { name: 'wing flaps' })
+    rtl.fireEvent.click(wing)
+    expect(wing.getAttribute('aria-pressed')).toBe('false')
+    expect(waiting(container).map((c) => c.getAttribute('aria-label'))).toEqual([
+      'A sample minion with no wing',
+    ])
+  })
 })
 
 describe('when the pictures arrive', () => {
-  it('each creature is drawn where one was waiting, under the same name', async () => {
-    const { rtl, EvanCook, sample, land } = await visit()
+  it('nothing moves: every creature is still waiting, in the same box with the same name', async () => {
+    const { rtl, EvanCook, land } = await visit()
     const { container } = rtl.render(<EvanCook />)
-    const names = named(waiting(container))
-    expect(names.length).toBe(4)
+    const before = waiting(container).map((c) => `${c.getAttribute('aria-label')}: ${room(c)}`)
+    expect(before.length).toBe(4)
     await land()
+    /* the file is here, and the creatures have asked for their turns and not had them */
+    expect(idle.length).toBeGreaterThan(0)
+    expect(waiting(container).map((c) => `${c.getAttribute('aria-label')}: ${room(c)}`)).toEqual(
+      before,
+    )
+    expect(drawn(container).length).toBe(0)
+  })
+
+  it('then each creature is drawn in its turn, and is measured only then', async () => {
+    const { rtl, EvanCook, sample, land, settle } = await visit()
+    const { container } = rtl.render(<EvanCook />)
+    await land()
+    expect(door.measured).toEqual([])
+    settle()
     expect(waiting(container).length).toBe(0)
-    expect(named(drawn(container))).toEqual(names)
-    /* and it is only now that anything has been measured */
+    expect(drawn(container).length).toBe(4)
     expect(door.measured).toContain(sample.SAMPLE_MINION)
     expect(door.measured).toContain(sample.SAMPLE_BOSS)
   })
 
   it('and the room round a drawn creature is the one that was measured for it', async () => {
-    /* ⚠️ NOT THE NUMBER IT WAITED IN. `SAMPLE_ROOM` holds the box open until the painter is
-       here; from then on the painter's own answer pads the creature, so a stale constant costs
-       a pixel of movement once and never a wingtip outside its box. */
-    const { rtl, HomeMinion, sample, land } = await visit()
+    /* ⚠️ NOT THE NUMBER IT WAITED IN. `SAMPLE_ROOM` holds the box open until the painter has had
+       its turn; from then on the painter's own answer pads the creature, so a stale constant
+       costs a pixel of movement once and never a wingtip outside its box. */
+    const { rtl, HomeMinion, sample, land, settle } = await visit()
     door.room = { x: 0.31, y: 0.17 }
     const { container } = rtl.render(<HomeMinion size={100} />)
-    const wrap = container.querySelector('.home-minion') as HTMLElement
+    const pad = () => (container.querySelector('.home-minion') as HTMLElement).style.padding
     const { w, h } = petBox(sample.SAMPLE_MINION, 100)
-    /* waiting: the room written down */
-    expect(wrap.style.padding).toBe(
-      `${Math.round(h * sample.SAMPLE_ROOM.y)}px ${Math.round(w * sample.SAMPLE_ROOM.x)}px`,
-    )
+    const written = `${Math.round(h * sample.SAMPLE_ROOM.y)}px ${Math.round(w * sample.SAMPLE_ROOM.x)}px`
+    /* waiting for the file, and then for its turn: the room written down, both times */
+    expect(pad()).toBe(written)
     await land()
+    expect(pad()).toBe(written)
+    settle()
     /* drawn: the room measured, which here is a number only this test could have given */
-    const now = container.querySelector('.home-minion') as HTMLElement
     expect(drawn(container).length).toBe(1)
-    expect(now.style.padding).toBe(`${Math.round(h * 0.17)}px ${Math.round(w * 0.31)}px`)
+    expect(pad()).toBe(`${Math.round(h * 0.17)}px ${Math.round(w * 0.31)}px`)
   })
 
   it('the park’s ground is painted, once for each park, from the sample park', async () => {
@@ -271,6 +309,29 @@ describe('when the pictures arrive', () => {
     expect(door.painted).toEqual([])
     await land()
     expect(door.painted).toEqual([SAMPLE_PARK, SAMPLE_PARK])
+  })
+
+  it('a part rubbed out while it was on its way is rubbed out in the creature that arrives', async () => {
+    const { rtl, MinionParts, sample, land, settle } = await visit()
+    const { container } = rtl.render(<MinionParts />)
+    rtl.fireEvent.click(rtl.screen.getByRole('button', { name: 'wing flaps' }))
+    await land()
+    settle()
+    expect(drawn(container).map((c) => c.getAttribute('aria-label'))).toEqual([
+      'A sample minion with no wing',
+    ])
+    expect(door.measured).toContain(sample.hideLayers(sample.SAMPLE_MINION, ['wing']))
+  })
+
+  it('and the pictures one press away are measured after it, not before', async () => {
+    const { rtl, MinionParts, sample, land, settle } = await visit()
+    rtl.render(<MinionParts />)
+    /* the sheet is on screen from the first moment, and there is nothing yet to measure with */
+    expect(door.measured).toEqual([])
+    await land()
+    settle()
+    for (const name of ['tail', 'wing', 'ear', 'eye'])
+      expect(door.measured, name).toContain(sample.hideLayers(sample.SAMPLE_MINION, [name]))
   })
 })
 
@@ -284,7 +345,6 @@ describe('if the pictures never arrive', () => {
       </Room>,
     )
     const before = waiting(container).map((c) => `${c.getAttribute('aria-label')}: ${room(c)}`)
-    expect(before.length).toBe(4)
     await land()
     /* the fetch did fail, and was heard — or everything below is the page before it tried */
     expect(said).toHaveBeenCalled()
@@ -297,5 +357,20 @@ describe('if the pictures never arrive', () => {
     /* the parks keep their grass and their names */
     expect(container.querySelectorAll('canvas.home-park-ground').length).toBe(2)
     expect(door.painted).toEqual([])
+    /* and nothing is left waiting on a file that is not coming */
+    expect(idle.length).toBe(0)
+  })
+
+  it('and the switches still do what they say', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { rtl, MinionParts, land } = await visit({ arrives: false })
+    const { container } = rtl.render(<MinionParts />)
+    await land()
+    const tail = rtl.screen.getByRole('button', { name: 'tail wags' })
+    rtl.fireEvent.click(tail)
+    expect(tail.getAttribute('aria-pressed')).toBe('false')
+    expect(waiting(container).map((c) => c.getAttribute('aria-label'))).toEqual([
+      'A sample minion with no tail',
+    ])
   })
 })

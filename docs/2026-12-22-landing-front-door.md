@@ -1,6 +1,7 @@
 # The signed-out front door, rebuilt (22 Dec 2026)
 
-Three branches, stacked, none merged and none deployed:
+Three branches, stacked, one pull request each (#586, #593 and #595). They were built and reviewed
+as drafts, and on 24 Dec 2026 Evan gave the word to merge them in that order:
 
 | Part | Branch                        | What it is                                                    |
 | ---- | ----------------------------- | ------------------------------------------------------------- |
@@ -8,8 +9,8 @@ Three branches, stacked, none merged and none deployed:
 | 2    | `landing/part2-live-previews` | The showcase cards become things you can play with            |
 | 3    | `landing/part3-review-pass`   | An independent review, and a fix for everything it found      |
 
-The four choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §43, each with
-the default taken and how to reverse it.
+The twelve choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §43, each
+with the default taken and how to reverse it.
 
 ---
 
@@ -54,7 +55,8 @@ a picture and a door into the room that does it. The pictures are not screenshot
 - Steps 2 and 3 show a small hand-drawn park, stored in the same format a real map is, with three
   minions standing in it: two small ones and a big one, the boss.
 - Step 3 says the one thing a visitor needs before pressing: "Walking in needs an account. Drawing
-  does not."
+  does not." (Part 3 made that "Walking in needs an account, and accounts are by invitation.
+  Drawing is open to everyone.")
 
 **The Lab.** "A room of small things to poke at", with what is actually in it named in ordinary
 words, and a picture of soap bubbles whose colours are worked out by the Lab's own physics rather
@@ -158,9 +160,309 @@ enough to pass the bug it was written for. Both tests were rewritten and then fa
 - **The Lab itself.** Its door is checked by its address and by a test. It was not opened in the
   pane, because the dev build here talks to the real backend.
 
-## Left for Part 3
+## Left for Part 3, and what became of it
 
-- The skill chips in "About me" are 23px tall with a mouse, a pixel under the 24px floor. They are
-  not new, they pass on touch (36px), and they are the only thing the audit still names.
-- "Skip to content" from a room other than home — see OPEN-DECISIONS §43.
-- Contrast ratios, the built bundle's weight, and a second pair of eyes on all of the above.
+- The skill chips in "About me" were 23px tall with a mouse, a pixel under the 24px floor. Fixed in
+  Part 3: they have a floor in pixels.
+- "Skip to content" from a room other than home: still as it was, in OPEN-DECISIONS §43. It is in
+  `src/App.tsx`, which this work does not touch.
+- Contrast ratios, the built bundle's weight, and a second pair of eyes on all of the above: Part 3,
+  below.
+
+## Part 2 — two things on the front door you can play with
+
+Part 1 put the minion loop and the Lab on the page as pictures. Part 2 makes two of those pictures
+answer when they are pressed. Both are the real mechanic at a small size, not an animation of it.
+
+**1. The sample minion's layers are switches.** Step one says a layer called `wing` flaps. The
+four names beside the creature are buttons now: press `wing` and the wing is rubbed out, press it
+again and it is drawn back, flapping. The names are the drawing's own layer names and the verb
+beside each is the rig's (`PART_DOES` in `src/pets/rig.ts`), written down beside the sample and
+held to the rig by a test, so the page cannot show a part the paint room would not move. A
+rubbed-out layer is painted in invisible ink rather than removed:
+a minion is cropped to its own ink, so removing strokes would make what is left jump and grow at
+the moment of the press.
+
+**2. The Lab's bubbles can be blown and popped.** Hold the sky and a bubble grows on your finger;
+let go and it leaves the way your finger was moving; tap one and it bursts. Two buttons under the
+sky do the same for a keyboard, "Blow a bubble" and "Pop one", beside a count of how many are in the
+air, and each says what it did to a screen reader ("Blew a bubble. 7 in the air."). Every frame is
+`stepBubbles` from `src/gpu/bubbles.ts`, the function the Lab's own toy runs, and every colour is
+the Lab's thin-film sum. It is not the Lab's renderer: that one shades each pixel on the graphics
+card, and a front page should not ask a visitor's browser for that before it has shown them
+anything. Both toys carry the `PREVIEW` tag the page's other demos do.
+
+What they cost, and when:
+
+- **Nothing while nobody is looking.** The clock runs only while the sky is on screen.
+- **Nothing at all under reduced motion.** No clock is started. The sky is a picture that changes
+  when it is pressed: a tap sets a bubble down, a tap on a bubble takes it away, and the hint
+  under it says so in words that are true for that visitor.
+- **No new download.** `src/gpu/bubbles.ts` imports nothing, and the page's import walk
+  (`landing.boundary.test.ts`) still finds no package but React and no room behind an account.
+- **A phone can still scroll.** The sky is `touch-action: pan-y`: up and down is the page's.
+
+The walkable park that was sketched for this part was dropped for time. Step three is still a
+picture, and says walking in needs an account, which is true.
+
+## Part 2 — what was verified, and how
+
+**In the Browser pane** (Chromium). The pane fired no animation frames while hidden (0 in 400ms,
+measured again today), so the page's clock was stood in for with a timer, as CLAUDE.md describes.
+
+| Width      | Controls examined | Sideways scroll | Off the edge | Spills | Under 24px                      |
+| ---------- | ----------------- | --------------- | ------------ | ------ | ------------------------------- |
+| 320        | 64                | 0               | 0            | 0      | 0                               |
+| 375, touch | 63                | 0               | 0            | 0      | 0                               |
+| 820, mouse | 63                | 0               | 0            | 0      | 16 (the skill chips, as before) |
+| 1440       | 63                | 0               | 0            | 0      | 0                               |
+
+The checker was made to speak first: a 16px button and a 600px strip put into the row under the
+sky gave 1 too small, 7 spills, 253px of sideways scroll and 12 things off the edge, and all four
+went back to zero when they were taken out. A switch is 36px tall on a touch screen and 28px with
+a mouse; the two buttons under the sky are 36px on a phone and 41px on a laptop.
+
+- Pressing `wing`: the button says it is not pressed, the picture's label reads "A sample minion
+  with no wing", the painted pixels drop from 10,620 to 9,417, and the picture's box is 139 by 144
+  before and after. Pressing it again puts all of it back.
+- Holding the sky at 320: the count goes from 6 to 7 while held and stays 7 once let go, and the
+  lit pixels of the canvas go from 47,194 to 81,639.
+- **With a real keyboard.** Enter on the focused `wing` switch rubs the wing out and leaves the
+  focus where it was; Space draws it back; Tab moves on to `ear`, with a 2px green focus ring.
+- **With less motion asked for**, through the site's own setting (the pane cannot emulate the
+  operating system's): no animation frame was requested anywhere on the page in four seconds, the
+  sky's pixels held still, and the count still went 6, 7, 6, 7, 6 as the sky was tapped, a bubble
+  was tapped, and each button was pressed. The hint read "Tap the sky for a bubble."
+  **Corrected 24 Dec:** that count missed the small snake among the demos. It was there before
+  this work, it runs whenever it is on screen, and it does not hold still for this setting. It
+  was measured on Part 3 and is parked for Evan there, as §43e of `docs/OPEN-DECISIONS.md`.
+- **Found by looking, and fixed.** On a wide screen the sky thinned out to three small bubbles in
+  one corner: a breath was sized in pixels, the sky only refilled below three, and a resize left
+  every bubble where the smaller sky had been. A breath is a share of the sky now, the sky keeps
+  itself at five, and a resize carries every bubble with it. Left alone for half a minute at
+  1440 it held five, spread across the sky.
+- **Found by looking, and fixed.** The four switches read as the labels they used to be. They
+  have a faint edge at rest now, and a dashed one when their layer is rubbed out.
+- **Found by measuring, and fixed.** The verb in a switch ("wags") was 4.25:1 against its panel,
+  under the 4.5 small text needs: muted text had been 4.74:1 there, and the tint that makes a
+  switch look pressable took it under. It is most of the way to the text colour now, about 8:1.
+  With that fixed, every piece of text on the page that is not inside a decorative mock-up was
+  measured in the dark theme: 123 examined, none under what it needs, the lowest 4.74:1.
+- **What a bubble costs to paint**, timed here on a desktop: 1.70ms to bake one bubble's picture
+  and 0.005ms to stamp it once baked. A draining bubble is baked about four times a second.
+
+**Tests** — 53 new, 227 in `src/site` in all:
+
+| File                    | What it holds                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- |
+| `bubbleToy.test.ts`     | A press, a drag, a release, a breath and a pop, each passed through the Lab's own step; a hidden layer  |
+| `landing.live.test.tsx` | Both toys driven as a visitor drives them: finger, keyboard, reduced motion, off screen, and the wiring |
+| `landing.320.test.tsx`  | Added: the toy row wraps, the switches stack, a switch is 32px on a phone, the sky leaves scroll alone  |
+
+Every one was made to fail once: 52 deliberate breakages, 43 in the two toys and 9 in the
+stylesheet, each put back from a copy held in memory. 51 turned a test red at the first asking
+and one did not, which is the last of the five faults all this found, every one of them in the
+tests:
+
+- The test's stand-in for `cancelAnimationFrame` cancelled nothing, so a loop the page had torn
+  down kept painting the drawing it was started with. It read as a wing that never came back.
+- Nothing checked that pressing a switch changes the drawing: the label and the button are words
+  about the picture. A test now reads the opacity the painter is handed for every stroke.
+- happy-dom cannot weigh a media query with a comma in it, and the comma is the point of
+  `(max-width: 40rem), (pointer: coarse)`. That one check reads the stylesheet instead; the real
+  browser measured the size itself.
+- Two assertions were missing: that a dragged bubble is where the finger left it, and that the
+  "Pop one" button with nothing to pop is marked unavailable without being disabled, which would
+  throw a keyboard's focus off it.
+- The count a button speaks could not be told from one that included a bubble still bursting,
+  because the test never pressed a button while one was. It does now.
+
+**Not verified here, and why:**
+
+- **A real finger.** The presses were synthetic pointer events. That a swipe up over the sky
+  scrolls the page is `touch-action: pan-y` doing its job, and is worth one try on a phone.
+- **Firefox and Safari**, for the same reason as Part 1.
+- **The operating system's own reduced-motion setting.** The site's setting was used instead; both
+  go through the same function, and a test counts the animation frames under the system's.
+- **The light and alt themes.** Everything above was looked at in dark, and a first visit in a
+  browser set to light gets the light theme. The same measurement there says the accent-coloured
+  small text is under 4.5:1 in both: the door links, which are not new, and the eyebrows over the
+  two features, which are. Part 3 started there, and fixed it.
+- **A slow phone.** The 1.70ms above is this desktop. A phone several times slower would spend
+  several milliseconds of a 16ms frame on each bake. Part 3 made the bake forty times cheaper.
+
+## Part 3 — an independent review, and a fix for everything real it found
+
+Two reviewers who had not seen the work went over the front door, the page was measured in all
+three themes instead of the one it was built in, and `main` moved underneath it twice. This is
+what that turned up. Every fix has a test that was made to fail once.
+
+**Found by measuring the page in the light and alt themes.** It was built in dark and only ever
+looked at there, and a first visit gets the light theme whenever the visitor's system is light.
+
+- Every small word in the accent colour was too faint: the feature labels and the "Open … →"
+  doors as low as 2.6:1 in light and 2.3:1 in alt, the link in the hero's first sentence 2.95:1.
+  Text that size needs 4.5:1. The page has an ink of its own now, the accent mixed toward the
+  text colour until it passes. The lowest anything on the page reads is 4.52:1 in light, 5.11:1
+  in alt and 4.86:1 in dark (OPEN-DECISIONS §43h).
+- "drag here" on the scratch pad was muted and 55% see-through as well, 2.4:1 to 3.1:1 in every
+  theme. It is solid now, 5.6:1 or better.
+- The name of a part switched off on the minion was 4.0:1 over a ruled line, and the keyboard
+  ring was 2.6:1 against the light theme's tinted panels where a ring needs 3:1. Both fixed.
+- A skill chip was 23px tall in a tablet-width window with a mouse. It has a floor in pixels.
+
+**Found by the reviewers.**
+
+- The site's own "reduce motion" switch emptied two pictures: the profile preview's four looks
+  and the visualiser's rings were hidden until an animation showed them, and the switch cut the
+  animation short. An empty box 799 by 236. They get the still picture now.
+- Printing from the dark theme was near-white words on white paper: 153 of 184 pieces of text
+  under 4.5:1, the headings at 1.15:1. Paper gets the light theme's colours (§43i).
+- "See my work" moved the screen and left the keyboard at the top of the page, and went on
+  gliding for somebody who had asked for less motion. The heading takes the focus now, and the
+  scroll asks first.
+- Pressing a skill told a screen reader "pressed" and nothing else; the park with three minions
+  in it was read out as four pictures; the sky went on being called soap bubbles with none left
+  in it; and two buttons took their finger size from the screen's width, so a tablet in the hand
+  got the mouse's. All four fixed, the last by asking it of every control on the page.
+- A press on the sky that turned out to be the start of a scroll left a bubble behind. It is
+  taken back now.
+- Between a phone and a laptop, at about 600 and 880 wide, the four switches wrapped onto two
+  lines and their sheet cut them off, 8px at the top and 8px at the bottom. The page had been
+  checked at 320, 375, 820 and 1440, and the sheet is at its narrowest in between. The creature
+  takes a share of its sheet now, and the sheet grows instead of cutting.
+- Words: layer names are quoted, since they are words you type; a park is said to be a map before
+  the door says "Make a map"; and accounts are said to be by invitation, which they are.
+- The test that holds the signed-out line could be fooled. It followed what the page imports and
+  checked the names, and one reviewer found 46 modules that touch storage or the network and
+  could have been imported with every assertion green. It now reads each file the page imports
+  for what it does: a reach to this browser's storage or to the network. The whole answer is two
+  entries, the "reduce motion" switch and the retry that fetches the pictures.
+
+**Found by timing it.**
+
+- A bubble's picture cost 1.52ms each time one was needed, about four times a second for a
+  draining bubble. It costs 0.038ms now: where a pixel is never changes, so that is worked out
+  once per size and the colour comes from a table.
+- Measuring a creature for the first time took about 20ms, and the page measured its creatures
+  while it was being drawn. Each now waits its turn for a quiet moment, one at a time, in a box
+  that is already the right size.
+
+**Found when `main` moved.** `main` now keeps the minion painter out of the first download
+(OPEN-DECISIONS §41) and has a test that fails if it comes back. The front door imported the
+painter by name, to draw four creatures and a park, so merged with `main` it put the painter back
+in front of every visitor's first paint and turned that test red. Now the page's boxes, names,
+words and buttons are in the first download and the drawing is fetched a moment later
+(`src/site/drawn.tsx`), into boxes that are already the right size. If it never arrives the page
+is the same page with empty boxes (§43l).
+
+What every visitor downloads before the page can appear, built on one machine with one
+`.env.local`, gzipped size in brackets:
+
+| Build                                  | Script            | Styles           |
+| -------------------------------------- | ----------------- | ---------------- |
+| `main` (277726e5)                      | 309,589 (102,135) | 268,747 (50,298) |
+| All three parts, painter still by name | 365,157 (123,173) | 277,257 (52,160) |
+| Part 1                                 | 322,048 (106,686) | 274,363 (51,480) |
+| Part 2                                 | 327,658 (108,727) | 275,391 (51,653) |
+| Part 3, which is all three             | 329,845 (109,495) | 277,257 (52,160) |
+
+So the whole front door adds 20,256 bytes (7,360 gzipped) of script and 8,510 (1,862) of styles
+to the first download, and fetching the pictures took 35,312 bytes (13,678 gzipped) back out of
+it. The pictures are four small files asked for together, 37,194 bytes (15,536 gzipped) in all:
+the page's own drawing code, `PetView`, the rig, and the stroke painter, which is the same file
+the paint room uses. (On Part 1 alone they are five: a 159-byte piece is split out on its own.)
+
+### Part 3 — what was verified, and how
+
+**Tests.** `src/site/` has 14 test files and 389 tests. They pass together with `main`'s two
+guards, on the first download and on motion, and the whole suite runs before every push. Each new
+test was made to fail once, by a deliberate fault that was then put back: 41, 63, 37 and 29 in
+the four commits of the review, and 97 in the fetched pictures across the three branches. Six
+were not caught at the first asking:
+
+- One showed a gap that was closed in the same commit. The reduced-motion tests sent only a
+  click, and a sky that also acted on the press passed them.
+- One is held by a different test file from the one that was asked.
+- One is right to pass: `main`'s own guard names two files and not the rig, and the page's own
+  test is what holds the rig out.
+- Three were one gap, found on Part 1 and again on Part 3: nothing could see whether a drawn
+  creature is padded by the room that was measured for it, because the test canvas measures
+  nothing. Both branches have a test for it now, and all three faults turn it red.
+
+One push was refused by the gate, which is the gate working: a new test called the browser's
+reduced-motion query directly, which only `src/ui/motion.ts` may do. It had been checked with the
+landing tests alone, and the rule lives in `scripts/`. Nothing went out, and the call is gone.
+
+**In the Browser pane** (Chromium), on the dev server and on the real built bundle:
+
+- At 320, 375 with touch, 600, 820, 880 and 1440, in all three themes, with
+  `scripts/mobile-audit.js` made to name an injected fault before its zeros were believed. After
+  the pictures were fetched, again at 320 and 375: 63 controls examined, nothing too small, off
+  the edge, clipped or spilling, and no sideways scroll.
+- **The pictures held back for six seconds**, on the built bundle. While they were on their way:
+  four waiting creatures, each with its name and its final size, two parks with their grass and
+  their names, and the four switches. When they arrived: every box, every heading and the height
+  of the page exactly where they were.
+- **The pictures refused**, on the built bundle. After the retries the page still had its four
+  boxes and both parks at the same sizes, one heading, the same height, no error card, and `wing`
+  still pressed and renamed its picture.
+- A creature's box is the same to the pixel before and after it is drawn, at every size from 12
+  to 400 and for all 48 pictures the switches can make: 18,672 of 18,672.
+
+**Not verified here, and why:**
+
+- **Firefox and Safari.** The pane is Chromium.
+- **A real finger, a slow phone, a real screen reader and a real printer.**
+- **The operating system's reduced-motion setting.** The site's own switch was used; both go
+  through one function, and tests count the animation frames under the system's.
+- **How long the pictures take on a real connection, and whether anything visibly shifts.** The
+  pane was hidden while this was measured, and a hidden pane reports no paint times and no layout
+  shifts at all. Positions were compared before and after instead.
+- **One trap worth knowing before measuring motion in the pane again.** The first time a large
+  canvas is read back, the reading differs from every later one, with nothing having moved: both
+  parks and the sky "changed" once, at whatever moment they were first read. Throw the first
+  reading away, and keep a picture that never moves as the control.
+- **The Lab itself.** Not opened in the pane, because the dev build here talks to the real backend.
+
+## Summary — what changed, and why a visitor will notice
+
+Written on the morning of 23 Dec 2026 and corrected on the 24th, not at noon on the 22nd. The work
+was stopped several times when the session ran out of its usage allowance, and each time it was
+picked up again at Evan's word. All three parts were finished and pushed as draft pull requests,
+each stacked on the one before, with nothing merged and nothing deployed. On 24 Dec Evan gave the
+word to merge them in order, and merging is what puts them on evancook.dev.
+
+Somebody arriving signed out will notice six things.
+
+1. **The first screen says what this is.** The headline and the buttons sit above the toys now.
+   Before, the buttons were under them, and on a phone that was two screens down. On anything
+   wider than a phone the sentence under the headline and the line listing what is inside are up
+   there too; a phone keeps both under the toys. (Corrected 25 Dec: this said all of it was above
+   them everywhere.)
+2. **The two best things are no longer missing.** The page never mentioned that you can draw a
+   creature, draw it a park and walk in with friends, or that there is a Lab full of toys. Those
+   are the first two things under the hero now: three numbered steps with a real sample minion
+   and a small hand-drawn park, then the Lab with its bubbles.
+3. **They can play before they sign up for anything.** Press `wing` and the sample minion loses
+   its wing; press it again and it flaps. Hold the sky and blow a soap bubble, flick it away, pop
+   it. Both are the site's real code at a small size, which is the point for a technical reader
+   and simply fun for everybody else.
+4. **It is honest about the door.** Walking the park needs an account, accounts are by
+   invitation, and drawing does not need one. The page says so in one line, and each door says
+   which room it opens.
+5. **A shared link reads properly.** The page's title, description and preview card say one plain
+   thing, the same thing the page says, and a browser with scripts off gets a real front page
+   instead of a blank one.
+6. **It can be read in the light theme.** The small green words were too faint to read
+   comfortably there, and that is the theme a first visit gets whenever the visitor's system is
+   set to light. They pass now, in all three themes.
+
+And four things they should never have to notice: it fits a 320px phone with nothing running off
+the side; every new control works from a keyboard and says what it is to a screen reader; the new
+toys and the creatures hold still for a visitor who has asked for less motion (the small snake
+among the demos, which was there before, does not: §43e); and the page costs a first visit about
+9 kB more than it did, gzipped, because the part that draws is fetched after the words.
+
+Twelve choices are Evan's rather than mine. They are in `docs/OPEN-DECISIONS.md` §43, each with
+the default taken and how to change it.
