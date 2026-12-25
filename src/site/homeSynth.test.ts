@@ -21,6 +21,7 @@
  * that worked says 1 however many imports there were. It is read at 0 and after failures only.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { unheardIn } from './__fixtures__/unheard'
 
 /** let a load that is on its way arrive, and anything nobody handled be reported */
 const settle = async () => {
@@ -174,40 +175,6 @@ describe('something only worth saying to a synth that is here', () => {
 })
 
 describe('a synth file that does not come', () => {
-  /**
-   * Every promise that failed with nobody to hear it, while `during` ran.
-   *
-   * ⚠️ WHOEVER ELSE IS LISTENING IS PUT ASIDE FOR THE DURATION, AND PUT BACK. The last case below
-   * lets one go unheard on purpose, and a runner that hears it too would count it against the
-   * whole file. With this the only ear, what goes unheard is this test's own to judge.
-   */
-  async function unheardIn(during: () => Promise<void>): Promise<unknown[]> {
-    type Ear = (why: unknown) => void
-    /* Node's own event, which is where these are heard. src/ carries no Node types, hence the
-       narrow shape (Investments.admin.test.tsx reaches it the same way). */
-    const { process } = globalThis as unknown as {
-      process: {
-        listeners: (event: string) => Ear[]
-        removeAllListeners: (event: string) => void
-        on: (event: string, ear: Ear) => void
-        off: (event: string, ear: Ear) => void
-      }
-    }
-    const unheard: unknown[] = []
-    const hear: Ear = (why) => void unheard.push(why)
-    const others = process.listeners('unhandledRejection')
-    process.removeAllListeners('unhandledRejection')
-    process.on('unhandledRejection', hear)
-    try {
-      await during()
-      await settle()
-    } finally {
-      process.off('unhandledRejection', hear)
-      for (const other of others) process.on('unhandledRejection', other)
-    }
-    return unheard
-  }
-
   it('is silence and nothing else: no error for each key pressed', async () => {
     const played = vi.fn()
     const unheard = await unheardIn(async () => {
@@ -255,8 +222,44 @@ describe('a synth file that does not come', () => {
         throw new Error('a note that went wrong')
       })
     })
-    expect(unheard.map((why) => (why instanceof Error ? why.message : why))).toEqual([
-      'a note that went wrong',
-    ])
+    expect(unheard).toEqual(['a note that went wrong'])
+  })
+})
+
+describe('a synth that is here and cannot play', () => {
+  /* ⚠️ IT TOOK THE PAGE WITH IT. The synth throws in a browser with no Web Audio, or with it
+     switched off. The first note was asked for on a promise and could hurt nobody. Every one after
+     it was handed straight through, and the note grid asks from inside a React state update, so a
+     quarter of a second after one tap the front page was gone and the error card was in its place
+     (Safari's engine on Windows, and Firefox with the setting off, 25 Dec 2026). */
+  const broken = () => {
+    throw new Error('no Web Audio in this browser')
+  }
+
+  it('never throws at whoever pressed, and the mistake is still heard, once each', async () => {
+    let pressed = 0
+    const unheard = await unheardIn(async () => {
+      const { page } = await visit()
+      page.withSynth(() => {})
+      await settle()
+      expect(() => page.withSynth(broken)).not.toThrow()
+      pressed++
+      expect(() => page.ifSynthHere(broken)).not.toThrow()
+      pressed++
+    })
+    expect(pressed).toBe(2)
+    expect(unheard).toEqual(['no Web Audio in this browser', 'no Web Audio in this browser'])
+  })
+
+  it('and the note after a broken one is played as if nothing had happened', async () => {
+    const heard: string[] = []
+    await unheardIn(async () => {
+      const { page } = await visit()
+      page.withSynth(() => {})
+      await settle()
+      page.withSynth(broken)
+      page.withSynth(() => heard.push('the next one'))
+    })
+    expect(heard).toEqual(['the next one'])
   })
 })

@@ -9,6 +9,7 @@ import {
 import type { InstrumentId } from '../audio/synth'
 import { HomeSequencer, type SeqNote } from './HomeSequencer'
 import { ifSynthHere, withSynth } from './homeSynth'
+import { isByName, isOurs } from './press'
 import { onThemeChange } from './toyInk'
 import { useMotionReduced } from '../ui/useMotion'
 
@@ -83,6 +84,8 @@ const NARROW = '(max-width: 480px)'
  * anybody should find that out. It also forgives someone hammering one key, which they will.
  */
 const INSTRUMENT: InstrumentId = 'marimba'
+/** how long a key stays down when it was pressed by name, with nothing there to lift */
+const TAP_MS = 250
 /** its own part, so the hero never inherits whatever the instrument room was left set to */
 const PART = 'home-hero'
 const FX = { echo: 0.16, echoTime: 0.26, space: 0.3, vibrato: 0, glide: 0, tone: 0.5 }
@@ -105,6 +108,8 @@ export function HeroPlay() {
   const keys = useRef<HTMLDivElement>(null)
   const plucks = useRef<Pluck[]>([])
   const held = useRef<Set<number>>(new Set())
+  /** which key each finger is on, by its pointerId; null for one that has slid off them */
+  const under = useRef<Map<number, number | null>>(new Map())
   const running = useRef(false)
   const visible = useRef(true)
   /** handed out by the draw effect so a key press can wake the loop without owning it */
@@ -216,6 +221,20 @@ export function HeroPlay() {
       ctx.globalAlpha = 1
     }
 
+    /**
+     * Is there anything here to move? Left alone, only where motion is allowed. After a note
+     * somebody played, always, until it has died away.
+     *
+     * ⚠️ ONE QUESTION, ASKED BY EVERYTHING THAT STARTS THE LOOP AND BY THE LOOP ITSELF. Only the
+     * loop used to ask about the note. What started it again asked about motion and nothing
+     * else, so under less motion a string that was ringing as the hero was scrolled away stopped
+     * in the middle of its wave and was still bent when they came back, and nothing drew it
+     * straight until the next press. Less motion turned on while the grid played did it to all
+     * four (found in review, 25 Dec 2026, and the site as it was did the same). Asked here, the
+     * loop runs the note out, draws the strings flat and stops itself.
+     */
+    const lively = () => !still || plucks.current.length > 0
+
     let raf = 0
     const frame = (t: number) => {
       const now = t / 1000
@@ -223,7 +242,7 @@ export function HeroPlay() {
       draw(t)
       /* ⚠️ stops dead when there is nothing moving and nothing to move it. A front page holding a
          rAF open forever is a battery cost paid by everybody who only scrolled past. */
-      const wanted = visible.current && !document.hidden && (!still || plucks.current.length > 0)
+      const wanted = visible.current && !document.hidden && lively()
       if (wanted) raf = requestAnimationFrame(frame)
       else running.current = false
     }
@@ -235,14 +254,14 @@ export function HeroPlay() {
     startRef.current = start
 
     if (size()) {
-      if (still) draw(performance.now())
-      else start()
+      if (lively()) start()
+      else draw(performance.now())
     }
 
     const ro = new ResizeObserver(() => {
       if (!size()) return
       if (still || !running.current) draw(performance.now())
-      if (!still) start()
+      if (lively()) start()
     })
     ro.observe(box)
 
@@ -250,14 +269,14 @@ export function HeroPlay() {
     const io = new IntersectionObserver(
       ([e]) => {
         visible.current = e.isIntersecting
-        if (e.isIntersecting && !still) start()
+        if (e.isIntersecting && lively()) start()
       },
       { threshold: 0 },
     )
     io.observe(box)
 
     const wake = () => {
-      if (!document.hidden && visible.current && !still) start()
+      if (!document.hidden && visible.current && lively()) start()
     }
     document.addEventListener('visibilitychange', wake)
 
@@ -266,10 +285,13 @@ export function HeroPlay() {
      * picture is drawn, and at rest there is one picture: somebody who asked for less motion and
      * then changed theme kept the old theme's strings, and somebody with colours of their own got
      * the site's green, because the app writes those a moment after this has drawn (found in
-     * review, 24 Dec 2026). Strings that are moving read it for themselves within a second.
+     * review, 24 Dec 2026).
+     *
+     * ⚠️ AND SO DO STRINGS THAT ARE. They read it for themselves once a second, and a note that is
+     * dying away under less motion may not have a second left: the theme changed, the last
+     * pictures were drawn in the old colour, and nothing drew another (25 Dec 2026).
      */
     const offTheme = onThemeChange(() => {
-      if (running.current) return
       readAt = -1
       if (size()) draw(performance.now())
     })
@@ -346,11 +368,32 @@ export function HeroPlay() {
   }, [])
 
   const releaseAll = useCallback(() => {
+    under.current.clear()
     for (const i of [...held.current]) release(i)
   }, [release])
 
   /* ⚠️ every held note released on unmount, or navigating away leaves one sounding forever */
   useEffect(() => () => releaseAll(), [releaseAll])
+
+  /**
+   * A finger is off its key: come up, slid on to the next, or taken back by the browser.
+   *
+   * ⚠️ IT LETS GO OF ITS OWN KEY AND NO OTHER, and not even of that while another finger is on it.
+   * There used to be one set of held keys that every finger spoke for. Two fingers down lit one
+   * key, not two. The least movement of either let go of the other's and struck its own again,
+   * so two fingers resting on C and A, with a pixel of wobble, were 37 strikes in a second. And
+   * whichever came up first put out both (found in review, 25 Dec 2026, with two touches in
+   * Chrome; the site as it was did the same). One finger that has the keys and shuts the rest
+   * out would have ended the rattle too, and lost every other note of a quick run, where the
+   * next finger lands before the last has left.
+   */
+  const lifted = (finger: number) => {
+    const was = under.current.get(finger)
+    under.current.delete(finger)
+    if (was != null && !fingered(was)) release(was)
+  }
+  /** is any finger on this key? */
+  const fingered = (i: number) => [...under.current.values()].includes(i)
 
   /**
    * ⚠️ Hit-tested from the POINTER rather than handled per key, because a touch drag captures to
@@ -367,7 +410,9 @@ export function HeroPlay() {
 
   const slide = (e: ReactPointerEvent) => {
     const i = noteUnder(e.clientX, e.clientY)
-    for (const h of [...held.current]) if (h !== i) release(h)
+    if (under.current.get(e.pointerId) === i) return
+    lifted(e.pointerId)
+    under.current.set(e.pointerId, i)
     if (i !== null) play(i)
   }
 
@@ -401,14 +446,33 @@ export function HeroPlay() {
         role="group"
         aria-label="Play a few notes"
         onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId)
+          if (!isOurs(e)) return
+          /* ⚠️ THE FIRST FINGER ON THE GLASS IS THE ONLY ONE THERE, so whatever is still held is held
+             by nobody: its lift was one the page was never told of. That finger comes back with a
+             new number, so nothing of its own would ever let the key go, and it stayed lit and
+             silent until the page was left. A mouse's press is always a first. Paint's map keeps
+             the same rule (src/sections/PaintRoom.tsx, onDown). */
+          if (e.isPrimary) releaseAll()
           slide(e)
+          /* so that a slide off the end of the row still ends here. An enhancement: the note has
+             been played, and a pointer the browser will not capture must not undo it. */
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId)
+          } catch {
+            /* a synthetic or already-released pointer */
+          }
         }}
         onPointerMove={(e) => {
+          /* only a finger that came down here. A mouse dragged in from somewhere else is not held
+             by this row, so its release happens somewhere else and the key it lit stays lit. */
+          if (!under.current.has(e.pointerId)) return
+          /* and one that is moving with nothing pressed has let go, whatever the page was told */
           if (e.buttons & 1) slide(e)
+          else lifted(e.pointerId)
         }}
-        onPointerUp={releaseAll}
-        onPointerCancel={releaseAll}
+        onPointerUp={(e) => lifted(e.pointerId)}
+        onPointerCancel={(e) => lifted(e.pointerId)}
+        onLostPointerCapture={(e) => lifted(e.pointerId)}
       >
         {NOTES.slice(0, count).map((_, i) => (
           <button
@@ -427,7 +491,21 @@ export function HeroPlay() {
             onKeyUp={(e) => {
               if (e.key === 'Enter' || e.key === ' ') release(i)
             }}
-            onBlur={() => release(i)}
+            /* the keyboard has gone somewhere else with the key still down. Not while a finger or
+               the mouse is on it: Safari takes the keyboard off a button as it is pressed, and
+               that put the note out as it was struck. */
+            onBlur={() => {
+              if (!fingered(i)) release(i)
+            }}
+            /* ⚠️ AND A PRESS WITH NO POINTER BEHIND IT, which is what Firefox sends for somebody who
+               asks for a key by its name ("Play high C", with a screen reader or by voice). The keys
+               had names to be asked for by, and there they did nothing (found in review, 25 Dec
+               2026). */
+            onClick={(e) => {
+              if (!isByName(e)) return
+              play(i)
+              window.setTimeout(() => release(i), TAP_MS)
+            }}
           >
             <span aria-hidden>{NAMES[i]}</span>
           </button>

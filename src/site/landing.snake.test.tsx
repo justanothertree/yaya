@@ -33,6 +33,7 @@ import { setMotionReduced } from '../ui/motion'
 import { picturesFetched } from './__fixtures__/pictures'
 import { HomeScribble } from './HomeScribble'
 import { HomeSnake } from './HomeSnake'
+import { HomeViz } from './HomeViz'
 import { padInk, SNAKE_ON_DARK, SNAKE_ON_LIGHT } from './toyInk'
 import { TRY_THESE } from './tryThese'
 
@@ -86,11 +87,14 @@ let paints: string[] = []
 /** and each round thing (the snake's apple, a dot on the pad) and each line (the pad's) */
 let dots: string[] = []
 let inks: string[] = []
+/** where each of the pad's lines goes, and the one being drawn */
+let lines: Square[][] = []
+let line: Square[] = []
 
 /**
  * A pen that writes down the squares it is asked for, and what each was painted with; the apple
  * is an arc, and only its paint is kept. The scratch pad draws lines, not squares, and for those
- * it counts the segments and keeps each line's ink.
+ * it counts the segments and keeps each line's ink and where it goes.
  */
 const pen = {
   fillStyle: '',
@@ -104,18 +108,23 @@ const pen = {
     paints = []
     dots = []
     inks = []
+    lines = []
   },
   beginPath: () => {},
   arc: () => {},
   fill: () => {
     dots.push(pen.fillStyle)
   },
-  moveTo: () => {},
-  lineTo: () => {
+  moveTo: (x: number, y: number) => {
+    line = [{ x, y }]
+  },
+  lineTo: (x: number, y: number) => {
     inked++
+    line.push({ x, y })
   },
   stroke: () => {
     inks.push(pen.strokeStyle)
+    lines.push(line)
   },
   setTransform: () => {},
   fillRect: (x: number, y: number) => {
@@ -133,11 +142,19 @@ const answers = (reduced: boolean) => (q: string) => ({
   removeListener: () => {},
 })
 
-/** a list for a clock, and a cancel that takes things off it */
+/**
+ * A list for a clock, and a cancel that takes things off it.
+ *
+ * ⚠️ ONE CLOCK FOR THE TOYS AND THE TESTS. The toys ask the time as they are drawn, and this file
+ * read the real one once, a moment before: whatever really passed in between was taken off the
+ * frames a test plays. With the machine away for a third of a second there, three tests here said
+ * the snake had not moved (tried by making it wait, 25 Dec 2026).
+ */
 function listClock() {
   queue = []
   lastId = 0
-  clock = performance.now()
+  clock = 10_000
+  vi.spyOn(performance, 'now').mockImplementation(() => clock)
   const asked = vi.fn((cb: FrameRequestCallback) => {
     queue.push({ id: ++lastId, cb })
     return lastId
@@ -157,6 +174,7 @@ function browser({ reduced = false, at = BOARD } = {}) {
   paints = []
   dots = []
   inks = []
+  lines = []
   box = at
   resized = null
   vi.stubGlobal('matchMedia', answers(reduced))
@@ -314,6 +332,18 @@ describe('the small snake, with motion allowed', () => {
     expect(head().y).toBeLessThan(climbing.y)
   })
 
+  it.each([
+    ['the right button', { button: 2 }],
+    ['the main one with Ctrl held, which is a right click on a Mac', { ctrlKey: true }],
+  ])('keeps going where it was going for %s, which is the browser’s', (_what, more) => {
+    browser()
+    render(<HomeSnake />)
+    fireEvent.pointerDown(board(), { ...at(4, 1), ...more })
+    frames(0.5)
+    expect(head().y).toBe(START.y)
+    expect(head().x).toBeGreaterThan(START.x)
+  })
+
   it('cannot be folded back onto itself by two turns inside one square', () => {
     browser()
     render(<HomeSnake />)
@@ -414,6 +444,14 @@ describe('the small snake, for somebody who asked for less motion', () => {
     touch(4, 1)
     fireEvent.pointerMove(board(), at(4, 3))
     fireEvent.pointerCancel(board(), at(4, 3))
+    expect(head()).toEqual(START)
+    expect(pictures).toBe(before)
+    /* nor for the right button, or for the end of a drag that began somewhere else: each of them
+       comes up over the board, and no click follows */
+    fireEvent.pointerDown(board(), { ...at(4, 1), button: 2 })
+    fireEvent.pointerUp(board(), { ...at(4, 1), button: 2 })
+    fireEvent.contextMenu(board(), at(4, 1))
+    fireEvent.pointerUp(board(), at(4, 1))
     expect(head()).toEqual(START)
     expect(pictures).toBe(before)
   })
@@ -542,6 +580,31 @@ describe('the small snake, for somebody who asked for less motion', () => {
   })
 })
 
+describe.each([
+  ['with motion allowed', false],
+  ['under less motion', true],
+])('the board and the keyboard, %s', (_name, reduced) => {
+  it('is a stop on the way through with Tab: its name tells people to press an arrow key', () => {
+    browser({ reduced })
+    render(<HomeSnake />)
+    expect(board().tabIndex).toBe(0)
+    expect(board().getAttribute('aria-label')).toMatch(/arrow key/)
+  })
+
+  it('takes the keyboard when it is pressed, and leaves the page where it is', () => {
+    /* ⚠️ FOCUS BRINGS WHAT IT LANDS ON INTO VIEW, unless it is asked not to. A finger that came down
+       on a board half off the screen, which is how a good many scrolls start, had the page jump
+       up to 86px under it (Chrome and Safari's engine, 25 Dec 2026). */
+    browser({ reduced })
+    const focused = vi.spyOn(HTMLElement.prototype, 'focus')
+    render(<HomeSnake />)
+    tap(4, 1)
+    expect(document.activeElement).toBe(board())
+    expect(focused).toHaveBeenCalledTimes(1)
+    expect(focused.mock.calls[0][0]).toEqual({ preventScroll: true })
+  })
+})
+
 describe('asking for less motion while the snake is playing', () => {
   it('stops it where it is, and from then on a press is one square', () => {
     const asked = browser()
@@ -621,6 +684,196 @@ describe('the scratch pad beside it, which draws by itself too', () => {
     act(() => setMotionReduced(false))
     frames(3)
     expect(inked).toBeGreaterThan(10)
+  })
+})
+
+describe('the scratch pad under a hand', () => {
+  /* ⚠️ THERE WAS ONE YES OR NO FOR THE WHOLE PAD, and every movement went on the end of the newest
+     line, whoever made it. Two fingers drew bars back and forth between them, right across the
+     middle where neither had been, and lifting one stopped the other (two touches in Chrome,
+     25 Dec 2026). A child uses two hands, and a palm on the glass is a second finger.
+
+     Under less motion, so that nothing on the pad is the pad's own. */
+  const pad = () => document.querySelector('canvas.hag-pad') as HTMLCanvasElement
+  /** a finger on the pad, `x` and `y` in from its own corner */
+  const finger = (
+    what: 'pointerDown' | 'pointerMove' | 'pointerUp' | 'pointerCancel' | 'lostPointerCapture',
+    id: number,
+    x: number,
+    y: number,
+    more: PointerEventInit = {},
+  ) =>
+    fireEvent[what](pad(), {
+      pointerId: id,
+      clientX: BOARD.left + x,
+      clientY: BOARD.top + y,
+      button: 0,
+      buttons: what === 'pointerDown' || what === 'pointerMove' ? 1 : 0,
+      ...more,
+    })
+  function paper() {
+    browser({ reduced: true })
+    render(<HomeScribble />)
+    frames(0.1)
+    expect(lines).toEqual([])
+    expect(dots).toEqual([])
+  }
+
+  it('draws a line for each finger, where that finger went and nowhere else', () => {
+    paper()
+    finger('pointerDown', 1, 20, 10)
+    finger('pointerDown', 2, 440, 10)
+    for (let n = 1; n <= 10; n++) {
+      finger('pointerMove', 1, 20, 10 + n * 10)
+      finger('pointerMove', 2, 440, 10 + n * 10)
+    }
+    frames(0.05)
+    expect(lines.length).toBe(2)
+    expect(lines.map((l) => [...new Set(l.map((p) => p.x))])).toEqual([[20], [440]])
+    expect(lines.map((l) => l.length)).toEqual([11, 11])
+    /* and each in a colour of its own */
+    expect(new Set(inks).size).toBe(2)
+  })
+
+  it.each(['pointerUp', 'pointerCancel', 'lostPointerCapture'] as const)(
+    'and lifting one leaves the other drawing (%s)',
+    (leaves) => {
+      paper()
+      finger('pointerDown', 1, 20, 10)
+      finger('pointerDown', 2, 440, 10)
+      finger('pointerMove', 1, 20, 60)
+      finger('pointerMove', 2, 440, 60)
+      finger(leaves, 1, 20, 60)
+      /* one that has left draws nothing more, and the one that is there goes on */
+      finger('pointerMove', 1, 20, 90)
+      finger('pointerMove', 2, 440, 90)
+      frames(0.05)
+      expect(lines.map((l) => l.map((p) => p.y))).toEqual([
+        [10, 60],
+        [10, 60, 90],
+      ])
+    },
+  )
+
+  it('keeps a line for as long as the finger is on it, and lets it go once it is off', () => {
+    paper()
+    finger('pointerDown', 1, 20, 10)
+    finger('pointerMove', 1, 60, 40)
+    /* ink takes seven seconds to go, and this finger rests for nine */
+    frames(9)
+    expect(lines.length).toBe(1)
+    finger('pointerMove', 1, 100, 70)
+    frames(0.05)
+    /* the same line, gone on with: not a new one, and not on the end of another */
+    expect(lines.map((l) => l.map((p) => p.x))).toEqual([[20, 60, 100]])
+    finger('pointerUp', 1, 100, 70)
+    frames(1)
+    expect(lines.length).toBe(1)
+    frames(8)
+    expect(lines).toEqual([])
+    expect(queue.length).toBe(0)
+  })
+
+  it('and it goes from when the finger left, not from when it last moved', () => {
+    paper()
+    finger('pointerDown', 1, 20, 10)
+    finger('pointerMove', 1, 60, 40)
+    frames(9)
+    finger('pointerUp', 1, 60, 40)
+    /* a line last touched nine seconds ago would be gone by the next picture */
+    frames(3)
+    expect(lines.length).toBe(1)
+    frames(5)
+    expect(lines).toEqual([])
+  })
+
+  it('leaves the pad to the hand that is on it, and for a while after', () => {
+    /* motion allowed, so left alone it would be drawing: see the first test about the pad */
+    browser()
+    render(<HomeScribble />)
+    frames(0.1)
+    finger('pointerDown', 1, 20, 10)
+    finger('pointerMove', 1, 60, 40)
+    frames(9)
+    expect(lines.map((l) => l.map((p) => p.x))).toEqual([[20, 60]])
+    finger('pointerUp', 1, 60, 40)
+    frames(5)
+    expect(lines.map((l) => l.map((p) => p.x))).toEqual([[20, 60]])
+    /* and then it is the pad's again */
+    frames(3)
+    expect(inked).toBeGreaterThan(10)
+  })
+
+  it('lets go of a line whose finger left without a word, once another is the first on the glass', () => {
+    paper()
+    finger('pointerDown', 5, 20, 10, { isPrimary: true })
+    finger('pointerMove', 5, 20, 60)
+    /* as far as anybody knows it is resting there, so it does not fade */
+    frames(9)
+    expect(lines.map((l) => l[0].x)).toEqual([20])
+    finger('pointerDown', 6, 440, 10, { isPrimary: true })
+    finger('pointerMove', 6, 440, 60)
+    finger('pointerUp', 6, 440, 60)
+    frames(0.05)
+    expect(lines.map((l) => l[0].x)).toEqual([440])
+    /* and the pad comes to rest, which it never did with that line on it */
+    frames(9)
+    expect(lines).toEqual([])
+    expect(queue.length).toBe(0)
+  })
+
+  it('and draws nothing behind a mouse that is moving with nothing pressed', () => {
+    paper()
+    finger('pointerDown', 1, 20, 10)
+    finger('pointerMove', 1, 20, 60)
+    finger('pointerMove', 1, 200, 60, { buttons: 0 })
+    finger('pointerMove', 1, 300, 60, { buttons: 0 })
+    frames(0.05)
+    expect(lines.map((l) => l.map((p) => p.x))).toEqual([[20, 20]])
+    /* it has let go, so the line fades like any other */
+    frames(9)
+    expect(queue.length).toBe(0)
+  })
+
+  it('makes room by dropping a line nobody is holding, and never one somebody is', () => {
+    paper()
+    /* one drawn and left, one under a resting finger, and a third that never stops */
+    finger('pointerDown', 1, 20, 10)
+    finger('pointerMove', 1, 20, 90)
+    finger('pointerUp', 1, 20, 90)
+    finger('pointerDown', 2, 440, 10)
+    finger('pointerMove', 2, 440, 90)
+    finger('pointerDown', 3, 200, 10)
+    frames(0.05)
+    expect(lines.map((l) => l[0].x)).toEqual([20, 440])
+    /* the pad keeps 1500 points, so that a long session is not a slower and slower one */
+    for (let n = 0; n < 1600; n++) finger('pointerMove', 3, 200, 10 + (n % 100))
+    frames(0.05)
+    expect(lines.map((l) => l[0].x)).toEqual([440, 200])
+    finger('pointerMove', 2, 440, 120)
+    frames(0.05)
+    expect(lines[0].map((p) => p.y)).toEqual([10, 90, 120])
+  })
+
+  it.each([
+    ['the right button', { button: 2 }],
+    ['the main one with Ctrl held, which is a right click on a Mac', { ctrlKey: true }],
+  ])('draws nothing for %s, or for the mouse that moves on after it', (_what, more) => {
+    /* on a Mac and on Linux the menu opens on the way down and the page is never told it came up,
+       so the pen went on drawing behind a mouse with nothing pressed */
+    paper()
+    finger('pointerDown', 1, 20, 10, more)
+    finger('pointerMove', 1, 200, 80)
+    frames(0.1)
+    expect(lines).toEqual([])
+    expect(dots).toEqual([])
+    /* and the pad still says what it is for: nothing has been drawn on it */
+    expect(document.querySelector('.hag-pad-hint')).not.toBeNull()
+    finger('pointerDown', 1, 20, 10)
+    finger('pointerMove', 1, 200, 80)
+    frames(0.1)
+    expect(lines.length).toBe(1)
+    expect(document.querySelector('.hag-pad-hint')).toBeNull()
   })
 })
 
@@ -746,9 +999,14 @@ describe('what the two are painted with, on the page they are on', () => {
     expect(listening).toBe(1)
     const pad = render(<HomeScribble />)
     expect(listening).toBe(2)
+    /* and the bars under the hero's keys, which take the theme's colour the same way */
+    const bars = render(<HomeViz />)
+    expect(listening).toBe(3)
     snake.unmount()
-    expect(listening).toBe(1)
+    expect(listening).toBe(2)
     pad.unmount()
+    expect(listening).toBe(1)
+    bars.unmount()
     expect(listening).toBe(0)
   })
 

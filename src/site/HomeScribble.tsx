@@ -6,6 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { useMotionReduced } from '../ui/useMotion'
+import { isOurs } from './press'
 import { padInk, watchPage } from './toyInk'
 
 /**
@@ -122,8 +123,18 @@ const newSeed = (): Seed => ({
 
 export function HomeScribble() {
   const ref = useRef<HTMLCanvasElement | null>(null)
-  const drawing = useRef(false)
   const strokes = useRef<Stroke[]>([])
+  /**
+   * The strokes being drawn at this moment, by whose finger each one is.
+   *
+   * ⚠️ A LINE FOR EACH FINGER. This was a yes or no, and every movement went on the end of the
+   * newest stroke whoever made it: two fingers on the pad drew bars back and forth between them,
+   * right across the middle where neither had been, and lifting one stopped the other drawing.
+   * A child's two hands do that, and so does a palm resting on the glass (found in review,
+   * 25 Dec 2026, with two touches in Chrome; the site as it was did the same). Letting the first
+   * finger shut the others out is not the answer to the palm, which is usually down first.
+   */
+  const drawing = useRef<Map<number, Stroke>>(new Map())
   /** advanced per stroke, so two strokes in a row are never the same colour */
   const hue = useRef(Math.floor(Math.random() * 360))
   /** whether the pad is on a light page, which is what its ink is mixed for: see toyInk.ts */
@@ -201,13 +212,17 @@ export function HomeScribble() {
     return { x, y }
   }, [])
 
-  /** drop from the FRONT, oldest first — those are closest to expiring anyway */
+  /**
+   * Drop from the FRONT, oldest first — those are closest to expiring anyway. Never the newest,
+   * and never one that is still under a finger, which would go on being drawn where nobody sees.
+   */
   const trim = useCallback(() => {
     let total = 0
     for (const x of strokes.current) total += x.pts.length
-    while (total > MAX_POINTS && strokes.current.length > 1) {
-      total -= strokes.current[0].pts.length
-      strokes.current.shift()
+    const held = new Set(drawing.current.values())
+    for (let i = 0; total > MAX_POINTS && i < strokes.current.length - 1; ) {
+      if (held.has(strokes.current[i])) i++
+      else total -= strokes.current.splice(i, 1)[0].pts.length
     }
   }, [])
 
@@ -220,7 +235,7 @@ export function HomeScribble() {
    */
   const autoDraw = useCallback(
     (now: number) => {
-      if (still || drawing.current || !box.current.w) return
+      if (still || drawing.current.size || !box.current.w) return
       const quietSince = lastTouch.current || readyAt.current
       const wait = lastTouch.current ? HAND_BACK : AUTO_AFTER
       if (!quietSince || now - quietSince < wait) return
@@ -269,8 +284,12 @@ export function HomeScribble() {
       g.clearRect(0, 0, c.width / dpr, c.height / dpr)
 
       const live: Stroke[] = []
+      const held = new Set(drawing.current.values())
       for (const st of strokes.current) {
-        const age = Math.max(0, (now - st.touched) / 1000)
+        /* ⚠️ A STROKE UNDER A FINGER HAS NO AGE, HOWEVER LONG THE FINGER RESTS. It used to fade
+           like any other, and was thrown away under the hand after seven seconds: the finger
+           moved on and either nothing came of it or the line went on the end of another. */
+        const age = held.has(st) ? 0 : Math.max(0, (now - st.touched) / 1000)
         const alpha = Math.exp(-FADE_K * age)
         if (alpha < GONE) continue
         live.push(st)
@@ -297,7 +316,7 @@ export function HomeScribble() {
       /* ⚠️ `!still` keeps the loop alive through the gap between self-drawn strokes — without it
          the pad goes quiet for AUTO_GAP_MS, the loop stops, and nothing draws again until the
          one-second poll happens to come round. */
-      if (!live.length && !drawing.current && still) {
+      if (!live.length && !drawing.current.size && still) {
         raf.current = 0
         return
       }
@@ -416,6 +435,10 @@ export function HomeScribble() {
   }
 
   const down = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!isOurs(e)) return
+    /* the first finger on the glass is the only one there, so a line still being drawn is being
+       drawn by nobody, and would never fade: the hero's keys keep the same rule (HeroPlay.tsx) */
+    if (e.isPrimary) drawing.current.clear()
     fit()
     /* ⚠️ try/catch: capture throws InvalidStateError for a pointer id the browser does not
        consider active, and a thrown handler would abandon the stroke entirely. The capture is a
@@ -425,32 +448,38 @@ export function HomeScribble() {
     } catch {
       /* draw without it */
     }
-    drawing.current = true
     /* the pad lets go instantly; whatever it was drawing is left to fade like anything else */
     autoStroke.current = null
     lastTouch.current = performance.now()
     hue.current = (hue.current + 47) % 360
     /* a tap with no drag is a one-point stroke, drawn as a dot — a careful tap that left nothing
        would read as a dead surface */
-    strokes.current.push({ hue: hue.current, pts: [at(e)], touched: performance.now() })
+    const fresh: Stroke = { hue: hue.current, pts: [at(e)], touched: lastTouch.current }
+    strokes.current.push(fresh)
+    drawing.current.set(e.pointerId, fresh)
     setMarked(true)
     wake()
   }
 
   const move = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!drawing.current) return
-    const st = strokes.current[strokes.current.length - 1]
-    if (!st) return
-    st.pts.push(at(e))
-    st.touched = performance.now()
-    lastTouch.current = st.touched
+    const mine = drawing.current.get(e.pointerId)
+    if (!mine) return
+    /* moving with nothing pressed: it has let go, whatever the page was told */
+    if (!(e.buttons & 1)) return up(e)
+    mine.pts.push(at(e))
+    mine.touched = performance.now()
+    lastTouch.current = mine.touched
     trim()
     wake()
   }
 
-  const up = () => {
-    drawing.current = false
-    lastTouch.current = performance.now()
+  const up = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const mine = drawing.current.get(e.pointerId)
+    if (!mine) return
+    drawing.current.delete(e.pointerId)
+    /* it starts to fade now, from when the finger left and not from when it last moved */
+    mine.touched = performance.now()
+    lastTouch.current = mine.touched
     wake()
   }
 
@@ -465,6 +494,7 @@ export function HomeScribble() {
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={up}
+        onLostPointerCapture={up}
         aria-label="A scratch pad — drag to draw"
       />
       {!marked && <span className="hag-pad-hint">drag here</span>}

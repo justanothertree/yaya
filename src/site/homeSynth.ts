@@ -53,6 +53,28 @@ function load(): Promise<SynthMod> {
 }
 
 /**
+ * Say something to a synth that is here, and let whatever goes wrong be an error and no more.
+ *
+ * ⚠️ IT USED TO BE THE END OF THE PAGE. The synth throws in a browser that has no Web Audio, or
+ * has it switched off, as Firefox can. The note grid plays its notes from inside a React state
+ * update (HomeSequencer.tsx's `tick`), so what was thrown came up through React and the whole
+ * front page was replaced by the error card: one tap on the grid, a quarter of a second later
+ * (found in review, 25 Dec 2026, in Safari's engine and in Firefox with the setting off, and the
+ * site as it was did the same).
+ *
+ * ⚠️ PASSED ON AS A REJECTED PROMISE, NOT SWALLOWED. That is how the same mistake already leaves
+ * when the note is what brought the synth (`load().then`, below), so it is reported alike either
+ * way, and it is out of the caller's hands.
+ */
+function say(s: SynthMod, fn: (s: SynthMod) => void) {
+  try {
+    fn(s)
+  } catch (why) {
+    void Promise.reject(why)
+  }
+}
+
+/**
  * Run something against the synth, loading it if this is the first touch.
  *
  * ⚠️ Called straight through once loaded, so no key press after the first has an async hop in
@@ -61,16 +83,16 @@ function load(): Promise<SynthMod> {
  * ⚠️ AND A LOAD THAT FAILED IS HEARD HERE, ONCE PER CALL, AND DROPPED. This used to hang each
  * call on the kept promise with nothing to hear its failure, so every key pressed after a failed
  * load was one more error nobody handled. Only the load's failure is dropped: something thrown
- * by `fn` itself still goes where it always went.
+ * by `fn` itself is still an error in the console, and never in the hands of whoever called.
  */
 export function withSynth(fn: (s: SynthMod) => void) {
-  if (mod) return fn(mod)
+  if (mod) return say(mod, fn)
   void load().then(fn, () => {})
 }
 
 /** The same, for something only worth saying to a synth that is here. This never asks for it. */
 export function ifSynthHere(fn: (s: SynthMod) => void) {
-  if (mod) fn(mod)
+  if (mod) say(mod, fn)
 }
 
 /**

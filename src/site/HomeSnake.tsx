@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useMotionReduced } from '../ui/useMotion'
+import { isOurs } from './press'
 import { snakePaint, watchPage } from './toyInk'
 
 /**
@@ -372,7 +373,7 @@ export function HomeSnake() {
       aria-label={
         still
           ? 'A snake holding still — tap it or press an arrow key to move it one square'
-          : 'A snake playing itself — click or tap it, then steer with the arrow keys'
+          : 'A snake playing itself — tap it or press an arrow key to steer it'
       }
       onKeyDown={(e) => {
         const d = DIRS[e.key]
@@ -395,8 +396,12 @@ export function HomeSnake() {
            snake already moving that costs nothing, a turn. With no clock it would be a square
            for every scroll that began here, on a band a thumb crosses the whole way down the
            page. So under less motion the board waits for the click below. */
-        if (still) return
-        e.currentTarget.focus()
+        if (still || !isOurs(e)) return
+        /* ⚠️ AND THE PAGE STAYS WHERE IT IS. Focus on its own brings the whole board into view, so
+           a finger that came down on a board half off the screen, which is how a good many
+           scrolls start, had the page jump under it before it had moved (found in review,
+           25 Dec 2026; the site as it was did the same). Whoever pressed it can see it. */
+        e.currentTarget.focus({ preventScroll: true })
         point(e.currentTarget, e.clientX, e.clientY)
       }}
       onClick={(e) => {
@@ -404,7 +409,7 @@ export function HomeSnake() {
            A TAP. A scroll, a pinch and the right button are never a click. It is the rule the
            bubbles keep (HomeBubbles: "nothing happens until the tap is a tap"). */
         if (!still) return
-        e.currentTarget.focus()
+        e.currentTarget.focus({ preventScroll: true })
         point(e.currentTarget, e.clientX, e.clientY)
       }}
     />
