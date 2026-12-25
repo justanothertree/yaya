@@ -563,9 +563,9 @@ describe('what the front door brings in by name', () => {
        explains itself at length: more than half of these files, on disk, is explanation. A
        budget on that number would be a budget on explaining.
 
-       95,338 bytes over 25 files on 24 Dec 2026, read out of this test by making its upper
-       bound impossible once. Counted by folder the same tree is 84,545 over 21: the four it
-       missed are 10,793. The bound leaves about a fifth to grow into, as the old one did when
+       96,466 bytes over 26 files on 25 Dec 2026, read out of this test by making its upper
+       bound impossible once. Counted by folder the same tree is 85,624 over 22: the four it
+       missed are 10,842. The bound leaves about a fifth to grow into, as the old one did when
        it was set, so a new toy passes and a room's worth of code does not: five of the Lab's
        larger modules imported here by name take it past 115,000 (tried once). */
     const { files } = await closureOf(ENTRY)

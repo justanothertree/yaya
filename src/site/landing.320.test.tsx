@@ -402,7 +402,7 @@ describe('the hero never moves something focusable past something else focusable
   /**
    * ⚠️ A SHORT PHONE KEEPS THE TOY BEFORE THE PARAGRAPH, which is the order this page has had
    * since the keys were found 850px down under a twelve-line paragraph. Measured 24 Dec 2026 with
-   * the paragraph moved up: at 320 wide the keys start 501px down, which is exactly where a
+   * the paragraph moved up: at 320 wide the keys start 501px down, a pixel above where a
    * 568-tall screen's bottom bar begins. On these the sentence would cost the toy its place.
    */
   it.each([
@@ -430,7 +430,7 @@ describe('the hero never moves something focusable past something else focusable
    * ⚠️ A TALL ONE HAS ROOM FOR THE SENTENCE FIRST, and that is most phones now. At 360 by 800 the
    * paragraph that says what this site is sat 1,062px down, under both toys and off the first
    * screen; moved up it is at 192, and the buttons, the keys and the whole note grid are still
-   * above the bottom bar (docs/2026-12-22-landing-front-door.md has the eight sizes measured).
+   * above the bottom bar (docs/2026-12-22-landing-front-door.md has the eleven phones measured).
    * "In here" stays where it was, last: with both lines above them the grid no longer fits.
    */
   it.each([
@@ -719,5 +719,45 @@ describe('landing.css asks a phone for nothing it cannot give', () => {
           expect(d.value.replace(/minmax\(0,\s*[\d.]+fr\)/g, ''), `${r.selector}`).not.toMatch(
             /\dfr/,
           )
+  })
+})
+
+describe('the first moment, before the app has measured its own top bar', () => {
+  /** the one value index.css gives this selector for this property */
+  const the = (selector: string, prop: string) => {
+    const said = rulesOf(siteCss)
+      .filter((r) => r.selector === selector)
+      .flatMap((r) => decls(r.body))
+      .filter((d) => d.prop === prop)
+      .map((d) => d.value)
+    expect(said, `${selector} { ${prop} }`).toHaveLength(1)
+    return said[0]
+  }
+
+  it('starts the page under the bar’s real height: its padding, its one row and its hairline', () => {
+    /* The page is padded by `--nav-h`. A first guess that is not what the app then measures moves
+       everything on the page the moment after it appears. */
+    const sum = [
+      `2 * ${the('.nav-inner', 'padding-block')}`,
+      the('.nav-links', 'min-height'),
+      the('.nav', 'border-bottom').split(' ')[0],
+    ]
+    const guess = rulesOf(landingCss).filter((r) => r.body.includes('--nav-h:'))
+    expect(guess.map((r) => [r.selector, decls(r.body)])).toEqual([
+      ['html:has(.home-page)', [{ prop: '--nav-h', value: `calc(${sum.join(' + ')})` }]],
+    ])
+  })
+
+  it.each([
+    [360, 800],
+    [1280, 860],
+  ])('and at %i×%i keeps a whole screen for what is still coming', (width, height) => {
+    /* or the footer comes up under the hero, on the first screen, and is then pushed away */
+    at(width, height)
+    const home = document.body.appendChild(document.createElement('div'))
+    home.className = 'home-page'
+    home.innerHTML = '<div class="home-wait"></div>'
+    expect(getComputedStyle(home.firstElementChild!).minHeight).toBe(`${height}px`)
+    home.remove()
   })
 })

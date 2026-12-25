@@ -23,6 +23,7 @@ import { HomeMinion } from '../site/HomeMinion'
 import { HomeParkArt } from '../site/HomeParkArt'
 import { HomeBubbles } from '../site/HomeBubbles'
 import { MinionParts } from '../site/MinionParts'
+import { Later } from '../site/Later'
 import { SAMPLE_BOSS, SAMPLE_FRIEND, SAMPLE_MINION } from '../site/sampleMinion'
 import '../site/landing.css'
 
@@ -662,29 +663,12 @@ function DemoFoot({ t }: { t: Invite }) {
  * a whole page take a row to themselves, and the ambient ones pair off against each other at
  * equal width, which is the only pairing that ever looks deliberate.
  */
-function Demos({ authed }: { authed: boolean }) {
+function Built({ authed }: { authed: boolean }) {
   const items = TRY_THESE.filter((t) => (!t.members || authed) && !t.slot)
   const shown = new Set(items.map((t) => t.project).filter(Boolean))
   const leftovers = projects.filter((p) => p.id !== 'platform' && !shown.has(p.id))
-  const titleId = useId()
   return (
-    <section
-      className="demos"
-      id="projects-showcase"
-      aria-labelledby={titleId}
-      style={{ scrollMarginTop: 'var(--nav-h)' }}
-    >
-      {/* focusable from a script and never from Tab: "See my work" lands here */}
-      <h2 className="section-title" id={titleId} tabIndex={-1} style={{ marginBottom: '0.2rem' }}>
-        What I have built
-      </h2>
-      {/* ⚠️ SAYS THESE ARE PREVIEWS, because that is the one thing a visitor can get wrong
-          here. They work, which is the risk — somebody plays the snake board for a minute, decides
-          they have seen Snake, and never opens the room with the scores and the other people in it.
-          (This used to be evancook.dev's tagline, which said what the hero and About both already
-          say: one app, everything live.) */}
-      <p className="muted demos-lede">{DEMOS_LEAD}</p>
-
+    <>
       {/**
        * ⚠️ TWO FEATURES, THEN THE RUNS. The runs below are flat on purpose and stay that way; what
        * the section lacked was a top. These are the two things nobody expects a personal site to
@@ -749,6 +733,38 @@ function Demos({ authed }: { authed: boolean }) {
           </div>
         </div>
       )}
+    </>
+  )
+}
+
+/**
+ * The section "See my work" goes to: its heading at once, and what is under it a moment later.
+ *
+ * ⚠️ THE HEADING IS NOT PART OF WHAT WAITS. The button in the hero finds this section by its id
+ * and gives the heading the keyboard, and it can be pressed as soon as it can be seen.
+ */
+function Demos({ authed }: { authed: boolean }) {
+  const titleId = useId()
+  return (
+    <section
+      className="demos"
+      id="projects-showcase"
+      aria-labelledby={titleId}
+      style={{ scrollMarginTop: 'var(--nav-h)' }}
+    >
+      {/* focusable from a script and never from Tab: "See my work" lands here */}
+      <h2 className="section-title" id={titleId} tabIndex={-1} style={{ marginBottom: '0.2rem' }}>
+        What I have built
+      </h2>
+      {/* ⚠️ SAYS THESE ARE PREVIEWS, because that is the one thing a visitor can get wrong
+          here. They work, which is the risk — somebody plays the snake board for a minute, decides
+          they have seen Snake, and never opens the room with the scores and the other people in it.
+          (This used to be evancook.dev's tagline, which said what the hero and About both already
+          say: one app, everything live.) */}
+      <p className="muted demos-lede">{DEMOS_LEAD}</p>
+      <Later meanwhile={<div className="home-wait" />}>
+        <Built authed={authed} />
+      </Later>
     </section>
   )
 }
@@ -794,11 +810,13 @@ export function EvanCook({ authed = false }: { authed?: boolean } = {}) {
           subject. The demos answer the sentence directly above them now, and who I am is what you
           read once you have already pressed something. */}
       <Demos authed={authed} />
-      <section className="home-split" aria-label="About me and skills">
-        <AboutMe />
-        <SkillsCard />
-      </section>
-      <Ending />
+      <Later>
+        <section className="home-split" aria-label="About me and skills">
+          <AboutMe />
+          <SkillsCard />
+        </section>
+        <Ending />
+      </Later>
     </div>
   )
 }

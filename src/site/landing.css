@@ -14,6 +14,26 @@
    Units: the root font-size is fluid, so `rem` is type and rhythm here and never a measurement.
    Anything that has to be a real size — a tap target, a floor under a flexible column — is px. */
 
+/* ─ the first moment ──────────────────────────────────────────────────────────────────────── */
+
+/* ⚠️ THE PAGE STARTS WHERE IT IS GOING TO STAY. The body is padded by `--nav-h`, which the app
+   measures from the top bar once the page is up; until then index.css guesses 54px. The bar is
+   48 on a phone and 59 on a 1280 desktop, so the whole page moved by five or six just after it
+   appeared. How tall the bar is was already written down, as its padding, its one row and its
+   hairline, so the front page starts from that sum and the app's own measurement finds nothing to
+   move. landing.320.test.tsx holds the three to the bar's own rules. (No `:has`, and it is the old
+   guess: the page still moves, by those five or six.) */
+html:has(.home-page) {
+  --nav-h: calc(2 * clamp(0.4rem, 0.28rem + 0.4vw, 0.62rem) + 2.15rem + 1px);
+}
+
+/* ⚠️ ROOM FOR WHAT IS STILL COMING. The page is drawn in two goes, the hero and then what is under
+   it (Later.tsx), and for the moment between them this stands in for the second. Without it the
+   footer came up under the hero, on the first screen, and was then pushed away. */
+.home-page .home-wait {
+  min-height: 100vh;
+}
+
 /* ─ accent-coloured words ─────────────────────────────────────────────────────────────────── */
 
 /* ⚠️ THE ACCENT IS A FILL, AND IN TWO OF THE THREE THEMES IT CANNOT BE READ AS SMALL TEXT. Each
@@ -182,19 +202,19 @@
 
      name · heading · paragraph · buttons · keys · visualiser · "in here"
 
-   Measured with it there. 360 by 800: paragraph at 193, buttons 255 to 342, strings from 380,
-   keys 477 to 539, note grid 546 to 702, and the bottom bar starts at 733, so the whole
+   Measured with it there. 360 by 800: paragraph at 192, buttons 254 to 341, strings from 380,
+   keys 477 to 539, note grid 546 to 702, and the bottom bar starts at 734, so the whole
    instrument is still on the first screen. "In here" stays last: it is 64px and its margin,
    which would put the end of the grid near 780, past the bar.
 
    ⚠️ THE PANE HAS NO BROWSER BARS AND A PHONE DOES, so the line is drawn with room for them. On
-   the shortest screen given this order, 360 by 740, the keys end at 540 and the app's bar starts
-   at 673: 133px for a browser's own bars to take before the keys go under. Not seen on a real
+   the shortest screen given this order, 360 by 740, the keys end at 539 and the app's bar starts
+   at 674: 135px for a browser's own bars to take before the keys go under. Not seen on a real
    phone.
 
    ⚠️ A SHORTER PHONE KEEPS THE ORDER ABOVE, because there the sentence would cost the toy its
    place. At 320 wide the keys start at 501 with the paragraph up, and a 568-tall screen's bar
-   starts at 501: they would be exactly under it.
+   starts at 502: all but a pixel of them would be under it.
 
    ⚠️ THE SCREEN'S HEIGHT, NOT THE WINDOW'S. `min-height` asks about the window, and a phone's
    window grows as its toolbars slide away under a scroll, so an order hung on that would swap
