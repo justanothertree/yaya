@@ -31,11 +31,14 @@ const ROW = {
 let answers: Record<string, Answer> = {}
 /** a call the connection dropped under: supabase-js can throw as well as answer an error */
 let dropped = ''
+/** how long an answer takes, in ms: a real one is never back before the room has drawn again */
+let lag = 0
 const fake = {
-  rpc: (fn: string) =>
-    fn === dropped
-      ? Promise.reject(new TypeError('Failed to fetch'))
-      : Promise.resolve(answers[fn] ?? refused),
+  rpc: async (fn: string) => {
+    if (lag) await new Promise((r) => setTimeout(r, lag))
+    if (fn === dropped) throw new TypeError('Failed to fetch')
+    return answers[fn] ?? refused
+  },
 }
 vi.mock('../finance/client', () => ({
   getSupabaseClient: () => fake,
@@ -52,6 +55,7 @@ const listed = (name: string) =>
 beforeEach(() => {
   answers = {}
   dropped = ''
+  lag = 0
 })
 afterEach(cleanup)
 
@@ -149,5 +153,33 @@ describe('a branch’s own list when its names did not load', () => {
     await vi.waitFor(() => expect(unfile.disabled).toBe(false))
     expect(document.activeElement).toBe(unfile)
     expect(within(list).queryByRole('button', { name: 'Put it back' })).toBeNull()
+  })
+})
+
+describe('a branch grown over a connection that takes its time', () => {
+  it('inside another: the panel stays, and is the new branch’s once the tree has it', async () => {
+    const child = { ...ROW, id: 'b2', parent: 'b1', name: 'Greenhouse' }
+    answers = {
+      chronicle_branches_mine: ok([ROW]),
+      chronicle_filed_mine: ok([]),
+      chronicle_branch_save: ok('b2'),
+    }
+    render(<TreeOfLife />)
+    await screen.findByText('Your branches')
+    fireEvent.click(listed('Garden')!)
+    await screen.findByRole('heading', { level: 3, name: 'Garden' })
+    fireEvent.change(screen.getByLabelText('New branch inside Garden'), {
+      target: { value: 'Greenhouse' },
+    })
+    lag = 20
+    answers = { ...answers, chronicle_branches_mine: ok([ROW, child]) }
+    fireEvent.click(screen.getAllByRole('button', { name: 'Grow it' })[0])
+    const heads: string[] = []
+    await vi.waitFor(() => {
+      heads.push(document.querySelector('.tree-inspector h3')!.textContent)
+      expect(heads.at(-1)).toBe('Greenhouse')
+    })
+    /* never the empty panel in between, which is what a branch the tree has not got yet opened */
+    expect(new Set(heads)).toEqual(new Set(['Garden', 'Greenhouse']))
   })
 })

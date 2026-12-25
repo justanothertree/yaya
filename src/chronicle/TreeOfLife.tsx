@@ -35,6 +35,7 @@ import { TreeBranches } from './TreeBranches'
 import { TreeComposer } from './TreeComposer'
 import { TreeTriage } from './TreeTriage'
 import { findBranches } from './treeNav'
+import { useTreeReveal, type From } from './treeReveal'
 import './tree.css'
 
 /**
@@ -101,12 +102,16 @@ function namesOf(d: Loaded): Map<string, string> {
 
 export function TreeOfLife() {
   const listHead = useRef<HTMLHeadingElement>(null)
+  const room = useRef<HTMLDivElement>(null)
+  const { reveal, shown, back } = useTreeReveal(room)
   const [data, setData] = useState<Loaded | null>(null)
   const [failed, setFailed] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
   /** a branch id, '' for the Root Bed, null for nothing */
   const [picked, setPicked] = useState<string | null>(null)
+  /** where it was picked, which is where Back goes */
+  const [from, setFrom] = useState<From>('list')
   /** the outline is the picture in words: the same tree, for a screen reader or a small screen */
   const [outline, setOutline] = useState(false)
   const [query, setQuery] = useState('')
@@ -201,7 +206,24 @@ export function TreeOfLife() {
   }, [data, filed, filter])
 
   /* the same function every draw, so the picture redraws only the limbs that changed */
-  const pickLimb = useCallback((id: string) => setPicked((p) => (p === id ? null : id)), [])
+  const pickLimb = useCallback((id: string) => press.current(id, 'picture'), [])
+  const pickRow = useCallback((id: string) => press.current(id, 'list'), [])
+  const open = (id: string, where: From) => {
+    setPicked(id)
+    setFrom(where)
+    reveal(where)
+  }
+  /* a second press lets it go, unless its panel is off the screen: then it is asked for again */
+  const press = useRef<(id: string, where: From) => void>(() => {})
+  useEffect(() => {
+    press.current = (id, where) => {
+      if (id === picked && shown()) setPicked(null)
+      else open(id, where)
+    }
+  })
+
+  /* the outline has no picture to go back to */
+  const cameFrom = from === 'picture' && !outline ? 'picture' : 'list'
 
   const node = picked ? nodes.find((n) => n.id === picked) : undefined
   /* a branch that went away (dropped here or in another tab) is not left selected */
@@ -272,7 +294,7 @@ export function TreeOfLife() {
         </div>
       </div>
 
-      <div className={'tree-body' + (outline ? ' is-outline' : '')}>
+      <div ref={room} className={'tree-body' + (outline ? ' is-outline' : '')}>
         {!outline && (
           <div className="tree-picture">
             <TreeCanopy
@@ -297,7 +319,8 @@ export function TreeOfLife() {
             seasons={seasons}
             bed={bed.length}
             picked={picked}
-            onPick={pickLimb}
+            onPick={pickRow}
+            onOpen={(id) => open(id, 'list')}
             outline={outline}
             query={query}
             onQuery={setQuery}
@@ -305,6 +328,13 @@ export function TreeOfLife() {
             onCursor={setCursor}
           />
 
+          {/* one column has the panel under the list, however long that is: the way back up it.
+              Not drawn beside the picture or the outline, where the list is still there (CSS) */}
+          {picked != null && (
+            <button type="button" className="btn tree-back" onClick={() => back(cameFrom)}>
+              <span aria-hidden="true">‹</span> Back to the {cameFrom}
+            </button>
+          )}
           {node ? (
             <TreeInspector
               rows={data.rows}
@@ -313,7 +343,7 @@ export function TreeOfLife() {
               leaves={here}
               only={KIND_OF[filter]}
               onChanged={load}
-              onSelect={setPicked}
+              onSelect={(id) => open(id, 'panel')}
               onDropped={() => {
                 setPicked(null)
                 listHead.current?.focus()
@@ -326,7 +356,7 @@ export function TreeOfLife() {
               rows={data.rows}
               onGrown={async (id) => {
                 await load()
-                setPicked(id)
+                open(id, 'panel')
               }}
             />
           )}

@@ -5,6 +5,60 @@
  * "the Tree of Life"); the picture, the list and touch sizes are in tree.css.
  */
 
+/* ── the panel within reach of the list ──────────────────────────────────────────────────────────
+ *
+ * ⚠️ THE SCROLL MARGINS ARE THE ONE PLACE THAT SAYS WHAT IS PINNED OVER THE PAGE. treeReveal.ts
+ * reads them back to decide whether a panel is on the screen and how far to scroll if it is not,
+ * so the nav bar, the bottom bar, a call's dock and the way back are counted once, here.
+ */
+.tree .tree-inspector,
+.tree .tree-picture {
+  scroll-margin-top: calc(var(--nav-h, 56px) + 0.5rem);
+  scroll-margin-bottom: calc(var(--bottom-guard, 0px) + var(--dock-h, 0px) + 0.5rem);
+}
+.tree-back {
+  display: none;
+}
+@media (max-width: 899px) {
+  /* a column rather than a grid: a grid row is as tall as what is in it, and something sticky
+     stays inside its own row, so in the grid the way back scrolled off with the panel's top */
+  .tree .tree-side {
+    display: flex;
+    flex-direction: column;
+  }
+  .tree .tree-back {
+    display: block;
+    position: sticky;
+    top: calc(var(--nav-h, 56px) + 0.4rem);
+    z-index: 2;
+    align-self: flex-start;
+    min-height: 44px;
+    border-color: var(--border-strong, var(--border));
+    background: var(--panel);
+    color: var(--text);
+  }
+  .tree .tree-inspector {
+    scroll-margin-top: calc(var(--nav-h, 56px) + 44px + 0.9rem);
+  }
+}
+@media (min-width: 900px) {
+  /* beside the picture, a long list scrolls in a box of its own, so the panel under it is on the
+     same screen. Short lists are shorter than the box and never see it */
+  .tree-body:not(.is-outline) .tree-branches > .tree-list {
+    max-height: max(15rem, 46vh);
+    overflow-y: auto;
+    /* room for the ring round the line the keyboard is on, which the box would cut off */
+    margin: 0 -4px;
+    padding: 4px;
+  }
+  /* beside the outline it is pinned, and a panel taller than the screen could only be read to its
+     end by scrolling past every branch */
+  .tree .tree-body.is-outline .tree-side > .tree-inspector {
+    max-height: calc(100vh - var(--nav-h, 56px) - var(--dock-h, 0px) - 1rem);
+    overflow-y: auto;
+  }
+}
+
 /* ── what is filed here: each thing, and its two ways out ── */
 .tree-filed {
   display: grid;

@@ -1,7 +1,7 @@
 import {
   memo,
-  useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -58,6 +58,7 @@ export function TreeBranches({
   bed,
   picked,
   onPick,
+  onOpen,
   outline,
   query,
   onQuery,
@@ -76,6 +77,8 @@ export function TreeBranches({
   picked: string | null
   /** pick it, or let it go if it is the one picked */
   onPick: (id: string) => void
+  /** open it, and never let it go: what the search box's Enter asks for */
+  onOpen: (id: string) => void
   /** the text view: what the picture says, in words */
   outline: boolean
   query: string
@@ -99,19 +102,35 @@ export function TreeBranches({
    * ⚠️ PICKING A LIMB INSIDE A CLOSED BRANCH OPENS THE WAY TO IT, ONCE. Compared with the last pick
    * rather than run on every draw, so closing a branch above the open one again is allowed to stay
    * closed: a flag would also misfire under StrictMode's second mount (CLAUDE.md §2).
+   *
+   * ⚠️ AND IN THE SAME DRAW AS THE PICK, NOT IN AN EFFECT AFTER IT. The panel under this list is
+   * brought into view as the pick is drawn (treeReveal.ts), and lines opening one draw later would
+   * push it back down.
    */
-  const was = useRef<string | null>(null)
-  useEffect(() => {
-    if (picked === was.current) return
-    was.current = picked
+  const [was, setWas] = useState<string | null>(null)
+  if (picked !== was) {
+    setWas(picked)
     const above = shutAbove(nodes, shut, picked)
-    if (above.length)
-      setShut((s) => {
-        const next = new Set(s)
-        for (const id of above) next.delete(id)
-        return next
-      })
-  }, [picked, nodes, shut])
+    if (above.length) {
+      const next = new Set(shut)
+      for (const id of above) next.delete(id)
+      setShut(next)
+    }
+  }
+
+  /**
+   * From a laptop's width a long list scrolls in a box of its own (treePanel.css), so a branch
+   * picked in the picture can be out of it. Only the box is moved, never the page; and where the
+   * list is as tall as its branches there is no box, and nothing to do.
+   */
+  useLayoutEffect(() => {
+    const box = listRef.current
+    const line = box?.querySelector('[aria-selected="true"] > .tree-item')
+    if (!box || !line || box.scrollHeight <= box.clientHeight) return
+    const [b, l] = [box.getBoundingClientRect(), line.getBoundingClientRect()]
+    if (l.top < b.top) box.scrollTop -= b.top - l.top + 4
+    else if (l.bottom > b.bottom) box.scrollTop += l.bottom - b.bottom + 4
+  }, [picked])
 
   const item = (id: string) =>
     [...(listRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])].find(
@@ -260,7 +279,7 @@ export function TreeBranches({
               } else if (e.key === 'Enter' && found?.first) {
                 /* jump: open the best match and put the keyboard on it */
                 e.preventDefault()
-                if (picked !== found.first) onPick(found.first)
+                onOpen(found.first)
                 focusOn(found.first)
               } else if (e.key === 'ArrowDown' && order.length) {
                 e.preventDefault()

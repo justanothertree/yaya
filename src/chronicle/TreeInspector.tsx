@@ -358,13 +358,19 @@ export function TreeInspector({
         onSubmit={(e) => {
           e.preventDefault()
           if (!btrim(child) || childNo) return
-          void run(async () => {
-            const r = await saveBranch({ parent: node.id, name: child })
-            if (isWhy(r)) return r.why
-            setChild('')
-            onSelect(r.id)
-            return null
-          })
+          void (async () => {
+            let grown: string | null = null
+            await run(async () => {
+              const r = await saveBranch({ parent: node.id, name: child })
+              if (isWhy(r)) return r.why
+              setChild('')
+              grown = r.id
+              return null
+            })
+            /* once the tree has been read again and has it: a branch that is not in the tree yet
+               is one the room lets go of, and this panel would close on the press that grew it */
+            if (grown) onSelect(grown)
+          })()
         }}
       >
         <label htmlFor={`${ids}-child`} className="sr-only">
