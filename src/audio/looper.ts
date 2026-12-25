@@ -471,7 +471,8 @@ function releaseAllLayers() {
  * whose off falls past `to` is left for the next tick. `tick` is a setInterval, so a blocking
  * modal stops it dead while the audio clock runs on, and every note waiting for its off in the
  * next window simply drones. Reported as "when saving a song the currently played notes hang",
- * which is exactly what Keep does: window.prompt, on the main thread, with the loop playing.
+ * from when Keep asked for the name with window.prompt. A song is named in the page now (NameRow).
+ * Keeping one part as a loop and the room's yes-or-no questions still stop the thread.
  *
  * ⚠️ RELEASE RATHER THAN PAUSE, because the loop is not stopping. The next tick after the dialog
  * closes schedules the window it has landed in and the arrangement carries on; what this costs is

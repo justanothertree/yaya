@@ -1,4 +1,5 @@
 import { loopState, subscribeLoop } from '../audio/looper'
+import { MAX_NAME } from '../audio/songFile'
 
 /**
  * The working song's name, when it has one: the name it was kept under, or the name of the kept
@@ -17,13 +18,11 @@ import { loopState, subscribeLoop } from '../audio/looper'
  */
 
 const KEY = 'inst_song_name_v1'
-/** a song's name is cut to this many characters wherever a song is read (songFile.ts MAX_NAME) */
-const MAX = 60
 
 function read(): string | null {
   try {
     const v = localStorage.getItem(KEY)
-    return v && v.trim() ? v.trim().slice(0, MAX) : null
+    return v && v.trim() ? v.trim().slice(0, MAX_NAME) : null
   } catch {
     return null
   }
@@ -42,7 +41,7 @@ export function songName(): string | null {
 }
 
 export function setSongName(next: string | null) {
-  const v = next?.trim().slice(0, MAX) || null
+  const v = next?.trim().slice(0, MAX_NAME) || null
   loaded = true
   if (v === name) return
   name = v

@@ -531,7 +531,7 @@ export function InstrumentRoom({
    * song with one layer — which is what lets a drum pattern you kept last week be dropped under
    * a bassline you are writing now.
    */
-  const askName = (question: string, offered = '') => {
+  const askName = (question: string) => {
     /**
      * ⚠️ BEFORE THE PROMPT, NOT AFTER IT. window.prompt blocks this thread while the audio clock
      * runs on, so the loop's scheduler stops extending its look-ahead and every note still
@@ -544,7 +544,7 @@ export function InstrumentRoom({
      */
     hushScheduled()
     hush()
-    return window.prompt(question, offered)?.trim() ?? ''
+    return window.prompt(question)?.trim() ?? ''
   }
   /** a yes-or-no, asked the same way, for the same reasons */
   const confirmIt = (question: string) => {
@@ -552,10 +552,19 @@ export function InstrumentRoom({
     hush()
     return window.confirm(question)
   }
-  const keep = (kind: 'song' | 'loop', layerId?: string) => {
-    /* the prompt lets go of everything sounding first — see askName */
-    const name = askName(kind === 'loop' ? 'Name this loop' : 'Name this song')
+  const keepLoop = (layerId: string) => {
+    /* the prompt lets go of everything sounding first — see askName. A song is named in the page
+       instead (NameRow), where nothing has to be let go of */
+    const name = askName('Name this loop')
     if (!name) return
+    const why = keep('loop', name, layerId)
+    if (why === true) return
+    setCapMsg(why)
+    window.setTimeout(() => setCapMsg(null), 9000)
+  }
+  /** true once it is kept, and said at the top of the room. Otherwise why not, for whoever asked to
+      say: a song's is said under the box its name was typed in, which is still open */
+  const keep = (kind: 'song' | 'loop', name: string, layerId?: string): true | string => {
     /**
      * ⚠️ WHICH OF THE THREE, because "Nothing to keep — record something first" was the
      * answer to all of them and is only true for one. A keep can also be refused because the
@@ -564,22 +573,23 @@ export function InstrumentRoom({
      * storage. Same three answers the paint room gives, for the same reason.
      */
     const item = saveToLibrary(kind, toSong(name, loop.bpm, loop.bars, loop.layers, layerId))
+    if (!item)
+      return libraryTrouble() === 'full'
+        ? 'Your library is full — delete something to make room for this.'
+        : libraryTrouble() === 'too-big'
+          ? 'That is too long to keep — try keeping one layer rather than the whole song.'
+          : 'Nothing to keep — record something first.'
     /* a song kept is a song named; one part kept as a loop names nothing about the rest */
-    if (item && kind === 'song') setSongName(item.name)
+    if (kind === 'song') setSongName(item.name)
     setCapMsg(
-      item
-        ? librarySaved()
-          ? `Kept “${item.name}”`
-          : `“${item.name}” is here for now, but this browser is out of room — delete something to keep it for good.`
-        : libraryTrouble() === 'full'
-          ? 'Your library is full — delete something to make room for this.'
-          : libraryTrouble() === 'too-big'
-            ? 'That is too long to keep — try keeping one layer rather than the whole song.'
-            : 'Nothing to keep — record something first.',
+      librarySaved()
+        ? `Kept “${item.name}”`
+        : `“${item.name}” is here for now, but this browser is out of room — delete something to keep it for good.`,
     )
-    window.setTimeout(() => setCapMsg(null), item && librarySaved() ? 4000 : 9000)
+    window.setTimeout(() => setCapMsg(null), librarySaved() ? 4000 : 9000)
     /* the kept song is in 📁 Songs now, beside the list it joined */
-    if (item) setTool('songs')
+    setTool('songs')
+    return true
   }
 
   /**
@@ -1662,9 +1672,8 @@ export function InstrumentRoom({
           setTool={setTool}
           loop={loop}
           setEditing={setEditing}
-          keep={keep}
+          keepSong={(name) => keep('song', name)}
           username={username}
-          askName={askName}
           confirmIt={confirmIt}
           beats={
             <BackingPanel
@@ -1892,7 +1901,7 @@ export function InstrumentRoom({
               close={() => setPart(null)}
               held={held}
               theirs={l.from ? (jamNames[l.from] ?? '') : null}
-              onKeep={(id) => keep('loop', id)}
+              onKeep={keepLoop}
               words={(id) => showLyrics(undefined, id)}
             />
           )
