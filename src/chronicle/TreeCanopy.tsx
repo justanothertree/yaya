@@ -1,6 +1,7 @@
 import { memo, useMemo, type MouseEvent } from 'react'
 import { CANOPY, ringAround, type Canopy, type Limb as LimbShape } from './canopy'
 import {
+  aimLine,
   bareLeavesOn,
   bowOf,
   budsOn,
@@ -43,6 +44,12 @@ import type { Season } from './vitality'
  * by depth, because the list's keyboard finds "the limb for this branch" by its place, and they do
  * not need to be: every piece of wood is one opaque colour, so which is drawn first cannot show.
  * (canopyArt.ts is the geometry; tree.css is the colours and what moves.)
+ *
+ * ⚠️ TWO THINGS ARE DRAWN ONLY FOR A MOMENT, AND NEITHER TAKES A PRESS. While a suggestion in the
+ * Root Bed is under the pointer or has the keyboard, a dotted line runs from the pot to the limb
+ * it names and a leaf of that kind sits where it would land (`aim`). And a limb that took something
+ * in the filing just made is lit for a moment (`grew`). The words beside the picture already say
+ * both, so neither is announced.
  */
 
 /** the pot, under the trunk's foot: what the extra height below the canopy's own box is for */
@@ -63,6 +70,8 @@ export function TreeCanopy({
   lit,
   bed,
   bedKinds,
+  aim = null,
+  grew = null,
   onPick,
 }: {
   shape: Canopy
@@ -79,6 +88,10 @@ export function TreeCanopy({
   bed: number
   /** the first few of them, one letter a kind, drawn lying on the soil */
   bedKinds: string
+  /** where the waiting thing being looked at would go: a branch's id, and its kind's letter */
+  aim?: { to: string; kind: string } | null
+  /** the branches that have just taken something */
+  grew?: ReadonlySet<string> | null
   onPick: (id: string) => void
 }) {
   const x = CANOPY.trunk.x
@@ -86,6 +99,15 @@ export function TreeCanopy({
   /* a picked branch keeps itself, the branches above it and everything inside it lit */
   const kept = useMemo(() => lineageOf(shape.limbs, selected), [shape, selected])
   const small = useMemo(() => sprigs(shape.limbs, kept), [shape, kept])
+  /* a suggestion for a branch that is not drawn (archived since, or gone) draws no line */
+  const aimed = aim ? shape.limbs.find((l) => l.id === aim.to) : undefined
+  const way = aimed
+    ? aimLine(aimed, bowOf(aimed, seasons.get(aimed.id) ?? 'spring'), {
+        x,
+        y: POT.top,
+        half: POT.half,
+      })
+    : null
   /**
    * One listener for the whole picture, which answers "which branch was that?" by distance.
    *
@@ -154,6 +176,8 @@ export function TreeCanopy({
           kinds={kinds.get(l.id) ?? ''}
           season={seasons.get(l.id) ?? 'spring'}
           on={selected === l.id}
+          aimed={aimed === l}
+          glow={grew?.has(l.id) ?? false}
           ring={cursor === l.id}
           faint={lit != null && !lit.has(l.id)}
           kept={kept?.has(l.id) ?? false}
@@ -227,6 +251,12 @@ export function TreeCanopy({
           </>
         )}
       </g>
+      {aim && way && (
+        <g className="tree-aim">
+          <path className="tree-aim-line" d={way.d} />
+          <use className="tree-aim-leaf" href={`#tol-leaf-${aim.kind}`} transform={at(way, 1)} />
+        </g>
+      )}
     </svg>
   )
 }
@@ -361,6 +391,8 @@ const Limb = memo(function Limb({
   kinds,
   season,
   on,
+  aimed,
+  glow,
   ring,
   faint,
   kept,
@@ -370,6 +402,10 @@ const Limb = memo(function Limb({
   kinds: string
   season: Season
   on: boolean
+  /** a waiting thing being looked at would be filed here */
+  aimed: boolean
+  /** something was filed here a moment ago */
+  glow: boolean
   /** the list's keyboard is on this branch */
   ring: boolean
   /** a search is on and did not find this branch */
@@ -408,7 +444,8 @@ const Limb = memo(function Limb({
       }
     >
       {ring && <path className="tree-limb-ring" d={ringAround(l)} />}
-      {on && <path className="tree-limb-halo" d={spine} strokeWidth={l.width + 16} />}
+      {(on || aimed) && <path className="tree-limb-halo" d={spine} strokeWidth={l.width + 16} />}
+      {glow && <path className="tree-limb-glow" d={spine} strokeWidth={l.width + 24} />}
       <path className="tree-wood" d={woodPath(l, bow)} />
       {/* what a finger hits: its width is tree.css's, in screen pixels */}
       <path className="tree-hit" d={spine} />

@@ -20,6 +20,12 @@ const css = import.meta.glob(['./tree.css', '../index.css'], {
 }) as Record<string, string>
 const tree = css['./tree.css']
 const site = css['../index.css']
+const roomSource = (
+  import.meta.glob('./TreeOfLife.tsx', { query: '?raw', import: 'default', eager: true }) as Record<
+    string,
+    string
+  >
+)['./TreeOfLife.tsx']
 
 /** every `property: value` in a sheet, comments dropped */
 const declarations = (sheet: string) =>
@@ -175,5 +181,71 @@ describe('the sway', () => {
       expect(f.steps[0].said).toEqual([{ prop: 'opacity', value: '0' }])
     }
     expect(frames.filter((x) => /-in$/.test(x.name)).length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+/**
+ * Two things are drawn for a moment: the line from the Root Bed to a limb, and the light on a limb
+ * that has just taken something. The first must not move at all. The second is the one place where
+ * somebody who asked for less motion is given something extra, because without it the site's rule
+ * would leave them with less news than everybody else.
+ */
+describe('the line to a limb, and a limb just lit', () => {
+  const plain = tree.replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...plain.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => ({
+    selectors: m[1].split(',').map((x) => x.trim()),
+    said: declarations(`{${m[2]}}`),
+  }))
+  const saidBy = (sel: string) =>
+    rules.filter((r) => r.selectors.includes(sel)).flatMap((r) => r.said)
+
+  it('the line’s dots are still: nothing animates the dash, and it only fades in', () => {
+    expect(saidBy('.tree-aim-line').filter((d) => /^(animation|transition)/.test(d.prop))).toEqual(
+      [],
+    )
+    expect(saidBy('.tree-aim').filter((d) => /^animation/.test(d.prop))).toEqual([
+      { prop: 'animation', value: 'tree-fade-in 0.2s ease-out' },
+    ])
+    expect(plain).not.toMatch(/stroke-dashoffset/)
+  })
+
+  it('the line is sized for the screen, and lets a press through to what is under it', () => {
+    const line = saidBy('.tree-aim-line')
+    expect(line.find((d) => d.prop === 'vector-effect')?.value).toBe('non-scaling-stroke')
+    expect(line.find((d) => d.prop === 'stroke-width')?.value).toMatch(/^[\d.]+px$/)
+    /* dots: a dash far shorter than the line is wide, which a round cap makes a circle */
+    const [dash, gap] = line
+      .find((d) => d.prop === 'stroke-dasharray')!
+      .value.split(/\s+/)
+      .map(Number)
+    expect(dash).toBeLessThan(1)
+    expect(gap).toBeGreaterThan(parseFloat(line.find((d) => d.prop === 'stroke-width')!.value) * 2)
+    expect(line.find((d) => d.prop === 'stroke-linecap')?.value).toBe('round')
+    expect(saidBy('.tree-aim').find((d) => d.prop === 'pointer-events')?.value).toBe('none')
+  })
+
+  it('the light rests at nothing and fades from lit, so no frame is held', () => {
+    const glow = saidBy('.tree-limb-glow')
+    expect(glow.find((d) => d.prop === 'opacity')?.value).toBe('0')
+    const [name, time] = glow.find((d) => d.prop === 'animation')!.value.split(/\s+/)
+    expect(name).toBe('tree-glow')
+    const frames = plain.match(/@keyframes tree-glow \{([\s\S]*?\})\s*\}/)![1]
+    expect(frames.replace(/\s+/g, ' ').trim()).toMatch(/^from \{ opacity: 0\.\d+; \}$/)
+    /* and the room keeps it for longer than the fade lasts, or it would be cut off lit */
+    const room = roomSource.match(/export const GLOW_MS = (\d+)/)
+    expect(Number(room![1])).toBeGreaterThan(parseFloat(time) * 1000)
+    expect(Number(room![1])).toBeLessThan(parseFloat(time) * 1000 + 600)
+  })
+
+  it('reduce motion is shown the same light, still: the one rule here that names the switch', () => {
+    const named = rules.filter((r) => r.selectors.some((x) => /data-motion/.test(x)))
+    expect(named.map((r) => r.selectors)).toEqual([[":root[data-motion='reduce'] .tree-limb-glow"]])
+    /* it adds a still light and stops nothing: stopping is the site's rule's job, and a second
+       copy of that here would be the one that drifts */
+    expect(named[0].said.map((d) => d.prop)).toEqual(['opacity'])
+    expect(Number(named[0].said[0].value)).toBeGreaterThan(0.3)
+    expect(Number(named[0].said[0].value)).toBeLessThanOrEqual(0.6)
+    /* the site's switch and the system's setting are one attribute, so one selector is both */
+    expect(plain).not.toMatch(/prefers-reduced-motion/)
   })
 })

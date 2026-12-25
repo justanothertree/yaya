@@ -235,6 +235,195 @@ describe('a long Root Bed', () => {
   })
 })
 
+describe('where a thing would go, shown on the picture', () => {
+  const picture = () => screen.getByRole('img')
+  const rowOf = (name: string) => where(name).closest('li')!
+  /** the branch whose limb the picture has lit: the limbs are drawn in the list's own order */
+  const lit = () => {
+    const limbs = [...picture().querySelectorAll('.tree-limb')]
+    const names = [
+      ...document.querySelectorAll('.tree-side [role="treeitem"] .tree-item-name'),
+    ].map((n) => n.textContent)
+    expect(names).toHaveLength(limbs.length)
+    const on = limbs.flatMap((l, i) => (l.querySelector('.tree-limb-halo') ? [names[i]] : []))
+    expect(on.length).toBeLessThanOrEqual(1)
+    expect(picture().querySelectorAll('.tree-aim')).toHaveLength(on.length)
+    return on[0] ?? null
+  }
+  const routine = (name: string) => {
+    const r = pvSaveRoutine(name, [])
+    if ('why' in r) throw new Error(r.why)
+  }
+
+  it('the pointer over a row with a suggestion draws the line to that branch; off it, nothing', async () => {
+    routine('Morning gym circuit')
+    await open()
+    expect(lit()).toBe(null)
+    fireEvent.mouseEnter(rowOf('Morning gym circuit'))
+    expect(lit()).toBe('Fitness')
+    /* a routine's own leaf, where it would land */
+    expect(picture().querySelector('.tree-aim-leaf')!.getAttribute('href')).toBe('#tol-leaf-r')
+    fireEvent.mouseLeave(rowOf('Morning gym circuit'))
+    expect(lit()).toBe(null)
+  })
+
+  it('a row with no suggestion and no choice draws nothing; its choice, once made, is where it goes', async () => {
+    await open()
+    fireEvent.mouseEnter(rowOf('Triage quiet thing'))
+    expect(lit()).toBe(null)
+    fireEvent.change(where('Triage quiet thing'), { target: { value: branch('Work').id } })
+    expect(lit()).toBe('Work')
+    expect(picture().querySelector('.tree-aim-leaf')!.getAttribute('href')).toBe('#tol-leaf-a')
+    /* and a choice says more than a suggestion does */
+    routine('Morning gym circuit')
+    cleanup()
+    await open()
+    fireEvent.mouseEnter(rowOf('Morning gym circuit'))
+    expect(lit()).toBe('Fitness')
+    fireEvent.change(where('Morning gym circuit'), { target: { value: branch('Music').id } })
+    expect(lit()).toBe('Music')
+    fireEvent.change(where('Morning gym circuit'), { target: { value: '' } })
+    expect(lit()).toBe('Fitness')
+  })
+
+  it('the keyboard inside a row does the same, and the pointer wins while it is over another', async () => {
+    routine('Morning gym circuit')
+    await open()
+    fireEvent.change(where('Triage quiet thing'), { target: { value: branch('Work').id } })
+    act(() => where('Morning gym circuit').focus())
+    expect(lit()).toBe('Fitness')
+    fireEvent.mouseEnter(rowOf('Triage quiet thing'))
+    expect(lit()).toBe('Work')
+    fireEvent.mouseLeave(rowOf('Triage quiet thing'))
+    expect(lit()).toBe('Fitness')
+    /* from one control to the next in the same row is still that row */
+    act(() =>
+      within(bed()).getByRole('button', { name: 'File Morning gym circuit in Fitness' }).focus(),
+    )
+    expect(lit()).toBe('Fitness')
+    act(() => fileButton().focus())
+    expect(lit()).toBe(null)
+  })
+
+  it('goes when the thing is filed, and when the Root Bed is left', async () => {
+    routine('Morning gym circuit')
+    await open()
+    fireEvent.mouseEnter(rowOf('Morning gym circuit'))
+    fireEvent.click(
+      within(bed()).getByRole('button', { name: 'File Morning gym circuit in Fitness' }),
+    )
+    expect(lit()).toBe('Fitness')
+    fireEvent.click(fileButton())
+    await screen.findByText('Filed 1.')
+    await settle()
+    /* nothing said the pointer left, since the row it was over is simply gone */
+    expect(within(bed()).queryByText('Morning gym circuit')).toBeNull()
+    expect(lit()).toBe(null)
+    fireEvent.mouseEnter(rowOf('Triage quiet thing'))
+    fireEvent.change(where('Triage quiet thing'), { target: { value: branch('Work').id } })
+    expect(lit()).toBe('Work')
+    const work = [...document.querySelectorAll<HTMLElement>('.tree-side .tree-item')].find(
+      (b) => b.querySelector('.tree-item-name')?.textContent === 'Music',
+    )!
+    fireEvent.click(work)
+    await screen.findByRole('heading', { level: 3, name: 'Music' })
+    expect(picture().querySelector('.tree-aim')).toBeNull()
+  })
+})
+
+describe('a press never leaves the keyboard nowhere', () => {
+  const heading = () => within(bed()).getByRole('heading', { level: 3, name: 'Root Bed' })
+
+  it('"Maybe" hands it to its row’s own list, which now reads the choice', async () => {
+    const r = pvSaveRoutine('Morning gym circuit', [])
+    if ('why' in r) throw new Error(r.why)
+    await open()
+    const hint = within(bed()).getByRole('button', { name: 'File Morning gym circuit in Fitness' })
+    act(() => hint.focus())
+    expect(document.activeElement).toBe(hint)
+    fireEvent.click(hint)
+    expect(hint.isConnected).toBe(false)
+    expect(document.activeElement).toBe(where('Morning gym circuit'))
+    expect(where('Morning gym circuit').value).toBe(branch('Fitness').id)
+  })
+
+  it('"Use the suggestions" hands it to File, which that press has just enabled', async () => {
+    const r = pvSaveRoutine('Piano scales', [])
+    if ('why' in r) throw new Error(r.why)
+    await open()
+    expect((fileButton() as HTMLButtonElement).disabled).toBe(true)
+    const use = within(bed()).getByRole('button', { name: /^Use the suggestions \(\d+\)$/ })
+    act(() => use.focus())
+    fireEvent.click(use)
+    expect(use.isConnected).toBe(false)
+    expect(document.activeElement).toBe(fileButton())
+    expect((fileButton() as HTMLButtonElement).disabled).toBe(false)
+    /* once: a later draw does not take the focus back from wherever it has gone since */
+    act(() => where('Piano scales').focus())
+    fireEvent.change(where('Triage quiet thing'), { target: { value: branch('Work').id } })
+    expect(document.activeElement).toBe(where('Piano scales'))
+  })
+
+  it('File hands it to the panel’s heading, with what is left to sort straight after it', async () => {
+    await open()
+    fireEvent.change(where('Triage quiet thing'), { target: { value: branch('Work').id } })
+    act(() => fileButton().focus())
+    fireEvent.click(fileButton())
+    await screen.findByText('Filed 1.')
+    await settle()
+    expect((fileButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(document.activeElement).toBe(heading())
+    /* ⚠️ THE LINE ABOVE PASSES FOR A HEADING NOTHING CAN FOCUS: this DOM hands the focus to any
+       element asked, where a browser ignores a heading with no tabindex. So the attribute is asked
+       for by name, since `.tabIndex` reads -1 for a plain heading too */
+    expect(heading().getAttribute('tabindex')).toBe('-1')
+  })
+
+  it('but not from somebody who has already gone somewhere else while it was filing', async () => {
+    await open()
+    fireEvent.change(where('Triage quiet thing'), { target: { value: branch('Work').id } })
+    act(() => fileButton().focus())
+    fireEvent.click(fileButton())
+    const goals = screen.getByRole('button', { name: 'Goals' })
+    act(() => goals.focus())
+    await screen.findByText('Filed 1.')
+    await settle()
+    expect(document.activeElement).toBe(goals)
+  })
+
+  it('a question about a shared thing takes it, and either answer hands it back to the heading', async () => {
+    await open()
+    fireEvent.change(where('Triage shared thing'), { target: { value: branch('Work').id } })
+    act(() => fileButton().focus())
+    /* the question takes the focus straight from File. By way of the heading would end in the
+       same place, and a screen reader would have read out "Root Bed" on the way */
+    let visits = 0
+    const count = () => visits++
+    heading().addEventListener('focus', count)
+    fireEvent.click(fileButton())
+    let ask = await within(bed()).findByRole('group')
+    await settle()
+    expect(document.activeElement?.id).toBe(ask.getAttribute('aria-labelledby'))
+    expect(visits).toBe(0)
+    heading().removeEventListener('focus', count)
+    const leave = within(ask).getByRole('button', { name: 'Leave it' })
+    act(() => leave.focus())
+    fireEvent.click(leave)
+    await screen.findByText('Left 1 in the Root Bed.')
+    expect(document.activeElement).toBe(heading())
+
+    fireEvent.change(where('Triage shared thing'), { target: { value: branch('Work').id } })
+    fireEvent.click(fileButton())
+    ask = await within(bed()).findByRole('group')
+    const yes = within(ask).getByRole('button', { name: 'File it' })
+    act(() => yes.focus())
+    fireEvent.click(yes)
+    await screen.findByText('Filed 1.')
+    await settle()
+    expect(document.activeElement).toBe(heading())
+  })
+})
+
 describe('privacy', () => {
   it('puts no branch name or thing in the address or in storage', async () => {
     await open()

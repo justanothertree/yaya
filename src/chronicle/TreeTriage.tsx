@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { fileThing, isWhy } from './branchCloud'
 import { branchMatcher } from './branchSuggest'
+import { KIND_LETTER } from './canopyArt'
 import { fileTargets, hiddenHere, type BranchNode, type ChronicleBranch } from './branches'
 import { KIND_SAYS, type BedLeaf } from './treeWords'
 
@@ -24,18 +25,41 @@ const things = (n: number) => (n === 1 ? '1 thing' : `${n} things`)
  *
  * ⚠️ ONE CALL PER THING, in order, never all at once: each takes the branches' lock, and a failure
  * must leave its row chosen and say why, not take the rest down with it.
+ *
+ * ⚠️ THE ROW BEING LOOKED AT TELLS THE PICTURE WHERE IT WOULD GO (`onAim`): its choice if it has
+ * one, or else its suggestion. "Looked at" is the pointer over it or the keyboard inside it, and
+ * the pointer wins, since it is the later thing a hand did. It is a picture of words already on
+ * the row, so nothing is announced, and it is taken back when this panel goes.
+ *
+ * ⚠️ AND A PRESS NEVER LEAVES THE KEYBOARD NOWHERE. Five buttons here take themselves away by
+ * being used: "Maybe: Fitness", "Use the suggestions" and both answers to the question about a
+ * shared thing leave the page, and File greys itself once nothing is chosen. A button that goes
+ * while it has the focus drops the focus on the document (measured in Chrome, 24 Dec 2026: after
+ * File, the active element was the body). So "Maybe" hands it to its row's own list, which now
+ * reads the choice; "Use the suggestions" to File, the next thing to press; and File and both
+ * answers to this panel's heading, with what is left to sort straight after it.
  */
 export function TreeTriage({
   rows,
   bed,
   onChanged,
+  onAim,
 }: {
   rows: readonly ChronicleBranch[]
   bed: readonly BedLeaf[]
   onChanged: () => Promise<void>
+  /** where the row being looked at would go, for the picture: a branch and the thing's kind */
+  onAim?: (aim: { to: string; kind: string } | null) => void
 }) {
   const ids = useId()
   const askRef = useRef<HTMLParagraphElement>(null)
+  const fileRef = useRef<HTMLButtonElement>(null)
+  const headRef = useRef<HTMLHeadingElement>(null)
+  /** "Use the suggestions" was pressed: once the draw it causes has enabled File, File takes the focus */
+  const toFile = useRef(false)
+  /** the row the pointer is over, and the row the keyboard is in: each a thing's key, or null */
+  const [over, setOver] = useState<string | null>(null)
+  const [within, setWithin] = useState<string | null>(null)
   const targets = useMemo(() => fileTargets(rows as ChronicleBranch[]), [rows])
   const named = useMemo(() => new Map(targets.map((t) => [t.id, t.name])), [targets])
   const [to, setTo] = useState<Record<string, string>>({})
@@ -85,6 +109,23 @@ export function TreeTriage({
   useEffect(() => {
     if (held) askRef.current?.focus()
   }, [held])
+  /* after every draw, because File cannot take the focus until it has been drawn enabled */
+  useEffect(() => {
+    if (!toFile.current) return
+    toFile.current = false
+    fileRef.current?.focus()
+  })
+
+  /* a row that has gone (filed, or filtered out) is looked at by nobody, whatever was last heard */
+  const looked = visible.find((l) => keyOf(l) === (over ?? within))
+  const lookedKey = looked ? keyOf(looked) : ''
+  const aimTo =
+    (to[lookedKey] && named.has(to[lookedKey]) ? to[lookedKey] : hint.get(lookedKey)) ?? ''
+  const aimKind = looked ? KIND_LETTER[looked.kind] : ''
+  useEffect(() => {
+    onAim?.(aimTo ? { to: aimTo, kind: aimKind } : null)
+  }, [onAim, aimTo, aimKind])
+  useEffect(() => () => onAim?.(null), [onAim])
 
   /* the same function every draw, so a row that did not change is not drawn again (TriageRow) */
   const choose = useCallback((l: BedLeaf, branch: string) => {
@@ -118,6 +159,22 @@ export function TreeTriage({
     return { done, why }
   }
 
+  /**
+   * After a filing: the focus the pressed button had is given to the heading, unless somebody has
+   * taken it elsewhere in the meantime.
+   *
+   * ⚠️ "HAD" IS THREE STATES, AND WHICH ONE DEPENDS ON WHETHER THE PAGE HAS BEEN DRAWN AGAIN YET.
+   * Once it has, the button is greyed or gone and the focus is on the document. Before it has
+   * (the reload answered first, which the workbench's double always does), the button is still
+   * there holding it: File itself, or "File it" inside the question that is about to go. Asking
+   * only for the document left that second case to lose the focus one draw later.
+   */
+  const keepPlace = () => {
+    const on = document.activeElement
+    if (!on || on === document.body || on === fileRef.current || on.closest('.tree-ask'))
+      headRef.current?.focus()
+  }
+
   const said = (done: number, why: string[]) =>
     `Filed ${done}.` + (why.length ? ` ${things(why.length)} could not be: ${why[0]}.` : '')
 
@@ -132,6 +189,8 @@ export function TreeTriage({
     setHeld(hides.length ? hides : null)
     setBusy(false)
     if (done) await onChanged()
+    /* a question about shared things takes the focus itself (the effect above) */
+    if (!hides.length) keepPlace()
   }
 
   const fileHeld = async () => {
@@ -142,6 +201,7 @@ export function TreeTriage({
     setSay({ ok: why.length === 0, text: said(done, why) })
     setBusy(false)
     if (done) await onChanged()
+    keepPlace()
   }
 
   const leaveHeld = () => {
@@ -153,11 +213,14 @@ export function TreeTriage({
     })
     setHeld(null)
     setSay({ ok: true, text: `Left ${held.length} in the Root Bed.` })
+    keepPlace()
   }
 
   return (
     <section className="tree-inspector tree-triage" aria-labelledby={`${ids}-h`}>
-      <h3 id={`${ids}-h`}>Root Bed</h3>
+      <h3 id={`${ids}-h`} ref={headRef} tabIndex={-1}>
+        Root Bed
+      </h3>
       <p className="muted tree-small">
         Everything not filed in a branch. Choose where things grow, then press File.
       </p>
@@ -177,6 +240,7 @@ export function TreeTriage({
                   for (const l of open) next[keyOf(l)] = hint.get(keyOf(l))!
                   return next
                 })
+                toFile.current = true
               }}
             >
               Use the suggestions ({open.length})
@@ -196,6 +260,8 @@ export function TreeTriage({
                   locked={busy || held != null}
                   targets={targets}
                   onChoose={choose}
+                  onOver={setOver}
+                  onWithin={setWithin}
                 />
               )
             })}
@@ -211,6 +277,7 @@ export function TreeTriage({
           )}
           <div className="tree-row tree-file-bar">
             <button
+              ref={fileRef}
               type="button"
               className="btn"
               disabled={busy || held != null || chosen.length === 0}
@@ -274,6 +341,8 @@ const TriageRow = memo(function TriageRow({
   locked,
   targets,
   onChoose,
+  onOver,
+  onWithin,
 }: {
   leaf: BedLeaf
   /** the suggested branch's id and name, or '' for none: words, so a row that did not change is equal */
@@ -283,9 +352,20 @@ const TriageRow = memo(function TriageRow({
   locked: boolean
   targets: readonly BranchNode[]
   onChoose: (l: BedLeaf, branch: string) => void
+  /** the pointer came over this row (its key) or left it (null); the same for the keyboard */
+  onOver: (key: string | null) => void
+  onWithin: (key: string | null) => void
 }) {
+  const where = useRef<HTMLSelectElement>(null)
+  const k = keyOf(l)
   return (
-    <li className="tree-triage-row">
+    <li
+      className="tree-triage-row"
+      onMouseEnter={() => onOver(k)}
+      onMouseLeave={() => onOver(null)}
+      onFocus={() => onWithin(k)}
+      onBlur={() => onWithin(null)}
+    >
       <span className="tree-triage-what">
         <span className="tree-kind">{KIND_SAYS[l.kind]}</span>{' '}
         <span className="tree-triage-name">{l.name}</span>
@@ -298,12 +378,17 @@ const TriageRow = memo(function TriageRow({
             className="btn btn-ghost tree-hint"
             disabled={locked}
             aria-label={`File ${l.name} in ${hintName}`}
-            onClick={() => onChoose(l, hint)}
+            onClick={() => {
+              /* first, while this button is still here to hand the focus on */
+              where.current?.focus()
+              onChoose(l, hint)
+            }}
           >
             Maybe: {hintName}
           </button>
         )}
         <select
+          ref={where}
           aria-label={`Where ${l.name} grows`}
           value={pick}
           disabled={locked}

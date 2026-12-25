@@ -77,6 +77,9 @@ type Loaded = {
   entries: Entry[]
 }
 
+/** how long a branch that has just taken something stays lit: tree.css's fade, and a little over */
+export const GLOW_MS = 1600
+
 const shift = (day: string, n: number) => {
   const [y, m, d] = day.split('-').map(Number)
   return localISO(new Date(y, m - 1, d + n, 12))
@@ -110,6 +113,8 @@ export function TreeOfLife() {
   const [query, setQuery] = useState('')
   /** where the keyboard is in the list, which the picture rings: a branch id, '' for the pot */
   const [cursor, setCursor] = useState<string | null>(null)
+  /** where the Root Bed row being looked at would go, which the picture draws a line to */
+  const [aim, setAim] = useState<{ to: string; kind: string } | null>(null)
   const latest = useRef(latestOnly())
 
   const load = useCallback(async () => {
@@ -178,6 +183,32 @@ export function TreeOfLife() {
   )
 
   const found = useMemo(() => findBranches(nodes, query), [nodes, query])
+
+  /**
+   * The branches that took something in the load just finished, which the picture lights for a
+   * moment: the place a thing went, shown where the eye already is after pressing File.
+   *
+   * ⚠️ A COMPARISON WITH THE LOAD BEFORE, NOT A FLAG SET BY WHOEVER FILED. Things reach a branch
+   * from the Root Bed, the composer, a branch's own page and a restored copy, and each would have
+   * to remember to say so. Every one of them ends in a load, so the two loads are asked instead:
+   * whatever holds more than it did has grown. The first load has nothing before it and lights
+   * nothing, and the filter strip changes no total, so neither does it.
+   */
+  const totals = useMemo(() => new Map(nodes.map((n) => [n.id, countIn(n.filed, null)])), [nodes])
+  const [before, setBefore] = useState<ReadonlyMap<string, number> | null>(null)
+  const [grew, setGrew] = useState<ReadonlySet<string> | null>(null)
+  if (data && totals !== before) {
+    setBefore(totals)
+    const more = before
+      ? [...totals].filter(([id, n]) => n > (before.get(id) ?? 0)).map(([id]) => id)
+      : []
+    setGrew(more.length ? new Set(more) : null)
+  }
+  useEffect(() => {
+    if (!grew) return
+    const t = window.setTimeout(() => setGrew(null), GLOW_MS)
+    return () => window.clearTimeout(t)
+  }, [grew])
 
   const names = useMemo(() => (data ? namesOf(data) : new Map<string, string>()), [data])
   const filed = useMemo(() => new Set(data?.filings.map((f) => `${f.kind}:${f.id}`) ?? []), [data])
@@ -303,6 +334,8 @@ export function TreeOfLife() {
               lit={found?.hits ?? null}
               bed={bed.length}
               bedKinds={bedKinds}
+              aim={aim}
+              grew={grew}
               onPick={pickLimb}
             />
           </div>
@@ -339,7 +372,7 @@ export function TreeOfLife() {
               }}
             />
           ) : picked === '' ? (
-            <TreeTriage rows={data.rows} bed={bed} onChanged={load} />
+            <TreeTriage rows={data.rows} bed={bed} onChanged={load} onAim={setAim} />
           ) : (
             <TrunkForm
               rows={data.rows}

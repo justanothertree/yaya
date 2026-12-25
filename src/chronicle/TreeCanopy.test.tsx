@@ -24,7 +24,13 @@ const css = import.meta.glob(['./tree.css', '../index.css'], {
   import: 'default',
   eager: true,
 }) as Record<string, string>
-const sheet = css['./tree.css'].replace(/\/\*[\s\S]*?\*\//g, '')
+const whole = css['./tree.css'].replace(/\/\*[\s\S]*?\*\//g, '')
+/* the sheet is two things: the picture as the theme paints it, and, last in the file, what it is
+   painted with instead when the person's own colours are forced on the page. `sheet` is the first,
+   so every question below about "the stylesheet" is still about the picture everybody else sees */
+const FORCED = '@media (forced-colors: active)'
+const sheet = whole.slice(0, whole.indexOf(FORCED))
+const forced = whole.slice(whole.indexOf(FORCED) + FORCED.length)
 const site = css['../index.css'].replace(/\/\*[\s\S]*?\*\//g, '')
 
 afterEach(cleanup)
@@ -251,8 +257,12 @@ describe('the shapes', () => {
   it('every shape has a rule in tree.css that paints it, so none is the browser’s black', () => {
     /* every selector in tree.css whose rule sets a paint, asked of the shape itself: a rule for
        `.is-winter .tree-wood` paints a bare limb's wood and says nothing about a summer one */
+    /* ⚠️ A PAINT IS A COLOUR. `fill: none` is a declaration with `fill` in it and puts nothing on
+       the page: counted as a paint, it let a line with no stroke at all pass as painted, which is
+       a line nobody can see. So the value is asked for, and it has to be something */
+    const colour = /(^|[\s;])(fill|stroke|stop-color)\s*:\s*(?!none\b|transparent\b)[^;\s]/
     const paints = [...sheet.matchAll(/([^{}@]+)\{([^{}]*)\}/g)]
-      .filter((m) => /(^|[\s;])(fill|stroke|stop-color)\s*:/.test(m[2]))
+      .filter((m) => colour.test(m[2]))
       .flatMap((m) => m[1].split(',').map((sel) => sel.trim()))
       .filter((sel) => /\.tree-/.test(sel))
     expect(paints.length).toBeGreaterThan(30)
@@ -266,7 +276,12 @@ describe('the shapes', () => {
       })
     const seen = new Set<string>()
     for (const s of SEASONS) {
-      const d = draw(GARDEN, s, { selected: 'work', cursor: 'kids' })
+      const d = draw(GARDEN, s, {
+        selected: 'work',
+        cursor: 'kids',
+        aim: { to: 'fitness', kind: 'g' },
+        grew: new Set(['music']),
+      })
       for (const el of d.svg.querySelectorAll('path, circle, rect, text, stop')) {
         if (el.getAttribute('fill')) continue
         /* a round in a cloud has no class of its own: its group is what is painted */
@@ -274,8 +289,13 @@ describe('the shapes', () => {
         const classes = owner.getAttribute('class')!.split(/\s+/)
         const own = classes.filter((c) => c.startsWith('tree-'))
         expect(own.length, el.outerHTML.slice(0, 80)).toBeGreaterThan(0)
-        expect(painted(owner), `${s}: no rule paints .${classes.join('.')}`).toBe(true)
         for (const c of own) seen.add(c)
+        /* the one shape drawn to be pressed and not seen: every limb's own bend, widened */
+        if (classes.includes('tree-hit')) {
+          expect(painted(owner), 'what a finger hits is not drawn').toBe(false)
+          continue
+        }
+        expect(painted(owner), `${s}: no rule paints .${classes.join('.')}`).toBe(true)
       }
       cleanup()
     }
@@ -302,8 +322,33 @@ describe('the shapes', () => {
       'tree-limb-halo',
       'tree-limb-ring',
       'tree-hearth-in',
+      'tree-aim-line',
+      'tree-limb-glow',
     ])
       expect(seen.has(c), c).toBe(true)
+  })
+
+  it('every leaf drawn by reference sits inside something that says what colour a leaf is', () => {
+    /* a `<use>` copy is painted by `var(--leaf)`, which it can only inherit: a leaf outside every
+       group that sets it has no colour at all, which an SVG draws as black */
+    const sets = [...sheet.matchAll(/([^{}@]+)\{([^{}]*)\}/g)]
+      .filter((m) => /(^|[\s;])--leaf\s*:/.test(m[2]))
+      .flatMap((m) => m[1].split(',').map((sel) => sel.trim()))
+    expect(sets.length).toBeGreaterThanOrEqual(3)
+    const d = draw(GARDEN, (_, i) => SEASONS[i % 4], {
+      aim: { to: 'fitness', kind: 'g' },
+      grew: new Set(['music']),
+    })
+    const leaves = [...d.svg.querySelectorAll('use')]
+    const homes = new Set<string>()
+    for (const u of leaves) {
+      let up: Element | null = u.parentElement
+      while (up && !sets.some((sel) => up!.matches(sel))) up = up.parentElement
+      expect(up, `${u.getAttribute('class')} ${u.getAttribute('href')}`).toBeTruthy()
+      homes.add(up!.getAttribute('class')!.split(' ')[0])
+    }
+    /* on a limb, lying in the pot, and where a waiting thing would land */
+    expect([...homes].sort()).toEqual(['tree-aim', 'tree-limb', 'tree-pot'])
   })
 
   it('a new branch’s bud and a sprig’s are the season’s leaf colour, never winter’s grey', () => {
@@ -356,6 +401,177 @@ describe('the shapes', () => {
       'tree-bed-dot',
     ])
       expect(new RegExp(`\\.${c}(?![\\w-])`).test(site), c).toBe(false)
+  })
+})
+
+describe('forced colours', () => {
+  /* the colours a person's contrast theme supplies, which are the only ones that mode leaves */
+  const SYSTEM = /^(Canvas|CanvasText|Highlight|HighlightText|ButtonFace|ButtonText|GrayText)$/
+  const rulesOf = (css: string) =>
+    [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => ({
+      selectors: m[1].split(',').map((x) => x.trim()),
+      said: Object.fromEntries(
+        [...m[2].matchAll(/([a-z-]+)\s*:\s*([^;]+);/g)].map(([, prop, value]) => [
+          prop,
+          value.trim(),
+        ]),
+      ) as Record<string, string>,
+    }))
+  const plain = rulesOf(sheet)
+  const answers = rulesOf(forced)
+  /** what the forced block says for a selector, all its rules for it together, later ones winning */
+  const answer = (sel: string) =>
+    Object.assign(
+      {},
+      ...answers.filter((r) => r.selectors.includes(sel)).map((r) => r.said),
+    ) as Record<string, string>
+
+  it('is one block, the last thing in the file, so its rules win by coming later', () => {
+    expect(whole.split(FORCED)).toHaveLength(2)
+    expect(sheet.length).toBeGreaterThan(4000)
+    /* it opens, and the brace that closes it is the file's last: nothing follows to outrank it */
+    let depth = 0
+    let closedAt = -1
+    for (let i = 0; i < forced.length; i++) {
+      if (forced[i] === '{') depth++
+      if (forced[i] === '}' && --depth === 0) {
+        closedAt = i
+        break
+      }
+    }
+    expect(closedAt).toBeGreaterThan(0)
+    expect(forced.slice(closedAt + 1).trim()).toBe('')
+    expect(answers.length).toBeGreaterThan(12)
+  })
+
+  it('says nothing but the person’s own colours: no theme colour, no mix, no hex', () => {
+    const paints = answers.flatMap((r) =>
+      Object.entries(r.said)
+        .filter(([prop]) =>
+          /^(fill|stroke|stop-color|color|background|border-color|outline-color|--[a-z-]+)$/.test(
+            prop,
+          ),
+        )
+        .map(([prop, value]) => ({ at: `${r.selectors[0]} { ${prop}: ${value} }`, value })),
+    )
+    expect(paints.length).toBeGreaterThan(30)
+    for (const p of paints)
+      expect(SYSTEM.test(p.value) || /^var\(--leaf(-hi|-edge)?\)$/.test(p.value), p.at).toBe(true)
+    /* and the leaf colours a `var()` reaches are themselves set here, to the same few */
+    expect(forced).not.toMatch(/color-mix|#[0-9a-f]{3,8}\b|rgb|hsl|var\(--(?!leaf)/i)
+  })
+
+  it('gives every one of the tree’s own colours a colour of the person’s', () => {
+    const tokens = Object.keys(
+      plain.find((r) => r.selectors.includes('.tree-canopy'))!.said,
+    ).filter((prop) => prop.startsWith('--tree-'))
+    expect(tokens.length).toBeGreaterThanOrEqual(12)
+    const given = answer('.tree-canopy')
+    for (const t of tokens) expect(given[t], t).toMatch(SYSTEM)
+    /* and names none the picture does not have, which would be a colour for nothing */
+    expect(Object.keys(given).sort()).toEqual([...tokens].sort())
+  })
+
+  it('answers every rule that says what colour a leaf is, under that rule’s own selector', () => {
+    /* a season's rule is two classes deep and the plain one is one: a single answer for
+       `.tree-limb` would lose to `.tree-limb.is-summer` and leave summer its green */
+    const setters = plain.filter((r) =>
+      Object.keys(r.said).some((prop) => prop.startsWith('--leaf')),
+    )
+    const selectors = setters.flatMap((r) => r.selectors)
+    expect(selectors.sort()).toEqual(
+      [
+        '.tree-aim',
+        '.tree-limb',
+        '.tree-limb.is-autumn',
+        '.tree-limb.is-summer',
+        '.tree-limb.is-winter',
+        '.tree-pot',
+      ].sort(),
+    )
+    for (const sel of selectors) {
+      const given = answer(sel)
+      for (const prop of ['--leaf', '--leaf-hi', '--leaf-edge'])
+        expect(given[prop], `${sel} ${prop}`).toMatch(SYSTEM)
+      /* a leaf and its own edge are never the one colour, or it is a blot with no shape */
+      expect(given['--leaf'], sel).not.toBe(given['--leaf-edge'])
+    }
+  })
+
+  it('answers every paint that reaches a theme colour with no token between', () => {
+    /* `fill: var(--tree-wood)` is answered by the token; `stroke: var(--accent)` is answered by
+       nothing unless a rule here says so, and would stay this site's green on their background */
+    const direct = plain.flatMap((r) =>
+      Object.entries(r.said)
+        .filter(([prop]) => /^(fill|stroke|stop-color)$/.test(prop))
+        .filter(([, value]) => /var\(--(?!tree-|leaf)|color-mix|#[0-9a-f]{3,8}\b/i.test(value))
+        .flatMap(([prop, value]) => r.selectors.map((sel) => ({ sel, prop, value }))),
+    )
+    /* the halo, the ring, the line, the pot's picked rim, the count and its dot, the glow behind
+       the tree, two highlights and the two lines on a leaf that are not its fill */
+    expect(direct.length).toBeGreaterThanOrEqual(12)
+    for (const d of direct) {
+      const given = answer(d.sel)
+      const said = given[d.prop]
+      expect(
+        (said !== undefined && (SYSTEM.test(said) || /^var\(--leaf/.test(said))) ||
+          given.display === 'none',
+        `${d.sel} { ${d.prop}: ${d.value} } has no answer in forced colours`,
+      ).toBe(true)
+    }
+  })
+
+  it('and what it leaves out is only what was a tint: nothing a branch is told by', () => {
+    const gone = answers.filter((r) => r.said.display === 'none').flatMap((r) => r.selectors)
+    expect(gone.sort()).toEqual(
+      ['.tree-cloud', '.tree-grain', '.tree-hearth', '.tree-rim-lit', '.tree-shelf-grain'].sort(),
+    )
+  })
+
+  it('a limb stepped back is still more than half there', () => {
+    /* the rules whose last word is the limb itself: the light on a limb has an opacity too, and
+       is not a limb */
+    const dim = plain.filter(
+      (r) =>
+        r.selectors.every((x) => /\.tree-limb(?![\w-])[^ ]*$/.test(x)) &&
+        r.said.opacity !== undefined,
+    )
+    const selectors = dim.flatMap((r) => r.selectors)
+    expect(selectors.length).toBeGreaterThanOrEqual(2)
+    for (const sel of selectors) {
+      /* plainly dimmer in the theme's own colours, where a grey on the page is still legible */
+      expect(Number(plain.find((r) => r.selectors.includes(sel))!.said.opacity)).toBeLessThan(0.5)
+      expect(Number(answer(sel).opacity), sel).toBeGreaterThanOrEqual(0.5)
+      expect(Number(answer(sel).opacity), sel).toBeLessThan(0.8)
+    }
+  })
+
+  it('fills what is picked beside the picture, and says every colour inside it', () => {
+    /* a thing that keeps its own colours in this mode keeps them for everything inside it, so the
+       three that do are each given a ground, a text colour and an edge: the pair made to be read
+       together, never the page's text on the highlight */
+    const kept = answers.filter((r) => r.said['forced-color-adjust'] === 'none')
+    expect(kept).toHaveLength(1)
+    expect(kept[0].selectors.sort()).toEqual(
+      [
+        ".tree .tree-filters .btn[aria-pressed='true']",
+        '.tree .tree-item.is-on',
+        '.tree .tree-pill.is-on',
+      ].sort(),
+    )
+    expect(kept[0].said.background).toBe('Highlight')
+    expect(kept[0].said.color).toBe('HighlightText')
+    expect(kept[0].said['border-color']).toBe('Highlight')
+    /* the quiet text in a picked row is muted by rules of its own, and each is named */
+    for (const part of ['.tree-twisty', '.tree-item-name', '.tree-item-meta', '.tree-item-more'])
+      expect(answer(`.tree .tree-item.is-on ${part}`).color, part).toBe('HighlightText')
+    /* and the keyboard's ring round each, which would otherwise be the theme's green again */
+    for (const sel of [
+      '.tree .tree-node:focus-visible > .tree-item.is-on',
+      '.tree .tree-pill.is-on:focus-within',
+      ".tree .tree-filters .btn[aria-pressed='true']:focus-visible",
+    ])
+      expect(answer(sel)['outline-color'], sel).toBe('CanvasText')
   })
 })
 
@@ -643,6 +859,153 @@ describe('a big tree', () => {
     /* its neighbours at the same depth are still sprigs */
     const other = d.nodes.find((n) => n.depth === 4 && !line.has(n.id))!
     expect(d.limb(other.id).querySelectorAll('.is-sprig').length).toBeGreaterThan(0)
+  })
+})
+
+describe('where a waiting thing would go', () => {
+  type P = { x: number; y: number }
+  const numbers = (d: string) => d.match(/-?\d+(\.\d+)?/g)!.map(Number)
+  /** how near a point comes to a limb, by walking the bend the limb itself draws for a finger */
+  const nearTo = (limb: Element, p: P) => {
+    const [x1, y1, cx, cy, x2, y2] = numbers(limb.querySelector('.tree-hit')!.getAttribute('d')!)
+    let least = Infinity
+    for (let i = 0; i <= 100; i++) {
+      const [t, u] = [i / 100, 1 - i / 100]
+      const q = {
+        x: u * u * x1 + 2 * u * t * cx + t * t * x2,
+        y: u * u * y1 + 2 * u * t * cy + t * t * y2,
+      }
+      least = Math.min(least, Math.hypot(p.x - q.x, p.y - q.y))
+    }
+    return least
+  }
+
+  it('nothing is drawn until a row in the Root Bed is looked at', () => {
+    const d = draw(GARDEN, 'summer')
+    expect(d.svg.querySelector('.tree-aim')).toBeNull()
+    expect(d.svg.querySelector('.tree-limb-halo')).toBeNull()
+  })
+
+  it('one dotted line from the pot to that limb, and a leaf of the thing’s kind where it lands', () => {
+    for (const [to, kind] of [
+      ['fitness', 'g'],
+      ['school', 'n'],
+      ['garden', 'a'],
+      ['work', 'r'],
+    ] as const) {
+      const d = draw(GARDEN, (_, i) => SEASONS[i % 4], { aim: { to, kind } })
+      expect(d.svg.querySelectorAll('.tree-aim')).toHaveLength(1)
+      const line = numbers(d.svg.querySelector('.tree-aim-line')!.getAttribute('d')!)
+      const end = { x: line[4], y: line[5] }
+      /* it ends on the limb it was told, and nearer that one than any other */
+      const far = d.nodes.map((n) => nearTo(d.limb(n.id), end))
+      const at = d.nodes.findIndex((n) => n.id === to)
+      expect(far[at], to).toBeLessThan(1)
+      expect(Math.min(...far.filter((_, i) => i !== at)), to).toBeGreaterThan(far[at])
+      /* it starts on the pot's rim, which is where the rim is drawn */
+      const rim = d.svg.querySelector('.tree-rim')!
+      const [rx, ry, rw] = ['x', 'y', 'width'].map((k) => Number(rim.getAttribute(k)))
+      expect(line[1]).toBe(ry)
+      expect(line[0]).toBeGreaterThan(rx)
+      expect(line[0]).toBeLessThan(rx + rw)
+      /* and the leaf is the thing's own kind, sitting where the line ends */
+      const leaf = d.svg.querySelector('.tree-aim-leaf')!
+      expect(leaf.getAttribute('href')).toBe(`#tol-leaf-${kind}`)
+      expect(leaf.getAttribute('transform')).toMatch(
+        new RegExp(`^translate\\(${end.x} ${end.y}\\) rotate\\(-?[\\d.]+\\)$`),
+      )
+      expect(d.svg.querySelector(`defs #tol-leaf-${kind}`)).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it('lights the limb it points at and no other, and picks nothing', () => {
+    const d = draw(GARDEN, 'spring', { aim: { to: 'kids', kind: 'n' } })
+    const lit = d.nodes.filter((n) => d.limb(n.id).querySelector('.tree-limb-halo'))
+    expect(lit.map((n) => n.id)).toEqual(['kids'])
+    expect(d.limb('kids').getAttribute('class')).not.toMatch(/is-on|is-kept/)
+    expect(d.svg.getAttribute('class')).toBe('tree-canopy')
+    expect(d.picked).not.toHaveBeenCalled()
+  })
+
+  it('a branch that is not in the picture draws no line and lights nothing', () => {
+    const d = draw(GARDEN, 'summer', { aim: { to: 'archived-since', kind: 'g' } })
+    expect(d.svg.querySelector('.tree-aim')).toBeNull()
+    expect(d.svg.querySelector('.tree-limb-halo')).toBeNull()
+  })
+
+  it('is drawn last, over everything else in the picture', () => {
+    const d = draw(GARDEN, 'summer', { aim: { to: 'music', kind: 'r' }, selected: '' })
+    expect(d.svg.lastElementChild!.getAttribute('class')).toBe('tree-aim')
+    /* a press on the pot under it is still the Root Bed's, since the line is not in the pot */
+    expect(d.svg.querySelector('.tree-pot .tree-aim')).toBeNull()
+  })
+
+  it('moving it touches the limb it left and the limb it reached, not the tree', async () => {
+    const tree = branchTree(stressTree().rows)
+    const nodes = flatten(tree)
+    const props = {
+      shape: canopy(tree),
+      kinds: new Map(nodes.map((n) => [n.id, leafKinds(n.filed, null)])),
+      seasons: new Map(nodes.map((n, i) => [n.id, SEASONS[i % 4]])),
+      selected: '',
+      cursor: null,
+      lit: null,
+      bed: 3,
+      bedKinds: 'nga',
+      onPick: () => {},
+    }
+    const [one, two] = [nodes[7], nodes[61]]
+    const { container, rerender } = render(<TreeCanopy {...props} aim={null} />)
+    const limbs = [...container.querySelectorAll('.tree-limb')]
+    const touched = new Set<Element>()
+    const seen = new MutationObserver((list) => {
+      for (const m of list) {
+        const el = m.target instanceof Element ? m.target : m.target.parentElement!
+        const limb = el.closest('.tree-limb')
+        if (limb) touched.add(limb)
+      }
+    })
+    seen.observe(container, { attributes: true, childList: true, subtree: true })
+    rerender(<TreeCanopy {...props} aim={{ to: one.id, kind: 'g' }} />)
+    await Promise.resolve()
+    expect([...touched].map((el) => nodes[limbs.indexOf(el)].id)).toEqual([one.id])
+    rerender(<TreeCanopy {...props} aim={{ to: two.id, kind: 'g' }} />)
+    await Promise.resolve()
+    seen.disconnect()
+    expect([...touched].map((el) => nodes[limbs.indexOf(el)].id).sort()).toEqual(
+      [one.id, two.id].sort(),
+    )
+  })
+})
+
+describe('a limb that has just taken something', () => {
+  it('is lit along its own bend, wider than a pick’s halo, and no other limb is', () => {
+    const d = draw(GARDEN, 'summer', { grew: new Set(['craft', 'guitar']), selected: 'craft' })
+    const lit = d.nodes.filter((n) => d.limb(n.id).querySelector('.tree-limb-glow'))
+    expect(lit.map((n) => n.id)).toEqual(['craft', 'guitar'])
+    for (const id of ['craft', 'guitar']) {
+      const limb = d.limb(id)
+      const glow = limb.querySelector('.tree-limb-glow')!
+      expect(glow.getAttribute('d')).toBe(limb.querySelector('.tree-hit')!.getAttribute('d'))
+      /* under the wood, so the limb is drawn over its own light */
+      const order = [...limb.children].map((c) => c.getAttribute('class'))
+      expect(order.indexOf('tree-limb-glow')).toBeLessThan(order.indexOf('tree-wood'))
+    }
+    const craft = d.limb('craft')
+    expect(
+      Number(craft.querySelector('.tree-limb-glow')!.getAttribute('stroke-width')),
+    ).toBeGreaterThan(Number(craft.querySelector('.tree-limb-halo')!.getAttribute('stroke-width')))
+  })
+
+  it('nothing is lit when nothing grew, or when what grew is not in the picture', () => {
+    expect(draw(GARDEN, 'summer').svg.querySelector('.tree-limb-glow')).toBeNull()
+    cleanup()
+    expect(draw(GARDEN, 'summer', { grew: null }).svg.querySelector('.tree-limb-glow')).toBeNull()
+    cleanup()
+    expect(
+      draw(GARDEN, 'summer', { grew: new Set(['gone']) }).svg.querySelector('.tree-limb-glow'),
+    ).toBeNull()
   })
 })
 

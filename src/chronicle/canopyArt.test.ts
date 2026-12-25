@@ -9,6 +9,7 @@ import {
   LEAF_REACH,
   LEAVES_AT_MOST,
   TAPER,
+  aimLine,
   along,
   bareLeavesOn,
   bowOf,
@@ -823,5 +824,116 @@ describe('a branch with nothing in it yet', () => {
       const b = bowOf(l, 'spring')
       expect(sprigOn(l, b)[0]).toEqual(tipBud(l, b))
     }
+  })
+})
+
+describe('where a waiting thing would go', () => {
+  /* the pot's rim as the picture draws it: under the trunk, 170 either side */
+  const RIM = { x: CANOPY.trunk.x, y: CANOPY.trunk.foot - 6, half: 170 }
+  /** the line's three points, read back out of its own path */
+  const read = (d: string) => {
+    const n = d.match(/-?\d+(\.\d+)?/g)!.map(Number)
+    expect(d).toMatch(/^M [\d.-]+ [\d.-]+ Q [\d.-]+ [\d.-]+ [\d.-]+ [\d.-]+$/)
+    return { from: { x: n[0], y: n[1] }, bend: { x: n[2], y: n[3] }, to: { x: n[4], y: n[5] } }
+  }
+  /** the line, walked: every point of a curve with one bend, from its three points alone */
+  const trace = (d: string): P[] => {
+    const { from, bend, to } = read(d)
+    return Array.from({ length: 101 }, (_, i) => {
+      const [t, u] = [i / 100, 1 - i / 100]
+      return {
+        x: u * u * from.x + 2 * u * t * bend.x + t * t * to.x,
+        y: u * u * from.y + 2 * u * t * bend.y + t * t * to.y,
+      }
+    })
+  }
+  const each = (see: (l: Limb, season: Season, a: ReturnType<typeof aimLine>) => void) => {
+    let n = 0
+    for (const l of LIMBS)
+      for (const season of SEASONS) {
+        see(l, season, aimLine(l, bowOf(l, season), RIM))
+        n++
+      }
+    expect(n).toBeGreaterThan(4000)
+  }
+
+  it('leaves the pot’s rim on the limb’s own side of the trunk', () => {
+    each((l, season, a) => {
+      const { from, to } = read(a.d)
+      expect(from.y, l.id).toBe(RIM.y)
+      expect(Math.abs(from.x - RIM.x), l.id).toBeLessThan(RIM.half)
+      expect(Math.abs(from.x - RIM.x), l.id).toBeGreaterThan(RIM.half / 3)
+      /* a landing place dead above the trunk has no side, and either will do */
+      if (Math.abs(to.x - RIM.x) > 0.1)
+        expect(Math.sign(from.x - RIM.x), `${l.id} ${season}`).toBe(Math.sign(to.x - RIM.x))
+    })
+  })
+
+  it('lands on the limb’s bend, about two thirds of the way out, for every limb in every season', () => {
+    each((l, season, a) => {
+      const { to } = read(a.d)
+      expect({ x: a.x, y: a.y }).toEqual(to)
+      const line = walk(l, season)
+      const gap = nearest(to, line)
+      /* on the bend, to the tenth of a unit the path is written in */
+      expect(gap, `${l.id} ${season}`).toBeLessThan(0.6)
+      /* and how far out: past the middle, where the leaves are, and short of the tip, where a
+         crown or a bud already is. The walked point nearest it says which */
+      const i = line.findIndex((q) => Math.hypot(q.x - to.x, q.y - to.y) === gap)
+      expect(i / 200, `${l.id} ${season}`).toBeGreaterThan(0.6)
+      expect(i / 200, `${l.id} ${season}`).toBeLessThan(0.8)
+    })
+  })
+
+  it('never leaves the picture, and never dips below the pot’s rim', () => {
+    each((l, season, a) => {
+      /* the box the walked line fits in, asked once a line: a hundred points of four thousand
+         lines is too many questions to put one at a time */
+      const line = trace(a.d)
+      const [xs, ys] = [line.map((p) => p.x), line.map((p) => p.y)]
+      const box = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+      if (box[0] < 0 || box[1] > CANOPY.width || box[2] < 0 || box[3] > RIM.y)
+        expect.fail(`${l.id} ${season}: the line spans ${box.join(', ')}`)
+    })
+  })
+
+  it('swings out round the tree, never straight up the trunk', () => {
+    each((l, season, a) => {
+      const { from, to } = read(a.d)
+      const mid = trace(a.d)[50]
+      const straight = (from.x + to.x) / 2
+      const side = Math.sign(from.x - RIM.x)
+      /* the middle of the line is further from the trunk than a ruler between its ends would be,
+         by 30 of the picture's units or more: 8 pixels on a phone, enough to see as a curve. And
+         that is every line, for there is no edge near enough to any of them to hold one in */
+      expect((mid.x - straight) * side, `${l.id} ${season}`).toBeGreaterThan(30)
+      /* and a curve, not a loop: its outermost point is no more than 40 past the further of its
+         two ends, so it goes round its own limb and does not set off across the next one */
+      const out = Math.max(...trace(a.d).map((p) => (p.x - RIM.x) * side))
+      const ends = Math.max((from.x - RIM.x) * side, (to.x - RIM.x) * side)
+      expect(out - ends, `${l.id} ${season}`).toBeLessThan(40)
+    })
+  })
+
+  it('the leaf it lands as points onward, and leans to the side the line came in from', () => {
+    each((l, season, a) => {
+      const turn = (a.turn * Math.PI) / 180
+      const points = { x: Math.sin(turn), y: -Math.cos(turn) }
+      /* onward: with the way the limb runs, foot to tip */
+      const [dx, dy] = [l.x2 - l.x1, l.y2 - l.y1]
+      expect(points.x * dx + points.y * dy, `${l.id} ${season}`).toBeGreaterThan(0)
+      /* and turned off the limb's own line toward the line's side: clockwise on the right of the
+         trunk, the other way on the left (the picture's y runs down the page) */
+      const side = Math.sign(read(a.d).from.x - RIM.x)
+      expect((dx * points.y - dy * points.x) * side, `${l.id} ${season}`).toBeGreaterThan(0)
+    })
+  })
+
+  it('two limbs get two lines, and the same limb the same line twice', () => {
+    const [one, two] = [LIMBS[0], LIMBS[1]]
+    expect(aimLine(one, bowOf(one, 'summer'), RIM)).toEqual(aimLine(one, bowOf(one, 'summer'), RIM))
+    expect(aimLine(one, bowOf(one, 'summer'), RIM).d).not.toBe(
+      aimLine(two, bowOf(two, 'summer'), RIM).d,
+    )
   })
 })

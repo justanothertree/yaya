@@ -396,3 +396,39 @@ export function sprigOn(l: Limb, b: Bow): { x: number; y: number }[] {
   }
   return out
 }
+
+/** how far along a limb a thing headed for it is shown landing */
+export const AIM_AT = 0.7
+/** how far past the further of its two ends the line to a limb swings out, in the picture's units */
+export const AIM_SWING = 70
+
+/**
+ * The line from the Root Bed to the limb a waiting thing would be filed on, and the place on the
+ * limb where it would land: what the picture draws while a suggestion is under the pointer or has
+ * the keyboard, so "Maybe: Fitness" is also a place.
+ *
+ * It leaves the pot's rim on the limb's side of the trunk, swings out past whichever of its two
+ * ends is further from the trunk, and comes in AIM_AT of the way along the bend.
+ *
+ * Nothing here holds it inside the picture, because nothing has to: a line with one bend goes
+ * half as far past its ends as the point it bends toward, so half of AIM_SWING, and no layout
+ * puts a landing place that near an edge. canopyArt.test.ts walks every line of every tree to
+ * say so, and is what goes red if a layout ever does.
+ */
+export function aimLine(
+  l: Limb,
+  b: Bow,
+  rim: { x: number; y: number; half: number },
+): { d: string; x: number; y: number; turn: number } {
+  const land = along(l, b, AIM_AT)
+  const side = land.x < rim.x ? -1 : 1
+  const from = rim.x + side * rim.half * 0.55
+  const cx = side > 0 ? Math.max(from, land.x) + AIM_SWING : Math.min(from, land.x) - AIM_SWING
+  return {
+    d: `M ${r1(from)} ${rim.y} Q ${r1(cx)} ${r1((rim.y + land.y) / 2)} ${r1(land.x)} ${r1(land.y)}`,
+    x: r1(land.x),
+    y: r1(land.y),
+    /* the way a leaf on that side of the limb points: outward and onward (leavesOn) */
+    turn: r1(turnOf(land.ux, land.uy) + side * 52),
+  }
+}
