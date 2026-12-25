@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-22: §43 records four calls made on the signed-out front door, each with the default taken and the way back. Before that, 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -2782,3 +2782,64 @@ Defaults taken, each easy to change:
 - **42p. A circle's name keeps at least 80px.** Below that Rename and Delete move to the next
   line. At the ordinary text size nothing moves; at the 1.3 maximum on a 320px phone the name
   was 19px wide before.
+
+---
+
+## 43. The signed-out front door: four calls taken by default (22 Dec 2026)
+
+The landing page was rebuilt on `landing/part1-front-door` (and the two branches stacked on it).
+Nothing is merged and nothing is deployed. Four of the choices are Evan's to make, not mine, so each
+was given the safest default and is written down here with what it costs to reverse.
+`docs/2026-12-22-landing-front-door.md` has the audit and the measurements.
+
+| #   | What                                                   | Default taken                                                | To reverse                                                                                  |
+| --- | ------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| 43a | The headline's first sentence                          | Moved out of the headline, into "How is it built?"           | One line in `src/site/homeContent.ts`, and one test                                         |
+| 43b | The picture a shared link shows (`og-image.png`)       | Left exactly as it is                                        | Nothing to reverse. A new picture is a file swap, and its size is checked by a test         |
+| 43c | The Lab's copy names six toys                          | Names them: bubbles, lava lamp, pond, fireworks, chess, pool | Edit `LAB` in `src/site/showcase.ts`; a test fails if a named toy leaves the Lab's own list |
+| 43d | The one-sentence description search and chat apps show | New wording, in `site.description`                           | One string in `src/config/site.ts`; a test keeps the five places it appears in step         |
+
+**43a, the headline.** It read "The internet’s number-one Claude Maxer. Creating fun tools that
+anyone can use, together." The page is read by family and by hiring managers, and the largest words
+on it needed three things some of them do not have: what Claude is, what maxing is, and that it is
+a joke. So the headline is now the second sentence alone, and the first one opens the last
+paragraph of "How is it built?", next to the sentence that explains it: "The internet’s number-one
+Claude Maxer: I work with AI the whole way through, so this site is also a record of what building
+that way is like." Nothing was deleted and no words were put in Evan's mouth.
+
+To put it back, set `hero.heading` in `src/site/homeContent.ts` to the old string. Two things
+follow it and both are tested: the `<noscript>` heading in `index.html` must say the same words
+(`landing.meta.test.ts`), and `showcase.test.ts` has a list of words the top of the page may not
+use, which includes "claude" and "maxer" — delete those two from the list if the joke goes back.
+
+**43b, the link preview.** `public/og-image.png` is 1200×630 and its alt text is "Evan Cook — IT,
+systems and web development". It was not touched: making a new one means choosing how Evan
+presents himself, and it cannot be previewed properly until the design is settled. What changed
+around it is that X now shows it large (`twitter:card` was missing, so it showed a thumbnail).
+**Worth doing once the page is approved:** a new picture that shows the page as it now is, with the
+alt text rewritten to match.
+
+**43c, the toys named in the Lab feature.** The copy says "Blow soap bubbles, stir a lava lamp,
+ripple a pond, set off fireworks" and "chess, pool and a table of card games against the
+computer". All of those are in `src/sections/labDemos.tsx` today and a test keeps them there. What
+no test here can see is the owner's hidden flag in the Lab's catalog: if Evan hides one of these
+six from visitors, this sentence names a toy they cannot find. It deliberately never says how many
+toys there are.
+
+**43d, the description.** "Tools and toys I build for my friends and family: a workout league,
+film ratings, a paint studio, a synth, minions you draw, and a lab of toys. Most of it works
+without an account." The page used to carry two different ones — "One React app with a workout
+board, film and game ratings, a synth, a paint studio, a visualiser, profiles and Snake…" for a
+search engine and a shorter one for a shared link — and neither mentioned minions, the park or the
+Lab. There is one sentence now, in the page's description, both link previews and the installed
+app. It is written in Evan's voice but it is not his sentence, so it is his to reword.
+
+**Two things noticed and left alone**, neither blocking:
+
+- `public/sitemap.xml` listed five addresses, four of them `#fragments` and two of those
+  (`#projects`, `#resume`) rooms that no longer exist. A crawler treats `/#anything` as `/`, so it
+  now lists the one address the site has.
+- "Skip to content" (in `src/App.tsx`, which this work does not touch) points at `#content`. On the
+  home page that works. From another room the router reads an unknown hash as "home", so the link
+  may change rooms rather than skip. Not verified, not changed: it needs a look at the router, and
+  App.tsx is outside this thread's scope.
