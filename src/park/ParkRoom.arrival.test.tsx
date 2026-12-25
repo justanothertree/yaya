@@ -265,6 +265,92 @@ describe('a door, once the gate has taken it', () => {
 })
 
 /**
+ * ⚠️ BOTH MAKERS' MAPS, BECAUSE BOTH ARE IN THE PICKER. "Which park" lists the map maker's maps and
+ * the ones drawn in Paint as named layers; an address that could only choose the first kind left
+ * somebody at the shared park with the map they had asked for one line further down.
+ */
+describe('a map drawn in Paint, named by an address', () => {
+  const drawn = (name: string) => ({
+    name,
+    art: { ...art, name, layers: ['wall'], strokes: art.strokes.map((s) => ({ ...s, l: 0 })) },
+  })
+  async function atGateWith(hash: string, extras: { name: string; art: Drawing }[]) {
+    await goTo(hash)
+    const { saveMap } = await import('./maps')
+    saveMap(doc('Meadow'))
+    const { ParkRoom } = await import('./ParkRoom')
+    render(<ParkRoom pets={PETS} extras={extras} myName="me" authed />)
+    await settle()
+  }
+  const listed = () =>
+    [...(screen.getByLabelText('Which park') as HTMLSelectElement).options].map(
+      (o) => o.textContent,
+    )
+
+  it('is chosen, with the minion named beside it', async () => {
+    await atGateWith(await door({ walk: 'Rex', map: 'harbour' }), [drawn('Harbour')])
+    expect(listed()).toEqual(['🌳 the park', '🗺 Meadow', '🗺 Harbour'])
+    expect([taking(), park()]).toEqual(['Rex', '🗺 Harbour'])
+  })
+
+  /* the control: a picture that names no place is not a map, whatever the address calls it */
+  it('is not chosen when the picture of that name is not a map', async () => {
+    await atGateWith(await door({ map: 'Portrait' }), [{ name: 'Portrait', art }])
+    expect(listed()).toEqual(['🌳 the park', '🗺 Meadow'])
+    expect(park()).toBe('🌳 the park')
+  })
+})
+
+/**
+ * ⚠️ ON A NEW DEVICE THE MINIONS ARRIVE AFTER THE ROOM. The account's library is brought down once
+ * the sign-in is confirmed, and the park can be open by then with nobody in it — a room that draws
+ * nothing. A door taken by that blank room chose nobody, and the gate that appeared a moment later
+ * was the bare one.
+ */
+describe('a door that lands before this browser has any minions', () => {
+  type Pets = { name: string; art: Drawing }[]
+  async function emptyRoom(hash: string) {
+    await goTo(hash)
+    const { saveMap } = await import('./maps')
+    saveMap(doc('Hollow'))
+    const { ParkRoom } = await import('./ParkRoom')
+    const room = (pets: Pets) => <ParkRoom pets={pets} myName="me" authed />
+    const { rerender } = render(room([]))
+    await settle()
+    expect(screen.queryByLabelText('Who to take')).toBeNull()
+    return async (pets: Pets) => {
+      rerender(room(pets))
+      await settle()
+    }
+  }
+
+  it('is taken by the gate that opens when they come', async () => {
+    const arrive = await emptyRoom(await door({ walk: 'Rex', map: 'Hollow' }))
+    await arrive(PETS)
+    expect([taking(), park()]).toEqual(['Rex', '🗺 Hollow'])
+  })
+
+  it('is the last one pressed, when another was pressed while the room was empty', async () => {
+    const arrive = await emptyRoom(await door({ walk: 'Rex', map: 'Hollow' }))
+    await goTo(await door({ walk: 'Moss' }))
+    await arrive(PETS)
+    expect([taking(), park()]).toEqual(['Moss', '🌳 the park'])
+  })
+
+  /* ⚠️ once: the gate that opened took it, and a change of mind there outlives the list emptying
+     and filling again — the last minion deleted, and another made */
+  it('is taken once, however often the list empties after that', async () => {
+    const arrive = await emptyRoom(await door({ walk: 'Rex', map: 'Hollow' }))
+    await arrive(PETS)
+    choose('Which park', '')
+    choose('Who to take', '2')
+    await arrive([])
+    await arrive(PETS)
+    expect([taking(), park()]).toEqual(['Moss', '🌳 the park'])
+  })
+})
+
+/**
  * What a door in the park says, with the room mounted: the name it has always carried, once, as
  * its signpost. Where the sign sits is signpost.test.ts's, and the sign alone is
  * DoorSign.test.tsx's; this is only that the park draws it, and draws one.

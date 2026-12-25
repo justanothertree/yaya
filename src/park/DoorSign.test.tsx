@@ -57,6 +57,7 @@ const read = (container: HTMLElement) => {
     says: b?.textContent ?? null,
     below: b?.classList.contains('is-below') ?? null,
     nudge: b ? parseFloat(b.style.getPropertyValue('--sign-nudge')) : null,
+    gap: b ? parseFloat(b.style.getPropertyValue('--sign-gap')) : null,
   }
 }
 const sign = (px: { x: number; y: number }, over: Over = {}) =>
@@ -192,5 +193,22 @@ describe('a door’s signpost in a window drawn at 0.6', () => {
     expect(small.right).toBeLessThanOrEqual(FIELD.w)
     expect(small.right).toBeCloseTo(full.right, 5)
     expect(small.left).toBeCloseTo(full.left, 5)
+  })
+
+  /* ⚠️ THE AIR UNDER IT TOO. signpostAt counts the gap in drawn pixels when it asks whether the
+     sign fits over the door; the stylesheet's length is drawn `zoom` times as long. Handed over
+     as it was, the sign hung 2.4px off a ring the sum had put it 4px from. */
+  it.each([
+    ['over its door', { x: 156, y: 100 }],
+    ['under a door at the top', { x: 156, y: 10 }],
+  ])('keeps the same drawn gap to the ring, %s', (_, door) => {
+    measuredAs(96, 20)
+    const full = sign(door)
+    cleanup()
+    measuredAs(96, 20, 0.6)
+    const small = sign(door)
+    expect(small.below).toBe(full.below)
+    expect(full.gap).toBeGreaterThan(0)
+    expect(small.gap! * 0.6).toBeCloseTo(full.gap!, 5)
   })
 })

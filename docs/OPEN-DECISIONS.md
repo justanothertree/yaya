@@ -2829,6 +2829,11 @@ Keep does not move the page.
 - The name rides in the address (`walk=` and `map=` beside `play=park`), matched without regard
   to capitals. "Salt & Pepper" arrives whole.
 - A name this browser does not have is ignored, with no error line.
+- `map=` finds maps from the map maker and maps drawn in Paint. Somebody else's open park is
+  never chosen by an address. You still pick that yourself.
+- On a new device your minions arrive a moment after the park opens. The address waits for them.
+  It waits only while there are none at all: if some are here and the named one is still on its
+  way, the name is ignored.
 - A door is taken once. Opening the gate again later does not choose again; pressing the door
   again does.
 - A door that lands while you are already walking is dropped.
@@ -2836,7 +2841,8 @@ Keep does not move the page.
 ### 46f. The signpost — defaults taken
 
 - 12px at least, cut at about 26 characters' width with an ellipsis, and it takes no presses.
-  It has not been looked at inside a canvas window drawn smaller than full size.
+  In a canvas window drawn smaller than full size it keeps the same place and the same gap to
+  its ring. That is checked by tests, not by eye.
 - It sits over the door, under it when there is no room above, and is nudged sideways to stay
   on the field.
 - Two doors close together have signs that overlap. Nothing moves them apart. In the test map

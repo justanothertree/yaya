@@ -1248,9 +1248,11 @@ export function ParkRoom({
   const layerMaps = useMemo(() => extras.filter((a) => mapOf(a.art).length > 0), [extras])
   /** the ones made by stamping things onto a field — see MapMaker */
   const stamped = useSyncExternalStore(subscribeMaps, parkMaps, parkMaps)
+  /** what an address may name: your own maps from both makers, the newer maker first, as below */
+  const ownMaps = useMemo(() => [...stamped, ...layerMaps], [stamped, layerMaps])
   /* a save's door lands at the gate with its minion or its map already chosen, and never while
      somebody is walking — see handoff.ts */
-  useParkArrival({ walking, pets, maps: stamped, setPick, setMapPick })
+  useParkArrival({ walking, pets, maps: ownMaps, setPick, setMapPick })
   /**
    * Every map you can walk, whichever maker made it.
    *

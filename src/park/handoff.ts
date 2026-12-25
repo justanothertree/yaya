@@ -44,8 +44,13 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
  * never had either. The gate as it would have been is the right answer to all of those, and a
  * sentence about a creature nobody can find would be about a link, not about the park.
  *
- * ⚠️ `maps` IS THIS BROWSER'S OWN STORE AND NOTHING ELSE. "Which park" also lists other people's
- * hosted parks and the old layer-named ones; a door after Keep means the map just kept here.
+ * ⚠️ `maps` IS THIS BROWSER'S OWN MAPS, WHICHEVER ROOM MADE THEM: the map maker's, then the ones
+ * drawn in Paint as named layers. "Which park" also lists other people's hosted parks, and those
+ * are left out: walking into one is joining somebody, and an address must not choose that.
+ *
+ * ⚠️ THE NAME AS WRITTEN FIRST, THEN WHATEVER ITS CAPITALS. Inside one store the second is enough,
+ * because a store keeps one of each name; between two it is not. "Harbour" drawn in Paint and
+ * "harbour" from the map maker are two lines in the picker, and each has its own address.
  */
 export function arrivalAt(
   hash: string,
@@ -56,7 +61,10 @@ export function arrivalAt(
   const walk = asked.walk
   const want = asked.map
   const at = walk === null ? -1 : pets.findIndex((p) => same(p.name, walk))
-  const found = want === null ? undefined : maps.find((m) => same(m.name, want))
+  const found =
+    want === null
+      ? undefined
+      : (maps.find((m) => m.name === want) ?? maps.find((m) => same(m.name, want)))
   return { pick: at < 0 ? null : at, map: found?.name ?? null }
 }
 
@@ -116,21 +124,30 @@ function hearDoors(): void {
  * ⚠️ AND ON THE WAY IN ONLY IF NO GATE HAS TAKEN IT YET — see `untaken` above. A gate opened
  * again with nothing pressed in between is the gate as anybody walking up to it finds it.
  *
+ * ⚠️ AND NOT UNTIL THERE IS SOMEBODY TO WALK IN AS. With no minions the park draws nothing at all,
+ * so there is no gate, and a room that took the door then would spend it on a blank page. That is
+ * a real moment and not only an empty browser: signed in on a new device, the park can open before
+ * the account's minions have arrived (App starts the library sync after sign-in is confirmed), and
+ * the link that named one of them chose nobody. They arrive together — library/cloud.ts adopts
+ * every row in one go — so the first render with any of them is the render with all of them.
+ *
  * ⚠️ A LAYOUT EFFECT, so the gate is never painted with the newest minion chosen and then
  * corrected a frame later. And the room's latest state through a ref, so the gate is bound once
- * rather than once per frame of a room that re-renders while somebody walks.
+ * per opening rather than once per frame of a room that re-renders while somebody walks.
  */
 export function useParkArrival(gate: {
   walking: boolean
   pets: readonly { name: string }[]
-  /** this browser's own maps — see arrivalAt */
+  /** this browser's own maps, from both makers — see arrivalAt */
   maps: readonly { name: string }[]
   setPick: (i: number) => void
   setMapPick: (name: string) => void
 }): void {
   const now = useRef(gate)
   now.current = gate
+  const open = gate.pets.length > 0
   useLayoutEffect(() => {
+    if (!open) return
     const arrive = () => {
       const g = now.current
       if (g.walking) return
@@ -147,5 +164,5 @@ export function useParkArrival(gate: {
     return () => {
       gates.delete(arrive)
     }
-  }, [])
+  }, [open])
 }

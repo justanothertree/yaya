@@ -25,9 +25,11 @@ import { SIGN_GAP, signpostAt } from './signpost'
  * 0.6 was placed as if it were two thirds wider than it is drawn — never off the field, the
  * error runs inwards, but moved off its door further than it needed near an edge.
  *
- * ⚠️ AND THE ANSWER GOES BACK THE OTHER WAY. `--sign-nudge` is a length in the stylesheet, which
- * the zoom then scales, so it is divided by the ratio between the sign's two sizes — taken from
- * the sign itself, so where both answer alike it is 1 and nothing changes. Nothing above the park
+ * ⚠️ AND THE ANSWER GOES BACK THE OTHER WAY, BOTH HALVES OF IT. `--sign-nudge` and `--sign-gap`
+ * are lengths in the stylesheet, which the zoom then scales, so each is divided by the ratio
+ * between the sign's two sizes — taken from the sign itself, so where both answer alike it is 1
+ * and nothing changes. The gap was handed over undivided at first: signpostAt had counted four
+ * drawn pixels of air and the sign was drawn with 2.4, nearer its ring than the sum that placed it. Nothing above the park
  * zooms past 1: the site's own text size is the root font size, not a zoom (found in review,
  * 23 Dec 2026, by reading; not looked at in a pane).
  *
@@ -85,7 +87,7 @@ export function DoorSign({
       className={place.side === 'below' ? 'is-below' : undefined}
       style={
         {
-          '--sign-gap': `${SIGN_GAP}px`,
+          '--sign-gap': `${SIGN_GAP / box.per}px`,
           '--sign-nudge': `${place.nudge / box.per}px`,
         } as CSSProperties
       }

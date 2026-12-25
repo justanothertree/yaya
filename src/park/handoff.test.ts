@@ -55,6 +55,15 @@ describe('what the gate chooses for a door', () => {
     expect(arrivalAt(parkWith({ walk: 'REX' }), pets, maps).pick).toBe(1)
   })
 
+  /* ⚠️ two makers, two stores: each keeps one of a name, and between them "harbour" and "Harbour"
+     are two lines in the picker — so the address that spells one exactly means that one */
+  it('takes the map spelt as the door spells it, when another differs only by its capitals', () => {
+    const both = [{ name: 'harbour' }, { name: 'Harbour' }]
+    expect(arrivalAt(parkWith({ map: 'Harbour' }), pets, both).map).toBe('Harbour')
+    expect(arrivalAt(parkWith({ map: 'harbour' }), pets, both).map).toBe('harbour')
+    expect(arrivalAt(parkWith({ map: 'HARBOUR' }), pets, both).map).toBe('harbour')
+  })
+
   it('chooses both when a door names both', () => {
     expect(arrivalAt(parkWith({ walk: 'Moss', map: 'Hollow' }), pets, maps)).toEqual({
       pick: 2,

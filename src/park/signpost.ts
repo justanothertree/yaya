@@ -12,7 +12,8 @@
  * a size a phone can show, and always whole.
  */
 
-/** the air between the ring and the sign, in pixels — DoorSign hands this to the stylesheet */
+/** the air between the ring and the sign, in pixels of the field — DoorSign turns it into the
+ *  stylesheet's */
 export const SIGN_GAP = 4
 /** how close to the field's edge a sign may come, in pixels */
 export const SIGN_EDGE = 4
