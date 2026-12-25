@@ -11,7 +11,7 @@
  * ⚠️ AND WHAT ELSE IS HERE, since the review of that fix. The scratch pad beside the snake, which
  * asked once and kept the answer, so it went on drawing by itself when the setting was turned on
  * with the page open. The words under every tile that says its picture is moving. And the whole
- * page, held the way the app holds it, coming to rest when the switch is flipped.
+ * page coming to rest when the switch is flipped, with nobody rendering it again.
  *
  * ⚠️ HAPPY-DOM PAINTS NOTHING, so the canvas here is a pen that writes down what it was asked to
  * draw. A wipe starts a new picture and the head is the first square of it, which is the order
@@ -27,10 +27,9 @@
  * so a snake playing itself sets off along its own row and how far it has got is a number.
  */
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
-import { useEffect, useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { EvanCook } from '../sections/EvanCook'
-import { motionReduced, onMotionChange, setMotionReduced } from '../ui/motion'
+import { setMotionReduced } from '../ui/motion'
 import { picturesFetched } from './__fixtures__/pictures'
 import { HomeScribble } from './HomeScribble'
 import { HomeSnake } from './HomeSnake'
@@ -803,22 +802,19 @@ const anything: unknown = new Proxy(function () {}, {
 })
 
 /**
- * The page the way the app holds it.
+ * The whole front door, every canvas drawable and everything on screen.
  *
- * ⚠️ THE APP RENDERS THE PAGE AGAIN WHEN THE ANSWER CHANGES, and two of the page's toys count on
- * it: the strings and the note grid ask `motionReduced()` as they render and do not listen for
- * themselves. App keeps the answer in state and reads it again on a change (src/App.tsx, "Reduce
- * motion, as a site setting"); the two lines below are its own. Without them a switch flipped
- * here would reach only the pieces that listen, which is not the page anybody has.
+ * ⚠️ AND EVERY BOX WITH A SIZE, which happy-dom does not give one. The hero's strings take theirs
+ * from the band they lie in and neither draw nor run without it, so until 25 Dec 2026 "the whole
+ * front door" below was the front door without its strings (landing.hero.test.tsx is about them).
+ *
+ * ⚠️ AND NOBODY RENDERS IT AGAIN. The app does when the answer about motion changes, and this used
+ * to borrow the app's two lines for it, because the strings asked only as they were rendered. In
+ * canvas mode the app keeps each window's contents as they were made, so that was one page of the
+ * two people have. Everything here hears the change for itself now, or is inside something that
+ * does.
  */
-function UnderApp() {
-  const [, setMotionOff] = useState(() => motionReduced())
-  useEffect(() => onMotionChange(() => setMotionOff(motionReduced())), [])
-  return <EvanCook />
-}
-
-/** the whole front door, every canvas drawable and everything on screen */
-function page({ reduced = false, underApp = false } = {}) {
+function page({ reduced = false } = {}) {
   vi.stubGlobal('matchMedia', answers(reduced))
   vi.stubGlobal('requestIdleCallback', (run: () => void) => {
     run()
@@ -826,8 +822,10 @@ function page({ reduced = false, underApp = false } = {}) {
   })
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(anything as never)
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(rect(BOARD))
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(BOARD.width)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(BOARD.height)
   const asked = listClock()
-  const { container } = render(underApp ? <UnderApp /> : <EvanCook />)
+  const { container } = render(<EvanCook />)
   return { asked, text: () => (container.textContent ?? '').replace(/\s+/g, ' ') }
 }
 
@@ -894,7 +892,7 @@ describe('the whole front door, a second after it is up', () => {
   })
 
   it('and comes to rest when less motion is asked for with the page open', () => {
-    const { asked } = page({ underApp: true })
+    const { asked } = page()
     /* long enough for the scratch pad to have started a line of its own */
     frames(3)
     act(() => setMotionReduced(true))

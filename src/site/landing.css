@@ -104,27 +104,41 @@
 /* ⚠️ AND ONE TYPEFACE. A <button> does not inherit its font, it brings the browser's own, so "See
    my work" and "Résumé (PDF)" were in Arial beside a "Get in touch" in the page's. In Firefox on
    Windows that default is wider again, and at 1280 across the row came to 531.6px in 530 of room:
-   the two icons fell onto a line of their own. In the page's typeface the row is 506 in Chrome,
-   Firefox and Safari's engine alike (all measured 24 Dec 2026). For every button on the page,
-   because the keys, the switches, the questions and the skills were in the wrong one too. */
+   the two icons fell onto a line of their own. In the page's typeface the row is 508 in Chrome,
+   Firefox and Safari's engine alike (measured 24 and 25 Dec 2026). For every button on the page,
+   because the keys, the two under the sky, the questions and the skills were in the wrong one
+   too. */
 .home-page button {
   font-family: inherit;
 }
 
-/* ⚠️ WINDOWS HIGH CONTRAST THROWS EVERY FILL AWAY, and two things here were nothing but a fill: the
-   shape of a solid button ("See my work", the two under the sky), and which of the questions in
-   About me is the open one. Looked at in Chrome with it on (24 Dec 2026): the first read as loose
-   words, and the second could not be told from its neighbours. A line survives, so the buttons get
-   one, and the open question takes the colours that visitor picked for whatever is selected. */
+/* ⚠️ A SOLID BUTTON HAS A LINE ROUND IT TOO, AND IT IS SEE-THROUGH. Two reasons, each looked at in a
+   real browser on 24 Dec 2026. The line round a hollow button is part of its height, so "See my
+   work" stood 41px tall beside two buttons of 43. And Windows high contrast throws every fill
+   away: with no line of their own "See my work" and the two buttons under the sky read there as
+   loose words. A see-through line is drawn in that mode, in a colour that visitor chose, and
+   nowhere else.
+
+   And no shadow, in so many words: the site draws a button's edge as a line or as a shadow and
+   never as both, and scripts/pressed-state.test.mjs holds every sheet to it. The open question in
+   About me is left out because it has its line from index.css, and wears the site's ring. */
+.home-page .btn:not(.btn-ghost):not(.is-on) {
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+/* ⚠️ WHAT IS CHOSEN WAS NOTHING BUT A FILL EITHER, so with high contrast on, the open question and
+   the pressed skill could not be told from their neighbours. They take the colours that visitor
+   picked for whatever is selected. Asking to keep its own colours keeps its shadow as well, so
+   the site's ring for a pressed button has to be told to go, or it is a second edge inside. */
 @media (forced-colors: active) {
-  .home-page .btn {
-    border: 1px solid ButtonText;
-  }
-  .home-page .about-q.is-on {
+  .home-page .about-q.is-on,
+  .home-page .skill-chip.is-on {
     forced-color-adjust: none;
     border-color: Highlight;
     background: Highlight;
     color: HighlightText;
+    box-shadow: none;
   }
 }
 

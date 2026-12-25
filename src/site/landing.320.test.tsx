@@ -16,7 +16,7 @@
  * once asked, across a change of viewport (fit320 found both). So the sheet goes in on one line,
  * and every width renders the page afresh.
  */
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { EvanCook } from '../sections/EvanCook'
 import siteCss from '../index.css?raw'
@@ -174,6 +174,94 @@ describe('a skill chip with a mouse', () => {
     /* same selector, same weight: the later one wins, so the floor must come first */
     expect(touch!.index + touch![0].length).toBeGreaterThan(floor!.index + floor![0].length)
     expect(site.indexOf('.skill-chip {')).toBe(floor!.index)
+  })
+})
+
+describe('every button on the page, dressed by the page and not by the browser', () => {
+  /* ⚠️ THE BROWSER'S OWN SHEET GOES IN FIRST, because happy-dom has none for this: here a button
+     inherits its typeface like a paragraph, and in every real browser it does not. This is what
+     Chrome does to one, and the site's sheets then go on top.
+
+     ⚠️ AND "inherit" IS GIVEN A FACE OF ITS OWN. happy-dom passes over a line that says it, as if
+     nobody had written it, so a button told to take the page's typeface was still in Arial here
+     whether the rule was there or not (25 Dec 2026). */
+  const BROWSER = 'button { font: 13.3333px Arial; border: 2px outset buttonborder; }'
+  const THE_PAGES = 'the-pages-own'
+  const flat = (css: string) =>
+    css
+      .replace(/\/\*[\s\S]*?\*\//g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/\bfont(-family)?: inherit\b/g, `font-family: ${THE_PAGES}`)
+  /** the page with the browser's sheet, the site's, and this page's if it is asked for */
+  function dressed(mine = true) {
+    const { container } = page(1280)
+    sheet.textContent = [BROWSER, flat(siteCss), mine ? forHappyDom(flat(landingCss)) : ''].join(
+      ' ',
+    )
+    const home = container.querySelector('.home-page')!
+    return {
+      buttons: [...home.querySelectorAll('button')],
+      row: [...home.querySelectorAll('.home-cta .btn')],
+      solid: [...home.querySelectorAll('.btn:not(.btn-ghost)')],
+      face: (el: Element) => getComputedStyle(el).fontFamily,
+      line: (el: Element) => getComputedStyle(el).borderTopWidth,
+    }
+  }
+
+  it('is in the page’s typeface, all of them', () => {
+    /* the control: with this page's sheet left out, most of them are in the browser's */
+    const before = dressed(false)
+    expect(before.buttons.filter((b) => before.face(b) === 'Arial').length).toBeGreaterThan(30)
+    cleanup()
+    const { buttons, face } = dressed()
+    expect(buttons.length).toBe(before.buttons.length)
+    for (const b of buttons) expect(face(b), b.textContent ?? '').toBe(THE_PAGES)
+  })
+
+  it('has a line round it if it is solid, as wide as a hollow one’s: one height in a row', () => {
+    /* "See my work" was 41px tall beside two of 43: a line is part of a button's height, and a
+       solid button had none. It is also all that is left of a button in high contrast. */
+    const { row, solid, line } = dressed()
+    expect(row.length).toBe(3)
+    expect(row.map(line)).toEqual(['1px', '1px', '1px'])
+    /* the row's one, the two under the sky, the open question and the last one on the page */
+    expect(solid.length).toBe(5)
+    for (const b of solid) expect(line(b), b.textContent ?? '').toBe('1px')
+  })
+})
+
+describe('with Windows high contrast on, which throws every fill away', () => {
+  /* ⚠️ FROM THE SHEETS' TEXT, because nothing here can be told it is in that mode. Whether the lines
+     and colours below are really drawn was looked at in Chrome with it on (24 and 25 Dec 2026). */
+  const flat = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
+  const block = /@media \(forced-colors: active\) \{((?:[^{}]*\{[^{}]*\})+) ?\}/.exec(
+    flat(landingCss),
+  )
+
+  it('shows which question is open and which skill is pressed in the visitor’s own colours', () => {
+    expect(block, 'the block for high contrast').not.toBeNull()
+    const home = page(1280).container.querySelector('.home-page')!
+    /* what is chosen on this page and marked by nothing but its fill: a skill is, once pressed */
+    fireEvent.click(home.querySelector('.skill-chip')!)
+    const chosen = [...home.querySelectorAll('.is-on')]
+    expect(chosen.map((el) => el.className)).toEqual([
+      expect.stringContaining('about-q'),
+      expect.stringContaining('skill-chip'),
+    ])
+    const said = rulesOf(block![1])
+    for (const el of chosen) {
+      const mine = said.filter((r) => r.selector.split(',').some((s) => el.matches(s.trim())))
+      const body = Object.fromEntries(
+        mine.flatMap((r) => decls(r.body).map((d) => [d.prop, d.value])),
+      )
+      expect(body, el.className).toEqual({
+        'forced-color-adjust': 'none',
+        'border-color': 'Highlight',
+        background: 'Highlight',
+        color: 'HighlightText',
+        'box-shadow': 'none',
+      })
+    }
   })
 })
 
@@ -513,6 +601,17 @@ describe('what a finger presses is finger-sized at any width', () => {
       expect.arrayContaining(['.about-q', '.home-end-go', '.lp-part', '.demo-notes > summary']),
     )
     for (const r of rules) expect(r.media, r.selector).toMatch(/\(pointer:\s*coarse\)/)
+  })
+
+  it('and a fold is over the 24px floor with a mouse, in real pixels', () => {
+    /* its type is in rem and the root size is fluid: 23.6px in Firefox at 820 (24 Dec 2026) */
+    sheet.textContent = flat(siteCss)
+    const fold = page(820).ask('.demo-notes > summary')
+    expect(fold.minHeight).toMatch(/^\d+px$/)
+    expect(parseFloat(fold.minHeight)).toBeGreaterThanOrEqual(24)
+    /* and the finger's 40 comes later in the sheet, so the floor does not take it away */
+    const sizes = [...flat(siteCss).matchAll(/\.demo-notes > summary \{[^}]*?min-height: (\d+)px/g)]
+    expect(sizes.map((m) => Number(m[1]))).toEqual([24, 40])
   })
 
   it('leaves a fold its triangle: nothing takes the marker off "What went into…"', () => {

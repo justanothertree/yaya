@@ -729,8 +729,8 @@ function Demos({ authed }: { authed: boolean }) {
 
       {/**
        * ⚠️ A PROJECT WITH NO DEMO STILL NEEDS SOMEWHERE TO LIVE, and it is not a dropdown.
-       * Dollar-a-Day is real money in real accounts so there is no honest public demo, and signed
-       * here, titled, rather than hidden behind a label saying "it".
+       * Dollar-a-Day is real money in real accounts, so there is nothing of it to play with on
+       * this page. Its write-up sits here, titled, rather than hidden behind a label saying "it".
        *
        * ⚠️ AND THE REASON GIVEN WAS WRONG. It said "you would need an account", which was only
        * ever true of the Circuit — and not even of that: signed out, the Circuit wires a

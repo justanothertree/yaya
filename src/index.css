@@ -16519,6 +16519,10 @@ a.cz-msg-author:focus-visible {
   font-weight: 600;
   color: var(--muted);
   padding: 0.2rem 0;
+  /* ⚠️ A FLOOR IN PIXELS, for the reason the skill chips have one: the type is in rem and the
+     root size is fluid. In Firefox at 820 wide with a mouse this line came out 23.6px tall, and
+     24 is what a pointer needs (24 Dec 2026). The finger's rule below is later and larger. */
+  min-height: 24px;
 }
 .demo-notes > summary:hover {
   color: var(--text);

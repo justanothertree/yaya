@@ -283,6 +283,28 @@ describe('when the pictures arrive', () => {
     expect(door.measured).toContain(sample.SAMPLE_BOSS)
   })
 
+  it('holds each box at the creature’s size, whatever its canvas says before it is painted', async () => {
+    /* ⚠️ A CANVAS NOBODY HAS SIZED YET IS 300 BY 150, and the painter sizes its own a frame after
+       it is put on the page. Step one's switches stand beside the creature, and for that frame
+       they were pushed out of the picture (measured on the built page, 24 Dec 2026). happy-dom
+       lays nothing out, so what is held is what holds the box: a size of its own, which is the
+       size the creature was waited for in. */
+    const { rtl, MinionParts, EvanCook, land, settle } = await visit()
+    for (const what of [<MinionParts key="parts" />, <EvanCook key="page" />]) {
+      const { container, unmount } = rtl.render(what)
+      const size = (c: Element) => [(c as HTMLElement).style.width, (c as HTMLElement).style.height]
+      const waitedIn = waiting(container).map(size)
+      await land()
+      settle()
+      const boxes = drawn(container).map((c) => c.parentElement!)
+      expect(waitedIn.length).toBeGreaterThan(0)
+      expect(boxes.map(size)).toEqual(waitedIn)
+      /* and the room round it is outside that size, as it was while the creature was waiting */
+      for (const b of boxes) expect(b.style.boxSizing).toBe('content-box')
+      unmount()
+    }
+  })
+
   it('and the room round a drawn creature is the one that was measured for it', async () => {
     /* ⚠️ NOT THE NUMBER IT WAITED IN. `SAMPLE_ROOM` holds the box open until the painter has had
        its turn; from then on the painter's own answer pads the creature, so a stale constant

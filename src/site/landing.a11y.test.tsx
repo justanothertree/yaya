@@ -477,6 +477,18 @@ describe('pressing a skill says what it was used for, to somebody who cannot see
     expect(SKILL_NOTES[first]).not.toBe(SKILL_NOTES[second])
   })
 
+  it('has a note for each that stands alone: they are shown one at a time', () => {
+    /* ⚠️ TWO OF THEM POINTED AT THE NOTE BEFORE THEM. "Same — formatting is not a thing…", and
+       after that "Runs on every commit too": pressed on its own, neither had anything to be the
+       same as. And in canvas mode this card is a window, with no page above it to look back at. */
+    const named = skills.flatMap((s) => s.items)
+    expect(named.length).toBe(16)
+    for (const name of named) {
+      expect(SKILL_NOTES[name], name).toBeTruthy()
+      expect(SKILL_NOTES[name], name).not.toMatch(/^same\b|\btoo\b|this page|further up|\babove\b/i)
+    }
+  })
+
   it('keeps a place for the answer on the page from the start, empty', () => {
     const { container } = render(<EvanCook />)
     const live = container.querySelector('.skills-card [aria-live]')

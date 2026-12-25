@@ -3,7 +3,7 @@
  * The small pictures on the demo tiles, as far as their geometry can be asked without a layout.
  *
  * ⚠️ WHAT THIS IS FOR. A tile's picture is a band: as wide as the tile and a fixed height, so its
- * shape runs from two to one on a phone to nearly five to one on a tablet. Four of the pictures
+ * shape runs from two to one on a phone to five to one on a tablet. Four of the pictures
  * shared one frame, 320 by 104 and cut to fill the band. That is right for a picture with no edge
  * (rings, bars, a meter) and wrong for the one that has an edge. In a band 757 by 168, which is
  * the tile at 820 wide, the wheel on "Decide what to watch" had its top and bottom sliced off
@@ -81,7 +81,7 @@ const MEASURED: Array<[number, number]> = [
   [545, 236],
   [707, 236],
 ]
-/** and every shape between and beyond them: a band from square-ish to eight times as wide */
+/** and every shape between and beyond them: from about square to nine times as wide as it is tall */
 const SWEPT: Array<[number, number]> = []
 for (const h of [108, 132, 168, 236]) for (let w = 200; w <= 1000; w += 20) SWEPT.push([w, h])
 

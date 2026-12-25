@@ -138,9 +138,10 @@ export const TRY_THESE: Invite[] = [
   /**
    * ⚠️ EVERY LINE FOLLOWS THE HERO'S CAPTION, which is the one on this page that works. As it was
    * when these were written: "Press one, or drag across them — there are no wrong notes. There is
-   * a whole studio of this behind the Instrument tab." Three moves — what to DO with the thing in front of you, why you
-   * cannot get it wrong, and where the full version lives. Describing a feature does none of
-   * those, which is why the descriptions read as advertising however plainly they were written.
+   * a whole studio of this behind the Instrument tab." Three moves — what to DO with the thing in
+   * front of you, why you cannot get it wrong, and where the full version lives. Describing a
+   * feature does none of those, which is why the descriptions read as advertising however plainly
+   * they were written.
    */
   /**
    * ⚠️ THEY ARE ALL THE SAME WIDTH NOW, and the per-tile setting that decided it is gone.

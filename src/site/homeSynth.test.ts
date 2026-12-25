@@ -76,6 +76,30 @@ describe('subscribing to "stop"', () => {
     expect(listening).toEqual([hush])
   })
 
+  it('takes its place in the queue when the synth is on its way: what was said before is not for it', async () => {
+    /* ⚠️ THE NOTE GRID, LEFT AND COME BACK TO, WITH THE FILE STILL ON ITS WAY. The old grid says
+       goodbye ("everything off") as it goes, and that is a stop. For part of 24 Dec 2026 everyone
+       waiting was told together as the file landed, ahead of what had been asked before them, so
+       the new grid heard the old one's goodbye and went quiet over its own notes until it was
+       tapped again (found in review: twelve notes in three seconds before, and none after). */
+    const { page, listening } = await visit()
+    const heard: string[] = []
+    page.withSynth(() => heard.push(`goodbye, with ${listening.length} listening`))
+    page.onStopAll(() => {})
+    page.withSynth(() => heard.push(`a note, with ${listening.length} listening`))
+    await settle()
+    expect(heard).toEqual(['goodbye, with 0 listening', 'a note, with 1 listening'])
+  })
+
+  it('is not made for a toy that took its place in the queue and left before its turn', async () => {
+    const { page, listening } = await visit()
+    page.withSynth(() => {})
+    const leave = page.onStopAll(() => {})
+    leave()
+    await settle()
+    expect(listening).toEqual([])
+  })
+
   it('is never made for a toy that left before the synth came', async () => {
     const { page, listening } = await visit()
     const leave = page.onStopAll(() => {})
@@ -130,6 +154,22 @@ describe('a key pressed', () => {
       played = true
     })
     expect(played).toBe(true)
+  })
+})
+
+describe('something only worth saying to a synth that is here', () => {
+  it('is said there and then if it is, and never makes the page ask for one', async () => {
+    const { page, asked } = await visit()
+    const said = vi.fn()
+    page.ifSynthHere(said)
+    await settle()
+    expect(asked()).toBe(0)
+    /* a note brings the synth, and what was said before it is not kept to be said late */
+    page.withSynth(() => {})
+    await settle()
+    expect(said).not.toHaveBeenCalled()
+    page.ifSynthHere(said)
+    expect(said).toHaveBeenCalledTimes(1)
   })
 })
 

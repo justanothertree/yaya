@@ -5,8 +5,8 @@
  * home toys would make this page an importer of audio/synth.ts and pin it to the first download.
  * So everything here asks for it with a dynamic import, when a toy is first played.
  *
- * ⚠️ WHICH IS NOT THE SAME AS "A VISITOR WHO NEVER PRESSES A KEY NEVER DOWNLOADS IT", and this
- * file and two others said so until 24 Dec 2026. The app's audio dock imports the synth itself
+ * ⚠️ WHICH IS NOT THE SAME AS "A VISITOR WHO NEVER PRESSES A KEY NEVER DOWNLOADS IT", and for two
+ * days in Dec 2026 HeroPlay.tsx said it was. The app's audio dock imports the synth itself
  * (src/audio/AudioDock.tsx) and the app fetches the dock on every page, as soon as the page is up
  * (src/App.tsx), so the file is on its way whatever anybody does here. What this file keeps is
  * narrower and still worth keeping: the synth is not in the first download, and the front page is
