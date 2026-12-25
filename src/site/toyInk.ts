@@ -69,28 +69,39 @@ export function onLightPage(el: Element): boolean {
 }
 
 /**
- * Tell `fn` which page this element is on: once now, and again whenever the answer changes.
- * Returns the way to stop.
+ * Run `fn` when the theme's colours may have changed. Returns the way to stop.
  *
- * ⚠️ ASKED OF THE ELEMENT, WATCHED ON <html>. The app writes the theme's name on <html> and on a
- * div round the page, and a palette somebody made as inline properties on <html> (the note in
- * src/App.tsx by `data-theme` has why there are two). So a change always shows on <html>, and
- * the colour itself is whatever reaches the toy, which is the one it is drawn on.
+ * ⚠️ WATCHED ON <html>, WHERE A CHANGE ALWAYS SHOWS. The app writes the theme's name on <html>
+ * and on a div round the page, and a palette somebody made as inline properties on <html> (the
+ * note in src/App.tsx by `data-theme` has why there are two). "May", because other things are
+ * written there as well, the height of the bar at the top among them: whoever is told asks for
+ * the colour they paint with, and decides for themselves whether it is a new one.
  */
-export function watchPage(el: Element | null, fn: (light: boolean) => void): () => void {
-  if (!el) return () => {}
-  let was = onLightPage(el)
-  fn(was)
+export function onThemeChange(fn: () => void): () => void {
   if (typeof MutationObserver === 'undefined') return () => {}
-  const seen = new MutationObserver(() => {
-    const now = onLightPage(el)
-    if (now === was) return
-    was = now
-    fn(now)
-  })
+  const seen = new MutationObserver(() => fn())
   seen.observe(document.documentElement, {
     attributes: true,
     attributeFilter: ['data-theme', 'style'],
   })
   return () => seen.disconnect()
+}
+
+/**
+ * Tell `fn` which page this element is on: once now, and again whenever the answer changes.
+ * Returns the way to stop.
+ *
+ * ⚠️ WATCHED ON <html>, ASKED OF THE ELEMENT: the colour is whatever reaches the toy, which is
+ * the one it is drawn on.
+ */
+export function watchPage(el: Element | null, fn: (light: boolean) => void): () => void {
+  if (!el) return () => {}
+  let was = onLightPage(el)
+  fn(was)
+  return onThemeChange(() => {
+    const now = onLightPage(el)
+    if (now === was) return
+    was = now
+    fn(now)
+  })
 }

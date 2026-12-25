@@ -47,15 +47,15 @@ export type Invite = {
    *
    * ⚠️ Costs a visitor nothing UNTIL THEY ASK FOR SOMETHING. The ornamental ones are SVG with
    * CSS keyframes and run no script at all; the pad and the snake board have a loop because you can
-   * touch them; and the visualiser reads the analyser the synth already publishes — but only once
-   * a note has sounded somewhere on the page, and it loads the synth the same way the hero's keys
-   * do, on a deliberate press. The moment one of these needs a chunk on RENDER, the front page has
-   * become the reason that chunk ships, which is the trap homeSynth.ts exists to avoid.
+   * touch them; and the visualiser reads the analyser the synth already publishes, once a note has
+   * sounded somewhere on the page. It loads no synth itself: the hero's keys and the note grid
+   * do, when somebody plays them. The moment one of these needs a chunk on RENDER, the front page
+   * has become the reason that chunk ships, which is the trap homeSynth.ts exists to avoid.
    *
-   * ⚠️ The members-only rooms get ORNAMENT, not a readout. A visitor cannot be shown real
-   * circuit scores or a real pool — that is what members-only means — so those tiles carry bars
-   * with no numbers and a wheel with no words. Inventing a scoreboard and letting it read as
-   * somebody's is worse than a plain rectangle.
+   * ⚠️ The tiles that are pictures are ORNAMENT, not a readout: bars with no numbers, a wheel with
+   * no words. A real scoreboard is one press away and too heavy to fetch for a picture
+   * (TileArt.tsx has the sum), and inventing one that reads as somebody's is worse than a plain
+   * rectangle.
    */
   live?: 'scribble' | 'snake' | 'keys' | 'profile' | 'viz' | 'circuit' | 'ratings' | 'calls'
   /**
@@ -105,9 +105,13 @@ export type Invite = {
  * exactly the risk: somebody plays the snake board for a minute, decides they have seen Snake, and
  * never opens the room with the scores and the other people in it. Every demo carries a `preview`
  * tag and a door named after the tab it opens; this is the same thing said in a sentence first.
+ *
+ * ⚠️ AND IT USED TO SAY THAT EVERY ONE OF THEM WAS LIVE: "a small live piece of a real room — have
+ * a go". Three of the tiles under it are pictures with nothing in them to press, so somebody who
+ * did as they were told pressed a drawing (found in review, 24 Dec 2026).
  */
 export const DEMOS_LEAD =
-  'Each one is a small live piece of a real room — have a go, then open the proper one.'
+  'Each one is a taste of a real room. Some you can play with right here, and every one links to the real thing.'
 
 /** The runs, in the order the page makes them. */
 export const GROUPS: ReadonlyArray<{ id: 'make' | 'together'; title: string; lead: string }> = [
@@ -132,9 +136,9 @@ export const GROUPS: ReadonlyArray<{ id: 'make' | 'together'; title: string; lea
 
 export const TRY_THESE: Invite[] = [
   /**
-   * ⚠️ EVERY LINE FOLLOWS THE HERO'S CAPTION, which is the one on this page that works:
-   * "Press one, or drag across them — there are no wrong notes. There is a whole studio of this
-   * behind the Instrument tab." Three moves — what to DO with the thing in front of you, why you
+   * ⚠️ EVERY LINE FOLLOWS THE HERO'S CAPTION, which is the one on this page that works. As it was
+   * when these were written: "Press one, or drag across them — there are no wrong notes. There is
+   * a whole studio of this behind the Instrument tab." Three moves — what to DO with the thing in front of you, why you
    * cannot get it wrong, and where the full version lives. Describing a feature does none of
    * those, which is why the descriptions read as advertising however plainly they were written.
    */
@@ -181,10 +185,14 @@ export const TRY_THESE: Invite[] = [
        Check a new icon actually draws before trusting it — glyphs.test.ts asks all of src. */
     icon: '🧑',
     title: 'See a profile page',
-    line: 'Four of the looks, cycling. Everyone builds a page out of blocks — a song, a drawing, scores, a guestbook — and from somebody’s page you can add them, message them, call them, or draw and play together.',
+    /* ⚠️ ONLY WHAT THE BUTTONS AT THE TOP OF SOMEBODY'S PAGE DO. It ended "call them, or draw and
+       play together": a call can be joined from there and not started, and drawing together
+       begins in Paint, once you are in a call (src/sections/Profile.tsx has the row of buttons,
+       src/voice/ProfileCall.tsx the call; found in review, 24 Dec 2026). */
+    line: 'Four of the looks, cycling. Everyone builds a page out of blocks — a song, a drawing, scores, a guestbook — and from somebody’s page you can add them, message them, join their call or challenge them to a game.',
     /* under less motion the picture is the first look alone, and nothing cycles */
     lineStill:
-      'One of the looks. Everyone builds a page out of blocks — a song, a drawing, scores, a guestbook — and from somebody’s page you can add them, message them, call them, or draw and play together.',
+      'One of the looks. Everyone builds a page out of blocks — a song, a drawing, scores, a guestbook — and from somebody’s page you can add them, message them, join their call or challenge them to a game.',
   },
   {
     id: 'games',
@@ -253,11 +261,15 @@ export const TRY_THESE: Invite[] = [
      * films and the pool came out of the public board on 30 Oct 2026 (they are the group's, not
      * one person's). Since then a visitor who followed the door found "Nothing rated yet" and
      * "No pools yet". Looked at signed out on 24 Dec 2026: New pool, two options and Pick for us
-     * all work with no account and stay in the browser, and the pick offers Rate it. So the line
-     * says that, in the room's own words ("let it choose"). And "it picks one", not "the wheel
-     * picks": the wheel is this tile's picture, and the button in the room is a die.
+     * all work with no account and stay in the browser. So the line says that, in the room's own
+     * words ("let it choose"). And "it picks one", not "the wheel picks": the wheel is this
+     * tile's picture, and the button in the room is a die.
+     *
+     * ⚠️ AND IT STOPS AT THE PICK. For part of that day it went on "then rate what you watched".
+     * The pick does offer "Rate it", and with no account that ends at a list with the film on it
+     * and no column of your own to put a score in (pressed through to the end, signed out).
      */
-    line: 'When nobody can decide, everyone throws an option in and it picks one. Start a pool, add a few options and let it choose, then rate what you watched.',
+    line: 'When nobody can decide, everyone throws an option in and it picks one. Start a pool, add a few options and let it choose. No account needed, and your pool stays on your device.',
   },
   {
     id: 'chat',

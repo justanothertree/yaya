@@ -6354,10 +6354,11 @@ button.appearance-slider-val:not(:disabled):focus-visible {
  * Reordering is safe here because nothing in the lede takes focus: the tab order is still keys
  * then buttons, so it matches what is on screen. Reordering past a focusable element would not be.
  *
- * ⚠️ 24 Dec 2026: THE TWELVE LINES ARE TWO NOW, and the figures above are from before that
- * (measured today at 375 wide: the paragraph is 49px tall). The order below is still what a short
- * phone gets. A tall one gets the paragraph back above the buttons, where the keys still fit
- * under it: src/site/landing.css has that rule, and the order as it stands for both.
+ * ⚠️ 24 Dec 2026: ALL OF THE ABOVE IS HOW IT WAS, AND THE ORDER BELOW IS NOT WHAT A PHONE GETS.
+ * The buttons come before the toys in the document now, and the paragraph is two lines (49px tall
+ * at 375 wide), so src/site/landing.css gives the page an order of its own, one for a short phone
+ * and one for a tall one, and outranks this on every piece but the name and the heading. Change
+ * the order there. What still comes from here is the single column.
  */
 @media (max-width: 40rem) {
   .home-hero {

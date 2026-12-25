@@ -29,12 +29,16 @@ export const projects: Project[] = [
     status: 'live',
     tags: ['React', 'TypeScript', 'Supabase', 'Realtime', 'PWA'],
     accent: '#7c6af7',
+    /* ⚠️ THE FILMS ARE IN A ROOM OF THEIR OWN NOW. Reviews and the pool were tabs of the Circuit
+       until they moved to Ratings (src/sections/Ratings.tsx), and two sentences here went on
+       putting them in the same place. Somebody who read those and pressed "Open the app" found
+       a board, a log, a feed and some charts, and no film anywhere (24 Dec 2026). */
     blurb: [
-      'Reps, miles and minutes turn into points, so a run and a set of pushups can sit on the same leaderboard. We rate the movies we watch together in the same place. Everyone owns their own board and it syncs across our phones as we log.',
+      'Reps, miles and minutes turn into points, so a run and a set of pushups can sit on the same leaderboard. We rate the movies we watch together too, in the Ratings room next door. Everyone owns their own board and it syncs across our phones as we log.',
     ],
     highlights: [
       'Standings, streaks and one-tap logging',
-      'Reviews and a voting pool for picking movie night',
+      'Reviews and a voting pool for picking movie night, in Ratings',
       'Pop any panel into a draggable window, like a small desktop',
     ],
     links: [{ href: '#circuit', label: 'Open the app', primary: true }],
@@ -125,37 +129,47 @@ export const skills: { group: string; items: string[] }[] = [
  * worth having.
  */
 export const SKILL_NOTES: Record<string, string> = {
+  /* "most pages": the feed, the planner and the pictures do not open in windows, and a phone has
+     no canvas mode at all (the switch says "Not on this page" where it cannot) */
   'React 19':
-    'The whole site is one app. The parts leaning hardest on it are the profile editor — blocks picked up, dropped and saved as you arrange them — and the canvas mode that pops any page into its own floating window.',
-  /* "in the app": the relay under server/, the scripts and the service worker are JavaScript.
-     Nothing under src/ is, and the note above says the reader can go and look. */
+    'The whole site is one app. The parts leaning hardest on it are the profile editor — blocks picked up, dropped and saved as you arrange them — and the canvas mode that turns most pages into floating windows.',
+  /* "nearly" and "in the app", because the note above says the reader can go and look. The Lab's
+     graphics programs under src/gpu are in the graphics card's own language, and the relay
+     under server/, the scripts and the service worker are JavaScript. */
   TypeScript:
-    'Every file in the app. It catches the class of mistake that actually happens here: an invitation pointing at a room that does not exist will not compile.',
+    'Nearly every file in the app. It catches the class of mistake that actually happens here: an invitation pointing at a room that does not exist will not compile.',
   Vite: 'The dev server and the build. Every room is its own lazy chunk, so somebody who came to play Snake never downloads the paint studio.',
   'HTML/CSS':
     'No UI framework and no CSS library — every control on this site is hand-built. That is why the whole thing can change colour, or theme, from one set of variables.',
+  /* not "further up this page": in canvas mode these notes are a window of their own, with no page
+     above them and no scratch pad in sight */
   Canvas:
-    'Snake, the paint studio, the audio visualiser and the scratch pad further up this page are all 2D canvas, drawn frame by frame.',
+    'Snake, the paint studio, the audio visualiser and the scratch pad on the front page are all 2D canvas, drawn frame by frame.',
   PWA: 'Installable to a phone home screen, which is how the Circuit is actually used — as an app at the gym rather than a tab.',
-  /* not "and storage": pictures and songs are kept in Cloudflare R2, and nothing here calls
-     Supabase Storage (docs/2026-10-22-pictures-r2-and-postgres.md has why) */
+  /* not "and storage": pictures, and the recordings people send in a chat, are files, and files are
+     kept in Cloudflare R2. Nothing here calls Supabase Storage
+     (docs/2026-10-22-pictures-r2-and-postgres.md has why) */
   Supabase:
     'Accounts, database and realtime. The one thing sitting behind every room that has to remember something.',
   PostgreSQL:
     'A real schema rather than a wrapper. Scores, ratings, profiles and blocks are tables with constraints, and the awkward parts — who may claim a handle, what a demo profile may expose — are SQL functions rather than trust placed in the browser.',
   'Auth & RLS':
     'Who can see what is decided by the database, not by the page asking nicely. This repository is public, so the rules have to hold up when anybody can read exactly how they work.',
+  /* "as they finish them": a stroke is sent when the pen lifts (src/party/draw.ts says why) */
   Realtime:
-    'The Circuit syncs between our phones as we log, and two people in the paint studio see each other’s strokes as they draw them.',
+    'The Circuit syncs between our phones as we log, and two people in the paint studio see each other’s strokes as they finish them.',
   WebSockets:
     'Multiplayer Snake runs over its own relay, which is what keeps a race in step between players rather than each browser guessing.',
   Git: 'Every change, with the reasoning in the commit message. A lot of this codebase’s comments exist because the reason for something was worth more than the diff.',
   'GitHub Actions': 'Every push builds, typechecks and lints before it is allowed to deploy.',
-  ESLint: 'Runs on every commit, so a diff is never half formatting and half change.',
-  /* it said "Same —", pointing at the ESLint note, and the card shows one note at a time: pressed
-     on its own there was nothing for it to be the same as */
+  /* it said "so a diff is never half formatting and half change", which is Prettier's doing: not
+     one of the rules ESLint runs here is about formatting */
+  ESLint:
+    'Runs on every commit, and again before every push, where a single warning is enough to stop it.',
+  /* it said "Same —", and then "too", each of them pointing at the ESLint note, and the card shows
+     one note at a time: pressed on its own there was nothing for it to be the same as */
   Prettier:
-    'Runs on every commit too — formatting is not a thing anybody here has an opinion about twice.',
+    'Runs on every commit — formatting is not a thing anybody here has an opinion about twice.',
   'CI/CD':
     'Pushing to main is the publish step. The site you are reading deployed itself, and the version in the footer is the commit it came from.',
 }

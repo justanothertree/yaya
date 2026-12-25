@@ -24,11 +24,18 @@ type SynthMod = typeof import('../audio/synth')
 
 let mod: SynthMod | null = null
 let pending: Promise<SynthMod> | null = null
-/** the toys that want to hear "stop" from a synth that is not here yet */
+/** the toys that want to hear "stop" from a synth nobody has asked for yet */
 const waiting = new Set<(s: SynthMod) => void>()
 
 /**
  * The one load.
+ *
+ * ⚠️ WHAT WAS ASKED FIRST IS SAID FIRST, WHOEVER ASKED. Everything meant for a synth that is on
+ * its way hangs on the one promise, in the order it was asked, and whoever was already waiting
+ * to hear "stop" is hung there before the note that starts the load. For part of 24 Dec 2026
+ * they were all told together as the file landed, ahead of what had been asked before them: a
+ * note grid that had only just come back heard the last one's goodbye ("everything off"), took
+ * it for a stop, and swept over its own notes in silence until it was tapped again.
  *
  * ⚠️ A LOAD THAT FAILED IS KEPT, AND NOT ASKED FOR AGAIN. A browser holds a failed module against
  * its address for the life of the page (src/lazyRetry.tsx measured it), so the same import can
@@ -37,13 +44,11 @@ const waiting = new Set<(s: SynthMod) => void>()
  * come is silence until the page is loaded again; homeSynth.test.ts holds it to a quiet one.
  */
 function load(): Promise<SynthMod> {
-  pending ??= import('../audio/synth').then((m) => {
-    mod = m
-    /* whoever was waiting to hear "stop" is told before the note that brought the synth plays */
-    for (const hear of waiting) hear(m)
+  if (!pending) {
+    pending = import('../audio/synth').then((m) => (mod = m))
+    for (const hear of waiting) void pending.then(hear, () => {})
     waiting.clear()
-    return m
-  })
+  }
   return pending
 }
 
@@ -63,6 +68,11 @@ export function withSynth(fn: (s: SynthMod) => void) {
   void load().then(fn, () => {})
 }
 
+/** The same, for something only worth saying to a synth that is here. This never asks for it. */
+export function ifSynthHere(fn: (s: SynthMod) => void) {
+  if (mod) fn(mod)
+}
+
 /**
  * Subscribe to the stop broadcast — the dock's stop button, and anything else that means "quiet".
  *
@@ -74,11 +84,15 @@ export function withSynth(fn: (s: SynthMod) => void) {
 export function onStopAll(fn: () => void): () => void {
   if (mod) return mod.onStopAll(fn)
   let off: (() => void) | null = null
+  let left = false
   const hear = (s: SynthMod) => {
-    off = s.onStopAll(fn)
+    if (!left) off = s.onStopAll(fn)
   }
-  waiting.add(hear)
+  /* in its place in the queue if a load is on its way, and otherwise ahead of whoever starts one */
+  if (pending) void pending.then(hear, () => {})
+  else waiting.add(hear)
   return () => {
+    left = true
     waiting.delete(hear)
     off?.()
   }

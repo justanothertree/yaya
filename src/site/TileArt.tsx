@@ -15,9 +15,10 @@ import { BANNER_STYLES, hueFor } from '../profile/look'
  * wheel with no words, levels with no names — because a home page that invents a scoreboard and
  * presents it as somebody's is worse than a home page with a plain rectangle on it.
  *
- * ⚠️ THE REASON IS NO LONGER "a visitor cannot be shown real data". The Circuit and the pool
- * are open to everybody now and both are full of Evan's real numbers. It is a BUNDLE reason: that
- * data is publicSeed, ~9,000 lines of it, reached through the circuit chunk. Reading it here would
+ * ⚠️ THE REASON IS NO LONGER "a visitor cannot be shown real data". The Circuit is open to
+ * everybody now and is full of Evan's real numbers (the pool is open too, and starts empty: the
+ * films in the real one are the group's). It is a BUNDLE reason: that data is publicSeed, nearly
+ * three thousand lines of it, reached through the circuit chunk. Reading it here would
  * drag the lot onto the front page to draw two dozen little bars, which is the trap this whole
  * file exists to avoid. Ornament costs nothing; the real thing is one press away.
  * (Only the call is genuinely unshowable — those are other people's faces and voices.)
@@ -37,11 +38,13 @@ export function TileArt({ kind }: { kind: TileArtKind }) {
   /* ⚠️ THE WHEEL HAS A FRAME OF ITS OWN, BECAUSE IT IS THE ONE PICTURE HERE WITH AN EDGE. The
      frame below is 320 by 104 and is cut to fill the band, whatever shape the band is. Rings, bars
      and a meter can run off the top and bottom and still be rings, bars and a meter. A wheel
-     cannot: in a band wider than about three to one, which is every tablet, its top and bottom
-     were sliced off flat and the pointer that says where it landed was outside the picture
-     (10.6px off each end in a band 757 by 168, measured at 820 wide on 24 Dec 2026). So it gets
-     a square frame that is fitted, not cut: the same size as before wherever it was whole, and
-     whole everywhere else. landing.art.test.tsx works the sum for every shape of band. */
+     cannot. In a band wider than three and a half to one the pointer that says where it landed
+     was outside the picture, and past four to one, which is most tablets, its top and bottom
+     were sliced off flat as well (10.6px off each end in a band 757 by 168, measured at 820 wide
+     on 24 Dec 2026). So it gets a square frame that is fitted, not cut, and is whole in all of
+     them. On a phone and a desktop it is the size it was; between three to one and three and a
+     half it was whole already and is a little smaller now. landing.art.test.tsx works the sum
+     for every shape of band. */
   if (kind === 'ratings')
     return (
       <svg

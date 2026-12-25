@@ -82,8 +82,9 @@ function Hero({ windowed = false }: { windowed?: boolean }) {
        * of it empty. Beside the toy they have to come first, because Tab follows the document:
        * words and buttons down the left, then the instrument on the right, then the visualiser
        * under both. landing.css gives every width an order in which nothing that takes focus is
-       * ever moved past anything else that does — a phone still gets its toy before its
-       * paragraph, by moving the paragraph, which nothing can tab to.
+       * ever moved past anything else that does: a short phone gets its toy before its
+       * paragraph and a tall one the paragraph first, and in both it is the paragraph that is
+       * moved, which nothing can tab to.
        */}
       <div className="no-print home-cta">
         {/* ⚠️ NOT IN A WINDOW, WHERE THERE IS NO WORK BELOW IT TO SEE. In canvas mode this hero
@@ -390,9 +391,10 @@ function ProjectNotes({ id, inline = false }: { id: string; inline?: boolean }) 
    *
    * Every one of these was a <details> labelled "What went into it", and three ended up stacked
    * at the foot of the page with no demo above any of them — three identical dropdowns in a row,
-   * each about a thing the reader could not see. Signed out that is exactly what happens: the
-   * Circuit's demo is members-only so its write-up falls through to the leftovers beside
-   * Dollar-a-Day, and evancook.dev's sat bare at the top for the same reason.
+   * each about a thing the reader could not see. Signed out that was exactly what happened, while
+   * the Circuit's demo was members-only: its write-up fell through to the leftovers beside
+   * Dollar-a-Day, and evancook.dev's sat bare at the top for the same reason. (The Circuit's
+   * demo is everybody's now, so Dollar-a-Day is the one left.)
    *
    * So a write-up with nothing above it is not folded at all — it is a titled block that says
    * what it is. Only the ones attached to something visible stay a disclosure, and those NAME the

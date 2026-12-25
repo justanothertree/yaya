@@ -24,7 +24,7 @@
    So words take `--lp-ink`: the accent, mixed toward the text colour until it reads. 60% accent
    is 5.25:1 in light and 50% is 5.14:1 in alt, each against the worst panel on this page. Dark is
    left exactly as it was, and so is a palette somebody chose for themselves.
-   landing.contrast.test.ts works these out from the themes' own colours, so a theme that changes
+   landing.contrast.test.tsx works these out from the themes' own colours, so a theme that changes
    its accent is told whether its words still read. */
 .home-page {
   --lp-ink: var(--accent);
@@ -99,6 +99,33 @@
   font-size: 0.92rem;
   line-height: 1.25;
   text-decoration: none;
+}
+
+/* ⚠️ AND ONE TYPEFACE. A <button> does not inherit its font, it brings the browser's own, so "See
+   my work" and "Résumé (PDF)" were in Arial beside a "Get in touch" in the page's. In Firefox on
+   Windows that default is wider again, and at 1280 across the row came to 531.6px in 530 of room:
+   the two icons fell onto a line of their own. In the page's typeface the row is 506 in Chrome,
+   Firefox and Safari's engine alike (all measured 24 Dec 2026). For every button on the page,
+   because the keys, the switches, the questions and the skills were in the wrong one too. */
+.home-page button {
+  font-family: inherit;
+}
+
+/* ⚠️ WINDOWS HIGH CONTRAST THROWS EVERY FILL AWAY, and two things here were nothing but a fill: the
+   shape of a solid button ("See my work", the two under the sky), and which of the questions in
+   About me is the open one. Looked at in Chrome with it on (24 Dec 2026): the first read as loose
+   words, and the second could not be told from its neighbours. A line survives, so the buttons get
+   one, and the open question takes the colours that visitor picked for whatever is selected. */
+@media (forced-colors: active) {
+  .home-page .btn {
+    border: 1px solid ButtonText;
+  }
+  .home-page .about-q.is-on {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 
 /* ⚠️ THE ORDER ON A PHONE, AND WHY IT IS SAFE. index.css put the toy before the paragraph there

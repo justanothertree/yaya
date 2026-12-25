@@ -96,7 +96,8 @@
             document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
         }
       } catch (e) {
-        /* storage refused: the app names the theme when it starts, as it always has */
+        /* storage refused. The app reads the same setting as it starts and cannot get past
+           that either (24 Dec 2026), so the page is left exactly as it was. */
       }
     </script>
     <!-- ⚠️ WHO THIS IS, FOR A MACHINE, AND NOTHING THE PAGE DOES NOT ALREADY SAY. A name, this

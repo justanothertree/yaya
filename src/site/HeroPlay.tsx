@@ -8,8 +8,9 @@ import {
 } from 'react'
 import type { InstrumentId } from '../audio/synth'
 import { HomeSequencer, type SeqNote } from './HomeSequencer'
-import { withSynth } from './homeSynth'
-import { motionReduced } from '../ui/motion'
+import { ifSynthHere, withSynth } from './homeSynth'
+import { onThemeChange } from './toyInk'
+import { useMotionReduced } from '../ui/useMotion'
 
 /**
  * The front door's one toy: twelve keys that actually play, with strings above them that ring.
@@ -125,7 +126,15 @@ export function HeroPlay() {
     return () => mq.removeEventListener('change', on)
   }, [])
 
-  const still = motionReduced()
+  /**
+   * ⚠️ THROUGH THE HOOK, BECAUSE NOT EVERY PLACE THIS IS DRAWN IS RENDERED AGAIN. It was a plain
+   * read, and on the page that worked, since App renders the page again when the answer changes.
+   * In canvas mode this sits in a window whose contents are made once and kept, so somebody who
+   * asked for less motion with that window open went on getting waves until it was closed (found
+   * in review, 24 Dec 2026). The note grid below asks the same way and is not this file's: it is
+   * drawn again with this, so it hears the answer too.
+   */
+  const still = useMotionReduced()
 
   /* ── the strings ─────────────────────────────────────────────────────────── */
   useEffect(() => {
@@ -251,7 +260,21 @@ export function HeroPlay() {
       if (!document.hidden && visible.current && !still) start()
     }
     document.addEventListener('visibilitychange', wake)
+
+    /**
+     * ⚠️ STRINGS THAT ARE NOT MOVING HAVE TO BE TOLD THE COLOUR CHANGED. The accent is read as a
+     * picture is drawn, and at rest there is one picture: somebody who asked for less motion and
+     * then changed theme kept the old theme's strings, and somebody with colours of their own got
+     * the site's green, because the app writes those a moment after this has drawn (found in
+     * review, 24 Dec 2026). Strings that are moving read it for themselves within a second.
+     */
+    const offTheme = onThemeChange(() => {
+      if (running.current) return
+      readAt = -1
+      if (size()) draw(performance.now())
+    })
     return () => {
+      offTheme()
       cancelAnimationFrame(raf)
       running.current = false
       startRef.current = null
@@ -348,8 +371,25 @@ export function HeroPlay() {
     if (i !== null) play(i)
   }
 
+  /**
+   * ⚠️ THE LIFT WAKES THE SOUND, BECAUSE ON A PHONE THE PRESS IS NOT ALLOWED TO. A browser lets a
+   * page make sound once somebody has asked for some, and a finger going down does not count as
+   * asking: the finger coming up does. The note is played on the way down, so the first one on a
+   * phone goes to an engine that is still asleep. Measured in Chrome with a touch screen and its
+   * ordinary rule about sound (24 Dec 2026): not allowed at the first pointerdown, allowed at the
+   * pointerup a moment later, and by then nothing here was asking. Chrome goes back and wakes it
+   * by itself. Whether Safari on a phone does is not something this machine can say, so it is
+   * asked again on the lift, where every browser allows it. An engine that is asleep has its
+   * clock stopped, so that first note is late by the length of a tap, and is not lost.
+   *
+   * ⚠️ ROUND THE WHOLE TOY AND NOT THE KEYS ALONE, since the note grid has the same first tap.
+   * And only if the synth is here: a finger lifted off the words underneath fetches nothing.
+   * `partInput` is what the synth offers that wakes it without playing a note.
+   */
+  const lift = () => ifSynthHere((s) => void s.partInput(PART, FX, GAIN))
+
   return (
-    <div className="hero-play">
+    <div className="hero-play" onPointerUp={lift}>
       <div className="hero-strings" ref={band} aria-hidden>
         <canvas ref={cv} />
       </div>

@@ -333,7 +333,7 @@ export function HomeSnake() {
   /**
    * Steers toward a point on the board, given in the page's own coordinates.
    *
-   * ⚠️ Tap-to-steer relative to the HEAD, not swipe. A swipe on a 104px-tall tile fights the page
+   * ⚠️ Tap-to-steer relative to the HEAD, not swipe. A swipe on a board this short fights the page
    * scroll, and the board deliberately does not take touch-action away from the page the way the
    * scribble pad has to. Tap where you want it to go.
    */

@@ -2851,7 +2851,7 @@ default that changes least. The proposed fix is written down where there is one,
 | #   | What                                                                              | Default taken                                       | To change it                                                                    |
 | --- | --------------------------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------- |
 | 43e | ~~The small snake among the demos plays itself under less motion~~ ✅ DONE 24 Dec | It holds still now, and a press moves it one square | Built on the follow-up branch; the choice inside it is 43m                      |
-| 43f | The hero's note grid cannot be played from a keyboard                             | Left alone, for the same reason                     | A new label (one line), or a real grid (a morning), below                       |
+| 43f | The hero's note grid cannot be played from a keyboard                             | Left alone: it is the Instrument's small version    | A new label (one line), or a real grid (a morning), below                       |
 | 43g | "Accounts are by invitation" does not say how to get one                          | Says only that, which is true                       | One sentence in `src/site/showcase.ts`                                          |
 | 43h | Small coloured words are darker in the light and alt themes                       | Mixed until they pass 4.5:1, and no further         | Two percentages in `src/site/landing.css`; a test fails under 4.5:1             |
 | 43i | "Résumé (PDF)" prints the whole home page                                         | Made readable on paper; still the whole page        | A print layout of its own is a design job                                       |
@@ -2883,8 +2883,8 @@ for a pointer and nothing else, labelled "A short tune on a grid — tap a squar
 a keyboard cannot add a note, and a screen reader is told to tap a picture. **Proposed, small:**
 change the label to say what it is, "A short tune on a grid", and leave adding notes as an extra
 for a mouse or a finger. **Proposed, proper:** make it a grid of sixty buttons with one tab stop,
-arrow keys to move and Space to toggle. Left alone for the same reason as the snake: it is the
-Instrument's small version.
+arrow keys to move and Space to toggle. Left alone because it is the Instrument's small version,
+which this work was told not to edit.
 
 **43g, the invitation.** Step three says "Walking in needs an account, and accounts are by
 invitation. Drawing is open to everyone." That is held to the code by a test: the invite page is
@@ -2912,9 +2912,9 @@ changed. A real PDF behind the button would work anywhere, and making one is the
 
 **43j, the reading order.** In step one the creature and its four switches come before the step's
 heading, "Draw a minion", and in the Lab feature the sky and its two buttons come before its
-heading, "A room of small things to poke". By eye that is right: picture first, words beside it. By
-ear the controls arrive before the words that say what they are for. Each group has a label of its
-own ("Its layers. Press one to rub it out, and again to draw it back."), so nothing is unnamed.
+heading, "A room of small things to poke at". By eye that is right: picture first, words beside it.
+By ear the controls arrive before the words that say what they are for. Each group has a label of
+its own ("Its layers. Press one to rub it out, and again to draw it back."), so nothing is unnamed.
 Swapping the order in the markup and putting the look back with css `order` would read better aloud;
 it also changes the Tab order, which is why it was not done without asking.
 
@@ -2950,7 +2950,8 @@ of the present answer.
 **Six more, from the polish pass (24 Dec 2026).** The first two are choices inside something that
 was fixed. The next three were found and left, because each is either a matter of taste or in a
 file this work was told not to touch. The last is wording that was changed and that Evan may want
-back. `docs/2026-12-22-landing-front-door.md` has what was measured.
+back. `docs/2026-12-22-landing-front-door.md` has the rest of the pass, how it was checked, and the
+sizes behind 43n.
 
 | #   | What                                                                                          | Default taken                                    | To change it                                                 |
 | --- | --------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------ |
@@ -2961,7 +2962,7 @@ back. `docs/2026-12-22-landing-front-door.md` has what was measured.
 | 43r | Two sentences in "About me" that a newcomer may trip on                                       | Left: they are Evan's own words                  | Two strings in `src/site/homeContent.ts`                     |
 | 43s | Five sentences and a link that had stopped being true                                         | Reworded, and the link repointed                 | The old wording of each is below, one string apiece          |
 
-**43n, what a phone leads with.** Since Part 1 a phone has put the toys before the paragraph,
+**43n, what a phone leads with.** Since 9 Sept 2026 a phone has put the toys before the paragraph,
 because the paragraph ran to twelve lines then and pushed the keys 850px down. It is two lines now
 ("Tools and toys my friends and family use every day. Everything here is live — press
 something."), and at 360 by 800 it sat 1,062px down, under both of the things it is about. The
@@ -3036,9 +3037,10 @@ cleanup that leaves it set. That section's sweep of 21 Nov 2026 found none of th
 for a ref set to `true` in an effect with an empty dependency list, and this one is set to a
 computed value in an effect that has two dependencies.
 
-**43r, two sentences in "About me".** "Then a single HTML file", which is there twice, is how a
+**43r, two sentences in "About me".** "A single HTML file", which is there twice, is how a
 developer says it; "a single web page" says the same thing to a friend or a parent. And "Nothing
-here started as a project" is a screen above Snake's own write-up, which begins "My first project
+here started as a project" is part of the answer to "How did I get into this?". Whoever opens that
+has been past Snake's own write-up, which is further up the page and begins "My first project
 here". Both are Evan's sentences about his own work, so neither was touched.
 
 **43s, five sentences and a link.** Each had stopped being true, each was changed, and the old
@@ -3066,7 +3068,7 @@ wording is here so that it can be put back.
 
 **Seven more, from the same pass (24 Dec 2026).** These came from looking at the page in the
 light theme, before the app has arrived, and from the addresses that lead to it. Each has a part
-that was fixed and a part that was left, and each paragraph says which is which.
+that was changed and a part that was left, and each paragraph says which is which.
 
 | #   | What                                                           | Default taken                                                          | To change it                                                 |
 | --- | -------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -3108,11 +3110,11 @@ sentence and was not touched.
 **43v, the synth's file.** The instrument is a large file, and the front page fetches it when a
 toy is first played and not before (`src/site/homeSynth.ts`). Two things in that were wrong and
 are fixed. The note grid asked for the file the moment it was on the page, by asking to be told
-about "stop", before anybody had pressed anything. It waits now, and is told once the file has
-arrived for some other reason. And when the file failed to arrive, every press of a key after it
-raised an error that nothing caught. A failed fetch is silence now, and it is kept for the life
-of the page, because a browser does not ask twice for a module it failed to get.
-`src/site/homeSynth.test.ts` holds both. **Three things were left.** (1) After a failed fetch the
+about "stop", before anybody had pressed anything. It waits now, and is told when a press on this
+page brings the file. And when the file failed to arrive, every press of a key after it raised an
+error that nothing caught. A failed fetch is silence now, and it is kept for the life of the page,
+because a browser does not ask twice for a module it failed to get. `src/site/homeSynth.test.ts`
+holds both. **Three things were left.** (1) After a failed fetch the
 keys are silent until the page is reloaded, and nothing says so. A line of words would need a
 place in the hero. (2) The note grid's own clean-up still asks for the synth when the page is
 left, which fetches it if nothing else had (`src/site/HomeSequencer.tsx`, not this work's to
@@ -3151,8 +3153,9 @@ address. React clears them when it draws the real ones. It changes what everybod
 looks like, and on a wide screen the words would move a little when the toy arrives beside them,
 so it wants a look from Evan first.
 
-**43y, a mistyped address, and two old ones.** Every room is a `#fragment` of one page, so the
-site has no page at any other path, and the host answered those itself. Asked on 24 Dec 2026,
+**43y, a mistyped address, and two old ones.** Every room is a `#fragment` of one page, so an
+address with a path on the end is nearly always a mistake, and the host answered those itself.
+Asked on 24 Dec 2026,
 `evancook.dev/resume` and `evancook.dev/projects` both came back 404 with the host's own grey
 "Page not found · GitHub Pages", and no way on but editing the address. `public/404.html` is ours
 now: the name, "That page is not here.", and one link to the front page. It follows the device's
@@ -3160,9 +3163,10 @@ light or dark setting, needs no script, and asks not to be listed by a search en
 checked, and it cannot be until it is deployed:** that the host serves it. That is what the host
 documents for a file of this name at the top of a site. **Left:** the old addresses `#resume` and
 `#projects`, which the sitemap used to list. Both open Home at its top, because a fragment that
-names no room is read as Home, and Home is where the résumé button and the projects now are. An
-alias that took `#projects` straight to the showcase would go in `src/nav/places.ts`, which is
-not this work's to edit.
+names no room is read as Home, and Home is where the résumé button and the projects now are.
+Taking `#projects` straight to the showcase would mean scrolling there on the way in, which is the
+shell's to do: an alias in `src/nav/places.ts` can only name a room, and Home is already the room
+it opens.
 
 **43z, Home in canvas mode.** Canvas is a switch in the menu on every page, and what it makes of
 Home is seven windows: Intro, About, Skills and one for each of the four projects. Two things in
