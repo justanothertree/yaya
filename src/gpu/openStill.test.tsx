@@ -183,6 +183,31 @@ describe('and what it opens on is a picture', () => {
     expect(water()).toEqual([{ drops: 6, steps: expect.any(Number) }])
     expect(water()[0].steps).toBeGreaterThanOrEqual(30)
   })
+  it('Pond: and they are the same rings, each where it was in the picture', async () => {
+    reduceMotion()
+    await open(PondDemo)
+    type Cells = [{ drops: { x: number; y: number }[] }]
+    /** where the drops of the newest picture are, as fractions of the water they fell in */
+    const at = () => {
+      const [w, h] = rec.calls.filter((c) => c.what === 'fill').at(-1)!.args as [number, number]
+      const { drops } = frames<Cells>()
+        .map(([f]) => f)
+        .filter((f) => f.drops.length)
+        .at(-1)!
+      return drops.flatMap((d) => [d.x / w, d.y / h])
+    }
+    const opened = at()
+    expect(new Set(opened).size).toBe(12)
+    for (const [w, h] of [
+      [592, 400],
+      [240, 700],
+    ]) {
+      canvasBox(w, h)
+      rec.calls.length = 0
+      resizeTo(w, h)
+      at().forEach((v, i) => expect(v).toBeCloseTo(opened[i], 9))
+    }
+  })
   it('Pond: in a room already moving, the drops land as it moves', async () => {
     reduceMotion()
     await open(PondDemo, true)
@@ -441,6 +466,25 @@ describe('what is pressed in a still room is seen', () => {
     for (let i = 0; i < 6; i++) frame(1 / 60)
     const landed = frames<[number, { splat: unknown }]>().map(([, i]) => i.splat)
     expect(landed).toEqual(Array(6).fill(null))
+  })
+  type Doodled = [number, { stroke: unknown }]
+  const doodled = () => frames<Doodled>().filter(([, i]) => i.stroke)
+  it('Kaleidoscope: cleared while still, Run does not doodle over what you draw next', async () => {
+    reduceMotion()
+    await open(KaleidoDemo)
+    press('Clear')
+    rec.calls.length = 0
+    for (let i = 0; i < 6; i++) frame(1 / 60)
+    expect(frames()).toHaveLength(6)
+    expect(doodled()).toHaveLength(0)
+  })
+  it('Kaleidoscope: cleared while moving, a doodle half drawn goes on', async () => {
+    await open(KaleidoDemo, true)
+    frame(1 / 60)
+    press('Clear')
+    rec.calls.length = 0
+    frame(1 / 60)
+    expect(doodled()).toHaveLength(1)
   })
   it('Kaleidoscope: how many ways it repeats, and its mirror, change the picture already there', async () => {
     reduceMotion()

@@ -16,6 +16,8 @@ const CELL = 4
 const STEPS = 2
 /** how far the rings of a pond that opens still have spread: about half a second of water */
 const SPREAD = STEPS * 30
+/** how many drops a splash is */
+const SPLASH = 6
 const DEPTHS = { shallow: ['Shallow', 6], deep: ['Deep', 14] } as const
 type Depth = keyof typeof DEPTHS
 
@@ -48,7 +50,7 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
   }
   const splash = (wake = true) => {
     const [w, h] = grid.current
-    for (let k = 0; k < 6; k++) drop(raindrop(w, h, Math.random), wake)
+    for (let k = 0; k < SPLASH; k++) drop(raindrop(w, h, Math.random), wake)
   }
 
   /* switching the rain on asks for water that moves, as a splash does; switching it off does not */
@@ -92,10 +94,6 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
             pond.fill(w, h)
           }
           fit()
-          /* it opens with a few drops already spreading, so it is never a still blue card. With
-             motion allowed, a still room here is a pause carried over from the toy before, and the
-             splash lifts it as it always has; under reduced motion it starts nothing (GpuLab) */
-          splash(!motionReduced())
           const draw = (steps: number) => {
             const n = now.current
             pond.frame({
@@ -113,9 +111,21 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
           }
           /* ⚠️ UNDER REDUCED MOTION THE DROPS HAVE ALREADY SPREAD, and are held there until Run: left
              to wait for a room that is still, they were not in the picture at all, and it opened on
-             exactly the blue card the splash is for */
+             exactly the blue card the splash is for. Each has a place in the picture rather than a
+             cell, so a resize lays the same rings again: new ones jumped about at every step of a
+             window's edge being dragged */
           const still = () => motionReduced() && !runningRef.current
-          if (still()) draw(SPREAD)
+          const places = Array.from({ length: SPLASH }, () => raindrop(1, 1, Math.random))
+          const rest = () => {
+            const [w, h] = grid.current
+            for (const d of places) drop({ ...d, x: d.x * w, y: d.y * h }, false)
+            draw(SPREAD)
+          }
+          /* it opens with a few drops already spreading, so it is never a still blue card. With
+             motion allowed, a still room here is a pause carried over from the toy before, and the
+             splash lifts it as it always has; under reduced motion it starts nothing (GpuLab) */
+          if (still()) rest()
+          else splash(!motionReduced())
           return {
             frame: (dt) => {
               if (dt > 0) {
@@ -130,9 +140,7 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
             },
             resize: () => {
               fit()
-              if (!still()) return
-              splash(false)
-              draw(SPREAD)
+              if (still()) rest()
             },
             destroy: () => {
               pond.destroy()

@@ -2811,7 +2811,9 @@ toys" or "130+ little experiments". Other wordings are not caught.
 - A room that opens still has to answer when it is pressed, and a review found it did not. Clear
   shows at once in Kaleidoscope, Fluid and Harmonograph, and so do a new floor or depth in Pond,
   and Kaleidoscope's repeats and mirror. Popping a bubble, or switching Pond's rain on, starts the
-  room. Turning the phone leaves a picture in all five, and a cleared one stays clear.
+  room. Turning the phone before anything is run leaves a picture in all five, and one that was
+  cleared stays clear. After a run, a paused Fluid empties on a turn and Harmonograph draws its
+  last figure again, cleaned or not, as on `main`.
 
 Marbling also starts itself under reduced motion, and is left to PR 591 (39j): it has no Run button
 either, so it needs its finished sheet laid as well, which 591 does.
@@ -2824,7 +2826,8 @@ Defaults taken, each easy to change:
   order matches the screen. Port and Starboard side by side would suit two thumbs better.
 - **52c. Fluid opens on one still burst**, not all five. They land one a frame once it runs.
 - **52d. With reduced motion on, Kaleidoscope's Run draws a second doodle** over the first, since a
-  finished one has nothing left to move.
+  finished one has nothing left to move. Clear takes that away too, so it is not drawn over
+  something you have drawn yourself.
 - **52e. With motion allowed, these toys still lift a pause carried over from the toy before**, and
   Harmonograph still plays its two notes on opening (39o). Not changed here.
 

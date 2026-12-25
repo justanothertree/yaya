@@ -97,8 +97,11 @@ export function KaleidoDemo({ running, setRunning, onAdapter }: Props) {
     if (!runningRef.current) kalRef.current?.frame(0, input.current)
   }
 
+  /** in a still room the doodle waiting for Run goes too: somebody who has emptied the square may
+   *  have drawn in it since, and Run would draw over that */
   const clear = () => {
     kalRef.current?.clear()
+    if (!runningRef.current) doodling.current = null
     showStill()
   }
 
