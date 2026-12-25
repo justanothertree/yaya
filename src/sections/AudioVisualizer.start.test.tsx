@@ -68,6 +68,18 @@ const stage = () => document.querySelector<HTMLElement>('.viz-start')
 const onStage = () =>
   [...(stage()?.querySelectorAll<HTMLElement>('button, a') ?? [])].map((el) => el.textContent)
 const picker = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
+/** the synth's analyser, at whatever level the test says the instrument is making right now */
+function instrument(level: number) {
+  const at = { level }
+  const node = {
+    fftSize: 2048,
+    frequencyBinCount: 1024,
+    getByteFrequencyData: () => {},
+    getByteTimeDomainData: () => {},
+    getFloatTimeDomainData: (into: Float32Array) => into.fill(at.level),
+  } as unknown as AnalyserNode
+  return { at, node }
+}
 const settle = () =>
   act(async () => {
     for (let i = 0; i < 6; i++) await Promise.resolve()
@@ -250,7 +262,7 @@ describe('an empty stage', () => {
     [
       'the instrument counted as playing',
       () => {
-        act(() => registerTap('instrument', {} as AnalyserNode))
+        act(() => registerTap('instrument', instrument(0.3).node))
         render(<AudioVisualizer />)
       },
     ],
@@ -439,5 +451,97 @@ describe('with the ringtone armed, as every visit has it after one press', () =>
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+/**
+ * ⚠️ THE INSTRUMENT'S TAP OUTLIVES ITS SOUND. The synth registers at the first note played
+ * anywhere (the home page's keys, its sequencer) and is taken away only when the Instrument room
+ * unmounts, so one note on the home page left this stage playing over silence for the rest of the
+ * visit (OPEN-DECISIONS §33 item 3).
+ */
+describe('after a note played on another page', () => {
+  const allThree = ['🎵 Open a track', '🎤 My mic', '🎹 Play the instrument']
+  const bare = () => document.querySelector('.viz-wrap')!.classList.contains('is-bare')
+
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'],
+    })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('a silent instrument is an empty stage: the ways out are offered and the tray stays', () => {
+    act(() => registerTap('instrument', instrument(0).node))
+    render(<AudioVisualizer />)
+    expect(onStage()).toEqual(allThree)
+    act(() => vi.advanceTimersByTime(10_000))
+    expect(onStage()).toEqual(allThree)
+    expect(bare()).toBe(false)
+    fireEvent.click(screen.getByRole('tab', { name: /Sound/ }))
+    const chip = within(screen.getByRole('group', { name: 'Sound source' })).getByRole('button', {
+      name: 'Instrument',
+    })
+    expect(chip.getAttribute('title')).toBe('Nothing playing')
+  })
+
+  it('one that is sounding is something playing, from the first paint', () => {
+    act(() => registerTap('instrument', instrument(0.2).node))
+    render(<AudioVisualizer />)
+    expect(stage()).toBeNull()
+    /* and a quiet one is still playing: a held pad fading out is not silence */
+    cleanup()
+    act(() => registerTap('instrument', instrument(0.004).node))
+    render(<AudioVisualizer />)
+    expect(stage()).toBeNull()
+  })
+
+  it('a rest does not empty the stage, and stopping does', () => {
+    const synth = instrument(0.2)
+    act(() => registerTap('instrument', synth.node))
+    render(<AudioVisualizer />)
+    act(() => vi.advanceTimersByTime(1000))
+    synth.at.level = 0
+    /* a bar's rest at 80 bpm */
+    act(() => vi.advanceTimersByTime(3000))
+    expect(stage()).toBeNull()
+    synth.at.level = 0.2
+    act(() => vi.advanceTimersByTime(200))
+    synth.at.level = 0
+    act(() => vi.advanceTimersByTime(3000))
+    expect(stage()).toBeNull()
+    act(() => vi.advanceTimersByTime(3000))
+    expect(onStage()).toEqual(allThree)
+    /* and the next note fills it again */
+    synth.at.level = 0.2
+    act(() => vi.advanceTimersByTime(100))
+    expect(stage()).toBeNull()
+  })
+
+  it('the Instrument room’s own panel is settled by its first note, not by every rest', () => {
+    const line = () => document.querySelector('.viz-still')
+    const synth = instrument(0)
+    act(() => registerTap('instrument', synth.node))
+    render(<AudioVisualizer embedded />)
+    expect(line()?.textContent).toMatch(/^Nothing playing/)
+    synth.at.level = 0.2
+    act(() => vi.advanceTimersByTime(100))
+    expect(line()).toBeNull()
+    synth.at.level = 0
+    act(() => vi.advanceTimersByTime(60_000))
+    expect(line()).toBeNull()
+  })
+
+  it('stops listening when the tap goes and when the room does', () => {
+    render(<AudioVisualizer />)
+    const before = vi.getTimerCount()
+    act(() => registerTap('instrument', instrument(0).node))
+    expect(vi.getTimerCount()).toBe(before + 1)
+    act(() => registerTap('instrument', null))
+    expect(vi.getTimerCount()).toBe(before)
+    expect(onStage()).toEqual(allThree)
   })
 })

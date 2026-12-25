@@ -1867,9 +1867,9 @@ the stage's three buttons, the news under the song, the empty Chat pane's doors 
 invited you: nothing the page holds says it, see the note in `Chat.tsx`), and the Keep hint. What
 follows is the state they were asked against.
 
-➡️ **Answered 11 Dec (§33): queue a fix for this one.**
+➡️ **Answered 11 Dec (§33): queue a fix for this one.** Built 21 Dec, see §33 item 3.
 
-⚠️ **Still open, found while building the stage's buttons: "something is playing" is asked of the
+⚠️ **Found while building the stage's buttons: "something is playing" is asked of the
 tap registry, which knows what is REGISTERED, not what is sounding.** The ringtone's tap is
 registered by every visit's first click and is left out by name (`countsAsPlaying` in
 `audioTap.ts`). The instrument's is not: one note played anywhere outside the Instrument room (the
@@ -2263,6 +2263,13 @@ was low until the Wednesday reset, so every build here waits for the week after.
    instrument's tap is registered by the first note played anywhere and stays until the Instrument
    room unmounts, so after a note on another page the Visualiser reads as playing over silence and
    offers no buttons. Queue a fix.
+
+   🔨 **Built 21 Dec 2026** (`usePlayingTaps.ts`): the Visualiser listens to the instrument's level
+   instead of asking whether it is registered. Two defaults to overturn if you disagree: **four
+   seconds** of silence counts as stopped, so a bar's rest does not bring the buttons back over a
+   song; and the small panel inside the Instrument room stays settled after the first note, so its
+   line and controls do not come and go in every pause. A paused track still counts as playing.
+
 4. **Snake's "Tell them" can post twice** if pressed again while the first send is out (#535). It
    predates the branch, and a failure now invites the second press. Queue a guard; the PR notes that
    testing it needs the win banner lifted out of `manager.tsx`.
