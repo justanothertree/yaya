@@ -387,8 +387,11 @@
   transition: fill 0.8s ease;
 }
 .tree-leaf {
-  /* opacity, never transform: a leaf's turn is its `transform` attribute, and CSS would replace it */
-  animation: tree-leaf-in 0.5s ease-out both;
+  /* opacity, never transform: a leaf's turn is its `transform` attribute, and CSS would replace it.
+     ⚠️ AND NO FILL MODE. With `both` the browser kept every leaf on a layer of its own for as long
+     as the page stayed open, long after the half second: 174 layers on a hundred branches against
+     49 (Chrome, 24 Dec 2026). The fade ends where a leaf rests, so it needs nothing held */
+  animation: tree-leaf-in 0.5s ease-out;
 }
 /**
  * The leaves stir: wider and quicker in summer, barely in spring and autumn, not at all in winter,
@@ -398,26 +401,55 @@
  * ⚠️ ONLY THE LEAVES, AND ONLY `transform`. The wood stays put, because a branch growing from this
  * one's tip is not inside this group and would be left behind. Reduce motion needs no rule here:
  * the site's blanket rule runs each of these once, for a millisecond, and both end where they began.
+ *
+ * ⚠️ IN STEPS, NOT EASED, AND EACH STEP IS TOO SMALL TO SEE. An eased sway is a different picture
+ * on every frame, and whenever anything else on the page is asking for frames (a desktop always
+ * is) the browser lays the tree out and paints it for each one: a hundred branches took 849ms of
+ * every second on the main thread, against 114 with the sway off (Chrome, 24 Dec 2026). The same
+ * swing cut into eight steps between each of eight points on a sine moves the farthest leaf of the
+ * longest limb under half a pixel a step at the widest the picture is ever drawn, and changes the
+ * picture seven to eleven times a second in place of every frame. treeMotion.test.ts holds both
+ * ends: no step a jump anyone could see, and not so many that it is every frame again.
+ *
+ * ⚠️ AND `transform`, NOT THE `rotate` PROPERTY, which reads as the tidier way to write it. Chrome
+ * moves an SVG group's `transform` without the main thread when nothing else needs a frame, and
+ * will not do that for `rotate`: on a phone-width page that was 943ms of every second against 97.
  */
 .tree-limb.is-summer .tree-foliage {
-  animation: tree-sway-wide 5.8s ease-in-out infinite;
+  animation: tree-sway-wide 5.8s steps(8) infinite;
 }
 .tree-limb.is-spring .tree-foliage {
-  animation: tree-sway 8.5s ease-in-out infinite;
+  animation: tree-sway 8.5s steps(8) infinite;
 }
 .tree-limb.is-autumn .tree-foliage {
-  animation: tree-sway 9.5s ease-in-out infinite;
+  animation: tree-sway 9.5s steps(8) infinite;
 }
+/* eight points on a sine, so the stepped swing still slows as it turns */
 @keyframes tree-sway-wide {
   0%,
   100% {
     transform: rotate(0deg);
   }
+  12.5% {
+    transform: rotate(1.13deg);
+  }
   25% {
     transform: rotate(1.6deg);
   }
+  37.5% {
+    transform: rotate(1.13deg);
+  }
+  50% {
+    transform: rotate(0deg);
+  }
+  62.5% {
+    transform: rotate(-1.13deg);
+  }
   75% {
     transform: rotate(-1.6deg);
+  }
+  87.5% {
+    transform: rotate(-1.13deg);
   }
 }
 @keyframes tree-sway {
@@ -425,11 +457,26 @@
   100% {
     transform: rotate(0deg);
   }
+  12.5% {
+    transform: rotate(0.57deg);
+  }
   25% {
     transform: rotate(0.8deg);
   }
+  37.5% {
+    transform: rotate(0.57deg);
+  }
+  50% {
+    transform: rotate(0deg);
+  }
+  62.5% {
+    transform: rotate(-0.57deg);
+  }
   75% {
     transform: rotate(-0.8deg);
+  }
+  87.5% {
+    transform: rotate(-0.57deg);
   }
 }
 @keyframes tree-leaf-in {
@@ -439,7 +486,7 @@
 }
 .tree-limb-halo,
 .tree-limb-ring {
-  animation: tree-fade-in 0.2s ease-out both;
+  animation: tree-fade-in 0.2s ease-out;
 }
 @keyframes tree-fade-in {
   from {

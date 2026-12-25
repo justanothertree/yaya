@@ -351,6 +351,10 @@ const at = (p: { x: number; y: number; turn: number }, scale: number) =>
  * ⚠️ THE LEAVES SWAY AS A GROUP AND THE WOOD DOES NOT. A branch inside this one is drawn from this
  * one's tip and is not inside this group, so a limb that turned would pull away from the branches
  * growing on it. The group turns about the limb's foot, in the picture's own units.
+ *
+ * ⚠️ AND A GROUP THAT HOLDS ONLY BUDS IS NOT THAT GROUP: it is `tree-tips`, which nothing sways. A
+ * bud turned by under a degree moves less than a pixel, and it costs what a full limb costs: on
+ * the 100-branch tree 81 groups were being animated, most of them a twig's one or two buds.
  */
 const Limb = memo(function Limb({
   limb: l,
@@ -389,6 +393,8 @@ const Limb = memo(function Limb({
      one bud, so a branch made today is not drawn as dead wood */
   const fresh = !sprig && leaves.length === 0 && (season === 'spring' || season === 'autumn')
   const bud = fresh ? tipBud(l, bow) : null
+  /* buds and nothing else: there is nothing here whose sway could be seen */
+  const still = sprig || fresh
   return (
     <g
       className={
@@ -407,11 +413,15 @@ const Limb = memo(function Limb({
       {/* what a finger hits: its width is tree.css's, in screen pixels */}
       <path className="tree-hit" d={spine} />
       <g
-        className="tree-foliage"
-        style={{
-          transformOrigin: `${l.x1}px ${l.y1}px`,
-          animationDelay: `-${(seedOf(l.id) * 6).toFixed(1)}s`,
-        }}
+        className={still ? 'tree-tips' : 'tree-foliage'}
+        style={
+          still
+            ? undefined
+            : {
+                transformOrigin: `${l.x1}px ${l.y1}px`,
+                animationDelay: `-${(seedOf(l.id) * 6).toFixed(1)}s`,
+              }
+        }
       >
         {leaves.map((p, i) => (
           <use

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { CANOPY } from './canopy'
+import { LEAF_REACH } from './canopyArt'
 
 /**
  * The tree's motion yields to "reduce motion", by the site's one rule rather than a copy of it.
@@ -65,7 +67,7 @@ describe('the sway', () => {
   const frames = [...plain.matchAll(/@keyframes (tree-[\w-]+) \{([\s\S]*?)\n\}/g)].map(
     ([, name, body]) => ({
       name,
-      steps: [...body.matchAll(/([\d%,\s]+|from|to)\s*\{([^}]*)\}/g)].map(([, at, said]) => ({
+      steps: [...body.matchAll(/([\d.%,\s]+|from|to)\s*\{([^}]*)\}/g)].map(([, at, said]) => ({
         at: at.split(',').map((x) => x.trim()),
         said: declarations(`{${said}}`),
       })),
@@ -116,5 +118,62 @@ describe('the sway', () => {
       'summer',
     ])
     expect(loops.some((r) => /is-winter/.test(r.sel))).toBe(false)
+  })
+
+  /**
+   * ⚠️ AN EASED SWAY IS A NEW PICTURE EVERY FRAME, AND THE BROWSER PAINTS EVERY ONE. So the swing
+   * is cut into steps, and this holds the two ends that keep it both invisible and cheap. The
+   * sizes come from the picture: the farthest thing a limb's leaves reach from the foot they turn
+   * about, and the widest the picture is ever drawn (1007 pixels for its 1000 units at a 2560
+   * window, measured 24 Dec 2026, so a unit is never more than about a pixel).
+   */
+  it('is cut into steps: none a jump anyone could see, and never so many it is every frame again', () => {
+    const loops = starts.filter((r) =>
+      r.said.some((d) => d.prop === 'animation' && /infinite/.test(d.value)),
+    )
+    expect(loops).toHaveLength(3)
+    const farthest = CANOPY.reach[1] + LEAF_REACH
+    const pixelsPerUnit = 1.01
+    for (const r of loops) {
+      const value = r.said.find((d) => d.prop === 'animation')!.value
+      const [name, time] = value.split(/\s+/)
+      expect(value, value).not.toMatch(/ease|linear|cubic-bezier/)
+      const n = Number(value.match(/\bsteps\((\d+)\)/)?.[1])
+      expect(n, value).toBeGreaterThanOrEqual(1)
+      const f = frames.find((x) => x.name === name)!
+      const points = f.steps
+        .flatMap((st) =>
+          st.at.map((at) => ({
+            at: parseFloat(at),
+            deg: Number(st.said[0].value.match(/rotate\((-?[\d.]+)deg\)/)![1]),
+          })),
+        )
+        .sort((a, b) => a.at - b.at)
+      expect(points[0].at).toBe(0)
+      expect(points[points.length - 1].at).toBe(100)
+      for (let i = 1; i < points.length; i++) {
+        const turn = (Math.abs(points[i].deg - points[i - 1].deg) / n) * (Math.PI / 180)
+        expect(turn * farthest * pixelsPerUnit, `${name} ${points[i].at}%`).toBeLessThan(0.5)
+      }
+      const perSecond = ((points.length - 1) * n) / parseFloat(time)
+      expect(perSecond, value).toBeLessThanOrEqual(12)
+      /* and it is still a swing that slows as it turns: the step by the peak is the smaller one */
+      const peak = Math.max(...points.map((p) => p.deg))
+      const [toPeak, fromRest] = [peak - points[1].deg, points[1].deg - points[0].deg]
+      expect(points[2].deg).toBe(peak)
+      expect(toPeak).toBeLessThan(fromRest)
+    }
+  })
+
+  it('nothing fills forwards: a finished fade that holds its last frame keeps a layer for good', () => {
+    for (const r of starts)
+      for (const d of r.said.filter((x) => /^animation/.test(x.prop)))
+        expect(d.value, `${r.sel}: ${d.value}`).not.toMatch(/\b(both|forwards)\b/)
+    /* which is only safe because each fade ends where the shape rests: it names no end of its own */
+    for (const f of frames.filter((x) => /-in$/.test(x.name))) {
+      expect(f.steps.map((st) => st.at.join())).toEqual(['from'])
+      expect(f.steps[0].said).toEqual([{ prop: 'opacity', value: '0' }])
+    }
+    expect(frames.filter((x) => /-in$/.test(x.name)).length).toBeGreaterThanOrEqual(2)
   })
 })

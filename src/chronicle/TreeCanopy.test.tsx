@@ -592,6 +592,42 @@ describe('a big tree', () => {
     expect(small).toBeGreaterThan(150)
   })
 
+  it('only a limb with leaves on it is in the group that sways: buds alone are still', () => {
+    const d = draw(S.rows, (_n, i) => SEASONS[i % 4])
+    const limbs = [...d.svg.querySelectorAll('.tree-limb')]
+    let swaying = 0
+    for (const l of limbs) {
+      const [sway, tips] = [l.querySelector('.tree-foliage'), l.querySelector('.tree-tips')]
+      /* one group or the other, never both and never neither */
+      expect(Boolean(sway) !== Boolean(tips)).toBe(true)
+      if (tips) {
+        expect(tips.querySelectorAll('use')).toHaveLength(0)
+        expect(tips.getAttribute('style')).toBeNull()
+      } else {
+        swaying++
+        /* it turns about its own limb's foot, and starts at its own point in the sway */
+        expect(sway!.getAttribute('style')).toMatch(/transform-origin:.*px.*px/)
+        expect(sway!.getAttribute('style')).toMatch(/animation-delay: -\d/)
+      }
+      if (l.querySelector('.tree-bud.is-sprig, .tree-bud.is-new')) expect(tips).not.toBeNull()
+      if (l.querySelector('.tree-leaf, .tree-crown')) expect(sway).not.toBeNull()
+    }
+    /* a hundred limbs, and well under half of them are worth animating */
+    expect(limbs).toHaveLength(100)
+    expect(swaying).toBeGreaterThan(5)
+    expect(swaying).toBeLessThan(45)
+    /* the stress tree has no empty branch near the trunk, so ask a tree that has one: its bud
+       is still, and its neighbours with leaves are not */
+    cleanup()
+    const g = draw(GARDEN, 'spring')
+    expect(g.limb('garden').querySelector('.tree-bud.is-new')).not.toBeNull()
+    expect(g.limb('garden').querySelector('.tree-tips')).not.toBeNull()
+    expect(g.limb('garden').querySelector('.tree-foliage')).toBeNull()
+    expect(g.limb('music').querySelector('.tree-foliage')).not.toBeNull()
+    /* and the stylesheet sways the one group only (treeMotion.test.ts pins the selectors) */
+    expect(sheet).not.toMatch(/\.tree-tips\s*[,{]/)
+  })
+
   it('a picked twig gets its leaves back, and so does everything on its line', () => {
     const tree = branchTree(S.rows)
     const deep = flatten(tree).find((n) => n.depth === 4 && leafKinds(n.filed, null).length > 2)!
