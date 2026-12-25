@@ -718,7 +718,7 @@ jobs:
           D=docs/2026-12-25-new-reviews-and-pools-can-be-saved.DRAFT.sql
           R=docs/2026-12-25-new-reviews-and-pools-can-be-saved.ROLLBACK.sql
           T=supabase/tests/new-reviews-and-pools.sql
-          policies() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select polrelid::regclass || ' ' || polname || ' ' || polcmd || ' ' || pg_get_expr(polqual, polrelid) from pg_policy where polname in ('circuit_movies_select', 'pools_select') order by 1"; }
+          policies() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select polrelid::regclass || ' ' || polname || ' ' || polcmd::text || ' ' || pg_get_expr(polqual, polrelid) from pg_policy where polname in ('circuit_movies_select', 'pools_select') order by 1"; }
           before="$(policies)"
           echo "$before"
 
