@@ -41,7 +41,8 @@ function accent(): string {
   return theirs || (html.getAttribute('data-theme') === 'alt' ? ALT : PAGE)
 }
 
-let tidy: (() => void) | undefined
+/** leaves the page that is up, and waits until the synth has heard it go (see `visit`) */
+let tidy: (() => Promise<void>) | undefined
 
 /** what a part of the instrument is set to: its name, its echo and the rest, and how loud it is */
 type Voice = { key: string; fx: unknown; gain: number }
@@ -54,6 +55,8 @@ async function visit({ reduced = false, mute = false } = {}) {
   /** how each note was to sound, and how the part was set when it was only woken */
   const voices: Voice[] = []
   const woken: Voice[] = []
+  /** how often it has been told that somebody is leaving */
+  let goodbyes = 0
   vi.doMock('../audio/synth', () => {
     asked++
     return {
@@ -68,7 +71,7 @@ async function visit({ reduced = false, mute = false } = {}) {
         told.push(`awake ${key}`)
         woken.push({ key, fx, gain })
       },
-      allNotesOff: () => {},
+      allNotesOff: () => void goodbyes++,
       onStopAll: () => () => {},
     }
   })
@@ -171,7 +174,24 @@ async function visit({ reduced = false, mute = false } = {}) {
   const { EvanCook, homePanes } = await import('../sections/EvanCook')
   const { setMotionReduced } = await import('../ui/motion')
   const { registerTap } = await import('../audio/audioTap')
-  tidy = () => rtl.cleanup()
+  const { withSynth } = await import('./homeSynth')
+  /**
+   * ⚠️ THE NOTE GRID SAYS GOODBYE TO THE SYNTH AS IT GOES, and on a page nobody has touched that is
+   * what asks for it (homeSynth.ts). That was still on its way when the stand-in was taken down and
+   * the next visit put up its own. So the page was handed the real synth (in six of the fifteen
+   * tests about the strings) or a file with nothing in it: "s.allNotesOff is not a function", with
+   * every test green and the run red. It passed here every time, and failed the first time GitHub's
+   * slower machine ran it (25 Dec 2026).
+   *
+   * So a visit is over once its own stand-in has heard the goodbye. What is asked first is said
+   * first (homeSynth.test.ts), so whatever asks after it is told after it. And nobody takes the
+   * stand-in down any more: the next visit puts its own in its place.
+   */
+  tidy = async () => {
+    rtl.cleanup()
+    await new Promise<void>((heard) => withSynth(() => heard()))
+    expect(goodbyes).toBeGreaterThan(0)
+  }
 
   return {
     rtl,
@@ -229,16 +249,18 @@ const lit = () =>
     Number(k.getAttribute('data-note')),
   )
 
-afterEach(() => {
-  tidy?.()
-  tidy = undefined
-  vi.useRealTimers()
-  vi.restoreAllMocks()
-  vi.unstubAllGlobals()
-  vi.doUnmock('../audio/synth')
-  localStorage.clear()
-  for (const attr of ['data-theme', 'data-motion', 'style'])
-    document.documentElement.removeAttribute(attr)
+afterEach(async () => {
+  try {
+    await tidy?.()
+  } finally {
+    tidy = undefined
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+    for (const attr of ['data-theme', 'data-motion', 'style'])
+      document.documentElement.removeAttribute(attr)
+  }
 })
 
 describe('the synth, on the front page', () => {
