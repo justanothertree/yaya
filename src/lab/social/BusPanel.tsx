@@ -163,7 +163,7 @@ export function BusPanel({
  * says which.
  *
  * ⚠️ IT READS busNow AND inviteNow AND NOTHING ELSE, SO THE LAB ROUND IT NEVER RE-RENDERS. It sits
- * between a 133-button picker and a toy that may be drawing every frame, and the bus changes on
+ * between a button for every toy and one that may be drawing every frame, and the bus changes on
  * every second of a countdown: handed down as a prop, or read from a store GpuLab subscribed to,
  * each of those seconds would render the whole picker. Subscribed here, a tick renders this line
  * and no more.

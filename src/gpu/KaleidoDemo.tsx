@@ -1,4 +1,5 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { motionReduced } from '../ui/motion'
 import { touchOnly } from '../ui/pointerKind'
 import { LabStage } from './LabStage'
 import { DOODLE_SECONDS, SYMMETRIES, doodle, toCentred } from './kaleido'
@@ -74,6 +75,16 @@ export function KaleidoDemo({ running, setRunning, onAdapter }: Props) {
     }
   }
 
+  /** the doodle is a pen that moves itself: `dt` further along, and put down at its end */
+  const moveDoodle = (dt: number) => {
+    const d = doodling.current
+    if (!d || dt <= 0) return
+    const from = pens.current.get(DOODLE)?.now ?? doodle(0, d.seed)
+    d.t = Math.min(DOODLE_SECONDS, d.t + dt)
+    pens.current.set(DOODLE, { last: from, now: doodle(d.t, d.seed), dab: false, colourT: d.t * 2 })
+    if (d.t >= DOODLE_SECONDS) doodling.current = null
+  }
+
   /* a still kaleidoscope does not draw itself, so a stroke while paused must */
   const drawNow = () => {
     if (runningRef.current) return
@@ -81,10 +92,26 @@ export function KaleidoDemo({ running, setRunning, onAdapter }: Props) {
     kalRef.current?.frame(0, i)
   }
 
-  const startDoodle = () => {
+  /** show what has just been changed: a still room draws no next frame to show it */
+  const showStill = () => {
+    if (!runningRef.current) kalRef.current?.frame(0, input.current)
+  }
+
+  /** in a still room the doodle waiting for Run goes too: somebody who has emptied the square may
+   *  have drawn in it since, and Run would draw over that */
+  const clear = () => {
+    kalRef.current?.clear()
+    if (!runningRef.current) doodling.current = null
+    showStill()
+  }
+
+  /* the folds are made as the picture is shown, so these two change what is already painted */
+  useEffect(showStill, [n, mirror])
+
+  const startDoodle = (wake = true) => {
     doodling.current = { t: 0, seed: Math.floor(Math.random() * 1000) }
     pens.current.delete(DOODLE)
-    if (!runningRef.current) setRunning(true)
+    if (wake && !runningRef.current) setRunning(true)
   }
 
   const at = (e: PointerEvent<HTMLCanvasElement>): Point => {
@@ -101,7 +128,7 @@ export function KaleidoDemo({ running, setRunning, onAdapter }: Props) {
     if (k === ' ') setRunning((r) => !r)
     else if (k === 's') cycleN()
     else if (k === 'm') setMirror((v) => !v)
-    else if (k === 'c') kalRef.current?.clear()
+    else if (k === 'c') clear()
     else if (k === 'd') startDoodle()
     else if (/^[1-4]$/.test(k)) setPalette(PALETTE_IDS[Number(k) - 1])
     else return
@@ -118,25 +145,24 @@ export function KaleidoDemo({ running, setRunning, onAdapter }: Props) {
         make={async ({ device, context, format, canvas }) => {
           const kal = await createKaleido(device, context, format, canvas)
           kalRef.current = kal
-          startDoodle()
+          const paint = (dt: number, show = true) => {
+            moveDoodle(dt)
+            nextStroke()
+            kal.frame(dt, i, show)
+          }
+          /* it opens drawing a doodle. With motion allowed, a still room here is a pause carried
+             over from the toy before, and the doodle lifts it as it always has. Under reduced
+             motion the room is still until somebody asks (GpuLab), so the doodle is there already
+             drawn, rather than a black square, and Run draws the next one. It is drawn in the steps
+             a running room takes, so its curves are as smooth; only the last of them needs showing,
+             and LabStage draws that frame itself once this is made */
+          startDoodle(!motionReduced())
+          if (motionReduced() && !runningRef.current) {
+            while (doodling.current) paint(1 / 60, false)
+            startDoodle(false)
+          }
           return {
-            frame: (dt) => {
-              /* the doodle is a pen that moves itself */
-              const d = doodling.current
-              if (d && dt > 0) {
-                const from = pens.current.get(DOODLE)?.now ?? doodle(0, d.seed)
-                d.t = Math.min(DOODLE_SECONDS, d.t + dt)
-                pens.current.set(DOODLE, {
-                  last: from,
-                  now: doodle(d.t, d.seed),
-                  dab: false,
-                  colourT: d.t * 2,
-                })
-                if (d.t >= DOODLE_SECONDS) doodling.current = null
-              }
-              nextStroke()
-              kal.frame(dt, i)
-            },
+            frame: (dt) => paint(dt),
             resize: () => kal.resize(),
             destroy: () => {
               kal.destroy()
@@ -166,10 +192,10 @@ export function KaleidoDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
-          <button className="btn btn-ghost" onClick={startDoodle}>
+          <button className="btn btn-ghost" onClick={() => startDoodle()}>
             ✨ Doodle
           </button>
-          <button className="btn btn-ghost" onClick={() => kalRef.current?.clear()}>
+          <button className="btn btn-ghost" onClick={clear}>
             Clear
           </button>
           <div className="lab-group" role="group" aria-label="Symmetry">

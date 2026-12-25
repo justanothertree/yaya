@@ -2782,3 +2782,58 @@ Defaults taken, each easy to change:
 - **42p. A circle's name keeps at least 80px.** Below that Rename and Delete move to the next
   line. At the ordinary text size nothing moves; at the 1.3 maximum on a 320px phone the name
   was 19px wide before.
+
+## 52. The Lab's toy count, and quick wins from the audit (24 Dec 2026, Part B)
+
+On `claude/lab-quick-wins`, cut from `main`. "The audit" is the Lab WebGPU audit on
+`claude/lab-gpu-audit` (PR 591), whose parked calls are the table in that branch's §39. This
+branch settles two of them ahead of it. Numbered 52 because 43 to 47, 49 and 50 are taken on other
+open branches, and 51 is Part A's (PR 605).
+
+**The count.** No page said "133 toys": the only count on screen is the filter's "All 133", and it
+and the count beside each kind were already added up from the catalog. Five comments had the number
+written in and now have none; dated measurements ("61 of 133, 13 Nov") are left as records. One
+undated comment still says 133, in `src/party/whereEveryone.ts`, which is outside the Lab. A new
+test adds a toy to the list and watches the number go up, and fails on a line of copy like "133
+toys" or "130+ little experiments". Other wordings are not caught.
+
+**From the audit, brought to `main`'s code:**
+
+- Night crossing's helm goes two pads a row below 375px. On `main` "Starboard" runs 11px out of its
+  pad at 320 and 4px at 360.
+- Pond, Kaleidoscope, Fluid, Bubbles and Harmonograph no longer start themselves moving when
+  reduced motion is on, and Harmonograph no longer plays two notes. Turning the phone no longer
+  starts Lightning, or pulls up its rods, whatever the motion setting.
+- New here, and further than the audit went (its 39p): three of those toys open on a finished
+  still picture. Pond's rings have spread, Kaleidoscope shows a whole doodle, and Harmonograph
+  shows its whole figure. Without that they would open on flat water, a black square and blank
+  paper, and Harmonograph has no Run button to say there is more.
+- A room that opens still has to answer when it is pressed, and a review found it did not. Clear
+  shows at once in Kaleidoscope, Fluid and Harmonograph, and so do a new floor or depth in Pond,
+  and Kaleidoscope's repeats and mirror. Popping a bubble, or switching Pond's rain on, starts the
+  room. Turning the phone before anything is run leaves a picture in all five, and one that was
+  cleared stays clear. After a run, a paused Fluid empties on a turn and Harmonograph draws its
+  last figure again, cleaned or not, as on `main`.
+
+Marbling also starts itself under reduced motion, and is left to PR 591 (39j): it has no Run button
+either, so it needs its finished sheet laid as well, which 591 does.
+
+Defaults taken, each easy to change:
+
+- **52a. The helm changes at 375px** (the audit's 39w), so a 360-wide phone gets two rows, 64px
+  taller, with pads twice as wide. One row there would need smaller padding or a shorter word.
+- **52b. The helm keeps its order** (39x): Port and Full ahead, then Slow and Starboard. The keyboard
+  order matches the screen. Port and Starboard side by side would suit two thumbs better.
+- **52c. Fluid opens on one still burst**, not all five. They land one a frame once it runs.
+- **52d. With reduced motion on, Kaleidoscope's Run draws a second doodle** over the first, since a
+  finished one has nothing left to move. Clear takes that away too, so it is not drawn over
+  something you have drawn yourself.
+- **52e. With motion allowed, these toys still lift a pause carried over from the toy before**, and
+  Harmonograph still plays its two notes on opening (39o). Not changed here.
+
+**Merging this with PR 591.** Both change the same toys, so whichever goes second has conflicts in
+some of them. Keep this branch's side in Pond, Kaleidoscope, Harmonograph, Fluid and Bubbles: it
+contains 591's fix for each. Kaleidoscope's engine is 591's own with an option added. Everything
+else in 591 is still needed from 591.
+
+Needs a look on a real phone with reduced motion on, and in Firefox and Safari.

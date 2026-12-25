@@ -14,6 +14,7 @@ import {
   packBubbles,
   packFrame,
   popNote,
+  refit,
   stepBubbles,
   type Bubble,
 } from './bubbles'
@@ -100,6 +101,18 @@ describe('bubbles', () => {
     expect(Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y)).toBeGreaterThan(10)
     expect(list[2].x).toBeGreaterThanOrEqual(list[2].r)
     expect(list[2].y).toBeLessThanOrEqual(400 - list[2].r)
+  })
+
+  it('keeps its place in the picture on a stage of a new size, in off the walls', () => {
+    const [mid, low, big] = refit(
+      [free({ x: 200, y: 200, r: 20 }), free({ x: 40, y: 380, r: 30 }), free({ y: 390, r: 90 })],
+      [400, 400],
+      [800, 100],
+    )
+    expect(mid).toMatchObject({ x: 400, y: 50, r: 20 })
+    expect(low).toMatchObject({ x: 80, y: 70, r: 30 })
+    /* taller than the stage: across the middle, rather than hung off one edge */
+    expect(big).toMatchObject({ y: 50, r: 90 })
   })
 
   it('pops the front bubble a tap lands on, and nothing for a tap in the air', () => {

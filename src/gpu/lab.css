@@ -994,6 +994,19 @@ html:has(.lab-bus-line.is-pinned) {
 .crossing-helm {
   flex-wrap: nowrap;
 }
+/* ⚠️ BELOW 375 PX, TWO A ROW. A pad narrower than its word starts the word at its start padding
+   and runs it out of the far side, and the row could not shrink below the words: at 320 it took
+   the toy 14 px past the room, the canvas with it and the Beam's value to the card's edge; at 360
+   "Starboard" ran 4 px out of its pad. Four in a row first hold that word (62.95 px in the
+   button's own font, Arial at 13⅓ px in Chromium) at 375, exactly. Two a row, in the order they
+   are read, keeps port on the left and starboard on the right, full ahead in the top row and slow
+   in the bottom one. */
+@media (max-width: 374.98px) {
+  .crossing-helm {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
 
 /* ── shadow box ──────────────────────────────────────────────────── */
 /* the floor of the box as a grid of stacks, back row at the top as the box is seen */
