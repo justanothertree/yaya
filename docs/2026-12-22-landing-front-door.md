@@ -47,7 +47,8 @@ Read from the code and looked at in the Browser pane at 1440, 820, 375 and 320.
 it, one line says what is here: "a workout league, film and game ratings, a paint studio, a synth,
 minions you draw and a park to walk them in, and a lab full of toys." On a laptop the words and
 the three buttons are on the left and the playable keys are on the right, all on the first screen.
-On a phone the order is name, headline, buttons, keys.
+On a phone the order is name, headline, buttons, keys. (Part 4 put the sentence back above the
+buttons, on a phone tall enough for both.)
 
 **"Start here": draw a minion, draw it a park, walk in together.** Three numbered steps, each with
 a picture and a door into the room that does it. The pictures are not screenshots:
@@ -458,11 +459,11 @@ asked it not to do. That choice is Evan's to overturn, so it is §43m.
 
 ### Part 4 — what was verified, and how
 
-- **`src/site/landing.snake.test.tsx`, 22 tests.** happy-dom paints nothing, so the canvas there
-  is a pen that writes down the squares it is asked to draw, and where the snake is, is read off
-  the board's own drawing. 30 deliberate faults were put into the snake, the page, the caption and
-  the motion module, one at a time. Every one turned a test red at the first asking, and each of
-  the 22 tests failed at least once.
+- **`src/site/landing.snake.test.tsx`, 22 tests when it was written.** happy-dom paints nothing, so
+  the canvas there is a pen that writes down the squares it is asked to draw, and where the snake
+  is, is read off the board's own drawing. 30 deliberate faults were put into the snake, the page,
+  the caption and the motion module, one at a time. Every one turned a test red at the first asking,
+  and each of the 22 tests failed at least once.
 - **One of those tests is about the whole page.** With less motion asked for, nothing on the front
   door asks for an animation frame after its first second. Take the snake's fix out and it fails;
   its control, with motion allowed, counts frames still arriving.
@@ -507,9 +508,12 @@ places the first three parts had not looked: the toys in the **light** theme, wh
 first visit gets on any device set to light; the page **before the app has arrived**; and the
 **addresses that lead to it**.
 
-**What a visitor will notice.** Each has its paragraph in `docs/OPEN-DECISIONS.md`, with the old
-state measured and the way back.
+**What a visitor will notice.** The ones with a § have a paragraph in `docs/OPEN-DECISIONS.md`,
+with the old state measured and the way back.
 
+- **The page appears sooner, and stays where it appeared.** On a slowed phone the first words come
+  at 2.2 seconds, where the site as it is today takes 2.35. And everything on the page used to move
+  by five or six pixels just after it appeared. "The first words, sooner" below has both.
 - **On a phone, the sentence that says what this is comes before the toys.** At 360 by 800 it was
   1,062px down, under both of the things it is about. It is under the heading now, and the keys
   and the note grid are still on the first screen (§43n).
@@ -544,6 +548,52 @@ state measured and the way back.
   the note grid no longer asks for that file before anybody has touched anything (§43v).
 - In canvas mode each project's window opens on its write-up, where it held one folded line, and
   the Intro window has no button that does nothing (§43z).
+- Every button on the page is in the page's own typeface. A browser gives a button one of its own
+  unless it is told not to, so "See my work" was in Arial beside a "Get in touch" that was not. In
+  Firefox on Windows that made the row of buttons too wide for its place at 1280, and the two icons
+  dropped onto a line of their own.
+- With Windows' high contrast on, which throws away every fill, "See my work" and the two buttons
+  under the sky were loose words, and nothing showed which question was open or which skill was
+  pressed. The buttons have an edge there now, and what is chosen is in the visitor's own colours.
+- With a tune playing, choosing another of the site's themes left the bars under the keys in the old
+  colour, beside strings in the new one. They change together.
+- On a touch screen the first tap on the hero asks for sound again as the finger lifts, which is the
+  moment a browser allows it (§43w).
+
+### Part 4 — the first words, sooner (25 Dec 2026)
+
+Found while measuring what this page costs. Three builds, made from the same folder and loaded in
+turn, seven times each, in Chrome on a window of 360 by 800, over a slow 4G line and with the
+processor slowed four times. When the first words were painted:
+
+| Build                          | Middle of seven | All seven      |
+| ------------------------------ | --------------- | -------------- |
+| `main` (277726e5)              | 2,348 ms        | 2,340 to 2,356 |
+| This branch, before this       | 2,648 ms        | 2,624 to 2,672 |
+| This branch, drawn in two goes | 2,212 ms        | 2,200 to 2,216 |
+
+So the rebuilt page had been making a slow phone wait 0.3 seconds longer for its first words, and
+the extra script was only about 50 ms of that. The rest was one step. The sample minion
+asks how wide its paper is before it is drawn, and to answer that the browser had to work out where
+everything on the page goes, 0.56 of a second at that speed. It has to do that sooner or later, but
+it was doing it for the whole page before it had shown any of it.
+
+The page is handed over in two goes now (`src/site/Later.tsx`): the hero and the heading after it,
+and then, as soon as those are up, the rest. The second go waits for no scroll and no timer, so
+somebody who never scrolls still has the whole page. Two things had to be right with it:
+
+- **"See my work" goes to a heading by its name**, and can be pressed as soon as it can be seen, so
+  that heading is in the first go. What is under it is not, and a blank screen's height stands in
+  for it, or the footer would show under the hero and then be pushed away.
+- **The page moved just after it appeared.** `main` does it too: the page is padded by the height of
+  the bar at the top, and until the bar has been measured the stylesheet guesses 54px. It is 48 on
+  a phone and 59 on a 1280 desktop. The bar's height is a sum the stylesheet already holds, its
+  padding, its one row and its hairline, and the front page starts from that sum. It is the bar's
+  real height to within half a pixel in Chrome, Firefox and Safari's engine, read at 27 widths from
+  320 to 2560, and nothing on the page moves now at 360, 820 or 1280 wide.
+
+`src/site/landing.boot.test.tsx` looks at the page between the two goes, and
+`src/site/landing.320.test.tsx` holds that sum to the bar's own rules.
 
 ### Part 4, the polish pass — what was verified, and how
 
@@ -582,20 +632,46 @@ state measured and the way back.
   stopping and starting again.
 - **The text at its largest and smallest** (130% and 85%, the ends of the site's own control), at
   360 by 740 and 320 by 568. Nothing ran off the side. §43n has what 130% does to the first screen.
-- **What it costs.** Read on the build of 24 Dec 2026, before the independent review's fixes went
-  in: the first script is 332,228 bytes (110.93 kB compressed) where it was 330,258 (109.63 kB) at
-  this part's first commit, and the styles 277,447 where they were 277,257. On a window of 360 by
-  800 over slow 4G, with the processor slowed four times, the heading was in at 2.7 seconds in each
-  of three runs, and with nothing slowed at about a quarter of a second. To be read again on the
-  final build.
-- **Faults put in on purpose.** 131 new ones, each to see a test go red. Two got past the tests at
+- **Eleven phones, with the order §43n chose.** Heights are from the top of the page, which opens
+  scrolled down by 14px (15 at 600 wide). Nothing ran off the side of any of them:
+
+  | Screen     | Heading  | Sentence      | Buttons   | Keys      | Note grid | The app's bar starts at |
+  | ---------- | -------- | ------------- | --------- | --------- | --------- | ----------------------- |
+  | 320 by 568 | 89 – 182 | 1,062 – 1,135 | 206 – 293 | 428 – 490 | 497 – 653 | 502                     |
+  | 360 by 640 | 89 – 182 | 1,062 – 1,110 | 206 – 293 | 428 – 490 | 497 – 653 | 574                     |
+  | 375 by 667 | 89 – 182 | 1,042 – 1,091 | 206 – 293 | 428 – 490 | 497 – 653 | 601                     |
+  | 320 by 740 | 89 – 182 | 192 – 265     | 279 – 366 | 501 – 563 | 570 – 726 | 674                     |
+  | 360 by 740 | 89 – 182 | 192 – 241     | 254 – 341 | 477 – 539 | 546 – 702 | 674                     |
+  | 360 by 800 | 89 – 182 | 192 – 241     | 254 – 341 | 477 – 539 | 546 – 702 | 734                     |
+  | 375 by 812 | 89 – 182 | 192 – 241     | 254 – 341 | 477 – 539 | 546 – 702 | 746                     |
+  | 390 by 844 | 89 – 182 | 192 – 241     | 255 – 342 | 477 – 539 | 546 – 702 | 778                     |
+  | 412 by 915 | 89 – 184 | 195 – 243     | 257 – 340 | 476 – 538 | 545 – 701 | 849                     |
+  | 430 by 932 | 89 – 186 | 196 – 245     | 259 – 342 | 478 – 540 | 547 – 703 | 866                     |
+  | 600 by 960 | 92 – 206 | 217 – 266     | 279 – 319 | 455 – 517 | 524 – 680 | 894                     |
+
+- **In three browsers.** Chrome 159, Firefox 162 and WebKit 27.2, which is Safari's engine, on this
+  Windows machine, with no window and driven by a script, on the built page at 320 by 568, 360 by
+  800, 820 by 1180 and 1280 by 860, in light and dark. In all three there was no sideways scroll and
+  nothing to press under 24px; the words, buttons and keys were in the same places to within a
+  pixel; the right theme was there before the app was; the minion's switches, the bubbles, the pad,
+  the snake, the questions and the skills all answered; the snake held still when the browser said
+  the system asks for less motion, and moved one square at a press; and a wrong address got the
+  page of its own and the way home from it. No sound was asked of WebKit, which has none on Windows.
+- **Nothing moves once it is up.** The browser's own count of things that shifted was 0 at 360, 820
+  and 1280 wide, slowed and not.
+- **Windows' high contrast**, as Chrome pretends it, looked at: the buttons, the open question and
+  the pressed skill.
+- **What it costs.** Built from one folder with no settings file, so these are a little under the
+  sizes in Part 3's table. The first script is 332,134 bytes (110.8 kB compressed) where `main`'s
+  is 308,977 (102.2), and the styles 277,910 (52.3) where they are 268,747 (50.3). So a first visit
+  downloads 10.7 kB more than it does today, and sees its first words 0.14 seconds sooner.
+- **Faults put in on purpose.** 202 new ones, each to see a test go red. Two got past the tests at
   first, and the tests were tightened until they did not. 33 older ones were run again; one of
-  those had got past as well, and was closed the same way. The review's fixes came after this
-  count and have no tests of their own yet.
-- **Not verified.** Firefox and Safari. A real phone: a finger, the browser's own bars, which the
-  pane does not have, and whether the silent switch silences the page (§43w). A browser inside
-  another app. A slow connection, except by holding the script back. A real screen reader. The
-  system's own reduced-motion setting. And that the host serves `404.html`, which cannot be seen
+  those had got past as well, and was closed the same way.
+- **Not verified.** Safari on a real iPhone or a Mac. A real finger, and a phone's own browser bars,
+  which none of these has. Whether the silent switch silences the page (§43w). A browser inside
+  another app. A real screen reader. The system's own reduced-motion and high-contrast settings, as
+  opposed to a browser pretending them. And that the host serves `404.html`, which cannot be seen
   until it is deployed: open any wrong address once it is.
 
 ## Summary — what changed, and why a visitor will notice
@@ -635,8 +711,8 @@ And four things they should never have to notice: it fits a 320px phone with not
 the side; every new control works from a keyboard and says what it is to a screen reader; the new
 toys and the creatures hold still for a visitor who has asked for less motion (the small snake
 among the demos, which was there before, did not until Part 4: §43e); and the page costs a first
-visit about
-9 kB more than it did, gzipped, because the part that draws is fetched after the words.
+visit about 11 kB more than it did, gzipped, and shows its first words a little sooner, because the
+part that draws is fetched after the words and, since Part 4, the top of the page is drawn first.
 
 The choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §43, each with the
 default taken and how to change it: twelve from the three parts (43a to 43l), and after them the

@@ -2960,7 +2960,7 @@ sizes behind 43n.
 | 43p | After a press, the hero moves for a visitor who asked for less motion                         | Left: the press is theirs                        | A design call, below                                         |
 | 43q | The hero's note line stops if "reduce motion" changes mid-tune, and a tap does not restart it | Left alone: it is the Instrument's small version | One line in `src/site/HomeSequencer.tsx`, below              |
 | 43r | Two sentences in "About me" that a newcomer may trip on                                       | Left: they are Evan's own words                  | Two strings in `src/site/homeContent.ts`                     |
-| 43s | Five sentences and a link that had stopped being true                                         | Reworded, and the link repointed                 | The old wording of each is below, one string apiece          |
+| 43s | Thirteen sentences and a link that were not true                                              | Reworded, and the link repointed                 | The old wording of each is below, one string apiece          |
 
 **43n, what a phone leads with.** Since 9 Sept 2026 a phone has put the toys before the paragraph,
 because the paragraph ran to twelve lines then and pushed the keys 850px down. It is two lines now
@@ -2968,13 +2968,13 @@ because the paragraph ran to twelve lines then and pushed the keys 850px down. I
 something."), and at 360 by 800 it sat 1,062px down, under both of the things it is about. The
 first screen was a heading, some buttons and an instrument, with nothing to say what any of it
 was. On a screen 740px tall or more the paragraph now goes back between the heading and the
-buttons. Measured at 360 by 800 with it there: the sentence at 193, the buttons from 255, the keys
-from 477 to 539, and the whole note grid above the bottom bar, which starts at 733. A shorter
+buttons. Measured at 360 by 800 with it there: the sentence at 192, the buttons from 254, the keys
+from 477 to 539, and the whole note grid above the bottom bar, which starts at 734. A shorter
 phone keeps the order it had, because there the sentence would cost the toy its place: at 320 by
-568 the keys would start at 501, which is where the bar starts. "In here" stays under the toys on
+568 the keys would start at 501, and the bar starts at 502. "In here" stays under the toys on
 every phone. **What is not known** is how much of the screen a real phone's own bars take, because
 the pane has none. The line is drawn with room for them: on the shortest screen that gets the new
-order, 360 by 740, there is 133px between the bottom of the keys and the bar. **To go back:**
+order, 360 by 740, there is 135px between the bottom of the keys and the bar. **To go back:**
 delete the `min-device-height` block in `src/site/landing.css` and the tall-phone cases in
 `src/site/landing.320.test.tsx`.
 
@@ -3043,28 +3043,58 @@ here started as a project" is part of the answer to "How did I get into this?". 
 has been past Snake's own write-up, which is further up the page and begins "My first project
 here". Both are Evan's sentences about his own work, so neither was touched.
 
-**43s, five sentences and a link.** Each had stopped being true, each was changed, and the old
-wording is here so that it can be put back.
+**43s, thirteen sentences and a link.** Each was untrue, or had stopped being true, and each was
+changed. The old wording is here so that it can be put back.
 
-- **The Ratings tile** (`src/site/tryThese.ts`) said "When nobody can decide, everyone throws an
-  option in and the wheel picks. Give it a spin — my list is already in there, and what I thought
-  of everything we have got through." The films and the pool left the public board on 30 Oct 2026,
-  and since then a visitor who followed the door found "Nothing rated yet" and "No pools yet". It
-  says now: "When nobody can decide, everyone throws an option in and it picks one. Start a pool,
-  add a few options and let it choose, then rate what you watched." The tile also opens the pool
+On the page itself (`src/site/tryThese.ts`):
+
+- **The Ratings tile** said "When nobody can decide, everyone throws an option in and the wheel
+  picks. Give it a spin — my list is already in there, and what I thought of everything we have got
+  through." The films and the pool left the public board on 30 Oct 2026, and since then a visitor
+  who followed the door found "Nothing rated yet" and "No pools yet". It says now: "When nobody can
+  decide, everyone throws an option in and it picks one. Start a pool, add a few options and let it
+  choose. No account needed, and your pool stays on your device." The tile also opens the pool
   (`#ratings?tab=watchlist`) where it used to open the empty list. Tried signed out on 24 Dec: a
   new pool, two options and "Pick for us" all work with no account and are kept in the browser.
-- **"Play now"** on Snake's write-up (`src/sections/work.ts`) went to `#snake`. Pressed from the
-  home page that landed on the Games menu, a list of games. It goes to `#games?play=snake`, the
-  address the tile beside it already used.
-- **TypeScript's note** said "Every file." The relay, the scripts and the service worker are
-  JavaScript, and the card invites the reader to go and look. It says "Every file in the app."
-- **Supabase's note** said "Accounts, database, realtime and storage." Pictures and songs are kept
-  in Cloudflare R2. It says "Accounts, database and realtime."
-- **Prettier's note** began "Same —", meaning the ESLint note, and the card shows one note at a
-  time. It begins "Runs on every commit too —".
-- **With scripts off**, the page said "or read how it is built instead:" above two links, one of
-  them LinkedIn. It says "or find me here instead:" (`index.html`).
+- **The line over the demos** said "Each one is a small live piece of a real room — have a go, then
+  open the proper one." Some of them are pictures. It says "Each one is a taste of a real room. Some
+  you can play with right here, and every one links to the real thing."
+- **The profile tile** said that from somebody's page you can "add them, message them, call them, or
+  draw and play together". A call can be joined from there and not started, and drawing together
+  begins in Paint. It says "add them, message them, join their call or challenge them to a game".
+
+In the write-ups (`src/sections/work.ts`):
+
+- **"Play now"** on Snake's went to `#snake`. Pressed from the home page that landed on the Games
+  menu, a list of games. It goes to `#games?play=snake`, the address the tile beside it already
+  used.
+- **The Circuit's, twice.** "We rate the movies we watch together in the same place", and "Reviews
+  and a voting pool for picking movie night". Both live in the Ratings room now. They say "together
+  too, in the Ratings room next door", and end "in Ratings".
+
+In the skills card (`SKILL_NOTES`, the same file):
+
+- **React** said canvas mode "pops any page into its own floating window". A few pages do not open
+  in windows and a phone has no canvas mode. It says "turns most pages into floating windows".
+- **TypeScript** said "Every file." The relay, the scripts and the service worker are JavaScript,
+  the Lab's graphics programs are in the graphics card's own language, and the card invites the
+  reader to go and look. It says "Nearly every file in the app."
+- **Canvas** said "the scratch pad further up this page". In canvas mode the card is a window of its
+  own, with no page above it. It says "the scratch pad on the front page".
+- **Supabase** said "Accounts, database, realtime and storage." Pictures, and the recordings people
+  send in a chat, are files, and files are kept in Cloudflare R2. A song somebody keeps is a row in
+  the database. Nothing here uses Supabase's own file storage. It says "Accounts, database and
+  realtime."
+- **Realtime** said two people painting see each other's strokes "as they draw them". A stroke is
+  sent when the pen lifts. It says "as they finish them".
+- **ESLint** said "Runs on every commit, so a diff is never half formatting and half change." That
+  is Prettier's doing. It says "Runs on every commit, and again before every push, where a single
+  warning is enough to stop it."
+- **Prettier** began "Same —", meaning the ESLint note, and the card shows one note at a time. It
+  begins "Runs on every commit —".
+
+And **with scripts off** the page said "or read how it is built instead:" above two links, one of
+them LinkedIn. It says "or find me here instead:" (`index.html`).
 
 **Seven more, from the same pass (24 Dec 2026).** These came from looking at the page in the
 light theme, before the app has arrived, and from the addresses that lead to it. Each has a part
@@ -3077,7 +3107,7 @@ that was changed and a part that was left, and each paragraph says which is whic
 | 43v | When the synth's file is fetched, and what a failed fetch does | At the first press; a failure is silence                               | `src/site/homeSynth.ts`; three things left, below            |
 | 43w | A phone set to silent may play nothing                         | Not checked: there is no iPhone here                                   | A line of words, or a change in the synth, below             |
 | 43x | What a visitor sees before the app has arrived                 | The right theme from the first paint; still an empty page until then   | Delete one script in `index.html`; the rest is a design call |
-| 43y | A mistyped address, and two old ones                           | A page of our own for a wrong path; the old fragments open Home        | `public/404.html`; aliases live in `src/nav/places.ts`       |
+| 43y | A mistyped address, and two old ones                           | A page of our own for a wrong path; the old fragments open Home        | `public/404.html`; the fragments are the shell's, below      |
 | 43z | Home in canvas mode                                            | Its project windows open, and no dead button; no showcase there        | Two words in `src/sections/EvanCook.tsx`; the rest is design |
 
 **43t, the paints.** The small snake and the scribble pad are drawn on a canvas, in colours
@@ -3131,6 +3161,15 @@ two ways out are a line of words on touch screens ("No sound? Check the silent s
 asking the phone for the kind of sound that ignores the switch, which is a change in `src/audio/`
 and not this work's. Worth one try on a real phone before either.
 
+**Added 25 Dec 2026: the first tap.** A browser lets a page make sound once somebody has asked for
+some. On a touch screen a finger going down does not count as asking, and the finger coming up
+does. The keys and the note grid play on the way down, so the first tap on a phone is played to an
+engine that is still asleep. Measured in Chrome with a touch screen: not allowed at the press,
+allowed at the lift, and the sound running 0.02 seconds after it. Chrome goes back and wakes the
+engine by itself. Whether Safari on a phone does is not known here, so the hero now asks again on
+the lift (`lift` in `src/site/HeroPlay.tsx`). One try on an iPhone answers both questions: tap a
+key and listen, with the switch on and then with it off.
+
 **43x, before the app arrives.** The stylesheet reaches a browser before the app does, and with
 no theme named it paints the dark one. Measured on the built page with the app's script held
 back: a device set to light got a dark page with nothing on it (rgb(8, 8, 15)), and it turned
@@ -3153,6 +3192,11 @@ address. React clears them when it draws the real ones. It changes what everybod
 looks like, and on a wide screen the words would move a little when the toy arrives beside them,
 so it wants a look from Evan first.
 
+**Added 25 Dec 2026: the wait is shorter.** Drawn in two goes, the top of the page and then the
+rest (`src/site/Later.tsx`), the first words come at 2.2 seconds on a slowed phone, where `main`
+takes 2.35 and this branch had been taking 2.65. The notes have how it was measured. The proposal
+above would still be the bigger gain, since most of what is left is the script on its way.
+
 **43y, a mistyped address, and two old ones.** Every room is a `#fragment` of one page, so an
 address with a path on the end is nearly always a mistake, and the host answered those itself.
 Asked on 24 Dec 2026,
@@ -3170,17 +3214,20 @@ it opens.
 
 **43z, Home in canvas mode.** Canvas is a switch in the menu on every page, and what it makes of
 Home is seven windows: Intro, About, Skills and one for each of the four projects. Two things in
-them were broken and are fixed. Each project's window held one closed line, "What went into …",
-and nothing else: the write-up was folded as though a demo sat above it, and in a window none
-does. They open on the write-up now, which is what the fold's own rule already said to do. And
-the Intro window's first button, "See my work", scrolled to a part of the page that is on no
-window, so it did nothing. It is not shown there now. `src/site/landing.a11y.test.tsx` holds
-both. **Left:** none of the showcase is in canvas mode. The loop (draw a minion, draw a park,
-walk in), the Lab, the toys and "Try these" are on no window. And the page's own rules for the
-hero are written under `.home-page`, which a window is not inside, so the Intro window looks as
-it did before this work: its small green links are still the plain accent there (rgb(22, 163, 74) on white in the light theme, which is 3.3:1 by sum; 43h is the fix it does not get). All of
-that is the same on `main`, and a visitor has to turn Canvas on to meet it. Making windows of the
-showcase is a design job, because each piece needs a look at how it sits in a small box.
+them were broken and are fixed. Each project's window held one closed line, "What went into …", and
+nothing else: the write-up was folded as though a demo sat above it, and in a window none does. They
+open on the write-up now, which is what the fold's own rule already said to do. And the Intro
+window's first button, "See my work", scrolled to a part of the page that is on no window, so it did
+nothing. It is not shown there now. `src/site/landing.a11y.test.tsx` holds both. A third was
+smaller: with that window open, somebody who switched on "reduce motion" went on getting moving
+strings until it was closed. They stop now (`src/site/landing.hero.test.tsx`). **Left:** none of the
+showcase is in canvas mode. The loop (draw a minion, draw a park, walk in), the Lab, the toys and
+"Try these" are on no window. And the page's own rules for the hero are written under `.home-page`,
+which a window is not inside, so the Intro window looks as it did before this work: its small green
+links are still the plain accent there (rgb(22, 163, 74) on white in the light theme, which is 3.3:1
+by sum; 43h is the fix it does not get). All of that is the same on `main`, and a visitor has to
+turn Canvas on to meet it. Making windows of the showcase is a design job, because each piece needs
+a look at how it sits in a small box.
 
 **Things noticed and left alone**, none blocking:
 
@@ -3191,9 +3238,24 @@ showcase is a design job, because each piece needs a look at how it sits in a sm
   home page that works. From another room the router reads an unknown hash as "home", so the link
   may change rooms rather than skip. Not verified, not changed: it needs a look at the router, and
   App.tsx is outside this thread's scope.
-- On every page of the site the content moves down five pixels about a fifth of a second after it
-  loads: `body`'s top padding goes from 54px to 59px once the fixed bar at the top has been
-  measured. It does it on `main` as well. It belongs to the shell, which this work does not touch.
+- On every other page of the site the content moves by five or six pixels just after it loads. The
+  page is padded by the height of the bar at the top, and `src/index.css` guesses 54px until the
+  bar has been measured. It is 48 on a phone, so the content moves up, and 59 on a 1280 desktop, so
+  it moves down. The front page did it too, and since 25 Dec it starts from the bar's real height
+  (`html:has(.home-page)` in `src/site/landing.css`). The same sum under `:root` in
+  `src/index.css` would do it for every page. That rule is the shell's, so it was left.
+- The home page opens a little scrolled: 14px on a phone, 15 on a tablet and 19 at 1280. `main`
+  does it as well. Not looked into.
+- With this site's storage refused by the browser, a visitor gets the "That page had a problem" card
+  in place of the whole site. `src/App.tsx` reads the saved theme as it starts, with nothing there
+  to catch a refusal. Tried on the built page on 25 Dec 2026, and `main` does the same.
+- A visitor with no account who makes a pool is told "Your friends can see it, add to it and vote —
+  and they can see each other doing it." (`src/circuit/ui/Watchlist.tsx`, seen signed out on 25
+  Dec 2026.) It is kept in their own browser, where nobody else can see it. The Ratings tile on the
+  front page leads there, and says so correctly.
+- Leaving somebody's profile puts this device's saved palette back without asking whether it is
+  switched on (the clean-up beside `theirLook` in `src/sections/Profile.tsx`), so a palette made
+  once and switched off could come back until the page is reloaded. Read in the code, not tried.
 - The bubbles toy and the sample drawings are still in the first download (Part 2 as a whole
   added 5.6 kB of script to it). The toy could be fetched the way the pictures are. It was left
   because it answers a touch, and a sky that does nothing for a moment is worse than a few kB.
