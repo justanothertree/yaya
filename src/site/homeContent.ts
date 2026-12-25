@@ -44,15 +44,31 @@ export type AboutThread = {
 }
 
 export const HOME: {
-  hero: HomeText
+  hero: HomeText & {
+    /** what a visitor will find, as one plain sentence that follows the words "In here:" */
+    inside: string
+  }
   about: { heading: string; lede: string; threads: AboutThread[] }
   close: { heading: string; line: string; action: { label: string; href: string } }
 } = {
+  /**
+   * ⚠️ THE HEADING LOST ITS FIRST SENTENCE ON 22 Dec 2026, and it was moved rather than deleted.
+   * It read "The internet’s number-one Claude Maxer. Creating fun tools that anyone can use,
+   * together." — and the first half is a joke that needs three things a visitor may not have:
+   * what Claude is, what maxing is, and that it is a joke. This page is the one a grandparent and
+   * a hiring manager both land on, and the largest words on it were the ones only some of them
+   * could read. The second half says the same thing to everybody, so it is the heading; the
+   * first half is in "How is it built?" below, beside the sentence that explains it.
+   *
+   * That is a call about Evan's own words, so it is parked for him rather than settled:
+   * docs/OPEN-DECISIONS.md §43 has the one-line way to put it back.
+   */
   hero: {
-    heading:
-      'The internet’s number-one Claude Maxer. Creating fun tools that anyone can use, together.',
+    heading: 'Creating fun tools that anyone can use, together.',
     blurb:
       'Tools and toys my friends and family use every day. Everything here is live — press something.',
+    inside:
+      'a workout league, film and game ratings, a paint studio, a synth, minions you draw and a park to walk them in, and a lab full of toys.',
   },
   about: {
     heading: 'About me',
@@ -84,7 +100,7 @@ export const HOME: {
         a: [
           'One React app. Every project runs inside it rather than linking out somewhere, so a game, a paint studio and a workout board share the same navigation, the same account and the same theme — and you can pop any of them into its own floating window.',
           'Supabase behind it, with who-can-see-what decided by the database rather than by the page asking nicely. The repository is public, so the security has to hold up when anybody can read exactly how it works.',
-          'I work with AI the whole way through, so this site is also a record of what building that way is like.',
+          'The internet’s number-one Claude Maxer: I work with AI the whole way through, so this site is also a record of what building that way is like.',
         ],
       },
       {
