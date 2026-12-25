@@ -81,7 +81,10 @@ describe('the sample minion is what the page says a minion is', () => {
     /* the sentence on the page, rebuilt from the rig's table rather than read back */
     for (const word of ['wing', 'tail', 'eye'] as const) {
       expect(kinds).toContain(partOf(word))
-      expect(LOOP.steps[0].line).toContain(`${word} ${PART_DOES[partOf(word)]}`)
+      /* ⚠️ THE NAME IS MARKED AS A NAME. Unmarked, the sentence began "A layer called wing
+         flaps", and the first reading of that is a layer named "wing flaps". */
+      expect(LOOP.steps[0].line).toContain(`“${word}” ${PART_DOES[partOf(word)]}`)
+      expect(LOOP.steps[0].line).not.toContain(`${word} ${PART_DOES[partOf(word)]}`)
     }
   })
 
@@ -285,9 +288,22 @@ describe('the words at the top of the page are plain ones', () => {
     expect(top.toLowerCase()).not.toMatch(new RegExp(`(^|[^a-z])${word}([^a-z]|$)`))
   })
 
+  it('never sends a visitor through a door named after something its step did not mention', () => {
+    /* step two is "Draw it a park" and its door says "Make a map". Until the step said a park
+       IS a map, that door was to somewhere the visitor had not been told about. */
+    for (const s of LOOP.steps) {
+      const thing = /(\w+) in$/.exec(s.door.say)?.[1].toLowerCase().replace(/s$/, '')
+      expect(thing, s.door.say).toBeTruthy()
+      expect(`${s.title} ${s.line}`.toLowerCase(), `${s.id}: “${s.door.say}”`).toContain(thing)
+    }
+  })
+
   it('says, once and plainly, what needs an account', () => {
     const together = LOOP.steps.find((s) => s.id === 'together')!
     expect(together.note).toMatch(/needs an account/)
+    /* and how one is had, or "needs an account" sends a stranger to a sign-in page with no way
+       to join on it. landing.boundary.test.ts holds this true of the code. */
+    expect(together.note).toMatch(/by invitation/)
     /* and does not promise a stranger the park: it is members who walk in */
     expect(together.line).toMatch(/^Members /)
     for (const s of LOOP.steps.filter((x) => x.id !== 'together')) expect(s.note).toBeUndefined()

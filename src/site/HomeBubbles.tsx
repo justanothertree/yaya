@@ -15,6 +15,8 @@ import {
   setDown,
   settle,
   SKY_BUBBLES,
+  TAKEN_BACK,
+  unpress,
   whole,
 } from './bubbleToy'
 import { useOnScreen } from './useOnScreen'
@@ -37,13 +39,28 @@ import { useOnScreen } from './useOnScreen'
  * ⚠️ `touch-action: pan-y` (landing.css), NOT `none`. This is a band the full width of a phone, and
  * a canvas that swallowed every touch would be a place the page cannot be scrolled from. A swipe up
  * or down scrolls; a hold or a sideways drag is the toy's.
+ *
+ * ⚠️ AND A SWIPE THAT SCROLLS MUST NOT ALSO PLAY. The browser cannot know a touch is a scroll
+ * until the finger has moved, so the sky is told about every touch first and told to forget it a
+ * moment later (`pointercancel`). A thumb landing on this band to scroll past it used to burst
+ * whatever was under it, every time. So a press the browser takes back in its first moment is
+ * undone (`unpress`), and with motion reduced — where a press changes the picture for good —
+ * nothing happens until the tap is a tap: that half listens for `click`, which a scroll never is.
+ *
+ * ⚠️ ONE FINGER OWNS A PRESS. Every pointer event is checked against the pointer that started the
+ * press. Without that, a second finger's bubble was carried and let go by the first finger's
+ * move and lift, because "the held bubble" was the only thing either handler asked about.
  */
 export function HomeBubbles({
   label,
+  emptyLabel,
   tryIt,
   tryStill,
 }: {
+  /** what the picture is of, while there is a bubble in it */
   label: string
+  /** and when there is none: "soap bubbles" beside "0 in the air" would not be true */
+  emptyLabel: string
   /** how to play, and how to play when nothing may move */
   tryIt: string
   tryStill: string
@@ -63,13 +80,18 @@ export function HomeBubbles({
     next: SKY_BUBBLES.length + 1,
     /** seconds since the sky last made a bubble of its own */
     quiet: 0,
+    /** the press in progress: whose it is, the sky as it found it, what it started, and for how
+        long on the sky's own clock */
+    press: null as null | { pointer: number; before: Bubble[]; made: number | null; age: number },
   })
   const [count, setCount] = useState(SKY_BUBBLES.length)
   const shown = useRef(SKY_BUBBLES.length)
   /* what a button just did, for somebody who cannot see the sky. Only the buttons speak: the
      count changes by itself every few seconds, and a status that read each one out would never
-     be quiet. */
-  const [said, setSaid] = useState('')
+     be quiet. ⚠️ NUMBERED, because a screen reader announces a CHANGE: "Nothing to pop." set
+     twice is the same string, React writes nothing, and the second press is met with silence. */
+  const [said, setSaid] = useState({ n: 0, text: '' })
+  const say = (text: string) => setSaid((was) => ({ n: was.n + 1, text }))
 
   const paint = useCallback(() => {
     const c = cv.current
@@ -138,6 +160,7 @@ export function HomeBubbles({
         /* a sky that has thinned out makes a bubble of its own, so it is never a blank box:
            every film drains and bursts in under a minute, and the page may be open for an hour */
         s.quiet += dt
+        if (s.press) s.press.age += dt
         if (s.held === null && whole(list) < COMPANY && s.quiet > 1.4) {
           list = breathe(list, s.w, s.h, s.next++)
           s.quiet = 0
@@ -153,36 +176,52 @@ export function HomeBubbles({
   }, [still, seen, paint, recount])
 
   /** after a change with no clock running: nothing is mid-burst, and the picture is redrawn */
-  const settleNow = () => {
-    sky.current.list = settle(sky.current.list)
-    sky.current.held = null
+  const settleNow = useCallback(() => {
+    const s = sky.current
+    s.list = settle(s.list)
+    s.held = null
+    s.press = null
+    s.trail = []
     paint()
     recount()
-  }
+  }, [paint, recount])
 
-  const where = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  /* less motion asked for while the page is open: the clock above has just stopped, and whatever
+     was mid-burst or on a finger at that moment would stay exactly so, drawn and uncounted */
+  useEffect(() => {
+    if (still) settleNow()
+  }, [still, settleNow])
+
+  const where = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
     return { x: e.clientX - r.left, y: e.clientY - r.top, t: e.timeStamp }
   }
 
+  /** with motion reduced: a tap on a bubble takes it away, a tap on sky sets one down */
+  const tap = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const s = sky.current
+    if (!still || !s.w) return
+    const p = where(e)
+    const got = press(s.list, p.x, p.y, s.next)
+    s.list = got.held === null ? got.list : setDown(s.list, p.x, p.y, s.w, s.h, s.next)
+    s.next++
+    settleNow()
+  }
+
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const s = sky.current
-    if (!s.w) return
+    /* the main button, a finger or a pen's tip. A right-click is for the browser's menu, and
+       used to burst a bubble on its way to opening it. */
+    if (still || !s.w || e.button !== 0) return
     const p = where(e)
-    if (still) {
-      /* no growing and no bursting: a tap on a bubble takes it away, a tap on sky sets one down */
-      const got = press(s.list, p.x, p.y, s.next)
-      s.list = got.held === null ? got.list : setDown(s.list, p.x, p.y, s.w, s.h, s.next)
-      s.next++
-      settleNow()
-      return
-    }
     /* a finger the browser never said had lifted — a second touch, a capture it refused. Let
        that bubble go before starting another, or it stays on a finger nobody has. */
     if (s.held !== null) s.list = letGo(s.list, s.held, [])
+    const before = s.list
     const got = press(s.list, p.x, p.y, s.next++)
     s.list = got.list
     s.held = got.held
+    s.press = { pointer: e.pointerId, before, made: got.held, age: 0 }
     s.trail = [p]
     s.quiet = 0
     if (got.held !== null) {
@@ -198,18 +237,34 @@ export function HomeBubbles({
 
   const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const s = sky.current
-    if (s.held === null) return
+    if (s.held === null || s.press?.pointer !== e.pointerId) return
     const p = where(e)
     s.list = carry(s.list, s.held, p.x, p.y)
     s.trail = [...s.trail.slice(-5), p]
   }
 
-  const up = () => {
+  const up = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const s = sky.current
+    if (s.press?.pointer !== e.pointerId) return
+    s.press = null
     if (s.held === null) return
     s.list = letGo(s.list, s.held, s.trail)
     s.held = null
     s.trail = []
+  }
+
+  /** the browser took the touch back, which on a phone nearly always means: to scroll with */
+  const cancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const s = sky.current
+    const mine = s.press
+    if (!mine || mine.pointer !== e.pointerId) return
+    /* a bubble that had been held a while was being played with: let it go, as a lift would */
+    if (mine.age >= TAKEN_BACK) return up(e)
+    s.list = unpress(s.list, mine.before, mine.made)
+    s.press = null
+    s.held = null
+    s.trail = []
+    recount()
   }
 
   const blowOne = () => {
@@ -217,7 +272,7 @@ export function HomeBubbles({
     if (!s.w) return
     s.list = breathe(s.list, s.w, s.h, s.next++)
     s.quiet = 0
-    setSaid(`Blew a bubble. ${whole(s.list)} in the air.`)
+    say(`Blew a bubble. ${whole(s.list)} in the air.`)
     if (still) settleNow()
     else recount()
   }
@@ -227,7 +282,10 @@ export function HomeBubbles({
     const had = whole(s.list)
     s.list = popOne(s.list)
     const left = whole(s.list)
-    setSaid(left < had ? `Popped one. ${left} in the air.` : 'Nothing to pop.')
+    /* or the sky, which tops itself up when it has been left alone, blows one back the very next
+       frame and the count under it never shows the pop */
+    s.quiet = 0
+    say(left < had ? `Popped one. ${left} in the air.` : 'Nothing to pop.')
     if (still) settleNow()
     else recount()
   }
@@ -240,12 +298,13 @@ export function HomeBubbles({
             ref={cv}
             className="home-lab-sky"
             role="img"
-            aria-label={label}
+            aria-label={count > 0 ? label : emptyLabel}
             onPointerDown={down}
             onPointerMove={move}
             onPointerUp={up}
-            onPointerCancel={up}
+            onPointerCancel={cancel}
             onLostPointerCapture={up}
+            onClick={tap}
           />
         </div>
       </div>
@@ -263,7 +322,8 @@ export function HomeBubbles({
         </button>
         <span className="muted lp-toy-count">{count} in the air</span>
         <span className="sr-only" role="status">
-          {said}
+          {/* a new element each time, so the same words twice are still something to announce */}
+          <span key={said.n}>{said.text}</span>
         </span>
       </div>
       <p className="muted lp-try">{still ? tryStill : tryIt}</p>

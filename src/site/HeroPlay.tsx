@@ -23,15 +23,18 @@ import { motionReduced } from '../ui/motion'
  * "that sounded nice" rather than "I broke it" — a major scale hands you a semitone clash on the
  * first accidental two-finger press, and that is the press that decides whether they keep going.
  *
- * ⚠️ THE SYNTH IS IMPORTED ON FIRST TOUCH, never on render — though be honest about what that
- * buys today, which is nothing. synth.ts is already in the entry chunk and the build says why:
- * NINE modules import it statically, AudioDock and looper and songFile and songPlayer among them,
- * and App pulls the dock in eagerly. So the deferral here saves a visitor zero bytes right now,
- * and getting those bytes back is a nine-importer job, not a one-line fix.
+ * ⚠️ THE SYNTH IS IMPORTED ON FIRST TOUCH, never on render. For a long time that bought nothing:
+ * the synth was in the first download anyway, because the audio dock imported it and App pulled
+ * the dock in eagerly. This note said so, and said the bytes would come back the day somebody
+ * untangled the rest. That day was 22 Dec 2026: the dock is fetched now
+ * (docs/OPEN-DECISIONS.md §41), the synth is a file of its own, and a visitor who never presses a
+ * key never downloads it. Asked of the build on 23 Dec 2026: a storage key only synth.ts holds
+ * was in that file and not in the entry.
  *
- * It stays dynamic anyway, for one reason: the front page must never be the REASON the synth
- * ships. A static import here would quietly make the home page one of those importers, so the
- * day somebody untangles the rest, this page would be the thing still pinning it to first paint.
+ * It was kept dynamic all that time for one reason, and the reason is what paid: the front page
+ * must never be the REASON the synth ships. A static import here would make the home page the
+ * thing pinning it to first paint. Two tests fail if it does: scripts/boot-graph.test.mjs names
+ * synth.ts among the files that wait, and landing.boundary.test.ts holds what this page reaches.
  *
  * ⚠️ NO SOUND UNTIL A DELIBERATE PRESS — not merely because autoplay is blocked. A front page
  * that makes noise at you is the fastest way there is to lose somebody.

@@ -14,6 +14,53 @@
    Units: the root font-size is fluid, so `rem` is type and rhythm here and never a measurement.
    Anything that has to be a real size — a tap target, a floor under a flexible column — is px. */
 
+/* ─ accent-coloured words ─────────────────────────────────────────────────────────────────── */
+
+/* ⚠️ THE ACCENT IS A FILL, AND IN TWO OF THE THREE THEMES IT CANNOT BE READ AS SMALL TEXT. Each
+   theme picks it to sit BEHIND a button's label. As the colour of a 13px eyebrow or a door link it
+   measured 2.63:1 in light and 2.29:1 in alt against the tinted panels those sit on, where small
+   text needs 4.5. Only dark's green passes on its own (5.75:1). And light is not a corner case: a
+   first visit from a browser set to light gets the light theme.
+   So words take `--lp-ink`: the accent, mixed toward the text colour until it reads. 60% accent
+   is 5.25:1 in light and 50% is 5.14:1 in alt, each against the worst panel on this page. Dark is
+   left exactly as it was, and so is a palette somebody chose for themselves.
+   landing.contrast.test.ts works these out from the themes' own colours, so a theme that changes
+   its accent is told whether its words still read. */
+.home-page {
+  --lp-ink: var(--accent);
+}
+[data-theme='light'] .home-page {
+  --lp-ink: color-mix(in srgb, var(--accent) 60%, var(--text));
+}
+[data-theme='alt'] .home-page {
+  --lp-ink: color-mix(in srgb, var(--accent) 50%, var(--text));
+}
+.home-page a:not([class]),
+.home-page .demo-go {
+  color: var(--lp-ink);
+}
+/* ⚠️ AND A LINK IN A SENTENCE IS UNDERLINED. The site takes the underline off every link, which
+   is right for a button or a door and leaves a word in the middle of a paragraph marked by its
+   colour alone. A link told apart only by colour needs 3:1 against the words either side of it,
+   and the ink is nowhere near that against muted text in any theme — to somebody who does not
+   see green well it is not a link at all. Only the links with no class of their own: the ones
+   that are words in a line. */
+.home-page a:not([class]) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+/* and the ring round whatever has the keyboard: a 2px line needs 3:1 to be seen, and the accent
+   is under that on the same panels (2.63:1 and 2.29:1).
+   ⚠️ `.home-page` TWICE, ON PURPOSE. index.css gives several of this page's controls a ring of
+   their own in the bare accent (`.demo-go:focus-visible`, `.hag-board:focus-visible`), and one
+   class and a pseudo-class is exactly what `.home-page :focus-visible` weighs: a tie, which goes
+   to whichever sheet loads later. This file's header says not to lean on that. Naming the page
+   twice outweighs any one-class rule wherever it is written. */
+.home-page.home-page :focus-visible {
+  outline-color: var(--lp-ink);
+}
+
 /* ─ hero ─────────────────────────────────────────────────────────────────────────────────── */
 
 /* ⚠️ THE STATEMENT WAS THE SIZE OF A SUBHEADING. At 2.55rem and 24 characters a line it sat in
@@ -201,7 +248,7 @@
   font-weight: 800;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--lp-ink, var(--accent));
 }
 .lp-title {
   margin: 0.35rem 0 0.4rem;
@@ -260,13 +307,34 @@
     margin-top: 0;
   }
 }
+/* ⚠️ AT LEAST THIS SHAPE, AND TALLER WHEN WHAT IS ON IT NEEDS TO BE. This box had
+   `aspect-ratio: 1.6` and `overflow: hidden`, and step 1's sheet was pinned inside it — so
+   whenever the sheet's contents were taller than the shape allowed they were simply cut, top and
+   bottom. Measured in the pane at 600, 660 and 880px wide: the four switches 163 to 168px tall in
+   a box of 147 to 152. The shape is held by a strut in the same grid cell instead, so the box is
+   the larger of the shape and its contents, and nothing inside can be cut by it. */
 .lp-step-art {
   border-radius: var(--r-md, 12px);
   border: 1px solid var(--border);
   overflow: hidden;
-  aspect-ratio: 1.6;
   position: relative;
   background: var(--b1);
+  display: grid;
+  /* ⚠️ THE COLUMN IS THE BOX'S WIDTH, SAID OUT LOUD. Left to size itself, the one column took
+     its width from what was in it — and what was in it was a strut whose width came from its
+     height, in a row whose height came from the strut. Measured: a sheet 296px wide in a box of
+     242, sticking 21 to 32px out of each side and staying that way through every resize. */
+  grid-template-columns: minmax(0, 1fr);
+}
+.lp-step-art::before {
+  content: '';
+  grid-area: 1 / 1;
+  /* as wide as the column and as tall as that makes it: never stretched to the row, or the row's
+     height would set its width and the shape would follow the contents instead of the box */
+  width: 100%;
+  aspect-ratio: 1.6;
+  align-self: start;
+  pointer-events: none;
 }
 .lp-step-title {
   display: flex;
@@ -316,8 +384,9 @@
 
 /* ─ step 1: the creature, and what each of its layers is called ───────────────────────────── */
 .lp-sheet {
-  position: absolute;
-  inset: 0;
+  /* in the flow, in the strut's cell: as tall as the box, and able to make the box taller */
+  grid-area: 1 / 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -369,7 +438,7 @@
   border-color: color-mix(in srgb, var(--accent) 60%, transparent);
 }
 .lp-part:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--lp-ink, var(--accent));
   outline-offset: 1px;
 }
 .lp-part code {
@@ -389,7 +458,9 @@
 .lp-part.is-off code {
   text-decoration: line-through;
   background: none;
-  color: var(--muted);
+  /* quieter than a part that is drawn, and still read: plain muted is 4.7:1 on the paper in the
+     dark theme and 4.0:1 where one of its lines runs behind a letter */
+  color: color-mix(in srgb, var(--muted) 75%, var(--text));
 }
 @media (max-width: 40rem), (pointer: coarse) {
   .lp-part {
@@ -519,4 +590,62 @@
    the first run no longer follows the lede, it follows two features, and wants the full gap */
 .home-page .demos .demo-run {
   margin-top: 3rem;
+}
+
+/* ─ on paper ─────────────────────────────────────────────────────────────────────────────────
+   "Résumé (PDF)" prints this page. index.css's print rules put dark words on white for `body`
+   and nothing else, so everything that names a theme colour kept the theme's — and on paper the
+   theme's own background is gone. Measured in the pane on 22 Dec 2026 from the dark theme, with
+   the print rules applied by hand: the headings near-white on white (1.15:1), every muted line
+   3.09:1, every door 2.28:1 — 153 of the page's 184 pieces of text under 4.5:1.
+
+   ⚠️ PAPER IS THE LIGHT THEME. These are its colours, value for value, given to this page and
+   nothing else. landing.contrast.test.tsx holds the two lists equal, so the light theme cannot
+   change without this following, and holds each kind of word to 4.5:1 on white.
+
+   ⚠️ `.home-page` TWICE, AND LAST IN THE FILE. `[data-theme='alt'] .home-page` sets the ink for
+   its own theme and weighs the same as this; of two rules that weigh the same, the later wins. */
+@media print {
+  .home-page.home-page {
+    --bg: #ffffff;
+    --panel: #f7fafc;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #16a34a;
+    --gain: #15803d;
+    --loss: #b91c1c;
+    --fx-0: #34a316;
+    --fx-1: #16a34a;
+    --fx-2: #16a39c;
+    --fx-3: #2716a3;
+    --fx-4: #9016a3;
+    --accent-2: #dc2626;
+    --btn-text: #052e16;
+    --bg-grad1: #f2f7ff;
+    --surface: linear-gradient(180deg, rgba(15, 23, 42, 0.02), rgba(15, 23, 42, 0));
+    --border: rgba(15, 23, 42, 0.12);
+    --border-strong: rgba(15, 23, 42, 0.2);
+    --nav-bg: rgba(255, 255, 255, 0.8);
+    --nav-current-bg: rgba(15, 23, 42, 0.08);
+    --control-bg: rgba(15, 23, 42, 0.06);
+    --icon-bg: rgba(15, 23, 42, 0.06);
+    --icon-bg-hover: rgba(15, 23, 42, 0.1);
+    --icon-border: rgba(15, 23, 42, 0.12);
+    --icon-border-hover: rgba(15, 23, 42, 0.2);
+    --b1: #eef1f6;
+    --b2: #dce1ea;
+    --card2: #f3f6fb;
+    --lp-ink: color-mix(in srgb, var(--accent) 60%, var(--text));
+    color: var(--text);
+    /* in case backgrounds are printed after all: the page's own, not whatever is behind it */
+    background: #ffffff;
+  }
+  /* ⚠️ WHAT CAN ONLY BE PRESSED SAYS NOTHING ON PAPER. The switches, the two buttons under the
+     sky with their count, and the lines saying how to play. The pictures stay, and so do the
+     doors: a link in a saved PDF still opens. */
+  .lp-parts,
+  .lp-toy-row,
+  .lp-try {
+    display: none !important;
+  }
 }

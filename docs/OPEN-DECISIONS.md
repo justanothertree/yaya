@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-12-22: §43 records four calls made on the signed-out front door, each with the default taken and the way back. Before that, 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-23: §43 records twelve calls made on the signed-out front door, each with the default taken and the way back. Before that, 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -2785,11 +2785,13 @@ Defaults taken, each easy to change:
 
 ---
 
-## 43. The signed-out front door: four calls taken by default (22 Dec 2026)
+## 43. The signed-out front door: twelve calls taken by default (22 and 23 Dec 2026)
 
-The landing page was rebuilt on `landing/part1-front-door` (and the two branches stacked on it).
-Nothing is merged and nothing is deployed. Four of the choices are Evan's to make, not mine, so each
-was given the safest default and is written down here with what it costs to reverse.
+The landing page was rebuilt on `landing/part1-front-door` and the two branches stacked on it
+(#586, #593 and #595), and on 24 Dec 2026 Evan gave the word to merge them in that order. Twelve
+of the choices in them are Evan's to make, not mine, so each was given the safest default and is
+written down here with what it costs to reverse: four from building it (43a to 43d) and eight
+from the review pass (43e to 43l).
 `docs/2026-12-22-landing-front-door.md` has the audit and the measurements.
 
 | #   | What                                                   | Default taken                                                | To reverse                                                                                  |
@@ -2834,7 +2836,86 @@ search engine and a shorter one for a shared link — and neither mentioned mini
 Lab. There is one sentence now, in the page's description, both link previews and the installed
 app. It is written in Evan's voice but it is not his sentence, so it is his to reword.
 
-**Two things noticed and left alone**, neither blocking:
+**Eight more, found by the review pass (23 Dec 2026).** None of these is a fault that was left in:
+each is either in a file this work was told not to touch, or a matter of taste, and each has the
+default that changes least. The proposed fix is written down where there is one, so that saying
+"yes" is the whole job.
+
+| #   | What                                                           | Default taken                                          | To change it                                                                    |
+| --- | -------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| 43e | The small snake among the demos plays itself under less motion | Left alone: Snake's files were not this work's to edit | A few lines in `src/site/HomeSnake.tsx`, below                                  |
+| 43f | The hero's note grid cannot be played from a keyboard          | Left alone, for the same reason                        | A new label (one line), or a real grid (a morning), below                       |
+| 43g | "Accounts are by invitation" does not say how to get one       | Says only that, which is true                          | One sentence in `src/site/showcase.ts`                                          |
+| 43h | Small coloured words are darker in the light and alt themes    | Mixed until they pass 4.5:1, and no further            | Two percentages in `src/site/landing.css`; a test fails under 4.5:1             |
+| 43i | "Résumé (PDF)" prints the whole home page                      | Made readable on paper; still the whole page           | A print layout of its own is a design job                                       |
+| 43j | Two toys come before the heading that names them               | Left: each has a label of its own                      | Swap two blocks in `src/sections/EvanCook.tsx` and keep the look with css order |
+| 43k | "Done — back to Minions" for somebody who never was there      | Left alone: it is Paint's sentence                     | One string in `src/sections/PaintRoom.tsx`                                      |
+| 43l | A failed fetch of the pictures is silent                       | Empty boxes with their names, and the page goes on     | A line of words in the box, below                                               |
+
+**43e, the snake.** The page had small toys before this work: keys and a note grid in the hero,
+and among the demos a snake that plays itself. The two toys added here and all four creatures hold
+still for a visitor who has asked for less motion. The snake does not: `src/site/HomeSnake.tsx`
+starts its loop whenever it is on screen and never asks. Measured in the pane on 23 Dec 2026 with
+the site's own switch on and each picture on screen: five readings a second apart were five
+different pictures for the snake, and one picture each for the bubble sky and the park. (With
+motion allowed the sky gave five, which is how the reading is known to see motion.) Snake was on
+the list of things not to touch, and I read that as covering its small version on the front page.
+**Proposed:** read `useMotionReduced()` in that file, and when it is set paint the board once and
+start the loop only after a key or a tap. The creatures do the same thing with `energy={0}`
+(`src/site/drawn.tsx`), and `landing.a11y.test.tsx` has the test to copy (it counts animation
+frames).
+
+**43f, the note grid.** `src/site/HomeSequencer.tsx` is one picture (`role="img"`) that listens
+for a pointer and nothing else, labelled "A short tune on a grid — tap a square to add a note". So
+a keyboard cannot add a note, and a screen reader is told to tap a picture. **Proposed, small:**
+change the label to say what it is, "A short tune on a grid", and leave adding notes as an extra
+for a mouse or a finger. **Proposed, proper:** make it a grid of sixty buttons with one tab stop,
+arrow keys to move and Space to toggle. Left alone for the same reason as the snake: it is the
+Instrument's small version.
+
+**43g, the invitation.** Step three says "Walking in needs an account, and accounts are by
+invitation. Drawing is open to everyone." That is held to the code by a test: the invite page is
+the one place an account is made. It does not say "ask me for one", because that sentence invites
+strangers to write to Evan, and whether he wants that is his call.
+
+**43h, the accent colour.** In the light and alt themes the accent colour is a fill, not an ink:
+small words in it measured as low as 2.6:1 in light and 2.3:1 in alt against the page, and 4.5:1 is
+the line. The landing page has an ink of its own now (`--lp-ink`): the accent itself in dark, and
+the accent mixed toward the text colour in light (60% accent) and alt (50%). Ten points more accent
+fails in both. It is the least change that passes, and it is still a change to how the page looks in
+two themes, which makes it Evan's to look at. `landing.contrast.test.tsx` fails if either mix is
+weakened.
+
+**43i, the printed page.** "Résumé (PDF)" prints this page. From the dark theme that was
+near-white words on white paper, the headings at 1.15:1. Paper now gets the light theme's colours
+and the two toys' buttons are not printed. It is still the home page on paper: the hero's keys,
+the About questions and the skill chips all print. A résumé with a layout of its own is a design
+decision, and a bigger job than a fix.
+
+**43j, the reading order.** In step one the creature and its four switches come before the step's
+heading, "Draw a minion", and in the Lab feature the sky and its two buttons come before its
+heading, "A room of small things to poke". By eye that is right: picture first, words beside it. By
+ear the controls arrive before the words that say what they are for. Each group has a label of its
+own ("Its layers. Press one to rub it out, and again to draw it back."), so nothing is unnamed.
+Swapping the order in the markup and putting the look back with css `order` would read better aloud;
+it also changes the Tab order, which is why it was not done without asking.
+
+**43k, Paint's goodbye.** The doors in steps one and two open `#paint?make=minion` and
+`#paint?make=map`, the addresses the Minions room uses to send somebody to Paint on an errand.
+When the errand is done Paint takes them to Minions, and the map maker's closing button reads "✓
+Done — back to Minions". For a visitor from the front door that is the right room, since what
+they made is in it, and the wrong word, since they have never been. Paint is not this work's to
+edit. **Proposed:** "✓ Done — see it in Minions".
+
+**43l, when the pictures do not arrive.** The creatures and the park's ground are fetched on their
+own now (`docs/2026-12-22-landing-front-door.md` has why and what it saves). If that fetch fails,
+after the same retries every room gets, the page keeps the empty boxes with their names, the
+grass, and every word and button. Nothing says "couldn't load" and nothing offers "try again":
+that is what the shell does for its own fetched pieces (`ShellPiece`), and the page reads sensibly
+without its pictures. The cost is that step one still says "Press a part to rub it out" over an
+empty box. One console line is written for each picture that failed, seven on the full page.
+
+**Five things noticed and left alone**, none blocking:
 
 - `public/sitemap.xml` listed five addresses, four of them `#fragments` and two of those
   (`#projects`, `#resume`) rooms that no longer exist. A crawler treats `/#anything` as `/`, so it
@@ -2843,3 +2924,13 @@ app. It is written in Evan's voice but it is not his sentence, so it is his to r
   home page that works. From another room the router reads an unknown hash as "home", so the link
   may change rooms rather than skip. Not verified, not changed: it needs a look at the router, and
   App.tsx is outside this thread's scope.
+- On every page of the site the content moves down five pixels about a fifth of a second after it
+  loads: `body`'s top padding goes from 54px to 59px once the fixed bar at the top has been
+  measured. It does it on `main` as well. It belongs to the shell, which this work does not touch.
+- The bubbles toy and the sample drawings are still in the first download (Part 2 as a whole
+  added 5.6 kB of script to it). The toy could be fetched the way the pictures are. It was left
+  because it answers a touch, and a sky that does nothing for a moment is worse than a few kB.
+- On a touch screen about as wide as a tablet on its side, step one's picture is taller than the
+  two beside it: 175px against 160px at 920 wide. The four switches are 36px tall for a finger,
+  and their sheet grows to hold them instead of cutting them off, which is the lesser of the two.
+  With a mouse the three are level.
