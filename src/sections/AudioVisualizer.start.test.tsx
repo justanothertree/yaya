@@ -243,7 +243,7 @@ describe('an empty stage', () => {
     render(<AudioVisualizer embedded />)
     expect(stage()).toBeNull()
     expect(document.querySelector('.viz-still')?.textContent).toBe(
-      'Nothing playing on anything yet. Drop a track on this page, use your mic, or play the instrument.',
+      'Nothing playing on Instrument yet. Play a key.',
     )
   })
 
@@ -418,7 +418,7 @@ describe('with the ringtone armed, as every visit has it after one press', () =>
     act(() => registerTap('ring', silentBus()))
     render(<AudioVisualizer embedded />)
     expect(document.querySelector('.viz-still')?.textContent).toBe(
-      'Nothing playing on anything yet. Drop a track on this page, use your mic, or play the instrument.',
+      'Nothing playing on Instrument yet. Play a key.',
     )
     cleanup()
     /* the controls duck away only over something worth watching (IDLE_MS is 2.6s) */
@@ -533,7 +533,7 @@ describe('after a note played on another page', () => {
     const synth = instrument(0)
     act(() => registerTap('instrument', synth.node))
     render(<AudioVisualizer embedded />)
-    expect(line()?.textContent).toMatch(/^Nothing playing/)
+    expect(line()?.textContent).toBe('Nothing playing on Instrument yet. Play a key.')
     synth.at.level = 0.2
     act(() => vi.advanceTimersByTime(100))
     expect(line()).toBeNull()
@@ -550,5 +550,99 @@ describe('after a note played on another page', () => {
     act(() => registerTap('instrument', null))
     expect(vi.getTimerCount()).toBe(before)
     expect(onStage()).toEqual(allThree)
+  })
+})
+
+/**
+ * What is watched beside the keys: the Instrument, until somebody picks something else there. The
+ * page's own choice is another one, kept apart (Gemini's playtest, 22 Dec 2026: the room opened on
+ * Ringtone, because Ringtone had once been pressed on the Visualiser's page).
+ */
+describe('beside the keys', () => {
+  const PAGE = 'viz_src_v1'
+  const KEYS = 'viz_src_inst_v1'
+  /** the one source lit in 🔊 Sound */
+  const lit = () => {
+    fireEvent.click(screen.getByRole('tab', { name: /Sound/ }))
+    const row = within(screen.getByRole('group', { name: 'Sound source' }))
+    const on = row.getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true')
+    expect(on).toHaveLength(1)
+    return on[0].textContent
+  }
+  const pick = (name: RegExp) => {
+    fireEvent.click(screen.getByRole('tab', { name: /Sound/ }))
+    const row = within(screen.getByRole('group', { name: 'Sound source' }))
+    fireEvent.click(row.getByRole('button', { name }))
+  }
+  /** the room's panel, and the window popped out of it */
+  const both = [
+    ['the panel', <AudioVisualizer embedded />],
+    ['the window popped out of it', <AudioVisualizer besideKeys />],
+  ] as const
+
+  it.each(both)('%s opens on the Instrument whatever the page was left on', (_name, el) => {
+    for (const left of ['ring', 'all', 'mic', null]) {
+      if (left) localStorage.setItem(PAGE, left)
+      else localStorage.removeItem(PAGE)
+      render(el)
+      expect(lit()).toMatch(/Instrument/)
+      cleanup()
+      /* opening it is not a choice, on either side */
+      expect(localStorage.getItem(PAGE)).toBe(left)
+      expect(localStorage.getItem(KEYS)).toBeNull()
+    }
+  })
+
+  it.each(both)('%s remembers a source picked in it, and the page keeps its own', (_name, el) => {
+    localStorage.setItem(PAGE, 'music')
+    for (const [name, id] of [
+      [/^All/, 'all'],
+      [/Ringtone/, 'ring'],
+      [/My mic/, 'mic'],
+      [/Instrument/, 'instrument'],
+    ] as const) {
+      render(el)
+      pick(name)
+      cleanup()
+      expect([localStorage.getItem(KEYS), localStorage.getItem(PAGE)]).toEqual([id, 'music'])
+      render(el)
+      expect(lit()).toMatch(name)
+      cleanup()
+    }
+    render(<AudioVisualizer />)
+    expect(lit()).toMatch(/Music/)
+  })
+
+  it('a pick on the page is not the panel’s', () => {
+    render(<AudioVisualizer />)
+    pick(/Ringtone/)
+    cleanup()
+    expect(localStorage.getItem(PAGE)).toBe('ring')
+    render(<AudioVisualizer embedded />)
+    expect(lit()).toMatch(/Instrument/)
+  })
+
+  it('a track opened there is watched, and is gone from the panel when it is next opened', async () => {
+    render(<AudioVisualizer embedded />)
+    const file = new File(['x'], 'tune.mp3', { type: 'audio/mpeg' })
+    fireEvent.drop(document.querySelector('.viz-stage')!, { dataTransfer: { files: [file] } })
+    await settle()
+    expect(lit()).toMatch(/Music/)
+    cleanup()
+    expect(localStorage.getItem(KEYS)).toBeNull()
+    render(<AudioVisualizer embedded />)
+    expect(lit()).toMatch(/Instrument/)
+  })
+
+  it('a stored name no source has any more opens on the Instrument', () => {
+    localStorage.setItem(KEYS, 'gramophone')
+    render(<AudioVisualizer embedded />)
+    expect(lit()).toMatch(/Instrument/)
+  })
+
+  it('the popped-out window says where to play, since it follows you off the page', () => {
+    render(<AudioVisualizer besideKeys />)
+    expect(document.body.textContent).toContain('Nothing playing on Instrument yet.')
+    expect(document.body.textContent).not.toContain('Open the Instrument page')
   })
 })

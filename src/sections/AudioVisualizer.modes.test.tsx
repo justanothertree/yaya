@@ -382,6 +382,61 @@ describe('H and F', () => {
   })
 })
 
+describe('what is drawn beside the keys', () => {
+  /** a source that counts the times it is read */
+  const heard = () => {
+    let reads = 0
+    const node = {
+      ...music(),
+      getFloatTimeDomainData: () => {},
+      getByteFrequencyData: (into: Uint8Array) => {
+        reads++
+        into.fill(120)
+      },
+    } as unknown as AnalyserNode
+    return { node, reads: () => reads }
+  }
+
+  it('is the keys, with a track playing and Ringtone left chosen on the page', () => {
+    localStorage.setItem('viz_src_v1', 'ring')
+    const [track, ring, keys] = [heard(), heard(), heard()]
+    act(() => {
+      registerTap('music', track.node)
+      registerTap('ring', ring.node)
+      registerTap('instrument', keys.node)
+    })
+    try {
+      render(<AudioVisualizer embedded />)
+      frame()
+      frame()
+      expect(keys.reads()).toBeGreaterThan(0)
+      expect([track.reads(), ring.reads()]).toEqual([0, 0])
+    } finally {
+      cleanup()
+      act(() => {
+        registerTap('ring', null)
+        registerTap('instrument', null)
+      })
+    }
+  })
+
+  /* whoever follows it, or loads the look on the page, may have no instrument to watch */
+  it('is sent and kept as All, and any other source as itself', () => {
+    const sent = () => (shared!.read() as { src: string }).src
+    render(<AudioVisualizer embedded />)
+    expect(sent()).toBe('all')
+    cleanup()
+    localStorage.setItem('viz_src_inst_v1', 'ring')
+    render(<AudioVisualizer embedded />)
+    expect(sent()).toBe('ring')
+    cleanup()
+    /* on the page it is what it says */
+    localStorage.setItem('viz_src_v1', 'instrument')
+    render(<AudioVisualizer />)
+    expect(sent()).toBe('instrument')
+  })
+})
+
 describe('the pin on the picture', () => {
   /** the pin, on a picture 400 by 200 with its corner at the page's */
   function pinned() {

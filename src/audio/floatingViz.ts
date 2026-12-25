@@ -20,12 +20,25 @@ export type VizFloatState = {
   y: number
   w: number
   h: number
+  /**
+   * Popped out of the Instrument room, so it opens on what the panel there was watching and
+   * remembers a pick where that panel does (AudioVisualizer's `besideKeys`). Not kept between
+   * visits, as `open` is not.
+   */
+  besideKeys: boolean
 }
 
 export const MIN_W = 260
 export const MIN_H = 200
 
-const DEFAULTS: VizFloatState = { open: false, x: -1, y: -1, w: 420, h: 340 }
+const DEFAULTS: VizFloatState = {
+  open: false,
+  x: -1,
+  y: -1,
+  w: 420,
+  h: 340,
+  besideKeys: false,
+}
 
 let state: VizFloatState = read()
 const subs = new Set<() => void>()
@@ -41,6 +54,7 @@ function read(): VizFloatState {
          next visit is something you have to dismiss before you can read anything, and nobody
          asked for it on this visit. The SIZE and PLACE are worth remembering; the state is not. */
       open: false,
+      besideKeys: false,
       x: num(v.x, DEFAULTS.x),
       y: num(v.y, DEFAULTS.y),
       w: Math.max(MIN_W, num(v.w, DEFAULTS.w)),
@@ -71,9 +85,9 @@ export const vizFloat = {
     }
   },
   get: () => state,
-  open() {
+  open(besideKeys = false) {
     if (state.open) return
-    state = { ...state, open: true }
+    state = { ...state, open: true, besideKeys }
     emit()
   },
   close() {

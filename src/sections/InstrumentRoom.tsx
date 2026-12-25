@@ -61,8 +61,9 @@ import { useVizFloating, vizFloat } from '../audio/floatingViz'
  * because they ARE the same controls: it reads and writes the same localStorage keys, so a look
  * tuned in either place is the look in both.
  *
- * ⚠️ Its source already defaults to "all", which mixes every live tap — so what you play
- * reaches it with no wiring, and a call or a backing track you had going still does too.
+ * ⚠️ EXCEPT WHAT IT WATCHES, which here is the Instrument unless you pick something else in 🔊
+ * Sound, and is remembered apart from the page's choice (SRC_KEYS_KEY in AudioVisualizer). It
+ * was All, shared with the page, so a source picked there was the one watched here.
  *
  * ⚠️ LAZY, and the toggle is remembered. It is a real chunk, and somebody who came to play
  * the keys on a phone should not download a kaleidoscope to do it.
@@ -1797,7 +1798,7 @@ export function InstrumentRoom({
             <button
               type="button"
               className="btn btn-ghost inst-theatre-toggle"
-              onClick={() => vizFloat.open()}
+              onClick={() => vizFloat.open(true)}
               title="Float it over the page, so it follows you off this one"
             >
               ⧉ Pop out

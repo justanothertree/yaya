@@ -101,6 +101,19 @@ import { announceVizPrefs } from '../profile/audioBackdrop'
 
 const MODE_KEY = 'viz_mode_v1'
 const SRC_KEY = 'viz_src_v1'
+/**
+ * What is watched beside the keys: the Instrument room's own panel, and the window popped out of
+ * it. Its default is the Instrument, not All.
+ *
+ * ⚠️ A KEY OF ITS OWN, because one key for every Visualiser is how the panel came to open on
+ * Ringtone (Gemini's playtest, 22 Dec 2026). Pressing 🔔 Ringtone on the Visualiser's page once
+ * was a choice there and a flat picture here on every visit after, with the keys drawing nothing.
+ *
+ * ⚠️ AND ONLY A PRESS IN THE SOUND SOURCE ROW IS WRITTEN DOWN (`choose`), never the default. The
+ * page's key is written as it opens, so a stored All there cannot be told from a picked one, and
+ * a new default behind it would have reached nobody who had ever opened a Visualiser.
+ */
+const SRC_KEYS_KEY = 'viz_src_inst_v1'
 const GAIN_KEY = 'viz_gain_v1'
 const PANEL_KEY = 'viz_panel_v1'
 const MIRROR_KEY = 'viz_mirror_v1'
@@ -274,14 +287,25 @@ function VolumeRow({ c, label }: { c: Channel; label: string }) {
  * trying to work the picture itself. On its own page the gesture is what every video player has
  * trained people to try; in a panel beside a keyboard it is a surprise attached to an ordinary
  * click, and there is a ⛶ button an arm's length away either way.
+ *
+ * `besideKeys` — watching the Instrument unless told otherwise, and remembering that apart from
+ * the page's own choice. The room's panel, and the window popped out of it. Fixed for as long as
+ * this is mounted.
  */
-export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {}) {
+export function AudioVisualizer({
+  embedded = false,
+  besideKeys = embedded,
+}: { embedded?: boolean; besideKeys?: boolean } = {}) {
   const host = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
 
   const [mode, setMode] = useState<VisualId>(() => readStored(MODE_KEY, VISUAL_IDS, 'bars'))
-  const [src, setSrc] = useState<SrcChoice>(() => readStored(SRC_KEY, TAP_IDS, ALL))
+  const [src, setSrc] = useState<SrcChoice>(() =>
+    besideKeys
+      ? readStored<SrcChoice>(SRC_KEYS_KEY, TAP_IDS, 'instrument')
+      : readStored(SRC_KEY, TAP_IDS, ALL),
+  )
   const [gain, setGain] = useState(() => {
     const v = Number(localStorage.getItem(GAIN_KEY))
     return Number.isFinite(v) && v >= 0.5 && v <= 4 ? v : 1.5
@@ -556,7 +580,9 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
   const readSettings = useCallback(
     () => ({
       mode,
-      src,
+      /* ⚠️ "the Instrument" beside the keys goes out as All, which has it in: whoever follows this
+         window, or loads the look on the Visualiser's page, may have no Instrument to watch */
+      src: besideKeys && src === 'instrument' ? ALL : src,
       gain,
       mirror,
       trail,
@@ -596,6 +622,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
       mode,
       clean,
       src,
+      besideKeys,
       gain,
       mirror,
       trail,
@@ -832,7 +859,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
   useEffect(() => {
     try {
       localStorage.setItem(MODE_KEY, mode)
-      localStorage.setItem(SRC_KEY, src)
+      if (!besideKeys) localStorage.setItem(SRC_KEY, src)
       localStorage.setItem(GAIN_KEY, String(gain))
       localStorage.setItem(MIRROR_KEY, String(mirrorShown))
       localStorage.setItem(PALETTE_KEY, palette)
@@ -869,6 +896,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
   }, [
     mode,
     src,
+    besideKeys,
     gain,
     clean,
     mirror,
@@ -2246,13 +2274,28 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
   }
 
   /**
+   * A press in the Sound source row. Beside the keys it is the one thing that is remembered: a
+   * track opened there, the 🔔 test and a look loaded change what is watched until the panel is
+   * next closed. On the page every change is, by the effect above, as it always was.
+   */
+  const choose = (s: SrcChoice) => {
+    setSrc(s)
+    if (!besideKeys) return
+    try {
+      localStorage.setItem(SRC_KEYS_KEY, s)
+    } catch {
+      /* private mode: the choice still holds until this closes */
+    }
+  }
+
+  /**
    * ⚠️ ONE PRESS EACH FOR THE 🔊 SOUND TAB AND THE EMPTY STAGE, never a copy. The stage's buttons
    * (see stageDoors.ts) are the Sound tab's own controls offered where a first visit is looking,
    * so the browser's permission prompt, "Asking…", the refusal and the file picker's one hidden
    * input are the same ones whichever of the two was pressed.
    */
   const pickMic = () => {
-    setSrc('mic')
+    choose('mic')
     // picking the microphone is what turns the microphone on
     if (!micLive) void askForMic()
   }
@@ -2300,7 +2343,11 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                 ? null
                 : ' Drop a track anywhere on this page.'
               : src === 'instrument'
-                ? ' Open the Instrument page and play something.'
+                ? embedded
+                  ? ' Play a key.'
+                  : besideKeys
+                    ? ' Play something there.'
+                    : ' Open the Instrument page and play something.'
                 : ' Join a call and it will appear here.'}
     </>
   )
@@ -2795,13 +2842,13 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               )}
               {tab === 'sound' && (
                 <div className="viz-row" role="group" aria-label="Sound source">
-                  {/* Everything at once, and the default. Most of the time the honest answer to
-                    "what should this watch" is "whatever is making noise", and singling out one
-                    source is the special case rather than the norm. */}
+                  {/* Everything at once, and the default on the Visualiser's own page. Most of the
+                    time the honest answer to "what should this watch" is "whatever is making
+                    noise". Beside the keys the default is the Instrument: see SRC_KEYS_KEY. */}
                   <button
                     className={'fx-style-btn viz-src' + (src === ALL ? ' is-on' : '')}
                     aria-pressed={src === ALL}
-                    onClick={() => setSrc(ALL)}
+                    onClick={() => choose(ALL)}
                     /* `playing`, as the stage asks: with liveSet this read "Mixing 1 live
                        source" under a stage saying nothing was playing, after any first click */
                     title={
@@ -2827,7 +2874,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                         className={'fx-style-btn viz-src' + (chosen ? ' is-on' : '')}
                         aria-pressed={chosen}
                         disabled={mic && micBusy}
-                        onClick={() => (mic ? pickMic() : setSrc(t.id))}
+                        onClick={() => (mic ? pickMic() : choose(t.id))}
                         title={
                           mic
                             ? on
