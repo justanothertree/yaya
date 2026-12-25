@@ -18442,15 +18442,6 @@ a.cz-msg-author:focus-visible {
   gap: 0.5rem;
   font-size: 0.9rem;
 }
-.tree-leaves {
-  margin: 0;
-  padding-left: 1.1rem;
-  display: grid;
-  gap: 0.15rem;
-}
-.tree-leaves li {
-  overflow-wrap: anywhere;
-}
 /* the Root Bed's triage: each thing on its own line, its choice under it once the side is narrow */
 .tree-triage-list {
   list-style: none;
