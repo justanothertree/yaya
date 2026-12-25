@@ -2934,3 +2934,64 @@ empty box. One console line is written for each picture that failed, seven on th
   two beside it: 175px against 160px at 920 wide. The four switches are 36px tall for a finger,
   and their sheet grows to hold them instead of cutting them off, which is the lesser of the two.
   With a mouse the three are level.
+
+---
+
+## 53. The Lab's arrow keys, and links past the grid (25 Dec 2026)
+
+Two things a Gemini playtest found, both confirmed on `main` in headless Chromium and fixed on
+`claude/lab-keys-and-links`. Numbered 53 because 44 to 52 are taken on other open branches.
+
+**The arrows.** ← and → walk between the site's rooms unless something has answered them, and a toy
+answered only while its own playing surface had the focus. On `main` an arrow pressed after opening
+a toy's link left the page from all 133 toys, 80 of which play with the arrows, and from at least one
+of the toy's own buttons in 128. In the lander, Launch goes away as it is pressed and the focus moved
+on to "Copy a link", so the first → of the flight opened the account page. One rule for all of them
+now (`src/lab/toyKeys.ts`): asked again of every toy, from nothing and from up to five of its buttons
+each, no arrow left the page, and none was lost by a toy that could have used it.
+
+**The links.** At 1280×800 the toy began 788 px down, under a button for every toy. A link to Chess,
+or a challenge, opened with all 76 of the board's controls below the fold, and the lander with all
+17 of its own. The page is now brought to the toy: all of the board, table or stage is on screen for
+all 133 at 1280×800, 1366×768, 1920×1080, 820×1180 and 375×812. A phone held sideways is too short
+for most of them, and starts at the board.
+
+Defaults taken, each easy to change:
+
+- **53a. Once a toy is yours, ← and → never leave the page**, whether or not that toy uses them.
+  Somebody stirring Fluid, or waiting for a friend's move, is not asking for the next room. A toy is
+  yours when you followed a link to it or pressed anything in the Lab, by hand or by key. You leave by
+  the nav. It is two lines in `useToyKeys`.
+- **53b. Until then they still walk**, so going from room to room by arrow passes the Lab as before.
+  If you have scrolled until the toy fills enough of the screen to play, it is offered the key first.
+- **53c. ↑ and Space are taken early for the lander alone.** With nothing focused they scroll the page
+  in the other action games (Rocks, Bricks, Hockey and the like) until the game has the focus, which
+  one ← or → or a press on it gives it. The lander asks for them by name in `aria-keyshortcuts`, and
+  another game can do the same with that one attribute.
+- **53d. The page scrolls past the grid; the grid is not folded away.** Back and Forward between two
+  toys put the page back by how far down it was, so a page of a different height would be put back
+  somewhere else.
+- **53e. On a short window a link can go past the toy's one-line description** to the row from which
+  the whole board fits: 25 toys at 1280×800, the lander among them. It never passes the bar of a
+  friend's challenge, with Accept and Decline in it, or the banner of a run to beat: there the bottom
+  of the board is cut instead. The button that starts the toy stays too where the board still fits
+  with it. Where it does not (Bricks on a laptop; Hockey, Sea battle and Time trial on a phone) the
+  board wins and the button is a flick above. The other choice is the button, and a cut board.
+- **53f. A link brings the toy and starts nothing.** Opened as its own page, the focus is left alone,
+  so nobody who has not touched a key gets a focus ring, and the first Tab still goes to "Skip to
+  content" at the top of the site, taking the page up with it. Followed from inside the site, the
+  focus goes to the row at the top of the screen, and Tab goes on into the toy.
+- **53g. A toy picked from the grid leaves you at the grid.** The playtest was about links, and
+  somebody trying toys one after another wants the buttons to stay put. PR 605 (its §51, not merged
+  yet) brings a picked toy on a phone.
+- **53h. A reloaded link still opens on the grid**, and so does Back to one from another room: the
+  site puts a room at its top as it opens, on `main` too. Should a reloaded challenge go to its board
+  again? It could, but PR 605 tried exactly that for phones and took it out: an address cannot say
+  whether it was a link or a toy you picked, and Back to an older link was then taken for one.
+- **53i. In canvas mode a link does not scroll, and only a press on the toy itself is the toy's.**
+  Scrolling to a toy moved the canvas under its windows and hid their title bars, and a key pressed
+  on nothing may belong to a game in another window. So there the arrows still walk with nothing
+  focused, as on `main`. Doing better means asking `App.tsx` which window is in use.
+
+**Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
+can run them.

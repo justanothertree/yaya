@@ -346,6 +346,8 @@ function LiarsAlone() {
         <div
           className="lr-picker"
           role="group"
+          tabIndex={-1}
+          data-keys=""
           aria-label="Your bid. Up and down change how many, 1 to 6 choose the face, Enter bids, L calls a lie."
           onKeyDown={onKey}
         >

@@ -28,7 +28,11 @@ import { LabFeedback, type Viewer } from '../lab/LabFeedback'
 import '../lab/lab-catalog.css'
 import { motionReduced, onMotionChange } from '../ui/motion'
 import '../gpu/lab.css'
+import { askedFor, shown } from '../lab/arrival'
+import { bring } from '../lab/bring'
 import { TOY_EVENT, hashParam, toyHash } from '../lab/links'
+import { topRow } from '../lab/topRow'
+import { useToyKeys } from '../lab/toyKeys'
 import { YourGames } from '../lab/matches/YourGames'
 import { useFriendsOnToys, useLabMe } from '../lab/social/where'
 import { withWords } from '../lab/social/tour'
@@ -145,14 +149,21 @@ function storedFilter(): Category | 'all' {
   }
 }
 
+const STAY_PUT: FocusOptions = { preventScroll: true }
+
 export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
   const [demo, setDemo] = useState<DemoId>(storedDemo)
   /** one watcher round whichever toy is showing, keeping a keyboard player's place (focusRescue.ts) */
   const stopRescue = useRef<(() => void) | null>(null)
+  const toy = useRef<HTMLDivElement | null>(null)
   const watchToy = useCallback((el: HTMLDivElement | null) => {
+    toy.current = el
     stopRescue.current?.()
     stopRescue.current = el ? rescueFocus(el) : null
   }, [])
+  /** the arrows are the toy's rather than the site's (src/lab/toyKeys.ts) */
+  const lab = useRef<HTMLDivElement>(null)
+  const keys = useToyKeys(lab, toy)
   /** the friend whose toy you go to whenever it is one you can play together (TourStrip.tsx's
       Follow; useFollow waits out the rest, tour.ts's `solo`), or null — a store rather than
       state, because your `where` tells them (party.ts reads it) */
@@ -160,19 +171,107 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
   /* ⚠️ A FOLLOW ENDS WITH THE LAB. As this component's state it went when the Lab unmounted;
      kept in a module it would outlive the page and go on telling the leader */
   useEffect(() => () => follows.set(null), [])
-  // and a link clicked while the Lab is already open changes only the hash
+  /* ⚠️ A LINK THAT NAMES A TOY BRINGS IT TO YOU. Every toy is a button above the toy, so on a
+     1280×800 window the toy itself began 788 px down (25 Dec): a link to Chess, or a friend's
+     challenge, opened on 133 buttons with the whole board below the fold. The page goes past them
+     and does not fold them away: Back and Forward between two toys put the page back by how far down
+     it was, and a page of another height would be put back somewhere else.
+     Only for a link: a toy picked from the buttons leaves you at the buttons. And not in a canvas
+     window, where scrolling to a thing scrolls the canvas round the window as well, and took every
+     window's title bar off the top of it for good. */
+  const line = useRef<HTMLParagraphElement>(null)
+  const settling = useRef<(() => void) | null>(null)
+  /** what the focus was left on when a toy was brought, and what it was on before */
+  const landed = useRef<Element | null>(null)
+  const pressedFrom = useRef<Element | null>(null)
+  const bringToy = useCallback(() => {
+    const to = line.current
+    if (!to || to.closest('.cz-body')) return
+    settling.current?.()
+    /* ⚠️ AND THE FOCUS GOES WHERE THE PAGE GOES. Left on the link, it is off the top of the screen,
+       and the next Tab scrolls the page all the way back up to it. On the row at the top, Tab goes on
+       into the toy. Only from the Lab's own controls, a link to a toy wherever it is, or the page App
+       focuses when it changes section: never out of the toy, and never when nothing had it, where a
+       browser may ring the row for somebody who has not touched a key. */
+    const had = document.activeElement
+    landed.current =
+      had &&
+      had !== document.body &&
+      !had.closest('.lab-toy') &&
+      (had.contains(to) || had.closest('.lab, a[href*="#lab"]'))
+        ? had
+        : null
+    /* and kept there while the page is still arriving: the whole page, because the toy below the
+       line is what makes it tall enough to scroll that far (src/lab/bring.ts). Which row goes to the
+       top can change as it does, when a match answers with its bar, and the focus goes along for as
+       long as nobody has moved it */
+    settling.current = bring(
+      () => {
+        const row = topRow(to, toy.current)
+        if (landed.current && landed.current === document.activeElement) {
+          if (!row.hasAttribute('tabindex')) row.tabIndex = -1
+          row.focus(STAY_PUT)
+          landed.current = document.activeElement
+        }
+        return row
+      },
+      'auto',
+      document.body,
+    )
+  }, [])
+  useEffect(() => () => settling.current?.(), [])
+  /* the links followed since the Lab opened, and the one it opened on if it named a toy, or 0 for a
+     place you came back to. Read while first rendering, because an effect below writes the toy into a
+     plain #lab, which would then look like a link that named one */
+  const [link, setLink] = useState(() => (DEMOS.some((d) => d.id === askedFor()) ? 1 : 0))
+  /* once the toy it names has been drawn, and a frame later, because App puts a section it changes to
+     at the top of the page in its own effect, which runs after this one */
   useEffect(() => {
+    if (!link) return
+    const f = requestAnimationFrame(bringToy)
+    return () => cancelAnimationFrame(f)
+  }, [link, bringToy])
+  useEffect(shown, [])
+  // whether the last thing pressed was in the toy: the button that moved you on may have gone since
+  const inToy = useRef(false)
+  // a link clicked while the Lab is already open changes only the hash
+  useEffect(() => {
+    const onClick = (e: MouseEvent) =>
+      void (inToy.current = !!(e.target as Element).closest('.lab-toy'))
     const on = () => {
+      /* whatever this is, the last bring is over. Back does not touch the page the way a finger
+         does, so within two seconds of a link the page was still being kept at that link's toy */
+      settling.current?.()
       const linked = hashParam('demo')
       /* a toy named by a link, the roster's 🧪 or a typed address is a toy YOU chose: it ends a
          follow, exactly as the picker does (a follow's own moves replace the address and fire no
          hashchange) */
       if (linked) follows.set(null)
-      if (linked && DEMOS.some((d) => d.id === linked)) setDemo(linked)
+      const had = document.activeElement
+      if (linked && DEMOS.some((d) => d.id === linked)) {
+        setDemo(linked)
+        /* Back and Forward come through here too, and the browser has just put the page where it
+           was: those show the toy and leave the scroll alone (src/lab/arrival.ts). The focus goes
+           back as well, or it stays on the row a screen below, and Tab takes the page there */
+        if (!askedFor()) {
+          setLink(0)
+          if (had && had === landed.current && pressedFrom.current?.isConnected)
+            (pressedFrom.current as HTMLElement).focus(STAY_PUT)
+        } else if (linked !== demo || !inToy.current) {
+          pressedFrom.current = had
+          setLink((n) => n + 1)
+        }
+        // or it is the toy's own move from one match to the next, Rematch, and you are there already
+      }
+      shown()
     }
+    window.addEventListener('click', onClick, true)
     window.addEventListener('hashchange', on)
-    return () => window.removeEventListener('hashchange', on)
-  }, [])
+    return () => {
+      window.removeEventListener('click', onClick, true)
+      window.removeEventListener('hashchange', on)
+    }
+  }, [demo])
   /* arriving on a plain #lab, the address names the toy on screen too — otherwise a call would
      learn which toy you are on only once you picked another */
   useEffect(() => {
@@ -343,7 +442,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
     return n
   }, [shownDemos])
   return (
-    <div className="lab">
+    <div className="lab" ref={lab} {...keys}>
       {viewer.authed && <YourGames />}
       {/* friends on your call, where each of them is on the board (src/lab/social/TourStrip.tsx) */}
       <TourStrip
@@ -433,7 +532,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
           own line rather than inside it, so 🚌 is read first and ⭐ Featured after */}
       <BusLine />
       {/* focusable, so a bus button that goes away above it hands the focus here, unscrolled */}
-      <p className="lab-line" tabIndex={-1}>
+      <p className="lab-line" tabIndex={-1} ref={line}>
         {currentFlags?.featured && <span className="lab-badge">⭐ Featured</span>}
         {currentFlags?.experiment && <span className="lab-badge">🧪 Rough edges</span>}
         {listsHidden && currentFlags?.hidden && (
