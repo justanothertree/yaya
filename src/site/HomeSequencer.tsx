@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InstrumentId } from '../audio/synth'
 import { onStopAll, withSynth } from './homeSynth'
-import { motionReduced } from '../ui/motion'
+import { useMotionReduced } from '../ui/useMotion'
 
 /**
  * A little sequencer on the front page: a line already playing, that you can add notes to.
@@ -99,7 +99,7 @@ export function HomeSequencer({ onNote }: { onNote?: (n: SeqNote) => void } = {}
   }
   const visible = useRef(false)
 
-  const still = motionReduced()
+  const still = useMotionReduced()
 
   /* ⚠️ A ref, so `play` keeps its empty dependency list and the interval below is never torn
      down and rebuilt just because a parent re-rendered with a new closure. */
@@ -205,6 +205,9 @@ export function HomeSequencer({ onNote }: { onNote?: (n: SeqNote) => void } = {}
       offStop()
       document.removeEventListener('pointerdown', elsewhere, true)
       window.clearInterval(timer)
+      /* ⚠️ AND SAID, or the next run of this effect believes the line is still going and never
+         starts it: Reduce motion switched mid-tune stopped it dead until a press elsewhere. */
+      visible.current = false
       window.clearInterval(poll)
       window.removeEventListener('scroll', check)
       window.removeEventListener('resize', check)

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { motionReduced } from '../ui/motion'
+import { useMotionReduced } from '../ui/useMotion'
 
 /**
  * Atmosphere: the ground behind the page is alive even when nothing is happening.
@@ -69,6 +69,9 @@ export function AmbientBackdrop({
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const sectionRef = useRef(section)
   sectionRef.current = section
+  /* ⚠️ THE HOOK, SO THE SWITCH REACHES A PAGE THAT IS ALREADY OPEN. This was asked once, when the
+     loop below was started, so turning Reduce motion on left the glow drifting until a reload. */
+  const still = useMotionReduced()
   // under reduced motion there's no loop to drift the hue, so a section change repaints
   // the still frame directly
   const repaintStill = useRef<(() => void) | null>(null)
@@ -94,7 +97,7 @@ export function AmbientBackdrop({
      */
     const coarse =
       window.matchMedia('(hover: none) and (pointer: coarse)').matches || innerWidth < 820
-    const reduced = motionReduced() || coarse
+    const reduced = still || coarse
     let raf = 0
     let frame = 0
     let running = true
@@ -117,11 +120,6 @@ export function AmbientBackdrop({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
     size()
-    let ro: ResizeObserver | null = null
-    if (parent && typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => size())
-      ro.observe(parent)
-    }
 
     /**
      * ⚠️ READ EVERY PAINTED FRAME, AND MEASURED RATHER THAN CACHED. This looks like the obvious
@@ -220,11 +218,17 @@ export function AmbientBackdrop({
         my = e.clientY / innerHeight
       }
     }
+    /* sizing a canvas empties it, and a still one has no next frame coming to fill it again */
     const onResize = () => {
       size()
       if (reduced) paint()
     }
     window.addEventListener('resize', onResize)
+    let ro: ResizeObserver | null = null
+    if (parent && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(onResize)
+      ro.observe(parent)
+    }
 
     if (reduced) {
       // still coloured, just still: one paint, no loop, no cursor tracking
@@ -249,7 +253,7 @@ export function AmbientBackdrop({
     }
     // theme in deps: the CSS vars it reads change with the theme, and reduced-motion's
     // single paint would otherwise keep the old ground
-  }, [enabled, theme, inline])
+  }, [enabled, theme, inline, still])
 
   if (!enabled || typeof document === 'undefined') return null
   if (inline)

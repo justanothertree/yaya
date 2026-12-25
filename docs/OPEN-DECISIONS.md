@@ -2934,3 +2934,33 @@ empty box. One console line is written for each picture that failed, seven on th
   two beside it: 175px against 160px at 920 wide. The four switches are 36px tall for a finger,
   and their sheet grows to hold them instead of cutting them off, which is the lesser of the two.
   With a mouse the three are level.
+
+---
+
+## 58. Playtest catches: the pen, Reduce motion, Snake, Appearance, Profile (25 Dec 2026)
+
+### 58a. A hand resting on the paper — default taken
+
+In Paint, while a pen is on the paper every touch is taken for the hand holding it and does nothing,
+until all of it has been lifted. A touch within half a second of the pen is the hand as well. So with
+a pen in use you cannot pinch to zoom until the pen has been away for half a second. Fingers with no
+pen about draw and pinch as before.
+
+### 58b. A picture that draws itself on a profile — default taken
+
+It starts from its first stroke, which on Evan's page was often one that cannot be seen: three of the
+four pictures watched showed an empty card for 2 to 3 of their 7 seconds. The finished picture now
+shows faintly underneath while it draws. The other choice was to start with the finished picture and
+draw it again afterwards, which still leaves an empty card in the middle.
+
+### 58c. The footer on a page with almost nothing on it — default taken for Profile only
+
+A profile with one sentence on it had the footer straight under the sentence, near the top of the
+window. It is at the bottom of the window there now. **Open:** Ratings with nothing in it has the
+same gap, and other short pages will too. Do you want the footer at the bottom of the window on every
+page?
+
+### 58d. Already right, so nothing changed
+
+"Surprise me" and "Page" do not overlap in the profile editor (measured at 1280 and 360 wide), and
+Snake's messages already sit below the nav. Both were fixed on main after the playtest.
