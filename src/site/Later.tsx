@@ -4,8 +4,8 @@ import { useDeferredValue, type ReactNode } from 'react'
  * What is under the first screen, drawn a moment after it.
  *
  * ⚠️ WHY THE PAGE IS DRAWN IN TWO GOES. A browser shows nothing until it has styled and laid out
- * everything it was handed, and this page is long: everything here to play with, each with its
- * write-up. Handed over whole, a phone worked out where the last of it belonged before it showed
+ * everything it was handed, and this page is long: everything here to play with, and the
+ * write-ups. Handed over whole, a phone worked out where the last of it belonged before it showed
  * the heading. So the top is drawn and shown, and the rest follows while that is being read.
  * docs/2026-12-22-landing-front-door.md has what it was worth on a slow phone.
  *

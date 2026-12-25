@@ -16,7 +16,14 @@ export interface Project {
   /** Informational write-up, one entry per paragraph. */
   blurb: string[]
   highlights: string[]
-  links: { href: string; label: string; external?: boolean; primary?: boolean }[]
+  links: {
+    href: string
+    label: string
+    external?: boolean
+    primary?: boolean
+    /** a door that is only what it says it is for somebody signed out */
+    visitors?: boolean
+  }[]
   accent: string
 }
 
@@ -103,7 +110,16 @@ export const projects: Project[] = [
       'Everyone sees only their own share',
       'Tracks how far ahead or behind schedule each account is',
     ],
-    links: [{ href: '#investments', label: 'Try the demo', primary: true }],
+    /* ⚠️ NOT "TRY THE DEMO". The very next thing on the page is "Nothing here is a demo of something
+       else; every one of them is a thing somebody actually uses", and on a phone the two are on the
+       screen together. That sentence is right and so was the button; it was one word for two
+       things (found in review, 25 Dec 2026).
+
+       ⚠️ AND FOR VISITORS ONLY. Signed in, the room behind it is the family's own fund, and a
+       member who is not in it is sent straight back Home: a button that does nothing. */
+    links: [
+      { href: '#investments', label: 'See it with sample numbers', primary: true, visitors: true },
+    ],
   },
 ]
 
@@ -130,7 +146,7 @@ export const skills: { group: string; items: string[] }[] = [
  */
 export const SKILL_NOTES: Record<string, string> = {
   /* "most pages": the feed, the planner and the pictures do not open in windows, and a phone has
-     no canvas mode at all (the switch says "Not on this page" where it cannot) */
+     no canvas mode at all (the switch is greyed out where it cannot) */
   'React 19':
     'The whole site is one app. The parts leaning hardest on it are the profile editor — blocks picked up, dropped and saved as you arrange them — and the canvas mode that turns most pages into floating windows.',
   /* "nearly" and "in the app", because the note above says the reader can go and look. The Lab's

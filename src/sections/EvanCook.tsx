@@ -1,7 +1,7 @@
 // The unified "Evan Cook" page — portfolio-first public face that merges the old
-// Home, Projects, and Resume sections. Each project has a click-through slideshow
-// of slides (real screenshots when present, themed poster tiles otherwise) plus an
-// informational write-up. Résumé content folds in as About / Skills, with a PDF link.
+// Home, Projects, and Resume sections. What can be shown running is shown running, with
+// its write-up folded up under it; what cannot is a write-up on its own. Résumé content
+// folds in as About / Skills, and the Résumé button prints the page.
 import { useId, useState, type ReactNode } from 'react'
 import { site } from '../config/site'
 import { DEMOS_LEAD, GROUPS, TRY_THESE, type Invite } from '../site/tryThese'
@@ -223,10 +223,10 @@ function AboutMe() {
       {/* ⚠️ Keyed on the question, so React replaces the answer rather than editing the old one
           in place — which is what lets it fade in and makes the switch legible instead of the text
           silently becoming different text. */}
-      {/* ⚠️ ONE PANEL FOR THREE QUESTIONS, so its id is fixed and the label follows the open
+      {/* ⚠️ ONE PANEL FOR ALL THE QUESTIONS, so its id is fixed and the label follows the open
           tab. `key` replaces the element on every switch, which is what makes the answer fade in
           rather than silently become different text — an id that moved with it would have to be
-          chased by three `aria-controls` for no gain. */}
+          chased by every `aria-controls` for no gain. */}
       <div
         className="about-a"
         key={thread.q}
@@ -267,7 +267,6 @@ function AboutMe() {
  */
 function SkillsCard() {
   const [open, setOpen] = useState<string | null>(null)
-  const note = open ? SKILL_NOTES[open] : null
   return (
     <div className="card skills-card">
       <h2 className="section-title" style={{ marginBottom: '0.15rem' }}>
@@ -291,31 +290,48 @@ function SkillsCard() {
                 </button>
               ))}
             </div>
+            {/* ⚠️ THE BOX IS ALWAYS HERE AND ONLY ITS CONTENTS COME AND GO. The note is the whole
+                answer to pressing a chip, and a screen reader said "pressed" and nothing else. A
+                live region is only listened to if it was on the page before it changed, so the
+                region is mounted empty and the note arrives inside it.
+
+                ⚠️ AND IT IS UNDER ITS OWN ROW OF CHIPS. There was one box, after all sixteen, and
+                on a phone 640 tall "React 19" turned green and nothing else on the screen changed:
+                its note had opened 278px further down, at the bottom bar or past it. Scrolling to
+                it was tried instead, and it threw the page by as much as 341px under the finger
+                (both measured in review, 25 Dec 2026). */}
+            <div aria-live="polite">
+              {/* ⚠️ Keyed on the chip, so React replaces the paragraph rather than editing the old
+                  one in place — which is what lets it fade in, and makes the change legible instead
+                  of the text silently becoming different text. */}
+              {open && s.items.includes(open) && (
+                <p className="muted skill-note" key={open}>
+                  <strong>{open}</strong> — {SKILL_NOTES[open]}
+                </p>
+              )}
+            </div>
           </div>
         ))}
-      </div>
-      {/* ⚠️ THE BOX IS ALWAYS HERE AND ONLY ITS CONTENTS COME AND GO. The note is the whole
-          answer to pressing a chip, and it appears after all sixteen of them: a screen reader
-          said "pressed" and nothing else, and the sentence was sixteen stops away. A live region
-          is only listened to if it was on the page before it changed, so the region is mounted
-          empty and the note arrives inside it. */}
-      <div aria-live="polite">
-        {/* ⚠️ Keyed on the chip, so React replaces the paragraph rather than editing the old one
-            in place — which is what lets it fade in, and makes the change legible instead of the
-            text silently becoming different text. */}
-        {note && (
-          <p className="muted skill-note" key={open}>
-            <strong>{open}</strong> — {note}
-          </p>
-        )}
       </div>
     </div>
   )
 }
 
-function ProjectNotes({ id, inline = false }: { id: string; inline?: boolean }) {
+function ProjectNotes({
+  id,
+  inline = false,
+  title: Title = 'h4',
+  authed = false,
+}: {
+  id: string
+  inline?: boolean
+  /** what its name is when it stands alone: a window of canvas mode is not under anything */
+  title?: 'h2' | 'h4'
+  authed?: boolean
+}) {
   const project = projects.find((p) => p.id === id)
   if (!project) return null
+  const links = project.links.filter((l) => !(authed && l.visitors))
   const body = (
     <div className="demo-notes-body" style={{ borderLeft: `3px solid ${project.accent}` }}>
       {project.blurb.map((para, i) => (
@@ -340,14 +356,18 @@ function ProjectNotes({ id, inline = false }: { id: string; inline?: boolean }) 
       {/**
        * ⚠️ THE INTERNAL ONES USED TO BE THROWN AWAY. This filtered to `external`, so every
        * link pointing into the site was dead data that nothing could ever render — and one of them
-       * mattered: Dollar-a-Day's "Try the demo". That demo exists, works signed out and is plainly
-       * labelled sample data, and the only project write-up with no demo above it was the one
-       * quietly hiding the way in. Its room is not in the nav either, so this was the single route
-       * a reader had.
+       * mattered: the way into Dollar-a-Day. Its sample fund exists, works signed out and says
+       * plainly that it is one, and the only project write-up with no demo above it was the one
+       * quietly hiding the door.
+       *
+       * ⚠️ AND A LINK IS LEFT TO BE ONE. Every door on this page used to take its own press, stop
+       * the browser and set the hash by hand, which is what the browser was about to do. What that
+       * added was that Ctrl and a press, Cmd and a press, or Shift and a press opened the room here,
+       * over the page, when they had asked for a tab of its own (found in review, 25 Dec 2026).
        */}
-      {project.links.length > 0 && (
+      {links.length > 0 && (
         <p className="demo-links">
-          {project.links.map((l) =>
+          {links.map((l) =>
             l.external ? (
               <a
                 key={l.href}
@@ -359,15 +379,7 @@ function ProjectNotes({ id, inline = false }: { id: string; inline?: boolean }) 
                 {l.label} ↗
               </a>
             ) : (
-              <a
-                key={l.href}
-                className="btn btn-ghost"
-                href={l.href}
-                onClick={(e) => {
-                  e.preventDefault()
-                  window.location.hash = l.href.replace(/^#/, '')
-                }}
-              >
+              <a key={l.href} className="btn btn-ghost" href={l.href}>
                 {l.label} →
               </a>
             ),
@@ -377,14 +389,12 @@ function ProjectNotes({ id, inline = false }: { id: string; inline?: boolean }) 
     </div>
   )
 
-  const head = (
-    <>
-      <strong>{project.title}</strong>{' '}
-      <span className="muted">
-        {STATUS_LABEL[project.status]}
-        {project.period ? ` · ${project.period}` : ''}
-      </span>
-    </>
+  const name = <strong>{project.title}</strong>
+  const status = (
+    <span className="muted">
+      {STATUS_LABEL[project.status]}
+      {project.period ? ` · ${project.period}` : ''}
+    </span>
   )
 
   /**
@@ -400,11 +410,18 @@ function ProjectNotes({ id, inline = false }: { id: string; inline?: boolean }) 
    * So a write-up with nothing above it is not folded at all — it is a titled block that says
    * what it is. Only the ones attached to something visible stay a disclosure, and those NAME the
    * thing now rather than saying "it".
+   *
+   * ⚠️ AND ITS NAME IS A HEADING, where the folded one's is a line of text: that one sits under a
+   * demo whose own name is the heading for both. The name alone. With the rest of its line in it,
+   * somebody going through the headings by ear heard "Dollar-a-Day Building", which is the name of
+   * a building (found in review, 25 Dec 2026).
    */
   if (inline) {
     return (
       <article className="demo-solo">
-        <p className="demo-notes-head">{head}</p>
+        <div className="demo-notes-head">
+          <Title>{name}</Title> {status}
+        </div>
         <p className="demo-solo-tagline">{project.tagline}</p>
         {body}
       </article>
@@ -414,7 +431,9 @@ function ProjectNotes({ id, inline = false }: { id: string; inline?: boolean }) 
   return (
     <details className="demo-notes">
       <summary>What went into {project.title}</summary>
-      <p className="demo-notes-head">{head}</p>
+      <p className="demo-notes-head">
+        {name} {status}
+      </p>
       {body}
     </details>
   )
@@ -442,15 +461,10 @@ const TAB_ICON: Record<string, string> = Object.fromEntries(PLACES.map((p) => [p
  * it are free ("Make a minion in"), which is also what keeps two doors into one room apart.
  */
 function RoomDoor({ door, preview = false }: { door: Door; preview?: boolean }) {
-  const go = (e: { preventDefault: () => void }) => {
-    e.preventDefault()
-    /* the whole target, not just the room — these doors carry ?make= and ?play= */
-    window.location.hash = door.href.replace(/^#/, '')
-  }
   return (
     <p className="demo-foot">
       {preview && <span className="demo-preview">preview</span>}
-      <a className="demo-go" href={door.href} onClick={go}>
+      <a className="demo-go" href={door.href}>
         {door.say}{' '}
         <span aria-hidden className="demo-go-ic">
           {TAB_ICON[door.room]}
@@ -588,11 +602,16 @@ function LabFeature() {
  *
  * The snake's line says it is playing itself. For somebody who asked for less motion it holds
  * still until it is pressed (HomeSnake), so they are told that and not the other. The profile's
- * says four looks are cycling, and for them the picture is one look (TileArt, ProfileArt).
+ * says four looks are cycling, and for them the picture is one look (TileArt, ProfileArt). And two
+ * rooms that are a sandbox to a visitor are the real thing to a member, who is told so.
  */
-function DemoLine({ t }: { t: Invite }) {
+function DemoLine({ t, authed }: { t: Invite; authed: boolean }) {
   const still = useMotionReduced()
-  return <p className="muted demo-line">{(still && t.lineStill) || t.line}</p>
+  return (
+    <p className="muted demo-line">
+      {(authed && t.lineMember) || (still && t.lineStill) || t.line}
+    </p>
+  )
 }
 
 function DemoArt({ t }: { t: Invite }) {
@@ -623,16 +642,10 @@ function DemoArt({ t }: { t: Invite }) {
  * under Play ▾ on the desktop strip, on the launcher's tile on a phone — without this page.
  */
 function DemoFoot({ t }: { t: Invite }) {
-  const href = t.href ?? `#${t.id}`
-  const go = (e: { preventDefault: () => void }) => {
-    e.preventDefault()
-    /* the whole target, not just the room — the profile invitation carries ?demo=1 */
-    window.location.hash = href.replace(/^#/, '')
-  }
   return (
     <p className="demo-foot">
       <span className="demo-preview">preview</span>
-      <a className="demo-go" href={href} onClick={go}>
+      <a className="demo-go" href={t.href ?? `#${t.id}`}>
         Open{' '}
         <span aria-hidden className="demo-go-ic">
           {t.icon}
@@ -695,15 +708,20 @@ function Built({ authed }: { authed: boolean }) {
                   <div className="demo-art">
                     <DemoArt t={t} />
                   </div>
-                  <p className="demo-title">
+                  {/* ⚠️ A HEADING, because that is how a page is skimmed without looking at it. The
+                      three steps above were headings and these were bold text, so the list a screen
+                      reader makes of the page said "On your own", "With other people" and nothing of
+                      what is under them: no pad, no Snake, no workout board (found in review,
+                      25 Dec 2026). */}
+                  <h4 className="demo-title">
                     <span aria-hidden className="demo-ic">
                       {t.icon}
                     </span>
                     <strong>{t.title}</strong>
-                  </p>
-                  <DemoLine t={t} />
+                  </h4>
+                  <DemoLine t={t} authed={authed} />
                   <DemoFoot t={t} />
-                  {t.project && <ProjectNotes id={t.project} />}
+                  {t.project && <ProjectNotes id={t.project} authed={authed} />}
                 </div>
               ))}
             </div>
@@ -719,8 +737,8 @@ function Built({ authed }: { authed: boolean }) {
        * ⚠️ AND THE REASON GIVEN WAS WRONG. It said "you would need an account", which was only
        * ever true of the Circuit — and not even of that: signed out, the Circuit wires a
        * localStorage sandbox seeded from publicSeed and renders with `demo={!authed}`, so a visitor
-       * gets real numbers to drag about that never leave their browser. The one project genuinely
-       * left is Dollar-a-Day, and the reason is not accounts, it is that faking money is dishonest.
+       * gets a board to mess with that never leaves their browser. The one project genuinely left
+       * is Dollar-a-Day, and the reason is not accounts, it is that faking money is dishonest.
        */}
       {leftovers.length > 0 && (
         <div className="demo-run">
@@ -728,7 +746,7 @@ function Built({ authed }: { authed: boolean }) {
           <p className="muted demo-run-lead">Written up rather than shown live.</p>
           <div className="demo-solos">
             {leftovers.map((o) => (
-              <ProjectNotes key={o.id} id={o.id} inline />
+              <ProjectNotes key={o.id} id={o.id} inline authed={authed} />
             ))}
           </div>
         </div>
@@ -785,14 +803,7 @@ function Ending() {
         {HOME.close.heading}
       </h2>
       <p className="muted home-end-line">{HOME.close.line}</p>
-      <a
-        className="btn home-end-go"
-        href={HOME.close.action.href}
-        onClick={(e) => {
-          e.preventDefault()
-          window.location.hash = HOME.close.action.href.replace(/^#/, '')
-        }}
-      >
+      <a className="btn home-end-go" href={HOME.close.action.href}>
         {HOME.close.action.label}
       </a>
     </section>
@@ -839,7 +850,8 @@ export function homePanes(): HomePane[] {
     ...projects.map((p) => ({
       id: `home:proj:${p.id}`,
       title: p.title,
-      node: <ProjectNotes id={p.id} inline />,
+      /* a window of its own, so its name stands beside About me and Skills and not under them */
+      node: <ProjectNotes id={p.id} inline title="h2" />,
     })),
   ]
 }

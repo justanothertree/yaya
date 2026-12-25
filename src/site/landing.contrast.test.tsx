@@ -26,11 +26,13 @@
  * docs/2026-12-22-landing-front-door.md has the run.
  */
 import { cleanup, render } from '@testing-library/react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { EvanCook } from '../sections/EvanCook'
 import siteCss from '../index.css?raw'
 import { picturesFetched } from './__fixtures__/pictures'
 import landingCss from './landing.css?raw'
+import { TileArt } from './TileArt'
 import { isLight, onLightPage, padInk, SNAKE_ON_DARK, SNAKE_ON_LIGHT, snakePaint } from './toyInk'
 
 type Rgb = [number, number, number]
@@ -590,6 +592,134 @@ describe.each(THEMES)('what the two drawn toys paint with, in the %s theme', (th
   })
 })
 
+/* ── the little profile page on its tile ─────────────────────────────────────────────────── */
+
+describe.each(THEMES)('the four pages drawn on "See a profile page", in the %s theme', (theme) => {
+  /* ⚠️ THE COLOURS ARE READ FROM THE MARKUP REACT WRITES. They are each person's own hue mixed with
+     the theme's text colour, set on the element itself, and happy-dom drops a `color` that is a
+     mix: asked of the page, all four scores would come back with no colour at all. */
+  const markup = renderToStaticMarkup(<TileArt kind="profile" />)
+  const inlineOn = (className: string, property: string) =>
+    [...markup.matchAll(new RegExp(`class="${className}" style="${property}:([^";]+)"`, 'g'))].map(
+      (m) => m[1],
+    )
+  /** what a block is painted on: the page, the picture's wash over it, and the block's over that */
+  function blocks(d: Door) {
+    const washOf = (selector: string) =>
+      colour(getComputedStyle(d.container.querySelector(selector)!).backgroundColor)
+    const [frame, block] = ['.hag-art-profile', '.hag-mini-block'].map(washOf)
+    for (const wash of [frame, block]) expect(wash[3]).toBeGreaterThan(0)
+    const framed = grounds(d).map((g) => over(frame, g))
+    return { framed, blocks: framed.map((f) => over(block, f)) }
+  }
+
+  it('writes each score, and each song’s play mark, so that it reads on its block', () => {
+    /* ⚠️ BO'S SCORE WAS NOT THERE. The hues were set at one lightness, picked on the dark page, and
+       on the light one Bo's came out lime on grey at 1.01:1 (measured in review, 25 Dec 2026). */
+    const d = door(theme)
+    const scores = inlineOn('hag-mini-row is-num', 'color')
+    const marks = inlineOn('hag-mini-play', 'border-left-color')
+    expect(scores.length).toBe(4)
+    expect(marks.length).toBe(4)
+    /* four people, four colours */
+    expect(new Set(scores).size).toBe(4)
+    const { blocks: backs } = blocks(d)
+    for (const ink of [...scores, ...marks])
+      expect(worstOn(solid(d.fill(ink)), backs), ink).toBeGreaterThanOrEqual(SMALL_TEXT)
+  })
+
+  it('writes the names, and what is under them, to read on the page they are on', () => {
+    const d = door(theme)
+    const { framed, blocks: backs } = blocks(d)
+    const inkOf = (selector: string) =>
+      solid(colour(getComputedStyle(d.container.querySelector(selector)!).color))
+    expect(worstOn(inkOf('.hag-mini-name'), framed)).toBeGreaterThanOrEqual(SMALL_TEXT)
+    expect(worstOn(inkOf('.hag-mini-sub'), framed)).toBeGreaterThanOrEqual(SMALL_TEXT)
+    expect(worstOn(inkOf('.hag-mini-tag'), backs)).toBeGreaterThanOrEqual(SMALL_TEXT)
+  })
+})
+
+describe('how a page is laid out in that picture', () => {
+  /** what index.css says under exactly this selector */
+  const said = (selector: string) => {
+    const found = [...SITE.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => atCommas(m[1]).includes(selector))
+      .map((m) => m[2])
+    if (!found.length) throw new Error(`index.css has no rule for ${selector}`)
+    return found.join(';')
+  }
+  const rem = (value: string) => {
+    const m = /^(-?[\d.]+)rem$/.exec(value)
+    if (!m) throw new Error(`not in rem: ${value}`)
+    return Number(m[1])
+  }
+
+  it('keeps the name off the banner, whose colours are not its own', () => {
+    /* ⚠️ IT LAY HALF ON IT. The name is in the theme's text colour and the banner is in its owner's,
+       so the top half of "Ada" went dark on dark in the light theme and "Bo" white on lime in the
+       dark one. The two lines are pinned by the bottom of the banner, so what is asked is whether
+       they hang far enough below it to be clear of it, line heights and gap included. */
+    const who = said('.hag-mini-who')
+    const line = Number(valueOf(who, 'line-height'))
+    const tall =
+      line * rem(valueOf(said('.hag-mini-name'), 'font-size')) +
+      rem(valueOf(who, 'gap')) +
+      line * rem(valueOf(said('.hag-mini-sub'), 'font-size'))
+    expect(tall).toBeGreaterThan(1)
+    const hangs = -rem(valueOf(who, 'bottom'))
+    expect(hangs).toBeGreaterThanOrEqual(tall)
+    /* and what is under the banner starts below both */
+    const [top] = valueOf(said('.hag-mini-blocks'), 'padding').split(' ').map(rem)
+    expect(top).toBeGreaterThanOrEqual(hangs)
+  })
+
+  it('takes from the banner, and not off the foot of the blocks, when the text is larger', () => {
+    /* ⚠️ THE BANNER HAD ITS 46% WHATEVER THE BLOCKS NEEDED. They are made of text and the picture's
+       height is not, so at 130% they ran past its foot on every screen under 928 wide, and at 820
+       SCORE was cut through (25 Dec 2026). So the row they are in is never shorter than they are,
+       and the banner's may be as short as it has to. */
+    const rows = valueOf(said('.hag-mini'), 'grid-template-rows')
+    const [, banner, least, rest] =
+      /^minmax\(0, (\d+)fr\) minmax\(([\w-]+), (\d+)fr\)$/.exec(rows) ?? []
+    expect(least, rows).toBe('min-content')
+    /* and with the text as it comes, the banner is the 46% of the picture it always was */
+    expect(Number(banner) / (Number(banner) + Number(rest))).toBeCloseTo(0.46, 5)
+    /* the picture hides what runs out of it, which is why this was a cut and not a spill */
+    expect(valueOf(said('.hag-art'), 'overflow')).toBe('hidden')
+  })
+
+  it('gives a song the width to have a waveform in', () => {
+    /* it was 45% of a row that was as wide as what was in it: 45% of nothing, in every browser */
+    const d = door('dark')
+    const [row] = d.container.querySelectorAll('.hag-mini-row')
+    const wave = row.querySelector('.hag-mini-wave')!
+    expect(getComputedStyle(wave).width).toMatch(/^\d+%$/)
+    expect(getComputedStyle(row).width).toBe('100%')
+  })
+})
+
+describe.each(THEMES)('what is painted with a colour of the theme, in the %s theme', (theme) => {
+  it('is given a colour, and not a gradient', () => {
+    /* ⚠️ `--surface` IS A GRADIENT IN EVERY THEME. A shape filled with one is painted black, whatever
+       it was given to fall back on, and a shadow of one is not drawn at all. The middle of the
+       wheel was a black dot on the light page, and nobody's face had the ring round it that sets
+       it off from the banner (looked at in review, 25 Dec 2026). */
+    const d = door(theme)
+    const named = (value: string) => [...value.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1])
+    const shapes = [...d.home.querySelectorAll('[fill], [stroke]')].flatMap((el) =>
+      ['fill', 'stroke'].flatMap((a) => named(el.getAttribute(a) ?? '')),
+    )
+    const shadows = [...`${SITE} ${LANDING}`.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => atCommas(m[1]).some((s) => /^\.(hag|hero|demo|lp|home)-/.test(s)))
+      .flatMap((m) => named(/(?:^|;)\s*box-shadow\s*:\s*([^;]+)/.exec(m[2])?.[1] ?? ''))
+    /* the two that were wrong are here to be asked */
+    expect(shapes).toContain('--panel')
+    expect(shadows).toContain('--panel')
+    for (const name of new Set([...shapes, ...shadows]))
+      expect(() => colour(d.token(name)), name).not.toThrow()
+  })
+})
+
 describe('one page’s paints on the other page', () => {
   /* ⚠️ THE FAULT, KEPT AS A CONTROL. Until 24 Dec 2026 there was one set of paints and it was
      the dark page's. These are that set on the light page, which is what a first visit from a
@@ -740,10 +870,14 @@ describe('the front door on paper', () => {
     }
   })
 
+  /** what this page's sheet takes off paper: what is its own, and what is the app's round it */
+  const APPS = 'html:has(.home-page) '
+  const unprinted = forPrint(LANDING)
+    .filter((r) => /(^|;)\s*display\s*:\s*none\b/.test(r.body))
+    .map((r) => r.selector)
+
   it('prints nothing that can only be pressed in the two features', () => {
-    const gone = forPrint(LANDING)
-      .filter((r) => /(^|;)\s*display\s*:\s*none\b/.test(r.body))
-      .map((r) => r.selector)
+    const gone = unprinted.filter((selector) => !selector.startsWith(APPS))
     const d = door('dark')
     /* the control: each of them is something this page really has */
     expect(gone.length).toBeGreaterThan(0)
@@ -759,6 +893,56 @@ describe('the front door on paper', () => {
     /* but no picture and no door: a link in a saved PDF still opens */
     for (const kept of d.home.querySelectorAll('.lp-feature canvas, .lp-feature a.demo-go'))
       expect(kept.closest(gone.join(', ')), kept.className.toString()).toBeNull()
+  })
+
+  it('leaves the app’s two bars off the sheets: they are fixed, so they would be on every one', () => {
+    /* ⚠️ THE BOTTOM ONE WAS PRINTED. A fixed thing is printed on every sheet there is, and paper is
+       narrower than the 820px that bar stops at: Home, Games, Say hi and Menu across the foot of
+       the first sheet, and a blank band through the words on the rest (printed to a PDF in Chrome,
+       25 Dec 2026). The top one the site takes off paper for every page. */
+    expect(unprinted.filter((selector) => selector.startsWith(APPS))).toEqual([`${APPS}.mnav`])
+    const site = forPrint(SITE).filter((r) => /display\s*:\s*none\b/.test(r.body))
+    expect(site.map((r) => r.selector)).toContain('.nav')
+    /* the control: the bar has a rule that shows it, in the sheet this one has to outrank */
+    const shows = [...SITE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(
+      (m) =>
+        atCommas(m[1]).includes('.mnav') && /(^|;)\s*display\s*:\s*(flex|grid|block)/.test(m[2]),
+    )
+    expect(shows.length).toBeGreaterThan(0)
+    const mine = forPrint(LANDING).find((r) => r.selector === `${APPS}.mnav`)!
+    expect(valueOf(mine.body, 'display')).toBe('none !important')
+  })
+
+  /** what this page's sheet says about exactly this, on paper */
+  const rule = (selector: string) => {
+    const found = forPrint(LANDING).filter((r) => r.selector === selector)
+    expect(found.length, selector).toBe(1)
+    return found[0].body
+  }
+
+  it('lets the three steps run on to the next sheet, and cuts none of them in two', () => {
+    /* a grid is one piece to a printer, and a piece that does not fit is carried over whole: the
+       second sheet had a heading on it and two thirds of nothing (Letter paper, 25 Dec 2026) */
+    expect(valueOf(rule('.home-page .lp-steps'), 'display')).toBe('block')
+    expect(valueOf(rule('.home-page .lp-step'), 'break-inside')).toBe('avoid')
+    /* two classes, so it is obeyed over the one that makes them a grid, wherever that is */
+    expect(outweighs(weight('.home-page .lp-steps'), weight('.lp-steps'))).toBeGreaterThan(0)
+    expect(valueOf(declared('.lp-steps'), 'display')).toBe('grid')
+  })
+
+  it('keeps the goodbye with the way to answer it', () => {
+    /* "Say hello" was alone on the last sheet (Letter paper, 25 Dec 2026) */
+    expect(valueOf(rule('.home-page .home-end'), 'break-inside')).toBe('avoid')
+    expect(door('dark').home.querySelector('.home-end')!.textContent).toContain('Say hello')
+  })
+
+  it('asks for the little profile page to be printed as it is: it is made of backgrounds', () => {
+    /* and a printer leaves those out unless it is asked. What was left was a name, a triangle and
+       a score. */
+    const asks = rule('.home-page .hag-art-profile')
+    for (const property of ['print-color-adjust', '-webkit-print-color-adjust'])
+      expect(valueOf(asks, property)).toBe('exact')
+    expect(door('dark').home.querySelector('.hag-art-profile .hag-mini')).not.toBeNull()
   })
 
   it('whitens the page behind the body as well, for a sheet printed with backgrounds on', () => {

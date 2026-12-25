@@ -228,6 +228,89 @@ describe('every button on the page, dressed by the page and not by the browser',
     expect(solid.length).toBe(5)
     for (const b of solid) expect(line(b), b.textContent ?? '').toBe('1px')
   })
+
+  it('and it is a line nobody sees, on every solid one but the question that is open', () => {
+    /* ⚠️ THE OPEN QUESTION WEARS THE SITE'S RING, which is drawn as a shadow, and this rule takes
+       shadows off. Without the part that steps round it, that question was marked by its colour
+       alone, and no test said so (25 Dec 2026). */
+    const mine = rulesOf(landingCss).filter(
+      (r) => r.selector.startsWith('.home-page .btn') && /box-shadow/.test(r.body),
+    )
+    expect(mine.map((r) => r.selector)).toEqual(['.home-page .btn:not(.btn-ghost):not(.is-on)'])
+    expect(decls(mine[0].body)).toEqual([
+      { prop: 'border', value: '1px solid transparent' },
+      { prop: 'box-shadow', value: 'none' },
+    ])
+    /* and asked of the page: it finds the other four, and not that one */
+    const { solid } = dressed()
+    const open = solid.filter((b) => !b.matches(mine[0].selector))
+    expect(open.map((b) => b.className)).toEqual([expect.stringContaining('about-q')])
+    expect(open[0].classList.contains('is-on')).toBe(true)
+  })
+})
+
+describe('a heading that used to be a line of text', () => {
+  it('looks as it did: none of what a browser does to a heading is left on it', () => {
+    /* a browser makes one bold and larger and gives it margins and a line of its own, and the words
+       in these carry their own weight: "Dollar-a-Day" is bold, and "Building · 2026 — ongoing"
+       goes on after it in the same line and is not */
+    const home = page(1280).container.querySelector('.home-page')!
+    const heads = [...home.querySelectorAll('.demo h4, .demo-solo h4')]
+    expect(heads.length).toBe(6)
+    const all = [...rulesOf(siteCss), ...rulesOf(landingCss)]
+    for (const h of heads) {
+      const said = Object.fromEntries(
+        all
+          .filter((r) =>
+            r.selector.split(',').some((s) => {
+              try {
+                return h.matches(s.trim())
+              } catch {
+                return false /* a selector happy-dom cannot read is not one of this page's */
+              }
+            }),
+          )
+          .flatMap((r) => decls(r.body).map((d) => [d.prop, d.value])),
+      )
+      const name = h.textContent ?? ''
+      expect(said['font-weight'], name).toBe('inherit')
+      expect(said['font-size'], name).toMatch(/^(inherit|1rem)$/)
+      expect(said.margin, name).toBeDefined()
+      if (h.closest('.demo-solo')) expect(said.display, name).toBe('inline')
+    }
+    /* and the line that name is in is the size of a paragraph, as it was while it was one */
+    const sizeOf = (selector: string) =>
+      all
+        .filter((r) => r.selector.split(',').some((s) => s.trim() === selector))
+        .flatMap((r) => decls(r.body))
+        .filter((d) => d.prop === 'font-size')
+        .map((d) => d.value)
+    expect(sizeOf('p').length).toBe(1)
+    expect(sizeOf('.demo-notes-head')).toEqual(sizeOf('p'))
+  })
+})
+
+describe('a key that is down', () => {
+  it('still reaches as far up as it did before it went down', () => {
+    /* ⚠️ IT IS DRAWN LOWER, AND THE FINGER IS WHERE IT WAS. On the top pixel of a key the next
+       movement found nothing there and let go, the key came back up, and the one after struck it
+       again: twenty notes in a second from a finger doing nothing but rest (25 Dec 2026). */
+    const all = rulesOf(siteCss)
+    const lit = decls(all.find((r) => r.selector === '.hero-key.is-down')!.body)
+    const down = /^translateY\((\d+)px\)$/.exec(lit.find((d) => d.prop === 'transform')!.value)
+    expect(down).not.toBeNull()
+    const cover = all.find((r) => r.selector === '.hero-key.is-down::before')
+    expect(cover, 'something to be under the finger').toBeDefined()
+    const has = Object.fromEntries(decls(cover!.body).map((d) => [d.prop, d.value]))
+    /* a box with nothing in it, laid from above the key to its foot */
+    expect(has.content).toBe("''")
+    expect(has.position).toBe('absolute')
+    const [top, ...rest] = has.inset.split(' ')
+    expect(-parseFloat(top)).toBeGreaterThan(Number(down![1]))
+    expect(rest).toEqual(['0', '0'])
+    /* and nothing tells a press to pass through it */
+    expect(has['pointer-events']).toBeUndefined()
+  })
 })
 
 describe('with Windows high contrast on, which throws every fill away', () => {
@@ -277,6 +360,31 @@ describe('the showcase on a wide screen — the control', () => {
     const { ask } = page(1440)
     expect(ask('.home-hero').display).toBe('grid')
     expect(tracks(ask('.home-hero').gridTemplateColumns)).toBe(2)
+  })
+})
+
+describe('the row of buttons, from where the hero’s two columns start', () => {
+  /* ⚠️ THE TWO ICONS DROPPED ONTO A LINE OF THEIR OWN at every width from 992 to 1220, which is
+     most tablets on their side: the column of words is five elevenths of the page, and the three
+     buttons filled it. That they fit now is a browser's to say (nineteen widths, in three of them,
+     25 Dec 2026); what is held is what makes the room. */
+  it.each([992, 1024, 1112, 1180, 1220])(
+    'at %ipx has half the page to stand in, and no gap pushing the icons off',
+    (width) => {
+      const { ask } = page(width)
+      const cols = ask('.home-hero').gridTemplateColumns
+      expect(cols.replace(/\s+/g, '')).toBe('minmax(0,1fr)minmax(0,1fr)')
+      expect(ask('.home-socials').marginLeft).toBe('0px')
+      expect(ask('.home-cta .btn').paddingInline).toBe('0.6rem')
+    },
+  )
+
+  it.each([1225, 1440])('and at %ipx, where it fits as it is, is left as it is', (width) => {
+    const { ask } = page(width)
+    expect(ask('.home-hero').gridTemplateColumns.replace(/\s+/g, '')).toBe(
+      'minmax(0,5fr)minmax(0,6fr)',
+    )
+    expect(ask('.home-socials').marginLeft).not.toBe('0px')
   })
 })
 
@@ -402,8 +510,9 @@ describe('the hero never moves something focusable past something else focusable
   /**
    * ⚠️ A SHORT PHONE KEEPS THE TOY BEFORE THE PARAGRAPH, which is the order this page has had
    * since the keys were found 850px down under a twelve-line paragraph. Measured 24 Dec 2026 with
-   * the paragraph moved up: at 320 wide the keys start 501px down, a pixel above where a
-   * 568-tall screen's bottom bar begins. On these the sentence would cost the toy its place.
+   * the paragraph moved up and the page at its very top: at 320 wide the keys start 501px down,
+   * a pixel above where a 568-tall screen's bottom bar begins. On these the sentence would cost the
+   * toy its place.
    */
   it.each([
     [320, 568],
@@ -612,6 +721,18 @@ describe('what a finger presses is finger-sized at any width', () => {
     /* and the finger's 40 comes later in the sheet, so the floor does not take it away */
     const sizes = [...flat(siteCss).matchAll(/\.demo-notes > summary \{[^}]*?min-height: (\d+)px/g)]
     expect(sizes.map((m) => Number(m[1]))).toEqual([24, 40])
+    /* with its words in the middle: they are pushed there from both sides, since nothing else may
+       place them (the next test has why). Without it they sat 3px from the top and 20 from the
+       bottom at 360 wide (Chrome, 25 Dec 2026). */
+    const finger = inMedia(flat(siteCss)).filter(
+      (r) => r.selector === '.demo-notes > summary' && /coarse/.test(r.media),
+    )
+    expect(finger.map((r) => decls(r.body))).toEqual([
+      [
+        { prop: 'min-height', value: '40px' },
+        { prop: 'padding-block', value: '12px' },
+      ],
+    ])
   })
 
   it('leaves a fold its triangle: nothing takes the marker off "What went into…"', () => {
@@ -710,6 +831,23 @@ describe('landing.css asks a phone for nothing it cannot give', () => {
     for (const a of asked) expect(a.value, a.selector).toBe('pan-y')
   })
 
+  it('and does not answer a finger held on a toy: no menu, and no words picked out', () => {
+    /* "Hold to blow a bubble" asks for the very press a phone answers with both. Whether a phone
+       then keeps quiet is a phone's to say; what is held is that all four are asked about, and
+       that each name is still the name of something on the page. */
+    const held = rules.filter((r) => /-webkit-touch-callout/.test(r.body))
+    expect(held.length).toBe(1)
+    const toys = held[0].selector.split(',').map((s) => s.trim())
+    expect(toys).toEqual(['.hero-keys', '.hag-pad', '.hag-board', '.home-lab-sky'])
+    const { container } = page(360)
+    for (const toy of toys) expect(container.querySelectorAll(toy).length, toy).toBe(1)
+    expect(decls(held[0].body)).toEqual([
+      { prop: '-webkit-touch-callout', value: 'none' },
+      { prop: '-webkit-user-select', value: 'none' },
+      { prop: 'user-select', value: 'none' },
+    ])
+  })
+
   it('lets every grid and flex child shrink: no bare 1fr, which is min-content wide', () => {
     /* `1fr` is `minmax(auto, 1fr)` — a column that cannot be narrower than its longest word or
        its widest picture. `minmax(0, 1fr)` is the one that actually fits the screen. */
@@ -719,6 +857,47 @@ describe('landing.css asks a phone for nothing it cannot give', () => {
           expect(d.value.replace(/minmax\(0,\s*[\d.]+fr\)/g, ''), `${r.selector}`).not.toMatch(
             /\dfr/,
           )
+  })
+})
+
+describe('whatever has the keyboard is not under a bar', () => {
+  /* ⚠️ FROM THE SHEET'S TEXT, because where a browser brings a focused thing to is layout. It was
+     tabbed through, down and back up, in three browsers at three sizes on 25 Dec 2026: 13 of 56
+     stops had been wholly behind the top bar going back up at 1280 by 800, and none were after. */
+  const room = rulesOf(landingCss).filter((r) =>
+    decls(r.body).some((d) => d.prop.startsWith('scroll-margin')),
+  )
+
+  it('gives everything Tab stops at room above and below, for a bar and a bit over', () => {
+    expect(room.length).toBe(1)
+    const home = page(1280).container.querySelector('.home-page')!
+    const stops = [
+      ...home.querySelectorAll('a[href], button, summary, input, select, textarea, [tabindex="0"]'),
+    ]
+    /* the hero's keys, the doors, the switches, the questions, the skills, the two toys… */
+    expect(stops.length).toBeGreaterThan(50)
+    for (const el of stops)
+      expect(el.matches(room[0].selector), el.outerHTML.slice(0, 80)).toBe(true)
+    expect(decls(room[0].body)).toEqual([
+      {
+        prop: 'scroll-margin-block',
+        value: 'calc(var(--nav-h) + 12px) calc(var(--bottom-guard) + var(--dock-h) + 24px)',
+      },
+    ])
+    /* and the four sizes it is made of are ones the site really has: one it did not would make
+       the whole line nothing */
+    for (const size of ['--nav-h', '--bottom-guard', '--dock-h'])
+      expect(siteCss, size).toMatch(new RegExp(`${size}:\\s*[^;]+;`))
+  })
+
+  it('by room round each thing, and not by padding on the page, which would be added to it', () => {
+    /* "See my work" lands its heading at the foot of the bar by a margin of the section's own. With
+       `scroll-padding` on the page as well it stopped 60 to 71px short of it (tried). */
+    for (const css of [siteCss, landingCss])
+      for (const r of rulesOf(css).filter((x) => /(^|,|\s)(html|:root)\b/.test(x.selector)))
+        expect(r.body, r.selector).not.toMatch(/scroll-padding/)
+    const section = page(1280).container.querySelector('#projects-showcase') as HTMLElement
+    expect(section.getAttribute('style')).toMatch(/scroll-margin-top:\s*var\(--nav-h\)/)
   })
 })
 

@@ -152,34 +152,54 @@ describe('index.html: the theme, named before the first paint', () => {
     ) => string
   })()
 
-  type Visitor = { saved: string | null; system: 'light' | 'dark' | 'unknown'; own: string | null }
+  type Visitor = {
+    saved: string | null
+    system: 'light' | 'dark' | 'unknown'
+    own: string | null
+    /** the Text size they chose, how wide their window is, and whether they left it in windows */
+    size?: string | null
+    wide?: number
+    canvas?: string | null
+  }
 
   /** one visitor's browser, as far as the two rules look at it */
   function browser(v: Visitor, refuses = false) {
     const page: Record<string, string> = {}
+    const style: Record<string, string> = {}
     const bar: Record<string, string> = { content: '#0b0f19' }
+    const kept: Record<string, string | null | undefined> = {
+      theme: v.saved,
+      'theme.custom.on': v.own,
+      ui_scale: v.size,
+      canvas_mode_v1: v.canvas,
+    }
     const storage = {
       getItem(key: string) {
         if (refuses) throw new Error('The operation is insecure.')
-        return key === 'theme' ? v.saved : key === 'theme.custom.on' ? v.own : null
+        return kept[key] ?? null
       },
     }
-    const win =
-      v.system === 'unknown'
+    const win = {
+      innerWidth: v.wide ?? 1280,
+      ...(v.system === 'unknown'
         ? {}
         : {
             matchMedia: (q: string) => ({
               matches: q === `(prefers-color-scheme: ${v.system})`,
             }),
-          }
+          }),
+    }
     const doc = {
-      documentElement: { setAttribute: (k: string, val: string) => void (page[k] = val) },
+      documentElement: {
+        setAttribute: (k: string, val: string) => void (page[k] = val),
+        style: { setProperty: (k: string, val: string) => void (style[k] = val) },
+      },
       querySelector: (sel: string) =>
         sel === 'meta[name="theme-color"]'
           ? { setAttribute: (k: string, val: string) => void (bar[k] = val) }
           : null,
     }
-    return { page, bar, storage, win, doc }
+    return { page, style, bar, storage, win, doc }
   }
 
   const run = (b: ReturnType<typeof browser>) =>
@@ -192,8 +212,9 @@ describe('index.html: the theme, named before the first paint', () => {
 
   it('is one small script in the head, ahead of the app', () => {
     expect(early.length).toBe(1)
-    /* small enough to sit in the page itself: it holds up the first paint while it runs */
-    expect(early[0].length).toBeLessThan(900)
+    /* small enough to sit in the page itself: it holds up the first paint while it runs. (1,055
+       characters on 25 Dec 2026, a third of them for the size of the text.) */
+    expect(early[0].length).toBeLessThan(1200)
     expect(html.indexOf(early[0])).toBeLessThan(html.indexOf('src="/src/main.tsx"'))
     /* and what it has to correct is above it, already in the page when it runs */
     expect(html.indexOf('name="theme-color"')).toBeLessThan(html.indexOf(early[0]))
@@ -241,7 +262,101 @@ describe('index.html: the theme, named before the first paint', () => {
       run(b)
       expect(b.page, JSON.stringify(v)).toEqual({})
       expect(b.bar, JSON.stringify(v)).toEqual({ content: '#0b0f19' })
+      /* its colours, that is: they may have chosen a size as well */
+      const large = browser({ ...v, size: '1.3' })
+      run(large)
+      expect(large.style, JSON.stringify(v)).toEqual({ '--ui-scale': '1.3' })
     }
+  })
+
+  describe('and the size somebody asked for their text, for the same reason', () => {
+    /* ⚠️ THE APP SETS IT AFTER IT HAS DRAWN. At 130% on a phone the heading came up at 29.6px and
+       jumped to 38.5 with everything under it, on nearly every visit (in Chrome, 25 Dec 2026).
+       Held the way the theme is: the app's own rule, lifted out of App.tsx and run beside this. */
+    const appSize = (() => {
+      const lift = (what: string, pattern: RegExp) => {
+        const found = pattern.exec(appSource)
+        if (!found)
+          throw new Error(
+            `App.tsx no longer sets ${what} the way this test reads it. index.html sets the size ` +
+              'of the text before the app starts, by a copy of that rule: change the two together.',
+          )
+        return found[1]
+      }
+      const min = lift('its smallest text', /const SCALE_MIN = ([\d.]+)\n/)
+      const max = lift('its largest text', /const SCALE_MAX = ([\d.]+)\n/)
+      const pref = lift('where canvas mode is kept', /const CANVAS_PREF = ('[^']+')/)
+      const size = lift(
+        'the size of the text',
+        /\[uiScale, setUiScale\] = useState<number>\(\(\) => \{([\s\S]*?)\n {2}\}\)/,
+      )
+      const windows = lift(
+        'whether it opens in windows',
+        /\[canvasOpen, setCanvasOpen\] = useState\(\s*\(\) =>([\s\S]*?),\n {2}\)/,
+      )
+      /* and what it does with the two: a page of windows is drawn at the normal size */
+      lift(
+        'the size on the page',
+        /setProperty\(\s*'--ui-scale',\s*(String\(canvasOpen \|\| canvasMounted \? 1 : uiScale\)),?\s*\)/,
+      )
+      return new Function(
+        'localStorage',
+        'window',
+        `const SCALE_MIN = ${min}, SCALE_MAX = ${max}, CANVAS_PREF = ${pref}
+         const uiScale = (() => {${size}
+         })()
+         const canvasOpen = ${windows}
+         return String(canvasOpen ? 1 : uiScale)`,
+      ) as (storage: unknown, win: unknown) => string
+    })()
+
+    /** everybody: any size, on a phone or a desk, with their pages in windows or not */
+    const people: Visitor[] = []
+    for (const size of [null, '1', '0.85', '1.15', '1.3', '9', '0', '-2', '', 'nonsense'])
+      for (const wide of [360, 819, 820, 1280])
+        for (const canvas of [null, '0', '1'])
+          people.push({ saved: null, system: 'dark', own: null, size, wide, canvas })
+
+    it('is a rule the test can read, and one that answers differently for different people', () => {
+      const ask = (v: Partial<Visitor>) => {
+        const b = browser({ saved: null, system: 'dark', own: null, ...v })
+        return appSize(b.storage, b.win)
+      }
+      expect(ask({})).toBe('1')
+      expect(ask({ size: '1.3', wide: 360 })).toBe('1.3')
+      expect(ask({ size: '9', wide: 360 })).toBe('1.3')
+      expect(ask({ size: '1.3', wide: 1280, canvas: '1' })).toBe('1')
+      expect(ask({ size: '1.3', wide: 360, canvas: '1' })).toBe('1.3')
+      /* and the stylesheet does make the size of everything of it, and takes it as 1 unsaid */
+      expect(siteCss).toMatch(/var\(--ui-scale, 1\)/)
+    })
+
+    it('is what the app is about to set, for every one of them', () => {
+      expect(people.length).toBe(120)
+      for (const v of people) {
+        const b = browser(v)
+        run(b)
+        expect(b.style['--ui-scale'] ?? '1', JSON.stringify(v)).toBe(appSize(b.storage, b.win))
+      }
+      /* said outright as well, as the theme is */
+      const large = browser({ saved: null, system: 'light', own: null, size: '1.3', wide: 360 })
+      run(large)
+      expect(large.style).toEqual({ '--ui-scale': '1.3' })
+      expect(large.page).toEqual({ 'data-theme': 'light' })
+    })
+
+    it('and can go wrong without costing the page its theme', () => {
+      const b = browser({ saved: 'light', system: 'dark', own: null, size: '1.3' })
+      /* a page that will not be told a size, whatever the reason */
+      b.doc.documentElement.style = {
+        setProperty: () => {
+          throw new Error('no')
+        },
+      }
+      expect(() => run(b)).not.toThrow()
+      expect(b.page).toEqual({ 'data-theme': 'light' })
+      expect(b.bar).toEqual({ content: '#ffffff' })
+    })
   })
 
   it('turns the phone’s bar light with the page, and only then', () => {
@@ -268,6 +383,7 @@ describe('index.html: the theme, named before the first paint', () => {
       const b = browser(v, true)
       expect(() => run(b), JSON.stringify(v)).not.toThrow()
       expect(b.page).toEqual({})
+      expect(b.style).toEqual({})
       expect(b.bar).toEqual({ content: '#0b0f19' })
     }
   })
@@ -350,6 +466,21 @@ describe('public/404.html: what a mistyped address gets', () => {
     expect(asked.length).toBeGreaterThan(1)
     for (const address of asked) expect(address, address).toMatch(/^\//)
     expect(page).not.toMatch(/url\(/)
+  })
+
+  it('makes that link a thumb tall: it is the one thing on the page to press', () => {
+    const css = (/<style>([\s\S]*?)<\/style>/.exec(page)?.[1] ?? '').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    )
+    const link = /\.lost a \{([^}]*)\}/.exec(css)?.[1] ?? ''
+    /* its box is what is pressed, and a link in a line of text has only the line's */
+    expect(link).toMatch(/display:\s*inline-block/)
+    const pad = Number(/padding:\s*([\d.]+)rem 0;/.exec(link)?.[1])
+    const line = Number(/1rem\/([\d.]+) system-ui/.exec(css)?.[1])
+    /* 16px to a rem here: nothing in this file sets the size of the root */
+    expect(css).not.toMatch(/html \{[^}]*font/)
+    expect((line + 2 * pad) * 16).toBeGreaterThanOrEqual(44)
   })
 
   it('needs no script, and asks not to be listed as a page of the site', () => {

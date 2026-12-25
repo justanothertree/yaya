@@ -40,6 +40,14 @@ export type Invite = {
    * that says its picture is moving needs one (landing.snake.test.tsx reads the page for both).
    */
   lineStill?: string
+  /**
+   * The same sentence for somebody who is signed in, where `line` would not be true for them.
+   *
+   * ⚠️ TWO ROOMS ARE A SANDBOX TO A VISITOR AND THE REAL THING TO A MEMBER. "Nothing you do touches
+   * ours" is the reason a stranger can press anything on the workout board, and said to a friend
+   * who is signed in it is wrong in the direction that matters: what they log there is kept.
+   */
+  lineMember?: string
   /** signed-in only — shown to members, hidden from visitors who could not open it anyway */
   members?: boolean
   /**
@@ -157,7 +165,10 @@ export const TRY_THESE: Invite[] = [
     live: 'scribble',
     icon: '🎨',
     title: 'Draw something',
-    line: 'Drag across it — the ink fades on its own, so there is nothing to ruin. The studio behind it has layers, frames, undo, and room for two people on one canvas.',
+    /* ⚠️ "MEMBERS ON A CALL", because this is said under "No account, no install". It offered
+       "room for two people on one canvas", and in the room that is a call, and Start a call is a
+       page that says calls are for members (pressed signed out in review, 25 Dec 2026). */
+    line: 'Drag across it — the ink fades on its own, so there is nothing to ruin. The studio behind it has layers, frames and undo, and members on a call can draw on the same page.',
   },
   {
     id: 'visualizer',
@@ -237,7 +248,13 @@ export const TRY_THESE: Invite[] = [
      * Signed out, connectCircuit wires a localStorage adapter seeded from publicSeed — Evan's
      * own slice of the board, generated at build time and deliberately NOT importing seed.ts, so
      * the rest of the group's data never reaches the bundle. Circuit then renders with
-     * `demo={!authed}`. You get real numbers to drag about and nothing you do leaves your browser.
+     * `demo={!authed}`, and nothing you do leaves your browser.
+     *
+     * ⚠️ AND IT OPENS ON AN EXAMPLE, NOT ON HIM. The line said "Open it and my real numbers are
+     * there to mess with — log, total, drag it about". The first person on the public board is one
+     * called Example (src/circuit/publicData.ts), so what a visitor met was 40 pushups that are
+     * nobody's; Evan is the button beside it. And nothing on the board can be dragged on a phone
+     * (both pressed in review, 25 Dec 2026).
      *
      * ⚠️ The pool next door is open for the same reason, and it starts EMPTY. This note used to
      * say publicSeed carries 101 titles and 61 reviews. It carries none now, on purpose: a film
@@ -245,7 +262,9 @@ export const TRY_THESE: Invite[] = [
      * (src/circuit/publicSeed.ts, and publicData.ts on why the live fetch has none either). A
      * visitor makes their own pool and it is kept in their browser — see the Ratings line below.
      */
-    line: 'The board my friends and I have used every day for a year. Open it and my real numbers are there to mess with — log, total, drag it about. Nothing you do touches ours.',
+    line: 'The board my friends and I have used every day for a year. It opens on an example to mess with, and my real one is beside it, under my name. Nothing you do touches ours.',
+    lineMember:
+      'The board my friends and I have used every day for a year. You are signed in, so this is the real one: what you log is kept, and it counts.',
   },
   {
     id: 'ratings',
@@ -271,6 +290,10 @@ export const TRY_THESE: Invite[] = [
      * and no column of your own to put a score in (pressed through to the end, signed out).
      */
     line: 'When nobody can decide, everyone throws an option in and it picks one. Start a pool, add a few options and let it choose. No account needed, and your pool stays on your device.',
+    /* a member's pool is kept with their account, for whoever they picked: PoolSheet.tsx asks, and
+       Watchlist.tsx says it back to them in much these words */
+    lineMember:
+      'When nobody can decide, everyone throws an option in and it picks one. Start a pool, say who it is for, and they can add to it and vote.',
   },
   {
     id: 'chat',

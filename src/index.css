@@ -2477,7 +2477,9 @@ h2 {
   }
 }
 p,
-li {
+li,
+/* and a line that cannot be a paragraph, because there is a heading in it (the front page) */
+.demo-notes-head {
   font-size: clamp(0.95rem, 0.9rem + 0.3vw, 1.05rem);
 }
 
@@ -6491,6 +6493,14 @@ button.appearance-slider-val:not(:disabled):focus-visible {
   color: var(--text);
   transform: translateY(2px);
   border-bottom-width: 1px;
+}
+/* ⚠️ AND KEEPS THE TOP EDGE IT HAD, for the finger. A key that is down is drawn 2px lower, so a
+   finger on the very top of it was on nothing: the next movement let the key go, it came back up,
+   and the one after struck it again, twenty times in a second (Chrome, 25 Dec 2026). */
+.hero-key.is-down::before {
+  content: '';
+  position: absolute;
+  inset: -3px 0 0;
 }
 .hero-play-hint {
   margin: 0.7rem 0 0;
@@ -15579,7 +15589,10 @@ a.cz-msg-author:focus-visible {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-rows: 52% 1fr;
+  /* ⚠️ THE BANNER GIVES WAY TO THE BLOCKS. It had its 46% whatever they needed, and they are made of
+     text: at 130% they ran past the foot of the picture on every screen under 928 wide, and SCORE
+     was cut through (820 wide, 25 Dec 2026). At 100% this is the same picture as before. */
+  grid-template-rows: minmax(0, 46fr) minmax(min-content, 54fr);
   opacity: 0;
 }
 /* ⚠️ the FIRST one is visible with no animation running, so a reader who has asked for less
@@ -15598,15 +15611,20 @@ a.cz-msg-author:focus-visible {
   width: 2rem;
   height: 2rem;
   border-radius: 999px;
-  box-shadow: 0 0 0 2px var(--surface, #111);
+  /* --panel and not --surface, which is a gradient, and a gradient is not a colour a shadow can be */
+  box-shadow: 0 0 0 2px var(--panel, #111);
 }
 /* ⚠️ A NAME, NOT A GREY PILL. The pill stood in for a name and made the picture unreadable:
    a gradient with a dot and a rectangle under it is not recognisable as a person's page to anybody
-   who has not already seen one. */
+   who has not already seen one.
+   ⚠️ UNDER THE BANNER, NOT ACROSS ITS EDGE. The name is in the page's own text colour and it lay
+   half on the banner, whose colours are its owner's: in the light theme the tops of three of the
+   four were dark on dark (1.2 to 2.5:1), and in the dark one it was the fourth, white on a lime
+   stripe (1.3:1; measured in review, 25 Dec 2026). A name on a real page is clear of the banner. */
 .hag-mini-who {
   position: absolute;
   left: 3.1rem;
-  bottom: -1.15rem;
+  bottom: -1.75rem;
   display: flex;
   flex-direction: column;
   gap: 0.05rem;
@@ -15626,7 +15644,7 @@ a.cz-msg-author:focus-visible {
   display: grid;
   grid-template-columns: 1.4fr 1fr 0.9fr;
   gap: 0.45rem;
-  padding: 1.6rem 0.7rem 0.6rem;
+  padding: 2.05rem 0.7rem 0.55rem;
 }
 .hag-mini-block {
   display: flex;
@@ -15662,6 +15680,12 @@ a.cz-msg-author:focus-visible {
   border-top: 0.34rem solid transparent;
   border-bottom: 0.34rem solid transparent;
   border-left: 0.52rem solid currentColor;
+}
+/* ⚠️ THE ROW HAS TO HAVE A WIDTH FOR THE WAVEFORM TO BE A PART OF. The row was as wide as what was
+   in it, so 45% of it was 45% of nothing: the waveform was 0px wide in every browser and theme,
+   and a song was a small triangle on its own (measured in review, 25 Dec 2026). */
+.hag-mini-block:first-child .hag-mini-row {
+  width: 100%;
 }
 .hag-mini-wave {
   width: 45%;
@@ -16444,6 +16468,8 @@ a.cz-msg-author:focus-visible {
   gap: 0.4rem;
   margin: 0.55rem 0 0.15rem;
   font-size: 1rem;
+  /* it is a heading, and the words in it carry their own weight: see .demo-notes-head */
+  font-weight: inherit;
 }
 .demo-ic {
   font-size: 1.05rem;
@@ -16536,8 +16562,19 @@ a.cz-msg-author:focus-visible {
   font-size: 0.85rem;
   line-height: 1.55;
 }
+/* ⚠️ A HEADING THAT LOOKS AS IT DID WHEN IT WAS A LINE OF TEXT. A browser gives a heading a weight
+   and margins of its own, and in this one only the project's name is bold: what follows it, whether
+   it is live and since when, is not. */
 .demo-notes-head {
   margin: 0 0 0.4rem;
+}
+/* the name alone is the heading, in the line it was always in, and the words carry their own weight */
+.demo-notes-head > h2,
+.demo-notes-head > h4 {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
 }
 .demo-notes-body ul {
   margin: 0.3rem 0 0.6rem;

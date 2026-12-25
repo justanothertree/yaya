@@ -32,9 +32,10 @@ html:has(.home-page) {
    footer came up under the hero, on the first screen, and was then pushed away.
 
    ⚠️ AS LONG AS WHAT IS COMING, OR LONGER. It was one screen, and that broke Back. Firefox puts a
-   returning visitor where they were, in that same moment, and a page that ends sooner can only be
-   scrolled to its end: somebody who had been at 2600 landed at 913 (six tries at 1280 wide, five of
-   them so, 25 Dec 2026). What is coming measured 3823 to 6210 at sixteen widths from 300 to 1920.
+   visitor back where they were, if the room they looked into was no taller than the window, and does
+   it in that same moment. A page that ends sooner can only be scrolled to its end: somebody who had
+   been at 2600 landed at 913 (six tries at 1280 wide, five of them so, 25 Dec 2026). What is coming
+   measured 3823 to 6210 at sixteen widths from 300 to 1920.
    Too short is a visitor put in the wrong place; too long is a scrollbar, for a tenth of a
    second. */
 .home-page .home-wait {
@@ -86,6 +87,34 @@ html:has(.home-page) {
    twice outweighs any one-class rule wherever it is written. */
 .home-page.home-page :focus-visible {
   outline-color: var(--lp-ink);
+}
+
+/* ⚠️ AND WHATEVER HAS THE KEYBOARD IS NOT UNDER A BAR. The browser brings a focused thing just
+   inside the window, and two strips of the window are covered: by the top bar, and by the bottom
+   one on anything under 820 wide. Going back up the page with Shift and Tab at 1280 by 800, 13 of
+   its 56 stops were wholly behind the top bar, most of them the hero's keys, one after another. In
+   a window of 640 by 400, which is that laptop zoomed to 200%, 14 were behind the bottom bar on the
+   way down (Chrome, measured in review, 25 Dec 2026). The ring was drawn and nobody could see it.
+
+   ⚠️ ROOM ROUND THE THING, NOT PADDING ON THE PAGE. `scroll-padding` on <html> does the same for
+   Tab, and is added to the room the showcase has already: "See my work" then stopped 60 to 71px
+   short of its heading. And a press asks not to be scrolled to at all (HomeSnake.tsx), or a finger
+   on a board half under a bar would move the page by this much. */
+.home-page :is(a, button, summary, canvas, [tabindex]) {
+  scroll-margin-block: calc(var(--nav-h) + 12px) calc(var(--bottom-guard) + var(--dock-h) + 24px);
+}
+
+/* ⚠️ A FINGER HELD ON A TOY IS PLAYING IT. "Hold to blow a bubble" asks for the very press a phone
+   answers with a menu or by picking out the words nearby, and these say it has nothing to offer
+   here. Not tried on a real phone, and Chrome pretending to be one cannot say: it did neither
+   without these either (25 Dec 2026). */
+.hero-keys,
+.hag-pad,
+.hag-board,
+.home-lab-sky {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* ─ hero ─────────────────────────────────────────────────────────────────────────────────── */
@@ -209,10 +238,11 @@ html:has(.home-page) {
 
      name · heading · paragraph · buttons · keys · visualiser · "in here"
 
-   Measured with it there. 360 by 800: paragraph at 192, buttons 254 to 341, strings from 380,
-   keys 477 to 539, note grid 546 to 702, and the bottom bar starts at 734, so the whole
-   instrument is still on the first screen. "In here" stays last: it is 64px and its margin,
-   which would put the end of the grid near 780, past the bar.
+   Measured with it there, and with the page at its very top: it opens scrolled down by 14px, so
+   on arrival everything but the bar sits that much higher. 360 by 800: paragraph at 192, buttons
+   254 to 341, strings from 380, keys 477 to 539, note grid 546 to 702, and the bottom bar starts
+   at 734, so the whole instrument is still on the first screen. "In here" stays last: it is 64px
+   and its margin, which would put the end of the grid near 780, past the bar.
 
    ⚠️ THE PANE HAS NO BROWSER BARS AND A PHONE DOES, so the line is drawn with room for them. On
    the shortest screen given this order, 360 by 740, the keys end at 539 and the app's bar starts
@@ -221,7 +251,7 @@ html:has(.home-page) {
 
    ⚠️ A SHORTER PHONE KEEPS THE ORDER ABOVE, because there the sentence would cost the toy its
    place. At 320 wide the keys start at 501 with the paragraph up, and a 568-tall screen's bar
-   starts at 502: all but a pixel of them would be under it.
+   starts at 502: all but a pixel of them would be under it, or all but 15 as the page opens.
 
    ⚠️ THE SCREEN'S HEIGHT, NOT THE WINDOW'S. `min-height` asks about the window, and a phone's
    window grows as its toolbars slide away under a scroll, so an order hung on that would swap
@@ -307,6 +337,28 @@ html:has(.home-page) {
     margin-top: 0;
     font-size: 0.92rem;
     max-width: 52ch;
+  }
+}
+
+/* ⚠️ THE TWO ICONS KEEP THEIR PLACE BESIDE THE BUTTONS, FROM WHERE THE COLUMNS START. The column of
+   words is five elevenths of the page, and from 992 wide to about 1220 the three buttons fill it:
+   GitHub and LinkedIn dropped onto a line of their own underneath, a few pixels in from the edge
+   the buttons start at (looked at in review at 1024, which is a tablet on its side, 25 Dec 2026).
+   So up to where the row fits as it is, the two columns are equal, the buttons stand a little
+   closer, and the icons follow on. */
+@media (min-width: 62rem) and (max-width: 76.5rem) {
+  .home-page .home-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .home-page .home-cta {
+    gap: 0.4rem;
+  }
+  .home-page .home-cta .btn {
+    padding-inline: 0.6rem;
+  }
+  .home-page .home-socials {
+    margin-left: 0;
+    gap: 0.25rem;
   }
 }
 
@@ -762,5 +814,36 @@ html:has(.home-page) {
   .lp-toy-row,
   .lp-try {
     display: none !important;
+  }
+  /* ⚠️ AND A PHONE'S BOTTOM BAR IS NOT PART OF THE PAGE. It is fixed to the foot of the screen, so
+     it is printed at the foot of every sheet: Home, Games, Say hi and Menu across the first, and
+     on the rest a blank band with whatever was behind it cut through ("With other people" was
+     sliced in half on Letter paper; looked at in review, 25 Dec 2026). index.css takes the top bar
+     off paper for every page and leaves this one on; here it is only this page's to say. */
+  html:has(.home-page) .mnav {
+    display: none !important;
+  }
+  /* ⚠️ THE THREE STEPS MAY BE PARTED. As a grid they are one piece to a printer, and a piece that
+     does not fit is carried over whole: on Letter paper the second sheet had one heading on it and
+     then nothing for two thirds of its length. Laid one under another they break between steps,
+     and no step is cut in two. (The same rule on every demo below was tried and opened three new
+     holes.) */
+  .home-page .lp-steps {
+    display: block;
+  }
+  .home-page .lp-step {
+    break-inside: avoid;
+    margin-bottom: 1.5rem;
+  }
+  /* and the goodbye stays with the way to answer it, which was alone on the last sheet. (The same
+     for a demo's name and its words was tried, and parted the name from its picture instead.) */
+  .home-page .home-end {
+    break-inside: avoid;
+  }
+  /* ⚠️ THE LITTLE PROFILE PAGE IS MADE OF BACKGROUNDS, and a printer leaves those out unless it is
+     asked: on paper it was a name, a small triangle and a score, with nothing round them. */
+  .home-page .hag-art-profile {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

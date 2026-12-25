@@ -147,6 +147,37 @@ describe('the landing page, signed out: headings and landmarks', () => {
     expect(texts.find((h) => h.text === LAB.title)?.level).toBe(3)
   })
 
+  it('has every demo in the list of headings, each under the run it is in', () => {
+    /* ⚠️ THAT LIST IS HOW A SCREEN READER SKIMS A PAGE. It said "On your own" and "With other
+       people" and nothing of what was under either: the demos' names were bold text, and so was
+       the name of the one write-up that stands alone (found in review, 25 Dec 2026). */
+    const { container } = render(<EvanCook />)
+    /* as each is read out: the picture in front of a tile's name is not part of it */
+    const all = [...container.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(
+      (h) => `${h.tagName} ${nameOf(h)}`,
+    )
+    const from = all.indexOf('H3 On your own')
+    expect(from).toBeGreaterThan(0)
+    const alone = projects.find((p) => p.id === 'finance')!
+    expect(all.slice(from, all.indexOf('H2 About me'))).toEqual([
+      'H3 On your own',
+      'H4 Draw something',
+      'H4 Play Snake',
+      'H3 With other people',
+      'H4 See a profile page',
+      'H4 Log a workout',
+      'H4 Decide what to watch',
+      'H3 Also here',
+      /* its name and no more: with the rest of the line in it this was read out as "Dollar-a-Day
+         Building", which is the name of a building */
+      `H4 ${alone.title}`,
+    ])
+    /* and the rest of the line is still there to be read, beside it */
+    const solo = [...container.querySelectorAll('.demo-solo')]
+    expect(solo.length).toBe(1)
+    expect(solo[0].firstElementChild!.textContent).toBe(`${alone.title} Building · ${alone.period}`)
+  })
+
   it('names each region after the heading inside it', () => {
     const { container } = render(<EvanCook />)
     const named = [...container.querySelectorAll('section, article')]
@@ -220,6 +251,20 @@ describe('Home as a set of windows, which is what canvas mode makes of it', () =
     }
   })
 
+  it('heads each window, and goes down no step that is not there', () => {
+    /* the projects' names were an H4 here, as they are on the page, with no H3 above them: four
+       more parts of Skills, and a level missing (found in review, 25 Dec 2026) */
+    const { container } = windows()
+    const all = headings(container)
+    expect(all[0]).toEqual({ level: 1, text: HOME.hero.heading })
+    expect(all.slice(1).map((h) => h.level)).toEqual(all.slice(1).map(() => 2))
+    expect(all.slice(1).map((h) => h.text)).toEqual([
+      'About me',
+      'Skills',
+      ...projects.map((p) => p.title),
+    ])
+  })
+
   it('has no “See my work” where there is no work below it to see', () => {
     const { container } = windows()
     /* what that button scrolls to is on no window */
@@ -290,8 +335,98 @@ describe('the landing page, signed out: links and buttons', () => {
     const hrefs = [...container.querySelectorAll('.lp-feature a.demo-go')].map(
       (a) => a.getAttribute('href') ?? '',
     )
-    expect(hrefs).toEqual(['#paint?make=minion', '#paint?make=map', '#games?play=minions', '#lab'])
+    expect(hrefs).toEqual([
+      '#paint?make=minion',
+      '#paint?make=map',
+      '#games?play=minions',
+      '#lab?demo=bubbles',
+    ])
     expect(hrefs.map(sectionOf)).toEqual(['paint', 'paint', 'games', 'lab'])
+  })
+
+  it('gives every tile one door, to the part of the room the tile is about', () => {
+    /* ⚠️ THE LINE OVER THEM SAYS "every one links to the real thing", and a tile without its door
+       passed every test here until 25 Dec 2026. Written out by hand: the ones with something after
+       the question mark open on the wrong thing without it (the menu of games, the page that asks
+       a stranger to sign in, an empty list of reviews). */
+    const { container } = render(<EvanCook />)
+    const doors = [...container.querySelectorAll('.demo')].map((tile) =>
+      [...tile.querySelectorAll('a.demo-go')].map((a) => a.getAttribute('href')),
+    )
+    expect(doors).toEqual([
+      ['#paint'],
+      ['#games?play=snake'],
+      ['#profile?demo=1'],
+      ['#circuit'],
+      ['#ratings?tab=watchlist'],
+    ])
+  })
+
+  it('goes where each link says when it is pressed, all of it, the part after the "?" included', () => {
+    const { container } = render(<EvanCook />)
+    const links = [...container.querySelectorAll('a[href^="#"]')]
+    expect(links.length).toBeGreaterThan(12)
+    expect(links.filter((a) => a.getAttribute('href')!.includes('?')).length).toBe(8)
+    try {
+      for (const a of links) {
+        window.location.hash = ''
+        fireEvent.click(a)
+        expect(window.location.hash, nameOf(a)).toBe(a.getAttribute('href'))
+      }
+    } finally {
+      window.location.hash = ''
+    }
+  })
+
+  it('and leaves a press with a key held to the browser: Ctrl and a click is a tab of its own', () => {
+    /* ⚠️ EVERY DOOR USED TO TAKE ITS OWN PRESS and set the address by hand, whatever was held: a
+       visitor who asked for a new tab got the room over the page they were reading (25 Dec 2026).
+       What a browser then does with the press is the browser's; what is held is that nobody on
+       this page has told it not to. */
+    const { container } = render(<EvanCook />)
+    const links = [...container.querySelectorAll('a[href]')]
+    expect(links.length).toBeGreaterThan(15)
+    const kept: string[] = []
+    /* stood in for the browser: the last to hear of it, and nothing on the page opens */
+    const last = (e: Event) => {
+      if (e.defaultPrevented) kept.push(nameOf(e.target as Element))
+      e.preventDefault()
+    }
+    document.addEventListener('click', last)
+    try {
+      for (const a of links)
+        for (const held of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, {}])
+          fireEvent.click(a, held)
+    } finally {
+      document.removeEventListener('click', last)
+    }
+    expect(kept).toEqual([])
+  })
+
+  it('names the twelve keys by their notes, low to high, with the letter that is on each', () => {
+    /* written out: "different from one another" was all that was asked until 25 Dec 2026, and the two
+       upper octaves could have been called by each other's names */
+    const { container } = render(<EvanCook />)
+    const keys = [...container.querySelectorAll('.hero-key')]
+    expect(keys.map(nameOf)).toEqual([
+      'Play C',
+      'Play D',
+      'Play E',
+      'Play G',
+      'Play A',
+      'Play high C',
+      'Play high D',
+      'Play high E',
+      'Play high G',
+      'Play high A',
+      'Play top C',
+      'Play top D',
+    ])
+    for (const k of keys) {
+      const letter = (k.textContent ?? '').trim()
+      expect(letter).toMatch(/^[A-G]$/)
+      expect(nameOf(k).split(' ').pop()).toBe(letter)
+    }
   })
 
   it('puts the buttons before the toys in the document, so Tab reads the hero left to right', () => {
@@ -517,6 +652,30 @@ describe('pressing a skill says what it was used for, to somebody who cannot see
     fireEvent.click(within(card).getByRole('button', { name: first }))
     expect(container.textContent!.split(SKILL_NOTES[first]).length - 1).toBe(1)
   })
+
+  it('answers under the row the chip is in, and puts the last answer away', () => {
+    /* ⚠️ THERE WAS ONE PLACE FOR IT, UNDER ALL SIXTEEN, and on a small phone that was off the bottom
+       of the screen: the chip turned green and nothing else that could be seen changed (25 Dec
+       2026; SkillsCard has the numbers). */
+    const { container } = render(<EvanCook />)
+    const card = container.querySelector('.skills-card') as HTMLElement
+    const places = [...card.querySelectorAll('[aria-live="polite"]')]
+    expect(places.length).toBe(skills.length)
+    expect(skills.length).toBeGreaterThan(2)
+    let asked = 0
+    for (const group of skills)
+      for (const skill of group.items) {
+        const chip = within(card).getByRole('button', { name: skill })
+        fireEvent.click(chip)
+        asked++
+        /* the row it is in is the thing just before the place its answer comes up in */
+        const own = chip.parentElement!.nextElementSibling
+        expect(own?.getAttribute('aria-live'), skill).toBe('polite')
+        expect(own?.textContent, skill).toContain(SKILL_NOTES[skill])
+        expect(places.filter((p) => p.textContent !== '').length, skill).toBe(1)
+      }
+    expect(asked).toBe(16)
+  })
 })
 
 describe('the landing page keeps what is for members off a stranger’s screen', () => {
@@ -533,6 +692,49 @@ describe('the landing page keeps what is for members off a stranger’s screen',
     /* the control: signed in, the same titles are there to be found */
     const inside = render(<EvanCook authed />)
     for (const t of membersOnly) expect(inside.container.textContent).toContain(t.title)
+  })
+
+  it('and tells a member the truth about the rooms that are a sandbox to a visitor', () => {
+    /* ⚠️ "NOTHING YOU DO TOUCHES OURS" was said to everybody. To a friend who is signed in it is
+       wrong in the direction that matters: what they log on that board is kept, and it counts
+       (found in review, 25 Dec 2026). */
+    const both = TRY_THESE.filter((t) => t.lineMember)
+    expect(both.map((t) => t.id)).toEqual(['circuit', 'ratings'])
+    const lines = (page: HTMLElement) =>
+      [...page.querySelectorAll('.demo')].map((tile) => tile.textContent ?? '')
+    const out = render(<EvanCook />)
+    const stranger = lines(out.container).join('\n')
+    out.unmount()
+    const inside = render(<EvanCook authed />)
+    const member = lines(inside.container).join('\n')
+    for (const t of both) {
+      expect(stranger, t.id).toContain(t.line)
+      expect(stranger, t.id).not.toContain(t.lineMember!)
+      expect(member, t.id).toContain(t.lineMember!)
+      expect(member, t.id).not.toContain(t.line)
+      /* and neither of a member's two says that it is only an example, or only on this device */
+      expect(t.lineMember, t.id).not.toMatch(/touches ours|no account|your device|example/i)
+    }
+    /* every other tile says one thing to both */
+    for (const t of TRY_THESE.filter((x) => !x.lineMember && !x.members && !x.slot)) {
+      expect(stranger, t.id).toContain(t.line)
+      expect(member, t.id).toContain(t.line)
+    }
+  })
+
+  it('and shows the fund’s sample page to a visitor alone: to a member that link is a way Home', () => {
+    /* ⚠️ SIGNED IN, THE ROOM BEHIND IT IS THE FAMILY'S OWN, and a member who is not in it is sent
+       straight back here by the app: a button that did nothing at all (25 Dec 2026). */
+    const sample = (page: HTMLElement) =>
+      [...page.querySelectorAll('a[href^="#investments"]')].map(nameOf)
+    const out = render(<EvanCook />)
+    expect(sample(out.container)).toEqual(['See it with sample numbers →'])
+    out.unmount()
+    const inside = render(<EvanCook authed />)
+    expect(sample(inside.container)).toEqual([])
+    /* the write-up itself is still there to read */
+    const fund = projects.find((p) => p.id === 'finance')!
+    expect(inside.container.textContent).toContain(fund.tagline)
   })
 
   it('reads one thing from this browser, and it is not somebody’s work', () => {
