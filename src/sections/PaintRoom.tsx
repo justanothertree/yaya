@@ -72,7 +72,6 @@ import { madeNote, type Note } from '../pets/madeNote'
 import { PaintNote } from '../pets/PaintNote'
 import { subscribeWins, winsWith } from '../park/records'
 import { backIfSent, type Errand } from '../pets/errand'
-import { PetView } from '../pets/PetView'
 import {
   PART_DOES,
   PART_WORDS,
@@ -92,6 +91,8 @@ import { CastShow } from '../pets/CastShow'
 import { TryField } from '../pets/TryField'
 import { swapRanged, whyCasts } from '../park/temper'
 import { castShapeOf } from '../park/castShape'
+import { RigStrip } from '../pets/RigStrip'
+import { slotTarget, type SlotKind } from '../pets/rigSlots'
 
 /** how a footprint multiplier reads out loud — see petSpell */
 /**
@@ -1707,7 +1708,48 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     /* ⚠️ ONE op, not an add and then a name — see the note on LayerOp.add */
     runLayerOp({ k: 'add', name: part }, true)
     setLayer(at)
-    setPetStep({ phase: 'draw', part, layer: at })
+    /* ⚠️ A BODY HAS A STEP OF ITS OWN. Only the Body slot can ask for one here (the row below has
+       no `body` in it), and it does when no layer is a body any more: deleted, renamed, or told
+       to act like something else. Sent to the draw step like a part, it read "this part breathes
+       on its own. Draw it where it belongs on the body".
+
+       ⚠️ AND IT GOES ON TOP, LIKE ANY NEW LAYER, though under the parts is where it belongs. That
+       would move every other layer up a number, and `acts` and `spells` are kept by layer number
+       and follow no layer op, so each of them would land on the wrong part. */
+    setPetStep(part === 'body' ? { phase: 'body', layer: at } : { phase: 'draw', part, layer: at })
+  }
+
+  /**
+   * A press on Body, Head, Arms or Legs at the top of the guide.
+   *
+   * ⚠️ THE ROW BELOW ONLY EVER ADDS, so the guide could make a head and could not take you back
+   * to it: that was a walk to the layers rail, and pressing `head` again made a second one. A
+   * slot makes the layer the first time and returns to it after that. Which layer that is, is
+   * pets/rigSlots.ts, where it can be asked without a page; this only turns the answer into a
+   * step.
+   *
+   * ⚠️ A LAYER WITH INK ON IT GOES TO THE PARTS STEP, NEVER TO "DRAW THE…". The watcher below
+   * ends a body or draw step the moment its layer has a stroke, so asking for one on a drawn
+   * layer would show the instruction for one render and take it away again.
+   *
+   * ⚠️ NOT MARKED WHEN IT ONLY MOVES BETWEEN LAYERS. Which layer your hand is on is not part of
+   * the picture — the rail's own rows do not mark it either — and a step in the history that
+   * restores nothing is an Undo that appears to do nothing. petAddPart marks its own add.
+   */
+  const goSlot = (kind: SlotKind) => {
+    const to = slotTarget(drawingRef.current, kind, layer)
+    if ('add' in to) {
+      petAddPart(to.add)
+      return
+    }
+    setLayer(to.go)
+    setPetStep(
+      to.inked
+        ? { phase: 'pick' }
+        : kind === 'body'
+          ? { phase: 'body', layer: to.go }
+          : { phase: 'draw', part: to.name, layer: to.go },
+    )
   }
 
   /* ⚠️ the step advances when the drawing says so, not when a button is pressed */
@@ -1909,7 +1951,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   /**
-   * The pet as it stands, for the live preview beside the guide.
+   * The pet as it stands, for the strip at the top of the guide and every readout under it.
    *
    * ⚠️ MEMOISED ON WHAT A PET IS MADE OF, and it matters: PetView reads the rig out of the
    * drawing, which walks every stroke twice, and this component re-renders on every pointermove
@@ -4410,6 +4452,21 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
          */}
         {petStep && (
           <div className="paint-row paint-pet-guide" ref={guideRef}>
+            {/**
+             * ⚠️ FIRST, AND OUTSIDE EVERY STEP, so the creature and its four main parts are in
+             * the same place whichever step is showing. First in the markup rather than by a
+             * CSS `order`, so a keyboard and a screen reader meet it where the eye does.
+             *
+             * ⚠️ `petPreview` ITSELF, the object the moves and the casts below are handed — see
+             * RigStrip's note on `art`.
+             */}
+            <RigStrip
+              art={petPreview}
+              layer={layer}
+              full={layers >= MAX_LAYERS}
+              clip={guideRef}
+              onSlot={goSlot}
+            />
             {petStep.phase === 'body' && (
               <>
                 <strong>1 · Draw the body.</strong>
@@ -4586,16 +4643,18 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
             {/**
              * ⚠️ THE ANSWER TO "RATHER THAN GUESSING WHAT IT WILL MOVE LIKE". Naming a layer and
              * hoping was the whole problem: the rig is invisible, so the only way to find out was to
-             * keep it, adopt it, and go and look. This is the real renderer at the real speed on the
-             * real drawing, updating every time you finish a stroke or name a part.
+             * keep it, adopt it, and go and look. The creature itself — the real renderer at the
+             * real speed on the real drawing — is in RigStrip at the top of the guide now, where it
+             * can be seen while you draw. This block is what it has UNDERSTOOD, in words, and what
+             * it can do with it; both update every time you finish a stroke or name a part.
              *
-             * ⚠️ AND IT SHOWS FRAMES WHEN THERE ARE FRAMES, because paintPet already prefers a
-             * drawn animation over the rig — so this doubles as a way to watch a frame animation
-             * without leaving the room, and answers which of the two a given drawing is getting.
+             * ⚠️ AND THE STRIP SHOWS FRAMES WHEN THERE ARE FRAMES, because paintPet already
+             * prefers a drawn animation over the rig — so it doubles as a way to watch a frame
+             * animation without leaving the room, and the line below says which of the two a
+             * given drawing is getting.
              */}
             {!!strokes.length && (
               <div className="paint-pet-preview">
-                <PetView art={petPreview} size={96} label="your minion, moving" />
                 <span className="muted">
                   {frameCount(petPreview) > 1
                     ? `Playing your ${frameCount(petPreview)} frames — a drawing with frames is animated by them rather than by its layer names.`

@@ -2782,3 +2782,70 @@ Defaults taken, each easy to change:
 - **42p. A circle's name keeps at least 80px.** Below that Rename and Delete move to the next
   line. At the ordinary text size nothing moves; at the 1.3 maximum on a 320px phone the name
   was 19px wide before.
+
+---
+
+## 54. Paint's minion guide: Body, Head, Arms and Legs at the top (25 Dec 2026)
+
+On the branch `feat/minion-rig-strip`. The guide now opens with a small box showing the minion as it
+stands, moving, and four buttons beside it. Each button makes its part the first time and takes you
+back to it after that. The moving minion used to be further down the guide, below the parts.
+
+It was measured in a browser at 320, 360 and 1440 wide. **Not checked:** a real phone, Firefox and
+Safari.
+
+### 54a. A faint ghost of the other parts while you draw one — default taken
+
+The plan asked for the body to show faintly under the part you are drawing, and it was not built
+because Paint already shows the body there at full strength, so a ghost would make it harder to see.
+The version that would mean something is the other way round, a switch that dims every layer except
+the one you are on, and that is a Paint feature of its own rather than part of this guide.
+
+### 54b. Arms and Legs are one layer each — default taken
+
+Both legs drawn on the Legs layer swing together, as one piece. The alternative is a layer for each
+arm and each leg so they take turns, but with a head that is five parts, and a new minion may only
+use four in the park. A second leg is still one press away in the row of parts below.
+
+### 54c. Head, leg and arm are still in the row of parts as well — default taken
+
+The new buttons take you back to a part, and the row is how you add a second one. Taking those three
+words out of the row would make it shorter, and would leave no way to add a second leg from the
+guide.
+
+### 54d. The four buttons are full finger size on a phone — default taken
+
+They are 44 pixels tall on a phone, and the strip is 92 in all. So on a small phone (360 by 800) the
+four main buttons and the moving minion are in view above Save minion, and the row with wing, tail
+and the rest is a short scroll further down. Before this, that row's first four buttons were the ones
+in view. Smaller buttons would only win back 16 pixels, which is not enough to change it. The
+alternative is to put the strip under that row again.
+
+### 54e. The minion in the box is small, and not to scale — default taken
+
+It is 64 pixels at every screen size, just big enough to see how it moves. The plan asked for 112 on
+a computer, but the guide is no wider there than on a phone. The big moves and Walk it around,
+further down, are still the ones that show its size in the park.
+
+### 54f. Pressing Body when no layer is a body — default taken
+
+Three ordinary things lead here: deleting the body layer to draw it again, renaming it to something
+else, like "wing", or setting it to act like another part. A new body layer is then added and the
+guide asks for the body again. The new layer goes on top, so it covers the parts under it until it
+is moved down in the layers list. Once it is drawn, if it is in front of a part that usually goes in
+front of a body, like the head, the guide says so and names the button that moves it.
+
+Adding it at the bottom would be better and is a bigger change: every other layer would move up by
+one, and what a layer has been told to act like would stay behind on the old number.
+
+### 54g. A tick means drawn, not used in the park — default taken
+
+A minion can have more parts than the park lets it use. The tick only says you have drawn that part,
+and the line further down still says which ones are asleep. Marking sleeping parts on the buttons is
+possible, and would be a third mark to learn.
+
+### 54h. The minion stops moving when you cannot see it — default taken
+
+It stops when the guide is scrolled past it, and starts again within half a second of coming back.
+It also stands still for anybody who has asked for less motion, which this guide used to ignore. Say
+if the half second is ever noticeable.

@@ -12147,12 +12147,16 @@ a.cz-msg-author:focus-visible {
      overflow let the others squeeze it to a single 25px line — a cap is not a collapse */
   flex: 0 0 auto;
   /**
-   * ⚠️ TALL ENOUGH TO HOLD THE WHOLE JOB, which is the heading, the line under it, the
-   * fifteen parts and the done button — 261px measured at 1440x810. At 40vh/22rem the cap was
-   * 322px, which held all of that only because the preview had been ordered above it and pushed
-   * it out; with the parts back on top, 52vh leaves room for them AND most of the preview rather
-   * than a choice between the two. min() so a short screen still gets a cap and not a column
-   * that runs off the bottom.
+   * ⚠️ TALL ENOUGH TO HOLD THE WHOLE JOB, which was the heading, the line under it, the
+   * fifteen parts and the done button — 261px measured at 1440x810. That figure is older than
+   * the fight row and older than the rig strip (.paint-rig), which now sits above all of it and
+   * adds 76px with a mouse and 92px on a phone plus the column's gap (measured 25 Dec 2026).
+   * Nobody has re-measured the whole job since, so do not read 261 as what the cap has to hold
+   * today. At 40vh/22rem the cap was 322px, which held all
+   * of that only because the preview had been ordered above it and pushed it out; with the parts
+   * back on top, 52vh leaves room for them AND most of the readout under them rather than a
+   * choice between the two. min() so a short screen still gets a cap and not a column that runs
+   * off the bottom.
    */
   max-height: min(52vh, 30rem);
   overflow-y: auto;
@@ -12350,9 +12354,16 @@ a.cz-msg-author:focus-visible {
  * layer buttons which seem very hidden". The parts are what you PRESS, over and over, and the
  * preview is what you glance at between presses — so the thing you act on is the thing on screen.
  *
- * The preview is last in the DOM already, so this needs no order at all; it needed one to be
- * wrong. It keeps its place, one short scroll down, and the cap below is raised so most of it is
- * on screen anyway.
+ * The readout is last in the DOM already, so this needs no order at all; it needed one to be
+ * wrong. It keeps its place, one short scroll down, and the guide's cap was raised so most of it
+ * is on screen anyway.
+ *
+ * ⚠️ THE MOVING CREATURE IS NO LONGER IN IT. It sits in .paint-rig at the top of the guide (the
+ * rules after this block), which is not the mistake above made a second time: what went first
+ * and hid the parts was this whole block at 526px, and what goes first now is the creature alone
+ * in a 76px box, beside the four parts pressed most. Measured on 25 Dec 2026 at 360x800, page not
+ * scrolled: those four are in view, and the first row of the other parts starts 47px below the top
+ * of the Save bar, where it used to start 52px above it.
  */
 .paint-pet-preview {
   display: flex;
@@ -12393,6 +12404,77 @@ a.cz-msg-author:focus-visible {
 .paint-pet-preview .muted {
   font-size: 0.76rem;
   max-width: 28rem;
+}
+
+/**
+ * ── the rig strip: the creature, moving, beside its four main parts (pets/RigStrip.tsx) ──
+ *
+ * ⚠️ THIS IS THE PREVIEW GOING BACK TO THE TOP, AND IT IS NOT THE MISTAKE RECORDED ABOVE
+ * .paint-pet-preview. That was a 96px creature with its whole readout attached, 526px in all.
+ * This is the creature alone in a 76px box, with everything it had to say left where it was. The
+ * strip is 76px tall with a mouse and 92px on a phone (two 44px rows and a 4px gap).
+ *
+ * ⚠️ PIXELS THROUGHOUT, because the root size is fluid and none of these is a length that should
+ * move with it: a touch target, a canvas drawn at a size given in JS, and a floor under a word.
+ */
+.paint-rig {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  /* ⚠️ the guide is a column with align-items: flex-start, so without this the strip is only as
+     wide as its words and the four buttons sit in a huddle beside the box */
+  align-self: stretch;
+  /* a cap on the guide is not permission to squeeze its first row — see .paint-pet-guide */
+  flex: 0 0 auto;
+}
+/**
+ * ⚠️ THE BOX IS THERE BEFORE THE CREATURE IS, dashed and empty, so the first stroke does not push
+ * four buttons sideways under a finger.
+ *
+ * ⚠️ AND IT CLIPS. PetView makes its canvas bigger than the creature, so a swinging part is not
+ * cut off by its own bitmap, and pulls it back with negative margins: unclipped, that margin
+ * paints over the buttons beside it. The creature is 64px on its long side, which leaves 5px of
+ * box on each side for a swing (the border is inside the 76).
+ */
+.paint-rig-view {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  overflow: hidden;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+/* ⚠️ a picture, never a target: a press on the edge of Body must reach Body, wherever a wing is */
+.paint-rig-view canvas {
+  pointer-events: none;
+}
+.paint-rig-slots {
+  display: grid;
+  /* ⚠️ a floor in pixels under each word. The buttons carry min-width: 0 so each stays inside
+     its own column, and a column with no floor would then be free to close up under "Legs ✓ 2":
+     min-width: 0 without a floor is "let it vanish" (CLAUDE.md §6) */
+  grid-template-columns: repeat(2, minmax(72px, 1fr));
+  gap: 4px;
+  /* ⚠️ more than the side rail or a phone ever gives it, so this only acts where the guide has a
+     whole row to itself (a tablet, or a wide page): four one-word buttons at 350px each would
+     read as a form rather than as four parts of the creature beside them */
+  max-width: 320px;
+}
+.paint-rig-slots .btn {
+  min-width: 0;
+  /* ⚠️ 36px with a mouse, well over the 24px WCAG 2.5.8 asks; a finger gets 44 below */
+  min-height: 36px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+/* ⚠️ `(pointer: coarse)` as well as the width, because a width query is not a pointer: a tablet
+   held in the hand is wider than 640px and still a finger (CLAUDE.md §6) */
+@media (max-width: 640px), (pointer: coarse) {
+  .paint-rig-slots .btn {
+    min-height: 44px;
+  }
 }
 
 /* ── taking the picture away with you ────────────────────────────────
