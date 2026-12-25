@@ -214,20 +214,30 @@ echo "main $want, live $live"
 The two must name the same seven characters. Read the asset list from `index.html` every time: an
 address kept from before the deploy answers 404, and a 404 reads as 0 for every string.
 
-Is the tree in it: a sentence only the tree has, beside one Chronicle always has.
+Is the tree in it: a string from each of its three parts (the page, the picture, the stylesheet),
+beside one Chronicle always has. Scripts and stylesheets both.
 
 ```bash
-S=https://evancook.dev; entry=$(curl -s $S/ | grep -o '/assets/[^"]*\.js' | sort -u)
-all=$( { echo "$entry"; for a in $entry; do curl -s "$S$a" | grep -o 'assets/[A-Za-z0-9_.-]*\.js' | sed 's/^/\//'; done; } | sort -u)
-tree=0; ctl=0
+S=https://evancook.dev; entry=$(curl -s $S/ | grep -o '/assets/[^"]*\.\(js\|css\)' | sort -u)
+all=$( { echo "$entry"; for a in $entry; do curl -s "$S$a" | grep -o 'assets/[A-Za-z0-9_.-]*\.\(js\|css\)' | sed 's/^/\//'; done; } | sort -u)
+page=0; picture=0; sheet=0; ctl=0
 for a in $all; do b=$(curl -s "$S$a")
-  echo "$b" | grep -q 'Your branches' && tree=$((tree+1))
+  echo "$b" | grep -q 'Your branches' && page=$((page+1))
+  echo "$b" | grep -q 'tol-leaf' && picture=$((picture+1))
+  echo "$b" | grep -q 'tree-sway' && sheet=$((sheet+1))
   echo "$b" | grep -q 'what you are doing' && ctl=$((ctl+1)); done
-echo "chunks: $(echo "$all" | wc -l); holding the tree: $tree; holding Chronicle: $ctl"
+echo "files: $(echo "$all" | wc -l); the tree's page: $page, picture: $picture, stylesheet: $sheet; Chronicle: $ctl"
 ```
 
-Before step 5 the tree count must be 0; after it, 1 or more. The Chronicle count must be 1 or more
-both times, or the read itself is broken. Read on 22 Dec 2026 against `177d306`: 66 chunks, 0, 1.
+Before step 5 all three tree counts must be 0; after it, each 1 or more. The Chronicle count must
+be 1 or more both times, or the read itself is broken. Read on 24 Dec 2026 against `277726e`:
+96 files, 0, 0, 0, 1.
+
+One string is not enough, and for two days this asked for one. It looked for the page's heading in
+the scripts, and a build that hides the tree instead of leaving it out answers 0 to that while the
+picture's code and all of `tree.css` ship: which is what every build of the candidate branch did
+until 24 Dec 2026 (OPEN-DECISIONS §47n). Production never had it, because the candidate is not
+merged. The same three strings against a local `npm run build` are the check before merging.
 
 ## Rollback
 
