@@ -140,6 +140,39 @@ describe('the folds', () => {
   })
 })
 
+describe('two fields, saved apart', () => {
+  it('saving one keeps what is half written in the other, and another branch starts clean', async () => {
+    pvBranchSave({ id: branch('Work').id, description: 'The day job' })
+    await mount('Work')
+    await press(button('Name and words'))
+    const field = (label: string) =>
+      within(panel()).getByLabelText(label) as HTMLInputElement | HTMLTextAreaElement
+    const write = (label: string, value: string) =>
+      fireEvent.change(field(label), { target: { value } })
+
+    write('What it is for', 'The day job, and the side one')
+    write('Name', 'Jobs')
+    await press(button('Rename'))
+    expect(screen.getByRole('heading', { level: 3, name: 'Jobs' })).toBeTruthy()
+    expect(field('What it is for').value).toBe('The day job, and the side one')
+
+    write('Name', 'Jobs and more')
+    await press(button('Save'))
+    expect(branch('Jobs').description).toBe('The day job, and the side one')
+    expect(field('Name').value).toBe('Jobs and more')
+
+    fireEvent.change(within(panel()).getByPlaceholderText('New branch inside'), {
+      target: { value: 'Half' },
+    })
+    fireEvent.click(line('Music'))
+    expect(field('Name').value).toBe('Music')
+    expect(field('What it is for').value).toBe('')
+    expect(
+      (within(panel()).getByPlaceholderText('New branch inside') as HTMLInputElement).value,
+    ).toBe('')
+  })
+})
+
 describe('a refusal is said where the press was', () => {
   it('in the part it is about, and only there', async () => {
     await mount('Work')

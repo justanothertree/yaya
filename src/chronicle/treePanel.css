@@ -156,11 +156,9 @@
   line-height: 24px;
 }
 .tree .is-outline .tree-list .tree-item-name {
-  line-height: 24px;
-}
-.tree .is-outline .tree-list .tree-item-name {
   display: block;
   font-weight: 600;
+  line-height: 24px;
 }
 .tree .is-outline .tree-item-more {
   /* under the name, past the arrow and the leaf */

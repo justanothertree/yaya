@@ -95,14 +95,16 @@ export function TreeInspector({
 
   /* a different branch is a different form: nothing typed for one may be saved onto another */
   useEffect(() => {
-    setName(node.name)
-    setAbout(node.description)
     setTo('')
     setChild('')
     setOpening(null)
     setDropping(null)
     setWhy(null)
-  }, [node.id, node.name, node.description])
+  }, [node.id])
+  /* ⚠️ EACH FIELD FOLLOWS ITS OWN COLUMN. One effect filled both from the branch whenever either
+     changed, so pressing Rename put the old description back over a new one not saved yet */
+  useEffect(() => setName(node.name), [node.id, node.name])
+  useEffect(() => setAbout(node.description), [node.id, node.description])
 
   /** save something in one part of the panel; `then` is where the keyboard goes, if not to its name */
   const run = async (at: Part, go: () => Promise<string | null>, then: () => string = () => at) => {
