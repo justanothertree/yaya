@@ -307,9 +307,11 @@ is merged and nothing is deployed: evancook.dev is exactly as it was this mornin
 
 Once they are, somebody arriving signed out will notice five things.
 
-1. **The first screen says what this is.** The headline, one line listing what is inside, and the
-   buttons all sit above the toys now. Before, the buttons were under them, and on a phone that
-   was two screens down.
+1. **The first screen says what this is.** The headline and the buttons sit above the toys now.
+   Before, the buttons were under them, and on a phone that was two screens down. On anything
+   wider than a phone the sentence under the headline and the line listing what is inside are up
+   there too; a phone keeps both under the toys. (Corrected 25 Dec: this said all of it was above
+   them everywhere.)
 2. **The two best things are no longer missing.** The page never mentioned that you can draw a
    creature, draw it a park and walk in with friends, or that there is a Lab full of toys. Those
    are the first two things under the hero now: three numbered steps with a real sample minion
