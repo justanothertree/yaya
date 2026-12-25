@@ -54,7 +54,7 @@ const STATUS_LABEL: Record<Project['status'], string> = {
  * What replaces the poster is the project's own accent as a rule down the edge of the card —
  * decoration that is honest about being decoration.
  */
-function Hero() {
+function Hero({ windowed = false }: { windowed?: boolean }) {
   /* ⚠️ `useId`, for the reason AboutMe gives: this hero is also a pane in the banner's canvas
      mode, so a written-in id is one that can be on the page twice. */
   const headingId = useId()
@@ -86,28 +86,35 @@ function Hero() {
        * paragraph, by moving the paragraph, which nothing can tab to.
        */}
       <div className="no-print home-cta">
-        <button
-          className="btn"
-          onClick={() => {
-            const showcase = document.getElementById('projects-showcase')
-            if (!showcase) return
-            /* ⚠️ ASKED FOR BY NAME, SO THE SITE'S BLANKET RULE CANNOT REACH IT. index.css sets
-               `scroll-behavior: auto` for anybody who asked for less motion, and a behaviour
-               passed here outranks any stylesheet: the page went on gliding with the switch on. */
-            showcase.scrollIntoView({
-              behavior: motionReduced() ? 'auto' : 'smooth',
-              block: 'start',
-            })
-            /* ⚠️ AND THE KEYBOARD GOES WHERE THE SCREEN WENT. Scrolling moves what is looked at
-               and nothing else: the next Tab went to the button beside this one and threw the
-               page back to the top, and a screen reader was told nothing at all. The heading
-               takes focus without taking a place in the tab order, and without a second scroll
-               of its own to cut the first one short. */
-            showcase.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
-          }}
-        >
-          See my work
-        </button>
+        {/* ⚠️ NOT IN A WINDOW, WHERE THERE IS NO WORK BELOW IT TO SEE. In canvas mode this hero
+            is a pane of its own and the showcase is on no pane at all (asked of the page in that
+            mode, 24 Dec 2026: nothing has the id below), so the handler gave up and the button
+            did nothing. The write-ups are the windows beside it there. */}
+        {!windowed && (
+          <button
+            className="btn"
+            onClick={() => {
+              const showcase = document.getElementById('projects-showcase')
+              if (!showcase) return
+              /* ⚠️ ASKED FOR BY NAME, SO THE SITE'S BLANKET RULE CANNOT REACH IT. index.css sets
+                 `scroll-behavior: auto` for anybody who asked for less motion, and a behaviour
+                 passed here outranks any stylesheet: the page went on gliding with the switch
+                 on. */
+              showcase.scrollIntoView({
+                behavior: motionReduced() ? 'auto' : 'smooth',
+                block: 'start',
+              })
+              /* ⚠️ AND THE KEYBOARD GOES WHERE THE SCREEN WENT. Scrolling moves what is looked at
+                 and nothing else: the next Tab went to the button beside this one and threw the
+                 page back to the top, and a screen reader was told nothing at all. The heading
+                 takes focus without taking a place in the tab order, and without a second scroll
+                 of its own to cut the first one short. */
+              showcase.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
+            }}
+          >
+            See my work
+          </button>
+        )}
         <button
           className="btn btn-ghost"
           onClick={() => window.print()}
@@ -577,7 +584,8 @@ function LabFeature() {
  * What a demo says about itself, in words that are true for this visitor.
  *
  * The snake's line says it is playing itself. For somebody who asked for less motion it holds
- * still until it is pressed (HomeSnake), so they are told that and not the other.
+ * still until it is pressed (HomeSnake), so they are told that and not the other. The profile's
+ * says four looks are cycling, and for them the picture is one look (TileArt, ProfileArt).
  */
 function DemoLine({ t }: { t: Invite }) {
   const still = useMotionReduced()
@@ -799,15 +807,19 @@ export type HomePane = { id: string; title: string; node: ReactNode }
 // eslint-disable-next-line react-refresh/only-export-components
 export function homePanes(): HomePane[] {
   return [
-    { id: 'home:hero', title: '👋 Intro', node: <Hero /> },
+    { id: 'home:hero', title: '👋 Intro', node: <Hero windowed /> },
     { id: 'home:about', title: 'About', node: <AboutMe /> },
     { id: 'home:skills', title: 'Skills', node: <SkillsCard /> },
     /* ⚠️ The write-ups, not the cards — the cards are gone. A project's pane is its notes now,
-       which is the same content the demo carries folded up. */
+       which is the same content the demo carries folded up.
+
+       ⚠️ AND OPEN, BY ProjectNotes' OWN RULE: inline when there is nothing above it to be "it".
+       Folded, each of these four windows was an empty box with one closed line in it, "What
+       went into …", about a thing the window did not show (seen in the pane, 24 Dec 2026). */
     ...projects.map((p) => ({
       id: `home:proj:${p.id}`,
       title: p.title,
-      node: <ProjectNotes id={p.id} />,
+      node: <ProjectNotes id={p.id} inline />,
     })),
   ]
 }

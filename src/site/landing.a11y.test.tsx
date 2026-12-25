@@ -22,7 +22,7 @@ import { cleanup, fireEvent, render, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sectionOf } from '../nav/places'
 import { EvanCook, homePanes } from '../sections/EvanCook'
-import { skills, SKILL_NOTES } from '../sections/work'
+import { projects, skills, SKILL_NOTES } from '../sections/work'
 import { setMotionReduced } from '../ui/motion'
 import { picturesFetched } from './__fixtures__/pictures'
 import { HomeMinion } from './HomeMinion'
@@ -183,12 +183,96 @@ describe('the landing page, signed out: headings and landmarks', () => {
   })
 })
 
+describe('Home as a set of windows, which is what canvas mode makes of it', () => {
+  /* ⚠️ THE SAME COMPONENTS, WITH NO PAGE ROUND THEM. Canvas mode is a switch in the menu on every
+     page, and what it shows of Home is `homePanes()`: the hero, About, Skills and a window for
+     each project. None of the showcase is on a window, and two things followed from that which
+     nobody had looked at (both seen in the pane, 24 Dec 2026): the four project windows were
+     each an empty box holding one folded line, and the hero's first button scrolled to a part
+     of the page that was not there. */
+  const windows = () => {
+    const panes = homePanes()
+    const { container } = render(
+      <>
+        {panes.map((p) => (
+          <div key={p.id} data-pane={p.id}>
+            {p.node}
+          </div>
+        ))}
+      </>,
+    )
+    const pane = (id: string) => container.querySelector(`[data-pane="${id}"]`) as HTMLElement
+    return { panes, pane, container }
+  }
+
+  it('opens each project’s window on its write-up, not on one folded line', () => {
+    const { panes, pane } = windows()
+    const written = panes.filter((p) => p.id.startsWith('home:proj:'))
+    expect(written.length).toBe(projects.length)
+    expect(written.length).toBeGreaterThan(2)
+    for (const p of written) {
+      const project = projects.find((x) => `home:proj:${x.id}` === p.id)!
+      const el = pane(p.id)
+      /* nothing to open first: the words are there to be read */
+      expect(el.querySelector('details'), p.title).toBeNull()
+      expect(el.textContent, p.title).toContain(project.tagline)
+      for (const para of project.blurb) expect(el.textContent, p.title).toContain(para)
+    }
+  })
+
+  it('has no “See my work” where there is no work below it to see', () => {
+    const { container } = windows()
+    /* what that button scrolls to is on no window */
+    expect(container.querySelector('#projects-showcase')).toBeNull()
+    expect(within(container).queryByRole('button', { name: 'See my work' })).toBeNull()
+    /* and the hero's other ways on are still in its window */
+    const hero = container.querySelector('[data-pane="home:hero"]') as HTMLElement
+    expect(within(hero).getByRole('button', { name: 'Résumé (PDF)' })).toBeTruthy()
+    expect(within(hero).getByRole('link', { name: 'Get in touch' })).toBeTruthy()
+    cleanup()
+    /* the control: on the page, where the showcase is, the button is too */
+    const page = render(<EvanCook />)
+    expect(page.container.querySelector('#projects-showcase')).not.toBeNull()
+    expect(within(page.container).getByRole('button', { name: 'See my work' })).toBeTruthy()
+  })
+})
+
 describe('the landing page, signed out: links and buttons', () => {
   it('gives every link and every button a name', () => {
     const { container } = render(<EvanCook />)
     const controls = [...container.querySelectorAll('a, button')]
     expect(controls.length).toBeGreaterThan(20)
     for (const el of controls) expect(nameOf(el), el.outerHTML.slice(0, 120)).not.toBe('')
+  })
+
+  it('never has two things to press with one name, signed in or out', () => {
+    /* ⚠️ THE HERO'S KEYS WERE "Play C" THREE TIMES OVER, and "Play D" three (read off the page in
+       the pane, 24 Dec 2026: five names shared by twelve keys, and nothing else on the page
+       shared one). A list of buttons is how a screen reader offers a page, and a name is how
+       somebody steering by voice asks for one; twelve keys with five names is neither. */
+    for (const authed of [false, true]) {
+      const { container, unmount } = render(<EvanCook authed={authed} />)
+      const pressed = [
+        ...container.querySelectorAll('a[href], button, summary, [role="button"], [tabindex="0"]'),
+      ]
+      /* all twelve keys are here: happy-dom is no phone, which gets eight */
+      expect(container.querySelectorAll('.hero-key').length).toBe(12)
+      expect(pressed.length).toBeGreaterThan(40)
+      const names = pressed.map(nameOf)
+      /* two links to one place may share a name: they are one door, said twice. Nothing else
+         may, so anything that is not a link is a door of its own */
+      const doors = pressed.map((el, i) => {
+        const href = el.getAttribute('href')
+        return href === null
+          ? `${names[i]} (${el.tagName.toLowerCase()} ${i})`
+          : `${names[i]} → ${href}`
+      })
+      const twice = doors.filter(
+        (door, i) => names.indexOf(names[i]) !== i && doors.indexOf(door) === i,
+      )
+      expect(twice, authed ? 'signed in' : 'signed out').toEqual([])
+      unmount()
+    }
   })
 
   it('never has two doors with one name', () => {

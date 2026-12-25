@@ -31,6 +31,7 @@ import { EvanCook } from '../sections/EvanCook'
 import siteCss from '../index.css?raw'
 import { picturesFetched } from './__fixtures__/pictures'
 import landingCss from './landing.css?raw'
+import { isLight, onLightPage, padInk, SNAKE_ON_DARK, SNAKE_ON_LIGHT, snakePaint } from './toyInk'
 
 type Rgb = [number, number, number]
 type Rgba = [number, number, number, number]
@@ -80,6 +81,16 @@ function colour(text: string): Rgba {
       .filter(Boolean)
       .map(Number)
     if (v.length >= 3 && v.every(Number.isFinite)) return [v[0], v[1], v[2], v[3] ?? 1]
+  }
+  const hsl = /^hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*\)$/i.exec(s)
+  if (hsl) {
+    /* CSS Color 4, §7.1, as published: hue in degrees, the other two as shares */
+    const [h, sat, l] = [Number(hsl[1]) % 360, Number(hsl[2]) / 100, Number(hsl[3]) / 100]
+    const part = (n: number) => {
+      const k = (n + h / 30) % 12
+      return l - sat * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))
+    }
+    return [part(0) * 255, part(8) * 255, part(4) * 255, 1]
   }
   const mix = /^color-mix\(in srgb,(.+)\)$/i.exec(s)
   if (mix) {
@@ -312,6 +323,20 @@ describe('the sums this file leans on', () => {
     )
   })
 
+  it('turns a hue, a saturation and a lightness into the colour a browser paints', () => {
+    const painted = (css: string) => colour(css).slice(0, 3).map(Math.round)
+    /* the specification's own corners */
+    expect(painted('hsl(120 100% 50%)')).toEqual([0, 255, 0])
+    expect(painted('hsl(0 0% 100%)')).toEqual([255, 255, 255])
+    expect(painted('hsl(210 50% 40%)')).toEqual([51, 102, 153])
+    /* and Chrome's answers for three of the scratch pad's inks, read back off a canvas in the
+       pane on 24 Dec 2026: a browser is what turns the pad's words into a colour */
+    expect(painted('hsl(60 80% 28%)')).toEqual([129, 129, 14])
+    expect(painted('hsl(240 85% 62%)')).toEqual([76, 76, 240])
+    expect(painted('hsl(60 85% 62%)')).toEqual([240, 240, 76])
+    expect(() => colour('hsl(60, 80%, 28%)')).toThrow(/not taught/)
+  })
+
   it('refuses a colour it was not taught, and a see-through one where a solid one is owed', () => {
     expect(() => colour('oklch(60% 0.2 140)')).toThrow(/not taught/)
     expect(() => colour('color-mix(in srgb, #000000, #ffffff)')).toThrow(/not taught/)
@@ -448,6 +473,150 @@ describe.each(THEMES)('the front door in the %s theme', (theme) => {
     /* the pad is in a band on the bare page, not in a card */
     const backs = grounds(d).map((g) => over(wash, g))
     expect(worstOn(words, backs)).toBeGreaterThanOrEqual(SMALL_TEXT)
+  })
+})
+
+/* ── what the drawn toys paint with ──────────────────────────────────────────────────────── */
+
+/* ⚠️ A CANVAS'S COLOURS ARE TYPED INTO A COMPONENT, AND NO STYLESHEET CAN BE ASKED ABOUT THEM.
+   Everything above reads the two sheets. The scratch pad and the small snake are painted from
+   toyInk.ts, so these ask that file, against the grounds the sheets give the pad and the board.
+   The grounds are built the way the panels above are, from each theme's own colours; the pane
+   read the same two in the light theme on 24 Dec 2026: 236,236,236 under the pad and
+   245,245,245 under the board. */
+
+/** WCAG 1.4.11: a drawn mark that has to be seen for the picture to make sense */
+const DRAWN_MARK = 3
+/**
+ * ⚠️ AND WHERE THE DARK PAGES ARE HELD, WHICH IS WHERE THEY ALREADY WERE. Their ink is the ink
+ * the pad always had, value for value, and its blues are under that line: 2.70:1 at worst in
+ * dark and 2.56:1 in alt, with 18 and 27 of the 360 hues under 3 (worked out here on 24 Dec
+ * 2026). A bright blue on a near-black pad is plain to see, and nobody asked for the dark page
+ * to change, so it was left and this stops it getting worse. A light page has no such band.
+ */
+const DARK_PAD_FLOOR = 2.5
+const DARK_PAD_FAINT_HUES = 30
+const HUES = Array.from({ length: 360 }, (_, hue) => hue)
+
+/** the site's own word for which side a theme is on: the `color-scheme` its block declares */
+function schemeOf(theme: string): string {
+  const block = new RegExp(`\\[data-theme='${theme}'\\]\\s*\\{([^}]*)\\}`).exec(SITE)
+  if (!block) throw new Error(`index.css has no block for the ${theme} theme`)
+  return valueOf(block[1], 'color-scheme')
+}
+
+/** what the pad and the board are painted on: their washes, over each of the page's grounds */
+function toyGrounds(d: Door) {
+  const piece = (selector: string) => {
+    const el = d.container.querySelector(selector)
+    if (!el) throw new Error(`${selector} did not render`)
+    return el
+  }
+  const washOf = (selector: string) => {
+    const wash = colour(getComputedStyle(piece(selector)).backgroundColor)
+    /* a wash: something is painted, and the page shows through it */
+    expect(wash[3], selector).toBeGreaterThan(0)
+    expect(wash[3], selector).toBeLessThan(1)
+    return wash
+  }
+  const [wrap, pad, board] = ['.hag-pad-wrap', '.hag-pad', '.hag-board'].map(washOf)
+  return {
+    piece,
+    /* the pad is a canvas inside a wrap and each has the wash: two coats, as the pane found */
+    pad: grounds(d).map((g) => over(pad, over(wrap, g))),
+    board: grounds(d).map((g) => over(board, g)),
+  }
+}
+
+describe('the grounds the toys are drawn on', () => {
+  it('come out as the browser painted them in the light theme', () => {
+    const d = door('light')
+    const { pad, board } = toyGrounds(d)
+    /* on the page's plain white, which is where the pane read them */
+    const white = grounds(d).findIndex((g) => g.every((v) => v === 255))
+    expect(white).toBeGreaterThanOrEqual(0)
+    /* ⚠️ TO THE UNIT, AND NO CLOSER. A browser rounds each coat to a whole number as it goes
+       (244.76 is painted 245, and the second coat over that is 235.56, painted 236); this sum
+       keeps the fractions and comes to 235.34. One part in 255 is not a difference in contrast. */
+    for (const [mine, panes] of [
+      [pad[white], 236],
+      [board[white], 245],
+    ] as const)
+      for (const v of mine) expect(Math.abs(v - panes)).toBeLessThan(1)
+    /* the two are different grounds: one coat and two */
+    expect(pad[white][0]).toBeLessThan(board[white][0] - 5)
+  })
+})
+
+describe.each(THEMES)('what the two drawn toys paint with, in the %s theme', (theme) => {
+  it('is chosen by the side the theme itself says it is on', () => {
+    const d = door(theme)
+    const scheme = schemeOf(theme)
+    expect(['light', 'dark']).toContain(scheme)
+    expect(isLight(d.token('--bg'))).toBe(scheme === 'light')
+    /* and asked the way the toys ask it: of the canvas, which is handed the colour from above */
+    const { piece } = toyGrounds(d)
+    for (const selector of ['.hag-pad', '.hag-board'])
+      expect(onLightPage(piece(selector)), selector).toBe(scheme === 'light')
+  })
+
+  it('inks the scratch pad so that a line of any hue shows on it', () => {
+    const d = door(theme)
+    const light = isLight(d.token('--bg'))
+    const { pad } = toyGrounds(d)
+    const shows = HUES.map((hue) => worstOn(solid(colour(padInk(hue, light))), pad))
+    const faint = shows.filter((c) => c < DRAWN_MARK).length
+    if (light) {
+      expect(Math.min(...shows)).toBeGreaterThanOrEqual(DRAWN_MARK)
+      expect(faint).toBe(0)
+    } else {
+      expect(Math.min(...shows)).toBeGreaterThanOrEqual(DARK_PAD_FLOOR)
+      expect(faint).toBeLessThanOrEqual(DARK_PAD_FAINT_HUES)
+      /* and it is the blues, which are the darkest colours there are at any one lightness */
+      expect(shows.indexOf(Math.min(...shows))).toBe(240)
+    }
+  })
+
+  it('paints the snake to show on its board, the head most of all', () => {
+    const d = door(theme)
+    const { board } = toyGrounds(d)
+    const paint = snakePaint(isLight(d.token('--bg')))
+    const on = (css: string) => worstOn(solid(colour(css)), board)
+    expect(on(paint.head)).toBeGreaterThanOrEqual(DRAWN_MARK)
+    expect(on(paint.body)).toBeGreaterThanOrEqual(DRAWN_MARK)
+    expect(on(paint.apple)).toBeGreaterThanOrEqual(DRAWN_MARK)
+    /* the head is the one square that says which way it is going */
+    expect(on(paint.head)).toBeGreaterThan(on(paint.body))
+  })
+})
+
+describe('one page’s paints on the other page', () => {
+  /* ⚠️ THE FAULT, KEPT AS A CONTROL. Until 24 Dec 2026 there was one set of paints and it was
+     the dark page's. These are that set on the light page, which is what a first visit from a
+     browser set to light was shown: if the sums above could not see this, they could not see
+     anything. The figures are this test's own, from the light theme's colours. */
+  it('is what was wrong: a dark page’s paints nearly vanish on a light one', () => {
+    const { pad, board } = toyGrounds(door('light'))
+    const shows = HUES.map((hue) => worstOn(solid(colour(padInk(hue, false))), pad))
+    /* yellow was the pad's own colour, near enough: 1.02:1 */
+    expect(shows[60]).toBeLessThan(1.1)
+    expect(shows[120]).toBeLessThan(1.3)
+    /* and it was not a corner of the wheel: 184 of the 360 hues were under 2:1, 299 under 3 */
+    expect(shows.filter((c) => c < 2).length).toBeGreaterThan(180)
+    expect(shows.filter((c) => c < DRAWN_MARK).length).toBeGreaterThan(290)
+    /* the snake's head was fainter than its body (1.62:1 against 2.61:1), which is backwards */
+    const on = (css: string) => worstOn(solid(colour(css)), board)
+    expect(on(SNAKE_ON_DARK.head)).toBeLessThan(1.8)
+    expect(on(SNAKE_ON_DARK.head)).toBeLessThan(on(SNAKE_ON_DARK.body))
+  })
+
+  it('and a light page’s would vanish on a dark one, so one set cannot serve both', () => {
+    const { pad, board } = toyGrounds(door('dark'))
+    const shows = HUES.map((hue) => worstOn(solid(colour(padInk(hue, true))), pad))
+    expect(Math.min(...shows)).toBeLessThan(1.2)
+    /* nor the snake: on a dark board the light page's head is the fainter square again */
+    const on = (css: string) => worstOn(solid(colour(css)), board)
+    expect(on(SNAKE_ON_LIGHT.head)).toBeLessThan(on(SNAKE_ON_LIGHT.body))
   })
 })
 

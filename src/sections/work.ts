@@ -76,7 +76,12 @@ export const projects: Project[] = [
       'Share a link and play together',
       'A leaderboard anyone can post to, no account needed',
     ],
-    links: [{ href: '#snake', label: 'Play now', primary: true }],
+    /* ⚠️ `#games?play=snake`, NOT `#snake`. Pressed from this page the old alias landed on the
+       Games menu, so a button reading "Play now" opened a list of games (pressed in the page on
+       24 Dec 2026). An alias has been rewritten to a bare `#games` by the time the room mounts,
+       and that names no game: the note on gameFromHash in src/nav/places.ts has it. This is the
+       address the Snake tile's own door uses, for the same reason (src/site/tryThese.ts). */
+    links: [{ href: '#games?play=snake', label: 'Play now', primary: true }],
   },
   {
     id: 'finance',
@@ -122,16 +127,20 @@ export const skills: { group: string; items: string[] }[] = [
 export const SKILL_NOTES: Record<string, string> = {
   'React 19':
     'The whole site is one app. The parts leaning hardest on it are the profile editor — blocks picked up, dropped and saved as you arrange them — and the canvas mode that pops any page into its own floating window.',
+  /* "in the app": the relay under server/, the scripts and the service worker are JavaScript.
+     Nothing under src/ is, and the note above says the reader can go and look. */
   TypeScript:
-    'Every file. It catches the class of mistake that actually happens here: an invitation pointing at a room that does not exist will not compile.',
+    'Every file in the app. It catches the class of mistake that actually happens here: an invitation pointing at a room that does not exist will not compile.',
   Vite: 'The dev server and the build. Every room is its own lazy chunk, so somebody who came to play Snake never downloads the paint studio.',
   'HTML/CSS':
     'No UI framework and no CSS library — every control on this site is hand-built. That is why the whole thing can change colour, or theme, from one set of variables.',
   Canvas:
     'Snake, the paint studio, the audio visualiser and the scratch pad further up this page are all 2D canvas, drawn frame by frame.',
   PWA: 'Installable to a phone home screen, which is how the Circuit is actually used — as an app at the gym rather than a tab.',
+  /* not "and storage": pictures and songs are kept in Cloudflare R2, and nothing here calls
+     Supabase Storage (docs/2026-10-22-pictures-r2-and-postgres.md has why) */
   Supabase:
-    'Accounts, database, realtime and storage. The one thing sitting behind every room that has to remember something.',
+    'Accounts, database and realtime. The one thing sitting behind every room that has to remember something.',
   PostgreSQL:
     'A real schema rather than a wrapper. Scores, ratings, profiles and blocks are tables with constraints, and the awkward parts — who may claim a handle, what a demo profile may expose — are SQL functions rather than trust placed in the browser.',
   'Auth & RLS':
@@ -143,7 +152,10 @@ export const SKILL_NOTES: Record<string, string> = {
   Git: 'Every change, with the reasoning in the commit message. A lot of this codebase’s comments exist because the reason for something was worth more than the diff.',
   'GitHub Actions': 'Every push builds, typechecks and lints before it is allowed to deploy.',
   ESLint: 'Runs on every commit, so a diff is never half formatting and half change.',
-  Prettier: 'Same — formatting is not a thing anybody here has an opinion about twice.',
+  /* it said "Same —", pointing at the ESLint note, and the card shows one note at a time: pressed
+     on its own there was nothing for it to be the same as */
+  Prettier:
+    'Runs on every commit too — formatting is not a thing anybody here has an opinion about twice.',
   'CI/CD':
     'Pushing to main is the publish step. The site you are reading deployed itself, and the version in the footer is the commit it came from.',
 }

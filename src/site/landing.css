@@ -2,7 +2,7 @@
    Everything the signed-out landing page adds on top of index.css lives here, in a file of its
    own, for two reasons that are both about being able to check it:
 
-   ⚠️ A TEST READS THIS FILE. landing.css.test.ts parses these rules and holds them to the 320px
+   ⚠️ A TEST READS THIS FILE. landing.320.test.tsx parses these rules and holds them to the 320px
    contract — nothing here may ask for a column, a width or a flex-basis a narrow phone cannot
    give — which it can only do for a stylesheet small enough to be about one page.
 
@@ -129,6 +129,53 @@
   .home-page .hero-inside {
     order: 7;
     font-size: 0.86rem;
+  }
+}
+
+/* ⚠️ ON A TALL PHONE THE SENTENCE COMES FIRST, AND ONLY THERE. The order above was right when it
+   was made: the paragraph ran to twelve lines and put the keys 850px down (index.css has that
+   measurement). It is two lines now, and on the phones most people hold the order had turned on
+   itself. At 360 by 800 the sentence that says what this site is, and asks you to press
+   something, sat 1,062px down, under both of the things it is about (measured 24 Dec 2026).
+   Where there is room for both, the paragraph goes back above the buttons:
+
+     name · heading · paragraph · buttons · keys · visualiser · "in here"
+
+   Measured with it there. 360 by 800: paragraph at 193, buttons 255 to 342, strings from 380,
+   keys 477 to 539, note grid 546 to 702, and the bottom bar starts at 733, so the whole
+   instrument is still on the first screen. "In here" stays last: it is 64px and its margin,
+   which would put the end of the grid near 780, past the bar.
+
+   ⚠️ THE PANE HAS NO BROWSER BARS AND A PHONE DOES, so the line is drawn with room for them. On
+   the shortest screen given this order, 360 by 740, the keys end at 540 and the app's bar starts
+   at 673: 133px for a browser's own bars to take before the keys go under. Not seen on a real
+   phone.
+
+   ⚠️ A SHORTER PHONE KEEPS THE ORDER ABOVE, because there the sentence would cost the toy its
+   place. At 320 wide the keys start at 501 with the paragraph up, and a 568-tall screen's bar
+   starts at 501: they would be exactly under it.
+
+   ⚠️ THE SCREEN'S HEIGHT, NOT THE WINDOW'S. `min-height` asks about the window, and a phone's
+   window grows as its toolbars slide away under a scroll, so an order hung on that would swap
+   the paragraph and the toys under somebody's thumb. `device-height` is the screen and does not
+   change. It is an old feature that browsers have kept; one that dropped it would never match,
+   and that phone would get the order above, which is the page as it was.
+
+   Still only a paragraph is moved, so Tab and the screen still agree (landing.320.test.tsx).
+   Which line a phone leads with is Evan's call: docs/OPEN-DECISIONS.md §43n has the way back. */
+@media (max-width: 40rem) and (min-device-height: 740px) {
+  .home-page .home-lede {
+    order: 3;
+    margin-top: 0;
+  }
+  .home-page .home-cta {
+    order: 4;
+  }
+  .home-page .hero-play {
+    order: 5;
+  }
+  .home-page .hero-seen {
+    order: 6;
   }
 }
 

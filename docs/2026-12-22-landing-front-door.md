@@ -495,6 +495,109 @@ asked it not to do. That choice is Evan's to overturn, so it is §43m.
 - **Not verified.** The operating system's setting on a real machine; a finger on a real phone; a
   screen reader reading the new label; Firefox and Safari.
 
+## Part 4 — the polish pass (24 Dec 2026)
+
+The second half of the same branch, and the second thing Evan asked for on 24 Dec: one pass over
+the page for the people who are not technical, on a desktop (1280 by 860), a tablet and a phone
+(360 by 800), asking whether a first visit makes sense, what it costs to download, and whether
+anything runs off the side.
+
+Nothing runs off the side at any of the three. What the pass did find came mostly from three
+places the first three parts had not looked: the toys in the **light** theme, which is what a
+first visit gets on any device set to light; the page **before the app has arrived**; and the
+**addresses that lead to it**.
+
+**What a visitor will notice.** Each has its paragraph in `docs/OPEN-DECISIONS.md`, with the old
+state measured and the way back.
+
+- **On a phone, the sentence that says what this is comes before the toys.** At 360 by 800 it was
+  1,062px down, under both of the things it is about. It is under the heading now, and the keys
+  and the note grid are still on the first screen (§43n).
+- **The scribble pad and the small snake can be seen on a light page.** Their colours were chosen
+  on the dark one: on the light, the pad's yellow was 1.02:1 against its own ground and the
+  snake's head was fainter than its body (§43t).
+- **A light device gets a light page from the first moment**, where it used to get a dark one that
+  turned white when the app arrived (§43x).
+- **Doors open what they say.** "Play now" opened a menu of games. "Decide what to watch" promised
+  a list that left the public board in October, and opened an empty page (§43s).
+- **"What went into Multiplayer Snake" looks like something that opens.** On a phone its triangle
+  had been taken away by the rule that made it tall enough to press, and on a tablet it was not
+  that tall: 24px, where a phone's is 40.
+- **The wheel on that Ratings tile is a wheel at every width.** On a tablet its top and bottom
+  were cut off flat and the pointer that says where it landed was outside the picture.
+- **A mistyped address gets a page of this site's own**, with a way to the front page on it, where
+  the host's grey one had none (§43y).
+- **The small snake can be turned round.** Two quick presses, Up and then Left while it is heading
+  right, used to end the game (§43o).
+
+**What only some visitors will.**
+
+- The scribble pad stops drawing for itself when "reduce motion" is switched on with the page
+  open. It used to stop only for a page loaded that way: its loop went on asking the question it
+  had been started with.
+- The hero's twelve keys have twelve names. A screen reader was told "Play C" three times (§43u).
+- The arrow keys are only promised once the board has been tapped, because until then they change
+  rooms. And an arrow pressed with Alt, Ctrl or Cmd is left to the browser, where the board used
+  to swallow Alt and Left, which is Back.
+- The profile tile no longer says "Four of the looks, cycling" to somebody for whom it shows one.
+- A synth file that fails to arrive is silence, where every press of a key raised an error; and
+  the note grid no longer asks for that file before anybody has touched anything (§43v).
+- In canvas mode each project's window opens on its write-up, where it held one folded line, and
+  the Intro window has no button that does nothing (§43z).
+
+### Part 4, the polish pass — what was verified, and how
+
+- **The three sizes and one either side, with the checker made to speak first.** `mobileAudit()`
+  from `scripts/mobile-audit.js`, on the dev server, each time with a 16px button and a 600px
+  strip planted in the page before the reading, to see them named, and then taken out:
+
+  | Size                                              | Controls looked at | Sideways, off the edge, cut off, under 24px |
+  | ------------------------------------------------- | ------------------ | ------------------------------------------- |
+  | 320 by 568, as a touch screen                     | 63                 | 0, 0, 0, 0                                  |
+  | 360 by 800, as a touch screen                     | 63                 | 0, 0, 0, 0                                  |
+  | 820 by 1180, with a mouse                         | 66                 | 0, 0, 0, 0                                  |
+  | 820 by 1180, with the touch rules applied by hand | 66                 | 0, 0, 0, 0                                  |
+  | 1280 by 860                                       | 66                 | 0, 0, 0, 0                                  |
+  | 1920 by 1080                                      | 66                 | 0, 0, 0, 0                                  |
+
+  The pane only pretends to be a touch screen under 768px wide, which is why the tablet was read
+  twice.
+
+- **The first paint, on the built page with the app's own script held back.** "Before" is the same
+  reading without the new lines in `index.html`, and it was one answer for everybody: no theme
+  named, a dark ground, a dark bar.
+
+  | The device is set to | Saved on this device   | Ground now        | The phone's bar |
+  | -------------------- | ---------------------- | ----------------- | --------------- |
+  | light                | nothing                | white             | white           |
+  | light                | dark                   | `rgb(8, 8, 15)`   | dark            |
+  | light                | alt                    | `rgb(10, 10, 18)` | dark            |
+  | light                | a palette of one's own | as before         | dark            |
+  | dark                 | nothing                | `rgb(8, 8, 15)`   | dark            |
+  | dark                 | light                  | white             | white           |
+
+- **The toys' colours**, read back off the canvases in the pane in the light, dark and alt themes,
+  at all three sizes, with the theme changed while the page was open.
+- **The "reduce motion" switch**, with real clicks on it, and the pad and the snake both watched
+  stopping and starting again.
+- **The text at its largest and smallest** (130% and 85%, the ends of the site's own control), at
+  360 by 740 and 320 by 568. Nothing ran off the side. §43n has what 130% does to the first screen.
+- **What it costs.** Read on the build of 24 Dec 2026, before the independent review's fixes went
+  in: the first script is 332,228 bytes (110.93 kB compressed) where it was 330,258 (109.63 kB) at
+  this part's first commit, and the styles 277,447 where they were 277,257. On a window of 360 by
+  800 over slow 4G, with the processor slowed four times, the heading was in at 2.7 seconds in each
+  of three runs, and with nothing slowed at about a quarter of a second. To be read again on the
+  final build.
+- **Faults put in on purpose.** 131 new ones, each to see a test go red. Two got past the tests at
+  first, and the tests were tightened until they did not. 33 older ones were run again; one of
+  those had got past as well, and was closed the same way. The review's fixes came after this
+  count and have no tests of their own yet.
+- **Not verified.** Firefox and Safari. A real phone: a finger, the browser's own bars, which the
+  pane does not have, and whether the silent switch silences the page (§43w). A browser inside
+  another app. A slow connection, except by holding the script back. A real screen reader. The
+  system's own reduced-motion setting. And that the host serves `404.html`, which cannot be seen
+  until it is deployed: open any wrong address once it is.
+
 ## Summary — what changed, and why a visitor will notice
 
 Written on the morning of 23 Dec 2026 and corrected on the 24th, not at noon on the 22nd. The work
@@ -505,9 +608,11 @@ word to merge them in order, and merging is what puts them on evancook.dev.
 
 Somebody arriving signed out will notice six things.
 
-1. **The first screen says what this is.** The headline, one line listing what is inside, and the
-   buttons all sit above the toys now. Before, the buttons were under them, and on a phone that
-   was two screens down.
+1. **The first screen says what this is.** The headline and the buttons sit above the toys now.
+   Before, the buttons were under them, and on a phone that was two screens down. On anything
+   wider than a phone the sentence under the headline and the line listing what is inside are up
+   there too. A phone keeps that line under the toys, and has the sentence above them only since
+   Part 4, on a screen tall enough for both (§43n).
 2. **The two best things are no longer missing.** The page never mentioned that you can draw a
    creature, draw it a park and walk in with friends, or that there is a Lab full of toys. Those
    are the first two things under the hero now: three numbered steps with a real sample minion
@@ -533,5 +638,6 @@ among the demos, which was there before, did not until Part 4: §43e); and the p
 visit about
 9 kB more than it did, gzipped, because the part that draws is fetched after the words.
 
-Twelve choices are Evan's rather than mine. They are in `docs/OPEN-DECISIONS.md` §43, each with
-the default taken and how to change it.
+The choices that are Evan's rather than mine are in `docs/OPEN-DECISIONS.md` §43, each with the
+default taken and how to change it: twelve from the three parts (43a to 43l), and after them the
+ones the follow-up branch left (43m to 43z).

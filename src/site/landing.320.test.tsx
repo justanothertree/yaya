@@ -24,8 +24,19 @@ import { picturesFetched } from './__fixtures__/pictures'
 import landingCss from './landing.css?raw'
 
 type HappyWindow = { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }
-const at = (width: number) =>
-  (window as unknown as HappyWindow).happyDOM.setViewport({ width, height: 812 })
+/** a screen: its width, and its height for the one rule on this page that asks how tall it is */
+const at = (width: number, height = 812) =>
+  (window as unknown as HappyWindow).happyDOM.setViewport({ width, height })
+
+/**
+ * ⚠️ HAPPY-DOM CANNOT ANSWER `device-height`, and a feature it does not know never matches there.
+ * The hero's order on a phone asks it (landing.css has why it is the screen and not the window:
+ * a phone's window grows and shrinks as its toolbars slide away). So the sheet that goes in asks
+ * `min-height` of the window in its place, and `at()` gives the window the screen's height. The
+ * swap is counted: one use, or a second one would go in unswapped and never match.
+ */
+const SCREEN_TALL = /\(min-device-height:/g
+const forHappyDom = (css: string) => css.replace(SCREEN_TALL, '(min-height:')
 
 /** the root size on a phone: index.css's clamp floor is 1rem, 16px from 320 to past 375 */
 const REM = 16
@@ -43,7 +54,7 @@ beforeAll(picturesFetched)
 let sheet: HTMLStyleElement
 beforeEach(() => {
   sheet = document.head.appendChild(document.createElement('style'))
-  sheet.textContent = landingCss.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
+  sheet.textContent = forHappyDom(landingCss.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' '))
   document.documentElement.style.fontSize = `${REM}px`
 })
 afterEach(() => {
@@ -54,8 +65,8 @@ afterEach(() => {
 })
 
 /** the page at a width, and a way to ask one of its elements for a computed value */
-function page(width: number) {
-  at(width)
+function page(width: number, height?: number) {
+  at(width, height)
   const { container } = render(<EvanCook />)
   const ask = (selector: string) => {
     const el = container.querySelector(selector)
@@ -267,20 +278,112 @@ describe('the hero never moves something focusable past something else focusable
    * to bottom; the children that take focus must come out in the order the document has them, or
    * Tab would jump about the screen.
    */
-  it.each([320, 375, 600])('at %ipx what is on screen and what Tab visits agree', (width) => {
-    const { container, ask } = page(width)
+  const PIECES = [
+    'home-eyebrow',
+    'home-h1',
+    'home-lede',
+    'hero-inside',
+    'home-cta',
+    'hero-play',
+    'hero-seen',
+  ]
+  /** the hero's children as a phone stacks them, top to bottom, and as Tab meets them */
+  function stacked(width: number, height: number) {
+    const { container } = page(width, height)
     const hero = container.querySelector('.home-hero')!
     const kids = [...hero.children]
+    const name = (el: Element) => PIECES.find((c) => el.classList.contains(c)) ?? el.className
     const seen = kids
       .map((el, i) => ({ el, i, order: Number(getComputedStyle(el).order) || 0 }))
       .sort((a, b) => a.order - b.order || a.i - b.i)
-    const onScreen = seen.filter((k) => takesFocus(k.el)).map((k) => k.el.className)
-    const inDocument = kids.filter(takesFocus).map((el) => el.className)
-    expect(inDocument.length).toBe(3)
-    expect(onScreen).toEqual(inDocument)
-    /* and the reorder is really happening, or the line above proves nothing: the paragraph,
-       which nothing can tab to, is moved below the toys */
-    expect(Number(ask('.home-lede').order)).toBeGreaterThan(Number(ask('.hero-play').order))
+    return {
+      onScreen: seen.map((k) => name(k.el)),
+      tabOnScreen: seen.filter((k) => takesFocus(k.el)).map((k) => name(k.el)),
+      tabInDocument: kids.filter(takesFocus).map(name),
+      /* the orders somebody wrote down; the name and the heading have none and stay first */
+      placed: seen.map((k) => k.order).filter((o) => o > 0),
+    }
+  }
+
+  it('reads the page it thinks it does: seven pieces, three of them with something to press', () => {
+    const { onScreen, tabInDocument } = stacked(360, 800)
+    expect([...onScreen].sort()).toEqual([...PIECES].sort())
+    expect(tabInDocument).toEqual(['home-cta', 'hero-play', 'hero-seen'])
+  })
+
+  /**
+   * ⚠️ A SHORT PHONE KEEPS THE TOY BEFORE THE PARAGRAPH, which is the order this page has had
+   * since the keys were found 850px down under a twelve-line paragraph. Measured 24 Dec 2026 with
+   * the paragraph moved up: at 320 wide the keys start 501px down, which is exactly where a
+   * 568-tall screen's bottom bar begins. On these the sentence would cost the toy its place.
+   */
+  it.each([
+    [320, 568],
+    [375, 667],
+    [414, 736],
+    /* a pixel under the line: 740 is the shortest screen the other order was measured on */
+    [360, 739],
+  ])('on a short phone, %i by %i, the toys come before the paragraph', (width, height) => {
+    const { onScreen, tabOnScreen, tabInDocument, placed } = stacked(width, height)
+    expect(onScreen).toEqual([
+      'home-eyebrow',
+      'home-h1',
+      'home-cta',
+      'hero-play',
+      'hero-seen',
+      'home-lede',
+      'hero-inside',
+    ])
+    expect(tabOnScreen).toEqual(tabInDocument)
+    expect(new Set(placed).size).toBe(placed.length)
+  })
+
+  /**
+   * ⚠️ A TALL ONE HAS ROOM FOR THE SENTENCE FIRST, and that is most phones now. At 360 by 800 the
+   * paragraph that says what this site is sat 1,062px down, under both toys and off the first
+   * screen; moved up it is at 192, and the buttons, the keys and the whole note grid are still
+   * above the bottom bar (docs/2026-12-22-landing-front-door.md has the eight sizes measured).
+   * "In here" stays where it was, last: with both lines above them the grid no longer fits.
+   */
+  it.each([
+    [320, 740],
+    [360, 740],
+    [360, 800],
+    [375, 812],
+    [412, 915],
+    [600, 960],
+  ])(
+    'on a tall phone, %i by %i, the sentence comes before the buttons and the toys',
+    (width, height) => {
+      const { onScreen, tabOnScreen, tabInDocument, placed } = stacked(width, height)
+      expect(onScreen).toEqual([
+        'home-eyebrow',
+        'home-h1',
+        'home-lede',
+        'home-cta',
+        'hero-play',
+        'hero-seen',
+        'hero-inside',
+      ])
+      /* nothing that takes focus has been moved past anything else that does */
+      expect(tabOnScreen).toEqual(tabInDocument)
+      /* and nothing rests on a tie: two pieces given the same place would fall back to the
+       document's order, which is the short phone's and not this one */
+      expect(new Set(placed).size).toBe(placed.length)
+    },
+  )
+
+  it('sits the sentence straight under the heading on a tall phone, with no gap of its own', () => {
+    expect(page(360, 800).ask('.home-lede').marginTop).toBe('0px')
+  })
+
+  it('asks how tall the SCREEN is, once, and never how tall the window is', () => {
+    const css = landingCss.replace(/\/\*[\s\S]*?\*\//g, ' ')
+    /* one use: the swap above is counted, and a second would want its own measurements */
+    expect(css.match(SCREEN_TALL)?.length).toBe(1)
+    /* ⚠️ a window's height changes while a phone is being scrolled, as its toolbars slide away.
+       An order hung on it would swap the paragraph and the toys under somebody's thumb. */
+    expect(css).not.toMatch(/\((min|max)-height:/)
   })
 
   it('on a wide screen places them left column, right column, then the band below', () => {
@@ -380,7 +483,12 @@ describe('what a finger presses is finger-sized at any width', () => {
     return out
   }
   const flat = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
-  const PRESSED = 'button, a[href], input, select, textarea, [role=button]'
+  /* ⚠️ `summary` IS PRESSED TOO, and this list did not have it. The two "What went into…" folds
+     are a summary each, their 40px sat behind `(max-width: 40rem)` alone, and the sweep that
+     exists to catch exactly that looked straight past them: it asked only about buttons, links
+     and fields. Measured in the pane at 820 wide: 24.2px tall, on the floor, where a phone's
+     is 40. */
+  const PRESSED = 'button, a[href], input, select, textarea, summary, [role=button]'
   /** the rules that size something for a narrow screen, on a control this page really has */
   function sized(home: Element) {
     return [flat(siteCss), flat(landingCss)]
@@ -401,8 +509,37 @@ describe('what a finger presses is finger-sized at any width', () => {
     /* the sweep read the sheets and found this page's own: the switches, the two buttons under
        the sky, the chips, the questions and the closing button are all sized this way */
     const names = rules.map((r) => r.selector)
-    expect(names).toEqual(expect.arrayContaining(['.about-q', '.home-end-go', '.lp-part']))
+    expect(names).toEqual(
+      expect.arrayContaining(['.about-q', '.home-end-go', '.lp-part', '.demo-notes > summary']),
+    )
     for (const r of rules) expect(r.media, r.selector).toMatch(/\(pointer:\s*coarse\)/)
+  })
+
+  it('leaves a fold its triangle: nothing takes the marker off "What went into…"', () => {
+    /* ⚠️ A SUMMARY'S TRIANGLE IS THE MARKER OF `display: list-item`, so any other display takes it
+       away. The phone rule centred the words with `display: flex`, and on a phone the fold became
+       a muted line of small type with nothing to say it opens (seen in the pane at 360, 24 Dec
+       2026). Its height comes from padding now. Asked of both sheets, at any width. */
+    const home = page(1440).container.querySelector('.home-page')!
+    const folds = [...home.querySelectorAll('.demo-notes > summary')]
+    expect(folds.length).toBe(2)
+    const onAFold = [...rulesOf(siteCss), ...rulesOf(landingCss)].filter((r) =>
+      r.selector.split(',').some((selector) => {
+        try {
+          return folds.some((el) => el.matches(selector.trim()))
+        } catch {
+          return false /* a selector happy-dom cannot read */
+        }
+      }),
+    )
+    /* the sweep found the fold's own rules, or it is looking at nothing */
+    expect(onAFold.length).toBeGreaterThan(1)
+    for (const r of onAFold)
+      expect(
+        decls(r.body).map((d) => d.prop),
+        r.selector,
+      ).not.toEqual(expect.arrayContaining(['display']))
+    for (const r of onAFold) expect(r.body, r.selector).not.toMatch(/list-style/)
   })
 
   it('and the sweep can tell: a size behind a width alone is named', () => {

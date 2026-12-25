@@ -8,6 +8,11 @@
  * still going on a page set to "reduce motion" (docs/OPEN-DECISIONS.md §43e has the reading). It
  * has no clock at all for them now, and a press moves it one square.
  *
+ * ⚠️ AND WHAT ELSE IS HERE, since the review of that fix. The scratch pad beside the snake, which
+ * asked once and kept the answer, so it went on drawing by itself when the setting was turned on
+ * with the page open. The words under every tile that says its picture is moving. And the whole
+ * page, held the way the app holds it, coming to rest when the switch is flipped.
+ *
  * ⚠️ HAPPY-DOM PAINTS NOTHING, so the canvas here is a pen that writes down what it was asked to
  * draw. A wipe starts a new picture and the head is the first square of it, which is the order
  * HomeSnake draws in. So where the snake is, is read off the board's own drawing: it lives in
@@ -22,15 +27,26 @@
  * so a snake playing itself sets off along its own row and how far it has got is a number.
  */
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { useEffect, useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { EvanCook } from '../sections/EvanCook'
-import { setMotionReduced } from '../ui/motion'
+import { motionReduced, onMotionChange, setMotionReduced } from '../ui/motion'
 import { picturesFetched } from './__fixtures__/pictures'
+import { HomeScribble } from './HomeScribble'
 import { HomeSnake } from './HomeSnake'
+import { padInk, SNAKE_ON_DARK, SNAKE_ON_LIGHT } from './toyInk'
 import { TRY_THESE } from './tryThese'
 
-/** the board's box on the page: nine rows of 20px, so 24 columns across, and on screen */
-const BOARD = { left: 0, top: 100, width: 480, height: 180 }
+/**
+ * The board's box on the page: nine rows of 20px, so 24 columns across, and on screen.
+ *
+ * ⚠️ TEN SQUARES IN FROM THE PAGE'S LEFT EDGE, NOT AT IT. At `left: 0` a tap measured from the
+ * page and one measured from the board are the same number, so forgetting the board's own edge
+ * showed nowhere. And a little in is not enough: the first tap below is four squares straight
+ * above the head, so the stray distance across has to beat four squares before the snake turns
+ * the wrong way.
+ */
+const BOARD = { left: 200, top: 100, width: 480, height: 180 }
 const CELL = BOARD.height / 9
 /** where a new game puts the head, heading right with two squares behind it */
 const START = { x: 4, y: 5 }
@@ -64,20 +80,48 @@ let box: Box = BOARD
 /** the board's own ResizeObserver callback, for a test to call */
 let resized: null | (() => void) = null
 
-/** a pen that writes down the squares it is asked for; the apple is an arc and is not kept */
+/** how much line the picture now on the scratch pad holds: the segments it was asked to draw */
+let inked = 0
+/** what the picture now on the board was painted with: each square, head first */
+let paints: string[] = []
+/** and each round thing (the snake's apple, a dot on the pad) and each line (the pad's) */
+let dots: string[] = []
+let inks: string[] = []
+
+/**
+ * A pen that writes down the squares it is asked for, and what each was painted with; the apple
+ * is an arc, and only its paint is kept. The scratch pad draws lines, not squares, and for those
+ * it counts the segments and keeps each line's ink.
+ */
 const pen = {
   fillStyle: '',
+  strokeStyle: '',
+  lineWidth: 1,
   globalAlpha: 1,
   clearRect: () => {
     pictures++
     picture = []
+    inked = 0
+    paints = []
+    dots = []
+    inks = []
   },
   beginPath: () => {},
   arc: () => {},
-  fill: () => {},
+  fill: () => {
+    dots.push(pen.fillStyle)
+  },
+  moveTo: () => {},
+  lineTo: () => {
+    inked++
+  },
+  stroke: () => {
+    inks.push(pen.strokeStyle)
+  },
   setTransform: () => {},
   fillRect: (x: number, y: number) => {
     picture.push({ x: Math.round((x - 1) / CELL), y: Math.round((y - 1) / CELL) })
+    paints.push(pen.fillStyle)
   },
 }
 
@@ -110,6 +154,10 @@ function listClock() {
 function browser({ reduced = false, at = BOARD } = {}) {
   picture = []
   pictures = 0
+  inked = 0
+  paints = []
+  dots = []
+  inks = []
   box = at
   resized = null
   vi.stubGlobal('matchMedia', answers(reduced))
@@ -146,13 +194,26 @@ const board = () => document.querySelector('canvas.hag-board') as HTMLCanvasElem
 const head = () => picture[0]
 const press = (key: string, more: KeyboardEventInit = {}) =>
   fireEvent.keyDown(board(), { key, ...more })
-/** a finger on one square of the board */
-const tap = (x: number, y: number) =>
-  fireEvent.pointerDown(board(), {
-    clientX: BOARD.left + (x + 0.5) * CELL,
-    clientY: BOARD.top + (y + 0.5) * CELL,
-    pointerId: 1,
-  })
+/** where one square of the board is on the page */
+const at = (x: number, y: number) => ({
+  clientX: BOARD.left + (x + 0.5) * CELL,
+  clientY: BOARD.top + (y + 0.5) * CELL,
+  pointerId: 1,
+})
+/** a finger landing on one square: what the browser says before it knows a tap from a scroll */
+const touch = (x: number, y: number) => fireEvent.pointerDown(board(), at(x, y))
+/**
+ * A tap that is a tap: down, up, and the click the browser makes of the two.
+ *
+ * ⚠️ ALL THREE, as landing.live.test.tsx sends for the bubbles. This used to be the pointerdown
+ * alone, and a test that sends only that cannot tell a board that waits for the tap from one
+ * that moves a square for every thumb that starts a scroll on it.
+ */
+const tap = (x: number, y: number) => {
+  touch(x, y)
+  fireEvent.pointerUp(board(), at(x, y))
+  fireEvent.click(board(), at(x, y))
+}
 
 afterEach(() => {
   cleanup()
@@ -162,6 +223,8 @@ afterEach(() => {
   localStorage.clear()
   /* the site's own motion switch, which two tests below turn on */
   document.documentElement.removeAttribute('data-motion')
+  /* and the page's ground, which the tests about paint set */
+  document.documentElement.style.removeProperty('--bg')
 })
 
 describe('the small snake, with motion allowed', () => {
@@ -199,6 +262,78 @@ describe('the small snake, with motion allowed', () => {
     render(<HomeSnake />)
     expect(board().getAttribute('aria-label')).toContain('playing itself')
   })
+
+  /* ⚠️ THE THREE BELOW ARE THE OTHER HALF OF EVERY RULE FURTHER DOWN. "One square for one press"
+     is a rule for a board with no clock. Nothing pressed or touched this one, so the same rule
+     could have been applied to everybody (a square for each press on top of the loop's own) and
+     every test in this file stayed green. Up, not down: the wall is three squares below. */
+  it('turns for an arrow key and leaves the moving to the clock: nothing jumps at the press', () => {
+    browser()
+    render(<HomeSnake />)
+    const before = pictures
+    press('ArrowUp')
+    expect(head()).toEqual(START)
+    expect(pictures).toBe(before)
+    frames(0.5)
+    expect(head().x).toBe(START.x)
+    expect(head().y).toBeLessThan(START.y)
+  })
+
+  it('turns for a key that is being held as well: with a clock, a repeat is only a turn', () => {
+    browser()
+    render(<HomeSnake />)
+    press('ArrowUp', { repeat: true })
+    frames(0.5)
+    expect(head().x).toBe(START.x)
+    expect(head().y).toBeLessThan(START.y)
+  })
+
+  it('turns at the touch, without waiting for the finger to lift', () => {
+    browser()
+    render(<HomeSnake />)
+    touch(4, 1)
+    frames(0.5)
+    expect(head().x).toBe(START.x)
+    expect(head().y).toBeLessThan(START.y)
+  })
+
+  it('and the click that ends that tap is not a second turn', () => {
+    browser()
+    render(<HomeSnake />)
+    /* up and to the right by the same distance, and up is the turn it takes */
+    touch(8, 1)
+    frames(0.4)
+    const climbing = head()
+    expect(climbing.x).toBe(START.x)
+    expect(climbing.y).toBeLessThan(START.y)
+    /* the finger lifts where it landed. By now that square is further across than it is up, so
+       a board that also steered on the click would turn right here */
+    fireEvent.pointerUp(board(), at(8, 1))
+    fireEvent.click(board(), at(8, 1))
+    frames(0.14)
+    expect(head().x).toBe(START.x)
+    expect(head().y).toBeLessThan(climbing.y)
+  })
+
+  it('cannot be folded back onto itself by two turns inside one square', () => {
+    browser()
+    render(<HomeSnake />)
+    frames(0.5)
+    const was = head()
+    /* walked off its first square, so "started over" and "did not move" are different squares */
+    expect(was.y).toBe(START.y)
+    expect(was.x).toBeGreaterThan(START.x)
+    /* ⚠️ UP, THEN LEFT, BEFORE THE CLOCK HAS MOVED IT. Heading right, each is a fair turn from
+       the one before, and together they point the head at its own neck. That is how anybody
+       turns a snake round, and the board used to start over under them for it. */
+    press('ArrowUp')
+    press('ArrowLeft')
+    frames(0.14)
+    /* it went up from where it was. Started over, it would be back at the left on its own row */
+    expect(head().x).toBe(was.x)
+    expect(head().y).toBeLessThan(was.y)
+    expect(picture.length).toBe(3)
+  })
 })
 
 describe('the small snake, for somebody who asked for less motion', () => {
@@ -235,6 +370,22 @@ describe('the small snake, for somebody who asked for less motion', () => {
     expect(asked).not.toHaveBeenCalled()
   })
 
+  it('turns round in two presses, a square each: what is "straight back" follows the head', () => {
+    browser({ reduced: true })
+    render(<HomeSnake />)
+    press('ArrowUp')
+    expect(head()).toEqual({ x: 4, y: 4 })
+    /* left was straight back a press ago. It is a fair turn now that the head is going up */
+    press('ArrowLeft')
+    expect(head()).toEqual({ x: 3, y: 4 })
+    /* and right is the one refused now, where it was the way the snake was going */
+    press('ArrowRight')
+    expect(head()).toEqual({ x: 3, y: 4 })
+    press('ArrowDown')
+    expect(head()).toEqual({ x: 3, y: 5 })
+    expect(picture.length).toBe(3)
+  })
+
   it('and one square for a tap, toward where the finger was', () => {
     const asked = browser({ reduced: true })
     render(<HomeSnake />)
@@ -252,6 +403,34 @@ describe('the small snake, for somebody who asked for less motion', () => {
     tap(0, 4)
     expect(head()).toEqual({ x: 4, y: 4 })
     expect(picture.length).toBe(3)
+  })
+
+  it('waits for the tap to be a tap: a finger that lands and scrolls away moves nothing', () => {
+    browser({ reduced: true })
+    render(<HomeSnake />)
+    const before = pictures
+    /* the board is a band the whole width of a phone, and a thumb crosses it on the way down the
+       page. The browser says "pointerdown" for that before it knows it is a scroll, and takes
+       it back with a cancel; no click ever follows. */
+    touch(4, 1)
+    fireEvent.pointerMove(board(), at(4, 3))
+    fireEvent.pointerCancel(board(), at(4, 3))
+    expect(head()).toEqual(START)
+    expect(pictures).toBe(before)
+  })
+
+  it('measures a tap from where its squares start, on a board with a strip left over', () => {
+    /* 490 wide is still 24 squares of 20, centred, so the squares start 5px in. The head's
+       middle is then 95px across the board and 110px down it. This tap is at 113 and 90: 18px
+       to the right of the head and 20px above it, so up is further and up is the turn. Read
+       without the 5px it is 23 to the right, and the snake would go across instead. */
+    browser({ reduced: true, at: { ...BOARD, width: 490 } })
+    render(<HomeSnake />)
+    const there = { clientX: BOARD.left + 113, clientY: BOARD.top + 90, pointerId: 1 }
+    fireEvent.pointerDown(board(), there)
+    fireEvent.pointerUp(board(), there)
+    fireEvent.click(board(), there)
+    expect(head()).toEqual({ x: 4, y: 4 })
   })
 
   it('does not run away on a key that is held down', () => {
@@ -274,14 +453,37 @@ describe('the small snake, for somebody who asked for less motion', () => {
     document.body.removeEventListener('keydown', heard)
   })
 
-  it('does nothing for a press that would turn it back on itself', () => {
+  it('does nothing for a press that would turn it back on itself, and keeps the key all the same', () => {
     browser({ reduced: true })
     render(<HomeSnake />)
+    const heard = vi.fn()
+    document.body.addEventListener('keydown', heard)
     const before = pictures
-    press('ArrowLeft')
+    /* refused as a move and still the board's key: left and right are the two the page changes
+       rooms on, so a refused one that got through would leave the page */
+    expect(press('ArrowLeft')).toBe(false)
+    expect(heard).not.toHaveBeenCalled()
     expect(head()).toEqual(START)
     expect(pictures).toBe(before)
+    document.body.removeEventListener('keydown', heard)
   })
+
+  it.each(['altKey', 'ctrlKey', 'metaKey'] as const)(
+    'leaves the browser its own shortcuts: an arrow with %s held is not the board’s',
+    (held) => {
+      browser({ reduced: true })
+      render(<HomeSnake />)
+      const heard = vi.fn()
+      document.body.addEventListener('keydown', heard)
+      const before = pictures
+      /* `true` is "nobody called preventDefault": Alt+Left is Back, Cmd+Up is the top of the page */
+      expect(press('ArrowDown', { [held]: true })).toBe(true)
+      expect(heard).toHaveBeenCalledTimes(1)
+      expect(head()).toEqual(START)
+      expect(pictures).toBe(before)
+      document.body.removeEventListener('keydown', heard)
+    },
+  )
 
   it('starts over when it is walked into the wall', () => {
     browser({ reduced: true })
@@ -290,6 +492,9 @@ describe('the small snake, for somebody who asked for less motion', () => {
     expect(head()).toEqual({ x: 4, y: 0 })
     press('ArrowUp')
     expect(head()).toEqual(START)
+    /* and it is a new game, heading right: down was straight back for the one that just ended */
+    press('ArrowDown')
+    expect(head()).toEqual({ x: 4, y: 6 })
   })
 
   it('is still the game, a square at a time: walked onto the apple, it grows', () => {
@@ -309,14 +514,31 @@ describe('the small snake, for somebody who asked for less motion', () => {
     expect(label).not.toContain('playing itself')
   })
 
-  it('is drawn again when its box changes size, with no clock to do it', () => {
+  it('is drawn again where it was when its box changes size, with no clock to do it', () => {
     browser({ reduced: true })
     render(<HomeSnake />)
     expect(resized).not.toBeNull()
+    /* walked off its first square, so "drawn again" and "started over" are different pictures */
+    press('ArrowDown')
     const before = pictures
+    /* a little wider and still 24 squares across: the same game, where it was */
+    box = { ...BOARD, width: 490 }
+    act(() => resized?.())
+    expect(pictures).toBeGreaterThan(before)
+    expect(head()).toEqual({ x: 4, y: 6 })
+    expect(picture.length).toBe(3)
+  })
+
+  it('and starts over, drawn, when the new size has a different number of squares across', () => {
+    browser({ reduced: true })
+    render(<HomeSnake />)
+    press('ArrowDown')
+    const before = pictures
+    /* 18 squares across: a snake or an apple could be past the new edge, so it is a new game */
     box = { ...BOARD, width: 360 }
     act(() => resized?.())
     expect(pictures).toBeGreaterThan(before)
+    expect(head()).toEqual(START)
     expect(picture.length).toBe(3)
   })
 })
@@ -339,17 +561,227 @@ describe('asking for less motion while the snake is playing', () => {
     expect(board().getAttribute('aria-label')).toContain('one square')
   })
 
-  it('and it plays itself again once motion is allowed', () => {
+  it('and it plays itself again from there once motion is allowed', () => {
     const asked = browser()
     render(<HomeSnake />)
+    /* a second of playing first, so "on from where it stopped" and "a new game" are not the
+       same square */
+    frames(1)
     act(() => setMotionReduced(true))
     const calls = asked.mock.calls.length
     const where = head()
+    expect(where.x).toBeGreaterThan(START.x + 5)
     act(() => setMotionReduced(false))
     expect(asked.mock.calls.length).toBeGreaterThan(calls)
-    frames(1)
-    expect(head()).not.toEqual(where)
+    frames(0.3)
+    /* further along the same row: a new game would be back near the left edge */
+    expect(head().y).toBe(where.y)
+    expect(head().x).toBeGreaterThan(where.x)
     expect(board().getAttribute('aria-label')).toContain('playing itself')
+  })
+})
+
+describe('the scratch pad beside it, which draws by itself too', () => {
+  /* ⚠️ THE PAD ASKED ONCE, AND KEPT THE ANSWER. Loaded with less motion already asked for it was
+     still, and has been since it was written. Asked for with the page open, it went on drawing
+     lines of its own for as long as it stayed in view, beside a snake that had just stopped: the
+     frame already asked for belonged to the old answer, and asks for itself again by name. */
+  it('draws by itself when left alone with motion allowed, or the next two are about nothing', () => {
+    browser()
+    render(<HomeScribble />)
+    frames(3)
+    expect(inked).toBeGreaterThan(10)
+  })
+
+  it('stops drawing for itself when less motion is asked for, lets its ink fade and comes to rest', () => {
+    const asked = browser()
+    render(<HomeScribble />)
+    frames(3)
+    const then = inked
+    expect(then).toBeGreaterThan(10)
+    act(() => setMotionReduced(true))
+    frames(1)
+    /* not a point more: what is on the pad is left to fade, as ink always does */
+    expect(inked).toBeLessThanOrEqual(then)
+    /* seven seconds is how long ink takes to go */
+    frames(8)
+    expect(inked).toBe(0)
+    const calls = asked.mock.calls.length
+    frames(3)
+    expect(asked.mock.calls.length).toBe(calls)
+    expect(queue.length).toBe(0)
+  })
+
+  it('and draws for itself again once motion is allowed, without being scrolled away first', () => {
+    browser()
+    /* the site's own switch, already on when the page comes up */
+    setMotionReduced(true)
+    render(<HomeScribble />)
+    frames(3)
+    expect(inked).toBe(0)
+    act(() => setMotionReduced(false))
+    frames(3)
+    expect(inked).toBeGreaterThan(10)
+  })
+})
+
+describe('what the two are painted with, on the page they are on', () => {
+  /* ⚠️ BOTH WERE PAINTED FOR A DARK PAGE AND FOR NO OTHER. On the light one, which a first visit
+     from a browser set to light gets, the pad's yellow was the colour of the pad and the snake's
+     head was its faintest square (toyInk.ts has the figures; landing.contrast.test.tsx works out
+     which paints read on which ground). What is asked here is the other half: that each toy uses
+     the set for the page it is ON, and takes up the other when the page changes.
+
+     The page's ground is the theme's `--bg`, written on <html> the way a palette somebody made
+     is. The colours are the light, dark and alt themes' own, value for value. */
+  const WHITE = '#ffffff'
+  const DARK = '#08080f'
+  const ALT = '#0a0a12'
+  const ground = (bg: string) => document.documentElement.style.setProperty('--bg', bg)
+  /** let whoever is watching the page hear that it changed */
+  const heard = () => act(async () => void (await new Promise((done) => setTimeout(done, 0))))
+  const pad = () => document.querySelector('canvas.hag-pad') as HTMLCanvasElement
+  const everyHue = (light: boolean) => Array.from({ length: 360 }, (_, hue) => padInk(hue, light))
+
+  it('are two different sets, or nothing below could tell them apart', () => {
+    expect(SNAKE_ON_LIGHT.head).not.toBe(SNAKE_ON_DARK.head)
+    expect(SNAKE_ON_LIGHT.body).not.toBe(SNAKE_ON_DARK.body)
+    expect(everyHue(true).filter((ink) => everyHue(false).includes(ink))).toEqual([])
+  })
+
+  it('paints the snake as it always was on a dark page, and on a page that says nothing', () => {
+    browser({ reduced: true })
+    const { unmount } = render(<HomeSnake />)
+    expect(paints).toEqual([SNAKE_ON_DARK.head, SNAKE_ON_DARK.body, SNAKE_ON_DARK.body])
+    expect(dots).toEqual([SNAKE_ON_DARK.apple])
+    unmount()
+    ground(DARK)
+    render(<HomeSnake />)
+    expect(paints).toEqual([SNAKE_ON_DARK.head, SNAKE_ON_DARK.body, SNAKE_ON_DARK.body])
+  })
+
+  it('and in the darker set on a light page, from its first picture', () => {
+    browser({ reduced: true })
+    ground(WHITE)
+    render(<HomeSnake />)
+    expect(paints).toEqual([SNAKE_ON_LIGHT.head, SNAKE_ON_LIGHT.body, SNAKE_ON_LIGHT.body])
+    expect(dots).toEqual([SNAKE_ON_LIGHT.apple])
+  })
+
+  it('paints it again when the theme changes, where it was, with no clock to do it', async () => {
+    browser({ reduced: true })
+    ground(DARK)
+    render(<HomeSnake />)
+    board().focus()
+    press('ArrowUp')
+    const was = head()
+    expect(was).toEqual({ x: START.x, y: START.y - 1 })
+    const drawn = pictures
+    ground(WHITE)
+    await heard()
+    expect(paints).toEqual([SNAKE_ON_LIGHT.head, SNAKE_ON_LIGHT.body, SNAKE_ON_LIGHT.body])
+    /* one new picture of the same game: nothing moved and nothing started over */
+    expect(pictures).toBe(drawn + 1)
+    expect(head()).toEqual(was)
+    ground(DARK)
+    await heard()
+    expect(paints[0]).toBe(SNAKE_ON_DARK.head)
+    expect(pictures).toBe(drawn + 2)
+  })
+
+  it('hears a theme change by its name as well, which is how the three built-in ones arrive', async () => {
+    /* the app writes `data-theme` on <html>, and the sheet turns the name into colours */
+    const sheet = document.head.appendChild(document.createElement('style'))
+    sheet.textContent = `[data-theme='dark'] { --bg: ${DARK}; } [data-theme='light'] { --bg: ${WHITE}; }`
+    try {
+      browser({ reduced: true })
+      document.documentElement.setAttribute('data-theme', 'dark')
+      render(<HomeSnake />)
+      expect(paints[0]).toBe(SNAKE_ON_DARK.head)
+      document.documentElement.setAttribute('data-theme', 'light')
+      await heard()
+      expect(paints[0]).toBe(SNAKE_ON_LIGHT.head)
+    } finally {
+      sheet.remove()
+      document.documentElement.removeAttribute('data-theme')
+    }
+  })
+
+  it('and not for a change that leaves the page on the same side, or once it has gone', async () => {
+    browser({ reduced: true })
+    ground(DARK)
+    const { unmount } = render(<HomeSnake />)
+    const drawn = pictures
+    /* dark to alt: another theme, and the same paints */
+    ground(ALT)
+    await heard()
+    expect(pictures).toBe(drawn)
+    unmount()
+    ground(WHITE)
+    await heard()
+    expect(pictures).toBe(drawn)
+  })
+
+  it('stops listening for the page when it goes: one listener each while up, none after', () => {
+    /* ⚠️ COUNTED, BECAUSE NOTHING ELSE SHOWS IT. A toy that has gone has no canvas, so a listener
+       left behind paints nothing and every other case here passes with it (found by planting
+       exactly that, 24 Dec 2026). It would still be called on every theme change for as long as
+       the tab is open, holding the toy it belonged to. */
+    const Real = MutationObserver
+    let listening = 0
+    vi.stubGlobal(
+      'MutationObserver',
+      class extends Real {
+        observe(...how: Parameters<MutationObserver['observe']>) {
+          listening++
+          super.observe(...how)
+        }
+        disconnect() {
+          listening--
+          super.disconnect()
+        }
+      },
+    )
+    browser({ reduced: true })
+    const snake = render(<HomeSnake />)
+    expect(listening).toBe(1)
+    const pad = render(<HomeScribble />)
+    expect(listening).toBe(2)
+    snake.unmount()
+    expect(listening).toBe(1)
+    pad.unmount()
+    expect(listening).toBe(0)
+  })
+
+  it('inks the pad for the page it is on, and ink already down changes with the page', async () => {
+    browser()
+    ground(WHITE)
+    render(<HomeScribble />)
+    frames(3)
+    expect(inks.length).toBeGreaterThan(0)
+    expect(inks.filter((ink) => !everyHue(true).includes(ink))).toEqual([])
+    /* the line it is part-way through keeps its hue and takes the other page's mix */
+    ground(DARK)
+    await heard()
+    frames(0.1)
+    expect(inks.length).toBeGreaterThan(0)
+    expect(inks.filter((ink) => !everyHue(false).includes(ink))).toEqual([])
+  })
+
+  it('and a dot from one careful tap is inked the same way', () => {
+    browser({ reduced: true })
+    ground(WHITE)
+    render(<HomeScribble />)
+    frames(0.1)
+    fireEvent.pointerDown(pad(), {
+      clientX: BOARD.left + 40,
+      clientY: BOARD.top + 40,
+      pointerId: 1,
+    })
+    fireEvent.pointerUp(pad(), { clientX: BOARD.left + 40, clientY: BOARD.top + 40, pointerId: 1 })
+    frames(0.1)
+    expect(dots.length).toBe(1)
+    expect(everyHue(true)).toContain(dots[0])
   })
 })
 
@@ -370,8 +802,23 @@ const anything: unknown = new Proxy(function () {}, {
   apply: () => anything,
 })
 
+/**
+ * The page the way the app holds it.
+ *
+ * ⚠️ THE APP RENDERS THE PAGE AGAIN WHEN THE ANSWER CHANGES, and two of the page's toys count on
+ * it: the strings and the note grid ask `motionReduced()` as they render and do not listen for
+ * themselves. App keeps the answer in state and reads it again on a change (src/App.tsx, "Reduce
+ * motion, as a site setting"); the two lines below are its own. Without them a switch flipped
+ * here would reach only the pieces that listen, which is not the page anybody has.
+ */
+function UnderApp() {
+  const [, setMotionOff] = useState(() => motionReduced())
+  useEffect(() => onMotionChange(() => setMotionOff(motionReduced())), [])
+  return <EvanCook />
+}
+
 /** the whole front door, every canvas drawable and everything on screen */
-function page({ reduced = false } = {}) {
+function page({ reduced = false, underApp = false } = {}) {
   vi.stubGlobal('matchMedia', answers(reduced))
   vi.stubGlobal('requestIdleCallback', (run: () => void) => {
     run()
@@ -380,31 +827,48 @@ function page({ reduced = false } = {}) {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(anything as never)
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(rect(BOARD))
   const asked = listClock()
-  const { container } = render(<EvanCook />)
+  const { container } = render(underApp ? <UnderApp /> : <EvanCook />)
   return { asked, text: () => (container.textContent ?? '').replace(/\s+/g, ' ') }
 }
 
-describe('the snake’s tile on the page', () => {
+describe('the tiles whose words say their picture is moving', () => {
   /* the page as a visitor has it a second after it is up: its pictures fetched */
   beforeAll(picturesFetched)
+  /** what a line says when its picture moves by itself */
+  const MOVING = /cycling|playing itself/
+  const movers = TRY_THESE.filter((t) => MOVING.test(t.line))
   const snake = TRY_THESE.find((t) => t.live === 'snake')
 
-  it('has two things to say, or this is about nothing', () => {
-    expect(snake?.line).toContain('playing itself')
-    expect(snake?.lineStill).toBeTruthy()
-    expect(snake?.lineStill).not.toContain('playing itself')
+  it('are the snake and the profile page, each with a second thing to say', () => {
+    /* ⚠️ BOTH, or this is about nothing. The snake got its second sentence with the fix, and
+       "Four of the looks, cycling." went on being said over one look holding still. */
+    expect(movers.map((t) => t.live).sort()).toEqual(['profile', 'snake'])
+    for (const t of movers) {
+      expect(t.lineStill, t.title).toBeTruthy()
+      expect(t.lineStill, t.title).not.toMatch(MOVING)
+    }
   })
 
-  it('says how to play in words that are true for each visitor', () => {
+  it('say what is true for each visitor, and nothing on the page says otherwise', () => {
     const moving = page()
-    expect(moving.text()).toContain(snake?.line)
-    expect(moving.text()).not.toContain(snake?.lineStill)
+    for (const t of movers) {
+      expect(moving.text(), t.title).toContain(t.line)
+      expect(moving.text(), t.title).not.toContain(t.lineStill)
+    }
     cleanup()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     const still = page({ reduced: true })
-    expect(still.text()).toContain(snake?.lineStill)
-    expect(still.text()).not.toContain(snake?.line)
+    for (const t of movers) {
+      expect(still.text(), t.title).toContain(t.lineStill)
+      expect(still.text(), t.title).not.toContain(t.line)
+    }
+    expect(still.text()).not.toMatch(MOVING)
+  })
+
+  it('does not promise the arrow keys before the board has been tapped', () => {
+    /* until the board has focus the arrow keys are the site's, and left and right change rooms */
+    expect(snake?.lineStill).toContain('Once you have tapped it, the arrow keys work too.')
   })
 })
 
@@ -425,6 +889,19 @@ describe('the whole front door, a second after it is up', () => {
     const calls = asked.mock.calls.length
     frames(3)
     /* nothing is running: whoever asked in the first second, nobody asks again */
+    expect(asked.mock.calls.length).toBe(calls)
+    expect(queue.length).toBe(0)
+  })
+
+  it('and comes to rest when less motion is asked for with the page open', () => {
+    const { asked } = page({ underApp: true })
+    /* long enough for the scratch pad to have started a line of its own */
+    frames(3)
+    act(() => setMotionReduced(true))
+    /* ink takes seven seconds to fade, and nothing on the page is slower to settle */
+    frames(10)
+    const calls = asked.mock.calls.length
+    frames(3)
     expect(asked.mock.calls.length).toBe(calls)
     expect(queue.length).toBe(0)
   })

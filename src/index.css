@@ -6353,6 +6353,11 @@ button.appearance-slider-val:not(:disabled):focus-visible {
  *
  * Reordering is safe here because nothing in the lede takes focus: the tab order is still keys
  * then buttons, so it matches what is on screen. Reordering past a focusable element would not be.
+ *
+ * ⚠️ 24 Dec 2026: THE TWELVE LINES ARE TWO NOW, and the figures above are from before that
+ * (measured today at 375 wide: the paragraph is 49px tall). The order below is still what a short
+ * phone gets. A tall one gets the paragraph back above the buttons, where the keys still fit
+ * under it: src/site/landing.css has that rule, and the order as it stands for both.
  */
 @media (max-width: 40rem) {
   .home-hero {
@@ -16548,11 +16553,18 @@ a.cz-msg-author:focus-visible {
   background: var(--b1, rgba(127, 127, 127, 0.1));
   border: 1px solid var(--border, rgba(127, 127, 127, 0.18));
 }
-@media (max-width: 40rem) {
+/* ⚠️ A FINGER, NOT A WIDTH, AND THE TRIANGLE STAYS. Two things were wrong with the rule this
+   replaces, both found 24 Dec 2026. Its gate was `(max-width: 40rem)` alone, so a tablet held in
+   the hand got the mouse's size: 24.2px measured at 820 wide, on the floor, where a phone's is 40
+   (and the sweep that catches a size behind a width alone did not count a summary as something
+   pressed). And it centred the words with `display: flex`, which takes a summary's triangle away:
+   the triangle is the marker of `display: list-item`. On a phone "What went into Multiplayer
+   Snake" was a muted line of small type with nothing to say it opens. So the height is padding
+   now, and the display is left alone. */
+@media (max-width: 40rem), (pointer: coarse) {
   .demo-notes > summary {
     min-height: 40px;
-    display: flex;
-    align-items: center;
+    padding-block: 12px;
   }
 }
 

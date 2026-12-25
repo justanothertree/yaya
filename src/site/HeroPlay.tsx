@@ -27,9 +27,11 @@ import { motionReduced } from '../ui/motion'
  * the synth was in the first download anyway, because the audio dock imported it and App pulled
  * the dock in eagerly. This note said so, and said the bytes would come back the day somebody
  * untangled the rest. That day was 22 Dec 2026: the dock is fetched now
- * (docs/OPEN-DECISIONS.md §41), the synth is a file of its own, and a visitor who never presses a
- * key never downloads it. Asked of the build on 23 Dec 2026: a storage key only synth.ts holds
- * was in that file and not in the entry.
+ * (docs/OPEN-DECISIONS.md §41) and the synth is a file of its own, out of the first download.
+ * Asked of the build on 23 Dec 2026: a storage key only synth.ts holds was in that file and not
+ * in the entry. (This went on to say that a visitor who never presses a key never downloads it.
+ * They do, a moment after the page is up: the dock still imports the synth, and the dock is on
+ * every page. homeSynth.ts has it.)
  *
  * It was kept dynamic all that time for one reason, and the reason is what paid: the front page
  * must never be the REASON the synth ships. A static import here would make the home page the
@@ -40,9 +42,20 @@ import { motionReduced } from '../ui/motion'
  * that makes noise at you is the fastest way there is to lose somebody.
  */
 
-/** C major pentatonic over two octaves. */
+/** C major pentatonic: twice up its five notes, and two notes into a third time. */
 const NOTES = [60, 62, 64, 67, 69, 72, 74, 76, 79, 81, 84, 86]
 const NAMES = ['C', 'D', 'E', 'G', 'A', 'C', 'D', 'E', 'G', 'A', 'C', 'D']
+/**
+ * What each key is called out loud, which is the letter and how far up it is.
+ *
+ * ⚠️ THE LETTER ALONE NAMED THREE KEYS "Play C". There are five letters and twelve keys, so a
+ * screen reader listing the buttons read the same five names again and again, and somebody
+ * steering by voice could not ask for one of them. Looked at, the keys are told apart by where
+ * they are. Heard, they had nothing. The letter stays in the name, since it is what is written
+ * on the key (landing.a11y.test.tsx holds every name on the page to one thing).
+ */
+const HOW_HIGH = ['', 'high ', 'top ']
+const said = (i: number) => `Play ${HOW_HIGH[Math.floor(i / 5)]}${NAMES[i]}`
 
 /**
  * How many keys a phone gets.
@@ -363,7 +376,7 @@ export function HeroPlay() {
             type="button"
             data-note={i}
             className="hero-key"
-            aria-label={`Play ${NAMES[i]}`}
+            aria-label={said(i)}
             /* a stepped silhouette, rather than twelve identical rectangles */
             style={{ height: `${62 - i * 2.2}px` }}
             onKeyDown={(e) => {

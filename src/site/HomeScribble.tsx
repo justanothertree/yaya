@@ -5,7 +5,8 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { motionReduced } from '../ui/motion'
+import { useMotionReduced } from '../ui/useMotion'
+import { padInk, watchPage } from './toyInk'
 
 /**
  * The front door's second toy: a pad you can actually draw on — and which draws by itself.
@@ -125,6 +126,8 @@ export function HomeScribble() {
   const strokes = useRef<Stroke[]>([])
   /** advanced per stroke, so two strokes in a row are never the same colour */
   const hue = useRef(Math.floor(Math.random() * 360))
+  /** whether the pad is on a light page, which is what its ink is mixed for: see toyInk.ts */
+  const onLight = useRef(false)
   const raf = useRef(0)
   /**
    * ⚠️ AN EMPTY PAD READS AS A BROKEN TILE, not as an invitation. It is a bordered rectangle with
@@ -150,8 +153,12 @@ export function HomeScribble() {
   /**
    * ⚠️ A reader who asked for less motion gets a pad that does nothing until they touch it. The
    * whole point of the setting is that things do not move on their own.
+   *
+   * ⚠️ THROUGH THE HOOK, SO THE PAD HEARS THE ANSWER CHANGE. It used to ask `motionReduced()` as
+   * it rendered, which is an answer for as long as nothing changes it; see the effect under
+   * `wake` for what that did when somebody turned the setting on with the page open.
    */
-  const still = motionReduced()
+  const still = useMotionReduced()
 
   const ctx = () => ref.current?.getContext('2d') ?? null
 
@@ -270,14 +277,14 @@ export function HomeScribble() {
         if (st.pts.length === 1) {
           const p = st.pts[0]
           g.globalAlpha = alpha
-          g.fillStyle = `hsl(${st.hue} 85% 62%)`
+          g.fillStyle = padInk(st.hue, onLight.current)
           g.beginPath()
           g.arc(p.x, p.y, 1.8, 0, Math.PI * 2)
           g.fill()
           continue
         }
         g.globalAlpha = alpha
-        g.strokeStyle = `hsl(${st.hue} 85% 62%)`
+        g.strokeStyle = padInk(st.hue, onLight.current)
         g.lineWidth = 3
         g.beginPath()
         g.moveTo(st.pts[0].x, st.pts[0].y)
@@ -302,6 +309,45 @@ export function HomeScribble() {
   const wake = useCallback(() => {
     if (!raf.current) raf.current = requestAnimationFrame(tick)
   }, [tick])
+
+  /**
+   * When the answer about motion changes, the frame already asked for is handed to the new `tick`.
+   *
+   * ⚠️ THE OLD ONE ASKS FOR ITSELF AGAIN, BY THE NAME IT WAS MADE UNDER. `tick` closes over
+   * `still`, and the line above that keeps the loop going names the `tick` of the same render. So
+   * a loop started while motion was allowed was a loop that believed motion was allowed, for as
+   * long as the pad stayed in view: turn "reduce motion" on with the page open and the snake
+   * beside it stopped while the pad went on drawing lines of its own (found 24 Dec 2026; loaded
+   * with the setting already on, it has always been still). Nothing swapped it. `wake` does
+   * nothing while a frame is waiting, and the look-once-a-second below only wakes a pad that has
+   * just come into view.
+   *
+   * The other direction was the same fault from the far side: a pad that had come to rest under
+   * less motion stayed at rest when motion was allowed again, until it was scrolled away and back.
+   *
+   * So: turned on, the new `tick` draws nothing of its own, lets the ink that is there fade as
+   * ink always does, and comes to rest. Turned off, it starts drawing again. `tick` changes only
+   * when `still` does, so this runs then and at no other time; on the first mount the pad is not
+   * on screen yet and the effect below is what starts it.
+   */
+  useEffect(() => {
+    if (!onScreen.current) return
+    cancelAnimationFrame(raf.current)
+    raf.current = requestAnimationFrame(tick)
+  }, [tick])
+
+  /**
+   * The ink follows the page: a light pad gets the darker mix (toyInk.ts has why). Nothing has
+   * to be started for it. A stroke keeps its hue and not a colour, and is drawn again every
+   * frame for as long as it shows, so ink already on the pad changes with the page.
+   */
+  useEffect(
+    () =>
+      watchPage(ref.current, (light) => {
+        onLight.current = light
+      }),
+    [],
+  )
 
   useEffect(() => {
     fit()

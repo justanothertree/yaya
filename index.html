@@ -67,6 +67,38 @@
     <meta name="twitter:image" content="https://evancook.dev/og-image.png" />
     <meta name="twitter:image:alt" content="Evan Cook — IT, systems and web development" />
     <meta name="theme-color" content="#0b0f19" />
+    <!--
+      ⚠️ THE THEME, NAMED BEFORE THE FIRST PAINT. The stylesheet arrives before the app does, and
+      with no theme named it draws the dark one. Measured on the built page with the app's own
+      script held back (24 Dec 2026): a device set to light got rgb(8, 8, 15) and nothing on it,
+      and turned white only once the app had started. This names the theme by the rule the app
+      uses when it starts (the `theme` state in src/App.tsx), so the page is already the right
+      colour while the rest is on its way, and the app then sets the same word again.
+
+      ⚠️ NOT FOR SOMEBODY WITH A PALETTE OF THEIR OWN. The app paints that one itself, onto the
+      dark ground it has always started from; a white page in between would be a new flash.
+
+      ⚠️ AND THE BAR A PHONE DRAWS ROUND THE PAGE FOLLOWS, FOR LIGHT ONLY. `theme-color` above is
+      the dark one, and the app corrects it once it is up; #ffffff is the light theme's own
+      ground in src/index.css. src/site/landing.meta.test.ts runs this script against the app's
+      rule, read out of App.tsx, and holds that colour to the stylesheet's.
+    -->
+    <script>
+      try {
+        if (localStorage.getItem('theme.custom.on') !== '1') {
+          var theme =
+            localStorage.getItem('theme') ||
+            (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+              ? 'light'
+              : 'dark')
+          document.documentElement.setAttribute('data-theme', theme)
+          if (theme === 'light')
+            document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      } catch (e) {
+        /* storage refused: the app names the theme when it starts, as it always has */
+      }
+    </script>
     <!-- ⚠️ WHO THIS IS, FOR A MACHINE, AND NOTHING THE PAGE DOES NOT ALREADY SAY. A name, this
          address, and the two profiles the hero links to. No job title and no skills list: those
          would be claims made where no visitor can see them, which is the opposite of what the
@@ -160,7 +192,7 @@
           </p>
           <p>
             All of it is one live app, so it needs JavaScript to run. Turn it on and reload this
-            page, or read how it is built instead:
+            page, or find me here instead:
           </p>
           <ul>
             <li><a href="https://github.com/justanothertree">Evan Cook on GitHub</a></li>

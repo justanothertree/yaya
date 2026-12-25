@@ -34,11 +34,29 @@ const CYCLE = ['aurora', 'bands', 'rings', 'ember'] as const
 
 export function TileArt({ kind }: { kind: TileArtKind }) {
   if (kind === 'profile') return <ProfileArt />
+  /* ⚠️ THE WHEEL HAS A FRAME OF ITS OWN, BECAUSE IT IS THE ONE PICTURE HERE WITH AN EDGE. The
+     frame below is 320 by 104 and is cut to fill the band, whatever shape the band is. Rings, bars
+     and a meter can run off the top and bottom and still be rings, bars and a meter. A wheel
+     cannot: in a band wider than about three to one, which is every tablet, its top and bottom
+     were sliced off flat and the pointer that says where it landed was outside the picture
+     (10.6px off each end in a band 757 by 168, measured at 820 wide on 24 Dec 2026). So it gets
+     a square frame that is fitted, not cut: the same size as before wherever it was whole, and
+     whole everywhere else. landing.art.test.tsx works the sum for every shape of band. */
+  if (kind === 'ratings')
+    return (
+      <svg
+        className="hag-art"
+        viewBox="0 0 104 104"
+        aria-hidden
+        preserveAspectRatio="xMidYMid meet"
+      >
+        <Wheel />
+      </svg>
+    )
   return (
     <svg className="hag-art" viewBox="0 0 320 104" aria-hidden preserveAspectRatio="xMidYMid slice">
       {kind === 'viz' && <Viz />}
       {kind === 'circuit' && <Bars />}
-      {kind === 'ratings' && <Wheel />}
       {kind === 'calls' && <Levels />}
     </svg>
   )
@@ -94,7 +112,8 @@ function Bars() {
 function Wheel() {
   const wedges = Array.from({ length: 6 }, (_, i) => i)
   return (
-    <g transform="translate(160 52)">
+    /* the middle of its own square frame: see TileArt for why the wheel has one */
+    <g transform="translate(52 52)">
       <g className="hag-art-wheel">
         {wedges.map((i) => {
           const a0 = (i * Math.PI) / 3

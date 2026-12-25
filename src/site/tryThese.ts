@@ -35,7 +35,9 @@ export type Invite = {
   line: string
   /**
    * The same sentence for a visitor who asked for less motion, where `line` would not be true
-   * for them: the snake's says it is playing itself, and for that visitor it holds still.
+   * for them: the snake's says it is playing itself and the profile's that four looks are
+   * cycling, and for that visitor one holds still and the other shows a single look. Any line
+   * that says its picture is moving needs one (landing.snake.test.tsx reads the page for both).
    */
   lineStill?: string
   /** signed-in only — shown to members, hidden from visitors who could not open it anyway */
@@ -180,6 +182,9 @@ export const TRY_THESE: Invite[] = [
     icon: '🧑',
     title: 'See a profile page',
     line: 'Four of the looks, cycling. Everyone builds a page out of blocks — a song, a drawing, scores, a guestbook — and from somebody’s page you can add them, message them, call them, or draw and play together.',
+    /* under less motion the picture is the first look alone, and nothing cycles */
+    lineStill:
+      'One of the looks. Everyone builds a page out of blocks — a song, a drawing, scores, a guestbook — and from somebody’s page you can add them, message them, call them, or draw and play together.',
   },
   {
     id: 'games',
@@ -203,8 +208,11 @@ export const TRY_THESE: Invite[] = [
     icon: '🎮',
     title: 'Play Snake',
     line: 'It is playing itself — tap anywhere and it goes where you pointed. It hands itself back when you stop. The full one keeps scores and lets people race each other.',
+    /* ⚠️ "ONCE YOU HAVE TAPPED IT", because until the board has focus the arrow keys are the
+       site's: left and right change rooms (App.tsx), and Home is the first room, so a visitor
+       told only that "the arrow keys work too" pressed right and left the page. */
     lineStill:
-      'It moves one square each time you tap, toward where you tapped. The arrow keys work too. The full one keeps scores and lets people race each other.',
+      'It moves one square each time you tap, toward where you tapped. Once you have tapped it, the arrow keys work too. The full one keeps scores and lets people race each other.',
   },
   {
     id: 'circuit',
@@ -222,10 +230,11 @@ export const TRY_THESE: Invite[] = [
      * the rest of the group's data never reaches the bundle. Circuit then renders with
      * `demo={!authed}`. You get real numbers to drag about and nothing you do leaves your browser.
      *
-     * ⚠️ The pool next door is public for the same reason. It spins over the WATCHLIST, not
-     * the pools table, and publicSeed carries 101 titles and 61 reviews — Watchlist even has a
-     * stand-in pool built for exactly this case, because the demo board has no accounts and so no
-     * audience to own one.
+     * ⚠️ The pool next door is open for the same reason, and it starts EMPTY. This note used to
+     * say publicSeed carries 101 titles and 61 reviews. It carries none now, on purpose: a film
+     * title belongs to the group it was watched in, so the generator refuses to write one
+     * (src/circuit/publicSeed.ts, and publicData.ts on why the live fetch has none either). A
+     * visitor makes their own pool and it is kept in their browser — see the Ratings line below.
      */
     line: 'The board my friends and I have used every day for a year. Open it and my real numbers are there to mess with — log, total, drag it about. Nothing you do touches ours.',
   },
@@ -235,7 +244,20 @@ export const TRY_THESE: Invite[] = [
     live: 'ratings',
     icon: '⭐',
     title: 'Decide what to watch',
-    line: 'When nobody can decide, everyone throws an option in and the wheel picks. Give it a spin — my list is already in there, and what I thought of everything we have got through.',
+    /* ⚠️ STRAIGHT TO THE POOL, which is what the tile is about. The room opens on Reviews, and
+       for a visitor that is one line saying nothing is rated yet. */
+    href: '#ratings?tab=watchlist',
+    /**
+     * ⚠️ IT PROMISED A LIST THAT IS NOT THERE. This said "Give it a spin — my list is already in
+     * there, and what I thought of everything we have got through", which was true until the
+     * films and the pool came out of the public board on 30 Oct 2026 (they are the group's, not
+     * one person's). Since then a visitor who followed the door found "Nothing rated yet" and
+     * "No pools yet". Looked at signed out on 24 Dec 2026: New pool, two options and Pick for us
+     * all work with no account and stay in the browser, and the pick offers Rate it. So the line
+     * says that, in the room's own words ("let it choose"). And "it picks one", not "the wheel
+     * picks": the wheel is this tile's picture, and the button in the room is a die.
+     */
+    line: 'When nobody can decide, everyone throws an option in and it picks one. Start a pool, add a few options and let it choose, then rate what you watched.',
   },
   {
     id: 'chat',
