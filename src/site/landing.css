@@ -29,9 +29,16 @@ html:has(.home-page) {
 
 /* ⚠️ ROOM FOR WHAT IS STILL COMING. The page is drawn in two goes, the hero and then what is under
    it (Later.tsx), and for the moment between them this stands in for the second. Without it the
-   footer came up under the hero, on the first screen, and was then pushed away. */
+   footer came up under the hero, on the first screen, and was then pushed away.
+
+   ⚠️ AS LONG AS WHAT IS COMING, OR LONGER. It was one screen, and that broke Back. Firefox puts a
+   returning visitor where they were, in that same moment, and a page that ends sooner can only be
+   scrolled to its end: somebody who had been at 2600 landed at 913 (six tries at 1280 wide, five of
+   them so, 25 Dec 2026). What is coming measured 3823 to 6210 at sixteen widths from 300 to 1920.
+   Too short is a visitor put in the wrong place; too long is a scrollbar, for a tenth of a
+   second. */
 .home-page .home-wait {
-  min-height: 100vh;
+  min-height: 8000px;
 }
 
 /* ─ accent-coloured words ─────────────────────────────────────────────────────────────────── */

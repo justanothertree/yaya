@@ -580,11 +580,17 @@ it was doing it for the whole page before it had shown any of it.
 
 The page is handed over in two goes now (`src/site/Later.tsx`): the hero and the heading after it,
 and then, as soon as those are up, the rest. The second go waits for no scroll and no timer, so
-somebody who never scrolls still has the whole page. Two things had to be right with it:
+somebody who never scrolls still has the whole page. Three things had to be right with it:
 
 - **"See my work" goes to a heading by its name**, and can be pressed as soon as it can be seen, so
-  that heading is in the first go. What is under it is not, and a blank screen's height stands in
-  for it, or the footer would show under the hero and then be pushed away.
+  that heading is in the first go. What is under it is not, and an empty space stands in for it, or
+  the footer would show under the hero and then be pushed away.
+- **Back has to land where it did.** Firefox puts a returning visitor back where they were, and does
+  it in the moment between the two goes. With one screen's height kept for the second, somebody at
+  2,600px who looked into a room and came back landed at 913, because the page ended there just
+  then. The space is 8,000px now, longer than what fills it at any width measured (3,823 to 6,210px
+  at sixteen widths from 300 to 1920), and Firefox lands at 2,600, as it does on `main`. Chrome and
+  Safari's engine go to the top on Back, before this work and after it: that is the shell's choice.
 - **The page moved just after it appeared.** `main` does it too: the page is padded by the height of
   the bar at the top, and until the bar has been measured the stylesheet guesses 54px. It is 48 on
   a phone and 59 on a 1280 desktop. The bar's height is a sum the stylesheet already holds, its

@@ -3245,7 +3245,9 @@ a look at how it sits in a small box.
   (`html:has(.home-page)` in `src/site/landing.css`). The same sum under `:root` in
   `src/index.css` would do it for every page. That rule is the shell's, so it was left.
 - The home page opens a little scrolled: 14px on a phone, 15 on a tablet and 19 at 1280. `main`
-  does it as well. Not looked into.
+  does it as well. As the page starts, the shell asks for the current room's link to be brought into
+  view in the bar at the top (`scrollIntoView` beside `STRIP_HERE` in `src/App.tsx`), and the page
+  moves along with the bar. Seen on 25 Dec 2026 by writing down every scroll as the page started.
 - With this site's storage refused by the browser, a visitor gets the "That page had a problem" card
   in place of the whole site. `src/App.tsx` reads the saved theme as it starts, with nothing there
   to catch a refusal. Tried on the built page on 25 Dec 2026, and `main` does the same.

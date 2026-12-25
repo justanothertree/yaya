@@ -749,15 +749,18 @@ describe('the first moment, before the app has measured its own top bar', () => 
   })
 
   it.each([
+    [320, 568],
     [360, 800],
     [1280, 860],
-  ])('and at %i×%i keeps a whole screen for what is still coming', (width, height) => {
-    /* or the footer comes up under the hero, on the first screen, and is then pushed away */
+  ])('and at %i×%i keeps room for all of what is still coming', (width, height) => {
+    /* What comes was 6210px tall at its longest, at sixteen widths from 300 to 1920 (25 Dec 2026).
+       With less than a screen kept for it the footer comes up under the hero and is then pushed
+       away. With less than all of it, Back in Firefox lands somebody short of where they were. */
     at(width, height)
     const home = document.body.appendChild(document.createElement('div'))
     home.className = 'home-page'
     home.innerHTML = '<div class="home-wait"></div>'
-    expect(getComputedStyle(home.firstElementChild!).minHeight).toBe(`${height}px`)
+    expect(parseFloat(getComputedStyle(home.firstElementChild!).minHeight)).toBeGreaterThan(6210)
     home.remove()
   })
 })
