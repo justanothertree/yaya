@@ -4,8 +4,9 @@
  * GPU or a page.
  *
  * ⚠️ IT USED TO SEARCH, SORT AND REMEMBER TOO — a catalog view with search, Recent, New, Highly
- * rated and favourites (8 Nov). Evan preferred every toy on one page with a filter that fades the
- * rest (9 Nov), so that view and everything only it used went, rather than staying as dead code.
+ * rated and favourites (8 Nov). Evan preferred every toy on one page with a filter (9 Nov), so that
+ * view and everything only it used went, rather than staying as dead code. The filter faded the
+ * other kinds until 24 Dec and hides them now (inPicker).
  */
 
 export type Category = 'board' | 'arcade' | 'puzzles' | 'make' | 'sound' | 'nature' | 'patterns'
@@ -258,8 +259,35 @@ export const listed = (e: Entry, admin: boolean) => admin || !e.flags.hidden
 
 /* ── the picker's filter ───────────────────────────────────────────────────────────────────── */
 
-/** the kind the picker brings forward, kept in this browser. 'all' fades nothing. */
+/** the kind the picker narrows to, kept in this browser. 'all' hides nothing. */
 export const FILTER_KEY = 'lab_filter_v1'
 export function readFilter(text: string | null): Category | 'all' {
   return CATEGORIES.some((c) => c.id === text) ? (text as Category) : 'all'
+}
+
+/**
+ * Which toys the picker draws a button for, under a filter: the chosen kind, and two more that are
+ * there for a reason the kind does not know about.
+ *
+ * ⚠️ A FILTER THAT ONLY FADED LEFT A PHONE SCROLLING PAST ALL OF THEM. Choosing a kind used to fade
+ * the others to 35% (Evan, 9 Nov: "still one press away"). On a 360×800 phone that left 133 buttons
+ * in the way: the toy started 2,349 px down the page whichever kind was chosen (measured 24 Dec), so
+ * a filter changed only the colour of the buttons above it. Evan asked that day for them to go.
+ *
+ * - **The toy on screen** stays, faded if it is another kind. Its button is the one that says, by
+ *   being pressed, what you are looking at, and a filter chosen while you are on it should not
+ *   leave the picker unable to say.
+ * - **A toy a friend is on** stays, faded, with their initials. Those are where the call is, and
+ *   TourStrip's Go moves the focus to that toy's button before it goes there. Hidden, the button
+ *   is not there to take the focus, and it falls to the top of the page with the Go button.
+ */
+export function inPicker<T extends { id: string }>(
+  toys: readonly T[],
+  filter: Category | 'all',
+  kindOf: (id: string) => Category | undefined,
+  current: string,
+  friendsOn: (id: string) => number,
+): T[] {
+  if (filter === 'all') return [...toys]
+  return toys.filter(({ id }) => kindOf(id) === filter || id === current || friendsOn(id) > 0)
 }

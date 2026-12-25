@@ -30,13 +30,44 @@ html:has(.lab) {
   );
 }
 
+/* ⚠️ ON A PHONE, A TOY'S SHARE OF THE SCREEN IS A SHARE OF WHAT THE TWO BARS LEAVE. Every vh in
+   this file was a share of the window — the stage's is `min(62vh, 560px)` — and on a phone the
+   window is not all page: the top bar and the bottom nav cover 114 px of a 360×800 one. So a toy
+   brought to the top of the screen still had its last controls under the nav: Fluid's ended at
+   783 px and the nav begins at 734. `--lab-vh` is one percent of what is left between the bars.
+   Measured over all 133 toys that day (24 Dec), 42 have every control clear of the nav, from
+   14; the rest are taller than a phone and scroll, as they did.
+   It counts from svh, the window with the browser's own toolbar showing, because that is how a
+   page opens and vh is the window without it. In a call the dock is stacked above the nav, so it
+   comes off too. The nav's own breakpoint: a desktop has no nav, keeps 1vh and moves by nothing.
+   Every vh below goes through it (labVh.test.ts), so a new toy gets it without being told. */
+.lab {
+  --lab-vh: 1vh;
+}
+@supports (height: 1svh) {
+  @media (max-width: 819.98px) {
+    .lab {
+      --lab-vh: calc((100svh - var(--nav-h, 0px) - var(--bottom-guard, 0px)) / 100);
+    }
+    :root[data-in-call='1'] .lab {
+      --lab-vh: calc(
+        (
+            100svh - var(--nav-h, 0px) - var(--bottom-guard, 0px) - var(--dock-h, 0px) - 2 *
+              var(--pin-gap, 0.75rem)
+          ) /
+          100
+      );
+    }
+  }
+}
+
 /* ⚠️ THE STAGE HAS A HEIGHT OF ITS OWN, not one taken from the canvas. The backing store is set
    from the box (see the ResizeObserver in GpuLab), so a canvas sized by its own width/height
    attributes would grow each time it was measured. Capped in px rather than rem — the root
    size is fluid here — and by the viewport, so a phone keeps some page to scroll by. */
 .lab-stage {
   position: relative;
-  height: min(62vh, 560px);
+  height: min(62 * var(--lab-vh, 1vh), 560px);
   min-height: 240px;
   border-radius: 12px;
   overflow: hidden;
@@ -215,8 +246,9 @@ html:has(.lab) {
   outline-offset: 3px;
 }
 
-/* the picker: every experiment a button, and a row of kinds above that fades the others. Faded is
-   still pressable — the filter brings a kind forward, it never hides anything. */
+/* the picker: every experiment a button, and a row of kinds above that narrows it to one kind
+   (catalog.ts's inPicker). The two it keeps from other kinds — the toy on screen and a toy a
+   friend is on — are faded, and still pressable. */
 .lab-filter,
 .lab-picker {
   display: flex;
@@ -1501,7 +1533,7 @@ html:has(.lab-bus-line.is-pinned) {
    fourteen-metre lake; capped by the width it keeps a lake's proportions, and the shared floor. */
 .skip-room .lab-stage,
 .glide-room .lab-stage {
-  height: min(62vh, 560px, 70vw);
+  height: min(62 * var(--lab-vh, 1vh), 560px, 70vw);
 }
 /* the stone in the hand, as a gauge — the needle is its tilt, the green band the
    tilts that skip best. Turned by the frame loop through a ref, never through React. */
@@ -1599,7 +1631,7 @@ html:has(.lab-bus-line.is-pinned) {
 /* Peg drop: the board is a little wider than tall, so a portrait phone's tall stage would hang it
    in empty space; the stage follows the width instead, with the shared floor. */
 .pegdrop-room .lab-stage {
-  height: min(62vh, 560px, 92vw);
+  height: min(62 * var(--lab-vh, 1vh), 560px, 92vw);
 }
 
 /* Stackfall: the touch pad sits right under the wells, big enough for a thumb, and only while a
@@ -1620,7 +1652,7 @@ html:has(.lab-bus-line.is-pinned) {
 /* two wells side by side are about three-quarters as tall as they are wide, so a portrait phone's
    tall stage would hang them in empty space and push the touch pad under the bottom bar */
 .stack-room .lab-stage.stack-pair {
-  height: min(62vh, 560px, 76vw);
+  height: min(62 * var(--lab-vh, 1vh), 560px, 76vw);
 }
 
 /* Rock, paper, scissors and the coin: a table of two hands and a verdict between them */
@@ -2041,7 +2073,7 @@ div.beat-banner {
 
 /* Fireworks: a tall night sky, a timeline under it, and the shell and show designers */
 .fw-room .lab-stage.fw-stage {
-  height: min(62vh, 560px, 120vw);
+  height: min(62 * var(--lab-vh, 1vh), 560px, 120vw);
   cursor: crosshair;
 }
 .fw-time {
@@ -2145,7 +2177,7 @@ div.beat-banner {
 
 /* Level maker: the room is wider than tall, so the stage follows the width on a phone */
 .lv-room .lab-stage.lv-stage {
-  height: min(62vh, 560px, 76vw);
+  height: min(62 * var(--lab-vh, 1vh), 560px, 76vw);
   touch-action: none;
 }
 .lv-pad {
@@ -2188,7 +2220,7 @@ div.beat-banner {
 
 /* Type foundry: a wide specimen, the message box, the letter grid and its editor */
 .ty-room .lab-stage.ty-stage {
-  height: min(42vh, 380px, 60vw);
+  height: min(42 * var(--lab-vh, 1vh), 380px, 60vw);
   min-height: 180px;
 }
 .ty-message textarea {
@@ -2232,7 +2264,7 @@ div.beat-banner {
 
 /* Bonsai: a square-ish stage the tree fills, focusable for walking its branches */
 .bz-room .lab-stage.bz-stage {
-  height: min(64vh, 560px, 92vw);
+  height: min(64 * var(--lab-vh, 1vh), 560px, 92vw);
   min-height: 260px;
   touch-action: none;
 }
@@ -2434,7 +2466,7 @@ div.beat-banner {
 
 /* Air hockey: a tall table, as tall as the screen allows */
 .hk-room .lab-stage.hk-stage {
-  height: min(72vh, 680px, 150vw);
+  height: min(72 * var(--lab-vh, 1vh), 680px, 150vw);
   min-height: 300px;
   touch-action: none;
 }
@@ -2451,7 +2483,7 @@ div.beat-banner {
 
 /* Dots and boxes: a square board of paper */
 .db-room .lab-stage.db-stage {
-  height: min(70vh, 600px, 92vw);
+  height: min(70 * var(--lab-vh, 1vh), 600px, 92vw);
   min-height: 260px;
   touch-action: manipulation;
 }
@@ -2481,7 +2513,7 @@ div.beat-banner {
 
 /* Reversi: a square board, and disc swatches on the colour buttons */
 .rv-room .lab-stage.rv-stage {
-  height: min(70vh, 620px, 92vw);
+  height: min(70 * var(--lab-vh, 1vh), 620px, 92vw);
   min-height: 260px;
   touch-action: manipulation;
 }
@@ -2632,7 +2664,7 @@ div.beat-banner {
 
 /* Light trails: a wide dark arena, a score per rider, and turn buttons for thumbs */
 .tr-room .lab-stage.tr-stage {
-  height: min(66vh, 560px, 72vw);
+  height: min(66 * var(--lab-vh, 1vh), 560px, 72vw);
   min-height: 240px;
   touch-action: none;
 }
@@ -2797,7 +2829,7 @@ div.beat-banner {
 
 /* Hex: a rhombus of hexagons, wide on a desk */
 .hx-room .lab-stage.hx-stage {
-  height: min(68vh, 560px, 66vw);
+  height: min(68 * var(--lab-vh, 1vh), 560px, 66vw);
   min-height: 230px;
   touch-action: manipulation;
 }
@@ -2811,7 +2843,7 @@ div.beat-banner {
 
 /* Four in a row: an upright grid with room above it for the disc in hand */
 .f4-room .lab-stage.f4-stage {
-  height: min(68vh, 560px, 88vw);
+  height: min(68 * var(--lab-vh, 1vh), 560px, 88vw);
   min-height: 250px;
   touch-action: manipulation;
 }
@@ -2825,7 +2857,7 @@ div.beat-banner {
 
 /* Archery: the range, a heads-up line above it, a steady button and a score card below */
 .ar-room .lab-stage.ar-stage {
-  height: min(62vh, 520px, 100vw);
+  height: min(62 * var(--lab-vh, 1vh), 520px, 100vw);
   min-height: 260px;
   touch-action: none;
 }
@@ -3363,7 +3395,7 @@ div.beat-banner {
 /* ---------------------------------------------------------------- bricks */
 .br-room .lab-stage.br-stage {
   /* the field is 1 wide and 1.4 tall, and the wrap is never much wider than the field */
-  height: min(76vh, 640px, calc(92vw * 1.4));
+  height: min(76 * var(--lab-vh, 1vh), 640px, calc(92vw * 1.4));
   min-height: 300px;
   touch-action: none;
   background: #000;
@@ -3718,7 +3750,7 @@ div.beat-banner {
 
 /* ---------------------------------------------------------------- time trial */
 .tt-room .lab-stage.tt-stage {
-  height: min(62vh, 560px);
+  height: min(62 * var(--lab-vh, 1vh), 560px);
   min-height: 280px;
   touch-action: none;
 }
@@ -3983,7 +4015,7 @@ div.beat-banner {
 /* ---------------------------------------------------------------- pool */
 .pl-room .lab-stage.pl-stage {
   /* the table is a long rectangle: no taller than its width wants */
-  height: min(62vh, 560px, 56vw);
+  height: min(62 * var(--lab-vh, 1vh), 560px, 56vw);
   min-height: 200px;
   touch-action: none;
   background: #1a120c;
@@ -4399,7 +4431,7 @@ div.beat-banner {
 /* ---------------------------------------------------------------- towers */
 .tw-room .lab-stage.tw-stage {
   /* twelve by eight: as tall as the width wants, and no taller than the window */
-  height: min(62vh, 560px, calc(min(100vw, 1100px) * 0.62));
+  height: min(62 * var(--lab-vh, 1vh), 560px, calc(min(100vw, 1100px) * 0.62));
   min-height: 220px;
   touch-action: manipulation;
   background: #1b2a1b;
@@ -5078,7 +5110,7 @@ div.beat-banner {
    of, and a canvas then falls back to its own 300px — which is what the hole was, everywhere */
 .pt-wrap {
   border-radius: 12px;
-  width: min(100%, 440px, calc(72vh * 2 / 3));
+  width: min(100%, 440px, calc(72 * var(--lab-vh, 1vh) * 2 / 3));
 }
 .pt-wrap:focus-visible {
   outline: 3px solid var(--accent);
@@ -5408,7 +5440,7 @@ div.beat-banner {
    of, and a canvas then falls back to its own 300px */
 .ld-wrap {
   border-radius: 12px;
-  width: min(100%, 720px, calc(66vh * 4 / 3));
+  width: min(100%, 720px, calc(66 * var(--lab-vh, 1vh) * 4 / 3));
 }
 .ld-wrap:focus-visible {
   outline: 3px solid var(--accent);
@@ -5460,7 +5492,7 @@ div.beat-banner {
 /* the wrap carries the size, so the canvas is never left at its own default width */
 .dt-wrap {
   border-radius: 12px;
-  width: min(100%, 560px, 70vh);
+  width: min(100%, 560px, 70 * var(--lab-vh, 1vh));
 }
 .dt-wrap:focus-visible {
   outline: 3px solid var(--accent);
@@ -5612,7 +5644,7 @@ div.beat-banner {
 /* the wrap carries the size, so the canvas is never left at its own default width */
 .bw-wrap {
   border-radius: 12px;
-  width: min(100%, 480px, calc(66vh * 3 / 4));
+  width: min(100%, 480px, calc(66 * var(--lab-vh, 1vh) * 3 / 4));
 }
 .bw-wrap:focus-visible {
   outline: 3px solid var(--accent);
@@ -6020,7 +6052,7 @@ div.beat-banner {
 /* the wrap carries the size: as wide as it can be while the whole field fits in the window */
 .kp-wrap {
   border-radius: 12px;
-  width: min(100%, 460px, calc(72vh / 1.4));
+  width: min(100%, 460px, calc(72 * var(--lab-vh, 1vh) / 1.4));
 }
 .kp-wrap:focus-visible {
   outline: 3px solid var(--accent);

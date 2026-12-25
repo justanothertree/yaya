@@ -15,6 +15,7 @@ import {
   FILTER_KEY,
   META,
   entries,
+  inPicker,
   listed,
   readFilter,
   readFlags,
@@ -28,6 +29,7 @@ import { LabFeedback, type Viewer } from '../lab/LabFeedback'
 import '../lab/lab-catalog.css'
 import { motionReduced, onMotionChange } from '../ui/motion'
 import '../gpu/lab.css'
+import { bring } from '../lab/bring'
 import { TOY_EVENT, hashParam, toyHash } from '../lab/links'
 import { YourGames } from '../lab/matches/YourGames'
 import { useFriendsOnToys, useLabMe } from '../lab/social/where'
@@ -145,6 +147,10 @@ function storedFilter(): Category | 'all' {
   }
 }
 
+/** a phone's bottom nav is up: MobileNav publishes its height, and 0 wherever the bar is hidden */
+const underTheBar = () =>
+  parseFloat(document.documentElement.style.getPropertyValue('--mnav-h')) > 0
+
 export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
   const [demo, setDemo] = useState<DemoId>(storedDemo)
   /** one watcher round whichever toy is showing, keeping a keyboard player's place (focusRescue.ts) */
@@ -160,6 +166,34 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
   /* ⚠️ A FOLLOW ENDS WITH THE LAB. As this component's state it went when the Lab unmounted;
      kept in a module it would outlive the page and go on telling the leader */
   useEffect(() => () => follows.set(null), [])
+  /* ⚠️ ON A PHONE, THE TOY YOU CHOOSE IS BROUGHT TO YOU. Every toy is a button above the toy, so on
+     a 360×800 phone under All the toy itself starts 2,349 px down (24 Dec): pressing a button
+     changed something two screens below and moved nothing you could see, and a link naming a toy
+     opened on the buttons. Scrolling there by hand stops wherever a thumb does, which with the
+     stage in the middle of the screen is with the last row of its controls under the bottom nav.
+     So a pick, and an address that names a toy, put the toy's line just under the top bar.
+     Only where there is a bottom nav, and only on the Lab's own page: a desktop shows both at
+     once, and in a canvas window over another page the page is not the Lab's to scroll. */
+  const line = useRef<HTMLParagraphElement>(null)
+  const settling = useRef<(() => void) | null>(null)
+  const bringToy = useCallback((behavior: ScrollBehavior) => {
+    if (!underTheBar() || !/^#lab(\?|$)/.test(location.hash) || !line.current) return
+    settling.current?.()
+    /* and kept there while the page is still arriving: the whole page, because the toy below the
+       line is what makes it tall enough to scroll that far (src/lab/bring.ts) */
+    settling.current = bring(line.current, behavior, document.body)
+  }, [])
+  useEffect(() => () => settling.current?.(), [])
+  /* arriving on an address that names a toy. Read while first rendering, because the effect below
+     writes the toy into a plain #lab, which would then look like a link that named one. And a
+     frame later, because App puts a section it changes to at the top of the page in its own
+     effect, which runs after this one */
+  const [arrivedOn] = useState(() => hashParam('demo'))
+  useEffect(() => {
+    if (!DEMOS.some((d) => d.id === arrivedOn)) return
+    const f = requestAnimationFrame(() => bringToy('auto'))
+    return () => cancelAnimationFrame(f)
+  }, [arrivedOn, bringToy])
   // and a link clicked while the Lab is already open changes only the hash
   useEffect(() => {
     const on = () => {
@@ -168,11 +202,14 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
          follow, exactly as the picker does (a follow's own moves replace the address and fire no
          hashchange) */
       if (linked) follows.set(null)
-      if (linked && DEMOS.some((d) => d.id === linked)) setDemo(linked)
+      if (linked && DEMOS.some((d) => d.id === linked)) {
+        setDemo(linked)
+        bringToy('auto')
+      }
     }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
-  }, [])
+  }, [bringToy])
   /* arriving on a plain #lab, the address names the toy on screen too — otherwise a call would
      learn which toy you are on only once you picked another */
   useEffect(() => {
@@ -200,11 +237,12 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
   const [flags, setFlags] = useState<Map<string, Flags>>(() => new Map())
   /** the ids the database's catalog lists — null until it has answered, and if it never does */
   const [inCatalog, setInCatalog] = useState<Set<string> | null>(null)
-  /* ⚠️ EVERY TOY SHOWN, AND THE FILTER ONLY FADES (Evan, 9 Nov). A dropdown and a separate catalog
-     with search, Recent, New and Highly rated replaced the row of names on 8 Nov; played with,
-     the row was missed — seeing everything at once is the point of a lab. So all of them are
-     buttons again, and choosing a kind fades the rest rather than hiding them: still one press
-     away, just quieter. All is the default, and the choice is kept in this browser. */
+  /* ⚠️ EVERY TOY SHOWN UNDER ALL, AND A KIND SHOWS ITS OWN (Evan, 9 Nov, then 24 Dec). A dropdown and
+     a separate catalog with search, Recent, New and Highly rated replaced the row of names on 8
+     Nov; played with, the row was missed — seeing everything at once is the point of a lab. So
+     all of them are buttons, and All is the default. Choosing a kind used to fade the rest; on a
+     phone that left every one of them above the toy whichever kind was chosen, so now the rest
+     go (catalog.ts's inPicker, which says the two it keeps). The choice is kept in this browser. */
   const [filter, setFilter] = useState<Category | 'all'>(storedFilter)
   const chooseFilter = (f: Category | 'all') => {
     setFilter(f)
@@ -287,6 +325,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
   const pick = (id: DemoId) => {
     follows.set(null)
     show(id)
+    bringToy(motionReduced() ? 'auto' : 'smooth')
   }
   const patchFlags = (id: string, patch: Partial<Flags>) =>
     setFlags((was) => {
@@ -378,7 +417,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
         ))}
       </div>
       <div className="lab-picker" role="group" aria-label="Which experiment">
-        {shownDemos.map((d) => {
+        {inPicker(shownDemos, filter, kindOf, current.id, (id) => friendsOn(id).length).map((d) => {
           const other = filter !== 'all' && META[d.id]?.category !== filter
           const friends = friendsOn(d.id)
           const mine = me && current.id === d.id ? me : null
@@ -433,7 +472,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
           own line rather than inside it, so 🚌 is read first and ⭐ Featured after */}
       <BusLine />
       {/* focusable, so a bus button that goes away above it hands the focus here, unscrolled */}
-      <p className="lab-line" tabIndex={-1}>
+      <p className="lab-line" tabIndex={-1} ref={line}>
         {currentFlags?.featured && <span className="lab-badge">⭐ Featured</span>}
         {currentFlags?.experiment && <span className="lab-badge">🧪 Rough edges</span>}
         {listsHidden && currentFlags?.hidden && (
