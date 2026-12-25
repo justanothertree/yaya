@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { InCanvasWindow } from '../circuit/ui/canvasContext'
 import { useDialogContract } from '../ui/dialogContract'
 
 /** Escape is the sheet's own business, not the shared contract's: see Sheet */
@@ -14,6 +15,11 @@ const stay = () => {}
  * ⚠️ PORTALLED TO THE BODY, for the reason the settings sheet gives: `position: fixed` inside a
  * transformed ancestor (a canvas window, the zoomed main) measures from that ancestor, and the
  * sheet would hang somewhere in the page instead of resting on the floor.
+ *
+ * ⚠️ SO IT CARRIES THE WINDOW'S OWN ID. On the canvas a press in here is a press in the
+ * Instrument's window, and off the end of the body there is nothing to say so: Ctrl+Z asks which
+ * window the hands are in (see keyOwner.ts), and so does the Circuit. The canvas reads it too, so
+ * a press on a blank part of a sheet no longer pans the canvas behind it. No window, no attribute.
  *
  * ⚠️ THE KEYS STILL PLAY UNDER IT. The dialog contract listens on window for Escape and Tab and
  * stops nothing else, so the room's own keyboard listener still hears every letter — you can turn
@@ -31,6 +37,7 @@ export function Sheet({
 }) {
   const box = useRef<HTMLDivElement | null>(null)
   const titleId = useId()
+  const { paneId } = useContext(InCanvasWindow)
   /* everything a dialog owes a keyboard but Escape, which is below */
   useDialogContract(box, stay)
   /**
@@ -55,6 +62,7 @@ export function Sheet({
   return createPortal(
     <div
       className="inst-sheet-back"
+      data-czid={paneId ?? undefined}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}

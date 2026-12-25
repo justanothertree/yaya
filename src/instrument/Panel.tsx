@@ -1,7 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { InCanvasWindow } from '../circuit/ui/canvasContext'
 import { useDialogContract } from '../ui/dialogContract'
 import { useMediaQuery } from '../ui/media'
+import { handsAreElsewhere } from './keyOwner'
 
 /**
  * Where the menu is a sheet rather than a side panel: a phone, and a tablet too.
@@ -36,7 +38,9 @@ export const PANEL_IS_SHEET = '(max-width: 1199px)'
  * asked rather than raced.)
  *
  * ⚠️ PORTALLED TO THE BODY, for the reason Sheet gives: `position: fixed` inside a transformed
- * ancestor measures from that ancestor.
+ * ancestor measures from that ancestor. And it carries the canvas window's id for the reason Sheet
+ * gives, which the note editor depends on: this takes the focus as it opens, so without the id
+ * every key pressed in it would come from no window at all, and its Ctrl+Z would stop answering.
  */
 export function Panel({
   title,
@@ -61,17 +65,20 @@ export function Panel({
   const sheet = useMediaQuery(PANEL_IS_SHEET)
   const box = useRef<HTMLDivElement | null>(null)
   const titleId = useId()
+  const { paneId } = useContext(InCanvasWindow)
   const close = () => {
     if (escape && !escape()) return
     onClose()
   }
   useDialogContract(box, close, sheet)
-  useSidePanel(box, close, !sheet)
+  useSidePanel(box, close, !sheet, paneId ?? null)
   useBeside(!sheet)
 
   const body = (
     <div
       ref={box}
+      /* on the backdrop instead when there is one, so a press on that counts too */
+      data-czid={sheet ? undefined : (paneId ?? undefined)}
       className={(sheet ? 'inst-sheet inst-panel-sheet ' : 'inst-panel ') + className}
       role="dialog"
       aria-modal={sheet ? 'true' : 'false'}
@@ -95,6 +102,7 @@ export function Panel({
     sheet ? (
       <div
         className="inst-sheet-back"
+        data-czid={paneId ?? undefined}
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose()
         }}
@@ -182,11 +190,16 @@ function useBeside(enabled: boolean) {
  * The side panel's half of the dialog contract: focus moves in when it opens, Escape closes it,
  * and focus goes back to whatever opened it — but Tab is NOT trapped, because the page beside it
  * is meant to be used.
+ *
+ * ⚠️ AND NOT WHILE THE HANDS ARE IN ANOTHER WINDOW ON THE CANVAS. The Escape is heard from any of
+ * them, so dropping a selection in Paint closed this and put the focus back in the Instrument's
+ * window, and the next Ctrl+Z, meant for the drawing, undid the song as well.
  */
 function useSidePanel(
   box: React.RefObject<HTMLDivElement | null>,
   onEscape: () => void,
   enabled: boolean,
+  paneId: string | null,
 ) {
   const escRef = useRef(onEscape)
   escRef.current = onEscape
@@ -203,7 +216,8 @@ function useSidePanel(
       window.removeEventListener('keydown', onKey)
       const active = document.activeElement
       const loose = !active || active === document.body || !!el?.contains(active)
-      if (loose && opener?.isConnected) opener.focus({ preventScroll: true })
+      if (loose && opener?.isConnected && !handsAreElsewhere(paneId))
+        opener.focus({ preventScroll: true })
     }
-  }, [box, enabled])
+  }, [box, enabled, paneId])
 }
