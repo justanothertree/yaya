@@ -79,6 +79,18 @@ const twoParts = async () => {
 }
 const parts = () => loopState().layers.length
 
+/** open the second part's notes with one step on the editor's own undo */
+function openNotes() {
+  const [from, into] = loopState().layers.map((l) => l.id)
+  act(() => copyInto([{ midi: 60, t: 0, dur: 0.25 }], from, into))
+  fireEvent.click(button('More for part 2'))
+  const menu = document.querySelector<HTMLElement>('.inst-part-panel')!
+  fireEvent.click(within(menu).getByRole('button', { name: /Notes/ }))
+  return menu
+}
+const stepLeft = (menu: HTMLElement) =>
+  !within(menu).getByRole<HTMLButtonElement>('button', { name: 'Undo' }).disabled
+
 /**
  * The canvas with the Instrument beside Paint, each window drawn the way CircuitCanvas draws one:
  * the id on the window, and in context for what is inside it.
@@ -155,6 +167,18 @@ describe('on its own page', () => {
     await twoParts()
     press(screen.getByRole('combobox', { name: 'Scale' }))
     expect(send()).toBe(true)
+    expect(parts()).toBe(2)
+  })
+
+  it.each(KEYS)('%s answers in a part’s notes', async (_name, init, way) => {
+    render(<InstrumentRoom />)
+    await twoParts()
+    const menu = openNotes()
+    if (way === 'on') send()
+    /* from the page, as after a press on something that takes no focus */
+    act(() => (document.activeElement as HTMLElement).blur())
+    expect(send(init)).toBe(false)
+    expect(stepLeft(menu)).toBe(way === 'on')
     expect(parts()).toBe(2)
   })
 
@@ -263,13 +287,41 @@ describe('in a window on the canvas', () => {
     act(() => button('Minimise').focus())
     send()
     expect(parts()).toBe(1)
-    /* and remembers it once the control is gone, as a menu's Delete is when it is pressed */
+    /* and remembers it once nothing has the focus */
     act(() => button('Minimise').blur())
     send()
     expect(parts()).toBe(0)
     act(() => redo())
     act(() => button('Board').focus())
     act(() => button('Board').blur())
+    expect(send()).toBe(true)
+    expect(parts()).toBe(1)
+  })
+
+  /* Alt+Tab, or another browser tab: the browser says the page is left, and on the way back it
+     focuses again whatever had the focus. Nobody has pressed anything */
+  it('is not moved by leaving the browser and coming back', async () => {
+    onCanvas()
+    await twoParts()
+    const comeBack = () => {
+      fireEvent.blur(window)
+      fireEvent.focusIn(document.activeElement!)
+    }
+    press(button('Board'))
+    pressOnly(pianoKey())
+    comeBack()
+    expect(document.activeElement).toBe(button('Board'))
+    expect(send()).toBe(false)
+    expect(parts()).toBe(1)
+    /* and only that one: a focus that does move afterwards is the hands moving, even to there */
+    comeBack()
+    fireEvent.focusIn(button('Board'))
+    expect(send()).toBe(true)
+    /* nor does a click on the way back in lose to a leaving that is over */
+    press(button('Board'))
+    fireEvent.blur(window)
+    pressOnly(pianoKey())
+    fireEvent.focusIn(button('Board'))
     expect(send()).toBe(true)
     expect(parts()).toBe(1)
   })
@@ -307,18 +359,6 @@ describe('in a window on the canvas', () => {
 })
 
 describe('the note editor, in a part’s menu', () => {
-  /** open the second part's notes with one step on the editor's own undo */
-  const openNotes = () => {
-    const [from, into] = loopState().layers.map((l) => l.id)
-    act(() => copyInto([{ midi: 60, t: 0, dur: 0.25 }], from, into))
-    fireEvent.click(button('More for part 2'))
-    const menu = document.querySelector<HTMLElement>('.inst-part-panel')!
-    fireEvent.click(within(menu).getByRole('button', { name: /Notes/ }))
-    return menu
-  }
-  const stepLeft = (menu: HTMLElement) =>
-    !within(menu).getByRole<HTMLButtonElement>('button', { name: 'Undo' }).disabled
-
   it.each([
     ['a panel beside the room', true],
     ['a sheet over it', false],
@@ -339,7 +379,59 @@ describe('the note editor, in a part’s menu', () => {
     expect(document.activeElement).toBe(button('Board'))
     expect(send()).toBe(false)
     expect(stepLeft(menu)).toBe(false)
-    /* the editor's own step, never the song's */
+    /* and both ways of putting it back */
+    for (const [, init, way] of KEYS.filter(([, , w]) => w === 'on')) {
+      expect(send(init)).toBe(false)
+      expect([way, stepLeft(menu)]).toEqual(['on', true])
+      send()
+      expect(stepLeft(menu)).toBe(false)
+    }
+    /* the editor's own steps, never the song's */
+    expect(parts()).toBe(2)
+  })
+
+  it('remembers a press on a note that the press itself took away', async () => {
+    onCanvas()
+    await twoParts()
+    const menu = openNotes()
+    press(button('Board'))
+    const note = menu.querySelector('.roll-note')!
+    fireEvent.pointerDown(note, { button: 2 })
+    expect(note.isConnected).toBe(false)
+    expect(document.activeElement).toBe(button('Board'))
+    expect(send()).toBe(false)
+    expect(menu.querySelector('.roll-note')).not.toBeNull()
+  })
+
+  /** out of the notes: a note copied in arrives selected, and the first press drops that */
+  const escape = () => {
+    send({ key: 'Escape' })
+    send({ key: 'Escape' })
+  }
+
+  it('closed by an Escape pressed in another window, leaves the hands there', async () => {
+    onCanvas()
+    await twoParts()
+    const menu = openNotes()
+    pressOnly(screen.getByTestId('their title bar'))
+    act(() => (document.activeElement as HTMLElement).blur())
+    escape()
+    expect(menu.isConnected).toBe(false)
+    expect(document.activeElement).toBe(document.body)
+    expect(send()).toBe(true)
+    expect(parts()).toBe(2)
+  })
+
+  it('closed by its own Escape, hands the focus back to what opened it', async () => {
+    onCanvas()
+    await twoParts()
+    press(button('More for part 2'))
+    const menu = openNotes()
+    escape()
+    expect(menu.isConnected).toBe(false)
+    expect(document.activeElement).toBe(button('More for part 2'))
+    /* the song's own step now: the copied note, not a part */
+    expect(send()).toBe(false)
     expect(parts()).toBe(2)
   })
 
@@ -377,6 +469,7 @@ it('a few visits in a window leave no listener behind', () => {
       onCanvas()
       expect(live.get('pointerdown true')).toBeGreaterThan(0)
       expect(live.get('focusin true')).toBeGreaterThan(0)
+      expect(live.get('blur false')).toBeGreaterThan(0)
       cleanup()
     }
     expect([...live].filter(([, n]) => n > 0)).toEqual([])

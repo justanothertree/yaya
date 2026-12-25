@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { InCanvasWindow } from '../circuit/ui/canvasContext'
 import { useDialogContract } from '../ui/dialogContract'
 import { useMediaQuery } from '../ui/media'
+import { handsAreElsewhere } from './keyOwner'
 
 /**
  * Where the menu is a sheet rather than a side panel: a phone, and a tablet too.
@@ -70,7 +71,7 @@ export function Panel({
     onClose()
   }
   useDialogContract(box, close, sheet)
-  useSidePanel(box, close, !sheet)
+  useSidePanel(box, close, !sheet, paneId ?? null)
   useBeside(!sheet)
 
   const body = (
@@ -189,11 +190,16 @@ function useBeside(enabled: boolean) {
  * The side panel's half of the dialog contract: focus moves in when it opens, Escape closes it,
  * and focus goes back to whatever opened it — but Tab is NOT trapped, because the page beside it
  * is meant to be used.
+ *
+ * ⚠️ AND NOT WHILE THE HANDS ARE IN ANOTHER WINDOW ON THE CANVAS. The Escape is heard from any of
+ * them, so dropping a selection in Paint closed this and put the focus back in the Instrument's
+ * window, and the next Ctrl+Z, meant for the drawing, undid the song as well.
  */
 function useSidePanel(
   box: React.RefObject<HTMLDivElement | null>,
   onEscape: () => void,
   enabled: boolean,
+  paneId: string | null,
 ) {
   const escRef = useRef(onEscape)
   escRef.current = onEscape
@@ -210,7 +216,8 @@ function useSidePanel(
       window.removeEventListener('keydown', onKey)
       const active = document.activeElement
       const loose = !active || active === document.body || !!el?.contains(active)
-      if (loose && opener?.isConnected) opener.focus({ preventScroll: true })
+      if (loose && opener?.isConnected && !handsAreElsewhere(paneId))
+        opener.focus({ preventScroll: true })
     }
-  }, [box, enabled])
+  }, [box, enabled, paneId])
 }
