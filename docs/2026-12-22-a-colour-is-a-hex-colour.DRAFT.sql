@@ -25,7 +25,7 @@
 -- two rules have to admit the same strings: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, in either
 -- case, and nothing else. supabase/tests/hex-colour-cases.json is one list of strings put to
 -- both this constraint (in CI) and safeColor (in vitest), so neither can drift alone. Which rule
--- is Evan's to choose (§43a); the six-digit one needs the client's fallback changed with it.
+-- is Evan's to choose (§62a); the six-digit one needs the client's fallback changed with it.
 --
 -- NULL passes, as it does in the two Chronicle rules: the column is nullable, the client reads
 -- NULL as "no colour", and CI's own seed holds two people with none.
