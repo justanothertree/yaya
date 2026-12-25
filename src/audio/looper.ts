@@ -1959,21 +1959,6 @@ export function setLayersShared(on: boolean) {
  * that only applies to beats.
  */
 /**
- * ⚠️ A BEAT COMES IN UNDER ONE, and this number was measured rather than chosen.
- *
- * The kit is balanced piece against piece, but a pattern plays several of them AT ONCE — kick and
- * hat on the same sixteenth, snare across them — and those sum. At full gain a single plain rock
- * beat read `in 1.249` and pulled 16.3dB out of the limiter on its own, and two patterns together
- * clipped outright at 2.49. The first thing a beginner does in this room would have been to
- * squash the mix flat before playing a note over it.
- *
- * It is also the right shape musically: a beat is the thing you play OVER, so it wants to sit
- * under whatever comes next rather than arrive at the front. And because it is Layer.gain, the
- * fader on the row is right there if you disagree.
- */
-const BEAT_GAIN = 0.55
-
-/**
  * Is this layer one the beat picker put here? The id says so, and nothing else has to.
  *
  * ⚠️ DERIVED FROM THE ID rather than stored on the layer, because "came from the picker" must
@@ -1993,6 +1978,42 @@ const CHORD_MARK = '-chords:'
 const BASS_MARK = '-bass:'
 /* a one-bar fill, arranged onto the last bar — see DRUM_FILL */
 const FILL_MARK = '-fill:'
+type BackingMark = typeof BEAT_MARK | typeof CHORD_MARK | typeof BASS_MARK | typeof FILL_MARK
+
+/**
+ * How loud a new row of the backing arrives.
+ *
+ * ⚠️ ONE TABLE, BECAUSE WHAT MATTERS IS THE SUM. A Style lays the beat, the chords and the bass in
+ * one press, and the kick, the root and the chord all land on the same beat. Each used to have its
+ * own number where it was laid (0.55, 0.42 and 0.5), and the Fill had none and took the beat's, so
+ * its bar was the same kit twice at the same level.
+ *
+ * Measured 25 Dec 2026, every Style with the Fill on, nothing played over it, at the limiter:
+ *
+ *   before    0.82 to 1.58 going in, and up to 5.8dB taken off; eight of the ten past the 3dB
+ *             where the room tells you to pull a part down
+ *   after     0.57 to 0.88, and up to 1.9dB. Three notes struck over it on Keys: up to 2.8
+ *
+ * Without the Fill it was 2.5dB at worst and is 0.3. The three rows came down by the same 3dB or
+ * so, which leaves the balance between them as it was chosen by ear.
+ *
+ * It is also the right shape musically: a backing is the thing you play OVER, so it sits under
+ * whatever comes next. And because it is Layer.gain, the row's fader is right there if you
+ * disagree.
+ *
+ * ⚠️ ON THE FADER'S OWN STEPS OF 0.05, or a row would show one level and jump to another the first
+ * time its fader is touched.
+ *
+ * ⚠️ FOR A NEW ROW AND NO OTHER. A swap keeps the row's own level (addPatternLayer), and a song
+ * kept at the old levels opens at them: it is somebody's mix by then.
+ */
+export const BACKING_GAIN: Record<BackingMark, number> = {
+  [BEAT_MARK]: 0.4,
+  [CHORD_MARK]: 0.3,
+  [BASS_MARK]: 0.35,
+  [FILL_MARK]: 0.2,
+}
+
 const markedWith = (l: Layer, mark: string): string | null => {
   const at = l.id.indexOf(mark)
   return at === -1 ? null : l.id.slice(at + mark.length)
@@ -2038,7 +2059,7 @@ export function addPatternLayer(
   pattern = '',
   /* ⚠️ DEFAULTED TO THE DRUM KIT so every existing call behaves exactly as it did — the beat
      picker passes three arguments and gets the same layer it always got. */
-  opts: { mark?: string; instrument?: InstrumentId; gain?: number } = {},
+  opts: { mark?: BackingMark; instrument?: InstrumentId } = {},
 ): string {
   const mark = opts.mark ?? BEAT_MARK
   const at = state.layers.findIndex((l) => markedWith(l, mark) !== null)
@@ -2062,7 +2083,7 @@ export function addPatternLayer(
         muted: false,
         fx: fxSnapshot(),
         len,
-        gain: opts.gain ?? BEAT_GAIN,
+        gain: BACKING_GAIN[mark],
       },
     ],
   })

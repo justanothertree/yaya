@@ -129,7 +129,6 @@ export function useBacking({
     return addPatternLayer(events, len, tag, {
       mark: '-bass:',
       instrument: bassSoundPick,
-      gain: 0.5,
     })
   }
 
@@ -162,7 +161,6 @@ export function useBacking({
     const id = addPatternLayer(events, len, style === 'pad' ? p.id : `${p.id}-${style}`, {
       mark: '-chords:',
       instrument: CHORD_SOUND[style],
-      gain: 0.42,
     })
     /**
      * ⚠️ A STAB ON A PAD SOUND IS BARELY THERE — the pad swells in, and a note a quarter of a beat
