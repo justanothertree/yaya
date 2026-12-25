@@ -15,6 +15,26 @@ export const isOurs = (e: { button: number; ctrlKey: boolean }): boolean =>
   e.button === 0 && !e.ctrlKey
 
 /**
+ * Which of these fingers has gone without the page being told? Asked as another one comes down.
+ *
+ * A browser can take a finger back and say nothing, and the finger returns with a new number, so
+ * nothing it does afterwards lets go of what the old one held. A key of the hero's stayed lit and
+ * silent until the page was left, and the scratch pad kept a line that never faded. The next press
+ * is what gives it away: a browser calls a press primary when nothing else of its kind is down.
+ *
+ * ⚠️ OF ITS KIND, SO THE KIND IS ASKED. A pen and a finger are each the first of theirs, and a hand
+ * coming to rest beside a pen is primary too. Taking it for the only thing on the glass ended the
+ * line the pen was half way along (found in review, 25 Dec 2026, with a pen and a touch in Chrome).
+ */
+export const gone = (
+  down: ReadonlyMap<number, { by?: string }>,
+  press: { isPrimary: boolean; pointerType: string },
+): number[] =>
+  press.isPrimary
+    ? [...down].filter(([, one]) => one.by === press.pointerType).map(([finger]) => finger)
+    : []
+
+/**
  * Was this click made by name, with no finger, no mouse and no pen behind it?
  *
  * A screen reader or voice control presses a button by asking the browser to. Chrome passes that on

@@ -806,12 +806,13 @@ describe('the scratch pad under a hand', () => {
 
   it('lets go of a line whose finger left without a word, once another is the first on the glass', () => {
     paper()
-    finger('pointerDown', 5, 20, 10, { isPrimary: true })
+    const first = { isPrimary: true, pointerType: 'touch' }
+    finger('pointerDown', 5, 20, 10, first)
     finger('pointerMove', 5, 20, 60)
     /* as far as anybody knows it is resting there, so it does not fade */
     frames(9)
     expect(lines.map((l) => l[0].x)).toEqual([20])
-    finger('pointerDown', 6, 440, 10, { isPrimary: true })
+    finger('pointerDown', 6, 440, 10, first)
     finger('pointerMove', 6, 440, 60)
     finger('pointerUp', 6, 440, 60)
     frames(0.05)
@@ -820,6 +821,25 @@ describe('the scratch pad under a hand', () => {
     frames(9)
     expect(lines).toEqual([])
     expect(queue.length).toBe(0)
+  })
+
+  it('and keeps the line of a pen when a hand comes to rest beside it', () => {
+    /* a browser calls each of them the first of its kind, so the hand is a first as well, and the
+       pen's line ended where it had got to */
+    paper()
+    finger('pointerDown', 5, 20, 10, { isPrimary: true, pointerType: 'pen' })
+    finger('pointerMove', 5, 20, 40)
+    finger('pointerDown', 6, 440, 90, { isPrimary: true, pointerType: 'touch' })
+    finger('pointerMove', 5, 20, 90)
+    frames(0.05)
+    expect(lines.map((l) => l.map((p) => p.y))).toEqual([[10, 40, 90]])
+    /* nor does it fade while the pen is down, and it does once the pen is up */
+    frames(9)
+    expect(lines.length).toBe(1)
+    finger('pointerUp', 5, 20, 90)
+    finger('pointerUp', 6, 440, 90)
+    frames(9)
+    expect(lines).toEqual([])
   })
 
   it('and draws nothing behind a mouse that is moving with nothing pressed', () => {

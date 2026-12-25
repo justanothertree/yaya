@@ -9,7 +9,7 @@ import {
 import type { InstrumentId } from '../audio/synth'
 import { HomeSequencer, type SeqNote } from './HomeSequencer'
 import { ifSynthHere, withSynth } from './homeSynth'
-import { isByName, isOurs } from './press'
+import { gone, isByName, isOurs } from './press'
 import { onThemeChange } from './toyInk'
 import { useMotionReduced } from '../ui/useMotion'
 
@@ -108,8 +108,9 @@ export function HeroPlay() {
   const keys = useRef<HTMLDivElement>(null)
   const plucks = useRef<Pluck[]>([])
   const held = useRef<Set<number>>(new Set())
-  /** which key each finger is on, by its pointerId; null for one that has slid off them */
-  const under = useRef<Map<number, number | null>>(new Map())
+  /** each finger that is down, by its pointerId: what kind it is, a pen or a mouse as well, and
+      which key it is on, null for one that has slid off them */
+  const under = useRef<Map<number, { by: string; on: number | null }>>(new Map())
   const running = useRef(false)
   const visible = useRef(true)
   /** handed out by the draw effect so a key press can wake the loop without owning it */
@@ -152,7 +153,13 @@ export function HeroPlay() {
     let w = 0
     let h = 0
     let stroke = '#7c6af7'
-    let readAt = -1
+    /* ⚠️ now, and when the theme says it has changed (below), and never as a picture is drawn: asking
+       what a style works out to makes the browser work all of it out, and that is once a frame. */
+    const readInk = () => {
+      const v = getComputedStyle(box).getPropertyValue('--accent').trim()
+      if (v) stroke = v
+    }
+    readInk()
 
     /**
      * ⚠️ The canvas is absolutely positioned inside the band, so its ATTRIBUTES can be whatever
@@ -177,13 +184,6 @@ export function HeroPlay() {
 
     const draw = (tMs: number) => {
       const t = tMs / 1000
-      /* ⚠️ once a second, not once a frame: getComputedStyle forces a style recalc, and the
-         accent only changes when somebody changes the theme. */
-      if (t - readAt > 1) {
-        readAt = t
-        const v = getComputedStyle(box).getPropertyValue('--accent').trim()
-        if (v) stroke = v
-      }
       ctx.clearRect(0, 0, w, h)
       ctx.strokeStyle = stroke
       ctx.lineCap = 'round'
@@ -281,18 +281,19 @@ export function HeroPlay() {
     document.addEventListener('visibilitychange', wake)
 
     /**
-     * ⚠️ STRINGS THAT ARE NOT MOVING HAVE TO BE TOLD THE COLOUR CHANGED. The accent is read as a
-     * picture is drawn, and at rest there is one picture: somebody who asked for less motion and
+     * ⚠️ STRINGS THAT ARE NOT MOVING HAVE TO BE TOLD THE COLOUR CHANGED. The accent was read as a
+     * picture was drawn, and at rest there is one picture: somebody who asked for less motion and
      * then changed theme kept the old theme's strings, and somebody with colours of their own got
      * the site's green, because the app writes those a moment after this has drawn (found in
      * review, 24 Dec 2026).
      *
      * ⚠️ AND SO DO STRINGS THAT ARE. They read it for themselves once a second, and a note that is
      * dying away under less motion may not have a second left: the theme changed, the last
-     * pictures were drawn in the old colour, and nothing drew another (25 Dec 2026).
+     * pictures were drawn in the old colour, and nothing drew another (25 Dec 2026). Told, they
+     * have no need to look.
      */
     const offTheme = onThemeChange(() => {
-      readAt = -1
+      readInk()
       if (size()) draw(performance.now())
     })
     return () => {
@@ -388,12 +389,12 @@ export function HeroPlay() {
    * next finger lands before the last has left.
    */
   const lifted = (finger: number) => {
-    const was = under.current.get(finger)
+    const was = under.current.get(finger)?.on
     under.current.delete(finger)
     if (was != null && !fingered(was)) release(was)
   }
   /** is any finger on this key? */
-  const fingered = (i: number) => [...under.current.values()].includes(i)
+  const fingered = (i: number) => [...under.current.values()].some((f) => f.on === i)
 
   /**
    * ⚠️ Hit-tested from the POINTER rather than handled per key, because a touch drag captures to
@@ -410,9 +411,9 @@ export function HeroPlay() {
 
   const slide = (e: ReactPointerEvent) => {
     const i = noteUnder(e.clientX, e.clientY)
-    if (under.current.get(e.pointerId) === i) return
+    if (under.current.get(e.pointerId)?.on === i) return
     lifted(e.pointerId)
-    under.current.set(e.pointerId, i)
+    under.current.set(e.pointerId, { by: e.pointerType, on: i })
     if (i !== null) play(i)
   }
 
@@ -447,12 +448,8 @@ export function HeroPlay() {
         aria-label="Play a few notes"
         onPointerDown={(e) => {
           if (!isOurs(e)) return
-          /* ⚠️ THE FIRST FINGER ON THE GLASS IS THE ONLY ONE THERE, so whatever is still held is held
-             by nobody: its lift was one the page was never told of. That finger comes back with a
-             new number, so nothing of its own would ever let the key go, and it stayed lit and
-             silent until the page was left. A mouse's press is always a first. Paint's map keeps
-             the same rule (src/sections/PaintRoom.tsx, onDown). */
-          if (e.isPrimary) releaseAll()
+          /* a finger that has left without a word is still holding its key: see `gone` */
+          for (const finger of gone(under.current, e)) lifted(finger)
           slide(e)
           /* so that a slide off the end of the row still ends here. An enhancement: the note has
              been played, and a pointer the browser will not capture must not undo it. */

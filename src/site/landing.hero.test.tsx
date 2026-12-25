@@ -90,10 +90,13 @@ async function visit({ reduced = false, mute = false } = {}) {
   /* ⚠️ THE ACCENT IS ANSWERED BY THIS FILE. happy-dom hands a custom property down to nobody
      (toyInk.ts found it), and given a rule for the band by name it went on answering with the old
      theme's colour after <html> had changed. */
+  let looks = 0
   const computed = window.getComputedStyle.bind(window)
   vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
-    if (el.matches('.hero-strings'))
+    if (el.matches('.hero-strings')) {
+      looks++
       return { getPropertyValue: (name: string) => (name === '--accent' ? accent() : '') } as never
+    }
     /* the picture under the keys asks for its colour, which index.css makes the accent */
     if (el.matches('.hag-viz-cv')) return { color: accent() } as never
     return computed(el, pseudo)
@@ -188,6 +191,8 @@ async function visit({ reduced = false, mute = false } = {}) {
     voices,
     woken,
     asked: () => asked,
+    /** how often the strings have asked the browser what their colour works out to */
+    looks: () => looks,
     /** the hero as canvas mode has it: an element made once, that nobody renders again */
     pane: () => homePanes().find((p) => p.id === 'home:hero')!.node,
     waiting: () => queue.length,
@@ -421,11 +426,12 @@ describe('more than one finger on the keys', () => {
     /* rare, and it used to be for good: the finger that comes back has a new number, so nothing of
        its own would ever let that key go, and it was lit and silent until the page was left */
     const { told, say } = await hand()
-    say('pointerDown', 5, 2, { isPrimary: true })
-    say('pointerDown', 6, 4, { isPrimary: true })
+    const first = { isPrimary: true, pointerType: 'touch' }
+    say('pointerDown', 5, 2, first)
+    say('pointerDown', 6, 4, first)
     expect(lit()).toEqual([4])
     say('pointerUp', 6)
-    say('pointerDown', 7, 2, { isPrimary: true })
+    say('pointerDown', 7, 2, first)
     expect(told.filter((t) => t.startsWith('on '))).toEqual(['on hero:2', 'on hero:4', 'on hero:2'])
     say('pointerUp', 7)
     expect(lit()).toEqual([])
@@ -433,11 +439,27 @@ describe('more than one finger on the keys', () => {
 
   it('and a second finger is not the first: the one already down keeps its key', async () => {
     const { say } = await hand()
-    say('pointerDown', 5, 2, { isPrimary: true })
-    say('pointerDown', 6, 4, { isPrimary: false })
+    say('pointerDown', 5, 2, { isPrimary: true, pointerType: 'touch' })
+    say('pointerDown', 6, 4, { isPrimary: false, pointerType: 'touch' })
     expect(lit()).toEqual([2, 4])
     say('pointerUp', 5)
     say('pointerUp', 6)
+  })
+
+  it('nor is a hand beside a pen the only thing there, though a browser calls both of them first', async () => {
+    /* it goes by kind, so the hand coming down put out the key the pen was on */
+    const { told, say } = await hand()
+    say('pointerDown', 5, 2, { isPrimary: true, pointerType: 'pen' })
+    say('pointerDown', 6, 4, { isPrimary: true, pointerType: 'touch' })
+    say('pointerDown', 1, 7, { isPrimary: true, pointerType: 'mouse' })
+    expect(lit()).toEqual([2, 4, 7])
+    /* and each still lets go of its own */
+    say('pointerUp', 6)
+    expect(lit()).toEqual([2, 7])
+    say('pointerUp', 5)
+    say('pointerUp', 1)
+    expect(lit()).toEqual([])
+    expect(told.filter((t) => t.startsWith('on '))).toEqual(['on hero:2', 'on hero:4', 'on hero:7'])
   })
 
   it('asks to go on hearing a finger that slides off the row, and plays on where it cannot', async () => {
@@ -752,6 +774,18 @@ describe('the strings', () => {
     await after(() => document.documentElement.setAttribute('data-theme', 'alt'))
     frames(0.05)
     expect(new Set(pictures[pictures.length - 1].inks)).toEqual(new Set([ALT]))
+  })
+
+  it('ask what their colour is when it changes, and never once a picture', async () => {
+    /* asking what a style works out to makes the browser work all of it out */
+    const { rtl, pane, pictures, frames, after, looks } = await visit()
+    rtl.render(pane())
+    frames(3)
+    expect(pictures.length).toBeGreaterThan(100)
+    expect(looks()).toBe(1)
+    await after(() => document.documentElement.setAttribute('data-theme', 'alt'))
+    frames(3)
+    expect(looks()).toBe(2)
   })
 
   it('stop while they are scrolled out of sight, and go on when they are back', async () => {

@@ -16562,13 +16562,13 @@ a.cz-msg-author:focus-visible {
   font-size: 0.85rem;
   line-height: 1.55;
 }
-/* ⚠️ A HEADING THAT LOOKS AS IT DID WHEN IT WAS A LINE OF TEXT. A browser gives a heading a weight
-   and margins of its own, and in this one only the project's name is bold: what follows it, whether
-   it is live and since when, is not. */
+/* the line over a project's write-up: its name, whether it is live, and since when */
 .demo-notes-head {
   margin: 0 0 0.4rem;
 }
-/* the name alone is the heading, in the line it was always in, and the words carry their own weight */
+/* ⚠️ THE NAME ALONE IS THE HEADING, AND THE LINE LOOKS AS IT DID WHEN ALL OF IT WAS TEXT. A browser
+   gives a heading a line to itself, a size, a weight and margins. The name is bold because the
+   words in it are. */
 .demo-notes-head > h2,
 .demo-notes-head > h4 {
   display: inline;

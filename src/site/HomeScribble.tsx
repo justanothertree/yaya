@@ -6,7 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { useMotionReduced } from '../ui/useMotion'
-import { isOurs } from './press'
+import { gone, isOurs } from './press'
 import { padInk, watchPage } from './toyInk'
 
 /**
@@ -91,6 +91,8 @@ type Stroke = {
   pts: Pt[]
   /** when the last point was added — a stroke does not start fading until you stop drawing it */
   touched: number
+  /** what is drawing it: a finger, a pen or a mouse. The pad's own lines are by none of them */
+  by?: string
 }
 
 /**
@@ -436,9 +438,9 @@ export function HomeScribble() {
 
   const down = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!isOurs(e)) return
-    /* the first finger on the glass is the only one there, so a line still being drawn is being
-       drawn by nobody, and would never fade: the hero's keys keep the same rule (HeroPlay.tsx) */
-    if (e.isPrimary) drawing.current.clear()
+    /* a finger that has left without a word is still drawing its line, which would never fade:
+       see `gone` */
+    for (const finger of gone(drawing.current, e)) drawing.current.delete(finger)
     fit()
     /* ⚠️ try/catch: capture throws InvalidStateError for a pointer id the browser does not
        consider active, and a thrown handler would abandon the stroke entirely. The capture is a
@@ -454,7 +456,12 @@ export function HomeScribble() {
     hue.current = (hue.current + 47) % 360
     /* a tap with no drag is a one-point stroke, drawn as a dot — a careful tap that left nothing
        would read as a dead surface */
-    const fresh: Stroke = { hue: hue.current, pts: [at(e)], touched: lastTouch.current }
+    const fresh: Stroke = {
+      hue: hue.current,
+      pts: [at(e)],
+      touched: lastTouch.current,
+      by: e.pointerType,
+    }
     strokes.current.push(fresh)
     drawing.current.set(e.pointerId, fresh)
     setMarked(true)
