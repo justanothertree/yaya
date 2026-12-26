@@ -3,6 +3,8 @@ import { circuitStore, useCircuit } from '../store'
 import { peopleInGroup } from '../groupFilter'
 import { isImportedTotal } from '../scoring'
 import { daySave } from '../daySave'
+import { isBare, TOTAL, totalIn, withCell, withCellAsSeen } from '../sessions'
+import type { DayLog } from '../types'
 import { todayISO, localISO } from '../dates'
 import { getSupabaseClientOrNull } from '../../finance/client'
 import { read } from '../../lib/read'
@@ -39,7 +41,22 @@ export function useLog({
   const [dragId, setDragId] = useState<string | null>(null)
   const [overId, setOverId] = useState<string | null>(null)
   const [colEdit, setColEdit] = useState<number | null>(null) // column header being renamed
-  const dirty = useRef(false) // true once the user edits values — gates autosave vs load
+  /**
+   * The cells typed in and not yet saved: what is in the input, and the day as it was on screen when
+   * that cell was first typed in.
+   *
+   * ⚠️ BY CELL, BECAUSE A BOARD CAN LAND BEFORE THE SAVE. One comes back about a second after every
+   * save, a friend's edit brings another, and each used to refill every input and forget that
+   * anything was waiting: the number just typed left its input and was saved nowhere (review,
+   * 25 Dec 2026). The inputs nobody has typed in do take the board's figures, so a save is these
+   * cells and no others.
+   *
+   * ⚠️ AND WITH THE DAY THEY WERE TYPED OVER. A board that lands meanwhile can change the figure
+   * under one, and it was never on this screen: the input already had the new number in it. Sent as
+   * seen, it would be written over with nothing said.
+   */
+  const typed = useRef(new Map<string, { val: string; over: DayLog | undefined }>())
+  const due = useRef(0) // when they are saved: 600ms after the last keystroke
   const [savedPulse, setSavedPulse] = useState(0) // bumps to flash the "saved" indicator
   const [celebrate, setCelebrate] = useState(false) // brief flourish when you cross the goal
   const prevHit = useRef(false) // tracks goal-hit so the celebration fires only on the cross
@@ -155,7 +172,7 @@ export function useLog({
    * and its timer read the day and the person when it was SET — so pressing ‹ or another name
    * inside that window re-set it for the new day with the old numbers still on screen. With both
    * days empty that wrote today's pushups onto yesterday; with a workout on the other day, loading
-   * it cleared `dirty` first and the number was saved nowhere, under "Saves automatically as you
+   * it forgot that anything was waiting and the number was saved nowhere, under "Saves automatically as you
    * type".
    *
    * `pending` is the save the timer is holding, made on the render the numbers were typed on, so it
@@ -164,33 +181,75 @@ export function useLog({
    * can replace the numbers.
    */
   const pending = useRef<(() => void) | null>(null)
-  const flush = useCallback(() => pending.current?.(), [])
+  const flush = useCallback(() => {
+    pending.current?.()
+    /* whatever is left is this day's, and the next one's inputs are not to be filled from it */
+    typed.current.clear()
+  }, [])
   useEffect(() => flush, [pid, date, flush])
 
-  // load saved values when person/date (or underlying data) changes; this is not a user
-  // edit, so clear the dirty flag so it doesn't trigger an autosave.
+  /** The inputs as a day has them, with what is typed and not yet saved left in place. */
+  const fill = (day: DayLog | undefined) => {
+    const next: Record<string, string> = {}
+    /* an imported total has no input. Cells beside one do: they are saved, and used to be left out */
+    for (const e of day?.entries ?? []) {
+      if (e.eid !== TOTAL && e.val) next[e.eid] = String(e.val)
+    }
+    for (const [eid, cell] of typed.current) next[eid] = cell.val
+    setVals(next)
+  }
   /* ⚠️ `pid` and `date` as well as `existing`: two days with no workout are both `undefined`, which
      is no change at all, and the numbers typed for one stayed on screen as the other's */
-  useEffect(() => {
-    const next: Record<string, string> = {}
-    if (existing && !isImportedTotal(existing)) {
-      for (const e of existing.entries) if (e.val) next[e.eid] = String(e.val)
-    }
-    setVals(next)
-    dirty.current = false
-    pending.current = null
-  }, [existing, pid, date])
+  useEffect(() => fill(existing), [existing, pid, date])
 
   // Autosave: after the user edits values, persist (debounced) — no Save button.
-  // The dirty flag keeps load/realtime updates from re-triggering a write loop.
+  // Only what is in `typed` is ever sent, so a board filling the inputs saves nothing.
   useEffect(() => {
     pending.current = null
-    if (!dirty.current || !person || !canEdit) return
+    if (!typed.current.size || !person || !canEdit) return
     const save = () => {
       pending.current = null
-      const entries = person.exercises
-        .map((ex) => ({ eid: ex.id, val: parseFloat(vals[ex.id]) || 0 }))
-        .filter((e) => e.val > 0)
+      const cleared = typed.current.has(TOTAL)
+      const cells = [...typed.current]
+        .map(([eid, { val, over }]) => ({ eid, over, val: Math.max(0, parseFloat(val) || 0) }))
+        .filter(
+          (c) =>
+            /* an exercise taken off the sheet since has no input to say what was refused. ⚠️ And a
+               cell left as it was is not one typed in, whatever a board has put in it since */
+            person.exercises.some((ex) => ex.id === c.eid) && c.val !== totalIn(c.over, c.eid),
+        )
+      typed.current.clear()
+      /**
+       * ⚠️ THE DAY IS ASKED OF THE STORE AS THIS RUNS. `existing` is the day as last drawn, and this
+       * can run between a board landing and React drawing it. A day without the cell that board
+       * brought is a day with that cell typed away, and the server would take it.
+       */
+      const now = circuitStore.getState().logs.find((l) => l.personId === pid && l.date === date)
+      /* nothing to save, so no day will come back to fill the inputs from, and a board can have put
+         a number under one of these */
+      if (!cells.length && !cleared) return fill(now)
+      /**
+       * ⚠️ THE DAY AS THE BOARD HAS IT, WITH THE CELLS TYPED PUT ON IT, not a day made of the
+       * inputs. What has no input is on the day all the same — an exercise since taken off the
+       * sheet, an imported total, the photograph, the part sittings count — and left out of a save
+       * it was a number typed away.
+       */
+      const empty = daySave(undefined, pid, date, [])
+      let day = daySave(now, pid, date, now?.entries ?? [])
+      let shown = now
+      for (const { eid, over, val } of cells) {
+        day = withCell(day, eid, val)
+        if (shown || over) shown = withCellAsSeen(shown ?? empty, eid, over)
+      }
+      /**
+       * ⚠️ AN IMPORTED TOTAL GOES WITH CLEAR, AND OTHERWISE ONLY WHERE THE PAGE SAYS SO. For somebody
+       * nobody has claimed, a number typed replaces it. A linked person's day is saved a cell at a
+       * time and the server has no way to take the total off, so there it stays beside the cells
+       * until the whole day is cleared.
+       */
+      const rest = withCell(day, TOTAL, 0)
+      const number = cells.some((c) => c.val > 0)
+      if (person.ownerUserId ? cleared && isBare(rest) : cleared || number) day = rest
       /**
        * ⚠️ A PHOTOGRAPH KEEPS THE DAY ALIVE. Clearing the numbers deletes the log, and the
        * picture lives ON that row — so zeroing a day you had put a photo on would have taken the
@@ -198,20 +257,17 @@ export function useLog({
        * editor's empty test. The picture itself stays in the gallery either way; what would have
        * gone is the fact that it belonged to this day.
        */
-      if (entries.length === 0 && !existing?.picture) {
-        if (existing) void circuitStore.deleteLog(existing.id)
-      } else {
-        /* ⚠️ the day as the board has it, numbers replaced — see daySave for what was being lost */
-        void circuitStore.saveLog(daySave(existing, pid, date, entries))
-      }
-      dirty.current = false
+      if (!isBare(day)) void circuitStore.saveLog(day, shown)
+      else if (now) void circuitStore.deleteLog(now.id, shown)
       setSavedPulse((n) => n + 1)
     }
     pending.current = save
-    const t = setTimeout(save, 600)
+    /* ⚠️ to when it was due, not another 600ms: a board fills the inputs again and runs this again,
+       and a friend typing down their own column would put it off for as long as they went on */
+    const t = setTimeout(save, Math.max(0, due.current - Date.now()))
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vals, pid, date])
+  }, [vals, pid, date, canEdit])
 
   const cols = useMemo(() => {
     if (!person) return []
@@ -229,7 +285,7 @@ export function useLog({
     for (const l of state.logs) {
       if (l.personId !== person.id) continue
       for (const e of l.entries) {
-        if (e.eid === '__total__' || !(e.val > 0)) continue
+        if (e.eid === TOTAL || !(e.val > 0)) continue
         if (!best[e.eid] || e.val > best[e.eid]) best[e.eid] = e.val
       }
     }
@@ -247,7 +303,7 @@ export function useLog({
   // Fire a brief celebration the moment you cross the goal while logging — only on the
   // false→true edge, and only on a real edit (not when loading an already-hit day).
   useEffect(() => {
-    if (hit && !prevHit.current && dirty.current) {
+    if (hit && !prevHit.current && typed.current.size) {
       setCelebrate(true)
       const t = setTimeout(() => setCelebrate(false), 1500)
       prevHit.current = true
@@ -256,39 +312,43 @@ export function useLog({
     prevHit.current = hit
   }, [hit])
 
-  const setVal = (id: string, v: string) => {
+  /** Cells typed in, by a key or by a button. */
+  const typeIn = (cells: Record<string, string>) => {
     if (!canEdit) return
-    dirty.current = true
-    setVals((prev) => ({ ...prev, [id]: v }))
+    for (const [eid, val] of Object.entries(cells)) {
+      const cell = typed.current.get(eid)
+      if (cell) cell.val = val
+      else typed.current.set(eid, { val, over: existing })
+    }
+    due.current = Date.now() + 600
+    setVals((prev) => ({ ...prev, ...cells }))
   }
+  /** every input on the sheet: a button that fills them all blanks what it has no number for */
+  const everyCell = (from: Record<string, string>) =>
+    Object.fromEntries((person?.exercises ?? []).map((ex) => [ex.id, from[ex.id] ?? '']))
+  const setVal = (id: string, v: string) => typeIn({ [id]: v })
   const shiftDay = (d: number) => {
     const dt = new Date(date + 'T00:00:00')
     dt.setDate(dt.getDate() + d)
     setDate(localISO(dt))
   }
 
-  const clear = () => {
-    if (!canEdit) return
-    dirty.current = true
-    setVals({})
-  }
+  const clear = () => typeIn({ ...everyCell({}), [TOTAL]: '' })
   const copyLast = () => {
-    if (!canEdit) return
     const prior = state.logs
       .filter(
         (l) =>
           l.personId === pid &&
           l.date < date &&
-          (l.entries || []).some((e) => e.eid !== '__total__' && e.val > 0),
+          (l.entries || []).some((e) => e.eid !== TOTAL && e.val > 0),
       )
       .sort((a, b) => b.date.localeCompare(a.date))[0]
     if (!prior) return
     const next: Record<string, string> = {}
     prior.entries.forEach((e) => {
-      if (e.eid !== '__total__' && e.val > 0) next[e.eid] = String(e.val)
+      if (e.eid !== TOTAL && e.val > 0) next[e.eid] = String(e.val)
     })
-    dirty.current = true
-    setVals(next)
+    typeIn(everyCell(next))
   }
 
   return {

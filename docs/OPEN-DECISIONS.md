@@ -3479,3 +3479,64 @@ except where one of them says so:
   with the rules above, because the pill was never in the bar there.
 - On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
   Close button with it (320 by 454).
+
+---
+
+## 63. Numbers typed quickly into the Circuit log (25 Dec 2026)
+
+On `fix/circuit-rapid-entry`. Typing one number after another into your own day could answer "Not
+saved: that day changed while you were typing", with nobody else there. Each save was compared with
+this device's copy of the server, and that copy was out of date for about a second after the save
+before it. The same comparison, of a whole day where one number had been typed, was also behind
+wrong writes in undo, in Clear and on imported days. Now a save is only the numbers typed.
+
+**Nothing here changes the database, and nothing needs applying.** Each choice below has a default
+already built.
+
+### 63a. An imported total and typed numbers on the same day: decided 25 Dec, they add up
+
+Some old days hold one imported total and no exercises. For somebody with an account, typing a
+number on such a day used to say "Entering values below will replace it", and it never did: the
+server's function has no way to take the total off. The page now says what happens: "Numbers typed
+below are added to it." The total goes only when Clear leaves the day empty. Evan: keep adding to
+the imported total, with no change to the database. For a person nobody has claimed, typing still
+replaces it, as before.
+
+### 63b. Clear is refused when the day holds something you were not shown: default taken
+
+Clear deletes the day's row, and its photograph, comments and reactions go with it. It is now asked
+of the server in one step: the row goes only if it holds nothing but the numbers that were on your
+screen, and no photograph. Otherwise nothing is deleted, you are told the day changed, and you see
+what it holds. The other choice is to clear whatever is there, which is how another device's number
+could go with nothing said.
+
+### 63c. Undo moves one cell, not the day: default taken
+
+Undo and redo put back the cell that edit moved and leave the rest of the day alone. If somebody has
+changed that same cell since, nothing is written, the page says "Not undone — that day has changed
+since", and the step is dropped. The other choice is to write the old number over the new one.
+
+### 63d. Fifteen seconds without an answer is a failed save: default taken
+
+The day's next save waits for the one before it, so one that is never answered would hold up every
+number typed after it. After 15 seconds it fails with "Not saved — check your connection" and the
+next has its turn. Another day, or another person, never waits.
+
+### 63e. Numbers for an exercise taken off the sheet are kept: default taken
+
+Such a number has no box on the page, so nothing you type or Clear could have meant it. It used to
+make every later save on that day fail, or go with a Clear. It stays on the day, unseen.
+
+### 63f. What was not checked
+
+- **The conditional delete has not run against the live server.** How the filters are sent comes from
+  reading the client library. If the server refused them, Clear would fail with a message and delete
+  nothing. The first thing to try live: type two numbers half a second apart, clear the day, undo.
+- Two real devices, and an imported day, were not tried by hand. Both rest on tests with a stand-in
+  server. The preview has no imported day and no second device.
+- Two admins saving the same unclaimed person's day within a second of each other is still last write
+  wins. Those days are saved as whole rows.
+- The preview's own stand-in for the server (`pvCellSet` in `src/dev/chroniclePreview.ts`) subtracts
+  decimals less exactly than the server does, so the preview can refuse a decimal the live site
+  takes. That file is shared with Chronicle and was left alone.
+- Firefox, Safari and a real phone.

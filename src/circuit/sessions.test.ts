@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { cellChanges, sessionsIn, withConverted, withSessions } from './sessions'
+import {
+  cellChanges,
+  isBare,
+  sessionsIn,
+  stepDay,
+  typedCells,
+  withCell,
+  withCellAsSeen,
+  withConverted,
+  withSessions,
+} from './sessions'
 import type { DayLog } from './types'
 
 /** every field away from its default — a picture on the row, two exercises, a value with a fraction */
@@ -103,6 +113,171 @@ describe('what a save sends', () => {
     expect(cellChanges(seen, next)).toEqual([
       { eid: 'row', total: 3, seenSessions: 0, seenManual: 0 },
     ])
+  })
+})
+
+describe('a day once the server has taken one cell of it', () => {
+  /* 8 typed and 12 from sessions in quad, 2.5 in bench, and a photograph on the row */
+  const seen = withSessions(
+    [log()],
+    [{ person: 'p1', exercise: 'quad', on: '2026-11-07', value: 12 }],
+  )[0]
+
+  it('holds the new total where the old one was, and everything else as it was', () => {
+    const out = withCell(seen, 'quad', 25)
+    expect(out.entries).toEqual([
+      { eid: 'quad', val: 25 },
+      { eid: 'bench', val: 2.5 },
+    ])
+    expect(out.sessions).toEqual([{ eid: 'quad', val: 12 }])
+    expect(out.picture).toBe('pic-1')
+    /* so against what the grid is showing by then neither cell is a change any more, and the next
+       one typed goes with the 13 the server has made of it: 25, less the 12 from sessions */
+    const grid = (quad: number): DayLog => ({
+      ...log(),
+      entries: [
+        { eid: 'quad', val: quad },
+        { eid: 'bench', val: 2.5 },
+      ],
+    })
+    expect(cellChanges(out, grid(25))).toEqual([])
+    expect(cellChanges(out, grid(30))).toEqual([
+      { eid: 'quad', total: 30, seenSessions: 12, seenManual: 13 },
+    ])
+  })
+
+  it('adds a cell the day did not have', () => {
+    expect(withCell(seen, 'row', 3).entries).toEqual([
+      { eid: 'quad', val: 20 },
+      { eid: 'bench', val: 2.5 },
+      { eid: 'row', val: 3 },
+    ])
+  })
+
+  it('has no entry for a cell set to 0, which is how the grid writes a blank', () => {
+    expect(withCell(seen, 'bench', 0).entries).toEqual([{ eid: 'quad', val: 20 }])
+    expect(withCell(seen, 'row', 0).entries).toEqual(seen.entries)
+  })
+
+  /* the day is the same object the board on screen holds */
+  it('leaves the day it was given alone', () => {
+    const day = structuredClone(seen)
+    withCell(day, 'quad', 31)
+    withCell(day, 'row', 3)
+    withCell(day, 'bench', 0)
+    expect(day).toEqual(seen)
+  })
+})
+
+/**
+ * ⚠️ MILES ARE NOT WHOLE NUMBERS. The server's sums are decimal: under a cell of 4.3 with a 1.2-mile
+ * sitting in it there is 3.1 typed, and a figure a hair off that is not what it holds.
+ */
+describe('decimals', () => {
+  const sums = [{ person: 'p1', exercise: 'run', on: '2026-11-07', value: 0.1 }]
+  const run = (val: number) => log({ entries: [{ eid: 'run', val }] })
+
+  it('says the typed part of a cell exactly', () => {
+    const was = { ...run(4.3), sessions: [{ eid: 'run', val: 1.2 }] }
+    expect(cellChanges(was, run(5))).toEqual([
+      { eid: 'run', total: 5, seenSessions: 1.2, seenManual: 3.1 },
+    ])
+    expect(typedCells(was)).toEqual([{ eid: 'run', val: 3.1 }])
+    /* and a cell that is all sittings is not in the row at all */
+    expect(typedCells({ ...run(1.2), sessions: [{ eid: 'run', val: 1.2 }] })).toEqual([])
+  })
+
+  /* a longer figure than a sum is rounded to is still what the server holds, to its last digit */
+  it('says a cell with no sitting in it as it came', () => {
+    const odd = 3.0999999999999996
+    expect(cellChanges(run(odd), run(5))[0].seenManual).toBe(odd)
+    expect(typedCells(run(odd))).toEqual([{ eid: 'run', val: odd }])
+  })
+
+  it('adds a sitting to a cell exactly', () => {
+    expect(withSessions([run(0.2)], sums)[0].entries).toEqual([{ eid: 'run', val: 0.3 }])
+  })
+})
+
+/** what a grid somebody was typing into had on it, when a board has landed since */
+describe('a day with one cell as it was seen', () => {
+  const now = log({
+    entries: [
+      { eid: 'quad', val: 13 },
+      { eid: 'bench', val: 9 },
+    ],
+    sessions: [
+      { eid: 'quad', val: 5 },
+      { eid: 'bench', val: 2 },
+    ],
+  })
+
+  it('has that cell and its sessions from then, and the rest from now', () => {
+    const then = log({
+      entries: [{ eid: 'quad', val: 11 }],
+      sessions: [{ eid: 'quad', val: 3 }],
+      picture: null,
+    })
+    expect(withCellAsSeen(now, 'quad', then)).toEqual({
+      ...now,
+      entries: [
+        { eid: 'quad', val: 11 },
+        { eid: 'bench', val: 9 },
+      ],
+      sessions: [
+        { eid: 'bench', val: 2 },
+        { eid: 'quad', val: 3 },
+      ],
+    })
+  })
+
+  it('has no such cell when there was no day', () => {
+    expect(withCellAsSeen(now, 'quad', undefined)).toEqual({
+      ...now,
+      entries: [{ eid: 'bench', val: 9 }],
+      sessions: [{ eid: 'bench', val: 2 }],
+    })
+  })
+})
+
+/** Undo and redo: the cells one edit moved, on the day as it is by then. */
+describe('a day stepped back over one edit', () => {
+  const cells = (c: Record<string, number>, over: Partial<DayLog> = {}) =>
+    log({ entries: Object.entries(c).map(([eid, val]) => ({ eid, val })), ...over })
+  const was = cells({ quad: 10, bench: 2.5 })
+  const to = cells({ quad: 8, bench: 2.5 })
+
+  it('moves that cell and leaves what has reached the day since', () => {
+    const now = cells(
+      { quad: 15, bench: 4, row: 9 },
+      { picture: 'pic-2', sessions: [{ eid: 'quad', val: 5 }] },
+    )
+    expect(stepDay(now, was, to)).toEqual({
+      ...now,
+      entries: cells({ quad: 13, bench: 4, row: 9 }).entries,
+    })
+  })
+
+  it('is refused when that cell has been typed in since, and not when it is there already', () => {
+    expect(stepDay(cells({ quad: 30, bench: 2.5 }), was, to)).toBeNull()
+    expect(stepDay(to, was, to)).toEqual(to)
+  })
+
+  it('brings back a cleared day with its numbers, and says no photograph is on it', () => {
+    const back = stepDay(undefined, undefined, to)
+    expect(back).toMatchObject({
+      id: to.id,
+      personId: 'p1',
+      date: '2026-11-07',
+      entries: to.entries,
+    })
+    expect(back?.picture).toBeUndefined()
+  })
+
+  it('leaves nothing where the edit made the day', () => {
+    const made = cells({ quad: 10 }, { picture: null })
+    expect(isBare(stepDay(made, made, undefined)!)).toBe(true)
+    expect(isBare(stepDay({ ...made, picture: 'pic-1' }, made, undefined)!)).toBe(false)
   })
 })
 

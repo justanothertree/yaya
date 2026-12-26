@@ -18,9 +18,14 @@ import type { DayLog, LogEntry } from './types'
  *   "15 from Chronicle sessions · change them there" line vanished after every save, and with it
  *   the only way the grid offers to lower that part (OPEN-DECISIONS §19g).
  *
- * Neither is sent to the server: `logToRow` does not write `picture`, and the adapter splits a total
- * against the sessions it loaded, not these. They are carried so the screen goes on telling the
- * truth about a row nobody changed.
+ * They are carried so the screen goes on telling the truth about a row nobody changed. The
+ * photograph goes no further: `logToRow` does not write `picture`. ⚠️ THE SESSIONS DO. The figures
+ * under a typed cell are read off the day on screen, which is the last one saved here, and the
+ * server refuses a number sent without the sessions it holds under it (`line` in
+ * supabaseAdapter.ts).
+ *
+ * The grid hands this the day's own entries and puts the typed cells on after (useLog.ts), so an
+ * entry with no input to be read from is carried as well.
  */
 export function daySave(
   existing: DayLog | undefined,
