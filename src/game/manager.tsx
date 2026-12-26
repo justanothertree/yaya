@@ -1285,13 +1285,17 @@ export function GameManager({
             if (epoch === sessionEpochRef.current) loop()
           }, sp)
         }
-      } else {
+      } else if (!deathAnimatedRef.current) {
+        /**
+         * ⚠️ ONCE A RUN, AND THE FLAG NOW DECIDES IT. It was set here and never read, and this
+         * effect runs again whenever anything it depends on changes: a pause and a resume after
+         * the end, a new speed, a name. Each of those ticked the dead snake, played its death again
+         * and saved the same score again.
+         */
         const token = ++deathAnimTokenRef.current
         const modeAtDeath = mode
         if (epoch === sessionEpochRef.current) {
-          if (!deathAnimatedRef.current) {
-            deathAnimatedRef.current = true
-          }
+          deathAnimatedRef.current = true
           rendererRef
             .current!.animateDeath(state)
             .then(() => {

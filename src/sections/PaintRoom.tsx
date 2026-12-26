@@ -62,6 +62,7 @@ import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
 import { MorphStudio } from '../draw/MorphStudio'
 import { paintNote, type PaintViewer } from '../draw/paintNote'
+import { penAndHand } from '../draw/penAndHand'
 import { together } from '../party/together'
 import { drawParty } from '../party/draw'
 import { applyLayerOp, type LayerOp, type Stack } from '../draw/layerOps'
@@ -2778,6 +2779,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const fingers = useRef(new Map<number, { x: number; y: number }>())
   const pinch = useRef<{ gap: number; scale: number; ax: number; ay: number } | null>(null)
+  /** which touches are the hand holding a pen — see draw/penAndHand.ts */
+  const palms = useRef<ReturnType<typeof penAndHand>>(undefined)
+  palms.current ??= penAndHand()
 
   const twoOf = () => {
     const it = fingers.current.values()
@@ -2802,6 +2806,17 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   const onDown = (e: React.PointerEvent) => {
+    const hand = palms.current!
+    /* a pen the paper no longer holds has gone, whether or not it said so */
+    if (hand.pen !== null && !e.currentTarget.hasPointerCapture(hand.pen)) hand.lost(e.timeStamp)
+    const landing = hand.down(e.pointerId, e.pointerType, e.timeStamp)
+    if (landing === 'ignore') return
+    if (landing === 'takeover') {
+      dropGesture()
+      fingers.current.clear()
+      pinch.current = null
+      repaint()
+    }
     /**
      * ⚠️ A PRIMARY PRESS IS THE START OF A GESTURE, so nothing may still be down — and saying
      * so here is what stops a finger that left the glass without a pointerup from haunting the
@@ -3005,6 +3020,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   const onMove = (e: React.PointerEvent) => {
+    if (palms.current!.move(e.pointerId, e.pointerType, e.timeStamp)) return
     if (fingers.current.has(e.pointerId))
       fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const held = pinch.current
@@ -3126,6 +3142,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   const onUp = (e?: React.PointerEvent) => {
+    /* the hand lifting ends nothing: the line is the pen's */
+    if (e && palms.current!.up(e.pointerId, e.timeStamp)) return
     if (e) fingers.current.delete(e.pointerId)
     /* the gesture ends when it stops being two fingers, and the one still down must not go on
        to draw — dropGesture already emptied everything onUp below looks at */
