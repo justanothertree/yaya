@@ -3416,13 +3416,15 @@ which had made it worse. The others are as they were found, because that work wa
   **What it still covers.** Where it waits under the bar it is over part of the heading, and with a
   track on over its first line: for about five seconds after the last note, or for as long as the
   track is on. If the page is scrolled until the keys are right under the bar it is over half of
-  them or more, and over all of them with a track on, for a few pixels of scrolling. And on a phone
-  held sideways, 820 to about 900 wide, nothing has changed: it is at the foot of the window, over
-  up to five of the twelve keys there are at that width, at a quarter to a third of the places the
-  page can be scrolled to with all twelve showing (26 Dec 2026). One case is worse than it was: the
-  first iPhone SE held sideways, with larger text. Its window is 232 tall, which is not enough for
-  the pill and the keys both, and it is over eight of the twelve. It used to lie over the name
-  there.
+  them or more, and over nearly all of them with a track on, for about 60 pixels of scrolling, which
+  is the height of a key. And on a phone held sideways, 820 to about 900 wide, nothing has changed:
+  it is at the foot of the window, over up to five of the twelve keys there are at that width, at a
+  quarter to a third of the places the page can be scrolled to with all twelve showing. With larger
+  text that is so at more widths, and on an iPhone SE held sideways, with the text at its largest,
+  it is over up to eight of the twelve at more than half of the places. That is as it was, too
+  (26 Dec 2026). One case is worse for the keys than it was: the first iPhone SE held sideways, with
+  larger text. Its window is 232 tall, which is not enough for the pill and the keys both, and it is
+  over eight of the twelve. It used to lie over the name there.
 
   One more thing lies over a key: on a phone 320 wide, with the site's text made larger, the "back
   to top" arrow is on the last one, as it was before any of this. (This note first gave smaller
@@ -3446,12 +3448,14 @@ which had made it worse. The others are as they were found, because that work wa
   of Chrome's translator, not the real one.
 
 **And nine that are the app's own**, the first six from the same look and the last three from fixing
-the pill. They were there before the merges, and they are about the app and not the front page:
+the pill. They are about the app and not the front page, and they were there before the merges,
+except where one of them says so:
 
 - **"Report a bug" opens in the page's top left corner and not over it.** The page jumps to the top,
   the box pushes it down, and after Cancel it is still at the top. The box itself works. The class
   that should hold it over the page, `modal-back` in `src/components/BugReport.tsx`, has never had a
-  style. (On a phone with a track on, the sound pill is over its heading.)
+  style. (On the front page of a phone with a track on, the sound pill is over its heading. That
+  part is new: the pill was at the foot of the screen there.)
 - **Back from a room lands at the top of the front page, not at the door that was pressed.**
   `src/App.tsx` goes to the top whenever the room changes, and the page is longer than it was.
   Firefox on a wide window is the exception, from a room no taller than the window.
@@ -3471,6 +3475,7 @@ the pill. They were there before the merges, and they are about the app and not 
   text is made larger, the room changes or a track is put on (the effect in
   `src/audio/AudioDock.tsx` that ends `[spot, hands, song]`). So for a few seconds it can be over
   the end of the name, or, with a track put on within six seconds of a note, over the name and the
-  cog, and off the side of a window wider than 432.
+  cog, and off the side of a window wider than 432. On a phone narrower than about 430 that is new
+  with the rules above, because the pill was never in the bar there.
 - On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
   Close button with it (320 by 454).
