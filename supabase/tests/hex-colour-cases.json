@@ -1,0 +1,43 @@
+[
+  { "what": "the colour Add me writes when none is given", "colour": "#7c6af7", "ok": true },
+  { "what": "the same in capitals", "colour": "#7C6AF7", "ok": true },
+  { "what": "three digits, mixed case", "colour": "#fA0", "ok": true },
+  { "what": "the grey the client sends back for no colour", "colour": "#888", "ok": true },
+  { "what": "four digits, with alpha", "colour": "#fa08", "ok": true },
+  { "what": "eight digits, with alpha", "colour": "#7c6af7ff", "ok": true },
+  { "what": "all digits", "colour": "#000000", "ok": true },
+  { "what": "an address to fetch", "colour": "url(https://a.example/px.gif)", "ok": false },
+  { "what": "an address with a colour inside it", "colour": "url(#123456)", "ok": false },
+  {
+    "what": "a colour with an address after it",
+    "colour": "#123456 url(https://a.example/x)",
+    "ok": false
+  },
+  {
+    "what": "a second declaration",
+    "colour": "red; background-image: url(https://a.example/x)",
+    "ok": false
+  },
+  { "what": "a colour by name", "colour": "red", "ok": false },
+  { "what": "a colour function", "colour": "rgb(1, 2, 3)", "ok": false },
+  { "what": "a variable", "colour": "var(--accent)", "ok": false },
+  { "what": "nothing", "colour": "", "ok": false },
+  { "what": "only the hash", "colour": "#", "ok": false },
+  { "what": "no hash", "colour": "7c6af7", "ok": false },
+  { "what": "two digits", "colour": "#12", "ok": false },
+  { "what": "five digits", "colour": "#12345", "ok": false },
+  { "what": "seven digits", "colour": "#1234567", "ok": false },
+  { "what": "nine digits", "colour": "#123456789", "ok": false },
+  { "what": "a letter past f", "colour": "#gggggg", "ok": false },
+  { "what": "a space in front", "colour": " #7c6af7", "ok": false },
+  { "what": "a space behind", "colour": "#7c6af7 ", "ok": false },
+  {
+    "what": "a line break behind, where two regex dialects part",
+    "colour": "#7c6af7\n",
+    "ok": false
+  },
+  { "what": "a line break in front", "colour": "\n#7c6af7", "ok": false },
+  { "what": "two colours on two lines", "colour": "#7c6af7\n#7c6af7", "ok": false },
+  { "what": "a full-width digit", "colour": "#７c6af7", "ok": false },
+  { "what": "two hashes", "colour": "##7c6af7", "ok": false }
+]

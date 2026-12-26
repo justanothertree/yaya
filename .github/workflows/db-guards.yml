@@ -5,7 +5,7 @@ name: db guards
 # songs checks, then the phone alerts checks, then the cron log trim checks, then the Lounge presence
 # id checks, then the map compare-and-swap checks and race, then the library body size checks, then
 # the database speed tidy-up checks, then the Chronicle branch checks, then the Snake name-in-any-case
-# checks, against a throwaway local database on every push.
+# checks, then the Circuit hex-colour checks, against a throwaway local database on every push.
 #
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
@@ -699,6 +699,81 @@ jobs:
             echo "::error title=The rollback is not a way back::see above"; exit 1
           fi
           echo "rolled back: submit_score and rename_my_handle are today's again"
+
+      # ⏸ DRAFT, NOT APPLIED: a person's colour is a hex colour
+      # (docs/2026-12-22-a-colour-is-a-hex-colour.DRAFT.sql, OPEN-DECISIONS §42a). The column is
+      # plain text that is drawn as a style, and the owner of a person can write any string into
+      # it, `url(https://…)` included. The draft puts a CHECK on the table, admitting exactly what
+      # the client's own rule admits (safeColor): one file of strings, hex-colour-cases.json, is
+      # put to the table here and to safeColor in vitest, so neither can drift alone. ⚠️ TODAY's
+      # table is asked first and the test must go red for its own reason. Then the draft is
+      # loaded and it must pass, and loaded AGAIN, which must refuse rather than pass quietly.
+      # Then wrong rules put in the draft's place inside the test's transaction, each of which
+      # must go red for its own reason (a swap that changed nothing fails the step). Then the
+      # rollback, which must leave the table's constraints exactly as they were before.
+      - name: Run the Circuit hex-colour checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          D=docs/2026-12-22-a-colour-is-a-hex-colour.DRAFT.sql
+          R=docs/2026-12-22-a-colour-is-a-hex-colour.ROLLBACK.sql
+          T=supabase/tests/a-colour-is-a-hex-colour.sql
+          cases="$(tr -d '\n' < supabase/tests/hex-colour-cases.json)"
+          CK="'public.circuit_people'::regclass"
+          rules() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select coalesce(md5(string_agg(conname || ' ' || pg_get_constraintdef(oid), ',' order by conname)), 'none') from pg_constraint where conrelid = $CK"; }
+          before="$(rules)"
+
+          # 1. today's table: red, and for this file's reason
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -v cases="$cases" -f "$T" > /tmp/hc.out 2>&1; then
+            echo "::error::the hex-colour test passed today's table, so it cannot see the gap"; exit 1
+          fi
+          if ! grep -q 'A COLOUR IS A HEX COLOUR FAILED' /tmp/hc.out; then
+            echo "::error::today's table went red, but not for that:"; cat /tmp/hc.out; exit 1
+          fi
+          echo "RED as it should be: today's table"; grep -h -A12 'A COLOUR IS A HEX COLOUR FAILED' /tmp/hc.out | head -14
+
+          # 2. the draft: green, and a second run of it refuses
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -v cases="$cases" -f "$T"
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D" > /tmp/hd.out 2>&1; then
+            echo "::error::the draft ran a second time without refusing"; exit 1
+          fi
+          if ! grep -q 'circuit_people_color_check is already there' /tmp/hd.out; then
+            echo "::error::the second run failed, but not by refusing:"; cat /tmp/hd.out; exit 1
+          fi
+          echo "refused as it should be: the draft, run twice"
+
+          # 3. wrong rules in the draft's place, each made inside the transaction the test rolls back
+          for wrong in unanchored lower-only any-length six-only; do
+            case "$wrong" in
+              unanchored) rule="color is null or color ~ '#[0-9a-fA-F]{6}'" ;;
+              lower-only) rule="color is null or color ~ '^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\$'" ;;
+              any-length) rule="color is null or color ~ '^#[0-9a-fA-F]{3,8}\$'" ;;
+              six-only)   rule="color is null or color ~ '^#[0-9a-fA-F]{6}\$'" ;;
+            esac
+            sql="do \$w\$ declare a text; b text; begin select pg_get_constraintdef(oid) into a from pg_constraint where conrelid = $CK and conname = 'circuit_people_color_check'; alter table public.circuit_people drop constraint circuit_people_color_check; execute 'alter table public.circuit_people add constraint circuit_people_color_check check (' || \$r\$$rule\$r\$ || ')'; select pg_get_constraintdef(oid) into b from pg_constraint where conrelid = $CK and conname = 'circuit_people_color_check'; if a is not distinct from b then raise exception 'HEX COLOUR PERTURBATION CHANGED NOTHING'; end if; end \$w\$;"
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -v cases="$cases" -c "begin" -c "$sql" -f "$T" > /tmp/hw.out 2>&1; then
+              echo "::error::the hex-colour test passed a wrong rule: $wrong"; exit 1
+            fi
+            if ! grep -q 'A COLOUR IS A HEX COLOUR FAILED' /tmp/hw.out; then
+              echo "::error::the wrong rule '$wrong' went red for some other reason:"; cat /tmp/hw.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -h -A6 'A COLOUR IS A HEX COLOUR FAILED' /tmp/hw.out | head -8
+          done
+          if [ "$(rules)" = "$before" ]; then
+            echo "::error::the draft is not in place after the wrong rules rolled back"; exit 1
+          fi
+
+          # 4. the rollback leaves the table's constraints exactly as they were
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$R"
+          after="$(rules)"
+          if [ "$after" != "$before" ]; then
+            echo "before: $before"; echo "after:  $after"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          echo "rolled back: circuit_people has the constraints it had before, and no more"
 
       - name: Stop the database
         if: always()
