@@ -844,21 +844,23 @@ How it was checked:
 
 ### Part 4 — the sound pill, and a phone's keys (25 and 26 Dec 2026)
 
-Putting this branch beside the live page, at the size a phone's browser really leaves, found that it
-had made one thing worse. Half a second after a first note the app puts up a small "You're playing"
-pill, and on most phones that was now over the keys: the sentence above the toys (§43n) had moved
-them down to where it sits. On an iPhone 14 two of the eight still played. Evan asked for the pill
-to go in the bar at the top, and for a test at phone sizes.
+Putting this branch beside the page that was live then, at the size a phone's browser really leaves,
+found that it had made one thing worse. Half a second after a first note the app puts up a small
+"You're playing" pill, and on most phones that was now over the keys: the sentence above the toys
+(§43n) had moved them down to where it sits. On an iPhone 14 two of the eight still played. Evan
+asked for the pill to go in the bar at the top, and for a test at phone sizes.
 
 - **On a phone up to 432 wide the pill leaves out its words on this page**, and then it fits in the
   bar, beside the name. Where it still does not (320 wide, larger text, or a track on) it waits just
   under the bar.
-- **What followed from that.** Three readers went over it, with a second reader behind each, and the
-  faults they found in it are put right. Waiting under the bar, it lay over the Close button of the
-  Appearance dialog, so that a press on Close stopped the music. "See my work" brought its heading
-  up behind it, and so did going back up the page with Shift and Tab. It was printed over the
-  headline of the résumé. And without its words it could be dragged so near the edge of a phone that
-  the next track's pause and stop were off the side.
+- **What followed from that.** Three readers went over it, and two more over what was put right,
+  with a second reader behind each. The faults they found in it are put right. Waiting under the
+  bar, it lay over the Close button of the Appearance dialog, so that a press on Close stopped the
+  music. "See my work" brought its heading up behind it, under the bar and in it (on a tablet too,
+  where it is an older fault), and so did going back up the page with Shift and Tab. It was seen
+  under the bar for a moment before it went in. It was printed over the headline of the résumé. And
+  without its words it could be dragged so near the edge of a phone that the next track's pause and
+  stop were off the side.
 - **What it still covers, and when,** is at the end of §43.
 
 How it was checked:
@@ -867,11 +869,14 @@ How it was checked:
   to 480, at four text sizes, with a guest's bar and a member's, in Chrome, Firefox and Safari's
   engine: 264 in all. The pill was over a key in none of them, and in 256 every press played. The
   other eight are the phone 320 wide with larger text, where the "back to top" arrow covers the last
-  key, as it does on the live page.
-- **54 faults put in on purpose**, every one of them caught. `src/site/` has 21 test files and 930
+  key, as it did before any of this.
+- **With the app's own signed-in bar**, from the development server, at eight of those widths in
+  Chrome and in Safari's engine: every press played.
+- **77 faults put in on purpose**, every one of them caught. `src/site/` has 21 test files and 938
   tests.
-- **Not verified.** A real phone, and a real finger. The member's bar was the app's own markup put
-  into the page by hand. A track in Safari's engine, which plays no sound on this machine.
+- **Not verified.** A real phone, and a real finger. Anybody really signed in: in the 264 the
+  member's bar was the app's own markup, put into the page by hand. A track in Safari's engine,
+  which plays no sound on this machine.
 
 ## Summary — what changed, and why a visitor will notice
 
