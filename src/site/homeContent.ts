@@ -68,7 +68,7 @@ export const HOME: {
     blurb:
       'Tools and toys my friends and family use every day. Everything here is live — press something.',
     inside:
-      'a workout league, film and game ratings, a paint studio, a synth, minions you draw and a park to walk them in, and a lab full of toys.',
+      'a workout league, film and game ratings, a paint studio, an instrument to play, minions you draw and a park to walk them in, and a lab full of toys.',
   },
   about: {
     heading: 'About me',
@@ -98,7 +98,9 @@ export const HOME: {
       {
         q: 'How is it built?',
         a: [
-          'One React app. Every project runs inside it rather than linking out somewhere, so a game, a paint studio and a workout board share the same navigation, the same account and the same theme — and you can pop any of them into its own floating window.',
+          /* "on a computer" and "most": there are no windows under 820 wide, and a few of the rooms
+             never open in one. The React note in Skills says the same (src/sections/work.ts). */
+          'One React app. Every project runs inside it rather than linking out somewhere, so a game, a paint studio and a workout board share the same navigation, the same account and the same theme — and on a computer you can pop most of them into a floating window of their own.',
           'Supabase behind it, with who-can-see-what decided by the database rather than by the page asking nicely. The repository is public, so the security has to hold up when anybody can read exactly how it works.',
           'The internet’s number-one Claude Maxer: I work with AI the whole way through, so this site is also a record of what building that way is like.',
         ],
