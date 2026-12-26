@@ -85,9 +85,9 @@ describe('〰 Morph in the paint room', () => {
       hidden: [],
       layerNames: [],
     })
-    window.confirm = () => true
     render(<PaintRoom viewer={VISITOR} />)
     fireEvent.click(screen.getByRole('button', { name: '✕ Clear' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear it' }))
     await act(settle)
     expect(paintSession.restore()?.strokes.length ?? 0).toBe(0)
 

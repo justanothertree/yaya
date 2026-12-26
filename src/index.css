@@ -5600,6 +5600,26 @@ select {
   border: 1px solid rgba(0, 0, 0, 0.5);
   cursor: pointer;
 }
+/* a colour's code beside the pad — HexField in ColorField.tsx. The field's floor is in pixels
+   because rem moves with the screen here, and seven characters do not get narrower with it. */
+.cf-code-row {
+  display: grid;
+  grid-template-columns: auto minmax(80px, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+}
+/* what is wrong with it, and only after an Enter that was refused */
+.cf-code-help {
+  font-size: 0.76rem;
+}
+/* ⚠️ iPhone Safari zooms the whole page when a field under 16px takes the focus, and does not zoom
+   back — so tapping this one threw the picture off the screen. */
+@media (max-width: 640px), (pointer: coarse) {
+  .cf-code {
+    font-size: 16px;
+  }
+}
 
 /* the little Snake board in the preview */
 .pal-snake {
@@ -14557,6 +14577,125 @@ a.cz-msg-author:focus-visible {
   padding: 0.35rem 0;
   border: 0;
   width: 100%;
+}
+/* ⚠️ AND A LINE OF ITS OWN, WHICH BOTH OF THOSE MEANT AND NEITHER GOT. The button and what it opens
+   are in one flex row, so `static` put the box BESIDE the button: at 360px the button was squeezed
+   onto two lines and the colours had 210px of a 312px row. */
+@media (max-width: 40rem) {
+  .paint-fold:has(> .paint-fold-pop) {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+}
+.paint-wrap:fullscreen .paint-fold:has(> .paint-fold-pop),
+.paint-wrap.is-full .paint-fold:has(> .paint-fold-pop) {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+}
+/* Recent and In this drawing, under both pads (draw/PaintPicks.tsx): the group's name on a line of
+   its own, then its colours */
+.paint-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.paint-picks > .muted {
+  flex: 1 0 100%;
+  font-size: 0.76rem;
+}
+/* ⚠️ MINIMUMS, NOT SIZES. A swatch is 22px for a mouse and 36px for a finger, and a width here
+   would carry one class more than the finger's rule and beat it. */
+.paint-picks .paint-swatch {
+  min-width: 24px;
+  min-height: 24px;
+}
+/* the key that does what the button does. A finger has none, and there it is two characters of a
+   row that has none to spare. */
+.paint-key {
+  margin-left: 0.35rem;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+@media (hover: none), (pointer: coarse) {
+  .paint-key {
+    display: none;
+  }
+}
+/* and in a canvas window the key is off, because the rooms beside this one hear it too */
+.paint-wrap.is-inwindow .paint-key {
+  display: none;
+}
+
+/**
+ * The site's own confirm and prompt — ui/ask.tsx.
+ *
+ * ⚠️ AT THE TOP OF THE SCREEN, NOT THE MIDDLE. A phone's keyboard takes the bottom half the moment
+ * a name is asked for, and a centred box ends up with its buttons under it.
+ *
+ * ⚠️ NOTHING HERE MOVES, so there is nothing to switch off for somebody who asked for less motion:
+ * it is there, or it is not.
+ */
+.ask-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: max(4vh, env(safe-area-inset-top, 0px)) 1rem 1rem;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.6);
+}
+.ask-box {
+  width: min(420px, 100%);
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  /* a name can be sixty letters with no space in it */
+  overflow-wrap: anywhere;
+}
+.ask-box h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.ask-box p {
+  margin: 0.5rem 0 0;
+}
+.ask-box p.muted {
+  font-size: 0.8rem;
+}
+.ask-box label {
+  display: block;
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.8rem;
+}
+.ask-box input {
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+}
+.ask-do {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.ask-do .btn {
+  min-height: 2.2rem;
+}
+@media (max-width: 40rem), (pointer: coarse) {
+  .ask-do .btn {
+    min-height: 44px;
+  }
 }
 
 /* the governor saying so — see AudioVisualizer's renderQ */

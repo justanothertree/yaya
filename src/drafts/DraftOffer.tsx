@@ -1,5 +1,6 @@
 import type { Draft } from './drafts'
 import { whenKept } from './drafts'
+import { useAsk } from '../ui/ask'
 
 /**
  * "Your unsaved hole · from 1:50 PM — Bring it back / Start fresh": the one way a builder asks.
@@ -21,6 +22,7 @@ export function DraftOffer<T>({
   onStartFresh: () => void
   className?: string
 }) {
+  const ask = useAsk()
   return (
     <div className={`draft-offer ${className}`.trim()} role="group" aria-label={`Unsaved ${what}`}>
       <strong>Your unsaved {what}</strong>
@@ -31,14 +33,20 @@ export function DraftOffer<T>({
         </button>
         <button
           className="btn btn-ghost"
-          onClick={() => {
-            if (window.confirm(`Throw away the unsaved ${what}? It cannot be brought back.`))
-              onStartFresh()
+          onClick={async () => {
+            const sure = await ask.confirm({
+              title: `Throw away the unsaved ${what}?`,
+              body: 'It cannot be brought back.',
+              yes: 'Throw it away',
+              no: 'Keep it',
+            })
+            if (sure) onStartFresh()
           }}
         >
           Start fresh
         </button>
       </span>
+      {ask.dialog}
     </div>
   )
 }
