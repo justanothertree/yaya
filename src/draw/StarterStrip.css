@@ -1,0 +1,199 @@
+/**
+ * Paint's starter doodles: a small panel over the bottom of an empty page (StarterStrip.tsx).
+ *
+ * ⚠️ OVER THE PAPER, NEVER ABOVE IT. On a phone the paper is the first thing in the room
+ * (index.css gives the board `order: -2`), so anything in the flow above it pushes the page down
+ * the screen — on the one visit that has not drawn anything yet. An absolute box inside the board
+ * costs the layout nothing: the paper's top and height are the same with this open, shut or gone.
+ * The board is `position: relative` with `overflow: hidden`, which is what keeps this on the
+ * paper and inside it; scripts/starter-strip-css.test.mjs holds both ends of that.
+ *
+ * ⚠️ ITS OWN FILE, like party.css and InviteFriends.css: it ships with Paint's chunk and nowhere
+ * else, and it shares no line with index.css.
+ *
+ * ⚠️ NOTHING HERE MOVES. The panel appears and goes with no transition and no animation, so it
+ * has nothing for reduced motion to switch off; the test above reads this file's rules for both
+ * words. (Its buttons keep `.btn`'s own press, which the site's reduce-motion rule flattens.)
+ *
+ * ⚠️ BOX SIZES IN PIXELS. The root font size is fluid on this site, so a rem is not a length a
+ * thumb can rely on. Text stays in rem so it follows the reader's text size.
+ */
+
+/**
+ * The paper's own box again, with the panel in it, so the rules further down can ask how tall THE
+ * PAPER is.
+ *
+ * ⚠️ THE SCREEN IS THE WRONG THING TO ASK. These rules began as `@media (max-height: 480px)`, and
+ * Paint in a canvas window on an ordinary laptop is a paper that may be squeezed to 6rem (index.css,
+ * `.is-inwindow .paint-board`) on a screen 900px tall. The panel is taller than that, it is pinned
+ * to the bottom of a box that cuts off what sticks out, and what sticks out is its top: the row
+ * with Hide in it, over a paper with nothing left bare to press.
+ *
+ * ⚠️ A BOX OF ITS OWN, NOT `container` ON THE BOARD. A size container is measured as if it were
+ * empty, so on the board it would take the paper's height away wherever that comes from its shape
+ * or from its column. This one is out of the layout and its size comes from `inset`, so there is
+ * nothing for that to change.
+ *
+ * ⚠️ PRESSES GO THROUGH IT. It covers the whole paper, and the bare part above the panel is for
+ * drawing on; only the panel itself takes a press.
+ */
+.paint-starters-over {
+  position: absolute;
+  inset: 0;
+  /* above the paper, under the unsaved-draft question (.paint-offer is 3) */
+  z-index: 2;
+  pointer-events: none;
+  container: paint-starters / size;
+}
+.paint-starters {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: auto;
+  box-sizing: border-box;
+  /* never past the top of the paper, whatever size the text is: Hide is up there. The row of
+     doodles is the part that gives way — it scrolls, so it is allowed to shrink */
+  max-height: 100%;
+  /* the whole paper's width on a phone; a centred panel on anything wider.
+     ⚠️ AND IT GROWS WITH THE TEXT. The names under the pictures are in rem and never wrap, so
+     the row is as wide as the reader's text is, and the root size grows with the screen: at a
+     flat 560px the last doodle would be cut off on a wide desktop, beside a page's worth of
+     empty paper. */
+  width: min(100%, max(560px, 38rem));
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  /* the same wash the unsaved-draft question uses: the paper shows through, the words do not */
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+
+.paint-starters-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.paint-starters-head strong {
+  /* a floor, so a large text size wraps the heading rather than crushing it to a sliver */
+  min-width: 96px;
+  font-size: 0.9rem;
+}
+
+/* ⚠️ TWO CLASSES ON EVERY BUTTON RULE, so each beats `.btn` whichever stylesheet loads last. */
+.btn.paint-starters-hide,
+.btn.paint-starters-open {
+  flex: none;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 0.78rem;
+}
+
+/**
+ * Six doodles in one row.
+ *
+ * ⚠️ IT SCROLLS SIDEWAYS ON A PHONE, AND SAYS SO HERE. Six buttons are wider than a phone's
+ * paper, and wrapping them would make the panel two rows tall over a page that is only 336px
+ * high. Declaring the axis is also what tells scripts/mobile-audit.js this overflow is meant.
+ * A cut-off fourth button is the sign that there are more.
+ */
+.paint-starters-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  /* a sideways swipe that reaches the end stays here, and is not the browser's "go back" */
+  overscroll-behavior-x: contain;
+  padding-bottom: 2px;
+}
+.btn.paint-starter {
+  /* never squeezed: a row that shrank its buttons would have nothing left to scroll */
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 72px;
+  padding: 5px 6px 4px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.paint-starters-steps {
+  font-size: 0.78rem;
+}
+/* ⚠️ ON A SHORT PAPER THE LINE GOES FIRST, NOT THE DOODLES. With it the panel is about 162px under
+   a finger, which is more than half of a paper this tall; it is the one part nobody presses. */
+@container paint-starters (max-height: 300px) {
+  .paint-starters-steps {
+    display: none;
+  }
+}
+/* ⚠️ AND ON A VERY SHORT ONE, THE PICTURES AND THE HEADING. One line is left: the six names, which
+   scroll sideways, and Hide held at the end of them. 220 is where the panel above (about 137px
+   under a finger) stops leaving 80px of bare paper over it to start a line on. These come before
+   the finger's sizes at the end of this file, so 44px still wins here. */
+@container paint-starters (max-height: 220px) {
+  .paint-starters {
+    flex-direction: row;
+    align-items: center;
+    padding: 4px 8px;
+  }
+  .paint-starters-head {
+    order: 1;
+    flex: none;
+  }
+  .paint-starters-head strong,
+  .btn.paint-starter .art-thumb-box {
+    display: none;
+  }
+  .paint-starters-row {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-bottom: 0;
+  }
+  .btn.paint-starter {
+    align-content: center;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 2px 10px;
+  }
+}
+
+/* Shut, the strip is one button in the corner of the paper. */
+.btn.paint-starters-open {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 2;
+}
+
+/**
+ * ⚠️ HALF A SECOND OF NOTHING, OVER THE PAPER. A press on the strip removes what was pressed, so
+ * the second press of a double-click lands on whatever is underneath — which is the paper, where
+ * every press paints and two of them go fullscreen. This is what it lands on instead. It comes
+ * before the strip in the markup and shares its z-index, so the strip itself stays pressable.
+ */
+.paint-starters-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+/* A finger: the comfortable 44, gated on the pointer as well as the width because a width query
+   is not a pointer (CLAUDE.md §6). A doodle's button is already 72 wide, so only its height is
+   said; the two word buttons get both. */
+@media (max-width: 640px), (pointer: coarse) {
+  .btn.paint-starter {
+    min-height: 44px;
+  }
+  .btn.paint-starters-hide,
+  .btn.paint-starters-open {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
