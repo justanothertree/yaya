@@ -3479,3 +3479,76 @@ except where one of them says so:
   with the rules above, because the pill was never in the bar there.
 - On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
   Close button with it (320 by 454).
+
+---
+
+## 46. One press from a save to the next thing, and signposts on park doors (23 Dec 2026)
+
+Part D of the 22 Dec list, on `feat/loop-handoffs`. Seen in the Browser pane at 360×800 with
+touch and at 1440 with a mouse. Not on a real phone, and not in Firefox or Safari.
+
+What changed, in one line each:
+
+- **Save minion offers "🌳 Walk them into the park".** It opens the park's gate with that minion
+  already chosen.
+- **⬇ Keep offers "🗺 Stamp it on a map".** It opens the map maker holding that picture.
+- **Keep the map offers "🌳 Explore it now".** It opens the park's gate with that map chosen.
+  With no minions yet it reads "🐾 Make a minion to explore it" and goes to Minions.
+- **A door in the park says where it goes**, on a signpost over it: "🚪 Yard", or "🚪 Yard —
+  gone" in red when that map is no longer here.
+
+### 46a. Every door stops at the gate — default taken
+
+The minion and the map are chosen for you and Walk is still yours to press. The other choice is
+to walk straight in. I stopped at the gate because the gate is where you pick what you throw.
+
+### 46b. "Stamp it on a map" is on screen for 8 seconds — decided 24 Dec 2026
+
+It was 4, the length of the "Kept" note before it had a button. Evan asked for 7 to 8 seconds;
+it is 8. A Keep that was refused, or kept only for this visit, still shows for 9. The minion's
+note is 9.
+
+### 46c. Where the stamp button is drawn — default taken
+
+A Keep opens the gallery menu, and on a phone that menu covers the note. So the button is at
+the top of the gallery menu while it is open, and in the note when it is shut. There is only
+ever one.
+
+### 46d. A save brings its button into view — default taken
+
+At 360×800 Keep the map is at the top of the maker and its answer is a screen below. The page
+now moves just far enough to show the button, with no animation, on every Keep that lands. The
+first cut did it for the first Keep only; the second was found in the pane and fixed. A refused
+Keep does not move the page.
+
+### 46e. How the park is told what was chosen — defaults taken
+
+- The name rides in the address (`walk=` and `map=` beside `play=park`), matched without regard
+  to capitals. "Salt & Pepper" arrives whole.
+- A name this browser does not have is ignored, with no error line.
+- `map=` finds maps from the map maker and maps drawn in Paint. Somebody else's open park is
+  never chosen by an address. You still pick that yourself.
+- On a new device your minions arrive a moment after the park opens. The address waits for them.
+  It waits only while there are none at all: if some are here and the named one is still on its
+  way, the name is ignored.
+- A door is taken once. Opening the gate again later does not choose again; pressing the door
+  again does.
+- A door that lands while you are already walking is dropped.
+
+### 46f. The signpost — defaults taken
+
+- 12px at least, cut at about 26 characters' width with an ellipsis, and it takes no presses.
+  In a canvas window drawn smaller than full size it keeps the same place and the same gap to
+  its ring. That is checked by tests, not by eye.
+- It sits over the door, under it when there is no room above, and is nudged sideways to stay
+  on the field.
+- Two doors close together have signs that overlap. Nothing moves them apart. In the test map
+  five doors on one screen were readable but crowded.
+
+### 46g. Left as they were
+
+- The errand path (sent to Paint to make a minion for something else) has no new button.
+- A partly kept save offers nothing: no button unless the minion or map really is in this
+  browser, which is the only place the park looks.
+- This branch is cut from main, so it does not have #599's or #600's phone layouts. All three
+  touch Paint, the map maker, the park and the stylesheet, and the later ones will need a merge.

@@ -38,6 +38,8 @@ import {
 } from './wild'
 import { readZone, zoneWalls } from './zone'
 import { parkMaps, subscribeMaps } from './maps'
+import { useParkArrival } from './handoff'
+import { DoorSign } from './DoorSign'
 import { petCanvas, rigOf } from '../pets/rig'
 import { PLAIN, traitsOf, traitWords } from '../pets/play'
 import { poseOf } from './pose'
@@ -1246,6 +1248,11 @@ export function ParkRoom({
   const layerMaps = useMemo(() => extras.filter((a) => mapOf(a.art).length > 0), [extras])
   /** the ones made by stamping things onto a field — see MapMaker */
   const stamped = useSyncExternalStore(subscribeMaps, parkMaps, parkMaps)
+  /** what an address may name: your own maps from both makers, the newer maker first, as below */
+  const ownMaps = useMemo(() => [...stamped, ...layerMaps], [stamped, layerMaps])
+  /* a save's door lands at the gate with its minion or its map already chosen, and never while
+     somebody is walking — see handoff.ts */
+  useParkArrival({ walking, pets, maps: ownMaps, setPick, setMapPick })
   /**
    * Every map you can walk, whichever maker made it.
    *
@@ -5590,7 +5597,15 @@ ${parkLink(hostName)}`
                     height: `${d.wide * PARK.across * FIELD_ASPECT * 100}%`,
                   }}
                 >
-                  <b>{gone ? `${d.to} — gone` : d.to}</b>
+                  {/* the name it always carried, as a signpost that stays on the field — see
+                      DoorSign */}
+                  <DoorSign
+                    to={d.to}
+                    gone={gone}
+                    at={p}
+                    across={d.wide * PARK.across}
+                    field={size}
+                  />
                 </span>
               )
             })}

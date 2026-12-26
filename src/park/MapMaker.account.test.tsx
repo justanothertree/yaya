@@ -878,6 +878,225 @@ describe('⬇ Keep, a board brought back from a draft', () => {
 })
 
 /**
+ * "Explore it now", the door beside the sentence a Keep says (live playtest, build 177d306,
+ * 22 Dec 2026: a kept map was Games, then Minions, then The park, then a list away from being
+ * walked).
+ *
+ * ⚠️ THE PARK LISTS A MAP OF YOUR OWN FROM THIS BROWSER'S STORE AND NOWHERE ELSE, so the door is
+ * about ONE of the things a Keep can do: the browser's copy landing. "Kept on your account" with
+ * this browser full is a kept map the park cannot show, and a door there would lead to a gate
+ * without it. Every outcome of a press is asked, and what is asked is whether the door is on the
+ * page and where it lands — never which sentence was said.
+ */
+describe('⬇ Keep → explore it now', () => {
+  const door = () => screen.queryByRole('link', { name: '🌳 Explore it now' })
+  const anyDoor = () => screen.queryByRole('link', { name: /explore/i })
+  /** somebody to walk in as — without one the park draws nothing, and the door says so instead */
+  const withMinion = async () => {
+    const { savePet } = await import('../pets/pets')
+    expect(savePet('Pebble', art)).not.toBeNull()
+  }
+  /** the page gone and nothing held over, so the next mount is a fresh maker — not the draft
+      an unkept press leaves behind, which would be offered back instead of the board */
+  const again = () => {
+    cleanup()
+    draftRows.clear()
+  }
+  const lands = async (hash: string) => {
+    const { gameFromHash, parkAsked } = await import('../nav/places')
+    return { game: gameFromHash('', hash), asked: parkAsked(hash) }
+  }
+
+  it('is offered when the map is kept on the account and in this browser', async () => {
+    await withMinion()
+    mine = [onAccount([]), onAccount([]), theAccount]
+    await onBoard('Faraway')
+    expect(anyDoor()).toBeNull()
+    await pressKeep()
+    expect([said(), await inThisBrowser('Faraway')]).toEqual(['Kept "Faraway".', true])
+    expect(await lands(door()!.getAttribute('href')!)).toEqual({
+      game: 'park',
+      asked: { walk: null, map: 'Faraway' },
+    })
+  })
+
+  it('is offered signed out, where this browser is the only copy', async () => {
+    await withMinion()
+    session = null
+    await onBoard('Salt & Pepper')
+    await pressKeep()
+    expect(puts()).toHaveLength(0)
+    expect(await inThisBrowser('Salt & Pepper')).toBe(true)
+    expect((await lands(door()!.getAttribute('href')!)).asked.map).toBe('Salt & Pepper')
+  })
+
+  it('goes there the way the site’s own links do: the address bar, and App told', async () => {
+    await withMinion()
+    session = null
+    await onBoard('Faraway')
+    await pressKeep()
+    const { whenFollowed } = await import('../nav/followHere')
+    const asked: string[] = []
+    const off = whenFollowed((s) => asked.push(s))
+    fireEvent.click(door()!)
+    off()
+    expect(asked).toEqual(['games'])
+    expect((await lands(window.location.hash)).asked.map).toBe('Faraway')
+  })
+
+  it('is not offered for a map only the account took, because the park cannot list it', async () => {
+    await withMinion()
+    mine = [onAccount(['Elsewhere']), onAccount(['Elsewhere']), onAccount(['Elsewhere', 'Faraway'])]
+    await onBoard('Faraway', ['A', 'B', 'C', 'D', 'E', 'F'])
+    await pressKeep()
+    /* kept — and not here */
+    expect(puts()).toHaveLength(1)
+    expect(await inThisBrowser('Faraway')).toBe(false)
+    expect(anyDoor()).toBeNull()
+  })
+
+  it('is not offered when the press could not check, lost to another device, or nowhere took it', async () => {
+    await withMinion()
+    /* could not check the account's maps: nothing written anywhere */
+    mine = [FAILED, FAILED]
+    await onBoard('Faraway')
+    await pressKeep()
+    expect([puts().length, await inThisBrowser('Faraway'), anyDoor()]).toEqual([0, false, null])
+    again()
+
+    /* a phone kept the name between the ask and the write: refused as lost, nothing written here */
+    mine = [onAccount([]), onAccount([]), theAccount, theAccount]
+    await onBoard('Faraway')
+    elsewhere = () => account.set('Faraway', { id: 'm-phone', at: PHONE })
+    await pressKeep()
+    expect([await inThisBrowser('Faraway'), anyDoor()]).toEqual([false, null])
+    again()
+
+    /* signed out with this browser full: nowhere took it */
+    session = null
+    const { saveMap } = await import('./maps')
+    for (const n of ['A', 'B', 'C', 'D', 'E', 'F']) saveMap(doc(n))
+    await onBoard('Faraway')
+    await pressKeep()
+    expect([await inThisBrowser('Faraway'), anyDoor()]).toEqual([false, null])
+  })
+
+  it('leaves with the sentence it came with, whatever is said next', async () => {
+    await withMinion()
+    /* kept; then a press that cannot check */
+    mine = [onAccount([]), onAccount([]), theAccount, FAILED]
+    await onBoard('Faraway')
+    await pressKeep()
+    expect(door()).not.toBeNull()
+    await pressKeep()
+    expect(said()).toMatch(/^Not kept/)
+    expect(anyDoor()).toBeNull()
+    again()
+
+    /* kept; then deleted from the list under it — a door to a map that has just gone */
+    session = null
+    await onBoard('Pond')
+    await pressKeep()
+    expect(door()).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Pond…' }))
+    await settle()
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Delete “Pond”?' })).getByRole('button', {
+        name: 'Delete',
+      }),
+    )
+    await settle()
+    expect([said(), anyDoor()]).toEqual(['Deleted "Pond".', null])
+  })
+
+  it('leads to Minions, and says why, when there is no minion to walk in as', async () => {
+    session = null
+    await onBoard('Faraway')
+    await pressKeep()
+    expect(await inThisBrowser('Faraway')).toBe(true)
+    expect(door()).toBeNull()
+    const make = screen.getByRole('link', { name: '🐾 Make a minion to explore it' })
+    expect((await lands(make.getAttribute('href')!)).game).toBe('minions')
+  })
+
+  /* ⚠️ the door is still on the page when the minion it asked for is made — in the Minions window
+     beside this one on the canvas — and both tests above have their answer about minions before
+     the Keep, which a door that looked once, as it was drawn, passes just as well */
+  it('becomes the park’s door when a first minion is made while it is showing', async () => {
+    session = null
+    await onBoard('Faraway')
+    await pressKeep()
+    expect(screen.queryByRole('link', { name: '🐾 Make a minion to explore it' })).not.toBeNull()
+    await act(async () => {
+      const { savePet } = await import('../pets/pets')
+      expect(savePet('Pebble', art)).not.toBeNull()
+    })
+    expect(screen.queryByRole('link', { name: '🐾 Make a minion to explore it' })).toBeNull()
+    expect(await lands(door()!.getAttribute('href')!)).toEqual({
+      game: 'park',
+      asked: { walk: null, map: 'Faraway' },
+    })
+  })
+
+  /* ⚠️ Keep the map is in the bar at the top of the maker and its answer is drawn under the
+     field — on a 360x800 phone, y142 against about y880, so the press showed nothing (found in
+     review, 23 Dec 2026). happy-dom scrolls nothing; what is asked is which element the page was
+     told to bring into view, and that nothing is for a press that offers no door */
+  it('is brought into view when the Keep lands, and the page is not moved for a refusal', async () => {
+    const asked: Element[] = []
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
+      this: Element,
+    ) {
+      asked.push(this)
+    })
+    try {
+      await withMinion()
+      mine = [onAccount([]), onAccount([]), theAccount, FAILED]
+      await onBoard('Faraway')
+      expect(asked).toEqual([])
+      await pressKeep()
+      expect(asked).toEqual([door()])
+      /* a second press, which cannot check: a sentence and no door, so nothing is fetched */
+      await pressKeep()
+      expect([said(), anyDoor(), asked.length]).toEqual([
+        expect.stringMatching(/^Not kept/),
+        null,
+        1,
+      ])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  /* ⚠️ THE SECOND KEEP FOUND THE DOOR ALREADY DRAWN, so what runs as a door is drawn never ran:
+     seen in the pane at 360x800 on 23 Dec 2026 — Keep pressed at y120, "Kept" and the door at
+     y889 from the Keep before, and the page stayed where it was. Signed out, so both presses
+     land with nothing to answer in between */
+  it('is brought into view again by the next Keep that lands', async () => {
+    const asked: Element[] = []
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
+      this: Element,
+    ) {
+      asked.push(this)
+    })
+    try {
+      await withMinion()
+      session = null
+      await onBoard('Faraway')
+      await pressKeep()
+      expect(asked).toEqual([door()])
+      await pressKeep()
+      expect(said()).toMatch(/^Kept/)
+      expect(asked).toHaveLength(2)
+      /* and it is the door on the page now that was fetched, not one that has gone */
+      expect(asked[1]).toBe(door())
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})
+
+/**
  * A kept map's ✕ (decided 4 Dec 2026: it asks first).
  *
  * One press deleted the map from this browser and, signed in, the account's map of that name

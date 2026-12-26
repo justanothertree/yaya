@@ -12981,6 +12981,50 @@ a.cz-msg-author:focus-visible {
   font-size: 0.8rem;
   margin: 0;
 }
+/* ⚠️ THE DOOR AFTER A SAVE — "Walk them into the park" and "Stamp it on a map" at the end of
+   this note, and "Explore it now" under the map maker's own status line (PaintNote, ExploreDoor).
+   One press from the thing just kept to the place it is used (live playtest, build 177d306,
+   22 Dec 2026).
+
+   ⚠️ A BUTTON, NOT A WORD IN THE SENTENCE, so it is not the prose exclusion the link beside it
+   is: it sits after the full stop and has to be big enough to press. `inline-flex` because two of
+   the three are links, and an inline link's padding does not make its line any taller — the row
+   above and below would run under it. Forty pixels under a thumb, in pixels because the root size
+   is fluid, and gated on the pointer as well as the width because a width query is not a pointer.
+   `justify-self` is for the map maker, a grid, where it would otherwise stretch across the card.
+
+   ⚠️ AND WHERE IT STOPS WHEN IT IS BROUGHT INTO VIEW — a door comes to whoever pressed the save
+   (nav/comeIntoView.ts), and "into view" on a phone is not the screen's edge: the bottom bar, the
+   keyboard and a call's dock are pinned over it, and the top nav over the other end. The same sum
+   everything pinned down there clears them by, so nothing here knows a height; each term is 0
+   where its thing is absent.
+
+   ⚠️ IN THE GALLERY MENU IT KEEPS ITS OWN SIZE. "Stamp it on a map" is drawn at the top of that
+   menu while a Keep has it open (PaintNote's StampDoor), and the menu hangs off `.paint-shape-row`,
+   whose `.btn` rule squeezes every button in the row to 2px of padding — two classes, so it has
+   to be answered with two. */
+.next-door {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  margin: 0.25rem 0;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.8rem;
+  text-decoration: none;
+  vertical-align: middle;
+  scroll-margin-top: calc(var(--nav-h, 0px) + var(--pin-gap, 0.75rem));
+  scroll-margin-bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--dock-h, 0px) + var(--pin-gap, 0.75rem)
+  );
+}
+.paint-gallery .next-door {
+  padding: 0.4rem 0.8rem;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .next-door {
+    min-height: 40px;
+  }
+}
 /* ⚠️ A NOTE IN A ROW IS A LINE OF ITS OWN, under the controls rather than squeezed in after the
    last of them. The armed dropper's words live at the end of the colour row so that arming it can
    never put a line above the button — see PaintRoom — and a full-width basis is what wraps them
@@ -17189,6 +17233,53 @@ a.cz-msg-author:focus-visible {
 }
 .park-door {
   z-index: 1;
+}
+/* ⚠️ IN THE PARK THE NAME IS A SIGNPOST, FLOATING OVER THE DOOR — see DoorSign. It was the pill
+   under the ring from the rule above, 0.65rem (10.4px on a phone) and centred by CSS alone, so
+   the field's `overflow: hidden` cut it off wherever a door stood near an edge (live playtest,
+   build 177d306, 22 Dec 2026). The map maker's own label is untouched: that rule still draws it.
+
+   ⚠️ WHERE IT GOES IS DECIDED IN signpost.ts AND HANDED OVER AS TWO VARIABLES AND A CLASS — above
+   unless the door is near the top, and nudged sideways by exactly what keeps it on the field.
+   `width: max-content` is load-bearing: the box it is placed in is half a door wide, and without
+   it the name would be shrunk to fit that.
+
+   ⚠️ THE PAGE'S OWN INK ON THE PAGE'S OWN PAPER, NOT ACCENT ON GRASS. The old pill was the accent
+   colour, which on this field is green on green; `--text` on `--bg` is readable in the light theme
+   and the dark one, and the accent is kept as the outline that ties it to its ring. Twelve pixels
+   at least, in pixels because the root size is fluid. It takes no press: the field under it does.
+   No animation, so there is no reduced-motion rule to write. */
+.park-door b {
+  top: auto;
+  bottom: calc(100% + var(--sign-gap, 4px));
+  left: 50%;
+  transform: translateX(calc(-50% + var(--sign-nudge, 0px)));
+  display: flex;
+  gap: 0.3em;
+  width: max-content;
+  max-width: 26ch;
+  font-size: max(0.75rem, 12px);
+  line-height: 1.5;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent, #22c55e) 80%, transparent);
+  color: var(--text);
+  background: color-mix(in srgb, var(--bg, #0b0f19) 88%, transparent);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+.park-door b.is-below {
+  top: calc(100% + var(--sign-gap, 4px));
+  bottom: auto;
+}
+/* a long name gives way; the words after it ("— gone") do not */
+.park-door b span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.park-door.is-gone b {
+  border-color: color-mix(in srgb, #fff 75%, transparent);
 }
 /* ⚠️ OVER EVERYTHING, because it is the rule rather than the scenery — the park never
    draws it at all, so on the field it has to show through whatever it covers.

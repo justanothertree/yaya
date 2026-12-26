@@ -21,6 +21,7 @@ import {
 } from '../draw/strokes'
 import type { Read } from '../lib/read'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
+import { ExploreDoor } from './ExploreDoor'
 import { MapGuide } from './MapGuide'
 import {
   fetchMyMap,
@@ -309,21 +310,61 @@ const copyOf = (rows: readonly PublishedMap[]) =>
     .sort()
     .join(',')
 
-export function MapMaker() {
+/**
+ * @param stamp a kept picture to open holding, by its id — Paint's "Stamp it on a map", the door
+ *   a clean Keep offers. Read ONCE, as the maker mounts; after that the palette is the person's.
+ */
+export function MapMaker({ stamp }: { stamp?: string | null }) {
   const kept = useSyncExternalStore(subscribeGallery, gallery, gallery)
   /** the maps already kept, live — so one saved here is in this list without a reload */
   const mine = useSyncExternalStore(subscribeMaps, parkMaps, parkMaps)
   const [name, setName] = useState('')
   const [palette, setPalette] = useState<Drawing[]>([])
   const [pieces, setPieces] = useState<Piece[]>([])
-  const [pick, setPick] = useState(0)
+  /* ⚠️ THE PICTURE `stamp` NAMES, OR THE NEWEST. By id and not "the first", though the picture
+     just kept usually IS the first: one kept in another window in between is newer. It is state
+     of the maker itself, so it holds through the kept-draft question below whichever way that is
+     answered — Bring it back puts a map on the board and leaves the hand alone. */
+  const [pick, setPick] = useState(() =>
+    Math.max(
+      0,
+      kept.findIndex((a) => a.id === stamp),
+    ),
+  )
   const [does, setDoes] = useState('past')
   const [high, setHigh] = useState(0.5)
   /** how wide a stamp is, IN CREATURES — the world-unit width is outBy of this */
   const [fat, setFat] = useState(FAT.start)
   const [erasing, setErasing] = useState(false)
   const [scatter, setScatter] = useState(true)
-  const [said, setSaid] = useState<string | null>(null)
+  const [said, setLine] = useState<string | null>(null)
+  /**
+   * The map the last Keep put in THIS BROWSER, by the name the store holds it under — the door
+   * beside "Kept …" leads to the park's gate with it chosen (see ExploreDoor, and handoff.ts).
+   *
+   * ⚠️ IT BELONGS TO ONE SENTENCE AND LEAVES WITH IT, which is why the two are set by one
+   * function. Everything this maker says goes through setSaid — a refused Keep, a door placed, a
+   * map deleted, the line clearing as the board changes — and each of those is a new sentence
+   * that says nothing about the park. A door left standing beside "Deleted …" would be offering
+   * the map that was just deleted. Only keep() hands a name over, and only for a Keep whose
+   * browser copy landed: the park lists a map of your own from this browser's store and nowhere
+   * else, so "kept on your account, too big for this browser" is a map it cannot walk.
+   */
+  const [keptHere, setKeptHere] = useState<string | null>(null)
+  /**
+   * Which Keep the door is for, counted.
+   *
+   * ⚠️ A SECOND KEEP IS A NEW ANSWER, AND THE DOOR WAS ALREADY THERE FOR IT. The door comes into
+   * view as it is drawn (ExploreDoor), and one Keep after another leaves it drawn: seen in the
+   * pane at 360x800 on 23 Dec 2026, Keep pressed at y120 with "Kept" and the door at y889 from
+   * the Keep before, and the page did not move. So each Keep that lands draws its own.
+   */
+  const [keptTimes, setKeptTimes] = useState(0)
+  const setSaid = useCallback((line: string | null, here: string | null = null) => {
+    setLine(line)
+    setKeptHere(here)
+    if (here) setKeptTimes((n) => n + 1)
+  }, [])
   /**
    * A Keep still out: the button stays down until it is answered, as the park's Share does with
    * parksBusy. ⚠️ A SECOND PRESS INSIDE THE FIRST ONE'S ROUND TRIPS READ THE SAME LIST, so it wrote
@@ -1527,8 +1568,11 @@ export function MapMaker() {
           : bytes > MAP_LIMIT.bytes
             ? 'It is too big for this browser, so it is not stored here.'
             : 'This browser is full, so it is not stored here.'
+        /* the door goes with the browser's copy, by the name the store kept it under — and so
+           not with "on your account" alone, a map the park cannot list (see keptHere) */
         setSaid(
           local ? `Kept "${saving.name}".` : `Kept "${saving.name}" on your account. ${notHere}`,
+          local?.name,
         )
         /* ⚠️ AND THE LIST IS TOLD, because it was read before this write and would otherwise
            say Keep for a name the account now holds — the browser-full case, where `mine` does
@@ -1552,7 +1596,10 @@ export function MapMaker() {
         return
       }
       if (local) {
-        setSaid(cloud ? `Kept "${saving.name}" here — ${cloud.why}` : `Kept "${saving.name}".`)
+        setSaid(
+          cloud ? `Kept "${saving.name}" here — ${cloud.why}` : `Kept "${saving.name}".`,
+          local.name,
+        )
         return
       }
       /* nowhere took it: say which wall was hit, and which part is heavy — see biggestPart */
@@ -2087,6 +2134,9 @@ export function MapMaker() {
           {said}
         </p>
       )}
+      {/* ⚠️ BESIDE THE SENTENCE, NOT INSIDE IT. The line is a status, read out whole when it
+          changes, and it says what happened to the map; the door is what to do next. */}
+      {keptHere && <ExploreDoor key={keptTimes} map={keptHere} />}
       {/**
         ⚠️ THE ONES ALREADY KEPT, WITH A WAY OUT OF THEM. The store holds twelve and had no
         way to delete one or to fix one after keeping it — a cap with no door, and a typo in a
