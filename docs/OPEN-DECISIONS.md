@@ -2953,12 +2953,12 @@ four pictures watched showed an empty card for 2 to 3 of their 7 seconds. The fi
 shows faintly underneath while it draws. The other choice was to start with the finished picture and
 draw it again afterwards, which still leaves an empty card in the middle.
 
-### 58c. The footer on a page with almost nothing on it — default taken for Profile only
+### 58c. The footer on a page with almost nothing on it — decided 25 Dec: every page
 
 A profile with one sentence on it had the footer straight under the sentence, near the top of the
-window. It is at the bottom of the window there now. **Open:** Ratings with nothing in it has the
-same gap, and other short pages will too. Do you want the footer at the bottom of the window on every
-page?
+window, and so did Ratings with nothing in it and every room that asks you to sign in. Evan: pin it
+to the bottom of the screen on short pages. It is there on every page now, and a page longer than
+the window is as it was. In a call it sits just above the call's bar.
 
 ### 58d. Already right, so nothing changed
 
