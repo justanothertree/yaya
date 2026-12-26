@@ -1,6 +1,7 @@
 /* ─ the front door, second pass ───────────────────────────────────────────────────────────────
    Everything the signed-out landing page adds on top of index.css lives here, in a file of its
-   own, for two reasons that are both about being able to check it:
+   own, for two reasons that are both about being able to check it. (Two rules reach other rooms:
+   the sound pill's, once it has been given a place. They say why.)
 
    ⚠️ A TEST READS THIS FILE. landing.320.test.tsx parses these rules and holds them to the 320px
    contract — nothing here may ask for a column, a width or a flex-basis a narrow phone cannot
@@ -100,8 +101,12 @@ html:has(.home-page) {
    Tab, and is added to the room the showcase has already: "See my work" then stopped 60 to 71px
    short of its heading. And a press asks not to be scrolled to at all (HomeSnake.tsx), or a finger
    on a board half under a bar would move the page by this much. */
+.home-page {
+  /* how much of the top of the window is covered. The sound pill adds itself to it, further down */
+  --lp-top: var(--nav-h);
+}
 .home-page :is(a, button, summary, canvas, [tabindex]) {
-  scroll-margin-block: calc(var(--nav-h) + 12px) calc(var(--bottom-guard) + var(--dock-h) + 24px);
+  scroll-margin-block: calc(var(--lp-top) + 12px) calc(var(--bottom-guard) + var(--dock-h) + 24px);
 }
 
 /* ⚠️ A FINGER HELD ON A TOY IS PLAYING IT. "Hold to blow a bubble" asks for the very press a phone
@@ -246,8 +251,9 @@ html:has(.home-page) {
 
    ⚠️ THE PANE HAS NO BROWSER BARS AND A PHONE DOES, so the line is drawn with room for them. On
    the shortest screen given this order, 360 by 740, the keys end at 539 and the app's bar starts
-   at 674: 135px for a browser's own bars to take before the keys go under. Not seen on a real
-   phone.
+   at 674: 135px for a browser's own bars to take before the keys go under. It is the note grid that
+   gives way to them: on an iPhone 14, two of its five rows are above the app's bar. Those are
+   windows of a phone's size (25 Dec 2026), and it has not been seen on a real one.
 
    ⚠️ A SHORTER PHONE KEEPS THE ORDER ABOVE, because there the sentence would cost the toy its
    place. At 320 wide the keys start at 501 with the paragraph up, and a 568-tall screen's bar
@@ -274,6 +280,67 @@ html:has(.home-page) {
   }
   .home-page .hero-seen {
     order: 6;
+  }
+}
+
+/* ⚠️ THE APP'S SOUND PILL KEEPS OFF THE KEYS ON A PHONE. Half a second after a first note it comes up
+   to say you're playing, with a stop button in it (src/audio/AudioDock.tsx). It goes in the bar at
+   the top when there is room for it beside the name, and with its words there is none on a phone
+   narrower than about 430. So it took its other place, above the bottom bar, and with the sentence
+   over the toys that is where a tall phone's keys are: the first few notes played, and then the
+   keys under the pill did not. In a window of 360 by 668, which is what a browser leaves of an
+   800-tall phone, it lay over six of the eight (25 Dec 2026).
+
+   So on this page it leaves out its words, on a phone up to 432 wide. The handle, the piano and the
+   stop button fit beside the name from 344. A wider phone has room for the words as well (from 425
+   in Chrome, 432 in Safari's engine) and keeps them. They are clipped and not taken away, so they
+   are still read aloud, and only the pill that says "You're playing" or "Song on this page" loses
+   them: a track's name is a button, and is the only way to know which track it is.
+
+   ⚠️ AND SO DOES ANY PILL THAT HAS A PLACE, IN EVERY ROOM, which is the second selector. One put in
+   the bar here goes on to the next room where it is, and with its words back it lay over the cog; one
+   that had been dragged to the edge had its stop button off the side of the screen (25 Dec 2026).
+   Nothing here can tell which room it was given its place in.
+
+   ⚠️ AND ONE THAT HAS A PLACE IS KEPT ON THE SCREEN, which is the last rule. Without its words a pill
+   can be dragged 88px nearer the right-hand edge, the place is kept, and a track's pill is more than
+   twice as wide: put there, its pause and its stop were both off the side (26 Dec 2026). */
+@media (max-width: 27rem) {
+  [data-page='home'] span.audio-dock-name > .audio-dock-title,
+  .audio-dock.is-placed > span.audio-dock-name > .audio-dock-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .audio-dock.is-placed {
+    translate: min(0px, calc(100vw - var(--dock-x) - 100% - 4px)) 0;
+  }
+}
+
+/* ⚠️ AND WITH NO ROOM IN THE BAR IT WAITS JUST UNDER IT, not at the foot of the screen: on a phone 320
+   wide, with larger text (Text size, in Settings), or with a track on, which keeps its name and has
+   one more button. The keys are lower down than that where the page opens, and nearly everywhere it
+   can be scrolled to. Not where they are right under the bar: there it is over up to four of the
+   eight, and with a track on over all of them. A pill somebody has dragged is `is-placed`, and stays
+   where they put it.
+
+   ⚠️ AND UNDER WHATEVER IS OPENED OVER THE PAGE. Everywhere else the pill is on top of everything, and
+   just under the bar is where Appearance has its Close, and where a member's bell opens: a press on
+   Close stopped the music and left the dialog open. 59 is one below the phone's Menu (60), and
+   Appearance (90), the bar and what hangs from it (100) and Settings (200) are above that.
+
+   ⚠️ AND WHAT IS SCROLLED TO STOPS BELOW IT. "See my work" brought its heading to the foot of the bar,
+   behind the pill, and so did going back up the page with Shift and Tab. (No `:has`, and they stop
+   at the bar.) */
+@media (max-width: 40rem) {
+  [data-page='home'] .audio-dock:not(.is-placed) {
+    top: calc(var(--nav-h) + 0.4rem);
+    bottom: auto;
+    z-index: 59;
+  }
+  [data-page='home']:has(> .audio-dock:not(.is-placed)) .home-page {
+    --lp-top: calc(var(--nav-h) + 0.8rem + 60px);
   }
 }
 
@@ -819,8 +886,10 @@ html:has(.home-page) {
      it is printed at the foot of every sheet: Home, Games, Say hi and Menu across the first, and
      on the rest a blank band with whatever was behind it cut through ("With other people" was
      sliced in half on Letter paper; looked at in review, 25 Dec 2026). index.css takes the top bar
-     off paper for every page and leaves this one on; here it is only this page's to say. */
-  html:has(.home-page) .mnav {
+     off paper for every page and leaves this one on; here it is only this page's to say. The sound
+     pill is fixed as well, and was printed over the heading. */
+  html:has(.home-page) .mnav,
+  html:has(.home-page) .audio-dock {
     display: none !important;
   }
   /* ⚠️ THE THREE STEPS MAY BE PARTED. As a grid they are one piece to a printer, and a piece that

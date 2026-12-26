@@ -895,22 +895,30 @@ describe('the front door on paper', () => {
       expect(kept.closest(gone.join(', ')), kept.className.toString()).toBeNull()
   })
 
-  it('leaves the app’s two bars off the sheets: they are fixed, so they would be on every one', () => {
+  it('leaves the app’s two bars and its sound pill off the sheets: they are fixed, so on every one', () => {
     /* ⚠️ THE BOTTOM ONE WAS PRINTED. A fixed thing is printed on every sheet there is, and paper is
        narrower than the 820px that bar stops at: Home, Games, Say hi and Menu across the foot of
        the first sheet, and a blank band through the words on the rest (printed to a PDF in Chrome,
-       25 Dec 2026). The top one the site takes off paper for every page. */
-    expect(unprinted.filter((selector) => selector.startsWith(APPS))).toEqual([`${APPS}.mnav`])
+       25 Dec 2026). The top one the site takes off paper for every page. And a résumé printed just
+       after the keys were played had the pill over its heading (26 Dec 2026). */
+    expect(unprinted.filter((selector) => selector.startsWith(APPS))).toEqual([
+      `${APPS}.mnav`,
+      `${APPS}.audio-dock`,
+    ])
     const site = forPrint(SITE).filter((r) => /display\s*:\s*none\b/.test(r.body))
     expect(site.map((r) => r.selector)).toContain('.nav')
-    /* the control: the bar has a rule that shows it, in the sheet this one has to outrank */
-    const shows = [...SITE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(
-      (m) =>
-        atCommas(m[1]).includes('.mnav') && /(^|;)\s*display\s*:\s*(flex|grid|block)/.test(m[2]),
-    )
-    expect(shows.length).toBeGreaterThan(0)
-    const mine = forPrint(LANDING).find((r) => r.selector === `${APPS}.mnav`)!
-    expect(valueOf(mine.body, 'display')).toBe('none !important')
+    for (const name of ['.mnav', '.audio-dock']) {
+      /* the control: it has a rule that shows it, fixed, in the sheet this one has to outrank */
+      const shows = [...SITE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(
+        (m) =>
+          atCommas(m[1]).includes(name) &&
+          /(^|;)\s*display\s*:\s*(flex|grid|block)/.test(m[2]) &&
+          /(^|;)\s*position\s*:\s*fixed/.test(m[2]),
+      )
+      expect(shows.length, name).toBeGreaterThan(0)
+      const mine = forPrint(LANDING).find((r) => r.selector === `${APPS}${name}`)!
+      expect(valueOf(mine.body, 'display'), name).toBe('none !important')
+    }
   })
 
   /** what this page's sheet says about exactly this, on paper */

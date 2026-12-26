@@ -768,7 +768,7 @@ function Demos({ authed }: { authed: boolean }) {
       className="demos"
       id="projects-showcase"
       aria-labelledby={titleId}
-      style={{ scrollMarginTop: 'var(--nav-h)' }}
+      style={{ scrollMarginTop: 'var(--lp-top)' }}
     >
       {/* focusable from a script and never from Tab: "See my work" lands here */}
       <h2 className="section-title" id={titleId} tabIndex={-1} style={{ marginBottom: '0.2rem' }}>

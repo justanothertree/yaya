@@ -3629,7 +3629,9 @@ section[id] {
    one-row dock's height, and a phone's dock has been two rows: the audio dock sat 35px into it at
    375 and covered the call's name. Since 11 Dec 2026 the call dock is two rows at every width, so
    it would have at 820 too (31px, measured). With no call --dock-h is 0 and 3.1rem still holds, so
-   the player sits where it always did until a call starts, and then one gap above the dock. */
+   the player sits where it always did until a call starts, and then one gap above the dock.
+   On a phone the front page puts it somewhere else, and one that has been given a place leaves out
+   its words in every room: src/site/landing.css has both. */
 .audio-dock {
   position: fixed;
   left: 50%;

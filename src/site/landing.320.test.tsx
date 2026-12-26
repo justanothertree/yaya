@@ -881,11 +881,20 @@ describe('whatever has the keyboard is not under a bar', () => {
     expect(decls(room[0].body)).toEqual([
       {
         prop: 'scroll-margin-block',
-        value: 'calc(var(--nav-h) + 12px) calc(var(--bottom-guard) + var(--dock-h) + 24px)',
+        value: 'calc(var(--lp-top) + 12px) calc(var(--bottom-guard) + var(--dock-h) + 24px)',
       },
     ])
-    /* and the four sizes it is made of are ones the site really has: one it did not would make
-       the whole line nothing */
+    /* how much of the top is covered is the bar, and on a phone the sound pill as well while it waits
+       under it (landing.pill.test.tsx has that half) */
+    const covered = rulesOf(landingCss).flatMap((r) =>
+      decls(r.body)
+        .filter((d) => d.prop === '--lp-top')
+        .map((d) => ({ selector: r.selector, value: d.value })),
+    )
+    expect(covered[0]).toEqual({ selector: '.home-page', value: 'var(--nav-h)' })
+    expect(covered.length).toBe(2)
+    /* and the sizes it is made of are ones the site really has: one it did not would make the whole
+       line nothing */
     for (const size of ['--nav-h', '--bottom-guard', '--dock-h'])
       expect(siteCss, size).toMatch(new RegExp(`${size}:\\s*[^;]+;`))
   })
@@ -897,7 +906,7 @@ describe('whatever has the keyboard is not under a bar', () => {
       for (const r of rulesOf(css).filter((x) => /(^|,|\s)(html|:root)\b/.test(x.selector)))
         expect(r.body, r.selector).not.toMatch(/scroll-padding/)
     const section = page(1280).container.querySelector('#projects-showcase') as HTMLElement
-    expect(section.getAttribute('style')).toMatch(/scroll-margin-top:\s*var\(--nav-h\)/)
+    expect(section.getAttribute('style')).toMatch(/scroll-margin-top:\s*var\(--lp-top\)/)
   })
 })
 
