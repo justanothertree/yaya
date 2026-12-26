@@ -11,7 +11,8 @@ as drafts, and merged in that order on 25 Dec 2026, at Evan's word:
 
 A fourth branch follows them, `landing/part4-snake-and-polish`: the fix Evan asked for on 24 Dec
 (the small snake holds still under less motion) and a polish pass at three screen sizes. It is a
-pull request of its own (#602) and was not one of those three. Its notes are "Part 4" below.
+pull request of its own (#602) and was not one of those three. Its notes are "Part 4" below. On the
+night of the 25th Evan asked for it to be merged as well, once a fault it had on phones was fixed.
 
 Where these notes compare the page with `main`, they mean `main` as it was before any of this
 (277726e5), unless they say otherwise.
@@ -384,7 +385,7 @@ the paint room uses. (On Part 1 alone they are five: a 159-byte piece is split o
 
 ### Part 3 — what was verified, and how
 
-**Tests.** `src/site/` has 14 test files and 389 tests. They pass together with `main`'s two
+**Tests.** `src/site/` had 14 test files and 389 tests by then. They pass together with `main`'s two
 guards, on the first download and on motion, and the whole suite runs before every push. Each new
 test was made to fail once, by a deliberate fault that was then put back: 41, 63, 37 and 29 in
 the four commits of the review, and 97 in the fetched pictures across the three branches. Six
@@ -437,7 +438,7 @@ landing tests alone, and the rule lives in `scripts/`. Nothing went out, and the
 ## Part 4 — the small snake holds still when asked (24 Dec 2026)
 
 On its own branch, `landing/part4-snake-and-polish`, as a pull request of its own (#602). It was
-not one of the three Evan gave the word to merge.
+not one of the three merged on 25 Dec.
 
 **What was wrong.** §43e, found on Part 3 and parked there because Snake's files were not that
 work's to edit. On a page set to "reduce motion" the creatures, the bubbles and the strings held
@@ -518,8 +519,9 @@ with the old state measured and the way back.
   at 2.2 seconds, where the site took 2.35 before any of this. And everything on the page used to
   move by five or six pixels just after it appeared. "The first words, sooner" below has both.
 - **On a phone, the sentence that says what this is comes before the toys.** At 360 by 800 it was
-  1,062px down, under both of the things it is about. It is under the heading now, and the keys
-  and the note grid are still on the first screen (§43n).
+  1,062px down, under both of the things it is about. It is under the heading now. The keys are
+  still on the first screen, with as much of the note grid as the phone's browser leaves room for
+  (§43n).
 - **The scribble pad and the small snake can be seen on a light page.** Their colours were chosen
   on the dark one: on the light, the pad's yellow was 1.02:1 against its own ground and the
   snake's head was fainter than its body (§43t).
@@ -831,14 +833,45 @@ not asked what a style works out to every time a picture is drawn.
 
 How it was checked:
 
-- **16 more faults put in on purpose**, every one of them caught. `src/site/` has 20 test files and
-  823 tests.
+- **16 more faults put in on purpose**, every one of them caught. `src/site/` had 20 test files and
+  823 tests by then.
 - **A pen and a touch, on the built page**, sent through the browser's own input. In Chrome the pen
   drew from 40 to 400 across the pad and a hand landed when it was at 200: the line stopped at 200
   before, and goes to 400 now. The second reader found the same in Firefox, before and after.
 - **The strings, in Chrome, Firefox and Safari's engine:** each theme chosen while they moved, the
   nine moments of a ringing note again, and a visitor's own colours, moving and still.
 - **Not verified.** A real pen, and a pen in Safari.
+
+### Part 4 — the sound pill, and a phone's keys (25 and 26 Dec 2026)
+
+Putting this branch beside the live page, at the size a phone's browser really leaves, found that it
+had made one thing worse. Half a second after a first note the app puts up a small "You're playing"
+pill, and on most phones that was now over the keys: the sentence above the toys (§43n) had moved
+them down to where it sits. On an iPhone 14 two of the eight still played. Evan asked for the pill
+to go in the bar at the top, and for a test at phone sizes.
+
+- **On a phone up to 432 wide the pill leaves out its words on this page**, and then it fits in the
+  bar, beside the name. Where it still does not (320 wide, larger text, or a track on) it waits just
+  under the bar.
+- **What followed from that.** Three readers went over it, with a second reader behind each, and the
+  faults they found in it are put right. Waiting under the bar, it lay over the Close button of the
+  Appearance dialog, so that a press on Close stopped the music. "See my work" brought its heading
+  up behind it, and so did going back up the page with Shift and Tab. It was printed over the
+  headline of the résumé. And without its words it could be dragged so near the edge of a phone that
+  the next track's pause and stop were off the side.
+- **What it still covers, and when,** is at the end of §43.
+
+How it was checked:
+
+- **Every key pressed twice, with the pill known to be up at each press**, on eleven widths from 320
+  to 480, at four text sizes, with a guest's bar and a member's, in Chrome, Firefox and Safari's
+  engine: 264 in all. The pill was over a key in none of them, and in 256 every press played. The
+  other eight are the phone 320 wide with larger text, where the "back to top" arrow covers the last
+  key, as it does on the live page.
+- **54 faults put in on purpose**, every one of them caught. `src/site/` has 21 test files and 930
+  tests.
+- **Not verified.** A real phone, and a real finger. The member's bar was the app's own markup put
+  into the page by hand. A track in Safari's engine, which plays no sound on this machine.
 
 ## Summary — what changed, and why a visitor will notice
 

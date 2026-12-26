@@ -2995,7 +2995,16 @@ them: on the shortest screen that gets the new order, 360 by 740, there is 135px
 of the keys and the bar with the page at its very top, and 149 as it opens. **To go back:** delete
 the `min-device-height` block in `src/site/landing.css` and the tall-phone cases in
 `src/site/landing.320.test.tsx`, and in the test there that asks how tall the SCREEN is, change the
-count from one to none.
+count from one to none. Where the keys are on each phone is written down in
+`src/site/landing.pill.test.tsx`, and would need measuring again.
+
+**Added 25 Dec 2026: with a browser's own bars showing.** Those and the phone's own take about 110
+to 190px of its screen. In a window of about the size that is left, the eight keys are on the first
+screen on every phone tried but the first iPhone SE (320 wide), where they are under the bottom bar,
+as they were before. What gives way is the note grid: two of its five rows are there on an iPhone
+14, an iPhone 15 and a small Android, where the order before had three and part of a fourth. This
+order also put the keys where the app's sound pill came up, which is fixed (the end of this
+section).
 
 **Added 24 Dec 2026: the largest text.** The site's own Text size control runs from 85% to 130%.
 At 130% on a phone the heading and the buttons take more room. At 360 by 740 the keys are only just
@@ -3323,10 +3332,18 @@ is still in its window for them, because the app makes the windows without sayin
   it moves down. The front page did it too, and since 25 Dec it starts from the bar's real height
   (`html:has(.home-page)` in `src/site/landing.css`). The same sum under `:root` in
   `src/index.css` would do it for every page. That rule is the shell's, so it was left.
-- The home page opens a little scrolled: 14px on a phone, 15 on a tablet and 19 at 1280. `main`
-  does it as well. As the page starts, the shell asks for the current room's link to be brought into
-  view in the bar at the top (`scrollIntoView` beside `STRIP_HERE` in `src/App.tsx`), and the page
-  moves along with the bar. Seen on 25 Dec 2026 by writing down every scroll as the page started.
+- The home page opens a little scrolled at its plain address: 14px on a phone, 15 on a tablet and 19
+  at 1280. `main` does it as well. As the app starts it writes `#home` into its own address
+  (`window.location.hash = …` in `src/App.tsx`), and a browser given a `#name` goes to the part of
+  the page that has it. Opened at `/#home`, where there is nothing to write, the page starts at the
+  very top. The same write is why the first press of Tab passes over "Skip to content", and why
+  leaving the site takes one Back more than it should. Shown on 25 Dec 2026 by putting
+  `history.replaceState` in its place on a local copy: the page opened at the very top in Chrome,
+  Firefox and Safari's engine, one Back left the site, and in Chrome and Firefox the first Tab was
+  "Skip to content". Whoever changes it should first read the comment above the `hashchange`
+  listener in the same file, which is written for a Back that finds the bare address. (This note
+  first blamed the bar at the top, for bringing its own link into view with `scrollIntoView`. With
+  that taken out the page still opened at 14 and 19.)
 - Somebody who presses "Reduce motion" in Settings with the page open sees the toys stop and the
   soft glow behind the page go on drifting, until they reload or change the theme.
   `src/components/AmbientBackdrop.tsx` asks about it once, as it starts. On a phone, and in a window
@@ -3375,15 +3392,38 @@ is still in its window for them, because the app makes the windows without sayin
   2026 and not measured. It is the shell's button, on every room.
 
 **Four more, from an independent look at the live site on 25 Dec 2026**, after the three parts were
-merged. The old front page did the first three as well. None is fixed here, because this work was to
-stop at the follow-up branch:
+merged. The old front page did the first three as well. The first is fixed in the follow-up (#602),
+which had made it worse. The others are as they were found, because that work was to stop there:
 
-- **On a phone, the site's own "You're playing" pill comes up over the toy that started it.** Tap
-  the note grid at an iPhone's size (390 by 664) and the pill lies over 16 of its 60 squares for as
-  long as the tune runs, and those squares do not answer. At 360 by 800 it is 8 squares on the live
-  page and 14 on the follow-up branch, where the grid is a little lower. On a very small phone (320
-  by 568) it lies over six of the eight keys. It can be dragged away by its dots. It is the app's
-  audio dock (`src/audio/AudioDock.tsx`, and `.audio-dock` in `src/index.css`), on every room.
+- **On a phone, the site's own "You're playing" pill came up over the toy that started it. Fixed on
+  the front page, 26 Dec 2026.** It is the app's audio dock (`src/audio/AudioDock.tsx`). With its
+  words in it, it needs a phone about 430 wide to fit in the bar beside the name, and on a narrower
+  one it sat above the bottom bar. On the page as merged that was over the note grid, up to 16 of
+  its 60 squares, and on an iPhone SE over the top edge of the keys. In the follow-up, with the
+  sentence above the toys (43n), it was over the keys: six of the eight on an iPhone 14, an iPhone
+  15 and a small Android, so a visitor got a few notes and then silence from most of them.
+
+  On this page now, on a phone up to 432 wide, the pill leaves out its words, which makes room for
+  it in the bar. Where there is no room even then (320 wide, larger text, or a track on) it waits
+  just under the bar, behind anything opened over the page. The rules and their reasons are in
+  `src/site/landing.css`, and `landing.pill.test.tsx` holds them.
+
+  **In the other rooms**, a phone that narrow leaves the words out of any pill that is in the bar or
+  has been dragged, because it keeps its place from one room to the next. One that is neither is as
+  it was there: above the bottom bar, words and all.
+
+  **What it still covers.** With a track on, the first line of the heading, where the page opens,
+  for as long as the track plays. If the page is scrolled until the keys are right under the bar, up
+  to four of the eight, or all of them with a track on: a few pixels of scrolling, on the phones
+  where it waits there. And on a phone held sideways, 820 to about 900 wide, nothing has changed: it
+  is at the foot of the window, over up to five of the twelve keys there are at that width, at a
+  quarter to a third of the places the page can be scrolled to with all twelve showing (26 Dec 2026).
+
+  One more thing lies over a key: on a phone 320 wide, with the site's text made larger, the "back
+  to top" arrow is on the last one, as it is on the live page. (This note first gave smaller figures
+  for the follow-up, taken in a window as tall as the phone's whole screen. A phone's browser leaves
+  less than that.)
+
 - **Somebody who comes back within ten minutes, with a deploy in between, can meet an empty page
   until they reload.** The host lets a browser keep each file for ten minutes and counts them one by
   one, so the script's copy can run out before the page's. The page then asks for a script the
@@ -3399,3 +3439,28 @@ stop at the follow-up branch:
   words after it are two pieces of text (`src/site/HomeBubbles.tsx`), and the translator puts its
   own in place of the one React changes. Written as one piece it would move. Seen with an imitation
   of Chrome's translator, not the real one.
+
+**And eight that are the app's own**, the first six from the same look and the last two from fixing
+the pill. They were there before the merges, and they are about the app and not the front page:
+
+- **"Report a bug" opens in the page's top left corner and not over it.** The page jumps to the top,
+  the box pushes it down, and after Cancel it is still at the top. The box itself works. The class
+  that should hold it over the page, `modal-back` in `src/components/BugReport.tsx`, has never had a
+  style.
+- **Back from a room lands at the top of the front page, not at the door that was pressed.**
+  `src/App.tsx` goes to the top whenever the room changes, and the page is longer than it was.
+  Firefox on a wide window is the exception, from a room no taller than the window.
+- **On a phone, Home in the bottom bar does nothing when the front page is already open and scrolled
+  down.** The name at the top left does go to the top.
+- **A link to somebody's park, or to a fight, opens an empty room for anybody with no minion.**
+  There is one button, "← Minions", and not a word about why (`src/park/ParkRoom.tsx`,
+  `src/pets/PetFight.tsx`). These are the links members send their friends.
+- The first row of Settings says "Sign in" and "or claim your name", and the room it opens has no
+  way to claim one.
+- From the dark theme, the other rooms print near-white words on white paper.
+- On anything wider than 432px, a sound pill that has been dragged to the right-hand edge puts the
+  next track's stop button off the side of the screen (seen at 600, 820 and 1280 wide). The last of
+  the pill's narrow rules in `src/site/landing.css`, the one with `translate`, cures it up to
+  432, and did at those three as well when it was tried there.
+- On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
+  Close button with it (320 by 454).
