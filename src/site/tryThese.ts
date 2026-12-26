@@ -33,6 +33,21 @@ export type Invite = {
   title: string
   /** one sentence, said to a person rather than about a feature */
   line: string
+  /**
+   * The same sentence for a visitor who asked for less motion, where `line` would not be true
+   * for them: the snake's says it is playing itself and the profile's that four looks are
+   * cycling, and for that visitor one holds still and the other shows a single look. Any line
+   * that says its picture is moving needs one (landing.snake.test.tsx reads the page for both).
+   */
+  lineStill?: string
+  /**
+   * The same sentence for somebody who is signed in, where `line` would not be true for them.
+   *
+   * ⚠️ TWO ROOMS ARE A SANDBOX TO A VISITOR AND THE REAL THING TO A MEMBER. "Nothing you do touches
+   * ours" is the reason a stranger can press anything on the workout board, and said to a friend
+   * who is signed in it is wrong in the direction that matters: what they log there is kept.
+   */
+  lineMember?: string
   /** signed-in only — shown to members, hidden from visitors who could not open it anyway */
   members?: boolean
   /**
@@ -40,15 +55,15 @@ export type Invite = {
    *
    * ⚠️ Costs a visitor nothing UNTIL THEY ASK FOR SOMETHING. The ornamental ones are SVG with
    * CSS keyframes and run no script at all; the pad and the snake board have a loop because you can
-   * touch them; and the visualiser reads the analyser the synth already publishes — but only once
-   * a note has sounded somewhere on the page, and it loads the synth the same way the hero's keys
-   * do, on a deliberate press. The moment one of these needs a chunk on RENDER, the front page has
-   * become the reason that chunk ships, which is the trap homeSynth.ts exists to avoid.
+   * touch them; and the visualiser reads the analyser the synth already publishes, once a note has
+   * sounded somewhere on the page. It loads no synth itself: the hero's keys and the note grid
+   * do, when somebody plays them. The moment one of these needs a chunk on RENDER, the front page
+   * has become the reason that chunk ships, which is the trap homeSynth.ts exists to avoid.
    *
-   * ⚠️ The members-only rooms get ORNAMENT, not a readout. A visitor cannot be shown real
-   * circuit scores or a real pool — that is what members-only means — so those tiles carry bars
-   * with no numbers and a wheel with no words. Inventing a scoreboard and letting it read as
-   * somebody's is worse than a plain rectangle.
+   * ⚠️ The tiles that are pictures are ORNAMENT, not a readout: bars with no numbers, a wheel with
+   * no words. A real scoreboard is one press away and too heavy to fetch for a picture
+   * (TileArt.tsx has the sum), and inventing one that reads as somebody's is worse than a plain
+   * rectangle.
    */
   live?: 'scribble' | 'snake' | 'keys' | 'profile' | 'viz' | 'circuit' | 'ratings' | 'calls'
   /**
@@ -98,9 +113,13 @@ export type Invite = {
  * exactly the risk: somebody plays the snake board for a minute, decides they have seen Snake, and
  * never opens the room with the scores and the other people in it. Every demo carries a `preview`
  * tag and a door named after the tab it opens; this is the same thing said in a sentence first.
+ *
+ * ⚠️ AND IT USED TO SAY THAT EVERY ONE OF THEM WAS LIVE: "a small live piece of a real room — have
+ * a go". Three of the tiles under it are pictures with nothing in them to press, so somebody who
+ * did as they were told pressed a drawing (found in review, 24 Dec 2026).
  */
 export const DEMOS_LEAD =
-  'Each one is a small live piece of a real room — have a go, then open the proper one.'
+  'Each one is a taste of a real room. Some you can play with right here, and every one links to the real thing.'
 
 /** The runs, in the order the page makes them. */
 export const GROUPS: ReadonlyArray<{ id: 'make' | 'together'; title: string; lead: string }> = [
@@ -125,11 +144,12 @@ export const GROUPS: ReadonlyArray<{ id: 'make' | 'together'; title: string; lea
 
 export const TRY_THESE: Invite[] = [
   /**
-   * ⚠️ EVERY LINE FOLLOWS THE HERO'S CAPTION, which is the one on this page that works:
-   * "Press one, or drag across them — there are no wrong notes. There is a whole studio of this
-   * behind the Instrument tab." Three moves — what to DO with the thing in front of you, why you
-   * cannot get it wrong, and where the full version lives. Describing a feature does none of
-   * those, which is why the descriptions read as advertising however plainly they were written.
+   * ⚠️ EVERY LINE FOLLOWS THE HERO'S CAPTION, which is the one on this page that works. As it was
+   * when these were written: "Press one, or drag across them — there are no wrong notes. There is
+   * a whole studio of this behind the Instrument tab." Three moves — what to DO with the thing in
+   * front of you, why you cannot get it wrong, and where the full version lives. Describing a
+   * feature does none of those, which is why the descriptions read as advertising however plainly
+   * they were written.
    */
   /**
    * ⚠️ THEY ARE ALL THE SAME WIDTH NOW, and the per-tile setting that decided it is gone.
@@ -145,7 +165,10 @@ export const TRY_THESE: Invite[] = [
     live: 'scribble',
     icon: '🎨',
     title: 'Draw something',
-    line: 'Drag across it — the ink fades on its own, so there is nothing to ruin. The studio behind it has layers, frames, undo, and room for two people on one canvas.',
+    /* ⚠️ "MEMBERS ON A CALL", because this is said under "No account, no install". It offered
+       "room for two people on one canvas", and in the room that is a call, and Start a call is a
+       page that says calls are for members (pressed signed out in review, 25 Dec 2026). */
+    line: 'Drag across it — the ink fades on its own, so there is nothing to ruin. The studio behind it has layers, frames and undo, and members on a call can draw on the same page.',
   },
   {
     id: 'visualizer',
@@ -174,7 +197,14 @@ export const TRY_THESE: Invite[] = [
        Check a new icon actually draws before trusting it — glyphs.test.ts asks all of src. */
     icon: '🧑',
     title: 'See a profile page',
-    line: 'Four of the looks, cycling. Everyone builds a page out of blocks — a song, a drawing, scores, a guestbook — and from somebody’s page you can add them, message them, call them, or draw and play together.',
+    /* ⚠️ ONLY WHAT THE BUTTONS AT THE TOP OF SOMEBODY'S PAGE DO. It ended "call them, or draw and
+       play together": a call can be joined from there and not started, and drawing together
+       begins in Paint, once you are in a call (src/sections/Profile.tsx has the row of buttons,
+       src/voice/ProfileCall.tsx the call; found in review, 24 Dec 2026). */
+    line: 'Four of the looks, cycling. Everyone builds a page out of blocks — a song, a drawing, scores, a guestbook — and from somebody’s page you can add them, message them, join their call or challenge them to a game.',
+    /* under less motion the picture is the first look alone, and nothing cycles */
+    lineStill:
+      'One of the looks. Everyone builds a page out of blocks — a song, a drawing, scores, a guestbook — and from somebody’s page you can add them, message them, join their call or challenge them to a game.',
   },
   {
     id: 'games',
@@ -198,6 +228,11 @@ export const TRY_THESE: Invite[] = [
     icon: '🎮',
     title: 'Play Snake',
     line: 'It is playing itself — tap anywhere and it goes where you pointed. It hands itself back when you stop. The full one keeps scores and lets people race each other.',
+    /* ⚠️ "ONCE YOU HAVE TAPPED IT", because until the board has focus the arrow keys are the
+       site's: left and right change rooms (App.tsx), and Home is the first room, so a visitor
+       told only that "the arrow keys work too" pressed right and left the page. */
+    lineStill:
+      'It moves one square each time you tap, toward where you tapped. Once you have tapped it, the arrow keys work too. The full one keeps scores and lets people race each other.',
   },
   {
     id: 'circuit',
@@ -213,14 +248,23 @@ export const TRY_THESE: Invite[] = [
      * Signed out, connectCircuit wires a localStorage adapter seeded from publicSeed — Evan's
      * own slice of the board, generated at build time and deliberately NOT importing seed.ts, so
      * the rest of the group's data never reaches the bundle. Circuit then renders with
-     * `demo={!authed}`. You get real numbers to drag about and nothing you do leaves your browser.
+     * `demo={!authed}`, and nothing you do leaves your browser.
      *
-     * ⚠️ The pool next door is public for the same reason. It spins over the WATCHLIST, not
-     * the pools table, and publicSeed carries 101 titles and 61 reviews — Watchlist even has a
-     * stand-in pool built for exactly this case, because the demo board has no accounts and so no
-     * audience to own one.
+     * ⚠️ AND IT OPENS ON AN EXAMPLE, NOT ON HIM. The line said "Open it and my real numbers are
+     * there to mess with — log, total, drag it about". The first person on the public board is one
+     * called Example (src/circuit/publicData.ts), so what a visitor met was 40 pushups that are
+     * nobody's; Evan is the button beside it. And nothing on the board can be dragged on a phone
+     * (both pressed in review, 25 Dec 2026).
+     *
+     * ⚠️ The pool next door is open for the same reason, and it starts EMPTY. This note used to
+     * say publicSeed carries 101 titles and 61 reviews. It carries none now, on purpose: a film
+     * title belongs to the group it was watched in, so the generator refuses to write one
+     * (src/circuit/publicSeed.ts, and publicData.ts on why the live fetch has none either). A
+     * visitor makes their own pool and it is kept in their browser — see the Ratings line below.
      */
-    line: 'The board my friends and I have used every day for a year. Open it and my real numbers are there to mess with — log, total, drag it about. Nothing you do touches ours.',
+    line: 'The board my friends and I have used every day for a year. It opens on an example to mess with, and my real one is beside it, under my name. Nothing you do touches ours.',
+    lineMember:
+      'The board my friends and I have used every day for a year. You are signed in, so this is the real one: what you log is kept, and it counts.',
   },
   {
     id: 'ratings',
@@ -228,7 +272,28 @@ export const TRY_THESE: Invite[] = [
     live: 'ratings',
     icon: '⭐',
     title: 'Decide what to watch',
-    line: 'When nobody can decide, everyone throws an option in and the wheel picks. Give it a spin — my list is already in there, and what I thought of everything we have got through.',
+    /* ⚠️ STRAIGHT TO THE POOL, which is what the tile is about. The room opens on Reviews, and
+       for a visitor that is one line saying nothing is rated yet. */
+    href: '#ratings?tab=watchlist',
+    /**
+     * ⚠️ IT PROMISED A LIST THAT IS NOT THERE. This said "Give it a spin — my list is already in
+     * there, and what I thought of everything we have got through", which was true until the
+     * films and the pool came out of the public board on 30 Oct 2026 (they are the group's, not
+     * one person's). Since then a visitor who followed the door found "Nothing rated yet" and
+     * "No pools yet". Looked at signed out on 24 Dec 2026: New pool, two options and Pick for us
+     * all work with no account and stay in the browser. So the line says that, in the room's own
+     * words ("let it choose"). And "it picks one", not "the wheel picks": the wheel is this
+     * tile's picture, and the button in the room is a die.
+     *
+     * ⚠️ AND IT STOPS AT THE PICK. For part of that day it went on "then rate what you watched".
+     * The pick does offer "Rate it", and with no account that ends at a list with the film on it
+     * and no column of your own to put a score in (pressed through to the end, signed out).
+     */
+    line: 'When nobody can decide, everyone throws an option in and it picks one. Start a pool, add a few options and let it choose. No account needed, and your pool stays on your device.',
+    /* a member's pool is kept with their account, for whoever they picked: PoolSheet.tsx asks, and
+       Watchlist.tsx says it back to them in much these words */
+    lineMember:
+      'When nobody can decide, everyone throws an option in and it picks one. Start a pool, say who it is for, and they can add to it and vote.',
   },
   {
     id: 'chat',
