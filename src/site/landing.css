@@ -1,8 +1,9 @@
 /* ─ the front door, second pass ───────────────────────────────────────────────────────────────
    Everything the signed-out landing page adds on top of index.css lives here, in a file of its
-   own, for two reasons that are both about being able to check it:
+   own, for two reasons that are both about being able to check it. (Two rules reach other rooms:
+   the sound pill's, once it has been given a place. They say why.)
 
-   ⚠️ A TEST READS THIS FILE. landing.css.test.ts parses these rules and holds them to the 320px
+   ⚠️ A TEST READS THIS FILE. landing.320.test.tsx parses these rules and holds them to the 320px
    contract — nothing here may ask for a column, a width or a flex-basis a narrow phone cannot
    give — which it can only do for a stylesheet small enough to be about one page.
 
@@ -14,6 +15,34 @@
    Units: the root font-size is fluid, so `rem` is type and rhythm here and never a measurement.
    Anything that has to be a real size — a tap target, a floor under a flexible column — is px. */
 
+/* ─ the first moment ──────────────────────────────────────────────────────────────────────── */
+
+/* ⚠️ THE PAGE STARTS WHERE IT IS GOING TO STAY. The body is padded by `--nav-h`, which the app
+   measures from the top bar once the page is up; until then index.css guesses 54px. The bar is
+   48 on a phone and 59 on a 1280 desktop, so the whole page moved by five or six just after it
+   appeared. How tall the bar is was already written down, as its padding, its one row and its
+   hairline, so the front page starts from that sum and the app's own measurement finds nothing to
+   move. landing.320.test.tsx holds the three to the bar's own rules. (No `:has`, and it is the old
+   guess: the page still moves, by those five or six.) */
+html:has(.home-page) {
+  --nav-h: calc(2 * clamp(0.4rem, 0.28rem + 0.4vw, 0.62rem) + 2.15rem + 1px);
+}
+
+/* ⚠️ ROOM FOR WHAT IS STILL COMING. The page is drawn in two goes, the hero and then what is under
+   it (Later.tsx), and for the moment between them this stands in for the second. Without it the
+   footer came up under the hero, on the first screen, and was then pushed away.
+
+   ⚠️ AS LONG AS WHAT IS COMING, OR LONGER. It was one screen, and that broke Back. Firefox puts a
+   visitor back where they were, if the room they looked into was no taller than the window, and does
+   it in that same moment. A page that ends sooner can only be scrolled to its end: somebody who had
+   been at 2600 landed at 913 (six tries at 1280 wide, five of them so, 25 Dec 2026). What is coming
+   measured 3823 to 6210 at sixteen widths from 300 to 1920.
+   Too short is a visitor put in the wrong place; too long is a scrollbar, for a tenth of a
+   second. */
+.home-page .home-wait {
+  min-height: 8000px;
+}
+
 /* ─ accent-coloured words ─────────────────────────────────────────────────────────────────── */
 
 /* ⚠️ THE ACCENT IS A FILL, AND IN TWO OF THE THREE THEMES IT CANNOT BE READ AS SMALL TEXT. Each
@@ -24,7 +53,7 @@
    So words take `--lp-ink`: the accent, mixed toward the text colour until it reads. 60% accent
    is 5.25:1 in light and 50% is 5.14:1 in alt, each against the worst panel on this page. Dark is
    left exactly as it was, and so is a palette somebody chose for themselves.
-   landing.contrast.test.ts works these out from the themes' own colours, so a theme that changes
+   landing.contrast.test.tsx works these out from the themes' own colours, so a theme that changes
    its accent is told whether its words still read. */
 .home-page {
   --lp-ink: var(--accent);
@@ -59,6 +88,38 @@
    twice outweighs any one-class rule wherever it is written. */
 .home-page.home-page :focus-visible {
   outline-color: var(--lp-ink);
+}
+
+/* ⚠️ AND WHATEVER HAS THE KEYBOARD IS NOT UNDER A BAR. The browser brings a focused thing just
+   inside the window, and two strips of the window are covered: by the top bar, and by the bottom
+   one on anything under 820 wide. Going back up the page with Shift and Tab at 1280 by 800, 13 of
+   its 56 stops were wholly behind the top bar, most of them the hero's keys, one after another. In
+   a window of 640 by 400, which is that laptop zoomed to 200%, 14 were behind the bottom bar on the
+   way down (Chrome, measured in review, 25 Dec 2026). The ring was drawn and nobody could see it.
+
+   ⚠️ ROOM ROUND THE THING, NOT PADDING ON THE PAGE. `scroll-padding` on <html> does the same for
+   Tab, and is added to the room the showcase has already: "See my work" then stopped 60 to 71px
+   short of its heading. And a press asks not to be scrolled to at all (HomeSnake.tsx), or a finger
+   on a board half under a bar would move the page by this much. */
+.home-page {
+  /* how much of the top of the window is covered. The sound pill adds itself to it, further down */
+  --lp-top: var(--nav-h);
+}
+.home-page :is(a, button, summary, canvas, [tabindex]) {
+  scroll-margin-block: calc(var(--lp-top) + 12px) calc(var(--bottom-guard) + var(--dock-h) + 24px);
+}
+
+/* ⚠️ A FINGER HELD ON A TOY IS PLAYING IT. "Hold to blow a bubble" asks for the very press a phone
+   answers with a menu or by picking out the words nearby, and these say it has nothing to offer
+   here. Not tried on a real phone, and Chrome pretending to be one cannot say: it did neither
+   without these either (25 Dec 2026). */
+.hero-keys,
+.hag-pad,
+.hag-board,
+.home-lab-sky {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* ─ hero ─────────────────────────────────────────────────────────────────────────────────── */
@@ -101,6 +162,47 @@
   text-decoration: none;
 }
 
+/* ⚠️ AND ONE TYPEFACE. A <button> does not inherit its font, it brings the browser's own, so "See
+   my work" and "Résumé (PDF)" were in Arial beside a "Get in touch" in the page's. In Firefox on
+   Windows that default is wider again, and at 1280 across the row came to 531.6px in 530 of room:
+   the two icons fell onto a line of their own. In the page's typeface the row is 508 in Chrome,
+   Firefox and Safari's engine alike (measured 24 and 25 Dec 2026). For every button on the page,
+   because the keys, the two under the sky, the questions and the skills were in the wrong one
+   too. */
+.home-page button {
+  font-family: inherit;
+}
+
+/* ⚠️ A SOLID BUTTON HAS A LINE ROUND IT TOO, AND IT IS SEE-THROUGH. Two reasons, each looked at in a
+   real browser on 24 Dec 2026. The line round a hollow button is part of its height, so "See my
+   work" stood 41px tall beside two buttons of 43. And Windows high contrast throws every fill
+   away: with no line of their own "See my work" and the two buttons under the sky read there as
+   loose words. A see-through line is drawn in that mode, in a colour that visitor chose, and
+   nowhere else.
+
+   And no shadow, in so many words: the site draws a button's edge as a line or as a shadow and
+   never as both, and scripts/pressed-state.test.mjs holds every sheet to it. The open question in
+   About me is left out because it has its line from index.css, and wears the site's ring. */
+.home-page .btn:not(.btn-ghost):not(.is-on) {
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+/* ⚠️ WHAT IS CHOSEN WAS NOTHING BUT A FILL EITHER, so with high contrast on, the open question and
+   the pressed skill could not be told from their neighbours. They take the colours that visitor
+   picked for whatever is selected. Asking to keep its own colours keeps its shadow as well, so
+   the site's ring for a pressed button has to be told to go, or it is a second edge inside. */
+@media (forced-colors: active) {
+  .home-page .about-q.is-on,
+  .home-page .skill-chip.is-on {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
+  }
+}
+
 /* ⚠️ THE ORDER ON A PHONE, AND WHY IT IS SAFE. index.css put the toy before the paragraph there
    (measured at 375: the lede pushed the keys below the fold) by giving every child of the hero
    an explicit `order`, and noted that it was safe only because nothing in the paragraph takes
@@ -129,6 +231,136 @@
   .home-page .hero-inside {
     order: 7;
     font-size: 0.86rem;
+  }
+}
+
+/* ⚠️ ON A TALL PHONE THE SENTENCE COMES FIRST, AND ONLY THERE. The order above was right when it
+   was made: the paragraph ran to twelve lines and put the keys 850px down (index.css has that
+   measurement). It is two lines now, and on the phones most people hold the order had turned on
+   itself. At 360 by 800 the sentence that says what this site is, and asks you to press
+   something, sat 1,062px down, under both of the things it is about (measured 24 Dec 2026).
+   Where there is room for both, the paragraph goes back above the buttons:
+
+     name · heading · paragraph · buttons · keys · visualiser · "in here"
+
+   Measured with it there, and with the page at its very top: it opens scrolled down by 14px, so
+   on arrival everything but the bar sits that much higher. 360 by 800: paragraph at 192, buttons
+   254 to 341, strings from 380, keys 477 to 539, note grid 546 to 702, and the bottom bar starts
+   at 734, so the whole instrument is still on the first screen. "In here" stays last: it is 64px
+   and its margin, which would put the end of the grid near 780, past the bar.
+
+   ⚠️ THE PANE HAS NO BROWSER BARS AND A PHONE DOES, so the line is drawn with room for them. On
+   the shortest screen given this order, 360 by 740, the keys end at 539 and the app's bar starts
+   at 674: 135px for a browser's own bars to take before the keys go under. It is the note grid that
+   gives way to them: on an iPhone 14, two of its five rows are above the app's bar. Those are
+   windows of a phone's size (25 Dec 2026), and it has not been seen on a real one.
+
+   ⚠️ A SHORTER PHONE KEEPS THE ORDER ABOVE, because there the sentence would cost the toy its
+   place. At 320 wide the keys start at 501 with the paragraph up, and a 568-tall screen's bar
+   starts at 502: all but a pixel of them would be under it, or all but 15 as the page opens.
+
+   ⚠️ THE SCREEN'S HEIGHT, NOT THE WINDOW'S. `min-height` asks about the window, and a phone's
+   window grows as its toolbars slide away under a scroll, so an order hung on that would swap
+   the paragraph and the toys under somebody's thumb. `device-height` is the screen and does not
+   change. It is an old feature that browsers have kept; one that dropped it would never match,
+   and that phone would get the order above, which is the page as it was.
+
+   Still only a paragraph is moved, so Tab and the screen still agree (landing.320.test.tsx).
+   Which line a phone leads with is Evan's call: docs/OPEN-DECISIONS.md §43n has the way back. */
+@media (max-width: 40rem) and (min-device-height: 740px) {
+  .home-page .home-lede {
+    order: 3;
+    margin-top: 0;
+  }
+  .home-page .home-cta {
+    order: 4;
+  }
+  .home-page .hero-play {
+    order: 5;
+  }
+  .home-page .hero-seen {
+    order: 6;
+  }
+}
+
+/* ⚠️ THE APP'S SOUND PILL KEEPS OFF THE KEYS ON A PHONE. Half a second after a first note it comes up
+   to say you're playing, with a stop button in it (src/audio/AudioDock.tsx). It goes in the bar at
+   the top when there is room for it beside the name, and with its words there is none on a phone
+   narrower than about 430. So it took its other place, above the bottom bar, and with the sentence
+   over the toys that is where a tall phone's keys are: the first few notes played, and then the
+   keys under the pill did not. In a window of 360 by 668, which is what a browser leaves of an
+   800-tall phone, it lay over six of the eight (25 Dec 2026).
+
+   So on this page it leaves out its words, on a phone up to 432 wide. The handle, the piano and the
+   stop button fit beside the name from 344. A wider phone has room for the words as well (from 425
+   in Chrome, 432 in Safari's engine) and keeps them. They are clipped and not taken away, so they
+   are still read aloud, and only the pill that says "You're playing" or "Song on this page" loses
+   them: a track's name is a button, and is the only way to know which track it is.
+
+   ⚠️ AND SO DOES ANY PILL THAT HAS A PLACE, IN EVERY ROOM, which is the second selector. One put in
+   the bar here goes on to the next room where it is, and with its words back it lay over the cog; one
+   that had been dragged to the edge had its stop button off the side of the screen (25 Dec 2026).
+   Nothing here can tell which room it was given its place in.
+
+   ⚠️ AND ONE THAT HAS A PLACE IS KEPT ON THE SCREEN, which is the last rule. Without its words a pill
+   can be dragged 88px nearer the right-hand edge, the place is kept, and a track's pill is more than
+   twice as wide: put there, its pause and its stop were both off the side (26 Dec 2026). */
+@media (max-width: 27rem) {
+  [data-page='home'] span.audio-dock-name > .audio-dock-title,
+  .audio-dock.is-placed > span.audio-dock-name > .audio-dock-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .audio-dock.is-placed {
+    translate: min(0px, calc(100vw - var(--dock-x) - 100% - 4px)) 0;
+  }
+}
+
+/* ⚠️ AND WITH NO ROOM IN THE BAR IT WAITS JUST UNDER IT, not at the foot of the screen: on a phone 320
+   wide, with larger text (Text size, in Settings), with a track on, which keeps its name and has one
+   more button, or in a window 481 to about 510 wide, where its volume slider is shown again. The keys
+   are lower down than that where the page opens, and nearly everywhere it can be scrolled to. Not
+   where they are right under the bar: there it is over half of them or more, and with a track on over
+   nearly all of them. A pill somebody has dragged is `is-placed`, and stays where they put it.
+
+   ⚠️ AND UNDER WHATEVER IS OPENED OVER THE PAGE. Everywhere else the pill is on top of everything, and
+   just under the bar is where Appearance has its Close, and where a member's bell opens: a press on
+   Close stopped the music and left the dialog open. 59 is one below the phone's Menu (60), and
+   Appearance (90), the bar and what hangs from it (100) and Settings (200) are above that.
+
+   ⚠️ AND IT IS NOT DRAWN THERE FOR THE FIRST QUARTER OF A SECOND. The app looks for room in the bar
+   once the pill has been drawn, so one on its way into the bar was seen over the heading first, for
+   up to four frames in Safari's engine, every time it came up (26 Dec 2026). It is a delay and not a
+   length, because the site's own switch for less motion cuts every length to a millisecond. */
+@media (max-width: 40rem) {
+  [data-page='home'] .audio-dock:not(.is-placed) {
+    top: calc(var(--nav-h) + 0.4rem);
+    bottom: auto;
+    z-index: 59;
+    animation: lp-pill-waits 1ms 0.25s backwards;
+  }
+}
+@keyframes lp-pill-waits {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ⚠️ AND WHAT IS SCROLLED TO STOPS BELOW THE PILL, wherever it is up there. "See my work" brought its
+   heading up behind one that was waiting, and so did going back up the page with Shift and Tab. One
+   in the bar is not clear of the page either. With a finger its buttons are 44px, and on a phone or a
+   tablet that makes it taller than the bar: it hung over the top half of "built" in "What I have
+   built" (26 Dec 2026). Where it hangs below the bar it ends 59 to 69px down, whatever the size of
+   the text, and that is where its figure comes from. With a mouse it stays inside the bar, and this is
+   a little more room than it needs. (No `:has`, and they stop at the bar.) */
+[data-page='home']:has(> .audio-dock.is-placed) .home-page {
+  --lp-top: max(var(--nav-h), 64px + 0.4rem);
+}
+@media (max-width: 40rem) {
+  [data-page='home']:has(> .audio-dock:not(.is-placed)) .home-page {
+    --lp-top: calc(var(--nav-h) + 0.8rem + 60px);
   }
 }
 
@@ -192,6 +424,28 @@
     margin-top: 0;
     font-size: 0.92rem;
     max-width: 52ch;
+  }
+}
+
+/* ⚠️ THE TWO ICONS KEEP THEIR PLACE BESIDE THE BUTTONS, FROM WHERE THE COLUMNS START. The column of
+   words is five elevenths of the page, and from 992 wide to about 1220 the three buttons fill it:
+   GitHub and LinkedIn dropped onto a line of their own underneath, a few pixels in from the edge
+   the buttons start at (looked at in review at 1024, which is a tablet on its side, 25 Dec 2026).
+   So up to where the row fits as it is, the two columns are equal, the buttons stand a little
+   closer, and the icons follow on. */
+@media (min-width: 62rem) and (max-width: 76.5rem) {
+  .home-page .home-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .home-page .home-cta {
+    gap: 0.4rem;
+  }
+  .home-page .home-cta .btn {
+    padding-inline: 0.6rem;
+  }
+  .home-page .home-socials {
+    margin-left: 0;
+    gap: 0.25rem;
   }
 }
 
@@ -647,5 +901,38 @@
   .lp-toy-row,
   .lp-try {
     display: none !important;
+  }
+  /* ⚠️ AND A PHONE'S BOTTOM BAR IS NOT PART OF THE PAGE. It is fixed to the foot of the screen, so
+     it is printed at the foot of every sheet: Home, Games, Say hi and Menu across the first, and
+     on the rest a blank band with whatever was behind it cut through ("With other people" was
+     sliced in half on Letter paper; looked at in review, 25 Dec 2026). index.css takes the top bar
+     off paper for every page and leaves this one on; here it is only this page's to say. The sound
+     pill is fixed as well, and was printed over the heading. */
+  html:has(.home-page) .mnav,
+  html:has(.home-page) .audio-dock {
+    display: none !important;
+  }
+  /* ⚠️ THE THREE STEPS MAY BE PARTED. As a grid they are one piece to a printer, and a piece that
+     does not fit is carried over whole: on Letter paper the second sheet had one heading on it and
+     then nothing for two thirds of its length. Laid one under another they break between steps,
+     and no step is cut in two. (The same rule on every demo below was tried and opened three new
+     holes.) */
+  .home-page .lp-steps {
+    display: block;
+  }
+  .home-page .lp-step {
+    break-inside: avoid;
+    margin-bottom: 1.5rem;
+  }
+  /* and the goodbye stays with the way to answer it, which was alone on the last sheet. (The same
+     for a demo's name and its words was tried, and parted the name from its picture instead.) */
+  .home-page .home-end {
+    break-inside: avoid;
+  }
+  /* ⚠️ THE LITTLE PROFILE PAGE IS MADE OF BACKGROUNDS, and a printer leaves those out unless it is
+     asked: on paper it was a name, a small triangle and a score, with nothing round them. */
+  .home-page .hag-art-profile {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

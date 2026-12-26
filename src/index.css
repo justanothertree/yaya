@@ -2477,7 +2477,9 @@ h2 {
   }
 }
 p,
-li {
+li,
+/* and a line that cannot be a paragraph, because there is a heading in it (the front page) */
+.demo-notes-head {
   font-size: clamp(0.95rem, 0.9rem + 0.3vw, 1.05rem);
 }
 
@@ -3627,7 +3629,9 @@ section[id] {
    one-row dock's height, and a phone's dock has been two rows: the audio dock sat 35px into it at
    375 and covered the call's name. Since 11 Dec 2026 the call dock is two rows at every width, so
    it would have at 820 too (31px, measured). With no call --dock-h is 0 and 3.1rem still holds, so
-   the player sits where it always did until a call starts, and then one gap above the dock. */
+   the player sits where it always did until a call starts, and then one gap above the dock.
+   On a phone the front page puts it somewhere else, and one that has been given a place leaves out
+   its words in every room: src/site/landing.css has both. */
 .audio-dock {
   position: fixed;
   left: 50%;
@@ -6353,6 +6357,12 @@ button.appearance-slider-val:not(:disabled):focus-visible {
  *
  * Reordering is safe here because nothing in the lede takes focus: the tab order is still keys
  * then buttons, so it matches what is on screen. Reordering past a focusable element would not be.
+ *
+ * ⚠️ 24 Dec 2026: ALL OF THE ABOVE IS HOW IT WAS, AND THE ORDER BELOW IS NOT WHAT A PHONE GETS.
+ * The buttons come before the toys in the document now, and the paragraph is two lines (49px tall
+ * at 375 wide), so src/site/landing.css gives the page an order of its own, one for a short phone
+ * and one for a tall one, and outranks this on every piece but the name and the heading. Change
+ * the order there. What still comes from here is the single column.
  */
 @media (max-width: 40rem) {
   .home-hero {
@@ -6485,6 +6495,14 @@ button.appearance-slider-val:not(:disabled):focus-visible {
   color: var(--text);
   transform: translateY(2px);
   border-bottom-width: 1px;
+}
+/* ⚠️ AND KEEPS THE TOP EDGE IT HAD, for the finger. A key that is down is drawn 2px lower, so a
+   finger on the very top of it was on nothing: the next movement let the key go, it came back up,
+   and the one after struck it again, twenty times in a second (Chrome, 25 Dec 2026). */
+.hero-key.is-down::before {
+  content: '';
+  position: absolute;
+  inset: -3px 0 0;
 }
 .hero-play-hint {
   margin: 0.7rem 0 0;
@@ -15578,7 +15596,10 @@ a.cz-msg-author:focus-visible {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-rows: 52% 1fr;
+  /* ⚠️ THE BANNER GIVES WAY TO THE BLOCKS. It had its 46% whatever they needed, and they are made of
+     text: at 130% they ran past the foot of the picture on every screen under 928 wide, and SCORE
+     was cut through (820 wide, 25 Dec 2026). At 100% this is the same picture as before. */
+  grid-template-rows: minmax(0, 46fr) minmax(min-content, 54fr);
   opacity: 0;
 }
 /* ⚠️ the FIRST one is visible with no animation running, so a reader who has asked for less
@@ -15597,15 +15618,20 @@ a.cz-msg-author:focus-visible {
   width: 2rem;
   height: 2rem;
   border-radius: 999px;
-  box-shadow: 0 0 0 2px var(--surface, #111);
+  /* --panel and not --surface, which is a gradient, and a gradient is not a colour a shadow can be */
+  box-shadow: 0 0 0 2px var(--panel, #111);
 }
 /* ⚠️ A NAME, NOT A GREY PILL. The pill stood in for a name and made the picture unreadable:
    a gradient with a dot and a rectangle under it is not recognisable as a person's page to anybody
-   who has not already seen one. */
+   who has not already seen one.
+   ⚠️ UNDER THE BANNER, NOT ACROSS ITS EDGE. The name is in the page's own text colour and it lay
+   half on the banner, whose colours are its owner's: in the light theme the tops of three of the
+   four were dark on dark (1.2 to 2.5:1), and in the dark one it was the fourth, white on a lime
+   stripe (1.3:1; measured in review, 25 Dec 2026). A name on a real page is clear of the banner. */
 .hag-mini-who {
   position: absolute;
   left: 3.1rem;
-  bottom: -1.15rem;
+  bottom: -1.75rem;
   display: flex;
   flex-direction: column;
   gap: 0.05rem;
@@ -15625,7 +15651,7 @@ a.cz-msg-author:focus-visible {
   display: grid;
   grid-template-columns: 1.4fr 1fr 0.9fr;
   gap: 0.45rem;
-  padding: 1.6rem 0.7rem 0.6rem;
+  padding: 2.05rem 0.7rem 0.55rem;
 }
 .hag-mini-block {
   display: flex;
@@ -15661,6 +15687,12 @@ a.cz-msg-author:focus-visible {
   border-top: 0.34rem solid transparent;
   border-bottom: 0.34rem solid transparent;
   border-left: 0.52rem solid currentColor;
+}
+/* ⚠️ THE ROW HAS TO HAVE A WIDTH FOR THE WAVEFORM TO BE A PART OF. The row was as wide as what was
+   in it, so 45% of it was 45% of nothing: the waveform was 0px wide in every browser and theme,
+   and a song was a small triangle on its own (measured in review, 25 Dec 2026). */
+.hag-mini-block:first-child .hag-mini-row {
+  width: 100%;
 }
 .hag-mini-wave {
   width: 45%;
@@ -16443,6 +16475,8 @@ a.cz-msg-author:focus-visible {
   gap: 0.4rem;
   margin: 0.55rem 0 0.15rem;
   font-size: 1rem;
+  /* it is a heading, and the words in it carry their own weight: see .demo-notes-head */
+  font-weight: inherit;
 }
 .demo-ic {
   font-size: 1.05rem;
@@ -16518,6 +16552,10 @@ a.cz-msg-author:focus-visible {
   font-weight: 600;
   color: var(--muted);
   padding: 0.2rem 0;
+  /* ⚠️ A FLOOR IN PIXELS, for the reason the skill chips have one: the type is in rem and the
+     root size is fluid. In Firefox at 820 wide with a mouse this line came out 23.6px tall, and
+     24 is what a pointer needs (24 Dec 2026). The finger's rule below is later and larger. */
+  min-height: 24px;
 }
 .demo-notes > summary:hover {
   color: var(--text);
@@ -16531,8 +16569,19 @@ a.cz-msg-author:focus-visible {
   font-size: 0.85rem;
   line-height: 1.55;
 }
+/* the line over a project's write-up: its name, whether it is live, and since when */
 .demo-notes-head {
   margin: 0 0 0.4rem;
+}
+/* ⚠️ THE NAME ALONE IS THE HEADING, AND THE LINE LOOKS AS IT DID WHEN ALL OF IT WAS TEXT. A browser
+   gives a heading a line to itself, a size, a weight and margins. The name is bold because the
+   words in it are. */
+.demo-notes-head > h2,
+.demo-notes-head > h4 {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
 }
 .demo-notes-body ul {
   margin: 0.3rem 0 0.6rem;
@@ -16553,11 +16602,18 @@ a.cz-msg-author:focus-visible {
   background: var(--b1, rgba(127, 127, 127, 0.1));
   border: 1px solid var(--border, rgba(127, 127, 127, 0.18));
 }
-@media (max-width: 40rem) {
+/* ⚠️ A FINGER, NOT A WIDTH, AND THE TRIANGLE STAYS. Two things were wrong with the rule this
+   replaces, both found 24 Dec 2026. Its gate was `(max-width: 40rem)` alone, so a tablet held in
+   the hand got the mouse's size: 24.2px measured at 820 wide, on the floor, where a phone's is 40
+   (and the sweep that catches a size behind a width alone did not count a summary as something
+   pressed). And it centred the words with `display: flex`, which takes a summary's triangle away:
+   the triangle is the marker of `display: list-item`. On a phone "What went into Multiplayer
+   Snake" was a muted line of small type with nothing to say it opens. So the height is padding
+   now, and the display is left alone. */
+@media (max-width: 40rem), (pointer: coarse) {
   .demo-notes > summary {
     min-height: 40px;
-    display: flex;
-    align-items: center;
+    padding-block: 12px;
   }
 }
 
