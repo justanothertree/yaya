@@ -884,15 +884,15 @@ describe('whatever has the keyboard is not under a bar', () => {
         value: 'calc(var(--lp-top) + 12px) calc(var(--bottom-guard) + var(--dock-h) + 24px)',
       },
     ])
-    /* how much of the top is covered is the bar, and on a phone the sound pill as well while it waits
-       under it (landing.pill.test.tsx has that half) */
+    /* how much of the top is covered is the bar, and the sound pill as well while it is in it, and
+       while it waits under it on a phone (landing.pill.test.tsx has both) */
     const covered = rulesOf(landingCss).flatMap((r) =>
       decls(r.body)
         .filter((d) => d.prop === '--lp-top')
         .map((d) => ({ selector: r.selector, value: d.value })),
     )
     expect(covered[0]).toEqual({ selector: '.home-page', value: 'var(--nav-h)' })
-    expect(covered.length).toBe(2)
+    expect(covered.length).toBe(3)
     /* and the sizes it is made of are ones the site really has: one it did not would make the whole
        line nothing */
     for (const size of ['--nav-h', '--bottom-guard', '--dock-h'])

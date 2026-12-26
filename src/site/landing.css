@@ -319,26 +319,45 @@ html:has(.home-page) {
 }
 
 /* ⚠️ AND WITH NO ROOM IN THE BAR IT WAITS JUST UNDER IT, not at the foot of the screen: on a phone 320
-   wide, with larger text (Text size, in Settings), or with a track on, which keeps its name and has
-   one more button. The keys are lower down than that where the page opens, and nearly everywhere it
-   can be scrolled to. Not where they are right under the bar: there it is over up to four of the
-   eight, and with a track on over all of them. A pill somebody has dragged is `is-placed`, and stays
-   where they put it.
+   wide, with larger text (Text size, in Settings), with a track on, which keeps its name and has one
+   more button, or in a window 481 to about 510 wide, where its volume slider is shown again. The keys
+   are lower down than that where the page opens, and nearly everywhere it can be scrolled to. Not
+   where they are right under the bar: there it is over half of them or more, and with a track on over
+   all of them. A pill somebody has dragged is `is-placed`, and stays where they put it.
 
    ⚠️ AND UNDER WHATEVER IS OPENED OVER THE PAGE. Everywhere else the pill is on top of everything, and
    just under the bar is where Appearance has its Close, and where a member's bell opens: a press on
    Close stopped the music and left the dialog open. 59 is one below the phone's Menu (60), and
    Appearance (90), the bar and what hangs from it (100) and Settings (200) are above that.
 
-   ⚠️ AND WHAT IS SCROLLED TO STOPS BELOW IT. "See my work" brought its heading to the foot of the bar,
-   behind the pill, and so did going back up the page with Shift and Tab. (No `:has`, and they stop
-   at the bar.) */
+   ⚠️ AND IT IS NOT DRAWN THERE FOR THE FIRST QUARTER OF A SECOND. The app looks for room in the bar
+   once the pill has been drawn, so one on its way into the bar was seen over the heading first, for
+   up to four frames in Safari's engine, every time it came up (26 Dec 2026). It is a delay and not a
+   length, because the site's own switch for less motion cuts every length to a millisecond. */
 @media (max-width: 40rem) {
   [data-page='home'] .audio-dock:not(.is-placed) {
     top: calc(var(--nav-h) + 0.4rem);
     bottom: auto;
     z-index: 59;
+    animation: lp-pill-waits 1ms 0.25s backwards;
   }
+}
+@keyframes lp-pill-waits {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ⚠️ AND WHAT IS SCROLLED TO STOPS BELOW THE PILL, wherever it is up there. "See my work" brought its
+   heading up behind one that was waiting, and so did going back up the page with Shift and Tab. One
+   in the bar is not clear of the page either: its buttons are made for a finger, so it is taller than
+   the bar, and it hung over the top half of "built" in "What I have built", on phones and on tablets
+   (26 Dec 2026). That one ends 59 to 69px down whatever the size of the text, which is where its
+   figure comes from. (No `:has`, and they stop at the bar.) */
+[data-page='home']:has(> .audio-dock.is-placed) .home-page {
+  --lp-top: max(var(--nav-h), 64px + 0.4rem);
+}
+@media (max-width: 40rem) {
   [data-page='home']:has(> .audio-dock:not(.is-placed)) .home-page {
     --lp-top: calc(var(--nav-h) + 0.8rem + 60px);
   }

@@ -66,6 +66,8 @@ const NO_WORDS_TO = 432
 /** the bar at the top: where it ends, where the name ends in it, and how much of its far end the
     cog has. A member on a phone has a bell there and no cog, which is a little less */
 const BAR = { foot: 48, name: 118, cog: 65, bell: 56 }
+/** and with nothing free in it, on the small Android */
+const NO_ROOM = { far: SMALL_ANDROID[1] - BAR.name }
 /** the keys: the first is this tall, each one after it this much shorter, this far in from each side */
 const KEYS = { tall: 62, step: 2.2, side: 27 }
 /** the pill: its height, its width, how much of that is its words, and its width with a track on */
@@ -213,15 +215,16 @@ function played(
   const s = getComputedStyle(pill)
   const said = (v: string) => v !== '' && v !== 'auto'
   if (said(s.top) && said(s.bottom)) throw new Error('the pill is stretched down the screen')
+  if (s.position !== 'fixed') throw new Error('the pill goes up and down with the page')
+  for (const side of ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'])
+    if (parseFloat(s.getPropertyValue(side))) throw new Error(`nothing here adds up a ${side}`)
   const w = wide(pill)
   /* pulled back by half of itself where it is centred, and by `translate` where it would run off */
   const back = /^translateX\((.+)\)$/.exec(s.transform)?.[1]
   const nudge = s.getPropertyValue('translate')
-  const left =
-    px(s.left, width) +
-    (back ? -px(back.replace(/^-/, ''), w) : 0) +
-    (nudge ? lengths(nudge, w)[0] : 0)
-  const top = said(s.top) ? px(s.top) : height - px(s.bottom) - PILL.tall
+  const [aside = 0, down = 0] = nudge ? lengths(nudge, w) : []
+  const left = px(s.left, width) + (back ? -px(back.replace(/^-/, ''), w) : 0) + aside
+  const top = (said(s.top) ? px(s.top) : height - px(s.bottom) - PILL.tall) + down
 
   const keys = [...container.querySelectorAll('.hero-key')]
   const each = (width - 2 * KEYS.side) / keys.length
@@ -375,6 +378,7 @@ describe.each(PHONES.filter(([, width]) => width <= NO_WORDS_TO))(
       const edge = draggedToTheEdge(phone)
       const { pill, left, right } = played(phone, { then: 'visualizer', track: TRACK })
       expect(wordsOf(pill).textContent).toBe(TRACK)
+      expect(clipped(wordsOf(pill))).toBe(false)
       /* the control: from where the pill was put, a track's would run off */
       expect(edge + right - left).toBeGreaterThan(width)
       expect(left).toBeGreaterThanOrEqual(0)
@@ -397,8 +401,12 @@ describe('what a phone’s pill is left with', () => {
     }
   })
 
-  it('has its handle and its stop button, to be seen and to be pressed', () => {
-    const { pill } = played(SMALL_ANDROID)
+  it.each([
+    ['in the bar', {}, true],
+    ['waiting under it', NO_ROOM, false],
+  ])('has its handle and its stop button, to be seen and to be pressed, %s', (_, bar, there) => {
+    const { pill, inTheBar } = played(SMALL_ANDROID, bar)
+    expect(inTheBar).toBe(there)
     for (const part of ['.audio-dock-move', '.audio-dock-btn']) {
       const el = pill.querySelector(part)
       expect(el, part).not.toBeNull()
@@ -425,7 +433,6 @@ describe('what a phone’s pill is left with', () => {
 })
 
 describe('while it waits under the bar', () => {
-  const NO_ROOM = { far: SMALL_ANDROID[1] - BAR.name }
   /** which layer the site puts something on, by the name of its class */
   const its = (name: string) => {
     const el = document.body.appendChild(document.createElement('div'))
@@ -451,31 +458,76 @@ describe('while it waits under the bar', () => {
     expect(layer(pill)).toBeGreaterThan(its('nav'))
   })
 
-  it('has what is scrolled to stop below it, and not behind it', () => {
-    /** how far down the window "See my work" stops, and whatever Tab goes back up to */
-    const stops = ({ container }: ReturnType<typeof played>) =>
-      [
-        ['#projects-showcase', 'scroll-margin-top'],
-        ['.demo-go', 'scroll-margin-block'],
-      ].map(([name, property]) => {
-        const s = getComputedStyle(container.querySelector(name)!)
-        return lengths(s.getPropertyValue(property))[0]
-      })
-    const waiting = played(SMALL_ANDROID, NO_ROOM)
-    for (const stop of stops(waiting)) {
-      expect(stop).toBeGreaterThan(waiting.foot)
-      expect(stop).toBeLessThan(waiting.foot + 24)
-    }
+  it('is not drawn there at first, for it may be on its way into the bar', () => {
+    /* the app looks for room in the bar once the pill has been drawn, so it was seen over the heading
+       and then in the bar. By a delay: the site's own switch for less motion cuts every length to 1ms */
+    const [name, length, delay, fill, ...more] = getComputedStyle(
+      played(SMALL_ANDROID, NO_ROOM).pill,
+    )
+      .getPropertyValue('animation')
+      .split(' ')
+    expect([length, fill, more]).toEqual(['1ms', 'backwards', []])
+    expect(parseFloat(delay)).toBeGreaterThanOrEqual(0.2)
+    expect(parseFloat(delay)).toBeLessThanOrEqual(0.5)
+    expect(landingCss.replace(/\s+/g, ' ')).toContain(`@keyframes ${name} { from { opacity: 0; } }`)
     cleanup()
-    /* and with nothing waiting there, at the bar, and at the bar and a bit over */
-    expect(stops(played(SMALL_ANDROID))).toEqual([BAR.foot, BAR.foot + 12])
+    /* and it is there at once in the bar */
+    expect(getComputedStyle(played(SMALL_ANDROID).pill).getPropertyValue('animation')).toBe('')
   })
 
-  it('does the same in any narrow window, up to 640 wide', () => {
-    const narrow: Phone = ['', 640, 800, 500, 0]
-    const pill = played(narrow, { far: 640 - BAR.name })
+  it.each([
+    [640, 800],
+    [568, 320],
+    [320, 900],
+  ])('does so in any window up to 640 wide, upright or on its side: %i by %i', (width, height) => {
+    const pill = played(['', width, height, 500, 0], { far: width - BAR.name })
     expect(pill.inTheBar).toBe(false)
-    waitsUnderTheBar(pill, 640)
+    waitsUnderTheBar(pill, width)
+  })
+})
+
+describe('what is scrolled to', () => {
+  /** how far down the window "See my work" stops, and whatever Tab goes back up to */
+  const stops = (container: Element) =>
+    [
+      ['#projects-showcase', 'scroll-margin-top'],
+      ['.demo-go', 'scroll-margin-block'],
+    ].map(([name, property]) => {
+      const s = getComputedStyle(container.querySelector(name)!)
+      return lengths(s.getPropertyValue(property))[0]
+    })
+  /** at the bar, and at the bar and a bit over */
+  const AT_THE_BAR = [BAR.foot, BAR.foot + 12]
+  const TABLET: Phone = ['a tablet on its side', 1180, 820, 500, 0]
+
+  it.each([
+    ['waiting under the bar', SMALL_ANDROID, NO_ROOM, false],
+    ['in the bar', SMALL_ANDROID, {}, true],
+    ['in the bar of a tablet', TABLET, {}, true],
+  ])('stops below a pill that is %s, and not behind it', (_, screen, bar, there) => {
+    const { container, inTheBar, foot } = played(screen, bar)
+    expect(inTheBar).toBe(there)
+    /* made for a finger it is taller than the bar, so it is in the way in there as well */
+    expect(foot).toBeGreaterThan(BAR.foot + 12)
+    /* the heading's own line starts up to 5px above where it stops */
+    for (const stop of stops(container)) {
+      expect(stop).toBeGreaterThan(foot + 5)
+      expect(stop).toBeLessThan(foot + 24)
+    }
+  })
+
+  it('stops at the bar once the pill has gone', () => {
+    const { container } = played(SMALL_ANDROID)
+    sound.notes = 0
+    act(() => void vi.advanceTimersByTime(10_000))
+    expect(container.querySelector('.audio-dock')).toBeNull()
+    expect(stops(container)).toEqual(AT_THE_BAR)
+  })
+
+  it('stops at the bar when the pill is at the foot of a wide window', () => {
+    const { container, inTheBar } = played(TABLET, { far: TABLET[1] - BAR.name })
+    expect(inTheBar).toBe(false)
+    expect(stops(container)).toEqual(AT_THE_BAR)
   })
 })
 
