@@ -118,5 +118,8 @@ export const LAB: {
   sky: 'Soap bubbles on a dark sky, each a different colour',
   skyEmpty: 'A dark sky with no bubbles in it',
   named: ['bubbles', 'lava', 'pond', 'fireworks', 'chess', 'pool'],
-  door: { say: 'Open', room: 'lab', href: '#lab' },
+  /* ⚠️ TO THE BUBBLES, WHICH ARE WHAT THEY WERE JUST PLAYING WITH. Bare `#lab` opens whichever toy
+     was open last, and for somebody new that is Swarm: two million particles and a line about a
+     compute pass, straight after "hold to blow a bubble" (pressed in review, 25 Dec 2026). */
+  door: { say: 'Open', room: 'lab', href: '#lab?demo=bubbles' },
 }
