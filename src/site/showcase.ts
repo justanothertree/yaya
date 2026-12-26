@@ -52,6 +52,8 @@ export type LoopStep = {
   line: string
   /** said under the line when the step has a catch worth knowing before pressing */
   note?: string
+  /** what to do with the step's picture, when the picture is something you can press */
+  tryIt?: string
   door: Door
 }
 
@@ -68,20 +70,21 @@ export const LOOP: {
     {
       id: 'minion',
       title: 'Draw a minion',
-      line: `Draw each part on its own layer and name it. A layer called wing ${SAMPLE_DOES.wing}, a tail ${SAMPLE_DOES.tail}, an eye ${SAMPLE_DOES.eye}.`,
+      line: `Draw each part on its own layer and name it. A layer called “wing” ${SAMPLE_DOES.wing}, “tail” ${SAMPLE_DOES.tail} and “eye” ${SAMPLE_DOES.eye}.`,
+      tryIt: 'Press a part to rub it out, and again to draw it back.',
       door: { say: 'Make a minion in', room: 'paint', href: '#paint?make=minion' },
     },
     {
       id: 'park',
       title: 'Draw it a park',
-      line: 'Paint the ground, then stamp your drawings onto it: things to walk round, things to stand on, and minions and bosses that live there.',
+      line: 'A park is a map you draw. Paint the ground, then stamp your drawings onto it: things to walk round, things to stand on, and minions and bosses that live there.',
       door: { say: 'Make a map in', room: 'paint', href: '#paint?make=map' },
     },
     {
       id: 'together',
       title: 'Walk in together',
       line: 'Members walk their minions round the same park and fight a boss side by side. The boss is one of their own minions, big.',
-      note: 'Walking in needs an account. Drawing does not.',
+      note: 'Walking in needs an account, and accounts are by invitation. Drawing is open to everyone.',
       door: { say: 'Open Minions in', room: 'games', href: MINIONS_AT },
     },
   ],
@@ -93,6 +96,14 @@ export const LAB: {
   lead: string
   line: string
   note: string
+  /** how to play with the bubbles on this page */
+  tryIt: string
+  /** the same, for a visitor who asked for less motion: nothing grows or drifts for them */
+  tryStill: string
+  /** what the sky is a picture of, for somebody who cannot see it */
+  sky: string
+  /** and once every bubble is gone: "soap bubbles" beside "0 in the air" would not be true */
+  skyEmpty: string
   /** the toys the copy names — each must still be an id in labDemos.tsx, see showcase.test.ts */
   named: string[]
   door: Door
@@ -102,6 +113,10 @@ export const LAB: {
   lead: 'Blow soap bubbles, stir a lava lamp, ripple a pond, set off fireworks.',
   line: 'And when you would rather sit and think, there is chess, pool and a table of card games against the computer.',
   note: 'Some of the toys need a recent browser. The Lab says so when one does.',
+  tryIt: 'Hold to blow a bubble, let go to send it off. Tap one to pop it.',
+  tryStill: 'Tap the sky for a bubble. Tap a bubble to pop it.',
+  sky: 'Soap bubbles on a dark sky, each a different colour',
+  skyEmpty: 'A dark sky with no bubbles in it',
   named: ['bubbles', 'lava', 'pond', 'fireworks', 'chess', 'pool'],
   door: { say: 'Open', room: 'lab', href: '#lab' },
 }

@@ -6,6 +6,7 @@ import { navFor, PLACES, sectionOf, type Viewer } from '../nav/places'
 import { PART_DOES, partOf, petBox, petRatio, poseOf, rigOf } from '../pets/rig'
 import { HOME } from './homeContent'
 import {
+  hideLayers,
   SAMPLE_BOSS,
   SAMPLE_DOES,
   SAMPLE_FRIEND,
@@ -80,7 +81,10 @@ describe('the sample minion is what the page says a minion is', () => {
     /* the sentence on the page, rebuilt from the rig's table rather than read back */
     for (const word of ['wing', 'tail', 'eye'] as const) {
       expect(kinds).toContain(partOf(word))
-      expect(LOOP.steps[0].line).toContain(`${word} ${PART_DOES[partOf(word)]}`)
+      /* ⚠️ THE NAME IS MARKED AS A NAME. Unmarked, the sentence began "A layer called wing
+         flaps", and the first reading of that is a layer named "wing flaps". */
+      expect(LOOP.steps[0].line).toContain(`“${word}” ${PART_DOES[partOf(word)]}`)
+      expect(LOOP.steps[0].line).not.toContain(`${word} ${PART_DOES[partOf(word)]}`)
     }
   })
 
@@ -125,16 +129,24 @@ describe('the sample minion is what the page says a minion is', () => {
 
 describe('what the front door wrote down about the sample is what the rig says', () => {
   /* ⚠️ WHY ANYTHING IS WRITTEN DOWN AT ALL. The rig is fetched on its own, with the painter
-     (HomeMinion.tsx), and the page needs these answers before it arrives: the words beside four
-     layer names, and the size of a box. So sampleMinion.ts holds a copy of each, and this is what
+     (HomeMinion.tsx), and the page needs these answers before it arrives: the words on four
+     buttons, and the size of a box. So sampleMinion.ts holds a copy of each, and this is what
      stops a copy being a second opinion: the rig is asked again, here, where it costs nothing. */
 
-  /** every picture the page can show: one shape, in three coats */
-  const everyPicture = [SAMPLE_MINION, SAMPLE_FRIEND, SAMPLE_BOSS]
+  /** every picture three coats and four switches can make; the page shows eighteen of them */
+  const switches = Object.keys(SAMPLE_DOES)
+  const everyPicture = [SAMPLE_MINION, SAMPLE_FRIEND, SAMPLE_BOSS].flatMap((coat) =>
+    Array.from({ length: 1 << switches.length }, (_, bits) =>
+      hideLayers(
+        coat,
+        switches.filter((_name, i) => bits & (1 << i)),
+      ),
+    ),
+  )
 
-  it('the four layers it names, and the verb beside each, are the rig’s own', () => {
-    /* the rule the list was first built by, asked of the rig: the layers of this drawing the
-       rig reads as one of the four parts whose motion can be seen at a thumbnail's size */
+  it('the four layers with a switch, and the verb beside each, are the rig’s own', () => {
+    /* the rule the switches were first built by, asked of the rig: the layers of this drawing
+       the rig reads as one of the four parts whose motion can be seen at a thumbnail's size */
     const seen = ['wing', 'tail', 'ear', 'eye']
     const fromTheRig = Object.fromEntries(
       SAMPLE_LAYERS.filter((name) => seen.includes(partOf(name))).map((name) => [
@@ -146,7 +158,9 @@ describe('what the front door wrote down about the sample is what the rig says',
     expect(Object.keys(fromTheRig).length).toBe(4)
   })
 
-  it('it is one shape: the same width for its height in any coat', () => {
+  it('it is one shape: the same width for its height in any coat, with any part rubbed out', () => {
+    expect(everyPicture.length).toBe(48)
+    expect(new Set(everyPicture).size).toBe(48)
     for (const d of everyPicture) expect(petRatio(d)).toBe(SAMPLE_RATIO)
     /* the control: the number is about this drawing, and a different one has a different one */
     expect(petRatio(withLayers(SAMPLE_MINION, ['body', 'head']))).not.toBe(SAMPLE_RATIO)
@@ -156,9 +170,9 @@ describe('what the front door wrote down about the sample is what the rig says',
     /* ⚠️ THE RIG'S OWN `petBox`, NOT THE SUM IN sampleMinion.ts DONE AGAIN. If the two ever
        round differently, a creature's box changes size the moment it is drawn, which is the one
        thing the waiting box is there to prevent. Every whole size a creature could be given,
-       and the sizes in between that a share of a park's width can come to. */
+       and the sizes in between that a share of a sheet's width can come to. */
     let asked = 0
-    for (const d of everyPicture) {
+    for (const d of [SAMPLE_MINION, SAMPLE_BOSS, hideLayers(SAMPLE_FRIEND, ['tail', 'eye'])]) {
       for (let size = 12; size <= 400; size++) {
         expect(sampleBox(size), `at ${size}`).toEqual(petBox(d, size))
         asked++
@@ -274,9 +288,22 @@ describe('the words at the top of the page are plain ones', () => {
     expect(top.toLowerCase()).not.toMatch(new RegExp(`(^|[^a-z])${word}([^a-z]|$)`))
   })
 
+  it('never sends a visitor through a door named after something its step did not mention', () => {
+    /* step two is "Draw it a park" and its door says "Make a map". Until the step said a park
+       IS a map, that door was to somewhere the visitor had not been told about. */
+    for (const s of LOOP.steps) {
+      const thing = /(\w+) in$/.exec(s.door.say)?.[1].toLowerCase().replace(/s$/, '')
+      expect(thing, s.door.say).toBeTruthy()
+      expect(`${s.title} ${s.line}`.toLowerCase(), `${s.id}: “${s.door.say}”`).toContain(thing)
+    }
+  })
+
   it('says, once and plainly, what needs an account', () => {
     const together = LOOP.steps.find((s) => s.id === 'together')!
     expect(together.note).toMatch(/needs an account/)
+    /* and how one is had, or "needs an account" sends a stranger to a sign-in page with no way
+       to join on it. landing.boundary.test.ts holds this true of the code. */
+    expect(together.note).toMatch(/by invitation/)
     /* and does not promise a stranger the park: it is members who walk in */
     expect(together.line).toMatch(/^Members /)
     for (const s of LOOP.steps.filter((x) => x.id !== 'together')) expect(s.note).toBeUndefined()
