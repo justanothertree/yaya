@@ -10,6 +10,7 @@ import {
 import { ArtThumb } from '../draw/ArtThumb'
 import { DraftOffer } from '../drafts/DraftOffer'
 import { useKeptDraft } from '../drafts/useKeptDraft'
+import { spread } from '../draw/frames'
 import { gallery, subscribeGallery } from '../draw/gallery'
 import {
   loopFrames,
@@ -786,8 +787,10 @@ export function MapMaker() {
             paintDrawing(sc, art, c2.width, c2.height, frame === undefined ? undefined : { frame })
           return c2
         }
-        strip = afford ? loop.map((f) => one(f)) : [one()]
-        framesBaked.current += strip.length
+        const cells = afford ? loop.map((f) => one(f)) : [one()]
+        /* ⚠️ the budget is CANVASES, not ticks: a held frame is the same canvas over again */
+        framesBaked.current += cells.length
+        strip = afford ? spread(cells, loop, art.holds) : cells
         sprites.current.set(art, strip)
       }
       const sp = strip[stampFrame(strip.length, art.fps, p.at, now)] ?? strip[0]

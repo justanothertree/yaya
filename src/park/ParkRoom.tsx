@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { spread } from '../draw/frames'
 import { paintDrawing, type Drawing, loopFrames } from '../draw/strokes'
 import { InviteFriends } from '../components/InviteFriends'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
@@ -695,8 +696,10 @@ function Scenery({
         const art = m.art
         const loop = loopFrames(art)
         const afford = loop.length > 1 && framesBaked.current + loop.length <= STAMP_FRAMES_MOST
-        strip = afford ? loop.map((f) => bake(art, f)) : [bake(art)]
-        framesBaked.current += strip.length
+        const cells = afford ? loop.map((f) => bake(art, f)) : [bake(art)]
+        /* ⚠️ the budget is CANVASES, and a frame held for ten ticks is one canvas ten times over */
+        framesBaked.current += cells.length
+        strip = afford ? spread(cells, loop, art.holds) : cells
         sprites.current.set(m.art, strip)
       }
       /* ⚠️ THE SAME CLAMP THE CREATURES USE — see pets/paint.ts, which reads art.fps the same

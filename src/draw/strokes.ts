@@ -1,5 +1,6 @@
 import { packDense, unpackDense } from './dense'
 import { dripsFrom } from './drip'
+import { readHolds, ticksOf } from './frames'
 import { furFrom } from './fur'
 /**
  * A drawing, as the things you did rather than the pixels they left.
@@ -180,6 +181,16 @@ export type Stroke = {
   p: number[]
 }
 
+/** The guide layers of a drawing, held apart from it — see Drawing.guide and guides.ts. */
+export type Guide = {
+  /** which layers they are, by index */
+  layers: number[]
+  /** what each is called, in the same order */
+  names: string[]
+  /** what is drawn on them, each stroke still saying which layer it is on */
+  strokes: Stroke[]
+}
+
 export type Drawing = {
   v: 1
   name: string
@@ -275,12 +286,31 @@ export type Drawing = {
    * the word.
    */
   spells?: Record<string, string>
+  /**
+   * How many ticks each FRAME stays up, keyed by frame index — 2 to 24, and absent means one.
+   *
+   * ⚠️ ABSENT IS WHAT EVERY DRAWING MADE UNTIL NOW SAYS, and it means the thing it always meant:
+   * every frame is up for one tick of `fps`. A reader that has never heard of this plays the same
+   * frames in the same order, each for one tick, which is a hurried drawing and not a broken one.
+   * What a hold MEANS is frames.ts, once, for every player there is.
+   */
+  holds?: Record<string, number>
+  /**
+   * The guide layers: a sketch to trace, a horizon. Seen while you draw, and in nothing you make.
+   *
+   * ⚠️ HELD APART FROM `strokes`, NEVER MARKED INSIDE IT. A flag on a stroke would have to be
+   * understood by every surface that paints a drawing and by every copy of this site already open
+   * somewhere, and the first to miss it publishes the sketch. Apart, a reader that does not know
+   * the word draws the picture without it, which is what it is for. packDrawing — the form other
+   * people read — never writes it; packKept, your own copy, does. See guides.ts.
+   */
+  guide?: Guide
   strokes: Stroke[]
 }
 
-const MAX_STROKES = 4000
-const MAX_POINTS = 2000
-const MAX_NAME = 60
+export const MAX_STROKES = 4000
+export const MAX_POINTS = 2000
+export const MAX_NAME = 60
 /**
  * How many layers a drawing may have.
  *
@@ -295,7 +325,7 @@ const MAX_NAME = 60
  * top ones together. The picture survives; only the rig reads fewer parts.
  */
 export const MAX_LAYERS = 24
-const MAX_FRAMES = 60
+export const MAX_FRAMES = 60
 
 const TOOL_IDS = new Set<string>(TOOLS.map(([t]) => t))
 
@@ -375,6 +405,7 @@ export function readDrawing(v: unknown): Drawing | null {
     const s = readStroke(raw)
     if (s) strokes.push(s)
   }
+  const guide = readGuide(o.guide, strokes)
   return {
     v: 1,
     name: typeof o.name === 'string' ? o.name.slice(0, MAX_NAME).trim() || 'Untitled' : 'Untitled',
@@ -388,8 +419,48 @@ export function readDrawing(v: unknown): Drawing | null {
     acts: smallMap(o.acts, MAX_LAYERS),
     poses: smallMap(o.poses, MAX_FRAMES),
     spells: smallMap(o.spells, MAX_LAYERS),
+    holds: readHolds(o.holds, heldFrames({ strokes, guide })),
+    guide,
     strokes,
   }
+}
+
+/**
+ * The guide layers in something read from outside, or undefined when there are none.
+ *
+ * ⚠️ WHERE A LAYER IS CLAIMED TWICE, THE DRAWING WINS. A file saying layer 2 is a guide while the
+ * picture itself has strokes on layer 2 would switch somebody's ink to "leave this out" the moment
+ * it was opened, and the next save would publish the picture without it. So that layer is an
+ * ordinary one, and the guide strokes that claimed it go: they were never part of the picture.
+ *
+ * ⚠️ AND THE TWO SHARE ONE LIMIT, the drawing's strokes first, because the room holds them in one
+ * list. Counted apart, a file could bring in twice what a page may have.
+ */
+function readGuide(v: unknown, drawn: Stroke[]): Guide | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
+  const o = v as Record<string, unknown>
+  if (!Array.isArray(o.layers)) return undefined
+  const said = Array.isArray(o.names) ? o.names : []
+  const taken = new Set(drawn.map((s) => s.l ?? 0))
+  const layers: number[] = []
+  const names: string[] = []
+  o.layers.forEach((l: unknown, i) => {
+    if (typeof l !== 'number' || !Number.isInteger(l) || l < 0 || l >= MAX_LAYERS) return
+    if (taken.has(l) || layers.includes(l)) return
+    layers.push(l)
+    const name: unknown = said[i]
+    names.push(typeof name === 'string' ? name.slice(0, 24) : '')
+  })
+  if (!layers.length) return undefined
+  const strokes: Stroke[] = []
+  const room = MAX_STROKES - drawn.length
+  if (Array.isArray(o.strokes))
+    for (const raw of o.strokes.slice(0, MAX_STROKES)) {
+      if (strokes.length >= room) break
+      const s = readStroke(raw)
+      if (s && layers.includes(s.l ?? 0)) strokes.push(s)
+    }
+  return { layers, names, strokes }
 }
 
 /**
@@ -1533,12 +1604,32 @@ export type PackedDrawing = {
   po?: Record<string, string>
   /** what each LAYER casts, by layer index — see Drawing.spells. Named key, no bump. */
   sp?: Record<string, string>
+  /** how many ticks each FRAME stays up, by frame index — see Drawing.holds. Named key, no bump. */
+  ho?: Record<string, number>
   /**
    * [tool, colour, alpha%, width‰, segments, echoes, ...points‰] — colour 0 none, 1 rainbow.
    * v5 inserts [layer, frame] after echoes, frame -1 meaning every frame.
    */
   s: Array<[number, string | 0 | 1, number, number, number, number, ...number[]]>
 }
+
+/**
+ * The guide layers, packed: which layers, what they are called, and their rows.
+ *
+ * ⚠️ ALWAYS THE LONG ROW, layer and frame included, whatever version the document says it is. A
+ * flat drawing on one layer writes the short row — and its guide is on another layer by
+ * definition, so the short row would put every guide stroke on the layer it was kept off.
+ */
+export type PackedGuide = { a: number[]; n?: string[]; s: PackedDrawing['s'] }
+
+/**
+ * The packed form for keeping: your gallery, your account, a backup file, a friend joining.
+ *
+ * ⚠️ `g` IS A NAMED KEY LIKE `h` AND `ho`, and an older copy of the site does not look at it — so
+ * it opens the picture without its guide. That is the reason it is one key beside the rows rather
+ * than rows of its own among them: a copy that did not know the word would have drawn them.
+ */
+export type PackedKept = PackedDrawing & { g?: PackedGuide }
 
 /**
  * The tools you DRAG to draw a path, as opposed to those taking two corners or a single point.
@@ -1757,6 +1848,31 @@ export const isFreehand = (t: Tool) =>
  */
 const TOOL_ORDER = TOOLS.map(([t]) => t)
 
+/** Strokes as packed rows — the long one, with a layer and a frame in it, or the short one. */
+const rowsOf = (strokes: Stroke[], layered: boolean): PackedDrawing['s'] =>
+  /* ⚠️ The words go on the END of the row, after the points. A reader that does not know
+     about text does `row.slice(fixed)` and then keeps only the numbers — so an older build
+     drops the string and still draws the baseline, rather than choking on it. */
+  strokes.map((k) => [
+    Math.max(0, TOOL_ORDER.indexOf(k.t)),
+    k.c === NONE ? 0 : k.c === RAINBOW ? 1 : k.c.slice(1),
+    Math.round(k.a * 100),
+    Math.round(k.w * 1000),
+    k.k ?? 0,
+    k.e ?? 0,
+    // ⚠️ -1, not 0: "on every frame" has to survive the round trip, and 0 is a real frame
+    ...(layered ? [k.l ?? 0, k.f ?? -1] : []),
+    ...k.p.map((n) => Math.round(n * 1000)),
+    ...(k.x ? [k.x] : []),
+  ]) as PackedDrawing['s']
+
+/**
+ * A drawing as ANYBODY may read it: a profile, the park, a bout, a map, a shot file.
+ *
+ * ⚠️ IT NEVER WRITES THE GUIDE, and that is why it kept its name when packKept arrived beside it.
+ * Every place that shares a drawing already calls this one, so a place nobody thought about is a
+ * place that shares nothing extra.
+ */
 export function packDrawing(d: Drawing): PackedDrawing {
   /**
    * ⚠️ WRITTEN AS VERSION 4 UNLESS LAYERS OR FRAMES ARE ACTUALLY USED.
@@ -1776,27 +1892,7 @@ export function packDrawing(d: Drawing): PackedDrawing {
    * rig cannot read. Three named layers with everything drawn on the first behaved the same way.
    */
   const layered = d.strokes.some((k) => k.l || k.f !== undefined) || !!d.layers?.length
-  const fixed = (k: Stroke) =>
-    layered
-      ? [
-          Math.max(0, TOOL_ORDER.indexOf(k.t)),
-          k.c === NONE ? 0 : k.c === RAINBOW ? 1 : k.c.slice(1),
-          Math.round(k.a * 100),
-          Math.round(k.w * 1000),
-          k.k ?? 0,
-          k.e ?? 0,
-          k.l ?? 0,
-          // ⚠️ -1, not 0: "on every frame" has to survive the round trip, and 0 is a real frame
-          k.f ?? -1,
-        ]
-      : [
-          Math.max(0, TOOL_ORDER.indexOf(k.t)),
-          k.c === NONE ? 0 : k.c === RAINBOW ? 1 : k.c.slice(1),
-          Math.round(k.a * 100),
-          Math.round(k.w * 1000),
-          k.k ?? 0,
-          k.e ?? 0,
-        ]
+  const holds = readHolds(d.holds, frameCount(d))
   return {
     v: layered ? 5 : 4,
     n: d.name,
@@ -1813,14 +1909,34 @@ export function packDrawing(d: Drawing): PackedDrawing {
     ...(d.acts && Object.keys(d.acts).length ? { ac: d.acts } : {}),
     ...(d.poses && Object.keys(d.poses).length ? { po: d.poses } : {}),
     ...(d.spells && Object.keys(d.spells).length ? { sp: d.spells } : {}),
-    /* ⚠️ The words go on the END of the row, after the points. A reader that does not know
-       about text does `row.slice(fixed)` and then keeps only the numbers — so an older build
-       drops the string and still draws the baseline, rather than choking on it. */
-    s: d.strokes.map((k) => [
-      ...fixed(k),
-      ...k.p.map((n) => Math.round(n * 1000)),
-      ...(k.x ? [k.x] : []),
-    ]) as PackedDrawing['s'],
+    /* only frames that exist and only real holds, so one picture always packs one way */
+    ...(holds ? { ho: holds } : {}),
+    s: rowsOf(d.strokes, layered),
+  }
+}
+
+/**
+ * A drawing as YOU keep it: the same document, with its guide layers beside it.
+ *
+ * ⚠️ FOR YOUR OWN COPIES, AND FOR A FRIEND YOU ARE DRAWING WITH — the gallery, the account, a
+ * backup file, and somebody joining the page, who is looking at your sketch already. Losing the
+ * sketch when you press Keep would be losing work, which is the one thing Keep is for.
+ */
+export function packKept(d: Drawing): PackedKept {
+  const g = d.guide
+  if (!g?.layers.length) return packDrawing(d)
+  /* ⚠️ THE HOLDS AGAIN, because the ones packDrawing wrote stop at the last frame of the PICTURE.
+     A frame with only a sketch on it so far is a frame of yours, and how long it stays up came back
+     as one tick from every save, with the room saying it was saved. */
+  const holds = readHolds(d.holds, heldFrames(d))
+  return {
+    ...packDrawing(d),
+    ...(holds ? { ho: holds } : {}),
+    g: {
+      a: g.layers,
+      ...(g.names.some(Boolean) ? { n: g.names } : {}),
+      s: rowsOf(g.strokes, true),
+    },
   }
 }
 
@@ -1828,20 +1944,12 @@ export function packDrawing(d: Drawing): PackedDrawing {
  * A drawing as the ACCOUNT keeps it — and only the account. See dense.ts for why it is a
  * different shape from packDrawing and why nothing another person's browser reads may use it.
  */
-export const packForAccount = (d: Drawing) => packDense(packDrawing(d))
+export const packForAccount = (d: Drawing) => packDense(packKept(d))
 
-function unpack(v: Record<string, unknown>): Drawing | null {
-  if (!Array.isArray(v.s)) return null
-  /**
-   * ⚠️ ONE TABLE, not a chain of version checks. Each version added a fixed field in front of the
-   * points, so the only thing a reader needs to know is HOW MANY there are — and the next
-   * modifier is then a single line here rather than another branch through the loop. Anything
-   * unrecognised, including a document with no version at all, is read as the original four.
-   */
-  const FIXED: Record<number, number> = { 2: 4, 3: 5, 4: 6, 5: 8 }
-  const fixed = FIXED[typeof v.v === 'number' ? v.v : 2] ?? 4
+/** Packed rows as raw strokes, `fixed` numbers in front of the points. Nothing here is trusted. */
+function openRows(rows: unknown[], fixed: number): unknown[] {
   const strokes: unknown[] = []
-  for (const row of v.s.slice(0, MAX_STROKES)) {
+  for (const row of rows.slice(0, MAX_STROKES)) {
     if (!Array.isArray(row) || row.length < 5) continue
     const [ti, c, a, w] = row as [number, string | 0 | 1, number, number]
     const k = fixed > 4 ? (row[4] as number) : 0
@@ -1866,6 +1974,21 @@ function unpack(v: Record<string, unknown>): Drawing | null {
       p: pts.filter((n) => typeof n === 'number').map((n) => n / 1000),
     })
   }
+  return strokes
+}
+
+function unpack(v: Record<string, unknown>): Drawing | null {
+  if (!Array.isArray(v.s)) return null
+  /**
+   * ⚠️ ONE TABLE, not a chain of version checks. Each version added a fixed field in front of the
+   * points, so the only thing a reader needs to know is HOW MANY there are — and the next
+   * modifier is then a single line here rather than another branch through the loop. Anything
+   * unrecognised, including a document with no version at all, is read as the original four.
+   */
+  const FIXED: Record<number, number> = { 2: 4, 3: 5, 4: 6, 5: 8 }
+  const fixed = FIXED[typeof v.v === 'number' ? v.v : 2] ?? 4
+  /* the guide's rows are the long ones whatever the document's version says — see PackedGuide */
+  const g = v.g as Record<string, unknown> | null | undefined
   return readDrawing({
     name: v.n,
     ratio: v.r,
@@ -1877,7 +2000,12 @@ function unpack(v: Record<string, unknown>): Drawing | null {
     acts: v.ac,
     poses: v.po,
     spells: v.sp,
-    strokes,
+    holds: v.ho,
+    guide:
+      g && typeof g === 'object'
+        ? { layers: g.a, names: g.n, strokes: Array.isArray(g.s) ? openRows(g.s, 8) : [] }
+        : undefined,
+    strokes: openRows(v.s, fixed),
   })
 }
 
@@ -1894,13 +2022,22 @@ export type DrawView = {
   frame?: number
   /** layer indices to leave out */
   hidden?: number[]
-  /** how many earlier frames to ghost in behind the current one */
-  onion?: number
 }
 
-/** The highest frame any stroke claims, or -1 for a drawing that is not an animation. */
-export const frameCount = (d: Drawing): number =>
-  d.strokes.reduce((n, s) => (s.f === undefined ? n : Math.max(n, s.f + 1)), 0)
+const framesOf = (strokes: Stroke[]): number =>
+  strokes.reduce((n, s) => (s.f === undefined ? n : Math.max(n, s.f + 1)), 0)
+
+/** How many frames the drawing has, or 0 for one that is not an animation. */
+export const frameCount = (d: Drawing): number => framesOf(d.strokes)
+
+/**
+ * How many frames there are to hold in your own copy: the drawing's, and any its sketch runs on to.
+ *
+ * ⚠️ ONLY FOR WHAT IS KEPT, never for what is shown. A frame that is all guide is not in the
+ * animation, so every player goes on asking frameCount.
+ */
+export const heldFrames = (d: Pick<Drawing, 'strokes' | 'guide'>): number =>
+  Math.max(framesOf(d.strokes), framesOf(d.guide?.strokes ?? []))
 
 /** The highest layer any stroke sits on, at least one. */
 export const layerCount = (d: Drawing): number =>
@@ -1910,12 +2047,6 @@ export const layerCount = (d: Drawing): number =>
   )
 
 /**
- * ⚠️ ONE SCRATCH CANVAS, kept between calls. Ghost frames are composited through it, and
- * allocating one per repaint would mean a new canvas for every stroke you draw.
- */
-let scratch: HTMLCanvasElement | null = null
-
-/**
  * A run of strokes onto a context, with each layer erasing only itself.
  *
  * ⚠️ AN ERASER BELONGS TO ITS LAYER, and until this it belonged to the whole picture. Rubbing
@@ -1923,7 +2054,7 @@ let scratch: HTMLCanvasElement | null = null
  * destination-out and destination is whatever is already on the canvas — reported as "tough to
  * work with", which is generous.
  *
- * It is the argument the onion skin below already makes about frames, and it is the same
+ * It is the argument the onion skin already makes about frames (onion.ts), and it is the same
  * argument: compositing a FINISHED image means the thing can only ever erase itself, which is
  * what a layer is. The fix was to notice that layers deserved the answer frames already had.
  *
@@ -1933,8 +2064,8 @@ let scratch: HTMLCanvasElement | null = null
  * the loop it always took — that is every drawing made before today and most made after, and it
  * means the common case pays nothing for a correctness fix it never needed.
  *
- * ⚠️ ITS OWN SURFACE, not the onion's. The ghost loop is holding `scratch` while it calls
- * this, and handing both the same canvas would have each wipe the other's work mid-frame.
+ * ⚠️ ITS OWN SURFACE, not the onion's. A ghost is painted onto one of its own by calling this,
+ * and handing both the same canvas would have each wipe the other's work mid-frame.
  */
 let deck: HTMLCanvasElement | null = null
 function paintBand(ctx: CanvasRenderingContext2D, list: Stroke[], w: number, h: number) {
@@ -1999,41 +2130,7 @@ export function paintDrawing(
   }
   const now = Math.max(0, Math.min(frames - 1, view?.frame ?? 0))
 
-  /**
-   * ⚠️ EACH GHOST IS DRAWN ON ITS OWN SURFACE, then faded in as a picture.
-   *
-   * Fading with globalAlpha and drawing straight onto the canvas would be cheaper and wrong: the
-   * eraser is destination-out, so an erased area in a ghost frame would cut a hole through the
-   * ghosts underneath it and through anything already on the canvas. Compositing a finished
-   * image means a frame can only ever erase itself, which is what a frame is.
-   */
-  const back = Math.max(0, Math.min(4, view?.onion ?? 0))
-  if (back > 0) {
-    if (!scratch) scratch = document.createElement('canvas')
-    if (scratch.width !== w || scratch.height !== h) {
-      scratch.width = w
-      scratch.height = h
-    }
-    const sc = scratch.getContext('2d')
-    for (let i = back; i >= 1; i--) {
-      const f = now - i
-      if (f < 0) continue
-      const list = ordered(d.strokes.filter((s) => s.f === f && visible(s)))
-      if (!list.length || !sc) continue
-      sc.setTransform(1, 0, 0, 1, 0, 0)
-      sc.clearRect(0, 0, w, h)
-      /* a ghost is a picture of a frame, so its layers erase each other the same way */
-      paintBand(sc, list, w, h)
-      ctx.save()
-      // the further back, the fainter — 0.30, 0.18, 0.11 …
-      ctx.globalAlpha = 0.3 * Math.pow(0.6, i - 1)
-      ctx.drawImage(scratch, 0, 0)
-      ctx.restore()
-    }
-  }
-
-  // ⚠️ a stroke with no frame belongs to every frame, so it is drawn HERE and never as a ghost —
-  // ghosting it too would darken the background once per onion step
+  // ⚠️ a stroke with no frame belongs to every frame, so it is drawn here with whichever is up
   paintBand(
     ctx,
     ordered(d.strokes.filter((s) => (s.f === undefined || s.f === now) && visible(s))),
@@ -2318,6 +2415,21 @@ export const loopFrames = (d: Drawing): number[] => {
   for (let i = 0; i < n; i++) if (!d.poses?.[String(i)]) out.push(i)
   return out
 }
+
+/** Every frame in order, each for as long as it is held: the whole reel, tick by tick. */
+export const reelTicks = (d: Drawing): number[] =>
+  ticksOf(
+    Array.from({ length: frameCount(d) }, (_, i) => i),
+    d.holds,
+  )
+
+/**
+ * The same for the frames that are the ANIMATION — loopFrames, held.
+ *
+ * ⚠️ ASK `loopFrames(d).length > 1` FIRST. Whether a creature is animated is how many frames it
+ * has and never how long one of them is up — see ticksOf.
+ */
+export const loopTicks = (d: Drawing): number[] => ticksOf(loopFrames(d), d.holds)
 
 /**
  * Which frames the ORDINARY picture may use — `null` for "all of them, no restriction".

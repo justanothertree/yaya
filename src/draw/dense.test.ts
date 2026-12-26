@@ -7,6 +7,7 @@ import {
   readDrawing,
   type Drawing,
   type PackedDrawing,
+  type PackedKept,
   type Stroke,
 } from './strokes'
 
@@ -198,6 +199,58 @@ describe('a body the account sent back that does not add up', () => {
     }
     /* the control: the same body untouched does read */
     expect(readDrawing(good())).not.toBeNull()
+  })
+})
+
+/**
+ * The guide layers, written in a string of their own beside the picture's.
+ *
+ * ⚠️ TWO STRINGS, TWO LISTS OF COLOURS, TWO LISTS OF WORDS, all with the same names one level
+ * apart. The picture here has words and colours of its own so that reading the wrong list would
+ * put the sketch's into it.
+ */
+describe('a drawing with guide layers, as the account keeps it', () => {
+  const kept = () =>
+    ({
+      ...full(),
+      g: {
+        a: [2, 5],
+        n: ['sketch', ''],
+        s: [
+          [11, '00ffcc', 40, 4, 0, 0, 2, 1, 200, 200, 300, 700],
+          [2, 1, 70, 9, 2, 1, 5, -1, 5, 5, 900, 5],
+          [18, 'FFFFFF', 60, 11, 4, 3, 5, 0, 100, 900, 'secret plan'],
+        ],
+      },
+    }) as unknown as PackedKept
+  const good = () => packDense(kept()) as unknown as Record<string, unknown>
+  const guideOf = () => good().g as Record<string, unknown>
+
+  it('gives back both, row for row, and neither’s words in the other', () => {
+    expect(good().v).toBe(6)
+    expect(unpackDense(good())).toStrictEqual(kept())
+    expect(good().x).not.toContain('secret plan')
+    /* a guide with nothing drawn on it yet is still a guide */
+    const bare = { ...kept(), g: { a: [2], s: [] } }
+    const body = packDense(bare) as unknown as Record<string, unknown>
+    expect(unpackDense(body)).toStrictEqual(bare)
+  })
+
+  it('reads as nothing when the guide is cut anywhere at all', () => {
+    const bytes = bytesOf(guideOf().z as string)
+    expect(bytes.length).toBeGreaterThan(30)
+    for (let n = 0; n < bytes.length; n++) {
+      const body = { ...good(), g: { ...guideOf(), z: toZ(bytes.slice(0, n)) } }
+      expect(unpackDense(body), `${n} of ${bytes.length} bytes`).toBeNull()
+    }
+    for (const g of [null, 5, [], {}, { ...guideOf(), c: undefined }, { ...guideOf(), x: [] }])
+      expect(unpackDense({ ...good(), g }), JSON.stringify(g)).toBeNull()
+  })
+
+  it('and one this form cannot write exactly sends the whole thing as it came', () => {
+    const p = kept()
+    ;(p.g!.s as unknown[][])[0][9] = 200.5
+    expect(packDense(p)).toBe(p)
   })
 })
 

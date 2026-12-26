@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { packDrawing, packForAccount, type Drawing, type Stroke } from './strokes'
 import { ACCOUNT_ITEM_BYTES, bodyBytes } from '../library/kept'
 import type { MapDoc } from '../park/mapDoc'
+import { WALK } from './__fixtures__/walk'
 
 /**
  * The two stores that hold what people have actually made.
@@ -157,6 +158,45 @@ describe('the gallery', () => {
     vi.resetModules()
     const again = await theGallery()
     expect(again.gallery().map((a) => a.name)).toEqual(['Persist'])
+  })
+
+  /* ⚠️ through the module's own disk and a fresh copy of it, or this only asks the cache */
+  it('and a picture comes back after a reload with its holds and its guide layers', async () => {
+    const g = await theGallery()
+    expect(g.saveArt(WALK)).not.toBeNull()
+    vi.resetModules()
+    const again = await theGallery()
+    expect(again.gallery()).toHaveLength(1)
+    expect(again.gallery()[0].art).toEqual(WALK)
+  })
+
+  /* ⚠️ the file is your own copy, so it keeps the sketch — and a restore onto an empty browser is
+     exactly when somebody finds out what a backup left behind */
+  it('and so does one put back from a backup file', async () => {
+    ;(await theGallery()).saveArt(WALK)
+    const file = JSON.parse(JSON.stringify((await import('../backup')).makeBackup()))
+    store.clear()
+    vi.resetModules()
+    expect((await import('../backup')).restoreBackup(file).art).toBe(1)
+    expect((await theGallery()).gallery()[0].art).toEqual(WALK)
+  })
+
+  /* ⚠️ a minion is drawn on other people's screens, in the park and on a profile */
+  it('and a minion made from it has the holds and no guide layer at all', async () => {
+    const m = await import('../pets/pets')
+    const pet = m.savePet('Walker', WALK)!
+    expect(pet.art.holds).toEqual({ '0': 3, '2': 2 })
+    expect(pet.art.guide).toBeUndefined()
+    for (const sent of [m.packPet(pet), m.packPetForAccount(pet)])
+      expect(JSON.stringify(sent)).not.toMatch(/secret plan|sketch|horizon/)
+    expect(store.get('pets_v1')).not.toMatch(/secret plan|sketch|horizon/)
+  })
+
+  /* a sketch is not a picture yet: the draft keeps it, and Keep says there is nothing to keep */
+  it('and a page with only a guide layer on it is not a picture to keep', async () => {
+    const g = await theGallery()
+    expect(g.saveArt({ ...WALK, strokes: [] })).toBeNull()
+    expect(g.keepTrouble()).toBe('empty')
   })
 
   /**
@@ -590,6 +630,19 @@ describe('nothing a synced store keeps is bigger than the account takes', () => 
     expect(bodyBytes(packForAccount(lost))).toBeLessThanOrEqual(ACCOUNT_ITEM_BYTES)
     expect(g.saveArt(lost)).not.toBeNull()
     expect(g.keepTrouble()).toBeNull()
+  })
+
+  /* ⚠️ the guide goes to the account with the picture, so it counts towards what the account takes:
+     measured without it, the room says "Kept" and the account says no */
+  it('and counts the guide layers, which go with it', async () => {
+    const g = await theGallery()
+    const half = { ...fat(150, 200), name: 'Traced' }
+    expect(g.saveArt(half), 'the picture alone is not over the line').not.toBeNull()
+    const sketch = fat(200, 200).strokes.map((k) => ({ ...k, l: 1 }))
+    expect(
+      g.saveArt({ ...half, guide: { layers: [1], names: ['sketch'], strokes: sketch } }),
+    ).toBeNull()
+    expect(g.keepTrouble()).toBe('too-big')
   })
 
   it('and keeps one just under it', async () => {

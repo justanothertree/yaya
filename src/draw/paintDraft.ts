@@ -1,5 +1,6 @@
+import { readHolds } from './frames'
 import type { PaintSession } from './session'
-import { MAX_LAYERS, readDrawing, type Drawing } from './strokes'
+import { heldFrames, MAX_LAYERS, readDrawing, type Drawing, type Stroke } from './strokes'
 
 /**
  * Paint's unsaved work, as a draft on this device — what goes in, what comes back, and how the
@@ -33,6 +34,8 @@ export function packPaintDraft(session: PaintSession, minion: boolean): unknown 
     acts: session.acts,
     poses: session.poses,
     spells: session.spells,
+    holds: session.holds,
+    guide: session.guide,
     strokes: session.strokes,
   }
   return { drawing, hidden: session.hidden, ratio: session.ratio ?? null, minion }
@@ -41,12 +44,15 @@ export function packPaintDraft(session: PaintSession, minion: boolean): unknown 
 /**
  * A stored draft back, validated, or null. Null too for a draft with nothing drawn in it: an
  * empty page is not work anybody could lose, and offering to restore one is noise.
+ *
+ * ⚠️ A SKETCH ON A GUIDE LAYER IS SOMETHING DRAWN. The gallery will not keep a page with nothing
+ * else on it, because there is no picture there yet — which makes this the only copy there is.
  */
 export function readPaintDraft(raw: unknown): PaintDraft | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
   const d = readDrawing(o.drawing)
-  if (!d || !d.strokes.length) return null
+  if (!d || !(d.strokes.length || d.guide?.strokes.length)) return null
   const hidden = Array.isArray(o.hidden)
     ? [
         ...new Set(
@@ -73,6 +79,8 @@ export function readPaintDraft(raw: unknown): PaintDraft | null {
       acts: d.acts,
       poses: d.poses,
       spells: d.spells,
+      holds: d.holds,
+      guide: d.guide,
     },
     minion: o.minion === true,
   }
@@ -90,11 +98,24 @@ export function readPaintDraft(raw: unknown): PaintDraft | null {
  * ⚠️ EMPTY MAPS AND MISSING ONES ARE THE SAME, and so are a default 8 fps and none, because the
  * room spells both ways depending on which door the picture came in by — and a picture opened
  * from the gallery must compare equal to itself or it reads as unsaved the moment it opens.
+ *
+ * ⚠️ THE GUIDE LAYERS ARE IN IT, AND SO ARE THE HOLDS THAT COULD BE SAVED. Both are kept with the
+ * picture, so changing one is work somebody could lose. A hold on a frame with nothing on it yet
+ * is not: that frame does not exist until it is drawn on, and no save would write it down.
  */
 export function contentSig(
   s: Pick<
     PaintSession,
-    'strokes' | 'bg' | 'layerNames' | 'fps' | 'hits' | 'acts' | 'poses' | 'spells'
+    | 'strokes'
+    | 'bg'
+    | 'layerNames'
+    | 'fps'
+    | 'hits'
+    | 'acts'
+    | 'poses'
+    | 'spells'
+    | 'holds'
+    | 'guide'
   >,
 ): string {
   const map = (m: Record<string, string> | undefined) =>
@@ -103,28 +124,20 @@ export function contentSig(
       : null
   const names = [...s.layerNames]
   while (names.length && !names[names.length - 1]) names.pop()
+  /**
+   * ⚠️ FIELD BY FIELD, IN A FIXED ORDER, and never the stroke object itself. JSON follows key
+   * order, and readStroke builds its strokes in a different order from the room's own — so the
+   * same picture serialised as an object read as two pictures, and a restored draft or an
+   * opened file could never be "saved". Found by the round-trip test. The defaults are the
+   * room's own readings: no symmetry and no echo are 0, no layer is layer 0, and no frame stays
+   * distinct from frame 0 because it means EVERY frame. The id is left out: it names a stroke
+   * for a call, it is not part of the picture.
+   */
+  const ink = (list: Stroke[]) =>
+    list.map((k) => [k.t, k.c, k.a, k.w, k.k ?? 0, k.e ?? 0, k.l ?? 0, k.f ?? null, k.x ?? '', k.p])
+  const guide = s.guide?.layers.length ? s.guide : null
   return JSON.stringify([
-    /**
-     * ⚠️ FIELD BY FIELD, IN A FIXED ORDER, and never the stroke object itself. JSON follows key
-     * order, and readStroke builds its strokes in a different order from the room's own — so the
-     * same picture serialised as an object read as two pictures, and a restored draft or an
-     * opened file could never be "saved". Found by the round-trip test. The defaults are the
-     * room's own readings: no symmetry and no echo are 0, no layer is layer 0, and no frame stays
-     * distinct from frame 0 because it means EVERY frame. The id is left out: it names a stroke
-     * for a call, it is not part of the picture.
-     */
-    s.strokes.map((k) => [
-      k.t,
-      k.c,
-      k.a,
-      k.w,
-      k.k ?? 0,
-      k.e ?? 0,
-      k.l ?? 0,
-      k.f ?? null,
-      k.x ?? '',
-      k.p,
-    ]),
+    ink(s.strokes),
     s.bg ?? null,
     names,
     s.fps ?? 8,
@@ -132,6 +145,8 @@ export function contentSig(
     map(s.acts),
     map(s.poses),
     map(s.spells),
+    readHolds(s.holds, heldFrames(s)) ?? null,
+    guide && [guide.layers, guide.names, ink(guide.strokes)],
   ])
 }
 

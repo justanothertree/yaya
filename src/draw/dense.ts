@@ -1,4 +1,4 @@
-import type { PackedDrawing } from './strokes'
+import type { PackedDrawing, PackedGuide, PackedKept } from './strokes'
 
 /**
  * A packed drawing with its strokes written as ONE STRING — the form the ACCOUNT keeps.
@@ -35,8 +35,7 @@ import type { PackedDrawing } from './strokes'
  * Colours and words stay outside it as plain JSON: they are text, base64 would grow them by a
  * third, and a colour keeps the letter case it was saved with.
  */
-export type DenseDrawing = Omit<PackedDrawing, 'v' | 's'> & {
-  v: 6
+type DenseRows = {
   /** every stroke's numbers — see the layout above */
   z: string
   /** the colours used, hash-less, in the order first met */
@@ -44,6 +43,20 @@ export type DenseDrawing = Omit<PackedDrawing, 'v' | 's'> & {
   /** the words of the strokes that have any, in stroke order */
   x?: string[]
 }
+
+/**
+ * ⚠️ THE GUIDE LAYERS KEEP THEIR OWN STRING, COLOURS AND WORDS, inside `g`. Written into the
+ * drawing's lists instead, a copy of the site that does not know what a guide is would find
+ * strokes and words it could not account for — and the first word of a sketch would come out as
+ * the first word of the picture.
+ */
+export type DenseGuide = Omit<PackedGuide, 's'> & DenseRows
+
+export type DenseDrawing = Omit<PackedDrawing, 'v' | 's'> &
+  DenseRows & {
+    v: 6
+    g?: DenseGuide
+  }
 
 /** far past anything a drawing holds (coordinates are ±1500); keeps every difference in 32 bits */
 const LIMIT = 2 ** 29
@@ -58,16 +71,9 @@ const toBase64 = (bytes: number[]): string => {
   return btoa(bin)
 }
 
-/**
- * The account's form of a packed drawing.
- *
- * ⚠️ TOTAL: anything it cannot write exactly is handed back as it came. A drawing that went
- * through readDrawing is all whole numbers and always fits this form — but packDrawing does not
- * clamp, and a row holding a fraction or a NaN must not be rounded into a different picture
- * here. The plain form is still a valid body; it is only bigger.
- */
-export function packDense(p: PackedDrawing): DenseDrawing | PackedDrawing {
-  const fixed = p.v === 5 ? 8 : 6
+/** Rows as one string, with `fixed` numbers in front of the points — or null for rows this cannot
+    write exactly. */
+function packRows(rows: unknown[][], fixed: number): DenseRows | null {
   const bytes: number[] = []
   const put = (n: number) => {
     while (n > 127) {
@@ -80,14 +86,14 @@ export function packDense(p: PackedDrawing): DenseDrawing | PackedDrawing {
   const place = new Map<string, number>()
   const words: string[] = []
 
-  for (const row of p.s as unknown[][]) {
+  for (const row of rows) {
     const tail = row[row.length - 1]
     const said = row.length > fixed && typeof tail === 'string' ? tail : undefined
     const points = row.slice(fixed, said === undefined ? row.length : -1)
     const frame = fixed > 7 ? row[7] : -1
     const head = [row[0], row[2], row[3], row[4], row[5], fixed > 6 ? row[6] : 0]
-    if (!head.every((n) => whole(n) && n >= 0) || !whole(frame) || frame < -1) return p
-    if (!points.every(whole)) return p
+    if (!head.every((n) => whole(n) && n >= 0) || !whole(frame) || frame < -1) return null
+    if (!points.every(whole)) return null
 
     const c = row[1]
     let colour: number
@@ -100,7 +106,7 @@ export function packDense(p: PackedDrawing): DenseDrawing | PackedDrawing {
         place.set(c, at)
       }
       colour = at + 2
-    } else return p
+    } else return null
 
     put(head[0] as number)
     put(colour)
@@ -114,15 +120,34 @@ export function packDense(p: PackedDrawing): DenseDrawing | PackedDrawing {
     if (said !== undefined) words.push(said)
   }
 
-  const doc: Record<string, unknown> = { ...p }
-  delete doc.s
   return {
-    ...(doc as Omit<PackedDrawing, 'v' | 's'>),
-    v: 6,
     ...(colours.length ? { c: colours } : {}),
     ...(words.length ? { x: words } : {}),
     z: toBase64(bytes),
   }
+}
+
+/**
+ * The account's form of a packed drawing.
+ *
+ * ⚠️ TOTAL: anything it cannot write exactly is handed back as it came. A drawing that went
+ * through readDrawing is all whole numbers and always fits this form — but packDrawing does not
+ * clamp, and a row holding a fraction or a NaN must not be rounded into a different picture
+ * here. The plain form is still a valid body; it is only bigger.
+ */
+export function packDense(p: PackedKept): DenseDrawing | PackedKept {
+  const rows = packRows(p.s, p.v === 5 ? 8 : 6)
+  /* the guide's rows are the long ones whatever the document's version says — see PackedGuide */
+  const guide = p.g && packRows(p.g.s, 8)
+  if (!rows || guide === null) return p
+  const doc: Record<string, unknown> = { ...p }
+  delete doc.s
+  if (p.g && guide) {
+    const kept: Record<string, unknown> = { ...p.g }
+    delete kept.s
+    doc.g = { ...kept, ...guide }
+  }
+  return { ...(doc as Omit<DenseDrawing, 'v' | 'z' | 'c' | 'x'>), v: 6, ...rows }
 }
 
 /**
@@ -131,8 +156,35 @@ export function packDense(p: PackedDrawing): DenseDrawing | PackedDrawing {
  * ⚠️ NULL FOR ANYTHING THAT DOES NOT ADD UP — a string that is not base64, a number that runs
  * off the end, a colour or a word the lists do not hold. Never a partial picture: a row off the
  * network that read as half a drawing would be adopted as the whole of it under that name.
+ *
+ * ⚠️ AND A GUIDE THAT DOES NOT ADD UP TAKES THE WHOLE ANSWER WITH IT, for the same reason. The
+ * picture would read perfectly well without it, and then the next save would put that back over
+ * the copy that still had the sketch.
  */
 export function unpackDense(o: Record<string, unknown>): Record<string, unknown> | null {
+  const rows = unpackRows(o)
+  if (!rows) return null
+  const doc: Record<string, unknown> = { ...o }
+  delete doc.z
+  delete doc.c
+  delete doc.x
+  if ('g' in o) {
+    const g = o.g
+    if (!g || typeof g !== 'object' || Array.isArray(g)) return null
+    const kept: Record<string, unknown> = { ...g }
+    const read = unpackRows(kept)
+    /* every word has a stroke that says it, or a stroke has gone missing off the end */
+    if (!read || read.said !== (Array.isArray(kept.x) ? kept.x.length : 0)) return null
+    delete kept.z
+    delete kept.c
+    delete kept.x
+    doc.g = { ...kept, s: read.rows }
+  }
+  return { ...doc, v: 5, s: rows.rows }
+}
+
+/** The string back as rows, and how many of its words were used. */
+function unpackRows(o: Record<string, unknown>): { rows: unknown[][]; said: number } | null {
   if (typeof o.z !== 'string') return null
   let bin: string
   try {
@@ -186,10 +238,5 @@ export function unpackDense(o: Record<string, unknown>): Record<string, unknown>
     }
     rows.push(row)
   }
-
-  const doc: Record<string, unknown> = { ...o }
-  delete doc.z
-  delete doc.c
-  delete doc.x
-  return { ...doc, v: 5, s: rows }
+  return { rows, said: word }
 }

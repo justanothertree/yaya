@@ -292,6 +292,86 @@ describe('the morph studio', () => {
     expect(saved).toEqual([])
   })
 
+  /** the line beside Bake, and whether it can be pressed */
+  const bake = () => {
+    const row = document.querySelector('.paint-morph-bake')!
+    const button = row.querySelector('button')!
+    return { says: row.querySelector('[role="status"]')?.textContent, off: button.disabled, button }
+  }
+
+  it('has no Bake where nobody is there to take it, and a counted one where somebody is', () => {
+    stillPlease()
+    const { unmount } = render(<MorphStudio art={drawing(3)} onClose={() => {}} />)
+    expect(document.querySelector('.paint-morph-bake')).toBeNull()
+    unmount()
+    /* three keys and the way back round, six between each — and a frame called "hurt" that no morph
+       has in it, which is still a frame of the drawing and still has to fit */
+    const four = drawing(4, { poses: { '1': 'hurt' } })
+    render(<MorphStudio art={four} onClose={() => {}} onBake={() => null} />)
+    expect(readout()).toBe('1 / 21 · key 1')
+    expect(bake()).toMatchObject({
+      says: 'Makes 22 frames. A drawing holds 60. Undo takes it back.',
+      off: false,
+    })
+  })
+
+  it('will not be pressed past sixty frames, and says what to turn down', () => {
+    stillPlease()
+    render(<MorphStudio art={drawing(3)} onClose={() => {}} onBake={() => null} />)
+    fireEvent.change(dial(/Between/), { target: { value: '19' } })
+    expect(bake()).toMatchObject({
+      says: 'Makes 60 frames. A drawing holds 60. Undo takes it back.',
+      off: false,
+    })
+    fireEvent.change(dial(/Between/), { target: { value: '20' } })
+    expect(bake()).toMatchObject({
+      says: 'That is 63 frames. A drawing holds 60. Use fewer in-betweens.',
+      off: true,
+    })
+  })
+
+  it('hands over the settings you were watching, and says so when it is refused', () => {
+    stillPlease()
+    const asked: unknown[] = []
+    render(
+      <MorphStudio
+        art={drawing(2)}
+        onClose={() => {}}
+        onBake={(how) => {
+          asked.push(how)
+          return 'That would make 4400 lines. A drawing holds 4000. Use fewer in-betweens.'
+        }}
+      />,
+    )
+    fireEvent.change(dial(/Between/), { target: { value: '9' } })
+    fireEvent.change(dial(/Speed/), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('button', { name: '↔ Ping-pong' }))
+    /* the drawing cannot go as fast as the morph can, and finding out afterwards is too late */
+    expect(bake().says).toMatch(/Plays at 24 fps, the most a drawing can\.$/)
+    fireEvent.click(bake().button)
+    expect(asked).toEqual([{ each: 9, mode: 'pingpong', eased: true, fps: 30 }])
+    expect(bake().says).toBe(
+      'That would make 4400 lines. A drawing holds 4000. Use fewer in-betweens.',
+    )
+    /* about those settings, so it goes when they do */
+    fireEvent.change(dial(/Between/), { target: { value: '2' } })
+    expect(bake().says).toMatch(/^Makes \d+ frames\./)
+  })
+
+  it('does not offer to bake an example into your drawing, nor anything while it is switched off', () => {
+    stillPlease()
+    const off = 'Not while drawing together. Stop sharing first.'
+    const { rerender } = render(
+      <MorphStudio art={drawing(1)} onClose={() => {}} onBake={() => null} />,
+    )
+    expect(bake()).toMatchObject({
+      says: 'Examples cannot be baked. Pick your own frames.',
+      off: true,
+    })
+    rerender(<MorphStudio art={drawing(3)} onClose={() => {}} onBake={() => null} bakeOff={off} />)
+    expect(bake()).toMatchObject({ says: off, off: true })
+  })
+
   it('asks for a smaller size when the GIF would be too tall to hold, rather than trying', () => {
     stillPlease()
     /* Phone 9:16 paper, and 20 frames looping with 5 in-betweens each — 120 pictures */

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { frameCount, paintDrawing, readDrawing, type Drawing } from '../draw/strokes'
+import { frameCount, paintDrawing, readDrawing, reelTicks, type Drawing } from '../draw/strokes'
 import { useMotionReduced } from '../ui/useMotion'
 
 /**
@@ -75,14 +75,18 @@ export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
    * checked live rather than once, because the setting can change while the page is open.
    */
   const frames = current ? frameCount(current) : 0
-  const [f, setF] = useState(0)
+  /* which frame is up at each tick: a held one is up for several. ⚠️ `frames` is still what says
+     whether there is anything to play — one frame held for three ticks is a still picture. */
+  const ticks = useMemo(() => (current ? reelTicks(current) : []), [current])
+  const [tick, setTick] = useState(0)
+  const f = ticks[tick] ?? 0
   const frameRef = useRef(0)
   frameRef.current = f
   const still = useMotionReduced()
 
   const plays = cfg.autoplay !== false && !still
   /** back to the first frame when the shuffle moves on, or the next drawing starts mid-stride */
-  useEffect(() => setF(0), [i])
+  useEffect(() => setTick(0), [i])
 
   /**
    * How much of the picture is drawn so far, or null for all of it.
@@ -144,12 +148,12 @@ export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
     const t = window.setInterval(
       () => {
         // ⚠️ same reason as the shuffle above: nobody is watching a background tab
-        if (document.visibilityState === 'visible') setF((n) => (n + 1) % frames)
+        if (document.visibilityState === 'visible') setTick((n) => (n + 1) % ticks.length)
       },
       Math.round(1000 / fps),
     )
     return () => window.clearInterval(t)
-  }, [plays, frames, current?.fps])
+  }, [plays, frames, ticks, current?.fps])
 
   /**
    * ⚠️ Paused while the tab is hidden and when there is only one picture. A timer redrawing a
