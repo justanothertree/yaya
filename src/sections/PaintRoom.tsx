@@ -2780,8 +2780,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const fingers = useRef(new Map<number, { x: number; y: number }>())
   const pinch = useRef<{ gap: number; scale: number; ax: number; ay: number } | null>(null)
   /** which touches are the hand holding a pen — see draw/penAndHand.ts */
-  const hands = useRef<ReturnType<typeof penAndHand>>(undefined)
-  hands.current ??= penAndHand()
+  const palms = useRef<ReturnType<typeof penAndHand>>(undefined)
+  palms.current ??= penAndHand()
 
   const twoOf = () => {
     const it = fingers.current.values()
@@ -2806,7 +2806,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   const onDown = (e: React.PointerEvent) => {
-    const hand = hands.current!
+    const hand = palms.current!
     /* a pen the paper no longer holds has gone, whether or not it said so */
     if (hand.pen !== null && !e.currentTarget.hasPointerCapture(hand.pen)) hand.lost(e.timeStamp)
     const landing = hand.down(e.pointerId, e.pointerType, e.timeStamp)
@@ -3020,7 +3020,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   const onMove = (e: React.PointerEvent) => {
-    if (hands.current!.move(e.pointerId, e.pointerType, e.timeStamp)) return
+    if (palms.current!.move(e.pointerId, e.pointerType, e.timeStamp)) return
     if (fingers.current.has(e.pointerId))
       fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const held = pinch.current
@@ -3143,7 +3143,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
 
   const onUp = (e?: React.PointerEvent) => {
     /* the hand lifting ends nothing: the line is the pen's */
-    if (e && hands.current!.up(e.pointerId, e.timeStamp)) return
+    if (e && palms.current!.up(e.pointerId, e.timeStamp)) return
     if (e) fingers.current.delete(e.pointerId)
     /* the gesture ends when it stops being two fingers, and the one still down must not go on
        to draw — dropGesture already emptied everything onUp below looks at */
