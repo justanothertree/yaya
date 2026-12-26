@@ -2948,14 +2948,14 @@ wrong writes in undo, in Clear and on imported days. Now a save is only the numb
 **Nothing here changes the database, and nothing needs applying.** Each choice below has a default
 already built.
 
-### 63a. An imported total and typed numbers on the same day: open
+### 63a. An imported total and typed numbers on the same day: decided 25 Dec, they add up
 
 Some old days hold one imported total and no exercises. For somebody with an account, typing a
 number on such a day used to say "Entering values below will replace it", and it never did: the
 server's function has no way to take the total off. The page now says what happens: "Numbers typed
-below are added to it." The total goes only when Clear leaves the day empty. **To make typed numbers
-replace the total instead needs a change to `circuit_cell_set`, so a migration and Evan's yes.** For
-a person nobody has claimed, typing still replaces it, as before.
+below are added to it." The total goes only when Clear leaves the day empty. Evan: keep adding to
+the imported total, with no change to the database. For a person nobody has claimed, typing still
+replaces it, as before.
 
 ### 63b. Clear is refused when the day holds something you were not shown: default taken
 
