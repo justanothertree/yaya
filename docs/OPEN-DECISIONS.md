@@ -3479,3 +3479,29 @@ except where one of them says so:
   with the rules above, because the pill was never in the bar there.
 - On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
   Close button with it (320 by 454).
+
+---
+
+## 55. Paint's Gallery menu, the bell, and the pet in the corner (25 Dec 2026)
+
+### 55a. Which side the Gallery menu opens on — default taken
+
+It opens above its button, as before, unless it would not fit there and there is more room below.
+Once open it stays on its side while the page scrolls, until that side has less than 180 pixels left,
+and it is never taller than the room it has. The other choice was to always open below the button,
+which on a desktop is off the bottom of the screen.
+
+### 55b. The bell leaves out the match you are looking at — default taken
+
+A match that is open on screen is not counted and not listed, because its board already says whose
+turn it is. When you leave it, it is counted again only after the list has been read afresh, so the
+bell does not light up about a move you have just made.
+
+What this does not cover: a match opened inside a canvas window rather than at the Lab's own address.
+The bell cannot see that one, so it still counts it.
+
+### 55c. The pet in the corner: checked again, nothing changed
+
+It already steps aside for anything you can press. It was asked again at 1280 and 360 wide, from the
+top to the bottom of Paint, Chat, Circuit and Profile (editing), and at 1280 on the Instrument: it was
+never over a control. It has not been made draggable. Say if you would still like that.

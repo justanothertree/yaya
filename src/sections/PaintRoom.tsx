@@ -164,6 +164,7 @@ import { CAST } from '../park/cast'
 import { ALL_CASTS } from '../park/loadout'
 import { movesOf, reachRuler, stagesOf, type Attack } from '../pets/attack'
 import { AlsoTogether } from '../ui/AlsoTogether'
+import { useMenuRoom } from '../ui/menuRoom'
 import { useVoiceSession } from '../voice/useVoiceSession'
 import { MapMaker } from '../park/MapMaker'
 
@@ -576,6 +577,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const [morphing, setMorphing] = useState<Drawing | null>(null)
   const morphOpener = useRef<HTMLButtonElement>(null)
   const [galleryOpen, setGalleryOpen] = useState(false)
+  const galleryAnchor = useRef<HTMLSpanElement>(null)
   /**
    * The picture the download panel is pointed at — the board, or one out of the gallery.
    *
@@ -585,6 +587,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const [saving, setSaving] = useState<Drawing | null>(null)
   const saved = useSyncExternalStore(subscribeGallery, gallery, gallery)
+  useMenuRoom(galleryOpen, galleryAnchor, '.paint-gallery', saved.length, '.paint-savebar')
   /* which of them the account does not have — written by the sync, read here (library/notKept.ts) */
   const offAccount = useSyncExternalStore(subscribeNotKept, notKept, notKept)
   /**
@@ -4886,10 +4889,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
          * be, so it cannot be a thing the rail makes room for.
          *
          * Anchored to the button that opens it, it costs the layout nothing whether it is up or
-         * down — the same bargain the tool grid makes, and it opens UPWARDS because this row sits
-         * at the bottom of the screen.
+         * down — the same bargain the tool grid makes. It opens UPWARDS while this row sits at the
+         * bottom of the screen, and below the row once the page has scrolled it up: see useMenuRoom.
          */}
-        <span className="paint-gallery-anchor">
+        <span className="paint-gallery-anchor" ref={galleryAnchor}>
           <button
             className={'btn' + (galleryOpen ? ' is-on' : '')}
             aria-expanded={galleryOpen}
