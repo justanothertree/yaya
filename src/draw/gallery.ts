@@ -1,5 +1,5 @@
 import { ACCOUNT_ITEM_BYTES, bodyBytes, keptAt } from '../library/kept'
-import { packDrawing, packForAccount, readDrawing, type Drawing } from './strokes'
+import { packForAccount, packKept, readDrawing, type Drawing } from './strokes'
 
 /**
  * The pictures you have kept.
@@ -121,8 +121,11 @@ export function gallery(): Art[] {
  * ⚠️ AND THE NAME IS NOT STORED, because it never was read. gallery() takes the name off
  * the DRAWING; the copy beside it was a second answer to the same question, free to disagree
  * and never consulted.
+ *
+ * ⚠️ packKept, NOT packDrawing: this is your own copy, so it keeps your guide layers. Everything
+ * that hands one of these on to somebody else packs it again, with the one that leaves them out.
  */
-const onDisk = (a: Art) => ({ id: a.id, at: a.at, art: packDrawing(a.art) })
+const onDisk = (a: Art) => ({ id: a.id, at: a.at, art: packKept(a.art) })
 
 /**
  * Whether the last write actually reached the disk.

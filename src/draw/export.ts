@@ -1,3 +1,4 @@
+import { holdOf } from './frames'
 import { GifEncoder } from './gif'
 import { frameCount, paintDrawing, type Drawing } from './strokes'
 import { gifDelays, morphPicture, MORPH_MOST, type MorphKeys, type MorphStep } from './tween'
@@ -128,14 +129,20 @@ export type Motion = {
   min: number
   max: number
   unit: 'frames' | 'strokes'
-  /** hundredths of a second each image is held for */
-  delay: number
+  /**
+   * Hundredths of a second each image stays up, one for every image.
+   *
+   * ⚠️ A LIST, NOT ONE NUMBER, because a frame can be held. It is still one image in the file
+   * however long it is held for: the hold is the delay, not the picture over again.
+   */
+  delays: number[]
 }
 
 const MAX_STEPS = 48
 const HOLD = 140 // hundredths of a second to sit on the finished picture
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 const tenth = (v: number) => Math.round(v * 10) / 10
+const lasting = (delays: number[]) => tenth(delays.reduce((n, d) => n + d, 0) / 100)
 
 /**
  * What a GIF of this would be, worked out before making one — so the panel can say what it is
@@ -163,6 +170,7 @@ export function motionOf(d: Drawing, kind: MotionKind, speed?: number): Motion |
     const max = 24
     const s = clamp(Math.round(speed ?? d.fps ?? 8), min, max)
     const delay = Math.max(2, Math.round(100 / s))
+    const delays = Array.from({ length: frames }, (_, i) => delay * holdOf(d.holds, i))
     return {
       kind,
       steps: frames,
@@ -170,8 +178,8 @@ export function motionOf(d: Drawing, kind: MotionKind, speed?: number): Motion |
       min,
       max,
       unit: 'frames',
-      delay,
-      seconds: tenth((frames * delay) / 100),
+      delays,
+      seconds: lasting(delays),
     }
   }
   const n = d.strokes.length
@@ -191,6 +199,7 @@ export function motionOf(d: Drawing, kind: MotionKind, speed?: number): Motion |
      growing the file, so the speed asked for is still the speed it plays at. 2 is GIF's own
      floor — a shorter delay is treated as 10 by most viewers, which would be slower, not faster. */
   const delay = clamp(Math.round(((n / s) * 100) / steps), 2, 200)
+  const delays = Array.from({ length: steps }, (_, i) => delay + (i === steps - 1 ? HOLD : 0))
   return {
     kind,
     steps,
@@ -198,8 +207,8 @@ export function motionOf(d: Drawing, kind: MotionKind, speed?: number): Motion |
     min,
     max,
     unit: 'strokes',
-    delay,
-    seconds: tenth((steps * delay + HOLD) / 100),
+    delays,
+    seconds: lasting(delays),
   }
 }
 
@@ -239,11 +248,7 @@ export async function motionGifOf(
     /* ⚠️ Opaque, always. GIF's one transparent index means "leave what was underneath", which
        cannot express an eraser — and a picture being drawn is the one thing that erases. */
     paper(ctx, d, w, h, '#ffffff')
-    const last = i === plan.steps - 1
-    enc.add(
-      ctx.getImageData(0, 0, w, h).data,
-      plan.delay + (last && plan.kind === 'timelapse' ? HOLD : 0),
-    )
+    enc.add(ctx.getImageData(0, 0, w, h).data, plan.delays[i])
     onStep?.(i + 1, plan.steps)
     await new Promise((r) => setTimeout(r, 0))
   }

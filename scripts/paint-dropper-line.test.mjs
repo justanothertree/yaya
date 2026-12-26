@@ -106,6 +106,58 @@ describe("the armed dropper's line", () => {
   })
 })
 
+/**
+ * The line under "Guide layer", which went wrong the same way and in the same layout.
+ *
+ * ⚠️ IT WAS PUT AFTER THE LAYER ROW, where the panel's order is what places it: above the row in the
+ * rail, so pressing the switch moved it down a line, and nowhere at all in full screen. What that
+ * line says is that the layer is left out of what you save. The rule is the dropper's rule, so it is
+ * held here rather than in a second file that would have to agree with this one.
+ */
+describe('the line under Guide layer', () => {
+  const ROW = ELEMENTS.filter(
+    (el) => tagOf(el) === 'div' && attrOf(el, 'className') === '"paint-row paint-select"',
+  )
+  const SWITCH = ELEMENTS.filter(
+    (el) => tagOf(el) === 'button' && attrOf(el, 'onClick') === '{toggleGuide}',
+  )
+  const SAYS = ELEMENTS.filter(
+    (el) => tagOf(el) === 'p' && /You see a guide layer while you draw/.test(el.getText(tree)),
+  )
+
+  it('is one line and one switch, in the layer row, the line after the switch', () => {
+    expect([SWITCH.length, SAYS.length]).toEqual([1, 1])
+    const row = boxOf(SWITCH[0])
+    expect(ROW, `${where(SWITCH[0])} — the switch lives in the layer row`).toContain(row)
+    expect(
+      boxOf(SAYS[0]) === row,
+      `${where(SAYS[0])} — beside the row it is ordered against it, above the switch in the rail`,
+    ).toBe(true)
+    expect(SAYS[0].getStart(tree)).toBeGreaterThan(SWITCH[0].getEnd())
+  })
+
+  /* ⚠️ the switch writes "guide" on the chip before it, and with one layer that wider chip pushed
+     "+ layer" to where the switch had been: a second press, to change your mind, added a layer */
+  it('and nothing the switch writes on a chip can move the switch', () => {
+    const add = ELEMENTS.filter(
+      (el) => tagOf(el) === 'button' && attrOf(el, 'onClick') === '{addLayer}',
+    )
+    const breaks = ELEMENTS.filter((el) => attrOf(el, 'className') === '"paint-line-break"')
+    const chips = ELEMENTS.filter((el) => attrOf(el, 'className') === '"paint-layer-tag"')
+    expect([add.length, breaks.length, chips.length]).toEqual([1, 1, 1])
+    expect([boxOf(add[0]), boxOf(breaks[0])]).toEqual([ROW[0], ROW[0]])
+    const order = [chips[0], breaks[0], add[0], SWITCH[0]].map((el) => el.getStart(tree))
+    expect(order, 'the chips, the break, then the two buttons').toEqual(
+      [...order].sort((a, b) => a - b),
+    )
+    expect(CSS).toMatch(/\.paint-line-break\s*\{[^}]*flex:\s*0 0 100%/)
+  })
+
+  it('is a note, which is what full screen brings back inside a row', () => {
+    expect(attrOf(SAYS[0], 'className')).toMatch(/(^|[\s"'])paint-note(?=[\s"']|$)/)
+  })
+})
+
 /** split at a character, but never inside (…) or […] — `:not(a, b)` is one selector */
 function splitTop(text, at) {
   const out = []
@@ -155,7 +207,7 @@ const DISPLAYS = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) => {
     .map((s) => ({ selector: s.trim().replace(/\s+/g, ' '), value }))
 })
 
-const ROW_CLASS = /\.paint-(?:row|draw)(?![\w-])/
+const ROW_CLASS = /\.paint-(?:row|draw|select)(?![\w-])/
 /**
  * Whether an `order` rule can reach the line or the button inside the colour row: a rule about
  * the dropper itself, one about anything INSIDE a row, or one about a note that is not limited to

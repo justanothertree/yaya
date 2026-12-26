@@ -491,7 +491,13 @@ export function PetsRoom({ onControlChange }: { onControlChange?: (on: boolean) 
                     title={`Open ${chosen.name}'s drawing in Paint`}
                     onClick={() => {
                       paintSession.keep(
-                        sessionOf(chosen.name, chosen.art),
+                        /* the gallery's copy only for its guide layers — see sessionOf */
+                        sessionOf(
+                          chosen.name,
+                          chosen.art,
+                          drawings.find((a) => a.name.toLowerCase() === chosen.name.toLowerCase())
+                            ?.art,
+                        ),
                         /* a kept creature, so Paint does not read it as unsaved work */
                         { saved: true },
                       )

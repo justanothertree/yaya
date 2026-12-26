@@ -10,12 +10,13 @@ import {
   sizeOf,
   stillOf,
 } from './export'
+import { packShot } from './shot'
 import { frameCount, type Drawing } from './strokes'
 
 /**
  * Take the picture away with you.
  *
- * ⚠️ THREE THINGS, NAMED AFTER WHAT THEY ARE. The two moving ones used to share a button
+ * ⚠️ FOUR THINGS, NAMED AFTER WHAT THEY ARE. The two moving ones used to share a button
  * called "Animation" and the drawing decided which you got — so on a flat picture that button
  * made a replay, and the frames export was unreachable and looked absent. It was reported as
  * missing. The right answer for a given drawing is still obvious, but which one you are getting
@@ -32,8 +33,13 @@ import { frameCount, type Drawing } from './strokes'
  * ⚠️ THE RESULT IS SHOWN, NOT JUST REPORTED. A GIF is a thing with a speed and a size, and
  * "saved 6 KB" tells you neither. Playing it back in the panel is the only honest confirmation —
  * and it is the same file the browser just wrote, held by its own object URL until this closes.
+ *
+ * ⚠️ AND A SHOT FILE IS THE ONE THAT IS NOT A PICTURE. The other three are what the drawing looks
+ * like; this is the drawing, to open again here or on somebody else's Paint. So it has no size to
+ * choose, no speed and nothing to play back, and every "not a still, so a GIF" in this file has to
+ * leave it out — see shot.ts.
  */
-type Kind = 'still' | 'timelapse' | 'frames'
+type Kind = 'still' | 'timelapse' | 'frames' | 'shot'
 
 /* a six-frame animation at its own speed comes out at exactly 1.0, which read as "1 seconds" */
 const secs = (n: number) => (n === 1 ? '1 second' : `${n} seconds`)
@@ -43,6 +49,8 @@ export function SaveArt({ art, onClose }: { art: Drawing; onClose: () => void })
   const [width, setWidth] = useState<number | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [made, setMade] = useState<{ url: string; name: string; bytes: number } | null>(null)
+  /** why a shot file could not be made of this drawing, in the line under the button */
+  const [refused, setRefused] = useState<string | null>(null)
   /** null means "whatever this drawing's own answer is" — see motionOf */
   const [speed, setSpeed] = useState<number | null>(null)
 
@@ -51,18 +59,20 @@ export function SaveArt({ art, onClose }: { art: Drawing; onClose: () => void })
   const motion = kind === 'timelapse' ? replay : kind === 'frames' ? anim : null
   /* only to explain a disabled button — motionOf already decides what is possible */
   const frames = useMemo(() => frameCount(art), [art])
+  const moving = kind === 'timelapse' || kind === 'frames'
   const widths = kind === 'still' ? STILL_WIDTHS : MOTION_WIDTHS
   const px = width ?? widths[1][1]
   const shape = sizeOf(art, px)
 
   /* ⚠️ the object URL holds the whole file in memory; the preview owns this one and lets go of it
      when the panel closes or makes another */
-  useEffect(() => () => void (made && URL.revokeObjectURL(made.url)), [made])
+  useEffect(() => () => void (made?.url && URL.revokeObjectURL(made.url)), [made])
 
   /* pointed at a different picture that cannot do what was selected — the choice cannot stay */
   useEffect(() => {
-    if (kind !== 'still' && !motion) setKind('still')
-  }, [motion, kind])
+    if (moving && !motion) setKind('still')
+  }, [motion, moving])
+  useEffect(() => setRefused(null), [art, kind])
 
   /**
    * ⚠️ BOTH RESET WHEN THE KIND CHANGES, for different reasons. The widths are two different
@@ -82,8 +92,18 @@ export function SaveArt({ art, onClose }: { art: Drawing; onClose: () => void })
   useEffect(() => setSpeed(null), [art])
 
   const run = async () => {
-    setBusy(kind === 'still' ? 'Drawing it…' : 'Starting…')
     setMade(null)
+    if (kind === 'shot') {
+      const shot = packShot(art)
+      setRefused('why' in shot ? shot.why : null)
+      if ('why' in shot) return
+      const file = new Blob([shot.text], { type: 'application/json' })
+      const name = fileNameFor(art, 'json')
+      save(file, name)
+      setMade({ url: '', name, bytes: file.size })
+      return
+    }
+    setBusy(kind === 'still' ? 'Drawing it…' : 'Starting…')
     try {
       const blob =
         kind === 'still'
@@ -160,10 +180,22 @@ export function SaveArt({ art, onClose }: { art: Drawing; onClose: () => void })
         >
           🎞 Animation
         </button>
+        <button
+          className={'btn' + (kind === 'shot' ? ' is-on' : '')}
+          aria-pressed={kind === 'shot'}
+          onClick={() => pick('shot')}
+        >
+          Shot file
+        </button>
       </div>
 
       <p className="muted paint-save-what">
-        {kind === 'still' ? (
+        {kind === 'shot' ? (
+          <>
+            Every frame, layer and hold, as a .json file you can open here again. Guide layers are
+            left out.
+          </>
+        ) : kind === 'still' ? (
           <>
             A PNG of the finished picture, {shape.w}×{shape.h}.
             {!art.bg && ' The paper is transparent, so it will sit on any background.'}
@@ -179,13 +211,13 @@ export function SaveArt({ art, onClose }: { art: Drawing; onClose: () => void })
             {secs(replay.seconds)}, and it loops.
           </>
         ) : null}
-        {kind !== 'still' && !art.bg && ' A GIF cannot be transparent, so the paper will be white.'}
+        {moving && !art.bg && ' A GIF cannot be transparent, so the paper will be white.'}
       </p>
 
       {/* ⚠️ Right under the sentence it changes. Dragging it rewrites the "about N seconds"
           above, which is the only readout that means anything — "12 strokes a second" is a number
           you have to imagine, and "about 3.4 seconds" is one you can picture. */}
-      {kind !== 'still' && motion && (
+      {motion && (
         <label className="appearance-slider paint-save-speed">
           <span className="muted">
             {motion.unit === 'frames' ? 'Frames a second' : 'Strokes a second'}
@@ -202,18 +234,20 @@ export function SaveArt({ art, onClose }: { art: Drawing; onClose: () => void })
         </label>
       )}
 
-      <div className="paint-save-sizes">
-        {widths.map(([label, w]) => (
-          <button
-            key={w}
-            className={'btn' + (px === w ? ' is-on' : '')}
-            aria-pressed={px === w}
-            onClick={() => setWidth(w)}
-          >
-            {label} · {w}px
-          </button>
-        ))}
-      </div>
+      {kind !== 'shot' && (
+        <div className="paint-save-sizes">
+          {widths.map(([label, w]) => (
+            <button
+              key={w}
+              className={'btn' + (px === w ? ' is-on' : '')}
+              aria-pressed={px === w}
+              onClick={() => setWidth(w)}
+            >
+              {label} · {w}px
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* ⚠️ ITS OWN LINE. In the row with the sizes it was a fourth chip that happened to do
           something — same shape, same weight, one press apart from three buttons that only choose.
@@ -222,13 +256,18 @@ export function SaveArt({ art, onClose }: { art: Drawing; onClose: () => void })
         <button className="btn" onClick={() => void run()} disabled={!!busy}>
           {busy ?? '⤓ Save the file'}
         </button>
+        {refused && (
+          <span className="muted" role="status">
+            {refused}
+          </span>
+        )}
       </div>
 
       {made && (
         <div className="paint-save-made">
           {/* ⚠️ Not decoration. This is the file, played by the browser's own decoder — if it were
               going to arrive broken or upside down, this is where that shows. */}
-          <img src={made.url} alt={`${art.name} as it was saved`} />
+          {made.url && <img src={made.url} alt={`${art.name} as it was saved`} />}
           <span className="muted">
             Saved <strong>{made.name}</strong> · {sizeLabel(made.bytes)}
           </span>

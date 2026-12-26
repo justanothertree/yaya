@@ -12694,7 +12694,8 @@ a.cz-msg-author:focus-visible {
 /* ⚠️ EXCEPT THE ARMED DROPPER'S LINE, which is read while drawing. Fullscreen keeps the tools,
    and a touch screen shows no `copy` cursor, so this line is the only thing saying the next tap on
    the picture takes a colour rather than painting one. It lives in the colour row (see
-   PaintRoom), so a note inside a row is the one this brings back. */
+   PaintRoom), so a note inside a row is what this brings back — which is the line under Guide layer
+   and the one in the frame bar as well: each is about the button beside it. */
 .paint-wrap:fullscreen .paint-row > .paint-note,
 .paint-wrap.is-full .paint-row > .paint-note {
   display: block;
@@ -13170,6 +13171,58 @@ a.cz-msg-author:focus-visible {
   margin-right: auto;
   flex: 0 0 auto;
   white-space: nowrap;
+}
+/* ⚠️ THE COUNT GIVES WAY ON A PHONE, NOT THE NAME. "+ Layer" is a fourth button in a row that may
+   not wrap (see the note above), and at 360 something has to pay for it. How many strokes a picture
+   has is the one thing here nobody chooses a picture by.
+   ⚠️ AND THE BUTTONS GIVE UP SOME PADDING, because the count alone was not enough: added up from
+   the sizes in this file, the name came to about thirty pixels of a 360px phone, which is "ey…".
+   The floor on the name is in pixels, since the root size is fluid, and so is the one on ⤓ and ✕,
+   which would be under the 24px a thumb needs without it. */
+@media (max-width: 40rem) {
+  .paint-gallery-list li {
+    gap: 0.3rem;
+  }
+  .paint-gallery-list li > .paint-gallery-meta {
+    display: none;
+  }
+  .paint-gallery-list li > .btn {
+    min-width: 28px;
+    padding-inline: 6px;
+  }
+  .paint-gallery-list li > .paint-gallery-name {
+    min-width: 48px;
+  }
+}
+/* ⚠️ :where(), SO IT ASKS FOR NOTHING BUT A FLOOR. The row these sit in cuts a button's padding to
+   2px, which leaves it 21px tall under a mouse, and gives it 40 under a thumb. Named outright this
+   would beat the second of those as well as the first. */
+:where(.paint-gallery-list li, .paint-shot-open) > .btn {
+  min-height: 24px;
+}
+/* opening a shot file, under the list, and what came of it */
+.paint-shot-open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding-top: 0.5rem;
+  font-size: 0.78rem;
+}
+/* a label and not a button, so nothing puts its words in the middle of it but this */
+.paint-shot-open > .btn {
+  display: inline-flex;
+  align-items: center;
+}
+.paint-shot-open > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* the file input is what takes the keyboard and it is out of sight, so the ring goes on the label
+   that stands for it */
+.paint-shot-open .btn:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 /* which of these the account does not have: a sentence, so it wraps where the rows do not.
    ⚠️ AND IT BREAKS INSIDE A NAME. The rows ellipsize a long name on purpose; this line repeats
@@ -14619,13 +14672,31 @@ a.cz-msg-author:focus-visible {
 }
 /**
  * ⚠️ TALL ENOUGH TO PUT A THUMB ON. A range input is about 16px high by default, which is well
- * under the 24×24 WCAG 2.5.8 bar the audit holds everything else to — and these two live in the
+ * under the 24×24 WCAG 2.5.8 bar the audit holds everything else to — and these live in the
  * frames row, which is a row you use while drawing on a phone. The track stays as thin as it
  * looks; the padding is what the finger gets.
  */
 .paint-onion input[type='range'] {
   width: 4.5rem;
   min-height: 24px;
+}
+/* the colour the ghosts on that side are painted in, set inline from the same sum that paints them */
+.paint-onion-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+/* what comes after it in a wrapping row starts a line, whatever was before it */
+.paint-line-break {
+  flex: 0 0 100%;
+  height: 0;
+}
+/* "guide", after the name on a guide layer's chip */
+.paint-layer-tag {
+  font-size: 0.68rem;
+  color: var(--muted);
+  padding-left: 0.3rem;
 }
 
 /* the art mode's drawing picker — see AudioVisualizer */
@@ -17992,7 +18063,8 @@ a.cz-msg-author:focus-visible {
 .paint-morph-play,
 .paint-morph-modes,
 .paint-morph-dials,
-.paint-morph-save {
+.paint-morph-save,
+.paint-morph-bake {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

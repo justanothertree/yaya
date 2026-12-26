@@ -8,8 +8,9 @@ import {
   save,
   sizeLabel,
 } from './export'
+import { bakeCount, DRAWING_FPS_MOST, type BakeHow } from './morphBake'
 import { MORPH_PRESETS } from './morphPresets'
-import { loopFrames, paintDrawing, type Drawing } from './strokes'
+import { loopFrames, MAX_FRAMES, paintDrawing, type Drawing } from './strokes'
 import {
   BETWEEN_MIN,
   MORPH_FPS_MAX,
@@ -27,10 +28,12 @@ import { motionReduced } from '../ui/motion'
 /**
  * The morph studio: the frames you drew, with the pictures between them made for you.
  *
- * ⚠️ IT TAKES THE ROOM OVER, LIKE THE MAP MAKER, AND HANDS IT BACK UNCHANGED. Everything here is a
- * preview of strokes the tween makes; nothing is written into the drawing, so there is nothing to
- * undo and nothing for a friend drawing with you to receive. Closing it puts you back exactly where
- * you were. Whether the in-betweens should ever become real frames is §40 in OPEN-DECISIONS.
+ * ⚠️ IT TAKES THE ROOM OVER, LIKE THE MAP MAKER, AND HANDS IT BACK UNCHANGED — until Bake to frames
+ * is pressed. Everything else here is a preview of strokes the tween makes; nothing is written into
+ * the drawing, so there is nothing to undo and nothing for a friend drawing with you to receive.
+ * Closing it puts you back exactly where you were. Bake is the one way out that changes the page,
+ * and it is the ROOM that does it (onBake), because the undo step, the strokes' names and the reel
+ * are all the room's: see morphBake.ts for what it makes and what it refuses.
  *
  * ⚠️ ITS OWN CANVAS, NOT THE BOARD. The board is the drawing and the room repaints it on its own
  * schedule; a preview painting into it would be a second writer to the one surface the room
@@ -49,7 +52,19 @@ type Source = 'frames' | string
 /** Width over height, kept to a shape a screen can show — as sizeOf in export.ts does. */
 const shapeOf = (ratio: number) => (ratio > 0.05 && ratio < 20 ? ratio : 1)
 
-export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => void }) {
+type BakeProps = {
+  /** Put the morph into the drawing. A sentence when it will not go, or null when it is done. */
+  onBake?: (how: BakeHow) => string | null
+  /** Why it cannot be pressed at all just now, when there is a reason. */
+  bakeOff?: string
+}
+
+export function MorphStudio({
+  art,
+  onClose,
+  onBake,
+  bakeOff,
+}: { art: Drawing; onClose: () => void } & BakeProps) {
   const frames = useMemo(() => loopFrames(art), [art])
   const own = frames.length >= 2
   const [source, setSource] = useState<Source>(own ? 'frames' : MORPH_PRESETS[0].id)
@@ -142,11 +157,15 @@ export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => voi
     paintDrawing(ctx, picture, w, h)
   }, [picture, stageWidth, base.ratio])
 
+  /* what the bake said when it would not go, about the settings it was asked with */
+  const [bakeSaid, setBakeSaid] = useState<string | null>(null)
+
   /* a made file belongs to the settings it was made with; change one and it is not that file —
      so "Saved, 412 KB." goes too, and the line that says how long a lap is comes back */
   useEffect(() => {
     setTrouble(null)
     setMade(null)
+    setBakeSaid(null)
   }, [source, mode, each, fps, eased, width])
   useEffect(() => () => void (made && URL.revokeObjectURL(made.url)), [made])
 
@@ -219,6 +238,22 @@ export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => voi
       if (alive.current) setBusy(null)
     }
   }
+
+  /**
+   * What Bake would do, or why it will not, said beside the button before it is pressed.
+   *
+   * ⚠️ THE COUNT IS THE DRAWING'S AND NOT THE PREVIEW'S. A frame named "hurt" is never in the
+   * morph, and it is still a frame, so it follows the reel and takes one of the sixty.
+   */
+  const how: BakeHow = { each, mode, eased, fps }
+  const bakes = usePreset ? 0 : bakeCount(art, how)
+  const bakeStop =
+    bakeOff ??
+    (usePreset
+      ? 'Examples cannot be baked. Pick your own frames.'
+      : bakes > MAX_FRAMES
+        ? `That is ${bakes} frames. A drawing holds ${MAX_FRAMES}. Use fewer in-betweens.`
+        : null)
 
   const key = step && step.t === 0 ? step.from + 1 : null
   const shape = shapeOf(base.ratio)
@@ -374,6 +409,30 @@ export function MorphStudio({ art, onClose }: { art: Drawing; onClose: () => voi
                   : `${count} pictures, ${seconds} seconds a lap.`)}
         </span>
       </div>
+      {/* ⚠️ UNDER THE GIF AND NOT BESIDE IT. One makes a file and leaves the drawing alone; this
+          replaces the drawing's frames, so the sentence that says so sits on the same line. */}
+      {onBake && (
+        <div className="paint-morph-bake">
+          <button
+            className="btn"
+            onClick={() => {
+              setPlaying(false)
+              setBakeSaid(onBake(how))
+            }}
+            disabled={!!busy || !!bakeStop}
+          >
+            Bake to frames
+          </button>
+          <span className="muted paint-morph-says" role="status">
+            {bakeStop ??
+              bakeSaid ??
+              `Makes ${bakes} frames. A drawing holds ${MAX_FRAMES}. Undo takes it back.` +
+                (fps > DRAWING_FPS_MOST
+                  ? ` Plays at ${DRAWING_FPS_MOST} fps, the most a drawing can.`
+                  : '')}
+          </span>
+        </div>
+      )}
       {made && (
         <div className="paint-save-made">
           {/* the file itself, played by the browser's own decoder — see SaveArt */}

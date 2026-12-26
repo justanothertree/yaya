@@ -3479,3 +3479,130 @@ except where one of them says so:
   with the rules above, because the pill was never in the bar there.
 - On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
   Close button with it (320 by 454).
+
+---
+
+## 60. Paint: frames, holds, guide layers, baking and shot files (25 Dec 2026)
+
+This is on the branch feat/paint-animation-tools and is not live. It adds + Blank frame and
+Duplicate frame, a Hold for each frame, an onion skin in two colours, a guide layer, "Bake to
+frames" in the morph studio, "+ Layer" in the gallery, and shot files. Each choice below has a
+default already built.
+
+### 60a. Where a new frame goes — default taken
+
+A new frame goes straight after the one you are on, and the later frames move along by one. The
+old button always put it at the end. The end is a small change if you prefer it.
+
+### 60b. Duplicate frame does not turn on Select — default taken
+
+Whatever you were holding stays in your hand: the brush, its size and its colour. If Select was
+already on, the copy is picked up and ready to move. The old "+ frame" always turned Select on, and
+"⧉ From last" still does.
+
+### 60c. A friend drawing with you sees your guide layer — default taken
+
+They see it as a guide, and it is left out of what they save too. The alternative is to keep it on
+your screen only, and then "follow my sketch" means nothing to them.
+
+### 60d. A backup file keeps your guide layers — default taken
+
+A backup is your own copy, so losing the sketch when you put it back would be losing work. Pictures,
+GIFs, minions, your profile and shot files never have it. The alternative is to leave it out of
+backups as well.
+
+### 60e. Baking a morph clears the holds — default taken
+
+The baked frames then play exactly like the preview you were watching. The alternative is to keep
+each hold on the frame you drew, and the result would not match the preview.
+
+### 60f. An animation brought in with "+ Layer" starts on the frame you are on — default taken
+
+Its first frame lands where you are and the rest follow. With Frames closed, only its first frame
+comes in, and it shows on every frame. The alternative is always starting at frame 1.
+
+### 60g. A shot file opens whole or not at all — default taken
+
+If any part of the file is wrong or unknown, nothing opens and you are told so. The alternative is
+to open what can be read, and you would have a drawing with pieces missing and no way to know which.
+
+### 60h. Baking and "+ Layer" are off while drawing together — default taken
+
+A friend's screen takes about twenty changes a second and drops the rest, so most of a bake would
+never reach them. Both buttons say why. Allowing it needs a slower way of sending first, which is a
+separate piece of work.
+
+### 60i. A blank frame at the end is not saved — default taken
+
+You can add one, step away and come back to it, but if you leave it empty it goes when you close
+Frames. Holding the last frame for longer gives the same pause and is saved. A frame with only a guide
+layer on it is saved in your own copies, along with its hold, and is not a frame of anything you
+share. The alternative is to save empty frames, which needs a change to how drawings are stored.
+
+### 60j. An old tab can drop the new parts — default taken
+
+If the site has been open in a tab since before this ships and a picture is kept in that tab, the
+holds and guide layers in that browser's gallery are dropped. The drawings are safe, and reloading
+the tab ends it. The alternative is to store the new parts apart from the picture, where the two
+could disagree.
+
+### 60k. Baking is the follow-up offered in 40a — default taken
+
+40a asked whether a morph should be able to become real frames, and "Bake to frames" is that. It
+refuses past 60 frames, past 4,000 lines or past what an account can keep, and one Undo takes all of
+it back. The alternative is to leave the morph as a preview and a GIF only.
+
+### 60l. A download has the drawing's name — default taken
+
+Pictures, GIFs and shot files saved from the Paint board are now named after the drawing once it has
+a name. They were always called "drawing" before, except from the gallery. The alternative is to
+name only shot files that way.
+
+### 60m. Duplicate frame stays on while drawing together — default taken
+
+On a frame with more than twenty lines, some of the copy can be missing on a friend's screen. The
+old "+ frame" does the same on the live site now, so it was left on. The alternative is to switch it
+off while drawing together, as baking is.
+
+### 60n. Undo takes back your own changes and leaves your friend's — default taken
+
+If a friend marks a guide layer, sets a hold, or adds, renames or moves a layer, your next Undo leaves
+that as it is. If you delete a layer and undo it, it goes back in the same place on both screens. The
+one thing that does not come back on their screen is their own lines on a layer you deleted, because a
+page can only send its own person's lines. The alternative is for Undo to put the whole page back as
+it was, which also takes back whatever they did in between.
+
+### 60o. Your lines on a layer a friend deletes come back with your Undo — default taken
+
+They delete a layer you had drawn on, and it goes from both screens. If you then press Undo, the layer
+comes back with your lines on it and without theirs. The alternative is that a layer a friend deletes
+is gone from your Undo as well.
+
+### 60p. How heavy a shot file may be — default taken
+
+A small file can ask for a lot of drawing: one line at twelve-fold symmetry with five echoes is
+seventy-two lines, and a Comet draws eleven pieces for every point. A shot is refused past 600,000
+pieces or 300 fills, and it says so, both when you save one and when you open one. An ordinary drawing
+is nowhere near it. About eighty lines of a hundred points, with symmetry and echo both at their
+highest, reaches it, and so do about five Comets. It was timed on a good desktop: the heaviest file
+let through paints in two to eight seconds, or about fifteen with the widest Ember, Fur or Vine. A
+phone will be slower. The alternative is a higher limit, and a slower page for whoever opens the file.
+
+### 60q. "Make a minion" on a page that is only a sketch — default taken
+
+It asks you to draw the body and puts you on an empty layer, or adds one called "body" if there is
+none. A guide layer is never the body, because it is not in the minion. The alternative is to ask you
+to make the layer yourself.
+
+### Known limits
+
+- The fill bucket and "Copy a colour" do not see a guide layer. A fill goes straight through a sketch,
+  and copying a colour from one gives the picture under it.
+- On a page that is already full (24 layers or 60 frames), an Undo while drawing together can leave a
+  friend's layers in a different order from yours.
+
+### Not checked
+
+It has been used in a browser at phone and desktop width, and with two pages drawing together on one
+machine. It has not been tried in Firefox or Safari, on a real phone, or in a real call between two
+members.

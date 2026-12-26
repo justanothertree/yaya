@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { makeDrafts, memoryBackend } from '../drafts/drafts'
 import { contentSig, EMPTY_SIG, offerFor, packPaintDraft, readPaintDraft } from './paintDraft'
+import { joinGuides, splitGuides } from './guides'
 import type { PaintSession } from './session'
-import type { Stroke } from './strokes'
+import { packForAccount, packKept, readDrawing, type Stroke } from './strokes'
+import { WALK } from './__fixtures__/walk'
 
 /**
  * A Paint draft, round-tripped through a reload.
@@ -42,6 +44,12 @@ const MINION: PaintSession = {
   acts: { '1': 'wing' },
   poses: { '2': 'tell' },
   spells: { '1': 'bolt' },
+  holds: { '0': 4, '2': 7 },
+  guide: {
+    layers: [2],
+    names: ['sketch'],
+    strokes: [stroke({ t: 'nib', c: '#00ffcc', l: 2, f: 1, x: 'follow this' })],
+  },
 }
 
 describe('a minion drawn, a reload, and the minion back', () => {
@@ -63,6 +71,8 @@ describe('a minion drawn, a reload, and the minion back', () => {
     expect(s.acts).toEqual({ '1': 'wing' })
     expect(s.poses).toEqual({ '2': 'tell' })
     expect(s.spells).toEqual({ '1': 'bolt' })
+    expect(s.holds).toEqual({ '0': 4, '2': 7 })
+    expect(s.guide).toEqual(MINION.guide)
     expect(contentSig(s)).toBe(contentSig(MINION))
   })
 
@@ -78,7 +88,17 @@ describe('a minion drawn, a reload, and the minion back', () => {
   })
 
   it('an empty page is not offered — there is nothing to lose', () => {
-    expect(readPaintDraft(packPaintDraft({ ...MINION, strokes: [] }, true))).toBeNull()
+    const bare = { ...MINION, strokes: [], guide: undefined }
+    expect(readPaintDraft(packPaintDraft(bare, true))).toBeNull()
+    /* nor is a guide layer with nothing drawn on it */
+    const none = { ...bare, guide: { ...MINION.guide!, strokes: [] } }
+    expect(readPaintDraft(packPaintDraft(none, true))).toBeNull()
+  })
+
+  /* ⚠️ the gallery will not keep a page with only this on it, so the draft is the only copy */
+  it('but a page with only a sketch on a guide layer is', () => {
+    const back = readPaintDraft(packPaintDraft({ ...MINION, strokes: [] }, true))
+    expect(back?.session.guide?.strokes.map((k) => k.x)).toEqual(['follow this'])
   })
 
   it('goes through the gallery’s reader: what a file may not hold, a draft may not either', () => {
@@ -122,6 +142,51 @@ describe('contentSig: what counts as unsaved', () => {
     expect(contentSig({ ...base, acts: { '0': 'wing' } })).not.toBe(s)
     expect(contentSig({ ...base, poses: { '0': 'tell' } })).not.toBe(s)
     expect(contentSig({ ...base, spells: { '0': 'bolt' } })).not.toBe(s)
+  })
+
+  it('so is how long a frame stays up, and anything done to a guide layer', () => {
+    /* base has one stroke, on the third frame */
+    const s = contentSig(base)
+    expect(contentSig({ ...base, holds: { '2': 3 } })).not.toBe(s)
+    const guide = { layers: [2], names: ['sketch'], strokes: [stroke({ l: 2 })] }
+    const with1 = contentSig({ ...base, guide })
+    expect(with1).not.toBe(s)
+    expect(contentSig({ ...base, guide: { ...guide, names: ['plan'] } })).not.toBe(with1)
+    expect(contentSig({ ...base, guide: { ...guide, layers: [3] } })).not.toBe(with1)
+    expect(
+      contentSig({ ...base, guide: { ...guide, strokes: [stroke({ l: 2, a: 0.1 })] } }),
+    ).not.toBe(with1)
+  })
+
+  /**
+   * ⚠️ ONLY WHAT A SAVE WOULD WRITE. A frame with nothing drawn on it does not exist in the file,
+   * so its hold cannot be saved — counted here, the room would say "not saved" for ever and Keep
+   * would never make it stop.
+   */
+  it('but a hold on a frame with nothing on it is not, nor no holds spelled two ways', () => {
+    expect(contentSig({ ...base, holds: { '7': 3 } })).toBe(contentSig(base))
+    expect(contentSig({ ...base, holds: {}, guide: undefined })).toBe(contentSig(base))
+  })
+
+  it('and one on a frame with only a sketch on it is, because a save does write that', () => {
+    const guide = { layers: [1], names: [''], strokes: [stroke({ l: 1, f: 7 })] }
+    expect(contentSig({ ...base, guide, holds: { '7': 3 } })).not.toBe(
+      contentSig({ ...base, guide }),
+    )
+  })
+
+  it('and a kept picture with a guide reads as saved when it is opened again', () => {
+    const page = { strokes: WALK.strokes, bg: WALK.bg, layerNames: WALK.layers, fps: WALK.fps }
+    const maps = { hits: WALK.hits, acts: WALK.acts, poses: WALK.poses, spells: WALK.spells }
+    const saved = contentSig({ ...page, ...maps, holds: WALK.holds, guide: WALK.guide })
+    for (const form of [packKept(WALK), packForAccount(WALK)]) {
+      /* read from the store, opened into the room's one list, and split again as it is kept */
+      const read = readDrawing(JSON.parse(JSON.stringify(form)))!
+      const split = splitGuides(joinGuides(read))
+      expect(
+        contentSig({ ...read, ...split, layerNames: split.layers ?? [], guide: split.guide }),
+      ).toBe(saved)
+    }
   })
 
   it('every field of a stroke is part of the picture', () => {
