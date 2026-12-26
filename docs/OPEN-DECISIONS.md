@@ -3479,3 +3479,28 @@ except where one of them says so:
   with the rules above, because the pill was never in the bar there.
 - On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
   Close button with it (320 by 454).
+
+---
+
+## 44. The Instrument's warnings and console errors, from Gemini's pass (21 Dec 2026)
+
+Four things were reported. Three were ours and are fixed on `instrument/honest-warnings`:
+
+- **"The mix is loud enough to be squashed"** was false for almost everybody. A compressor reads
+  about -15 dB of reduction the moment it is made, the synth makes its own at the first note, and
+  the strip kept the worst figure for the rest of the visit. One soft key was enough, and no fader
+  could take it back.
+- **The bare "Uncaught" at a blob: address** was the health meter's worklet being registered again
+  on every return to the room.
+- **"ResizeObserver loop completed with undelivered notifications"** was a part's side panel moving
+  the page's padding from inside its own observer.
+
+**Not ours, and nothing was changed: `Range.setEnd` IndexSizeError.** No file of the site calls
+`Range.setEnd`. React does in one place, to put a selection back into a contenteditable element,
+and the site has none. With `Range.setEnd` and `setStart` trapped, neither was called while the
+room was opened, played, resized and typed in. The likely caller is whatever was driving the page:
+a browser extension or the reviewer's own text highlighter. **If you see it in your own browser,
+the stack trace under the error names the file, and that would settle it.**
+
+**One default to overturn if you disagree:** the squashed sentence stays for **eight seconds** after
+the last time it was true, so a song with one loud place in its loop does not blink it on and off.
