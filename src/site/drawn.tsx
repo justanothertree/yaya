@@ -53,6 +53,14 @@ import { useOnScreen } from './useOnScreen'
  * scripts/mobile-audit.js reported it as a spill. The wrapper is padded by exactly that room, so
  * what is drawn and what is laid out are the same rectangle and nothing beside it can be
  * overlapped by a wingtip.
+ *
+ * ⚠️ AND THE BOX IS HELD AT THE CREATURE'S SIZE, WHATEVER IS IN IT. `PetView` gives its canvas a
+ * size in its first frame, and until then a canvas is 300 by 150, which is a browser's own idea
+ * of one. In step one's picture the four switches stand beside the creature, and for that one
+ * frame they were pushed out of the picture and squeezed to no width at all. Measured on the
+ * built page (24 Dec 2026): a few milliseconds here, and an eighth of a second on a page slowed
+ * to a phone's speed, which is long enough to see. The blank canvas hangs out of a box that
+ * stays where it is now, and nothing beside it moves.
  */
 export function DrawnMinion({
   art = SAMPLE_MINION,
@@ -78,7 +86,12 @@ export function DrawnMinion({
     <span
       ref={box}
       className={'home-minion' + (className ? ' ' + className : '')}
-      style={{ padding: paddingFor(size2d, room) }}
+      style={{
+        boxSizing: 'content-box',
+        width: size2d.w,
+        height: size2d.h,
+        padding: paddingFor(size2d, room),
+      }}
     >
       {awake ? (
         <PetView
