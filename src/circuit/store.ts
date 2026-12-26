@@ -7,6 +7,7 @@
 // change from somebody else does not — see adoptState for why.
 import { CellRefused } from './cellRefused'
 import { BoardNotLoaded, boardToShow } from './boardLoad'
+import { isBare, stepDay } from './sessions'
 import { useSyncExternalStore } from 'react'
 import type { CircuitAdapter } from './adapter'
 import { showToast } from './toast'
@@ -40,8 +41,12 @@ export interface CircuitStore {
   redo(): Promise<void>
   savePerson(p: Person): Promise<void>
   deletePerson(id: ID): Promise<void>
-  saveLog(log: DayLog): Promise<void>
-  deleteLog(id: ID): Promise<void>
+  /**
+   * `shown` is the day as it was on screen when this was typed. Left out, it is the day as it is on
+   * the board now; the grid says it, because a board can land between a keystroke and its save.
+   */
+  saveLog(log: DayLog, shown?: DayLog): Promise<void>
+  deleteLog(id: ID, shown?: DayLog): Promise<void>
   saveMovie(m: Movie): Promise<void>
   deleteMovie(id: ID): Promise<void>
   saveWatchlist(w: WatchlistItem): Promise<void>
@@ -90,11 +95,23 @@ function applyOpToState(s: CircuitState, op: Op): CircuitState {
   if (op.kind === 'save') return { ...s, [op.coll]: upsert(arr, op.item as { id: ID }) }
   return { ...s, [op.coll]: removeById(arr, op.id) }
 }
-function persistOp(a: CircuitAdapter, op: Op): Promise<void> {
+/**
+ * The day on screen that a save or a clear is about to replace, and null when the board shows no
+ * such day. Asked BEFORE it is painted, and only of a day: see CircuitAdapter.saveLog for why the
+ * adapter has to be told.
+ */
+function dayShown(s: CircuitState, op: Op): DayLog | null | undefined {
+  if (op.coll !== 'logs') return undefined
+  const id = op.kind === 'save' ? (op.item as DayLog).id : op.id
+  return s.logs.find((l) => l.id === id) ?? null
+}
+function persistOp(a: CircuitAdapter, op: Op, shown?: DayLog | null): Promise<void> {
   if (op.kind === 'save') {
+    if (op.coll === 'logs') return a.saveLog(op.item as DayLog, shown)
     const fn = a[METHOD[op.coll].save] as (x: Entity) => Promise<void>
     return fn(op.item)
   }
+  if (op.coll === 'logs') return a.deleteLog(op.id, shown)
   const fn = a[METHOD[op.coll].del] as (id: ID) => Promise<void>
   return fn(op.id)
 }
@@ -110,6 +127,25 @@ function inverseOf(s: CircuitState, op: Op): Op {
   const prev = arr.find((x) => x.id === id)
   if (prev) return { kind: 'save', coll: op.coll, item: clone(prev) as Entity }
   return { kind: 'delete', coll: op.coll, id }
+}
+
+/**
+ * One edit undone or redone, as the write to make now: `was` is the op that left things as that edit
+ * has them, `to` the one that takes them the other way. Null when it cannot be, see stepDay.
+ *
+ * ⚠️ A DAY IS THE ONE ROW TWO ROOMS AND TWO DEVICES WRITE IN PARTS, so for a day it is the cells that
+ * edit moved, put on the day as it is. Anything else is put back whole: see adoptState.
+ */
+function stepOp(s: CircuitState, was: Op, to: Op): Op | null {
+  if (to.coll !== 'logs') return to
+  const id = to.kind === 'save' ? to.item.id : to.id
+  const dayOf = (op: Op) => (op.kind === 'save' ? (op.item as DayLog) : undefined)
+  const now = s.logs.find((l) => l.id === id)
+  const day = stepDay(now, dayOf(was), dayOf(to))
+  if (!day) return null
+  return isBare(day)
+    ? { kind: 'delete', coll: 'logs', id }
+    : { kind: 'save', coll: 'logs', item: day }
 }
 
 /**
@@ -241,7 +277,8 @@ export function createCircuitStore(): CircuitStore {
    * nothing else. Where it collides with somebody else's edit to the same row, the loser is the
    * earlier write — which is the rule this whole store already runs on (see the same argument in
    * party/transport.ts). A stale undo is survivable; an undo button that quietly stops working
-   * is not.
+   * is not. ⚠️ NOT A DAY'S NUMBERS: a stale one there took sittings and another device's typing with
+   * it, so for a day an entry is the cells it moved (stepOp).
    */
   /* ⚠️ through boardToShow: a load that FAILED keeps the board on screen and only marks it, so a
      blip never trades somebody's board for a blank (see boardLoad.ts) */
@@ -270,15 +307,15 @@ export function createCircuitStore(): CircuitStore {
    * the board we are about to fetch would paint the edit back on — the precise illusion that
    * reload exists to dispel.
    */
-  const runOp = (op: Op, what: string): Promise<void> => {
+  const runOp = (op: Op, what: string, shown?: DayLog | null): Promise<void> => {
     const key = opKey(op)
     recent.set(key, { op, at: Date.now() })
-    return persistOp(need(), op).catch((err) => {
+    return persistOp(need(), op, shown).catch((err) => {
       recent.delete(key)
       persistFailed(what, err)
     })
   }
-  const dispatch = (op: Op, record: boolean): Promise<void> => {
+  const dispatch = (op: Op, record: boolean, shown = dayShown(state, op)): Promise<void> => {
     const inv = inverseOf(state, op)
     state = applyOpToState(state, op)
     if (record) {
@@ -288,7 +325,24 @@ export function createCircuitStore(): CircuitStore {
     }
     refreshHist()
     emit()
-    return runOp(op, 'save')
+    return runOp(op, 'save', shown)
+  }
+  /** One entry taken back or put again, and kept for the other button. */
+  const step = (entry: HistEntry, was: Op, to: Op, onto: HistEntry[], what: 'undo' | 'redo') => {
+    const op = stepOp(state, was, to)
+    if (!op) {
+      /* the entry goes: it is about a number that is not there any more */
+      refreshHist()
+      emit()
+      showToast(`Not ${what === 'undo' ? 'undone' : 'redone'} — that day has changed since`)
+      return Promise.resolve()
+    }
+    const shown = dayShown(state, op)
+    state = applyOpToState(state, op)
+    onto.push(entry)
+    refreshHist()
+    emit()
+    return runOp(op, what, shown)
   }
 
   return {
@@ -365,27 +419,17 @@ export function createCircuitStore(): CircuitStore {
     },
     getHistoryState: () => histSnap,
     undo() {
-      const entry = undoStack.pop()
-      if (!entry) return Promise.resolve()
-      state = applyOpToState(state, entry.undo)
-      redoStack.push(entry)
-      refreshHist()
-      emit()
-      return runOp(entry.undo, 'undo')
+      const e = undoStack.pop()
+      return e ? step(e, e.do, e.undo, redoStack, 'undo') : Promise.resolve()
     },
     redo() {
-      const entry = redoStack.pop()
-      if (!entry) return Promise.resolve()
-      state = applyOpToState(state, entry.do)
-      undoStack.push(entry)
-      refreshHist()
-      emit()
-      return runOp(entry.do, 'redo')
+      const e = redoStack.pop()
+      return e ? step(e, e.undo, e.do, undoStack, 'redo') : Promise.resolve()
     },
     savePerson: (p) => dispatch({ kind: 'save', coll: 'people', item: p }, true),
     deletePerson: (id) => dispatch({ kind: 'delete', coll: 'people', id }, true),
-    saveLog: (log) => dispatch({ kind: 'save', coll: 'logs', item: log }, true),
-    deleteLog: (id) => dispatch({ kind: 'delete', coll: 'logs', id }, true),
+    saveLog: (log, shown) => dispatch({ kind: 'save', coll: 'logs', item: log }, true, shown),
+    deleteLog: (id, shown) => dispatch({ kind: 'delete', coll: 'logs', id }, true, shown),
     saveMovie: (m) => dispatch({ kind: 'save', coll: 'movies', item: m }, true),
     deleteMovie: (id) => dispatch({ kind: 'delete', coll: 'movies', id }, true),
     saveWatchlist: (w) => dispatch({ kind: 'save', coll: 'watchlist', item: w }, true),

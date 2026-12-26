@@ -46,7 +46,7 @@ vi.mock('../store', async () => {
   const { useSyncExternalStore } = await import('react')
   return {
     useCircuit: () => useSyncExternalStore(board.subscribe, board.get),
-    circuitStore: { saveLog, deleteLog },
+    circuitStore: { getState: board.get, saveLog, deleteLog },
   }
 })
 /* no Supabase: the signed-out sandbox, where every board can be typed into */
@@ -119,6 +119,31 @@ describe('a number typed and left alone', () => {
   })
 })
 
+describe('a number below nothing', () => {
+  it('is not saved, and leaves its input', () => {
+    const log = start(logOf('ana', TODAY, 20))
+    act(() => log.result.current.setVal('sit', '-5'))
+    wait()
+    expect(saveLog).not.toHaveBeenCalled()
+    expect(log.result.current.vals).toEqual({ push: '20' })
+  })
+})
+
+describe('a number whose wait ends as a board lands', () => {
+  /* one act: the board is in the store and the page has not drawn it yet */
+  it('is saved on the day that board brought, with the number it brought still on it', () => {
+    const log = start(logOf('ana', TODAY, 20))
+    act(() => log.result.current.setVal('push', '30'))
+    const theirs = logOf('ana', TODAY, 20)
+    theirs.entries.push({ eid: 'sit', val: 9 })
+    act(() => {
+      board.set({ ...board.get(), logs: [theirs] })
+      vi.advanceTimersByTime(600)
+    })
+    expect(onTheBoard()).toEqual([`ana ${TODAY} push=30 sit=9`])
+  })
+})
+
 describe('a number typed just before stepping to another day', () => {
   it('is saved on the day it was typed for when the other day is empty too', () => {
     const log = start()
@@ -180,7 +205,104 @@ describe('a day cleared just before stepping away', () => {
     wait()
     expect(onTheBoard()).toEqual([`ana ${YESTERDAY} push=5`])
     expect(deleteLog).toHaveBeenCalledTimes(1)
-    expect(deleteLog).toHaveBeenCalledWith(`l-ana-${TODAY}`)
+    expect(deleteLog.mock.calls[0][0]).toBe(`l-ana-${TODAY}`)
+  })
+})
+
+describe('a number typed just before the board fails to load', () => {
+  /* nothing can be saved from a board that did not load, and the number is still in its input */
+  it('waits in its input and is saved once a board does', () => {
+    const log = start()
+    act(() => log.result.current.setVal('push', '20'))
+    const whole = board.get()
+    act(() => board.set({ ...whole, loadFailed: ['circuit_logs'] }))
+    wait()
+    expect(saveLog).not.toHaveBeenCalled()
+    expect(log.result.current.vals).toEqual({ push: '20' })
+    act(() => board.set(whole))
+    wait()
+    expect(onTheBoard()).toEqual([`ana ${TODAY} push=20`])
+  })
+
+  it('is not carried to another day', () => {
+    const log = start()
+    act(() => log.result.current.setVal('push', '20'))
+    const whole = board.get()
+    act(() => board.set({ ...whole, loadFailed: ['circuit_logs'] }))
+    act(() => log.result.current.shiftDay(-1))
+    expect(log.result.current.vals).toEqual({})
+    act(() => board.set(whole))
+    wait()
+    expect(onTheBoard()).toEqual([])
+  })
+})
+
+/** Nobody has claimed ana, so the page says "Entering values below will replace it." */
+describe('an imported day of somebody nobody has claimed', () => {
+  const imported = (): DayLog => ({
+    ...logOf('ana', TODAY, 0),
+    entries: [{ eid: '__total__', val: 90 }],
+  })
+
+  it('has its total replaced by the first number typed', () => {
+    const log = start(imported())
+    expect(log.result.current.vals).toEqual({})
+    act(() => log.result.current.setVal('push', '20'))
+    wait()
+    expect(onTheBoard()).toEqual([`ana ${TODAY} push=20`])
+  })
+
+  it('keeps it when the number was blanked again before it was saved', () => {
+    const log = start(imported())
+    act(() => log.result.current.setVal('push', '2'))
+    act(() => log.result.current.setVal('push', ''))
+    wait()
+    expect(onTheBoard()).toEqual([`ana ${TODAY} __total__=90`])
+  })
+
+  it('keeps it when a number beside it is blanked', () => {
+    const both = imported()
+    both.entries.push({ eid: 'push', val: 5 })
+    const log = start(both)
+    act(() => log.result.current.setVal('push', ''))
+    wait()
+    expect(onTheBoard()).toEqual([`ana ${TODAY} __total__=90`])
+  })
+
+  it('is removed by Clear', () => {
+    const log = start(imported())
+    act(() => log.result.current.clear())
+    wait()
+    expect(onTheBoard()).toEqual([])
+  })
+})
+
+describe('the flourish for reaching the goal', () => {
+  it('is for a number typed, not for a day that was there already', () => {
+    const log = start(logOf('ana', YESTERDAY, 100))
+    act(() => log.result.current.setVal('push', '100'))
+    expect(log.result.current.celebrate).toBe(true)
+    wait(2000)
+    act(() => log.result.current.setDate('2026-01-05'))
+    act(() => log.result.current.setDate(YESTERDAY))
+    expect(log.result.current.hit).toBe(true)
+    expect(log.result.current.celebrate).toBe(false)
+  })
+})
+
+describe('Copy last', () => {
+  /* the day it fills had a situps of its own, which the last workout did not */
+  it('makes the day the last one, blanking what that one did not have', () => {
+    const log = start(logOf('ana', YESTERDAY, 5), {
+      ...logOf('ana', TODAY, 20),
+      entries: [
+        { eid: 'push', val: 20 },
+        { eid: 'sit', val: 7 },
+      ],
+    })
+    act(() => log.result.current.copyLast())
+    wait()
+    expect(onTheBoard()).toEqual([`ana ${YESTERDAY} push=5`, `ana ${TODAY} push=5`].sort())
   })
 })
 

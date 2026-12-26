@@ -5,7 +5,7 @@
 // signed in), so there's no Save button and every change gets undo/redo + sync for free.
 // The state is useLog.ts; the sheet and its exercise editor are LogSheet.tsx.
 import { useEffect, useState } from 'react'
-import { logPoints } from '../scoring'
+import { TOTAL, totalIn } from '../sessions'
 import { GoalBar } from './GoalBar'
 import { todayISO } from '../dates'
 import type { DayLog } from '../types'
@@ -188,8 +188,12 @@ export function Log({
 
       {imported && (
         <p className="muted" style={{ marginTop: 0 }}>
-          📊 Imported total: <strong>{Math.round(logPoints(person, existing!))} pts</strong> — no
-          per-exercise breakdown. Entering values below will replace it.
+          {/* the total's own figure: a linked person's day can have cells beside it, see useLog */}
+          📊 Imported total: <strong>{Math.round(totalIn(existing, TOTAL))} pts</strong> — no
+          per-exercise breakdown.{' '}
+          {person.ownerUserId
+            ? 'Numbers typed below are added to it.'
+            : 'Entering values below will replace it.'}
         </p>
       )}
 

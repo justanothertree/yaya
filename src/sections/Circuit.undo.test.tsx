@@ -77,6 +77,17 @@ describe('Ctrl+Z while the Circuit is the page you are on', () => {
     expect(undo).not.toHaveBeenCalled()
   })
 
+  /* a day somebody has typed in since is not undone, and the room shows one message at a time */
+  it('leaves the last word to the store, which may say it was not', () => {
+    render(<Circuit isActiveTab />)
+    undo.mockImplementationOnce(async () => said('Not undone'))
+    ctrlZ()
+    expect(said.mock.lastCall).toEqual(['Not undone'])
+    redo.mockImplementationOnce(async () => said('Not redone'))
+    ctrlZ({ shiftKey: true, key: 'Z' })
+    expect(said.mock.lastCall).toEqual(['Not redone'])
+  })
+
   it('works on the canvas too, where the Circuit draws no buttons of its own', () => {
     render(<Circuit isActiveTab canvasMode />)
     ctrlZ()

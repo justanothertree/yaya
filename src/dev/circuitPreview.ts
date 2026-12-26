@@ -40,7 +40,7 @@ const CACHE_KEY = 'circuit_preview_cache_v1'
 type Row = Record<string, unknown>
 type Answer = { data: unknown; error: { message: string; code: string } | null }
 const ok = (data: unknown = null): Answer => ({ data, error: null })
-const no = (message: string): Answer => ({ data: null, error: { message, code: 'P0001' } })
+const no = (message: string, code = 'P0001'): Answer => ({ data: null, error: { message, code } })
 
 /**
  * Somebody else's person, linked to their own account: on a member's board it is read-only, and the
@@ -119,6 +119,41 @@ function select(table: string): Row[] {
 const handlers = new Set<() => void>()
 const echo = () => setTimeout(() => handlers.forEach((h) => h()), 30)
 
+/**
+ * ⚠️ A SERVER TAKES TIME TO ANSWER, AND THIS DOUBLE TOOK NONE. Every answer came back in the tick
+ * it was asked, so two orderings the live site has could not happen here: a board read before a
+ * save and landing after it, and a save still out when the next one starts. Both refused cells
+ * typed one after another (circuit/rapidEntry.test.ts), and the pane showed neither.
+ *
+ * Off unless asked for, in milliseconds:
+ *   localStorage.circuit_preview_lag = '{"read":1500,"write":900}'
+ * A read is answered with what the double held WHEN IT WAS ASKED, that much later. A write is made
+ * when it is asked and ANSWERED that much later, and its echo goes out as it always did. The key
+ * is read on every call, so it can be changed without a reload.
+ */
+const LAG_KEY = 'circuit_preview_lag'
+function lag(kind: 'read' | 'write'): number {
+  try {
+    const set: unknown = JSON.parse(localStorage.getItem(LAG_KEY) ?? 'null')
+    const ms = Number((set as Record<string, unknown> | null)?.[kind])
+    return ms > 0 && Number.isFinite(ms) ? ms : 0
+  } catch {
+    return 0
+  }
+}
+/**
+ * An answer already made, handed over once the lag asked for has passed. It can be called off, as a
+ * supabase-js request can, and that changes nothing here: the write was made when it was asked, so
+ * a lag past the adapter's own wait is a server that took the write and whose answer never came.
+ */
+function later<T>(kind: 'read' | 'write', answer: T) {
+  const ms = lag(kind)
+  const said = ms
+    ? new Promise<T>((done) => setTimeout(() => done(answer), ms))
+    : Promise.resolve(answer)
+  return Object.assign(said, { abortSignal: () => said })
+}
+
 function upsert(table: string, row: Row): Answer {
   if (table === 'circuit_logs') {
     const refused = pvCircuitLogPut({
@@ -189,23 +224,49 @@ function rpc(name: string, args: Record<string, unknown>): Answer {
   }
 }
 
-/** a thenable that runs once awaited, and can be narrowed by `.eq()` first — PostgREST's shape */
+/** `@>` between two jsonb lists of cells: everything in `b` is somewhere in `a`, in any order */
+const holdsAll = (a: Row[], b: Row[]) =>
+  b.every((want) => a.some((has) => Object.entries(want).every(([k, v]) => has[k] === v)))
+
+/** a row, or nothing when its key is there already */
+function insert(table: string, row: Row): Answer {
+  if (table === 'circuit_logs' && pvCircuitLogs().some((g) => g.id === row.id)) {
+    return no('duplicate key value violates unique constraint "circuit_logs_pkey"', '23505')
+  }
+  return upsert(table, row)
+}
+
+/**
+ * A thenable that runs once awaited, and can be narrowed first — PostgREST's shape. ⚠️ EVERY
+ * CONDITION IS ASKED OF THE ROW, and one that matches nothing is no error: it answers with no rows.
+ * A double that took the row on its id alone would show a day being cleared that the server keeps.
+ */
 function deleting(table: string) {
-  const where: Record<string, string> = {}
+  const where: Array<(r: Row) => boolean> = []
   const run = (): Answer => {
-    if (table === 'circuit_logs' && where.id) {
-      pvCircuitLogDrop(where.id)
-      echo()
-    }
-    return ok()
+    if (table !== 'circuit_logs' || !where.length) return ok([])
+    const gone = logRows().filter((r) => where.every((asks) => asks(r)))
+    for (const r of gone) pvCircuitLogDrop(String(r.id))
+    if (gone.length) echo()
+    return ok(gone.map((r) => ({ id: r.id })))
   }
   const q = {
     eq(col: string, v: string) {
-      where[col] = v
+      where.push((r) => r[col] === v)
       return q
     },
+    containedBy(col: string, v: string) {
+      where.push((r) => holdsAll(JSON.parse(v) as Row[], r[col] as Row[]))
+      return q
+    },
+    is(col: string, v: null) {
+      where.push((r) => (r[col] ?? null) === v)
+      return q
+    },
+    select: () => q,
+    abortSignal: () => q,
     then<T>(res: (a: Answer) => T, rej?: (e: unknown) => T) {
-      return Promise.resolve(run()).then(res, rej)
+      return later('write', run()).then(res, rej)
     },
   }
   return q
@@ -214,12 +275,15 @@ function deleting(table: string) {
 const client = {
   from(table: string) {
     return {
-      select: () => Promise.resolve(ok(select(table))),
-      upsert: (row: Row) => Promise.resolve(upsert(table, row)),
+      select: () => later('read', ok(select(table))),
+      upsert: (row: Row) => later('write', upsert(table, row)),
+      insert: (row: Row) => later('write', insert(table, row)),
       delete: () => deleting(table),
     }
   },
-  rpc: (name: string, args: Record<string, unknown> = {}) => Promise.resolve(rpc(name, args)),
+  /* the cell writer is the one function here that writes */
+  rpc: (name: string, args: Record<string, unknown> = {}) =>
+    later(name === 'circuit_cell_set' ? 'write' : 'read', rpc(name, args)),
   channel() {
     const ch = {
       on(_kind: string, _filter: unknown, cb: () => void) {

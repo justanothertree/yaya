@@ -86,6 +86,36 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+describe('an imported day', () => {
+  /* a number typed on a linked person's day is saved beside the total, because the server has no way
+     to take it off. The page said the total would go */
+  it('says what a number typed on it does, which depends on whose day it is', () => {
+    const total = (who: string) => ({
+      id: `l-${who}`,
+      personId: who,
+      date: todayISO(),
+      entries: [
+        { eid: '__total__', val: 90 },
+        { eid: `${who}-push`, val: 5 },
+      ],
+    })
+    board.set({
+      ...board.get(),
+      people: [{ ...person('ana', 'Ana'), ownerUserId: 'user-1' }, person('bo', 'Bo')],
+      logs: [total('ana'), total('bo')],
+    })
+    render(<Log />)
+    const line = () => screen.getByText(/Imported total/).textContent
+    expect(line()).toBe(
+      '📊 Imported total: 90 pts — no per-exercise breakdown. Numbers typed below are added to it.',
+    )
+    fireEvent.click(button('Bo'))
+    expect(line()).toBe(
+      '📊 Imported total: 90 pts — no per-exercise breakdown. Entering values below will replace it.',
+    )
+  })
+})
+
 describe('what a screen reader is told', () => {
   it('names each number box for its exercise, not for how to drag it', () => {
     render(<Log />)

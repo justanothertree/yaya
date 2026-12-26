@@ -29,7 +29,17 @@ import {
 } from './boardLoad'
 import { localISO } from './dates'
 import { safeColor } from './catColors'
-import { cellChanges, sessionsIn, withConverted, withSessions, type SessionSum } from './sessions'
+import {
+  cellChanges,
+  sessionsIn,
+  TOTAL,
+  typedCells,
+  withCell,
+  withConverted,
+  withSessions,
+  type CellChange,
+  type SessionSum,
+} from './sessions'
 
 const TABLES = [
   'circuit_people',
@@ -299,9 +309,10 @@ export function createSupabaseAdapter(
   const conversion = opts.conversion ?? CONVERSION_DEPLOYED
 
   /**
-   * The board as last loaded, by log id, with sessions in it — what a save compares against to say
-   * which cells moved and what the screen saw under them. Also which people are linked to an
-   * account, which decides how a day is saved.
+   * The board as the server is known to hold it, by log id, with sessions in it — what is put back
+   * on screen after a write fails, what a whole row is made from, and what says a day has sittings
+   * on it. ⚠️ NOT what a typed cell is compared against: that is the day the grid was showing (see
+   * `line`). Also which people are linked to an account, which decides how a day is saved.
    */
   let lastLogs = new Map<string, DayLog>()
   let linked = new Set<string>()
@@ -346,20 +357,267 @@ export function createSupabaseAdapter(
    * from a friend's edit, so there the screen kept the saved cell while `lastLogs` lost it — and
    * the next cell typed on that day re-sent the saved one against figures the server had already
    * moved past, which it refuses: the new cell rolled back with "that day changed while you were
-   * typing". A refusal rather than a wrong write, and still somebody's entry lost.
+   * typing". A refusal rather than a wrong write, and still somebody's entry lost. (Both are from
+   * when a save was compared against `lastLogs`. It is not since 24 Dec 2026, see `line`. What
+   * the two parting would still do is take a saved number off the screen.)
    *
-   * ⚠️ ONLY A LINKED PERSON'S SAVES ARE IN `lastLogs`. Anybody else's day is written as the whole
-   * row the screen shows and is not kept here, so for them this answer is the later board as it
-   * landed — as it was before any of this, and as an older board landing has always been.
+   * Everybody's saves are in `lastLogs`. Those of somebody nobody has claimed used not to be, so for
+   * them this answer took a saved number off the screen, and the whole row sent next was made
+   * without it (review, 25 Dec 2026).
    */
   let asked = 0
   let landed: { at: number; board: CircuitState } | null = null
-
-  /** what the write path compares against: the board on screen, by log id, and who is linked */
-  function remember(s: CircuitState) {
-    lastLogs = new Map(s.logs.map((l) => [l.id, l]))
-    linked = new Set(s.people.filter((p) => !!p.ownerUserId).map((p) => p.id))
+  /**
+   * ⚠️ A DAY WRITTEN HERE AFTER A BOARD WAS ASKED FOR IS NOT TAKEN BACK BY THAT BOARD. A fetch is
+   * read at one moment and lands at another, and a cell saved in between is on the server and not
+   * in it. That is the ordinary case: every cell write is echoed by realtime and the echo fetches
+   * the board a beat later, so cells typed one after another each land inside the fetch the one
+   * before set off.
+   *
+   * Taking such a board whole put `lastLogs` back to before the save. The next cell typed on that
+   * day sent the saved one again, with the figures from before it, and the server refused: "that
+   * day changed while you were typing", to one person typing down their own column (playtest,
+   * 22 Dec 2026). A save sends only what was typed now (see `line`), so what this still keeps is
+   * the screen: the saved number would leave it, and typed again over the blank it would be
+   * refused.
+   *
+   * So a day is stamped, each time the server answers a write of it, with how many boards had been
+   * asked for by then. A board with that number or a lower one was asked before the answer, and
+   * the day stays as it was written here. A board asked after has the write, and the stamp goes:
+   * this holds only the days written since the newest board to land was asked for.
+   *
+   * ⚠️ THE WHOLE DAY STAYS, NOT THE ONE CELL. What that board says about the day's other cells
+   * waits for a board asked for after the answer: the write's own echo, unless the answer took
+   * longer than the echo did, and then whichever comes next. A number typed over the older figure
+   * meanwhile is refused by the server, never written wrong.
+   */
+  const wroteAt = new Map<string, number>()
+  /** a day as the server holds it, now it has answered a write of it; null when it was cleared */
+  function wrote(id: ID, day: DayLog | null) {
+    if (day) lastLogs.set(id, day)
+    else lastLogs.delete(id)
+    wroteAt.set(id, asked)
   }
+
+  /**
+   * What the write path asks: a board's days by log id, and who is linked. `at` is the number the
+   * board was asked under, 0 for the board this device kept. Answers with the board as it is now
+   * remembered (see `wroteAt`), which is the one to keep, and to show with what is still out put on
+   * it (see `shown`).
+   */
+  function remember(s: CircuitState, at: number): CircuitState {
+    linked = new Set(s.people.filter((p) => !!p.ownerUserId).map((p) => p.id))
+    const days = new Map(s.logs.map((l) => [l.id, l]))
+    for (const [id, when] of wroteAt) {
+      if (when < at) {
+        wroteAt.delete(id)
+        continue
+      }
+      /* written here since: as it was written, there or not, and gone when it was cleared */
+      const day = lastLogs.get(id)
+      if (day) days.set(id, day)
+      else days.delete(id)
+    }
+    lastLogs = days
+    return { ...s, logs: [...days.values()] }
+  }
+
+  /**
+   * What has been asked of a day and not yet answered, oldest first: its saves and its clears.
+   *
+   * ⚠️ A SAVE IS THE CELLS TYPED IN IT, NOT THE DAY. The grid sends the whole day as it shows it,
+   * and it can be showing an older figure than the server holds for a cell nobody typed in: the
+   * store puts a save back over every board for a few seconds, a save can wait here behind another,
+   * and a board can bring news in between. Compared whole against what the server holds, the day
+   * sent that older figure back with the current ones under it, and the server took it. What
+   * another device had typed went to 0, and 8 typed under a sitting became 3 (review, 24 Dec 2026).
+   * So a save is the cells that differ from the day the grid was SHOWING, which the store says.
+   *
+   * ⚠️ AND EACH GOES WITH THE FIGURES THE GRID WAS SHOWING UNDER IT, not the ones known here by the
+   * time it is sent. The server takes a number only while what was seen under it is still true. A
+   * board that lands while a save waits would bring the figures up to date behind the person's
+   * back, and a number typed over 8 would be taken as typed over 13.
+   *
+   * ⚠️ ONE AT A TIME, IN THE ORDER THEY WERE ASKED. A cell typed twice is seen the second time over
+   * the first, so the server must have the first by then; sent together it could take them in
+   * either order and refuse one.
+   *   - By log id. Another day, or another person, never waits.
+   *   - One that fails does not fail the one behind it. Each is answered for itself.
+   *   - Not for ever: see `answered`.
+   *
+   * ⚠️ A SAVE TYPED BEHIND ONE THAT IS STILL WAITING JOINS IT, and both callers get the one answer.
+   * Its cells are added to the waiting ones, never put in their place: the grid may have stopped
+   * showing those. So however long the server takes, a day has one write out and no two saves
+   * waiting in a row. Not across a clear: what is typed after it goes behind it.
+   *
+   * ⚠️ AND THESE ARE ON EVERY BOARD THIS ANSWERS WITH, until they are answered — see `shown`.
+   */
+  type Typed = {
+    /** the grid's day: whose it is, and which day */
+    log: DayLog
+    /** by exercise, in the order typed; each goes as it lands. An imported total can be one */
+    cells: Map<string, CellChange>
+  }
+  type Asked = {
+    /** null for a clear */
+    typed: Typed | null
+    /** its turn has come, so what is typed from here is another save */
+    sent: boolean
+    done: Promise<void>
+  }
+  const line = new Map<string, Asked[]>()
+  /** One thing asked of a day: sent when what was asked before it has been answered. */
+  function inLine(id: ID, typed: Typed | null, write: () => Promise<void>): Promise<void> {
+    const ahead = line.get(id)?.at(-1)
+    const mine: Asked = { typed, sent: false, done: Promise.resolve() }
+    line.set(id, [...(line.get(id) ?? []), mine])
+    const send = () => {
+      mine.sent = true
+      return write()
+    }
+    /* nothing out for this day: sent now, as it always was */
+    mine.done = (ahead ? ahead.done.then(send, send) : send()).finally(() => {
+      const left = (line.get(id) ?? []).filter((x) => x !== mine)
+      if (left.length) line.set(id, left)
+      else line.delete(id)
+    })
+    return mine.done
+  }
+  /** a day with nothing in it yet */
+  const empty = ({ id, personId, date }: DayLog): DayLog => ({ id, personId, date, entries: [] })
+  /** A day as it will be once everything asked of it has landed: what the grid is showing. */
+  function asShown(id: ID): DayLog | undefined {
+    let day = lastLogs.get(id)
+    for (const { typed } of line.get(id) ?? []) {
+      if (!typed) {
+        day = undefined
+        continue
+      }
+      for (const c of typed.cells.values()) {
+        day = withCell(day ?? empty(typed.log), c.eid, c.total)
+      }
+    }
+    /* a day that was never there and has nothing typed into it is still not there */
+    return day && (day.entries.length || lastLogs.has(id)) ? day : undefined
+  }
+  /**
+   * ⚠️ THE BOARD TO PUT ON SCREEN: what the server holds, with what is typed here and not yet
+   * answered. The store keeps a save on screen for four seconds from when it was typed and then
+   * stops, and it forgets it at once when another save of that day fails. A save still out or
+   * waiting past either left the screen at the next board while it was still going to be sent.
+   * Never what is kept for next visit: that is what the server has answered.
+   */
+  function shown(board: CircuitState): CircuitState {
+    const logs = new Map(board.logs.map((l) => [l.id, l]))
+    for (const id of line.keys()) {
+      const day = asShown(id)
+      if (day) logs.set(id, day)
+      else logs.delete(id)
+    }
+    return { ...board, logs: [...logs.values()] }
+  }
+
+  /**
+   * ⚠️ A WRITE THE SERVER DOES NOT ANSWER IS GIVEN UP ON. The day's later writes wait for it, and a
+   * request on a stalled connection can sit for minutes with no error: every number typed into
+   * that day after it would wait too, unsent, with nothing said. So it fails like any other write
+   * that did not land, the room says so, and the next has its turn. Fifteen seconds, the wait a
+   * page save gets (profile/pageWriterLive.ts).
+   *
+   * ⚠️ AND IT IS CALLED OFF, not only left behind. supabase-js can hold a request back while it
+   * renews the session, and one nobody waits for any more would still go out when that ends. A
+   * clear sent then would take the row with everything typed into it since.
+   *
+   * Whether the server had already taken it is NOT KNOWN, and nothing is remembered of it. If it
+   * had, the next board says so, and a number typed again before then is refused.
+   */
+  const WRITE_WAIT_MS = 15_000
+  function answered<T>(ask: (off: AbortSignal) => PromiseLike<T>): Promise<T> {
+    const call = new AbortController()
+    return new Promise<T>((yes, no) => {
+      const giveUp = setTimeout(() => {
+        call.abort()
+        no(new Error('the server did not answer'))
+      }, WRITE_WAIT_MS)
+      const done = () => clearTimeout(giveUp)
+      ask(call.signal).then(yes, no).then(done, done)
+    })
+  }
+
+  /**
+   * A save sent as the whole row: the day as it is known here at its turn, with the cells typed on it.
+   *
+   * ⚠️ NOT THE GRID'S COPY. The server takes a whole row whatever it holds, so nothing would say that
+   * the copy was behind: a number typed since, and saved, was written over with a blank.
+   *
+   * `fresh` is a day that must not be there yet. If it is, this is refused.
+   */
+  async function saveRow({ log, cells }: Typed, fresh = false) {
+    let day = lastLogs.get(log.id) ?? empty(log)
+    for (const c of cells.values()) day = withCell(day, c.eid, c.total)
+    const row = logToRow({ ...day, entries: typedCells(day) })
+    const { error } = await answered((off) => {
+      const table = sb.from('circuit_logs')
+      return (fresh ? table.insert(row) : table.upsert(row)).abortSignal(off)
+    })
+    /* 23505 is the row being there already */
+    if (error) throw error.code === '23505' ? dayChanged() : new Error(error.message)
+    wrote(log.id, day)
+  }
+  /** The cells typed in one save of a linked person's day, sent when its turn has come. */
+  async function saveCells(typed: Typed) {
+    const { log, cells } = typed
+    /* ⚠️ THE CELL WRITER KNOWS NOTHING OF AN IMPORTED TOTAL. One is put back by undoing a clear, when
+       there is no row to write over. Asked of a day that has its row, this is refused */
+    if (cells.has(TOTAL)) return saveRow(typed, true)
+    try {
+      for (const c of cells.values()) {
+        const { error } = await answered((off) =>
+          sb
+            .rpc('circuit_cell_set', {
+              p_person: log.personId,
+              p_exercise: c.eid,
+              p_day: log.date,
+              p_total: c.total,
+              p_seen_sessions: c.seenSessions,
+              p_seen_manual: c.seenManual,
+            })
+            .abortSignal(off),
+        )
+        if (
+          error &&
+          /circuit_cell_set|PGRST202|42883/.test(`${error.code} ${error.message}`) &&
+          !lastLogs.get(log.id)?.sessions?.length
+        ) {
+          return await saveRow(typed)
+        }
+        /* P0001 is the function's own refusal, in words. A dropped connection or a gateway's error
+           has no such code and is not a reason to read out */
+        if (error) {
+          throw error.code === 'P0001' ? new CellRefused(error.message) : new Error(error.message)
+        }
+        /**
+         * ⚠️ EACH CELL IS REMEMBERED AS IT LANDS, not once the whole save has: a save refused part
+         * of the way has put the cells before the refusal on the server. Onto the day as it is
+         * remembered NOW, which a board may have replaced while this was out. Its other cells, its
+         * sessions and its photograph stay what the board said; the grid's copy is not asked.
+         */
+        wrote(log.id, withCell(lastLogs.get(log.id) ?? empty(log), c.eid, c.total))
+        cells.delete(c.eid)
+      }
+    } catch (e) {
+      /* ⚠️ what did not land is not under the save behind it. A cell typed again while this was out
+         was seen over this one's total, and the server still holds what was under that */
+      const behind = line.get(log.id)?.[1]?.typed
+      for (const c of cells.values()) {
+        const again = behind?.cells.get(c.eid)
+        if (again) Object.assign(again, { seenSessions: c.seenSessions, seenManual: c.seenManual })
+      }
+      throw e
+    }
+  }
+  /** what the server says of a cell typed over a figure it no longer holds, said of a whole day */
+  const dayChanged = () => new CellRefused('that day changed while you were typing')
   /** a write made from the board, held while the last load failed */
   function mustBeLoaded(write: CircuitWrite) {
     if (!mayWrite(write, unloaded)) throw new BoardNotLoaded()
@@ -429,7 +687,7 @@ export function createSupabaseAdapter(
     if (landed && landed.at > at) {
       /* that board as this session has saved it since: `lastLogs` is its days with each save made
          from them, so the days on screen are the days the next save is compared against */
-      const later: CircuitState = { ...landed.board, logs: [...lastLogs.values()] }
+      const later = shown({ ...landed.board, logs: [...lastLogs.values()] })
       /* a load asked after that board has failed: the mark stays, so the screen and mustBeLoaded
          go on agreeing */
       return unloaded.length ? { ...later, loadFailed: unloaded } : later
@@ -486,12 +744,13 @@ export function createSupabaseAdapter(
       votes: ((votes.data as VoteRow[] | null) ?? []).map(rowToVote),
       ratings: ((ratings.data as RatingRow[] | null) ?? []).map(rowToRating),
     }
-    landed = { at, board: s }
-    remember(s)
+    /* with the days written here since it was asked for kept as they were written — see `wroteAt` */
+    const board = remember(s, at)
+    landed = { at, board }
     loadedOnce = true
     /* the one place the board is kept for next visit, so the question above is asked of every copy */
-    writeCloudCache(cacheKey, s)
-    return s
+    writeCloudCache(cacheKey, board)
+    return shown(board)
   }
 
   // Note: no auto-seeding. The crew's data already lives in the cloud, and under the
@@ -512,17 +771,26 @@ export function createSupabaseAdapter(
     async load() {
       const cached = readCloudCache(cacheKey)
       if (cached) {
-        /* ⚠️ THE KEPT BOARD IS WHAT THE WRITE PATH COMPARES AGAINST UNTIL THE FRESH ONE LANDS. It is
-           what is on screen, and it is the last load that came back whole. Without this, `lastLogs`
-           and `linked` were empty for that beat: a linked person's day went out as a plain row and
-           a day the screen showed holding sessions could be deleted. Only before the first fresh
+        /* ⚠️ THE KEPT BOARD IS WHAT THE WRITE PATH ASKS UNTIL THE FRESH ONE LANDS. It is what is on
+           screen, and it is the last load that came back whole. Without this, `lastLogs` and
+           `linked` were empty for that beat: a linked person's day went out as a plain row and a
+           day the screen showed holding sessions could be deleted. Only before the first fresh
            load — after it, `lastLogs` holds this session's own saves, which the cache does not. */
-        if (!loadedOnce) remember(cached)
+        if (!loadedOnce) remember(cached, 0)
         // serve the snapshot instantly; the fresh board lands like a realtime update
         void loadAll()
           .then((s) => emitExternal?.(s))
           .catch(() => undefined)
-        return unloaded.length ? { ...cached, loadFailed: unloaded } : cached
+        /**
+         * ⚠️ WITH THE DAYS AS THEY ARE REMEMBERED, NOT AS THEY WERE KEPT. The store asks for this
+         * again after any write that failed, and paints it. The kept board is from the last one to
+         * land, so a cell saved since was on the server and gone from the screen until the fresh
+         * board arrived — and the next cell typed in that gap sent the missing one to the server as
+         * a 0. And with what is still out on it: the write that failed may have a save waiting
+         * behind it.
+         */
+        const board = shown({ ...cached, logs: [...lastLogs.values()] })
+        return unloaded.length ? { ...board, loadFailed: unloaded } : board
       }
       return loadAll()
     },
@@ -541,52 +809,80 @@ export function createSupabaseAdapter(
      * ⚠️ A PERSON LINKED TO AN ACCOUNT IS SAVED A CELL AT A TIME, AS TOTALS, THROUGH THE SERVER.
      * Their cells can hold Chronicle sessions, so the row cannot simply be overwritten with what the
      * screen shows: `circuit_cell_set` stores the total minus the sessions, under the cell's lock,
-     * and refuses a save made against figures that have since moved. Anybody else's day is saved as
-     * it always was. A server without the grid draft has no such function, and that one case falls
-     * back to the old write — there are no sessions on such a server to protect.
+     * and refuses a save made against figures that have since moved. Anybody else's day goes as the
+     * whole row, as it always has: no sitting is ever counted for them. A server without the grid draft has no such
+     * function, and that one case falls back to the whole row too — there are no sessions on such a
+     * server to protect.
+     *
+     * ⚠️ ONLY THE CELLS TYPED — see `line`. `showing` is the day the grid had when this one was
+     * typed, null when it had none. Not told, that is the day as this last answered it: what the
+     * server holds, with what is still out.
      */
-    async saveLog(l: DayLog) {
+    async saveLog(l: DayLog, showing?: DayLog | null) {
       mustBeLoaded('saveLog')
-      if (!linked.has(l.personId)) {
-        await must(sb.from('circuit_logs').upsert(logToRow(l)))
-        return
-      }
-      const prev = lastLogs.get(l.id)
-      for (const c of cellChanges(prev, l)) {
-        const { error } = await sb.rpc('circuit_cell_set', {
-          p_person: l.personId,
-          p_exercise: c.eid,
-          p_day: l.date,
-          p_total: c.total,
-          p_seen_sessions: c.seenSessions,
-          p_seen_manual: c.seenManual,
-        })
-        if (
-          error &&
-          /circuit_cell_set|PGRST202|42883/.test(`${error.code} ${error.message}`) &&
-          !prev?.sessions?.length
-        ) {
-          await must(sb.from('circuit_logs').upsert(logToRow({ ...l, sessions: undefined })))
-          return
+      const byCell = linked.has(l.personId)
+      const typed = cellChanges(showing === undefined ? asShown(l.id) : (showing ?? undefined), l)
+      if (byCell && !typed.length) return
+      const ahead = line.get(l.id)?.at(-1)
+      if (ahead?.typed && !ahead.sent) {
+        ahead.typed.log = l
+        /* a cell it already holds goes with the newer number, over what it was first typed over */
+        for (const c of typed) {
+          const waiting = ahead.typed.cells.get(c.eid)
+          ahead.typed.cells.set(c.eid, waiting ? { ...waiting, total: c.total } : c)
         }
-        if (error) throw new CellRefused(error.message)
+        return ahead.done
       }
-      /* the sessions stay what they were until the board reloads; the grid's copy has none */
-      lastLogs.set(l.id, { ...l, sessions: prev?.sessions })
+      const mine: Typed = { log: l, cells: new Map(typed.map((c) => [c.eid, c])) }
+      return inLine(l.id, mine, () => (byCell ? saveCells(mine) : saveRow(mine)))
     },
-    async deleteLog(id: ID) {
-      /* ⚠️ and the guard below asks the loaded board, so a board that did not load cannot answer it */
+    async deleteLog(id: ID, showing?: DayLog | null) {
+      /* ⚠️ and the guards below ask the loaded board, so a board that did not load cannot answer them */
       mustBeLoaded('deleteLog')
-      /* ⚠️ a day whose cells hold sessions is not the grid's to delete — the sessions are Chronicle's */
-      const prev = lastLogs.get(id)
-      const held = (prev?.sessions ?? []).filter((x) => x.val > 0)
-      if (held.length) {
-        const n = held.reduce((s, x) => s + sessionsIn(prev, x.eid), 0)
-        throw new CellRefused(
-          `sessions count ${n} on that day — lower them in Chronicle, in that day's log`,
+      /* as it was when this was asked, not as it has become by its turn */
+      const seen = showing === undefined ? asShown(id) : showing
+      /* nothing on screen to clear: another device has cleared it already */
+      if (!seen) return
+      const cells = JSON.stringify(typedCells(seen))
+      /* in the day's turn: sent ahead of a save still out, the server could take them in either
+         order, and a day cleared last would end with the save in it. A save still waiting was made
+         before this and keeps its place ahead of it; one typed after this goes behind it */
+      return inLine(id, null, async () => {
+        /* asked again: a load may have failed while this waited */
+        mustBeLoaded('deleteLog')
+        /* ⚠️ a day whose cells hold sessions is not the grid's to delete — the sessions are Chronicle's */
+        const prev = lastLogs.get(id)
+        const held = (prev?.sessions ?? []).filter((x) => x.val > 0)
+        if (held.length) {
+          const n = held.reduce((s, x) => s + sessionsIn(prev, x.eid), 0)
+          throw new CellRefused(
+            `sessions count ${n} on that day — lower them in Chronicle, in that day's log`,
+          )
+        }
+        /**
+         * ⚠️ AND A CLEAR TAKES THE WHOLE ROW, so only while the row is what was on screen. Blanking the
+         * last number is a clear, and the grid can be a board behind: what another device had put on
+         * the day went with it, with nothing said.
+         *
+         * ⚠️ THE SERVER IS ASKED, IN THE DELETE ITSELF. Asking `lastLogs` first covered only what
+         * this device had been told (review, 25 Dec 2026). The row may hold nothing but what was seen,
+         * in whatever order and whether or not all of it is still there. And no photograph: it is
+         * not one of the numbers, and the day's comments go with the row.
+         */
+        const { data, error } = await answered((off) =>
+          sb
+            .from('circuit_logs')
+            .delete()
+            .eq('id', id)
+            .containedBy('entries', cells)
+            .is('picture', null)
+            .select('id')
+            .abortSignal(off),
         )
-      }
-      await must(sb.from('circuit_logs').delete().eq('id', id))
+        if (error) throw new Error(error.message)
+        if (!data?.length) throw dayChanged()
+        wrote(id, null)
+      })
     },
     async saveMovie(m: Movie) {
       await must(sb.from('circuit_movies').upsert(movieToRow(m)))
