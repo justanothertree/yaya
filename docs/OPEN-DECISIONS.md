@@ -3479,3 +3479,80 @@ except where one of them says so:
   with the rules above, because the pill was never in the bar there.
 - On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
   Close button with it (320 by 454).
+
+---
+
+## 53. Stamped scenery that moves in the park (25 Dec 2026)
+
+On a map somebody made, the stamped pictures now lean a little while nothing is happening. When your
+swing or your cast reaches one, it squashes, leans and sheds a few bits of its own colour. A swing
+sends it the way you swung; a cast sends it outward from where it landed. Nothing about the fight
+changes. The park everybody shares looks the same as before, because its five places are not stamped
+pictures.
+
+It is on the branch `feat/park-stirred-stamps`. It was watched and measured in a browser at computer
+and phone size: which way a stamp goes, that a miss does nothing, that Reduce motion stops it at
+once, and that swaying adds about a third of a millisecond to each picture of a map with 2,000
+stamps. **Not checked:** a real phone, Firefox, Safari, and a boss fight over swaying scenery by eye.
+
+### 53a. Stamps sway on their own — default taken
+
+They lean slowly from side to side, a few pixels at most, each at its own moment. On a crowded
+screen only 120 to 160 or so of them move and the rest stay still. The alternative is no sway at all,
+only the reaction to a hit. An older note about the shared park's places argues for that: scenery
+that moves can make a boss's warnings harder to read.
+
+### 53b. Every kind of picture sways — default taken
+
+The park does not know a tree from a house, so a house leans like a tree does. The alternatives are
+to sway only the stamps set to "Walk over it", or only the small ones.
+
+### 53c. It keeps going during a fight — default taken
+
+Stamps sway and react while a boss or a wave is out, the same as at any other time. The alternative
+is to hold the scenery still until the fight is over.
+
+### 53d. With reduced motion on, stamps do not sway or react — default taken
+
+There is no sway, no squash and no bits, so a hit on a stamp shows nothing. The alternative is a
+quiet sign that does not move, such as the stamp going dim for a moment. A stamp drawn with several
+frames still plays them, as it did before.
+
+### 53e. With friends, you see only your own hits — default taken
+
+If a friend swings at a tree in a map you are both in, it moves on their screen and not on yours.
+Showing their hits too is possible later and needs no change to the server.
+
+### 53f. Stamps you can stand on stay still — default taken
+
+They shed bits when hit but do not lean or squash, because whoever is standing on top would not move
+with them. A stamp drawn with several frames does not sway either, since it already moves, but it
+does rock when hit.
+
+### 53g. How big, how many, how long — default taken
+
+A hit lasts 0.38 seconds, up to 12 stamps rock at once, and each one sheds 6 bits, with 96 in the air
+at most. Big stamps move by less than their size would suggest, so a huge one ripples and a small one
+bounces. All of these are single numbers and easy to change.
+
+What a blow has to reach is the circle that fits inside a stamp's square, not the square itself. At
+the size the map maker starts with you would not notice. Beside a very big solid stamp, near a
+corner, a short swing gets no reaction. The alternative is to use the whole square.
+
+### 53h. A long blow can shake a stamp more than once — default taken
+
+Nearly every swing rocks a stamp once. The heaviest spins last a little longer than a rock does and
+can rock it twice. The swell stays on the ground for almost a second, so what it is standing on is
+shaken about three times. The alternative is once for each blow, however long it lasts.
+
+### 53i. The map maker's own picture stays still — default taken
+
+Stamps sway in the park and not while you are placing them, because a moving thing is harder to line
+up. So a map looks slightly different when you make it and when you walk it.
+
+### 53j. The shape of a stamp in the park, left alone — default taken
+
+Found by reading the code, and not confirmed on a screen: the park seems to draw every stamp in a
+square, while the map maker keeps the picture's real shape. A tall tree would look squashed in the
+park, and the wall of a solid stamp would be shorter than its picture. Nothing was changed. It needs
+a look and a fix of its own.

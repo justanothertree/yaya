@@ -10404,6 +10404,11 @@ a.cz-msg-author:focus-visible {
  */
 .park-field {
   position: relative;
+  /* ⚠️ ITS LAYERS STAY INSIDE IT. A creature's z-index is how far down the field it stands, up to
+     10000 (depthOf), so that whoever is nearer is drawn in front. Without this those numbers were
+     compared with the whole site's: your minion walked over the top bar (100), and over the
+     settings sheet on a phone (201). */
+  isolation: isolate;
   width: min(100%, calc(68vh * 1.6));
   margin-inline: auto;
   aspect-ratio: 16 / 10;
