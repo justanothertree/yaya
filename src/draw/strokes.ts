@@ -1,4 +1,5 @@
 import { packDense, unpackDense } from './dense'
+import { glowPad, neonGlow } from './neon'
 import { dripsFrom } from './drip'
 import { furFrom } from './fur'
 /**
@@ -720,8 +721,10 @@ function boxWheel(
  */
 export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, w: number, h: number) {
   const copies = s.t === 'fill' ? 0 : (s.e ?? 0)
+  /* before the copies, so that however many there are the light is only worked out once */
+  const light = s.t === 'neon' ? neonLight(s, w, h) : null
   if (copies < 1) {
-    paintMirrored(ctx, s, w, h)
+    paintMirrored(ctx, s, w, h, light)
     return
   }
   /**
@@ -734,10 +737,55 @@ export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, w: number,
     ctx.save()
     ctx.globalAlpha = 1 - i / (copies + 1)
     ctx.translate(dx * i, dy * i)
-    paintMirrored(ctx, s, w, h)
+    paintMirrored(ctx, s, w, h, light)
     ctx.restore()
   }
-  paintMirrored(ctx, s, w, h)
+  paintMirrored(ctx, s, w, h, light)
+}
+
+/** the brush a neon stroke is drawn with, in pixels */
+const neonBrush = (s: Stroke, w: number, h: number) => Math.max(1, s.w * Math.min(w, h))
+
+/** a neon stroke's path, for its light and for its core */
+function neonPath(ctx: CanvasRenderingContext2D, p: number[], w: number, h: number) {
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.beginPath()
+  ctx.moveTo(p[0] * w, p[1] * h)
+  if (p.length === 2) ctx.lineTo(p[0] * w, p[1] * h + 0.01)
+  for (let i = 2; i + 1 < p.length; i += 2) ctx.lineTo(p[i] * w, p[i + 1] * h)
+}
+
+/** the colour of a neon stroke's light. Loaded with Transparent it takes paint away, and what is
+ *  taken is decided by how solid this is, not by its colour. */
+const neonInk = (s: Stroke) => (s.c === RAINBOW ? wheel(0) : s.c === NONE ? '#000000' : s.c)
+
+type Light = { from: HTMLCanvasElement; x: number; y: number; w: number; h: number }
+
+let glowCanvas: HTMLCanvasElement | null = null
+
+/** The light round one neon stroke, laid small on a canvas of its own: see glowPad for why. Null
+ *  where there is no canvas to lay it on, and the light then goes straight onto the page. */
+function neonLight(s: Stroke, w: number, h: number): Light | null {
+  if (typeof document === 'undefined' || s.p.length < 2) return null
+  const base = neonBrush(s, w, h)
+  const pad = glowPad(s.p, base, w, h)
+  if (!glowCanvas) glowCanvas = document.createElement('canvas')
+  /* setting the size is also what wipes the last stroke's light off it */
+  glowCanvas.width = pad.w
+  glowCanvas.height = pad.h
+  const c = glowCanvas.getContext('2d')
+  if (!c) return null
+  c.setTransform(1 / pad.q, 0, 0, 1 / pad.q, -pad.x / pad.q, -pad.y / pad.q)
+  c.strokeStyle = neonInk(s)
+  /* rings are counted in the pixels they are laid in: finer than one of those is work unseen */
+  for (const glow of neonGlow(base / pad.q, s.a)) {
+    c.globalAlpha = glow.a
+    c.lineWidth = glow.w * pad.q
+    neonPath(c, s.p, w, h)
+    c.stroke()
+  }
+  return { from: glowCanvas, x: pad.x, y: pad.y, w: pad.w * pad.q, h: pad.h * pad.q }
 }
 
 /**
@@ -757,10 +805,16 @@ function gestureDirection(s: Stroke, w: number, h: number): [number, number] {
   return [(-dx / len) * step, (-dy / len) * step]
 }
 
-function paintMirrored(ctx: CanvasRenderingContext2D, s: Stroke, w: number, h: number) {
+function paintMirrored(
+  ctx: CanvasRenderingContext2D,
+  s: Stroke,
+  w: number,
+  h: number,
+  light: Light | null,
+) {
   const k = s.k ?? 0
   if (k < 2 || s.t === 'fill') {
-    paintOne(ctx, s, w, h)
+    paintOne(ctx, s, w, h, light)
     return
   }
   for (let seg = 0; seg < k; seg++) {
@@ -769,12 +823,18 @@ function paintMirrored(ctx: CanvasRenderingContext2D, s: Stroke, w: number, h: n
     ctx.rotate((seg / k) * Math.PI * 2)
     if (seg % 2) ctx.scale(1, -1)
     ctx.translate(-w / 2, -h / 2)
-    paintOne(ctx, s, w, h)
+    paintOne(ctx, s, w, h, light)
     ctx.restore()
   }
 }
 
-function paintOne(ctx: CanvasRenderingContext2D, s: Stroke, w: number, h: number) {
+function paintOne(
+  ctx: CanvasRenderingContext2D,
+  s: Stroke,
+  w: number,
+  h: number,
+  light: Light | null,
+) {
   const short = Math.min(w, h)
   const X = (i: number) => s.p[i] * w
   const Y = (i: number) => s.p[i] * h
@@ -1310,29 +1370,35 @@ function paintOne(ctx: CanvasRenderingContext2D, s: Stroke, w: number, h: number
     /**
      * Neon — a wide soft halo with a bright thin core down the middle.
      *
-     * ⚠️ two passes of the SAME path, not a blur. Canvas shadow blur is expensive and gets
-     * baked into the saved picture at whatever size it was drawn; stroking the path twice — fat
-     * and faint, then thin and bright — costs two strokes and scales with the drawing, which is
+     * ⚠️ passes of the SAME path, not a blur. Canvas shadow blur is expensive and gets baked
+     * into the saved picture at whatever size it was drawn; stroking the path again — fat and
+     * faint, then thin and bright — costs a few strokes and scales with the drawing, which is
      * the whole reason this format keeps strokes instead of pixels.
+     *
+     * ⚠️ AND THE HALO IS SEVERAL OF THEM NOW, NOT ONE. A single stroke at 22 per cent is the same
+     * strength right up to a hard edge, and on dark paper that is a gray capsule round a line, not
+     * light. neonGlow says how many, how wide and how faint, so that they fade to nothing at the
+     * same width the capsule had. They have been laid already, once, by the time this runs: see
+     * neonLight.
      */
     case 'neon': {
-      const base = Math.max(1, s.w * short)
-      ctx.lineCap = 'round'
-      ctx.lineJoin = 'round'
-      const path = () => {
-        ctx.beginPath()
-        ctx.moveTo(X(0), Y(1))
-        if (s.p.length === 2) ctx.lineTo(X(0), Y(1) + 0.01)
-        for (let i = 2; i + 1 < s.p.length; i += 2) ctx.lineTo(X(i), Y(i + 1))
+      const base = neonBrush(s, w, h)
+      if (light) {
+        /* it was laid as strong as it should look, so it goes down as it is */
+        ctx.globalAlpha = 1
+        ctx.drawImage(light.from, light.x, light.y, light.w, light.h)
+      } else {
+        for (const glow of neonGlow(base, s.a)) {
+          ctx.globalAlpha = glow.a
+          ctx.lineWidth = glow.w
+          neonPath(ctx, s.p, w, h)
+          ctx.stroke()
+        }
       }
-      ctx.globalAlpha = s.a * 0.22
-      ctx.lineWidth = base * 3
-      path()
-      ctx.stroke()
       ctx.globalAlpha = s.a
       ctx.lineWidth = Math.max(0.6, base * 0.45)
       ctx.strokeStyle = rainbow ? wheel(0.5) : '#ffffff'
-      path()
+      neonPath(ctx, s.p, w, h)
       ctx.stroke()
       break
     }

@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useEffect, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PaintRoom } from './PaintRoom'
 import { paintSession } from '../draw/session'
 import type { Stroke } from '../draw/strokes'
 import { gallery } from '../draw/gallery'
-import { pets } from '../pets/pets'
+import { pets, savePet } from '../pets/pets'
 import { whenFollowed } from '../nav/followHere'
 import { MINIONS_AT, sectionOf, type Section } from '../nav/places'
 
@@ -65,13 +65,12 @@ function Site({ canvas }: { canvas: boolean }) {
 
 const stroke: Stroke = { t: 'brush', c: '#222', a: 1, w: 0.03, p: [0.2, 0.2, 0.5, 0.5, 0.7, 0.3] }
 
-/** what the name prompt offered each time it was asked, answered from `answers` in turn */
+let replies: (string | null)[] = []
+let offered: string[] = []
+/** what the name question offers each time it is asked, answered from `answers` in turn */
 function answering(answers: (string | null)[]) {
-  const offered: string[] = []
-  window.prompt = (_q?: string, d?: string) => {
-    offered.push(d ?? '')
-    return answers.shift() ?? null
-  }
+  replies = answers
+  offered = []
   return offered
 }
 
@@ -84,21 +83,31 @@ async function sentToMake(canvas: boolean, open: { name?: string } = {}) {
   await settle()
 }
 
-const saveMinion = () => fireEvent.click(screen.getAllByRole('button', { name: /Save minion/ })[0])
+/** press Save minion, and answer what it asks: null is Cancel. ⚠️ The save is after the answer and
+    not inside the click, so it is waited for. */
+async function saveMinion() {
+  fireEvent.click((await screen.findAllByRole('button', { name: /Save minion/ }))[0])
+  const box = within(await screen.findByRole('dialog', { name: 'What is your minion called?' }))
+  const field = box.getByLabelText<HTMLInputElement>('Name')
+  offered.push(field.value)
+  const name = replies.shift() ?? null
+  if (name !== null) fireEvent.change(field, { target: { value: name } })
+  fireEvent.click(box.getByRole('button', { name: name === null ? 'Cancel' : 'Save minion' }))
+}
 
 describe('Save minion on an errand from the minions room', () => {
   it('goes back with the minion kept under its name, and Paint comes back calling it that', async () => {
     /* a picture called Sunset was open when Make a minion was pressed */
     await sentToMake(false, { name: 'Sunset' })
     const offered = answering(['Rex', null])
-    saveMinion()
+    await saveMinion()
     await settle()
 
     /* the way back happened, and took the room with it */
     expect(window.location.hash).toBe(MINIONS_AT)
     expect(screen.getByTestId('active').textContent).toBe('games')
     expect(screen.queryAllByRole('button', { name: /Save minion/ })).toEqual([])
-    /* the stores were written inside the click, so they always had it */
+    /* the stores were written before the way back was asked for, so they always had it */
     expect(pets().find((p) => p.name === 'Rex')?.art.strokes).toHaveLength(1)
     expect(gallery().some((a) => a.name === 'Rex')).toBe(true)
     /* ⚠️ and the room's own copy, which is what Paint opens from next time */
@@ -107,7 +116,7 @@ describe('Save minion on an errand from the minions room', () => {
     /* Make a minion again: the room comes back with Rex on the board, and calls it Rex. A mount
        from a hashchange is not inside act, so it is waited for rather than given a fixed time */
     window.location.hash = '#paint?make=minion'
-    fireEvent.click((await screen.findAllByRole('button', { name: /Save minion/ }))[0])
+    await saveMinion()
     expect(offered).toEqual(['Sunset', 'Rex'])
   })
 
@@ -124,13 +133,31 @@ describe('Save minion on an errand from the minions room', () => {
     const heard = () => hashchanges++
     const off = whenFollowed((s) => asked.push(s))
     window.addEventListener('hashchange', heard)
-    saveMinion()
+    await saveMinion()
     await settle()
     window.removeEventListener('hashchange', heard)
     off()
 
     expect([asked, hashchanges, window.location.hash]).toEqual([['games'], 1, MINIONS_AT])
     expect(paintSession.restore()?.name).toBe('Bolt')
+  })
+
+  /* ⚠️ a longer one was cut on its way into the minions, so the minion was not called what was
+     typed: Paint kept the whole of it, and looked up the wins of a creature nobody has */
+  it('takes a name as long as a minion can keep, and no longer', async () => {
+    await sentToMake(false)
+    fireEvent.click((await screen.findAllByRole('button', { name: /Save minion/ }))[0])
+    const box = within(await screen.findByRole('dialog', { name: 'What is your minion called?' }))
+    const field = box.getByLabelText<HTMLInputElement>('Name')
+    const longest = 'n'.repeat(field.maxLength)
+    fireEvent.change(field, { target: { value: longest } })
+    fireEvent.click(box.getByRole('button', { name: 'Save minion' }))
+    await settle()
+    expect(paintSession.restore()?.name).toBe(longest)
+    const made = pets().find((p) => p.name === longest)
+    expect(made).toBeTruthy()
+    /* and one letter more is what it would have lost */
+    expect(savePet(longest + 'n', made!.art)?.name).toBe(longest)
   })
 })
 

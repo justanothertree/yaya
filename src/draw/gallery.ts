@@ -200,7 +200,7 @@ export function saveArt(art: Drawing): Art | null {
    *
    * ⚠️ WHICH MATTERS MOST WHERE BOTH ARE WRITTEN AT ONCE. Finishing a minion saves to both, so
    * editing a creature three times left one creature and three copies of its drawing — and the
-   * name prompt now offers the existing name back, which makes pressing OK the normal thing to do.
+   * name prompt now offers the existing name back, which makes keeping it the normal thing to do.
    *
    * ⚠️ CASE-INSENSITIVE, because "Flappy" and "flappy" are one picture to everybody except a
    * string comparison.

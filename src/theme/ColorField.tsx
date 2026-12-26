@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { hexToHsl, hslToHex, parseHex } from './customTheme'
+import { hexBoxText, readTypedHex } from './hexText'
 
 /**
  * The colour controls: three compact rows, and ONE shade pad shared between them.
@@ -134,5 +135,111 @@ export function ShadePad({
         aria-label={`${label} hue`}
       />
     </div>
+  )
+}
+
+/**
+ * A colour's code, to read off or to type in — beside the pad, for a colour you already have.
+ *
+ * ⚠️ NOT ColorRow's BOX, which hands on whatever is in it at every key: right for the palette
+ * editor, which can hold half a code and paint nothing for it, and wrong for a brush, which would
+ * be loaded with "#ff8". This one only ever hands on a whole colour, in the one spelling the rest of
+ * the site compares colours in — see readTypedHex for when that is.
+ *
+ * @param value the colour as `#rrggbb`, or `''` where there is no plain colour to write down
+ *   (Transparent, Rainbow, no paper), which leaves the field empty with its placeholder showing
+ */
+export function HexField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: string
+  onChange: (hex: string) => void
+}) {
+  const id = useId()
+  const [draft, setDraft] = useState<{ text: string; of: string } | null>(null)
+  const [refused, setRefused] = useState(false)
+  /**
+   * ⚠️ THE LINE'S PLACE IS KEPT ONCE IT HAS BEEN SAID, until the box closes. It is drawn above the
+   * swatches, and pressing one of those is the natural next thing after a code is refused — but the
+   * press takes the focus first, which lets go of what was refused. The line went, the swatches
+   * moved up under a mouse that was still down, and the click landed on none of them.
+   */
+  const [said, setSaid] = useState(false)
+
+  /** leave it as the colour is, using what was typed if it is one */
+  const finish = () => {
+    const read = draft && draft.of === value ? readTypedHex(draft.text) : null
+    setDraft(null)
+    setRefused(false)
+    if (read && read.hex !== value) onChange(read.hex)
+  }
+
+  /**
+   * ⚠️ AND CLOSING THE BOX IS LEAVING IT. A press on the paper folds the popover away before the
+   * browser has moved the focus, so the field is taken off the page without ever being told it was
+   * left — and somebody who typed `f80` and started to draw drew in the old colour. After a normal
+   * leaving there is no draft, and this does nothing.
+   */
+  const last = useRef(finish)
+  last.current = finish
+  useEffect(() => () => last.current(), [])
+
+  return (
+    <>
+      <span className="cf-code-row">
+        <label htmlFor={id}>Code</label>
+        <input
+          id={id}
+          className="cf-hex cf-code"
+          type="text"
+          value={hexBoxText(draft, value)}
+          placeholder="#rrggbb"
+          spellCheck={false}
+          autoCapitalize="off"
+          autoComplete="off"
+          enterKeyHint="done"
+          aria-label={label}
+          aria-invalid={refused || undefined}
+          aria-describedby={refused ? `${id}-help` : undefined}
+          onChange={(e) => {
+            const text = e.target.value
+            const read = readTypedHex(text)
+            setRefused(false)
+            setDraft({ text, of: read?.sure ? read.hex : value })
+            if (read?.sure && read.hex !== value) onChange(read.hex)
+          }}
+          onBlur={finish}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              /* what was typed stays, so it can be put right rather than typed again */
+              if (draft && draft.of === value && !readTypedHex(draft.text)) {
+                setRefused(true)
+                setSaid(true)
+              } else finish()
+            } else if (e.key === 'Escape') {
+              /* ⚠️ and goes no further: this Escape is about the field, and the room's own would
+                 drop the selection the colour is being changed on */
+              e.stopPropagation()
+              setDraft(null)
+              setRefused(false)
+            }
+          }}
+        />
+      </span>
+      {said && (
+        <span
+          id={`${id}-help`}
+          className="cf-code-help"
+          role="alert"
+          style={refused ? undefined : { visibility: 'hidden' }}
+        >
+          Six digits, like #ff8800.
+        </span>
+      )}
+    </>
   )
 }

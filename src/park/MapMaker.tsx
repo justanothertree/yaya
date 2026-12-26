@@ -20,6 +20,7 @@ import {
   type Tool,
 } from '../draw/strokes'
 import type { Read } from '../lib/read'
+import { useAsk } from '../ui/ask'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { MapGuide } from './MapGuide'
 import {
@@ -401,6 +402,17 @@ export function MapMaker() {
    */
   const [twinAsk, setTwinAsk] = useState<string | null>(null)
   const twinOpener = useRef<HTMLButtonElement>(null)
+  /**
+   * The other question, asked at both doors a kept map comes in by, and only over an unsaved board:
+   * opening one replaces what is on it, which may be the only copy.
+   */
+  const ask = useAsk()
+  const askToReplace = (opening: string) =>
+    ask.confirm({
+      title: `Open "${opening}" instead of the map you have not kept?`,
+      yes: 'Open it',
+      no: 'Stay here',
+    })
   /**
    * Who is signed in, then the account's list for them. ⚠️ "Could not tell" is a FAILED READ of
    * that list, said with Retry — it stopped here, so the list never drew and nothing said why,
@@ -2103,13 +2115,9 @@ export function MapMaker() {
                 <button
                   className="map-kept-open"
                   title={`Work on ${m.name}`}
-                  onClick={() => {
+                  onClick={async () => {
                     /* ⚠️ it replaces the board, and what is on it may be the only copy */
-                    if (
-                      wip.unsaved &&
-                      !window.confirm(`Open "${m.name}" instead of the map you have not kept?`)
-                    )
-                      return
+                    if (wip.unsaved && !(await askToReplace(m.name))) return
                     openDoc(m.doc)
                     /* a kept map, so not unsaved until it is changed */
                     wip.markSaved()
@@ -2211,13 +2219,9 @@ export function MapMaker() {
             const ours = named(mine, r.name).at(0)
             const twin = ours !== undefined
             /* the existing door, unchanged: fetch it and put it on the board */
-            const open = () => {
+            const open = async () => {
               /* the same door as a kept map: it replaces the board, so it asks first */
-              if (
-                wip.unsaved &&
-                !window.confirm(`Open "${r.name}" instead of the map you have not kept?`)
-              )
-                return
+              if (wip.unsaved && !(await askToReplace(r.name))) return
               setPulling(r.name)
               /* the copy this list said the account held: what the board now IS, so Keep may
                  replace it without asking — unless the account answers differently by then */
@@ -2264,7 +2268,10 @@ export function MapMaker() {
                       className="btn btn-ghost"
                       onClick={() => {
                         setTwinAsk(null)
-                        open()
+                        /* this button is about to go, and a question asked next hands the keyboard
+                           back to whatever had it — so the row has it first */
+                        twinOpener.current?.focus()
+                        void open()
                       }}
                     >
                       Open it
@@ -2301,6 +2308,7 @@ export function MapMaker() {
                 ? 'Drag on the field to draw. The whole field is the park, so a line across it is a walk of three screens. The wheel changes how fat the line is.'
                 : 'Pick a picture, then press to put it down — or DRAG to lay a line of them. The same picture can go down as many times as you like, and is only kept once. The wheel changes the size.'}
       </p>
+      {ask.dialog}
     </section>
   )
 }

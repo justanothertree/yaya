@@ -2934,3 +2934,80 @@ empty box. One console line is written for each picture that failed, seven on th
   two beside it: 175px against 160px at 920 wide. The four switches are 36px tall for a finger,
   and their sheet grows to hold them instead of cutting them off, which is the lesser of the two.
   With a mouse the three are level.
+
+---
+
+## 56. Paint: colours, its own questions, and a softer Neon (25 Dec 2026)
+
+On the branch feat/paint-colour-and-dialogs, not on the site yet.
+
+### 56a. Neon pictures people have already made — default taken
+
+They all get the new soft glow, everywhere they are shown. Nothing saved is changed, and pictures
+already downloaded keep the old look. One thing changes besides the glow: colour poured with the
+bucket beside a Neon line stops at the edge of the glow, as it did before, and that edge is fainter
+now, so more of the page shows in a thin ring round the line. The other choice is to leave old ones
+alone and add a second Neon brush, which means two brushes that look nearly the same.
+
+### 56b. How strong the glow is — default taken
+
+It is stronger close to the line and has faded out before the old edge, so a neon line looks a
+little slimmer and brighter. If it looks too thin on the site, one number makes it fuller.
+
+### 56c. Where the recent colours sit — default taken
+
+Recent, and the colours in this drawing, are inside Any colour and Paper, so the tools take no more
+room. The other choice is to show Recent all the time beside the twelve colours, which is one press
+quicker and makes the panel taller.
+
+### 56d. What counts as recent — default taken
+
+A colour is recent once you draw something with it, not when you only try it on the shade square.
+Counting every colour you touch would fill the list with near copies. The list is kept in this
+browser and does not follow your account.
+
+### 56e. Copy a colour on coloured paper — default taken
+
+It gives you the colour you see, the paper included. Before, bare coloured paper gave you
+Transparent, which rubs out. On a page with no paper colour nothing changes.
+
+### 56f. Where the keyboard starts — default taken
+
+When a question could lose something, the keyboard starts on the safe answer, so pressing Enter
+without reading keeps your work. Starting on the other button would be one key quicker for people
+who are sure.
+
+### 56g. Asking before Clear and before deleting a layer — default taken
+
+Both still ask first, although Undo can bring the drawing back. The other choice is not to ask, and
+to show an Undo button instead.
+
+The questions promise only what Undo does. After Clear it returns the drawing, but not its name, its
+speed or the hits chosen for a minion; the open branch fix/paint-minion-map adds those. While you
+are drawing with somebody neither question mentions Undo, because it does not give your friend back
+what they drew. Nor does deleting a layer that has a switched-off layer above it, because Undo then
+leaves the wrong layer switched off.
+
+### 56h. The I key — default taken
+
+I turns Copy a colour on and off, and Escape turns it off. With several rooms open on the canvas it
+stays off until the undo fix is live, because the same key plays a note in Instrument. On Paint's
+own page it works from the start.
+
+### 56i. The map maker, Putt and Wallpaper — default taken
+
+The map maker's questions change too, because it opens inside Paint. The same card asks the same
+question in the Putt and Wallpaper toys, so they change with it, with the same words. Each of those
+toys still asks one other question with the browser's own box, and so do Pets, Instrument, Chat,
+Chronicle and the windows menu. They can move over one at a time.
+
+### 56j. How it was checked
+
+In a browser at 360 and 1280 wide: every question, the colour code, the recent colours, the dropper,
+the I key, the glow at four sizes, and the glow in a downloaded picture and an animation. That found
+two faults, both fixed here. The glow made a fat Neon line about ten times slower to draw, and a
+mirrored one take a second for each frame; it now costs what the old one did. And on a phone the
+colours opened beside their button instead of under it.
+
+Not checked: whether an iPhone brings its keyboard up by itself when a name is asked for, Firefox
+and Safari, a real phone, and how an old picture with the bucket used beside a Neon line looks now.
