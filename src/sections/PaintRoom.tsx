@@ -66,6 +66,17 @@ import { together } from '../party/together'
 import { drawParty } from '../party/draw'
 import { applyLayerOp, type LayerOp, type Stack } from '../draw/layerOps'
 import { paintSession } from '../draw/session'
+import {
+  WHEEL_HINT,
+  ZOOM,
+  pressScale,
+  wheelHintDue,
+  wheelScale,
+  wheelZooms,
+  zoomAbout,
+  zoomKey,
+} from '../draw/paperZoom'
+import { learnWheel, wheelLearned } from '../draw/wheelHint'
 import { petsSaved, petsTrouble, savePet } from '../pets/pets'
 import { asleepLine, budgetFrom, fightRow, sleeping } from '../pets/budget'
 import { madeNote, type Note } from '../pets/madeNote'
@@ -308,6 +319,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * rather than blown up.
    */
   const [scale, setScale] = useState(1)
+  /* where the zoom has got to, for events that arrive faster than renders do: see zoomTo */
+  const scaleNow = useRef(scale)
+  scaleNow.current = scale
   const off = useRef({ x: 0, y: 0 })
   const pan = useRef<{ x: number; y: number } | null>(null)
   /**
@@ -504,7 +518,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ⚠️ SO FREE MEANS "YOU HAVE NOT CHOSEN YET", NOT "IT FOLLOWS THE FURNITURE". The moment a
    * stroke lands, the shape the room had is the shape the picture has, and from then on the board
    * scales rather than stretches. Choosing a real shape still wins, and clearing hands the choice
-   * back.
+   * back. (The Tools button stopped moving the board on 25 Dec 2026: see PAPER THAT STAYS PUT in
+   * index.css. The window edge and the text size still do.)
    */
   const [freeAr, setFreeAr] = useState<number | null>(() => paintSession.restore()?.ratio ?? null)
   /**
@@ -1272,24 +1287,77 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   /**
-   * ⚠️ Zoom toward the POINTER, not the middle.
+   * Zoom to `next`, keeping one point of the screen on the same speck of paint. Everything that
+   * zooms except the two-finger pinch comes through here: the wheel, + and -, the two buttons and
+   * the slider. The sums are paperZoom.ts, which can be asked a question without a browser.
    *
-   * Zooming about the centre means the thing you are looking at slides away as you go in, and you
-   * spend the whole time chasing it. Keeping the point under the cursor fixed is what makes a
-   * wheel feel like a magnifying glass rather than a slider.
+   * ⚠️ FROM `scaleNow` AND NOT `scale`, because several of these can arrive before React renders
+   * once. A trackpad pinch is ten or twenty wheel events in a frame, and read from the state every
+   * one of them started from the same old scale, so all but the last were thrown away.
    */
-  const onWheel = (e: WheelEvent) => {
-    e.preventDefault()
-    const r = view.current!.getBoundingClientRect()
-    const fx = (e.clientX - r.left) / r.width
-    const fy = (e.clientY - r.top) / r.height
-    const before = at(e)
-    const next = Math.max(1, Math.min(12, scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15)))
-    off.current.x = before[0] - fx / next
-    off.current.y = before[1] - fy / next
-    clampOffset(next)
+  const zoomTo = (next: number, fx: number, fy: number) => {
+    const from = scaleNow.current
+    if (next === from) return
+    const v = zoomAbout({ scale: from, x: off.current.x, y: off.current.y }, fx, fy, next)
+    off.current = { x: v.x, y: v.y }
+    scaleNow.current = next
     setScale(next)
   }
+
+  /** a button, a key or the slider has no pointer, so it zooms about the middle of the view */
+  const zoomMiddle = (next: number) => zoomTo(next, 0.5, 0.5)
+
+  /**
+   * "Hold Ctrl and scroll to zoom", said on the paper the first time somebody scrolls over it.
+   *
+   * ⚠️ THE WHEEL USED TO ZOOM ON ITS OWN, so for anybody who knew that the paper has simply
+   * stopped answering. The only sentence about the wheel was a tooltip on the word Zoom, which a
+   * phone never shows and nobody hovers. Once a visit, and never again once it has been used.
+   */
+  const [hint, setHint] = useState(false)
+  const hintShown = useRef(false)
+  const hintTimer = useRef(0)
+  const sayHint = () => {
+    if (!wheelHintDue({ learned: wheelLearned(), shownThisVisit: hintShown.current })) return
+    hintShown.current = true
+    setHint(true)
+    hintTimer.current = window.setTimeout(() => setHint(false), 4000)
+  }
+  /** they have zoomed the new way, so the line has done its job on this device */
+  const knowsZoom = () => {
+    learnWheel()
+    window.clearTimeout(hintTimer.current)
+    setHint(false)
+  }
+  useEffect(() => () => window.clearTimeout(hintTimer.current), [])
+
+  /**
+   * ⚠️ A PLAIN WHEEL IS THE PAGE'S, and it leaves here untouched. Taking it meant the page could
+   * not be scrolled from over the biggest thing on it.
+   *
+   * ⚠️ AND A ZOOMING ONE IS TAKEN EVEN WHEN IT CHANGES NOTHING, at 1x and at 12x. Left alone at
+   * the ends, the last of a pinch would be the browser's and would zoom the whole site. It stops
+   * here as well: on the canvas the plane zooms on a wheel of its own (CircuitCanvas), and one
+   * gesture must not zoom both.
+   */
+  const onWheel = (e: WheelEvent) => {
+    if (!wheelZooms(e)) {
+      sayHint()
+      return
+    }
+    e.preventDefault()
+    e.stopPropagation()
+    knowsZoom()
+    const r = view.current!.getBoundingClientRect()
+    if (!r.width || !r.height) return
+    zoomTo(
+      wheelScale(scaleNow.current, e),
+      (e.clientX - r.left) / r.width,
+      (e.clientY - r.top) / r.height,
+    )
+  }
+  const wheelNow = useRef(onWheel)
+  wheelNow.current = onWheel
 
   /**
    * ⚠️ ATTACHED BY HAND, because React's onWheel is PASSIVE and a passive listener is forbidden
@@ -1300,16 +1368,18 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * up, which is exactly what it looked like. Nothing about the code said so: the call is there,
    * it just has no effect from a listener React added with { passive: true }.
    *
-   * Re-attached when `scale` changes because the handler closes over it; the alternative is a ref
-   * shadowing the state, and one listener swap per zoom step is cheaper than that confusion.
+   * ⚠️ ONCE, THROUGH A REF, as the map maker's is. This note used to choose re-attaching on every
+   * change of `scale` over a ref shadowing the state. What decided it is the burst described on
+   * zoomTo: the ref has to exist anyway, and a listener swapped after a render is a listener that
+   * was the wrong one for every event before it.
    */
   useEffect(() => {
     const el = view.current
     if (!el) return
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scale])
+    const turn = (e: WheelEvent) => wheelNow.current(e)
+    el.addEventListener('wheel', turn, { passive: false })
+    return () => el.removeEventListener('wheel', turn)
+  }, [])
 
   /**
    * ⚠️ PLAYBACK IS A TIMER, not an animation loop, because the frames are not moving pictures —
@@ -1691,6 +1761,27 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     if (wayBack) backIfSent(errand, wayBack.from)
   }, [wayBack])
   const goBackIfSent = (from: Errand) => setWayBack({ from })
+
+  /**
+   * ⚠️ WHAT OPENS IN DOWNLOAD'S PLACE CLOSES IT, as 〰 Morph already did. On a wide screen the
+   * download panel lies over the tools, and the minion guide is IN the tools: opened underneath
+   * it, 🐾 Make a minion would look like a button that does nothing. The map maker takes the
+   * whole room, and the panel would sit on a corner of it.
+   */
+  useEffect(() => {
+    if (wizardOn || making) setSaving(null)
+  }, [wizardOn, making])
+  /**
+   * ⚠️ AND SO DOES A LINE THE ROOM HAS TO SAY, because it is said in the tools, underneath. With
+   * Download open and the gallery full, ⬇ Keep looked like a button that does nothing: the
+   * sentence saying why came and went behind the panel.
+   *
+   * ⚠️ ITS OWN EFFECT. In the one above, a line going away again while the guide is up would close
+   * a panel opened since.
+   */
+  useEffect(() => {
+    if (note) setSaving(null)
+  }, [note])
 
   const nameLayerIfBlank = (i: number, to: string) => {
     if ((layerNames[i] ?? '').trim()) return
@@ -3329,15 +3420,27 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       /* ⚠️ A MENU GETS ESCAPE FIRST, before the selection ladder below. What is on top of the
          screen is what a person means to dismiss, and Escape falling through to "drop the
          selection" while a menu covers half the room is a keypress that appears to do nothing. */
-      if (e.key === 'Escape' && (galleryOpen || toolsOpen)) {
+      if (e.key === 'Escape' && (galleryOpen || toolsOpen || saving)) {
+        /* the download panel is one of these now: it lies over the tools on a wide screen. From
+           inside it, SaveArt hears Escape for itself */
         setGalleryOpen(false)
         setToolsOpen(false)
+        setSaving(null)
         return
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
         else undo()
+        return
+      }
+      /* + and - zoom. Not while the map maker or the Try field has the room: the paper is put away
+         then, and a zoom nobody can see is found later as a picture that has moved */
+      const dir = zoomKey(e)
+      if (dir && !making && !trying) {
+        e.preventDefault()
+        knowsZoom()
+        zoomMiddle(pressScale(scaleNow.current, dir))
         return
       }
       const mod = e.ctrlKey || e.metaKey
@@ -3378,9 +3481,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       className={
         'paint-wrap' +
         (inWindow ? ' is-inwindow' : '') +
-        (toolsHidden ? ' tools-hidden' : '') +
+        (toolsHidden ? ' tools-away' : '') +
         /* ⚠️ ON THE WRAP, NOT ON THE PANEL. Hiding the panel is already a decision this
-           section makes — `tools-hidden` — and it makes it from here because the rules that
+           section makes — `tools-away` — and it makes it from here because the rules that
            lay the panel out are all `.paint-wrap X .paint-tools-panel`. A class on the panel
            alone loses to every one of them on specificity and reads as doing nothing. */
         (making ? ' is-mapping' : '') +
@@ -4346,24 +4449,40 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           >
             ✕ Clear
           </button>
-          <label className="appearance-slider">
-            <span className="muted" title="Or spin the wheel over the picture">
-              Zoom
-            </span>
-            <input
-              type="range"
-              min={1}
-              max={12}
-              step={0.1}
-              value={scale}
-              onChange={(e) => {
-                const next = Number(e.target.value)
-                clampOffset(next)
-                setScale(next)
-              }}
-            />
-            <span className="appearance-slider-val">{scale.toFixed(1)}×</span>
-          </label>
+          {/* ⚠️ THE BUTTONS ARE OUTSIDE THE LABEL, or pressing one would also put the focus on the
+              slider, and the room ignores its keys, + and - among them, while an input has it. The
+              slider zooms about the middle as they do; it used to hold the top-left corner still, so
+              what you were looking at slid away as you dragged. */}
+          <span className="paint-zoom" role="group" aria-label="Zoom">
+            <button
+              className="btn"
+              aria-label="Zoom out"
+              disabled={scale <= ZOOM.min}
+              onClick={() => zoomMiddle(pressScale(scaleNow.current, -1))}
+            >
+              −
+            </button>
+            <label className="appearance-slider">
+              <span className="muted">Zoom</span>
+              <input
+                type="range"
+                min={ZOOM.min}
+                max={ZOOM.max}
+                step={0.1}
+                value={scale}
+                onChange={(e) => zoomMiddle(Number(e.target.value))}
+              />
+              <span className="appearance-slider-val">{scale.toFixed(1)}×</span>
+            </label>
+            <button
+              className="btn"
+              aria-label="Zoom in"
+              disabled={scale >= ZOOM.max}
+              onClick={() => zoomMiddle(pressScale(scaleNow.current, 1))}
+            >
+              +
+            </button>
+          </span>
           <button
             className="btn"
             disabled={scale === 1 && !off.current.x && !off.current.y}
@@ -5112,8 +5231,11 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         {/**
          * ⚠️ THE TOOLS FOLD AWAY, the way the visualiser's panel does — asked for because
          * fullscreen still had a wall of controls above the paper. It is most useful there, and
-         * it costs nothing on the ordinary page, so it is not hidden behind a media query: the
-         * moment you want the whole room to be picture, one press does it.
+         * it costs nothing on the ordinary page, so it is not hidden behind a media query.
+         *
+         * ⚠️ IT NO LONGER RESIZES THE PAPER, which is why the class it sets is `tools-away`. The
+         * tools go and their place stays, so the picture is where you left it whichever way you
+         * press this.
          *
          * ⚠️ This row stays, whatever happens, because the way back is in it. A control that can
          * hide the control that un-hides it is a trap.
@@ -5344,6 +5466,11 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
             <i>your minion · hitbox</i>
           </span>
         )}
+        {/* ⚠️ ALWAYS HERE, AND EMPTY UNTIL THERE IS SOMETHING TO SAY. A status line added to the
+            page together with its words is often not read out at all. */}
+        <span className="paint-wheel-hint" role="status">
+          {hint ? WHEEL_HINT : ''}
+        </span>
       </div>
 
       {/* ⚠️ BELOW THE PICTURE. It is a standing note rather than a control, and thirty-five

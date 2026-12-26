@@ -3479,3 +3479,70 @@ except where one of them says so:
   with the rules above, because the pill was never in the bar there.
 - On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
   Close button with it (320 by 454).
+
+---
+
+## 59. Paint's paper stays put, and zooming needs Ctrl (25 Dec 2026)
+
+Built on `feat/paint-steady-canvas`. The paper no longer changes size or place when you hide the
+tools, open Download, or draw the first line on a blank page. Scrolling over the paper now scrolls
+the page; hold Ctrl (or ⌘ on a Mac) and scroll to zoom, or use + and -, on the keyboard or beside
+the Zoom slider.
+
+**One place it is not true yet:** in a canvas window on a wide screen, the first line still makes the
+paper much narrower. It did before this work too, and `fix/paint-paper-floor` is what puts it right.
+Tried together in a browser, the paper there held still through every step.
+
+**Merge it after `fix/paint-paper-floor` and `fix/paint-undo-ownership`.** The piano uses + and - as
+well, for its octave. With both windows open on the canvas and the second branch missing, one press
+does both jobs whichever window you are in. With it, Paint only answers in its own window, but a +
+pressed in Paint still moves the piano's octave. Giving the piano the same check is a separate job,
+not done here.
+
+**Looked at in a browser on 25 Dec** at 360, 1280 and 1440 wide, in a canvas window, and in a stand-in
+for fullscreen at six sizes: the paper stayed within half a pixel through every panel and tool.
+
+**Not checked:** real fullscreen, Firefox, Safari, a real trackpad pinch, a real pen and a real phone.
+On a Mac, pinching in Safari did not zoom the paper before and still does not.
+
+### 59a. Hiding the tools does not make the paper bigger — default taken
+
+The tools disappear and the paper stays exactly where it is. On a wide screen that leaves an empty
+strip where the tools were. The alternative is what it did before: the paper grows into the space,
+and changes size every time you press the button.
+
+What that costs: fullscreen gives a bigger paper on a phone or a tablet, but not always on a wide
+screen. There a blank page gets wider and no taller, and a drawing already started on a Free page
+comes out the same size as before. Hiding the tools in fullscreen used to make that one bigger, and
+now nothing does except zooming in. These sizes are worked out from the stylesheet, not measured.
+
+### 59b. Download opens over the tools on a wide screen — default taken
+
+The picture stays in full view while you choose a size, and Done or Escape brings the tools back. It
+also closes by itself when the room has something to say, such as a full gallery turning Keep down,
+because that line is in the tools underneath. The alternative is to open it under the paper, but on
+most laptops that is below the bottom of the screen. On a phone it is under the paper, as it was. In
+fullscreen it opens in the top corner.
+
+### 59c. The line about Ctrl shows once a visit, for four seconds — default taken
+
+Somebody who scrolls over the paper without Ctrl sees "Hold Ctrl (or ⌘) and scroll to zoom. + and -
+work too." Once they have zoomed with Ctrl, or with + and - on the keyboard, that device never shows
+it again. The alternative is to show it on every such scroll, which teaches faster and gets in the way
+sooner.
+
+### 59d. A blank page in fullscreen is a little shorter — default taken
+
+By about 70 pixels on a laptop. Before, a blank page started taller and shrank when you drew the
+first line; now it starts at the size it will keep. The alternative is a blank page at full height
+that goes on shrinking at the first line.
+
+### 59e. On a tablet held upright, or a phone held sideways, fullscreen scrolls — default taken
+
+The tools and the paper share one column there, and together they can be taller than the screen. The
+paper now keeps its size and the screen scrolls, so nothing is squashed and the way out can always
+be reached. The alternative is a paper that shrinks to make room whenever a panel opens.
+
+A phone held sideways gets most of its short screen as paper, about 280 of 390 pixels, and you scroll
+from the edges, because a finger on the paper draws. The most it had before was about 300, with the
+tools hidden.

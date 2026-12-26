@@ -9379,11 +9379,6 @@ a.cz-msg-author:focus-visible {
 }
 
 /**
- * ⚠️ EVERYTHING ABOVE THE PAPER GOES, except the row holding the way back — see the note by the
- * button. In fullscreen this is what turns the room into a picture; on the ordinary page it is
- * the same press for the same reason.
- */
-/**
  * ⚠️ THE WIZARD COMES FIRST IN THE PANEL, at every width, because while it is open it is the
  * task. In the side rail that puts it beside the paper; on a phone, where the panel sits under the
  * canvas, it puts it directly under the tool row instead of at the bottom of the column — measured
@@ -9427,18 +9422,6 @@ a.cz-msg-author:focus-visible {
   gap: 0.7rem;
   min-width: 0;
 }
-.paint-wrap.tools-hidden .paint-tools-panel {
-  display: none;
-}
-/**
- * ⚠️ AND THE BRUSHES, which this stopped covering the moment the tool bar moved out of the
- * panel to stop it crushing the rail. One rule hid "the tools" by hiding the box they were in, so
- * taking the biggest tool out of that box quietly changed what the button does: ⌃ Tools left the
- * whole brush row on screen while claiming to hide the tools and give you the paper.
- */
-.paint-wrap.tools-hidden .paint-bar {
-  display: none;
-}
 
 /**
  * THE PAPER IS THE SUBJECT, and on a desktop it was the last thing on screen.
@@ -9456,8 +9439,13 @@ a.cz-msg-author:focus-visible {
  * is a thing you do to a picture you have already finished — they were ABOVE the canvas.
  *
  * ⚠️ display:contents ON THE PANEL, so its rows become children of the wrap and can be
- * ordered against the board without moving a line of JSX. Written as :not(.tools-hidden) because
- * hiding the tools is display:none on this same element, and contents would beat it.
+ * ordered against the board without moving a line of JSX.
+ *
+ * ⚠️ `:not(.tools-hidden)` IS ONLY WEIGHT NOW, here and in every rule that has it. Hiding the tools
+ * used to set that class and drop the room out of these rules, which is how pressing a button
+ * resized the paper. The room sets `tools-away` instead and nothing below asks about it, so the
+ * condition is always true. It is left in place because the rules are balanced against each other
+ * by weight; a tidy-up can strip it from all of them together.
  */
 @media (min-width: 781px) {
   .paint-wrap:not(.tools-hidden) .paint-tools-panel {
@@ -9691,7 +9679,8 @@ a.cz-msg-author:focus-visible {
    * which was the only thing it could mean while the tools were stacked above the paper — they
    * were what fullscreen was escaping. Beside it, they cost the picture no height at all, so
    * escaping them costs you a brush, a colour and your layer names for nothing. The rules below
-   * simply let the pair fill the screen; the ⌃ Tools button is still there for bare paper.
+   * simply let the pair fill the screen; the ⌃ Tools button still puts the rail away, and the
+   * paper keeps its size when it does.
    *
    * ⚠️ The height is stated rather than stretched, because these are flex LINES: the board
    * and the panel sit on the first one and the paper shape row wraps onto the second, and a line
@@ -9735,20 +9724,6 @@ a.cz-msg-author:focus-visible {
     grid-template-columns: minmax(0, 1fr) 21rem;
     grid-template-rows: auto minmax(0, 1fr) auto;
     align-content: stretch;
-  }
-  /**
-   * ⚠️ AND IT STAYS A GRID WITH THE TOOLS HIDDEN, which is the whole of the reported bug.
-   * Every rule here said :not(.tools-hidden), so pressing ⌃ Tools did not hide a column — it
-   * dropped the room out of the grid altogether and back into the plain flex column, where the
-   * paper-shape strip sits in SOURCE order, which is above the picture. That is the "bottom bar
-   * pops out" as a row, and pressing it again left a gap where the panel had been.
-   *
-   * Hiding the tools is one column fewer, and nothing else. The rows are untouched, so the paper
-   * simply takes the width the rail was using and the strip stays where it was.
-   */
-  .paint-wrap:fullscreen.tools-hidden,
-  .paint-wrap.is-full.tools-hidden {
-    grid-template-columns: minmax(0, 1fr);
   }
   /* ⚠️ THE BAR IS NOT A GRID ITEM ANY MORE — it is inside the panel, which is the cell at
      column 2. It used to be placed in a full-width row 1 of its own; that row is now empty and
@@ -9804,17 +9779,8 @@ a.cz-msg-author:focus-visible {
     grid-row: 3;
   }
 }
-/* with the tools gone there is room, so the paper takes it */
-.paint-wrap.tools-hidden .paint-board {
-  height: clamp(18rem, 74vh, 52rem);
-}
-.paint-wrap.tools-hidden .paint-board.has-shape {
-  height: auto;
-  width: min(100%, calc(clamp(18rem, 74vh, 52rem) * var(--paint-ar)));
-}
 /* ⚠️ The phone-only 84vh override that used to be here is gone: it existed to claw space back
-   from the controls, and in fullscreen the board now simply takes everything they are not using.
-   A second number competing with flex would only be able to make it smaller. */
+   from the controls. How tall the paper is in fullscreen is one number now, --paint-full. */
 
 /**
  * ⚠️ PUSHED RIGHT ON A DESKTOP, PACKED LEFT ON A PHONE.
@@ -12419,7 +12385,7 @@ a.cz-msg-author:focus-visible {
 }
 
 /* ── taking the picture away with you ────────────────────────────────
-   A panel between the button and the paper. It is a column rather than a wrapping row, because
+   Where it opens is under PAPER THAT STAYS PUT. It is a column rather than a wrapping row, because
    every line in it answers a different question and a wrap would mix them up. */
 .paint-save {
   flex-direction: column;
@@ -12622,6 +12588,10 @@ a.cz-msg-author:focus-visible {
  * open for a panel that was not there. A vh number cannot know whether the tools are showing. So
  * the board stops guessing and takes what is actually left, which is what flex is for.
  *
+ * ⚠️ UP TO --paint-full, AND WHETHER THE TOOLS ARE SHOWING NO LONGER COMES INTO IT. "What is left"
+ * was one height for a blank page and another once it had a stroke on it, so the paper shrank
+ * under the first mark. See PAPER THAT STAYS PUT, below.
+ *
  * ⚠️ AND THE TOOLS STOP COMPETING FOR THAT SPACE. In fullscreen they are lifted out of the
  * flow and float over the picture, so revealing them costs you a view of part of the drawing for
  * as long as you are using them rather than permanently shrinking the drawing. The row with the
@@ -12676,7 +12646,7 @@ a.cz-msg-author:focus-visible {
 .paint-wrap:fullscreen:not(.tools-hidden) .paint-board.has-shape,
 .paint-wrap.is-full:not(.tools-hidden) .paint-board.has-shape {
   height: auto;
-  width: min(100%, calc(clamp(18rem, calc(100vh - 160px), 60rem) * var(--paint-ar)));
+  width: min(100%, calc(var(--paint-full) * var(--paint-ar)));
 }
 /**
  * ⚠️ AND THE PROSE GOES. Two paragraphs sit after the board — the "anyone in a call can draw
@@ -12786,6 +12756,311 @@ a.cz-msg-author:focus-visible {
   .paint-wrap.is-full .also-together {
     display: none;
   }
+}
+
+/* ── PAPER THAT STAYS PUT ────────────────────────────────────────────────────
+   Nothing that opens, closes or appears around the paper may move it or change its size.
+
+   ⚠️ IT DID, FROM FIVE PLACES. Hiding the tools gave the paper their room, so it changed size on
+   every press of the button. Download landed above the paper on a wide screen and pushed it
+   down. The first stroke swapped the free page's rules for a chosen shape's, a few pixels
+   narrower, with the pen on it. In a canvas window every row that opened took its height out of
+   the paper. And the canvas's own width and height attributes, which are written from the board,
+   were being used to size the board.
+
+   ⚠️ THE ORDER OF THE PARTS MATTERS. Several weigh the same, and the fullscreen ones have to come
+   after the page and the window ones, because a room can go fullscreen from inside a window. */
+
+/**
+ * Tools hidden: they go, and the place they had stays.
+ *
+ * ⚠️ NOTHING NAMED `tools-away` MAY SIZE OR ORDER THE BOARD, THE SHAPE ROW OR THE WRAP. That is the
+ * whole rule, and scripts/paint-steady-css.test.mjs holds it.
+ *
+ * ⚠️ AND EVERY RANGE HAS TO TAKE THE BRUSHES WITH IT. One rule hid the tools by hiding the box they
+ * were in, and when the brush bar was moved out of that box the button quietly went on claiming
+ * to hide it.
+ */
+@media (max-width: 780px) {
+  /* under the paper, or in fullscreen a sheet over it, so nothing above has to be held open */
+  .paint-wrap.tools-away .paint-tools-panel {
+    display: none;
+  }
+}
+@media (min-width: 781px) and (max-width: 63.99rem) {
+  /* ⚠️ HIDDEN, NOT REMOVED: the brush bar is the one row above the paper here, and taking its line
+     away is a jump of about 50px */
+  .paint-wrap.tools-away .paint-bar {
+    visibility: hidden;
+  }
+  .paint-wrap.tools-away .paint-tools-panel > :not(.paint-bar) {
+    display: none;
+  }
+}
+@media (min-width: 64rem) {
+  /* the column stays; `visibility` takes its controls out of the Tab order as well */
+  .paint-wrap.tools-away .paint-tools-panel {
+    visibility: hidden;
+  }
+  /* in a narrow window the tools are a line of their own under the paper, and an empty one is only
+     a gap; beside the paper this keeps the column's width and gives up its height */
+  .paint-wrap.is-inwindow.tools-away .paint-tools-panel {
+    height: 0;
+    padding-block: 0;
+    overflow: hidden;
+  }
+}
+
+/**
+ * Download is a drawer over the tools, not a row above the paper.
+ *
+ * ⚠️ IT HAD NO `order`, WHICH IS 0, AND THE PAPER'S IS 1. So on a wide screen it came first and the
+ * paper dropped by its height. Over the tools and not over the paper: nobody is drawing while they
+ * choose a file size, and the picture stays in view while they do. Below 64rem on the page it is
+ * already under the paper and is left alone.
+ *
+ * z-index 31 because the open brush grid is 30 and has no stacking context of its own; the gallery
+ * menu is 40 and stays on top.
+ */
+.paint-wrap {
+  position: relative;
+}
+@media (min-width: 64rem) {
+  .paint-wrap:not(.is-inwindow) > .paint-save {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 31;
+    width: 21rem;
+    max-height: var(--paint-h);
+    overflow-y: auto;
+    margin: 0;
+    /* ⚠️ .paint-row wraps, and a wrapping column with a max-height starts a second column */
+    flex-wrap: nowrap;
+    background: var(--panel);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+  /* a window has no column to lie over when the tools are under the paper, so here it is a row:
+     after the paper, and just above the button that opened it */
+  .paint-wrap.is-inwindow > .paint-save {
+    order: 2;
+    flex: 1 1 100%;
+  }
+}
+/* ⚠️ AND IN FULLSCREEN IT IS PINNED TO THE SCREEN AT EVERY WIDTH. On a phone it was laid out past
+   the bottom of a box that does not scroll, so pressing Download did nothing you could see.
+
+   ⚠️ `fixed` AND NOT `absolute`, because from 781 to 1023 wide the room scrolls in fullscreen and
+   the button is in its last row. Measured at 844x390: absolute, the panel opened from -392 to -107,
+   a screen above the thumb that had just asked for it. */
+.paint-wrap:fullscreen > .paint-save,
+.paint-wrap.is-full > .paint-save {
+  position: fixed;
+  top: 0.6rem;
+  right: 0.6rem;
+  z-index: 31;
+  width: min(21rem, calc(100% - 1.2rem));
+  max-height: calc(100% - 1.2rem);
+  overflow-y: auto;
+  margin: 0;
+  flex-wrap: nowrap;
+  background: var(--panel);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+/**
+ * The canvas fills the board and has no say in its size.
+ *
+ * ⚠️ IT DID WHEREVER THE BOARD'S HEIGHT WAS `auto`. fit() writes the canvas's width and height
+ * attributes from the board's box, and a canvas in the flow with nothing definite above it takes
+ * its size from those attributes, so each was being measured from the other. Everything laid over
+ * the paper comes after the canvas in the markup and stays on top of it.
+ */
+.paint-board > .paint-canvas {
+  position: absolute;
+  inset: 0;
+}
+/* a window's scrollbar would otherwise take its width out of the paper the first time it shows */
+.cz-body:has(.paint-wrap) {
+  scrollbar-gutter: stable;
+}
+/**
+ * ⚠️ SO A FREE PAGE IN A WINDOW HAS ITS HEIGHT STATED, because there is no canvas left to supply
+ * one. 4:3 of the width it is given, and never taller than the page's own paper.
+ *
+ * `--paint-stack` is set by the rules that choose, from the window's own width, whether the tools
+ * stand beside the paper or under it (fix/paint-paper-floor). The 100% is for when it is not set:
+ * the page then always takes a whole line, which it used to do on the strength of the canvas.
+ */
+@media (min-width: 64rem) {
+  .paint-wrap.is-inwindow:not(.tools-hidden) > .paint-board:not(.has-shape) {
+    flex: 1 1 max(0px, min(100%, var(--paint-stack, 100%)));
+    aspect-ratio: 4 / 3;
+    max-height: var(--paint-h);
+    max-width: max(calc(100% - 22rem), var(--paint-stack, 100%));
+    margin-inline: auto;
+  }
+}
+@media (max-width: 63.99rem) {
+  /* ⚠️ NEITHER GROWS NOR SHRINKS. The paper was the only thing in this column that could give way, so
+     every row that opened came out of it, down to 6rem. The tools scroll under it instead. */
+  .paint-wrap.is-inwindow:not(.tools-hidden) > .paint-board {
+    flex: 0 0 auto;
+  }
+  /* ⚠️ THE CLAMP IS THE PAGE'S OWN, from the stacked layout above, because that is what the first
+     stroke sizes the paper by. Kept no taller than it, the page comes out the same width after. */
+  .paint-wrap.is-inwindow:not(.tools-hidden) > .paint-board:not(.has-shape) {
+    height: min(max(10rem, 60%), clamp(14rem, calc(100vh - 334px), 40rem));
+  }
+}
+
+/**
+ * The first stroke changes nothing.
+ *
+ * ⚠️ IT PINS THE PAGE'S SHAPE, so from then on the board answers to `.has-shape`, and that rule and
+ * the free page's did not agree: 0.3rem apart beside the tools, about 70px in fullscreen. The free
+ * page is given the pinned one's limits rather than the other way round, because those are the
+ * size every drawing already had.
+ */
+@media (min-width: 64rem) {
+  .paint-wrap:not(.is-inwindow):not(.tools-hidden) .paint-board:not(.has-shape) {
+    max-width: calc(100% - 22rem);
+    margin-inline: auto;
+  }
+}
+/* one height for the paper in fullscreen, read by the free page here and the shaped one above */
+.paint-wrap {
+  --paint-full: clamp(18rem, calc(100vh - 160px), 60rem);
+}
+/* ⚠️ `width: 100%` AND NO AUTO MARGIN ARE LOAD-BEARING. An auto margin switches a grid item's
+   stretching off, and with the canvas out of the flow the paper would then be its border and
+   nothing else: 2px wide.
+   ⚠️ `max-height`, NOT `height`: on a phone the shape row can take four lines, and a stated height
+   would push the button that leaves fullscreen off the bottom. */
+.paint-wrap:fullscreen:not(.tools-hidden) .paint-board:not(.has-shape),
+.paint-wrap.is-full:not(.tools-hidden) .paint-board:not(.has-shape) {
+  align-self: stretch;
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+  aspect-ratio: auto;
+  max-height: var(--paint-full);
+}
+/* ⚠️ AND A SHAPED PAGE SENT TO FULLSCREEN FROM A CANVAS WINDOW IS STILL FULLSCREEN'S. The window has
+   a width of its own for a shaped page (fix/paint-paper-floor), it stops short of a rail that in
+   fullscreen is another grid cell, and it weighs the same as the shaped rule above and comes
+   later. Naming both is what makes this one win. */
+.paint-wrap.is-inwindow:fullscreen:not(.tools-hidden) .paint-board.has-shape,
+.paint-wrap.is-inwindow.is-full:not(.tools-hidden) .paint-board.has-shape {
+  width: min(100%, calc(var(--paint-full) * var(--paint-ar)));
+}
+@media (min-width: 40.01rem) and (max-width: 780px) {
+  /* a shaped page is as tall as its shape; it was growing down the column past it */
+  .paint-wrap:fullscreen:not(.tools-hidden) .paint-board.has-shape,
+  .paint-wrap.is-full:not(.tools-hidden) .paint-board.has-shape {
+    flex: 0 1 auto;
+    align-self: center;
+  }
+}
+/**
+ * ⚠️ BETWEEN 781 AND 1023 THE TOOLS ARE ROWS IN THE SAME COLUMN AS THE PAPER, in fullscreen too: the
+ * panel is `display: contents` from 781 up, so it is never the sheet the note above describes. An
+ * upright tablet is the case, and so is a phone held sideways, which has its own share below. The
+ * paper takes the phone's share of the screen and keeps it, and the column scrolls when the rows
+ * need more.
+ *
+ * ⚠️ WITH THE SCROLLBAR'S WIDTH KEPT WHETHER OR NOT THERE IS ONE. Putting the tools away can leave
+ * nothing to scroll, and with a mouse the bar then hands its width to the paper: a press on Tools
+ * would resize it here after all.
+ */
+@media (min-width: 781px) and (max-width: 63.99rem) {
+  .paint-wrap {
+    --paint-full: 62vh;
+  }
+  .paint-wrap:fullscreen,
+  .paint-wrap.is-full {
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+  .paint-wrap:fullscreen:not(.tools-hidden) .paint-board:not(.has-shape),
+  .paint-wrap.is-full:not(.tools-hidden) .paint-board:not(.has-shape) {
+    flex: 0 0 auto;
+    height: var(--paint-full);
+  }
+  /* ⚠️ AND THE SHAPED ONE MUST NOT SHRINK EITHER. Its floor in fullscreen is 0, so in a column that
+     is too full it would be the only thing to give way. */
+  .paint-wrap:fullscreen:not(.tools-hidden) .paint-board.has-shape,
+  .paint-wrap.is-full:not(.tools-hidden) .paint-board.has-shape {
+    flex: 0 0 auto;
+    align-self: center;
+  }
+}
+/**
+ * ⚠️ A PHONE HELD SIDEWAYS IS 844 BY 390, SO IT IS IN THAT RANGE TOO, and 62% of a screen that short
+ * is no more paper than the page already had: ⛶ worked out at 242px for 234. Here it is the screen
+ * less 110px, which is the brush bar above and a strip of the next row below. The strip is not
+ * spare: a finger on the paper draws, so it is what there is to scroll the rest up by. 560px is
+ * where the instrument draws the same line (see its landscape rules).
+ */
+@media (min-width: 781px) and (max-width: 63.99rem) and (max-height: 560px) {
+  .paint-wrap {
+    --paint-full: max(62vh, calc(100vh - 110px));
+  }
+}
+
+/* ⚠️ THE CARD DOES NOT LIFT UNDER THE MOUSE HERE. Every card rises 2px as the pointer arrives, and
+   in this one that moves the paper just as somebody goes to draw on it. The shadow stays. */
+@media (hover: hover) and (pointer: fine) {
+  #paint.card:hover {
+    transform: none;
+  }
+}
+
+/* − Zoom + : the buttons either side of the slider, kept together when the row wraps */
+.paint-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.paint-zoom .appearance-slider {
+  min-width: 0;
+}
+.paint-zoom .btn {
+  flex: none;
+  min-width: 1.77rem;
+  min-height: 1.77rem;
+  padding: 0 0.4rem;
+}
+@media (max-width: 40rem), (pointer: coarse) {
+  .paint-zoom .btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+/* What a plain wheel says, once: see WHEEL_HINT. Empty it draws nothing, and it is never
+   `display: none`, or the words would not be read out when they arrive. It appears and goes
+   without a fade, so there is nothing here for reduced motion to turn off. */
+.paint-wheel-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 0.6rem;
+  z-index: 4;
+  transform: translateX(-50%);
+  /* it lies over a drawing surface, and must not eat a stroke */
+  pointer-events: none;
+}
+.paint-wheel-hint:not(:empty) {
+  width: max-content;
+  max-width: calc(100% - 1rem);
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 0.85rem;
+  text-align: center;
 }
 
 /* ⚠️ THE FRAME THAT BECOMES THE CREATURE. Never catches a pointer — it sits over a drawing
@@ -13068,8 +13343,9 @@ a.cz-msg-author:focus-visible {
   background-image: none;
 }
 
-/* In a canvas window the board takes the height it is given, the same way the visualiser's
-   stage does — outside one it keeps its vh guess, because there is nothing else to ask. */
+/* In a canvas window the board takes a share of the height it is given: how much, and why a share
+   rather than all that is left, is under PAPER THAT STAYS PUT. Outside one it keeps its vh guess,
+   because there is nothing else to ask. */
 .paint-wrap.is-inwindow {
   height: 100%;
   min-height: 0;
