@@ -323,7 +323,7 @@ html:has(.home-page) {
    more button, or in a window 481 to about 510 wide, where its volume slider is shown again. The keys
    are lower down than that where the page opens, and nearly everywhere it can be scrolled to. Not
    where they are right under the bar: there it is over half of them or more, and with a track on over
-   all of them. A pill somebody has dragged is `is-placed`, and stays where they put it.
+   nearly all of them. A pill somebody has dragged is `is-placed`, and stays where they put it.
 
    ⚠️ AND UNDER WHATEVER IS OPENED OVER THE PAGE. Everywhere else the pill is on top of everything, and
    just under the bar is where Appearance has its Close, and where a member's bell opens: a press on
@@ -350,10 +350,11 @@ html:has(.home-page) {
 
 /* ⚠️ AND WHAT IS SCROLLED TO STOPS BELOW THE PILL, wherever it is up there. "See my work" brought its
    heading up behind one that was waiting, and so did going back up the page with Shift and Tab. One
-   in the bar is not clear of the page either: its buttons are made for a finger, so it is taller than
-   the bar, and it hung over the top half of "built" in "What I have built", on phones and on tablets
-   (26 Dec 2026). That one ends 59 to 69px down whatever the size of the text, which is where its
-   figure comes from. (No `:has`, and they stop at the bar.) */
+   in the bar is not clear of the page either. With a finger its buttons are 44px, and on a phone or a
+   tablet that makes it taller than the bar: it hung over the top half of "built" in "What I have
+   built" (26 Dec 2026). Where it hangs below the bar it ends 59 to 69px down, whatever the size of
+   the text, and that is where its figure comes from. With a mouse it stays inside the bar, and this is
+   a little more room than it needs. (No `:has`, and they stop at the bar.) */
 [data-page='home']:has(> .audio-dock.is-placed) .home-page {
   --lp-top: max(var(--nav-h), 64px + 0.4rem);
 }

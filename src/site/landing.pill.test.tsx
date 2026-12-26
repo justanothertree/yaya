@@ -60,6 +60,9 @@ const PHONES: Phone[] = [
   ['an iPhone 16 Pro Max', 440, 763, 465, 0],
 ]
 const SMALL_ANDROID = PHONES[2]
+/** two more windows, for what is not about the keys: they are off the bottom of both of these */
+const ON_ITS_SIDE: Phone = ['the first iPhone SE on its side', 568, 320, 500, 0]
+const TABLET: Phone = ['a tablet on its side', 1180, 820, 900, 0]
 /** the widest phone whose pill leaves out its words. A wider one has room in the bar for those too */
 const NO_WORDS_TO = 432
 
@@ -70,8 +73,9 @@ const BAR = { foot: 48, name: 118, cog: 65, bell: 56 }
 const NO_ROOM = { far: SMALL_ANDROID[1] - BAR.name }
 /** the keys: the first is this tall, each one after it this much shorter, this far in from each side */
 const KEYS = { tall: 62, step: 2.2, side: 27 }
-/** the pill: its height, its width, how much of that is its words, and its width with a track on */
-const PILL = { tall: 57, wide: 217, words: 88, track: 363 }
+/** the pill: its height, and from 481 wide, where it has its volume slider as well; its width, how much
+    of that is its words, and its width with a track on */
+const PILL = { tall: 57, taller: 62, wide: 217, words: 88, track: 363 }
 /** what the page publishes for the rules to add up: the bars, no keyboard, nobody on a call */
 const SIZES = {
   '--nav-h': BAR.foot,
@@ -136,6 +140,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   sheet.remove()
   document.documentElement.removeAttribute('style')
+  document.documentElement.removeAttribute('data-motion')
   localStorage.clear()
   Object.assign(sound, { notes: 0, track: '' })
   at(1024, 768)
@@ -165,6 +170,7 @@ function played(
   }: { page?: string; far?: number; then?: string; track?: string } = {},
 ) {
   at(width, height)
+  const tall = width > 480 ? PILL.taller : PILL.tall
   /* what the pill measures: the name, whatever is at the far end of the bar, and itself */
   const inTheNav: Record<string, [left: number, right: number]> = {
     brand: [22, BAR.name],
@@ -183,7 +189,7 @@ function played(
   ) {
     return this.matches('.audio-dock') ? wide(this) : 0
   })
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(PILL.tall)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(tall)
 
   const app = (room: string, front = <EvanCook />) => (
     <div data-page={room}>
@@ -224,15 +230,14 @@ function played(
   const nudge = s.getPropertyValue('translate')
   const [aside = 0, down = 0] = nudge ? lengths(nudge, w) : []
   const left = px(s.left, width) + (back ? -px(back.replace(/^-/, ''), w) : 0) + aside
-  const top = (said(s.top) ? px(s.top) : height - px(s.bottom) - PILL.tall) + down
+  const top = (said(s.top) ? px(s.top) : height - px(s.bottom) - tall) + down
 
   const keys = [...container.querySelectorAll('.hero-key')]
   const each = (width - 2 * KEYS.side) / keys.length
   const under = keys.filter((_, i) => {
     const across =
       Math.min(left + w, KEYS.side + (i + 1) * each) - Math.max(left, KEYS.side + i * each)
-    const down =
-      Math.min(top + PILL.tall, keysTop + KEYS.tall) - Math.max(top, keysTop + i * KEYS.step)
+    const down = Math.min(top + tall, keysTop + KEYS.tall) - Math.max(top, keysTop + i * KEYS.step)
     return across > 0 && down > 0
   })
   return {
@@ -244,7 +249,7 @@ function played(
     left,
     right: left + w,
     top,
-    foot: top + PILL.tall,
+    foot: top + tall,
   }
 }
 
@@ -458,22 +463,34 @@ describe('while it waits under the bar', () => {
     expect(layer(pill)).toBeGreaterThan(its('nav'))
   })
 
-  it('is not drawn there at first, for it may be on its way into the bar', () => {
-    /* the app looks for room in the bar once the pill has been drawn, so it was seen over the heading
-       and then in the bar. By a delay: the site's own switch for less motion cuts every length to 1ms */
-    const [name, length, delay, fill, ...more] = getComputedStyle(
-      played(SMALL_ANDROID, NO_ROOM).pill,
-    )
-      .getPropertyValue('animation')
-      .split(' ')
-    expect([length, fill, more]).toEqual(['1ms', 'backwards', []])
-    expect(parseFloat(delay)).toBeGreaterThanOrEqual(0.2)
-    expect(parseFloat(delay)).toBeLessThanOrEqual(0.5)
-    expect(landingCss.replace(/\s+/g, ' ')).toContain(`@keyframes ${name} { from { opacity: 0; } }`)
-    cleanup()
-    /* and it is there at once in the bar */
-    expect(getComputedStyle(played(SMALL_ANDROID).pill).getPropertyValue('animation')).toBe('')
-  })
+  /* the app looks for room in the bar once the pill has been drawn, so it was seen over the heading
+     and then in the bar */
+  it.each([...PHONES, ON_ITS_SIDE])(
+    'is not drawn there at first, for it may be on its way into the bar: %s',
+    (...screen) => {
+      /* by a delay, which the site's switch for less motion leaves alone: it cuts every length to 1ms */
+      for (const motion of ['full', 'reduce']) {
+        document.documentElement.dataset.motion = motion
+        const { pill, inTheBar } = played(screen, { far: screen[1] - BAR.name })
+        expect(inTheBar).toBe(false)
+        const s = getComputedStyle(pill)
+        const [name, length, delay, fill, ...more] = s.getPropertyValue('animation').split(' ')
+        expect([length, fill, more]).toEqual(['1ms', 'backwards', []])
+        expect(parseFloat(delay)).toBeGreaterThanOrEqual(0.2)
+        expect(parseFloat(delay)).toBeLessThanOrEqual(0.5)
+        /* and nothing said about it anywhere else, which would win */
+        for (const part of ['animation-name', 'animation-delay', 'animation-fill-mode', 'opacity'])
+          expect(s.getPropertyValue(part), part).toBe('')
+        const said = sheet.textContent.split(`@keyframes ${name} `).slice(1)
+        expect(said).toEqual([expect.stringMatching(/^\{ from \{ opacity: 0; \} \}/)])
+        cleanup()
+      }
+      /* and it is there at once in the bar, which has room for it on all of these but the narrowest */
+      const { pill, inTheBar } = played(screen)
+      expect(inTheBar).toBe(screen[1] > 320)
+      expect(getComputedStyle(pill).getPropertyValue('animation') === '').toBe(inTheBar)
+    },
+  )
 
   it.each([
     [640, 800],
@@ -498,23 +515,34 @@ describe('what is scrolled to', () => {
     })
   /** at the bar, and at the bar and a bit over */
   const AT_THE_BAR = [BAR.foot, BAR.foot + 12]
-  const TABLET: Phone = ['a tablet on its side', 1180, 820, 500, 0]
-
-  it.each([
-    ['waiting under the bar', SMALL_ANDROID, NO_ROOM, false],
-    ['in the bar', SMALL_ANDROID, {}, true],
-    ['in the bar of a tablet', TABLET, {}, true],
-  ])('stops below a pill that is %s, and not behind it', (_, screen, bar, there) => {
-    const { container, inTheBar, foot } = played(screen, bar)
-    expect(inTheBar).toBe(there)
-    /* made for a finger it is taller than the bar, so it is in the way in there as well */
+  /** clear of the pill, and not far below it. The heading's own line starts up to 4px above its stop */
+  const stopsBelow = ({ container, foot }: ReturnType<typeof played>) => {
+    /* made for a finger the pill is taller than the bar, so it is in the way in there as well */
     expect(foot).toBeGreaterThan(BAR.foot + 12)
-    /* the heading's own line starts up to 5px above where it stops */
     for (const stop of stops(container)) {
-      expect(stop).toBeGreaterThan(foot + 5)
-      expect(stop).toBeLessThan(foot + 24)
+      expect(stop).toBeGreaterThan(foot + 4)
+      expect(stop).toBeLessThan(foot + 25)
     }
-  })
+  }
+
+  it.each([...PHONES, ON_ITS_SIDE, TABLET])(
+    'stops below the pill, and not behind it, on %s',
+    (...screen) => {
+      const pill = played(screen)
+      /* it has room in the bar on all of these but the narrowest */
+      expect(pill.inTheBar).toBe(screen[1] > 320)
+      stopsBelow(pill)
+    },
+  )
+
+  it.each([...PHONES, ON_ITS_SIDE])(
+    'and below one that waits under the bar, on %s',
+    (...screen) => {
+      const pill = played(screen, { far: screen[1] - BAR.name })
+      expect(pill.inTheBar).toBe(false)
+      stopsBelow(pill)
+    },
+  )
 
   it('stops at the bar once the pill has gone', () => {
     const { container } = played(SMALL_ANDROID)
