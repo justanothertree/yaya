@@ -191,7 +191,8 @@ const movieToRow = (m: Movie): MovieRow => ({
   kind: m.kind ?? 'movie',
   date: m.date ?? null,
   rt: m.rt ?? null,
-  // preserve an existing film's circuit; new films send null and a DB trigger scopes them
+  // an existing film's circuit goes back as it was. No circuit is a real answer: a just-me pick,
+  // seen by whoever made it (3 Nov 2026 — a trigger used to fill one in, and no longer does)
   group_id: m.groupId ?? null,
 })
 const rowToMovie = (r: MovieRow): Movie => ({
@@ -258,6 +259,9 @@ const rowToRating = (r: RatingRow): Rating => ({
   picture: r.picture ?? null,
 })
 
+/** Postgres's unique_violation: a row with that id is already there */
+const DUPLICATE_KEY = '23505'
+
 /**
  * A write, or a thrown error — never a quiet nothing.
  *
@@ -305,6 +309,8 @@ export function createSupabaseAdapter(
    */
   let lastLogs = new Map<string, DayLog>()
   let linked = new Set<string>()
+  /** the reviews and pools the server is known to hold, by id — what makes one new, see saveNew */
+  const onServer = { circuit_movies: new Set<ID>(), pools: new Set<ID>() }
   /** whether a load has come back whole in this adapter — before one has, the kept board stands in */
   let loadedOnce = false
   /**
@@ -359,6 +365,34 @@ export function createSupabaseAdapter(
   function remember(s: CircuitState) {
     lastLogs = new Map(s.logs.map((l) => [l.id, l]))
     linked = new Set(s.people.filter((p) => !!p.ownerUserId).map((p) => p.id))
+    onServer.circuit_movies = new Set(s.movies.map((m) => m.id))
+    onServer.pools = new Set((s.pools ?? []).map((p) => p.id))
+  }
+  /**
+   * Save a review or a pool: a row the server has never held goes as an INSERT, any other as the
+   * upsert it always was.
+   *
+   * ⚠️ AN UPSERT OF A NEW ROW ASKS A QUESTION A PLAIN INSERT DOES NOT, AND THE ANSWER WAS NO. It is
+   * INSERT ... ON CONFLICT DO UPDATE, so Postgres holds the new row to the table's SELECT policy
+   * too — and both of these ask a function that looks the row up in the very table it is not in
+   * yet. A member who is not an admin was refused, "Not saved — the database refused it": every new
+   * review from 3 Nov 2026 until a member said so in December. It had happened once before and been
+   * fixed in the policy alone (docs/2026-09-13-a-review-could-never-be-added.sql); the policy was
+   * then changed back for another reason, and nothing here could tell. An insert needs only the
+   * INSERT policy, so this does not depend on how the other one is written.
+   *
+   * ⚠️ A DUPLICATE KEY IS "IT IS ALREADY THERE", NOT A FAILURE. The board may simply not have
+   * loaded it: an edit made from a kept board, a save whose answer was lost and is made again, a
+   * redo. The upsert it used to be is right for all of those, because the row exists by then.
+   */
+  async function saveNew<R extends { id: ID }>(table: keyof typeof onServer, row: R) {
+    if (!onServer[table].has(row.id)) {
+      const { error } = await sb.from(table).insert(row)
+      if (error && error.code !== DUPLICATE_KEY) throw new Error(error.message)
+      onServer[table].add(row.id)
+      if (!error) return
+    }
+    await must(sb.from(table).upsert(row))
   }
   /** a write made from the board, held while the last load failed */
   function mustBeLoaded(write: CircuitWrite) {
@@ -589,10 +623,11 @@ export function createSupabaseAdapter(
       await must(sb.from('circuit_logs').delete().eq('id', id))
     },
     async saveMovie(m: Movie) {
-      await must(sb.from('circuit_movies').upsert(movieToRow(m)))
+      await saveNew('circuit_movies', movieToRow(m))
     },
     async deleteMovie(id: ID) {
       await must(sb.from('circuit_movies').delete().eq('id', id))
+      onServer.circuit_movies.delete(id)
     },
     async saveWatchlist(w: WatchlistItem) {
       await must(sb.from('circuit_watchlist').upsert(wlToRow(w)))
@@ -601,10 +636,11 @@ export function createSupabaseAdapter(
       await must(sb.from('circuit_watchlist').delete().eq('id', id))
     },
     async savePool(p: Pool) {
-      await must(sb.from('pools').upsert(poolToRow(p)))
+      await saveNew('pools', poolToRow(p))
     },
     async deletePool(id: ID) {
       await must(sb.from('pools').delete().eq('id', id))
+      onServer.pools.delete(id)
     },
     /* ⚠️ ignoreDuplicates, not a plain insert. Tapping "I'm in" twice quickly, or a tap racing
        its own realtime echo, must be a no-op rather than a unique-violation toast telling
