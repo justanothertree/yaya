@@ -976,8 +976,8 @@ export function MapMaker() {
       if (e.deltaY === 0) return
       e.preventDefault()
       /**
-       * ⚠️ PLAIN WHEEL RESIZES AND ctrl/⌘ ZOOMS, which is the opposite way round from the
-       * paint room next door — deliberately, and it is the one place the two rooms differ.
+       * ⚠️ PLAIN WHEEL RESIZES AND ctrl/⌘ ZOOMS. The paint room next door zooms the same way now;
+       * only the plain wheel differs, a brush size here and the page's own scroll there.
        * Resizing what you are about to put down was asked for on the bare wheel, and taking it
        * back to make room for zoom would be undoing the thing that was wanted. The modifier is
        * the browser's own zoom gesture, so it is the one people already reach for.

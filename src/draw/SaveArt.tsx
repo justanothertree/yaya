@@ -108,7 +108,20 @@ export function SaveArt({ art, onClose }: { art: Drawing; onClose: () => void })
   }
 
   return (
-    <div className="paint-row paint-save">
+    <div
+      className="paint-row paint-save"
+      /**
+       * ⚠️ HEARD HERE BECAUSE THE ROOM CANNOT HEAR IT. The room's keys stand down while an input has
+       * the focus, and a slider keeps it after a drag, so once the speed below had been used Escape
+       * did nothing and the panel stayed over the tools. Stopped as well, or the room answers the
+       * same press by letting go of what is selected. Only Escape: the slider needs its arrows.
+       */
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return
+        e.stopPropagation()
+        onClose()
+      }}
+    >
       <div className="paint-save-head">
         {/* a picture only has a name once it has been kept, and quoting the words "this picture"
             reads as though that were the name */}
