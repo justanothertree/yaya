@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-12-23: §43 records twelve calls made on the signed-out front door, each with the default taken and the way back. Before that, 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-24: §43e is answered and built (the small snake on the front door holds still under less motion), §43m records the one choice inside that fix, and the polish pass after it left §43n to §43z. Before that, 2026-12-23: §43 records twelve calls made on the signed-out front door, each with the default taken and the way back. Before that, 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -2787,14 +2787,24 @@ Defaults taken, each easy to change:
 
 ---
 
-## 43. The signed-out front door: twelve calls taken by default (22 and 23 Dec 2026)
+## 43. The signed-out front door: the calls taken by default (22 to 25 Dec 2026)
 
 The landing page was rebuilt on `landing/part1-front-door` and the two branches stacked on it
-(#586, #593 and #595), and on 24 Dec 2026 Evan gave the word to merge them in that order. Twelve
-of the choices in them are Evan's to make, not mine, so each was given the safest default and is
-written down here with what it costs to reverse: four from building it (43a to 43d) and eight
-from the review pass (43e to 43l).
+(#586, #593 and #595), and merged in that order on 25 Dec 2026 at Evan's word. Twelve of the
+choices in them are Evan's to make, not mine, so each was given the safest default and is written
+down here with what it costs to reverse: four from building it (43a to 43d) and eight from the
+review pass (43e to 43l).
 `docs/2026-12-22-landing-front-door.md` has the audit and the measurements.
+
+**Since then (24 Dec 2026).** Evan answered 43e: the small snake is to hold still under less motion.
+It is built on a follow-up branch, `landing/part4-snake-and-polish` (#602), which was not one of
+those three. The fix had one choice inside it, which is 43m. A polish pass on the same branch, at a
+phone's size, a tablet's and a desktop's, left thirteen more, in two tables of their own after 43m:
+43n to 43s, and then 43t to 43z, which came from looking at the page in the light
+theme, before the app has arrived, and from the addresses that lead to it. Three more looks at that
+branch, on 25 Dec, left no new letter. What they found is fixed, apart from what 43i and the list at
+the end of this section say was left. Where a fix was a choice Evan may want back, or made something
+written here untrue, the paragraph it belongs to says so with that date.
 
 | #   | What                                                   | Default taken                                                | To reverse                                                                                  |
 | --- | ------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
@@ -2814,7 +2824,7 @@ that way is like." Nothing was deleted and no words were put in Evan's mouth.
 To put it back, set `hero.heading` in `src/site/homeContent.ts` to the old string. Two things
 follow it and both are tested: the `<noscript>` heading in `index.html` must say the same words
 (`landing.meta.test.ts`), and `showcase.test.ts` has a list of words the top of the page may not
-use, which includes "claude" and "maxer" — delete those two from the list if the joke goes back.
+use, which includes "claude": delete it from the list if the joke goes back.
 
 **43b, the link preview.** `public/og-image.png` is 1200×630 and its alt text is "Evan Cook — IT,
 systems and web development". It was not touched: making a new one means choosing how Evan
@@ -2843,18 +2853,24 @@ each is either in a file this work was told not to touch, or a matter of taste, 
 default that changes least. The proposed fix is written down where there is one, so that saying
 "yes" is the whole job.
 
-| #   | What                                                           | Default taken                                          | To change it                                                                    |
-| --- | -------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| 43e | The small snake among the demos plays itself under less motion | Left alone: Snake's files were not this work's to edit | A few lines in `src/site/HomeSnake.tsx`, below                                  |
-| 43f | The hero's note grid cannot be played from a keyboard          | Left alone, for the same reason                        | A new label (one line), or a real grid (a morning), below                       |
-| 43g | "Accounts are by invitation" does not say how to get one       | Says only that, which is true                          | One sentence in `src/site/showcase.ts`                                          |
-| 43h | Small coloured words are darker in the light and alt themes    | Mixed until they pass 4.5:1, and no further            | Two percentages in `src/site/landing.css`; a test fails under 4.5:1             |
-| 43i | "Résumé (PDF)" prints the whole home page                      | Made readable on paper; still the whole page           | A print layout of its own is a design job                                       |
-| 43j | Two toys come before the heading that names them               | Left: each has a label of its own                      | Swap two blocks in `src/sections/EvanCook.tsx` and keep the look with css order |
-| 43k | "Done — back to Minions" for somebody who never was there      | Left alone: it is Paint's sentence                     | One string in `src/sections/PaintRoom.tsx`                                      |
-| 43l | A failed fetch of the pictures is silent                       | Empty boxes with their names, and the page goes on     | A line of words in the box, below                                               |
+| #   | What                                                                              | Default taken                                       | To change it                                                                    |
+| --- | --------------------------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 43e | ~~The small snake among the demos plays itself under less motion~~ ✅ DONE 24 Dec | It holds still now, and a press moves it one square | Built on the follow-up branch; the choice inside it is 43m                      |
+| 43f | The hero's note grid cannot be played from a keyboard                             | Left alone: it is the Instrument's small version    | A new label (one line), or a real grid (a morning), below                       |
+| 43g | "Accounts are by invitation" does not say how to get one                          | Says only that, which is true                       | One sentence in `src/site/showcase.ts`                                          |
+| 43h | Small coloured words are darker in the light and alt themes                       | Mixed until they pass 4.5:1, and no further         | Two percentages in `src/site/landing.css`; a test fails under 4.5:1             |
+| 43i | "Résumé (PDF)" prints the whole home page                                         | Made readable on paper; still the whole page        | A print layout of its own is a design job                                       |
+| 43j | Two toys come before the heading that names them                                  | Left: each has a label of its own                   | Swap two blocks in `src/sections/EvanCook.tsx` and keep the look with css order |
+| 43k | "Done — back to Minions" for somebody who never was there                         | Left alone: it is Paint's sentence                  | One string in `src/sections/PaintRoom.tsx`                                      |
+| 43l | A failed fetch of the pictures is silent                                          | Empty boxes with their names, and the page goes on  | A line of words in the box, below                                               |
+| 43m | Under less motion, what a press on the small snake does                           | One square for each press, and no clock at all      | A few lines in `src/site/HomeSnake.tsx`, below                                  |
 
-**43e, the snake.** The page had small toys before this work: keys and a note grid in the hero,
+**43e, the snake.** ✅ DONE 24 Dec 2026, at Evan's word. `src/site/HomeSnake.tsx` asks now, and for
+a visitor who asked for less motion the board has no clock: `src/site/landing.snake.test.tsx`
+holds it, and `docs/2026-12-22-landing-front-door.md` has what was measured. What follows is the
+finding as it was written on 23 Dec.
+
+The page had small toys before this work: keys and a note grid in the hero,
 and among the demos a snake that plays itself. The two toys added here and all four creatures hold
 still for a visitor who has asked for less motion. The snake does not: `src/site/HomeSnake.tsx`
 starts its loop whenever it is on screen and never asks. Measured in the pane on 23 Dec 2026 with
@@ -2872,8 +2888,8 @@ for a pointer and nothing else, labelled "A short tune on a grid — tap a squar
 a keyboard cannot add a note, and a screen reader is told to tap a picture. **Proposed, small:**
 change the label to say what it is, "A short tune on a grid", and leave adding notes as an extra
 for a mouse or a finger. **Proposed, proper:** make it a grid of sixty buttons with one tab stop,
-arrow keys to move and Space to toggle. Left alone for the same reason as the snake: it is the
-Instrument's small version.
+arrow keys to move and Space to toggle. Left alone because it is the Instrument's small version,
+which this work was told not to edit.
 
 **43g, the invitation.** Step three says "Walking in needs an account, and accounts are by
 invitation. Drawing is open to everyone." That is held to the code by a test: the invite page is
@@ -2894,11 +2910,29 @@ and the two toys' buttons are not printed. It is still the home page on paper: t
 the About questions and the skill chips all print. A résumé with a layout of its own is a design
 decision, and a bigger job than a fix.
 
+**Added 24 Dec 2026.** The button asks the browser to print, and nothing here could check what a
+browser inside another app does with that: the one a link opens in from Instagram, LinkedIn or a
+mail app. If one of them ignores the request, the button does nothing there. Not seen, so not
+changed. A real PDF behind the button would work anywhere, and making one is the design job above.
+
+**Added 25 Dec 2026.** Printed to a file from Chrome and looked at, a sheet at a time. Two things
+were wrong and are fixed (`src/site/landing.css`, under `@media print`). The app's bottom bar was on
+the paper: Home, Games, Say hi and Menu across the foot of the first sheet, and a blank band through
+the words on every other one, which `main` does as well. And on US Letter paper the second sheet was
+two thirds empty, because the three steps were one piece and a printer carries a piece that does not
+fit over whole. The goodbye at the end is kept in one piece, or "Say hello" is alone on the last
+sheet, and the little profile page asks to be printed with its colours, since it is made of them. It
+is still seven sheets of Letter or six of A4. **Four things were left for whoever gives the résumé a
+layout of its own:** the sheets give no address and no email; the two icons in the footer are nearly
+white on white when they are printed from the dark theme; the small snake's board comes out
+stretched, its round apple an oval; and a demo's name can be the last line on a sheet, with its
+words at the top of the next.
+
 **43j, the reading order.** In step one the creature and its four switches come before the step's
 heading, "Draw a minion", and in the Lab feature the sky and its two buttons come before its
-heading, "A room of small things to poke". By eye that is right: picture first, words beside it. By
-ear the controls arrive before the words that say what they are for. Each group has a label of its
-own ("Its layers. Press one to rub it out, and again to draw it back."), so nothing is unnamed.
+heading, "A room of small things to poke at". By eye that is right: picture first, words beside it.
+By ear the controls arrive before the words that say what they are for. Each group has a label of
+its own ("Its layers. Press one to rub it out, and again to draw it back."), so nothing is unnamed.
 Swapping the order in the markup and putting the look back with css `order` would read better aloud;
 it also changes the Tab order, which is why it was not done without asking.
 
@@ -2917,7 +2951,375 @@ that is what the shell does for its own fetched pieces (`ShellPiece`), and the p
 without its pictures. The cost is that step one still says "Press a part to rub it out" over an
 empty box. One console line is written for each picture that failed, seven on the full page.
 
-**Five things noticed and left alone**, none blocking:
+**43m, what a press does to a snake that is holding still (24 Dec 2026, with the fix for 43e).**
+For a visitor who asked for less motion the board has no clock. A tap or an arrow key moves the
+snake one square, a held key counts once, and nothing moves on its own. A finger that lands on
+the board and scrolls away is not a tap, and moves nothing. The line under "Play Snake" says so
+for that visitor: "It moves one square each time you tap, toward where you tapped. Once you have
+tapped it, the arrow keys work too." (Until the board has been tapped the arrow keys are the
+site's, and left and right change rooms.) The other way to fix 43e was the one proposed above, to
+start the loop at the first press. It was not taken because of what happens next: six seconds
+after the last press the board takes itself back and plays on, in front of somebody who asked it
+not to. One square a press cannot do that. The cost is a slower game than the one behind the
+door. **To change it:** in `steer`, start the loop where it now takes one step, and decide what
+the hand-back does under less motion. `src/site/landing.snake.test.tsx` has a test for each half
+of the present answer.
+
+**Six more, from the polish pass (24 Dec 2026).** The first two are choices inside something that
+was fixed. The next three were found and left, because each is either a matter of taste or in a
+file this work was told not to touch. The last is wording that was changed and that Evan may want
+back. `docs/2026-12-22-landing-front-door.md` has the rest of the pass, how it was checked, and the
+sizes behind 43n.
+
+| #   | What                                                                                          | Default taken                                    | To change it                                                 |
+| --- | --------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------ |
+| 43n | What a phone shows first under the heading: the sentence or the toys                          | The sentence, on a screen 740px tall or more     | Delete one block in `src/site/landing.css`; its tests follow |
+| 43o | A second turn inside one square of the small snake                                            | Refused, where it used to end the game           | Remember it instead: a few lines in `src/site/HomeSnake.tsx` |
+| 43p | After a press, the hero moves for a visitor who asked for less motion                         | Left: the press is theirs                        | A design call, below                                         |
+| 43q | The hero's note line stops if "reduce motion" changes mid-tune, and a tap does not restart it | Left alone: it is the Instrument's small version | One line in `src/site/HomeSequencer.tsx`, below              |
+| 43r | Two phrases in "About me" that a newcomer may trip on                                         | Left: they are Evan's own words                  | Three strings in `src/site/homeContent.ts`                   |
+| 43s | Thirteen sentences and a link that were not true                                              | Reworded, and the link repointed                 | The old wording of each is below, one string apiece          |
+
+**43n, what a phone leads with.** Since 9 Sept 2026 a phone has put the toys before the paragraph,
+because the paragraph ran to twelve lines then and pushed the keys 850px down. It is two lines now
+("Tools and toys my friends and family use every day. Everything here is live — press
+something."), and at 360 by 800 it sat 1,062px down, under both of the things it is about. The
+first screen was a heading, some buttons and an instrument, with nothing to say what any of it
+was. On a screen 740px tall or more the paragraph now goes back between the heading and the
+buttons. Measured at 360 by 800 with it there and the page at its very top: the sentence at 192, the
+buttons from 254, the keys from 477 to 539, and the whole note grid above the bottom bar, which
+starts at 734. (The page opens scrolled down by 14px, so on arrival all of it but the bar is that
+much higher.) A shorter phone keeps the order it had, because there the sentence would cost the toy
+its place: at 320 by 568, with the page at its very top, the keys would start at 501, and the bar
+starts at 502. "In here" stays under the toys on every phone. **What is not known** is how much of
+the screen a real phone's own bars take, because the pane has none. The line is drawn with room for
+them: on the shortest screen that gets the new order, 360 by 740, there is 135px between the bottom
+of the keys and the bar with the page at its very top, and 149 as it opens. **To go back:** delete
+the `min-device-height` block in `src/site/landing.css` and the tall-phone cases in
+`src/site/landing.320.test.tsx`, and in the test there that asks how tall the SCREEN is, change the
+count from one to none. Where the keys are on each phone is written down in
+`src/site/landing.pill.test.tsx`, and would need measuring again.
+
+**Added 25 Dec 2026: with a browser's own bars showing.** Those and the phone's own take about 110
+to 190px of its screen. In a window of about the size that is left, the eight keys are on the first
+screen on every phone tried but the first iPhone SE (320 wide), where they are under the bottom bar,
+as they were before. What gives way is the note grid: two of its five rows are there on an iPhone
+14, an iPhone 15 and a small Android, where the order before had three and part of a fourth. This
+order also put the keys where the app's sound pill came up, which is fixed (the end of this
+section).
+
+**Added 24 Dec 2026: the largest text.** The site's own Text size control runs from 85% to 130%.
+At 130% on a phone the heading and the buttons take more room. At 360 by 740 the keys are only just
+on the first screen: 604 to 666 on the screen in Chrome, with the bar starting at 662. "See my work"
+and "Résumé (PDF)" share a line there with 4px to spare, and on a phone where they do not fit the
+keys go under the bar. At 320 by 568 the keys are not on it (610 to 672, with the bar at 490).
+Nothing ran off the side and nothing was cut off at either size, and at 85% the keys were above the
+bar on both. A first visit is always at 100%, so only somebody who made the text bigger themselves
+meets this, which is why it was left. (Measured again on 25 Dec, when the buttons had been put in
+the page's own typeface, which is narrower. The foot of the little profile page was cut off by 2px
+then, at both sizes, and is not now.)
+
+**43o, two turns inside one square.** Found while testing the snake's taps, with motion allowed.
+The board checked a turn against the turn before it, not against the way the snake last moved. So
+two quick presses, Up and then Left while heading right, each passed, and together they pointed
+the head at its own neck: the game started over under somebody who had only turned round, which
+is how anybody turns a snake round. A turn is checked against the way the head last moved now.
+The second press is refused, the first stands, and Left is a fair turn a square later. The other
+answer is to remember the second press and take it after the first, which is what a full game of
+Snake does and feels better to somebody who plays it. Refusing was the smaller change. **To
+change it:** keep the refused turn in `steer` and take it at the end of `step`.
+`src/site/landing.snake.test.tsx` has the test for the present answer.
+
+**43p, the hero after a press, for a visitor who asked for less motion.** Loaded with less motion
+asked for, nothing in the hero moves by itself. Press a key or tap the grid and it does: the note
+line runs until fifteen seconds after the last tap (`QUIET_AFTER` in
+`src/site/HomeSequencer.tsx`, whose own note says "it must still run once somebody has tapped, or
+their notes would never sound"), the strings shake, and the picture underneath draws the sound
+(`src/site/HomeViz.tsx` never asks about motion). One reading is that this is right: the visitor
+pressed it, and what moves is the sound they asked for. The other is the one the visualiser's own
+room takes, which shows the same visitor "Paused — animations are off." That makes one sentence in
+the hero untrue for them: "Put a whole song through the visualiser and it does the same to that,
+with depth and 3D." The room does say why it is paused and how to change it, so nobody is left
+stuck. **If the hero should hold still too:** `HomeViz` can ask `useMotionReduced()` and draw one
+frame, and that invitation gets a second wording the way the snake's did (`lineStill` in
+`src/site/tryThese.ts`; the hero prints `t.line` itself, in `src/sections/EvanCook.tsx`). The note
+line is the Instrument's small version and was not this work's to change.
+
+**43q, the note grid and the motion switch.** `src/site/HomeSequencer.tsx` keeps "is the line
+running" in a ref, `visible`, and the effect that owns the timer is rebuilt whenever the answer
+about motion changes. Its cleanup stops the timer and leaves the ref saying "running", so the
+rebuilt effect finds nothing to start.
+
+Seen on the built page on 24 Dec 2026, in both directions: tap a square, and while that tune is
+still playing change "reduce motion" without pressing anywhere else on the page. The line stopped
+where it was, and a further tap sounded its own note and did not start it. With less motion on, a
+press somewhere else and then a tap on the grid brought it back. With motion allowed it took a
+press somewhere else and then scrolling the grid off the screen and on again. A mouse or a finger
+on the menu does not meet this: the press that opens the menu ends the tune first, and with no
+tune playing the switch does what it should, both ways (also seen). What does meet it is the menu
+worked from a keyboard, or the device's own setting changing while a tune plays.
+
+**And on the dev server the line never starts at all**, for the same reason: development mounts
+every effect twice, and the second mount finds the ref already set. Seen there the same day: six
+readings in one place, and five more after a tap. It is not what a visitor gets. On the built
+page the line runs from the first second, and under less motion it holds still until a tap, as it
+was written to.
+
+**Proposed:** `visible.current = false` in that cleanup. It is one line, in a file this work was
+told not to touch, and it is the shape CLAUDE.md §2 describes: a ref used as a guard, and a
+cleanup that leaves it set. That section's sweep of 21 Nov 2026 found none of these. Its query was
+for a ref set to `true` in an effect with an empty dependency list, and this one is set to a
+computed value in an effect that has two dependencies.
+
+**43r, two phrases in "About me".** "A single HTML file", which is there twice, is how a
+developer says it; "a single web page" says the same thing to a friend or a parent. And "Nothing
+here started as a project" is part of the answer to "How did I get into this?". Whoever opens that
+has been past Snake's own write-up, which is further up the page and begins "My first project
+here". All of it is Evan's own, about his own work, so none of it was touched.
+
+**43s, thirteen sentences and a link.** Each was untrue, or had stopped being true, and each was
+changed. The old wording is here so that it can be put back.
+
+On the page itself (`src/site/tryThese.ts`):
+
+- **The Ratings tile** said "When nobody can decide, everyone throws an option in and the wheel
+  picks. Give it a spin — my list is already in there, and what I thought of everything we have got
+  through." The films and the pool left the public board on 30 Oct 2026, and since then a visitor
+  who followed the door found "Nothing rated yet" and "No pools yet". It says now: "When nobody can
+  decide, everyone throws an option in and it picks one. Start a pool, add a few options and let it
+  choose. No account needed, and your pool stays on your device." The tile also opens the pool
+  (`#ratings?tab=watchlist`) where it used to open the empty list. Tried signed out on 24 Dec: a
+  new pool, two options and "Pick for us" all work with no account and are kept in the browser.
+- **The line over the demos** said "Each one is a small live piece of a real room — have a go, then
+  open the proper one." Some of them are pictures. It says "Each one is a taste of a real room. Some
+  you can play with right here, and every one links to the real thing."
+- **The profile tile** said that from somebody's page you can "add them, message them, call them, or
+  draw and play together". A call can be joined from there and not started, and drawing together
+  begins in Paint. It says "add them, message them, join their call or challenge them to a game".
+
+In the write-ups (`src/sections/work.ts`):
+
+- **"Play now"** on Snake's went to `#snake`. Pressed from the home page that landed on the Games
+  menu, a list of games. It goes to `#games?play=snake`, the address the tile beside it already
+  used.
+- **The Circuit's, twice.** "We rate the movies we watch together in the same place", and "Reviews
+  and a voting pool for picking movie night". Both live in the Ratings room now. They say "together
+  too, in the Ratings room next door", and end "in Ratings".
+
+In the skills card (`SKILL_NOTES`, the same file):
+
+- **React** said canvas mode "pops any page into its own floating window". A few pages do not open
+  in windows and a phone has no canvas mode. It says "turns most pages into floating windows".
+- **TypeScript** said "Every file." The relay, the scripts and the service worker are JavaScript,
+  the Lab's graphics programs are in the graphics card's own language, and the card invites the
+  reader to go and look. It says "Nearly every file in the app."
+- **Canvas** said "the scratch pad further up this page". In canvas mode the card is a window of its
+  own, with no page above it. It says "the scratch pad on the front page".
+- **Supabase** said "Accounts, database, realtime and storage." Pictures, and the recordings people
+  send in a chat, are files, and files are kept in Cloudflare R2. A song somebody keeps is a row in
+  the database. Nothing here uses Supabase's own file storage. It says "Accounts, database and
+  realtime."
+- **Realtime** said two people painting see each other's strokes "as they draw them". A stroke is
+  sent when the pen lifts. It says "as they finish them".
+- **ESLint** said "Runs on every commit, so a diff is never half formatting and half change." That
+  is Prettier's doing. It says "Runs on every commit, and again before every push, where a single
+  warning is enough to stop it."
+- **Prettier** began "Same —", meaning the ESLint note, and the card shows one note at a time. It
+  begins "Runs on every commit —".
+
+And **with scripts off** the page said "or read how it is built instead:" above two links, one of
+them LinkedIn. It says "or find me here instead:" (`index.html`).
+
+**Added 25 Dec 2026: more of the same, from the second review.** The old wording is here too.
+
+- **The Circuit tile** said "Open it and my real numbers are there to mess with — log, total, drag
+  it about." It opens on a person called Example, with Evan as the button beside it, and on a phone
+  nothing on that board can be dragged. It says "It opens on an example to mess with, and my real
+  one is beside it, under my name."
+- **The Paint tile** ended "The studio behind it has layers, frames, undo, and room for two people
+  on one canvas", right under "No account, no install". Drawing together is done in a call, and
+  calls are for members. It ends "layers, frames and undo, and members on a call can draw on the
+  same page."
+- **Two tiles were wrong for a member.** "Nothing you do touches ours" is a visitor's sentence:
+  signed in, what somebody logs on the board is kept and counts. And a member's pool is kept with
+  their account, not on their device. Both tiles have a line of their own for somebody signed in
+  (`lineMember` in `src/site/tryThese.ts`). What those rooms do for a member was read in the code
+  and not tried with an account.
+- **"Try the demo"**, on Dollar-a-Day, came just above "Nothing here is a demo of something else",
+  and on a phone the two are on the screen together. The button says "See it with sample numbers",
+  and Evan's sentence is as it was. Somebody signed in does not get the button: for them the room
+  behind it is the family's own fund, and a member who is not in it is sent straight back Home.
+- **"How is it built?"** said "you can pop any of them into its own floating window". A phone has no
+  windows and a few rooms never open in one. It says "on a computer you can pop most of them into a
+  floating window of their own".
+- **"In here"** listed "a synth", which is not a word everybody has, and no room is called that. It
+  lists "an instrument to play", and so does the page with scripts off. The description a search
+  engine shows still says "a synth" (43d).
+- **The picture of a profile** had "add · message · call" in small type beside the sentence that had
+  just stopped saying it. It has "add · message · challenge", which are its buttons.
+- **The small snake** told a screen reader "click or tap it, then steer with the arrow keys". Tab
+  stops at the board and the arrow keys work from there. It says "tap it or press an arrow key to
+  steer it".
+- **"Open Lab"**, under the bubbles, opened the Lab on whichever toy that browser had open last,
+  which for somebody new is Swarm. It opens on the bubbles (`#lab?demo=bubbles`). Somebody who had
+  another toy open last gets the bubbles by that door as well, and their own by any other.
+
+**Seven more, from the same pass (24 Dec 2026).** These came from looking at the page in the
+light theme, before the app has arrived, and from the addresses that lead to it. Each has a part
+that was changed and a part that was left, and each paragraph says which is which.
+
+| #   | What                                                           | Default taken                                                          | To change it                                                 |
+| --- | -------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------ |
+| 43t | The two drawn toys could hardly be seen on a light page        | A second set of paints for a light page; the dark page's are as before | `src/site/toyInk.ts`, below                                  |
+| 43u | Twelve keys in the hero shared five names                      | "Play C", "Play high C", "Play top C"                                  | One line in `src/site/HeroPlay.tsx`                          |
+| 43v | When the synth's file is fetched, and what a failed fetch does | At the first press; a failure is silence                               | `src/site/homeSynth.ts`; three things left, below            |
+| 43w | A phone set to silent may play nothing                         | Not checked: there is no iPhone here                                   | A line of words, or a change in the synth, below             |
+| 43x | What a visitor sees before the app has arrived                 | The right theme from the first paint; still an empty page until then   | Delete one script in `index.html`; the rest is a design call |
+| 43y | A mistyped address, and two old ones                           | A page of our own for a wrong path; the old fragments open Home        | `public/404.html`; the fragments are the shell's, below      |
+| 43z | Home in canvas mode                                            | Its project windows open, and no dead button; no showcase there        | Two words in `src/sections/EvanCook.tsx`; the rest is design |
+
+**43t, the paints.** The small snake and the scribble pad are drawn on a canvas, in colours
+written into their files, and those colours were chosen on the dark page. On the light theme,
+which is what a first visit gets on a device set to light, the pad's yellow ink was 1.02:1 against
+its own ground and its green 1.19:1 (184 of its 360 hues were under 2:1), and the snake's head was
+1.62:1, fainter than its body. Each toy now asks whether the page is light and paints from one of
+two sets (`src/site/toyInk.ts`), and paints again if the theme changes while it is open. On a
+light page the pad's ink is `hsl(h 80% 28%)`, 3.28:1 at its faintest, and the snake's head is
+`#117a3f` with a `#1f9451` body (4.62:1 and 3.31:1). The apple is the same red on both. The dark
+page's paints are exactly as they were: head `#37d67a`, body `#2aa85f`, ink `hsl(h 85% 62%)`.
+**Two things were left.** The dark pad's blues are under 3:1 and always were (2.70:1 at the
+faintest in dark, 2.56:1 in alt). Raising them changes how the dark page has always looked, so
+the test holds them where they are and says so, instead of pretending they pass. And the snake's
+tail thins toward its far end on every page, by design: by hand sum the last squares of a long
+tail are about 1.7:1 on the light board and 2.2:1 on the dark. **To go back:** make `snakePaint`
+and `padInk` ignore what they are asked. `src/site/landing.contrast.test.tsx` then fails on the
+light page, which is what it is for.
+
+**43u, the keys' names.** The hero has twelve keys and five note letters, so a screen reader was
+told "Play C" three times and "Play D" three times, and somebody who works a page by voice could
+not ask for one of them. They are "Play C" to "Play A", "Play high C" to "Play high A", and "Play
+top C" and "Play top D" now. What is printed on the keys has not changed. "High" and "top" are my
+words for the second and third time round the five notes. `src/site/landing.a11y.test.tsx` fails
+if two things to press on the page share a name. **Left:** the line under the keys begins "Press a
+key", which on a desktop can be read as a key on the keyboard, and the letter keys play nothing
+(each key on the page is a button: press it, or Tab to it and press Enter or Space). It is Evan's
+sentence and was not touched. **Added 25 Dec 2026:** a key could be asked for by its name and still
+not play. Chrome tells the page about such a press the way a mouse would, and there it did. Firefox
+sends it a touch and a mouse click, and none of the pointer events the keys were listening for. They
+play there now (`isByName` in `src/site/press.ts`). It was tried by having Windows' own
+accessibility service press "Play E" in Chrome, and Firefox's own press it in Firefox. Safari has
+not been tried.
+
+**43v, the synth's file.** The synth is a file of its own (22 kB, 7 compressed), and the front page
+asks for it when a toy is first played and not before (`src/site/homeSynth.ts`). Two things in that
+were wrong and are fixed. The note grid asked for the file the moment it was on the page, by asking
+to be told about "stop", before anybody had pressed anything. It waits now, and is told when a press
+on this page brings the file. And when the file failed to arrive, every press of a key after it
+raised an error that nothing caught. A failed fetch is silence now, and it is kept for the life of
+the page, because a browser does not ask twice for a module it failed to get.
+`src/site/homeSynth.test.ts` holds both. **Three things were left.** (1) After a failed fetch the
+keys are silent until the page is reloaded, and nothing says so. A line of words would need a place
+in the hero. (2) The note grid's own clean-up still asks for the synth when the page is left, which
+fetches it if nothing else had (`src/site/HomeSequencer.tsx`, not this work's to edit). (3) All of
+this keeps the synth out of the first download and no more than that. The app's sound dock is on
+every page and imports the same file (`src/audio/AudioDock.tsx`, drawn by `src/App.tsx`), so the
+file follows on every page once the app has started, whatever the front page does. Whether the dock
+should wait for a first sound is the shell's call.
+
+**Added 25 Dec 2026: a browser that cannot make a sound at all.** Some have no Web Audio, or have it
+switched off, as Firefox can. The synth throws there at the first note. Asked for by a key that was
+an error in the console. Asked for by the note grid it came up through React, and a quarter of a
+second after one tap the whole front page was the "That page had a problem" card. `main` does that
+too (tried in Safari's engine, which has no Web Audio on Windows, and in Chrome with it taken away).
+It is silence now, the page stays, and the mistake is still written in the console.
+
+**43w, a phone on silent.** Not checked, because there is no iPhone here. As far as I know, an
+iPhone with its ring switch set to silent also mutes sound made the way this page makes it, and
+the hero's first words are an invitation to press something and hear it. A visitor in that state
+would get keys that light up and no sound, with nothing to say why. If that is what happens, the
+two ways out are a line of words on touch screens ("No sound? Check the silent switch.") and
+asking the phone for the kind of sound that ignores the switch, which is a change in `src/audio/`
+and not this work's. Worth one try on a real phone before either.
+
+**Added 25 Dec 2026: the first tap.** A browser lets a page make sound once somebody has asked for
+some. On a touch screen a finger going down does not count as asking, and the finger coming up
+does. The keys and the note grid play on the way down, so the first tap on a phone is played to an
+engine that is still asleep. Measured in Chrome with a touch screen: not allowed at the press,
+allowed at the lift, and the sound running 0.02 seconds after it. Chrome goes back and wakes the
+engine by itself. Whether Safari on a phone does is not known here, so the hero now asks again on
+the lift (`lift` in `src/site/HeroPlay.tsx`). One try on an iPhone answers both questions: tap a
+key and listen, with the switch on and then with it off.
+
+**43x, before the app arrives.** The stylesheet reaches a browser before the app does, and with
+no theme named it paints the dark one. Measured on the built page with the app's script held
+back: a device set to light got a dark page with nothing on it (rgb(8, 8, 15)), and it turned
+white only once the app had started. A visitor whose device is set to light got that on every
+visit, for as long as the script took to arrive. A few lines in the head of `index.html` now name
+the theme first, by the rule the app itself starts with, and for the light theme the bar a phone
+draws round the page follows. Measured the same way afterwards: a light device with nothing saved
+gets white from the first paint, a saved dark or alt choice gets its own ground on a light
+device, and a saved light choice gets white on a dark one. Somebody with a palette of their own
+is left exactly as before, because the app paints that one itself. `src/site/landing.meta.test.ts`
+reads the app's rule out of `src/App.tsx` and runs the two side by side, so the copy cannot drift
+without a test failing. **To go back:** delete that script and its tests. **What was left** is
+that the page is still empty until the app has arrived, which is about 733 kB of script in three
+files (225 kB gzipped). A few words written into the page itself would show sooner, but which
+words depends on who is looking: a member who opens the bare address lands on Feed, and a shared
+link opens some other room, so a heading painted early would be the wrong one for both.
+**Proposed:** the name, the headline and the sentence under it, written into `index.html` and
+shown only when that same early script finds no saved sign-in on the device and no room in the
+address. React clears them when it draws the real ones. It changes what everybody's first moment
+looks like, and on a wide screen the words would move a little when the toy arrives beside them,
+so it wants a look from Evan first.
+
+**Added 25 Dec 2026: the wait is shorter.** Drawn in two goes, the top of the page and then the
+rest (`src/site/Later.tsx`), the first words come at 2.2 seconds on a slowed phone. The site took
+2.35 before any of this, and the three parts merged without this branch take 2.7. The notes have how
+it was measured. The proposal above would still be the bigger gain, since most of what is left is
+the script on its way.
+
+**And the same script names the text size.** Somebody who had changed the site's Text size got the
+page at the normal size first, and then at theirs, with everything under the heading moving: on a
+phone at 130% the heading came up at 29.6px and went to 38.5. The site as it is does the same. The
+size is named before the first paint now, by the app's own rule and for whichever room is opened,
+and the same test runs the two side by side.
+
+**43y, a mistyped address, and two old ones.** Every room is a `#fragment` of one page, so an
+address with a path on the end is nearly always a mistake, and the host answered those itself.
+Asked on 24 Dec 2026,
+`evancook.dev/resume` and `evancook.dev/projects` both came back 404 with the host's own grey
+"Page not found · GitHub Pages", and no way on but editing the address. `public/404.html` is ours
+now: the name, "That page is not here.", and one link to the front page. It follows the device's
+light or dark setting, needs no script, and asks not to be listed by a search engine. **Not
+checked, and it cannot be until it is deployed:** that the host serves it. That is what the host
+documents for a file of this name at the top of a site. **Left:** the old addresses `#resume` and
+`#projects`, which the sitemap used to list. Both open Home at its top, because a fragment that
+names no room is read as Home, and Home is where the résumé button and the projects now are.
+Taking `#projects` straight to the showcase would mean scrolling there on the way in, which is the
+shell's to do: an alias in `src/nav/places.ts` can only name a room, and Home is already the room
+it opens.
+
+**43z, Home in canvas mode.** Canvas is a switch in the menu on every page, and what it makes of
+Home is seven windows: Intro, About, Skills and one for each of the four projects. Two things in
+them were broken and are fixed. Each project's window held one closed line, "What went into …", and
+nothing else: the write-up was folded as though a demo sat above it, and in a window none does. They
+open on the write-up now, which is what the fold's own rule already said to do. And the Intro
+window's first button, "See my work", scrolled to a part of the page that is on no window, so it did
+nothing. It is not shown there now. `src/site/landing.a11y.test.tsx` holds both. A third was
+smaller: with that window open, somebody who switched on "reduce motion" went on getting moving
+strings until it was closed. They stop now (`src/site/landing.hero.test.tsx`). **Left:** none of the
+showcase is in canvas mode. The loop (draw a minion, draw a park, walk in), the Lab, the toys and
+"Try these" are on no window. And the page's own rules for the hero are written under `.home-page`,
+which a window is not inside, so the Intro window has the new words in their new order, and the old
+colours and type sizes: its small green links are still the plain accent there (rgb(22, 163, 74) on
+white in the light theme, which is 3.3:1 by sum; 43h is the fix it does not get). The missing
+showcase and those faint links are the same on `main`, and a visitor has to turn Canvas on to meet
+them. Making windows of the showcase is a design job, because each piece needs a look at how it sits
+in a small box. And the button to the sample fund, which a member no longer sees on the page (43s),
+is still in its window for them, because the app makes the windows without saying who is there
+(`homePanes()` in `src/App.tsx`).
+
+**Things noticed and left alone**, none blocking:
 
 - `public/sitemap.xml` listed five addresses, four of them `#fragments` and two of those
   (`#projects`, `#resume`) rooms that no longer exist. A crawler treats `/#anything` as `/`, so it
@@ -2926,9 +3328,60 @@ empty box. One console line is written for each picture that failed, seven on th
   home page that works. From another room the router reads an unknown hash as "home", so the link
   may change rooms rather than skip. Not verified, not changed: it needs a look at the router, and
   App.tsx is outside this thread's scope.
-- On every page of the site the content moves down five pixels about a fifth of a second after it
-  loads: `body`'s top padding goes from 54px to 59px once the fixed bar at the top has been
-  measured. It does it on `main` as well. It belongs to the shell, which this work does not touch.
+- On every other page of the site the content moves by five or six pixels just after it loads. The
+  page is padded by the height of the bar at the top, and `src/index.css` guesses 54px until the
+  bar has been measured. It is 48 on a phone, so the content moves up, and 59 on a 1280 desktop, so
+  it moves down. The front page did it too, and since 25 Dec it starts from the bar's real height
+  (`html:has(.home-page)` in `src/site/landing.css`). The same sum under `:root` in
+  `src/index.css` would do it for every page. That rule is the shell's, so it was left.
+- The home page opens a little scrolled at its plain address: 14px on a phone, 15 on a tablet and 19
+  at 1280. `main` does it as well. As the app starts it writes `#home` into its own address
+  (`window.location.hash = …` in `src/App.tsx`), and a browser given a `#name` goes to the part of
+  the page that has it. Opened at `/#home`, where there is nothing to write, the page starts at the
+  very top. The same write is why the first press of Tab passes over "Skip to content", and why
+  leaving the site takes one Back more than it should. Shown on 25 Dec 2026 by putting
+  `history.replaceState` in its place on a local copy: the page opened at the very top in Chrome,
+  Firefox and Safari's engine, one Back left the site, and in Chrome and Firefox the first Tab was
+  "Skip to content". Whoever changes it should first read the comment above the `hashchange`
+  listener in the same file, which is written for a Back that finds the bare address. (This note
+  first blamed the bar at the top, for bringing its own link into view with `scrollIntoView`. With
+  that taken out the page still opened at 14 and 19.)
+- Somebody who presses "Reduce motion" in Settings with the page open sees the toys stop and the
+  soft glow behind the page go on drifting, until they reload or change the theme.
+  `src/components/AmbientBackdrop.tsx` asks about it once, as it starts. On a phone, and in a window
+  under 820px wide, the glow never moves. Seen on 25 Dec 2026 in Chrome, Firefox and Safari's
+  engine, and on `main` as well. It is on every room, so it was left. The fix is small: listen for
+  the change with `onMotionChange` (`src/ui/motion.ts`), as `src/App.tsx` does, and let the effect
+  that draws the glow start again when it comes.
+- With this site's storage refused by the browser, a visitor gets the "That page had a problem" card
+  in place of the whole site. `src/App.tsx` reads the saved theme as it starts, with nothing there
+  to catch a refusal. Tried on the built page on 25 Dec 2026, and `main` does the same.
+- A visitor with no account who makes a pool is told "Your friends can see it, add to it and vote —
+  and they can see each other doing it." (`src/circuit/ui/Watchlist.tsx`, seen signed out on 25
+  Dec 2026.) It is kept in their own browser, where nobody else can see it. The Ratings tile on the
+  front page leads there, and says so correctly.
+- **In Paint, a hand resting on the paper spoils a line drawn with a pen.** Seen on 25 Dec 2026 on
+  `main`'s own build, with a pen and a touch sent through Chrome's own input. The hand comes down
+  while the pen is drawing, and the line so far is gone. What is drawn instead goes from the hand to
+  the pen and back, and it stops when the hand lifts, with the pen still down. With the hand there
+  first, the line jumps to it as soon as it moves. `onDown` in `src/sections/PaintRoom.tsx` takes
+  the first press of any kind for the only thing on the glass, and the room has one stroke that
+  every pointer adds to. The front page's own pad did much the same, and on the follow-up branch it
+  does not: a line for each finger in `src/site/HomeScribble.tsx`, and `gone` in
+  `src/site/press.ts`. A tablet that holds a resting hand back by itself would not show it, and no
+  real one was tried. The front page sends people there to draw a minion, so of all these it is the
+  one most worth doing.
+- Leaving somebody's profile puts this device's saved palette back without asking whether it is
+  switched on (the clean-up beside `theirLook` in `src/sections/Profile.tsx`), so a palette made
+  once and switched off could come back until the page is reloaded. Read in the code, not tried.
+- The Lab opens under "Experiments with WebGPU — your graphics card doing the work directly, with
+  nothing in between.", and on a phone the toy itself is about 2,400px down, under a button for
+  every toy in the room (seen at 360 by 800 on 25 Dec 2026). The front page sends people there who
+  have just been told, in ordinary words, that they can blow soap bubbles. The words and the order
+  are the room's (`src/sections/GpuLab.tsx`).
+- One of the twelve things on Evan's public Circuit board is "Beers Drank", in the copy of it that
+  is in the code (`src/circuit/publicSeed.ts`). The front page sends strangers to that board. It is
+  his own, and his call.
 - The bubbles toy and the sample drawings are still in the first download (Part 2 as a whole
   added 5.6 kB of script to it). The toy could be fetched the way the pictures are. It was left
   because it answers a touch, and a sky that does nothing for a moment is worse than a few kB.
@@ -2936,6 +3389,98 @@ empty box. One console line is written for each picture that failed, seven on th
   two beside it: 175px against 160px at 920 wide. The four switches are 36px tall for a finger,
   and their sheet grows to hold them instead of cutting them off, which is the lesser of the two.
   With a mouse the three are level.
+- On a phone the shell's floating "↑" button, which is fixed to the bottom right corner, sits
+  over whatever part of the page has scrolled under it. Seen in screenshots at 360 wide on 24 Dec
+  2026 and not measured. It is the shell's button, on every room.
+
+**Four more, from an independent look at the live site on 25 Dec 2026**, after the three parts were
+merged. The old front page did the first three as well. The first is fixed in the follow-up (#602),
+which had made it worse. The others are as they were found, because that work was to stop there:
+
+- **On a phone, the site's own "You're playing" pill came up over the toy that started it. Fixed on
+  the front page, 26 Dec 2026.** It is the app's audio dock (`src/audio/AudioDock.tsx`). With its
+  words in it, it needs a phone about 430 wide to fit in the bar beside the name, and on a narrower
+  one it sat above the bottom bar. On the page as merged that was over the note grid, 16 of its 60
+  squares on an iPhone 14, and on an iPhone SE over the top edge of the keys. In the follow-up, with
+  the sentence above the toys (43n), it was over the keys: six of the eight on an iPhone 14, an
+  iPhone 15 and a small Android, so a visitor got a few notes and then silence from most of them.
+
+  On this page now, on a phone up to 432 wide, the pill leaves out its words, which makes room for
+  it in the bar. Where there is no room even then it waits just under the bar, behind anything
+  opened over the page. That is at 320 wide, with larger text, with a track on, in a window 481 to
+  about 510 wide, and when it came up in another room and is still there on the way back. The rules
+  and their reasons are in `src/site/landing.css`, and `landing.pill.test.tsx` holds them.
+
+  **In the other rooms**, a phone that narrow leaves the words out of any pill that is in the bar or
+  has been dragged, because it keeps its place from one room to the next. One that is neither is as
+  it was there: above the bottom bar, words and all.
+
+  **What it still covers.** Where it waits under the bar it is over part of the heading, and with a
+  track on over its first line: for about five seconds after the last note, or for as long as the
+  track is on. If the page is scrolled until the keys are right under the bar it is over half of
+  them or more, and over nearly all of them with a track on, for about 60 pixels of scrolling, which
+  is the height of a key. And on a phone held sideways, 820 to about 900 wide, nothing has changed:
+  it is at the foot of the window, over up to five of the twelve keys there are at that width, at a
+  quarter to a third of the places the page can be scrolled to with all twelve showing. With larger
+  text that is so at more widths, and on an iPhone SE held sideways, with the text at its largest,
+  it is over up to eight of the twelve at more than half of the places. That is as it was, too
+  (26 Dec 2026). One case is worse for the keys than it was: the first iPhone SE held sideways, with
+  larger text. Its window is 232 tall, which is not enough for the pill and the keys both, and it is
+  over eight of the twelve. It used to lie over the name there.
+
+  One more thing lies over a key: on a phone 320 wide, with the site's text made larger, the "back
+  to top" arrow is on the last one, as it was before any of this. (This note first gave smaller
+  figures for the follow-up, taken in a window as tall as the phone's whole screen. A phone's
+  browser leaves less than that.)
+
+- **Somebody who comes back within ten minutes, with a deploy in between, can meet an empty page
+  until they reload.** The host lets a browser keep each file for ten minutes and counts them one by
+  one, so the script's copy can run out before the page's. The page then asks for a script the
+  deploy has taken away, and nothing says so or tries again. Seen in Chrome and Firefox on local
+  copies with the host's own headers. On the live site only the two copies running out apart was
+  seen. The likeliest person to meet it is whoever has just deployed and gone back to look. A few
+  lines in `index.html` that reload the page, once, when that script fails cured it in both
+  browsers, and did not go round and round when the script was gone for good.
+- The resting picture under the keys is stiller in Firefox and in Safari's engine than in Chrome:
+  its rings fade and do not grow. The sizes in `@keyframes hag-ring` and `hag-core`
+  (`src/index.css`) have no unit, which only Chrome takes. With `px` on them all three agree.
+- On a page the browser has translated, the number beside the bubbles stays at 6. The number and the
+  words after it are two pieces of text (`src/site/HomeBubbles.tsx`), and the translator puts its
+  own in place of the one React changes. Written as one piece it would move. Seen with an imitation
+  of Chrome's translator, not the real one.
+
+**And nine that are the app's own**, the first six from the same look and the last three from fixing
+the pill. They are about the app and not the front page, and they were there before the merges,
+except where one of them says so:
+
+- **"Report a bug" opens in the page's top left corner and not over it.** The page jumps to the top,
+  the box pushes it down, and after Cancel it is still at the top. The box itself works. The class
+  that should hold it over the page, `modal-back` in `src/components/BugReport.tsx`, has never had a
+  style. (On the front page of a phone with a track on, the sound pill is over its heading. That
+  part is new: the pill was at the foot of the screen there.)
+- **Back from a room lands at the top of the front page, not at the door that was pressed.**
+  `src/App.tsx` goes to the top whenever the room changes, and the page is longer than it was.
+  Firefox on a wide window is the exception, from a room no taller than the window.
+- **On a phone, Home in the bottom bar does nothing when the front page is already open and scrolled
+  down.** The name at the top left does go to the top.
+- **A link to somebody's park, or to a fight, opens an empty room for anybody with no minion.**
+  There is one button, "← Minions", and not a word about why (`src/park/ParkRoom.tsx`,
+  `src/pets/PetFight.tsx`). These are the links members send their friends.
+- The first row of Settings says "Sign in" and "or claim your name", and the room it opens has no
+  way to claim one.
+- From the dark theme, the other rooms print near-white words on white paper.
+- On anything wider than 432px, a sound pill that has been dragged to the right-hand edge puts the
+  next track's stop button off the side of the screen (seen at 600, 820 and 1280 wide). The last of
+  the pill's narrow rules in `src/site/landing.css`, the one with `translate`, cures it up to
+  432, and did at those three as well when it was tried there.
+- The sound pill measures the bar as it comes up and when the window changes size, and not when the
+  text is made larger, the room changes or a track is put on (the effect in
+  `src/audio/AudioDock.tsx` that ends `[spot, hands, song]`). So for a few seconds it can be over
+  the end of the name, or, with a track put on within six seconds of a note, over the name and the
+  cog, and off the side of a window wider than 432. On a phone narrower than about 430 that is new
+  with the rules above, because the pill was never in the bar there.
+- On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
+  Close button with it (320 by 454).
 
 ---
 
