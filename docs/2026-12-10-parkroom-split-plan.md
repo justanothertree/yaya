@@ -8,6 +8,9 @@ first PR that moves anything makes every range after it wrong, which is fine for
 fatal for a reference. After step 1 lands, look the file up again instead of reading line numbers
 from here.
 
+⚠️ **One piece has been built since, and it has already moved the ranges:** the key tables of
+step 1 went to `src/park/keys.ts` on 23 Dec 2026. See the note under that bullet in step 1.
+
 The one-sentence version is this. About 2,500 lines can leave safely, in ten PRs, smallest first.
 The frame loop, the join effect, and the ~50 refs they share with the toolbar's fight buttons
 should move as one unit or not move at all. Every seam drawn between those three crosses 15 to 30
@@ -330,6 +333,17 @@ loop never starts there.
   the PR.
 - 211–251 `PARK_KEYS`, `keyName`, `HITS`, `KEYS`, and 404–405 `aimWord` go to **`src/park/keys.ts`**,
   together with their notes (177–227 and 397–403; see 1.3 on which note belongs to which).
+  ✅ **Done on 23 Dec 2026, ahead of the rest of this step, except `aimWord`.** The four tables and
+  their notes are in `src/park/keys.ts`. They were moved by the fixes for the live playtest on
+  build `177d306` (22 Dec 2026) rather than by a step-1 PR, because those fixes needed the tables
+  where a test could call them. Two things this plan did not foresee live there too: `parkKey`,
+  which says what a key event means and falls back to `e.code` when `e.key` means nothing, and
+  the bookkeeping that lets a press shorter than a frame still be seen (`letGoAt` and what it is
+  called by). `aimWord` is still in `ParkRoom.tsx`, on purpose: that change named four things to
+  move and `aimWord` was not one of them, and it reads the swing flags rather than a key. It
+  still wants a home when the rest of this step is done. ⚠️ So 177–251 above is now a short
+  pointer comment and an import, and every range after it has moved, as the top of this file
+  says it would.
 - 262–274 `echoLunge` and 869–896 `lungePush` go to **`src/park/lunge.ts`**. `lungePush` serves
   `BossFigure` and the creature list, so it cannot live inside a component file (2.4).
 - 407–442 `SPAR`, `SPAR_BEAT` and `SPAR_LOW_EVERY` go to **`src/park/spar.ts`**.

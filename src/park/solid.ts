@@ -78,6 +78,42 @@ export function inWall(s: Spot, walls: Wall[]): Wall | null {
 }
 
 /**
+ * How close to an edge still counts as being on it.
+ *
+ * ⚠️ FAR SMALLER THAN SKIN, AND THAT IS THE ONLY THING IT HAS TO BE. A creature resting against
+ * a wall stands a whole SKIN off it, so nothing that is honestly outside is ever this close.
+ */
+const HAIR = 1e-9
+
+/**
+ * The wall this spot cannot get out of by being pushed: the one it is inside, or one of the
+ * walls it sits between.
+ *
+ * ⚠️ `inWall` ASKS ABOUT ONE BOX AT A TIME, AND A PAINTED ZONE IS MANY BOXES TOUCHING. Its
+ * test is strict, so a spot exactly on the line where two boxes meet is inside neither of them
+ * and `inWall` calls it open ground, with wall on every side of it. That is not a rare place
+ * to be: zone edges fall on a grid, and 0.5 is on that grid in both directions, so a creature
+ * that starts in the middle of a map and walks straight is walking along a grid line.
+ *
+ * It mattered twice. Coming from outside, such a line was a way IN: a creature walked through a
+ * zone along the join between two of its boxes. And once slideAround lets a buried creature
+ * walk, a spot it does not recognise as buried is a spot where that rule stops working
+ * part-way out.
+ *
+ * So the four corners round the spot are asked as well. Wall on all four is wall all round.
+ */
+function wallAt(s: Spot, walls: Wall[]): Wall | null {
+  const hit = inWall(s, walls)
+  if (hit) return hit
+  const near = inWall({ x: s.x - HAIR, y: s.y - HAIR }, walls)
+  if (!near) return null
+  if (!inWall({ x: s.x + HAIR, y: s.y - HAIR }, walls)) return null
+  if (!inWall({ x: s.x - HAIR, y: s.y + HAIR }, walls)) return null
+  if (!inWall({ x: s.x + HAIR, y: s.y + HAIR }, walls)) return null
+  return near
+}
+
+/**
  * Where you actually end up, having tried to walk from `from` to `to`.
  *
  * ⚠️ OUT BY THE NEAREST EDGE, which is what makes it slide. Pushing out along the shortest way
@@ -89,13 +125,46 @@ export function inWall(s: Spot, walls: Wall[]): Wall | null {
  * ⚠️ AND IT RESOLVES MORE THAN ONCE, because two boxes can overlap and being pushed out of one
  * can push you into the next. Three passes covers any corner somebody can draw and is bounded,
  * which matters in a function that runs every frame for every creature.
+ *
+ * ⚠️ SOMEBODY ALREADY INSIDE A WALL WALKS, AND THIS USED TO SAY THEY STAY PUT. The last line
+ * of this function was "three pushes and still inside something: stay where you were", and the
+ * reason given is still the rule: a creature that does not move is recoverable, one that
+ * teleports is not. What it did not allow for is where "where you were" is. zoneWalls turns a
+ * painted zone into boxes that TOUCH, so the nearest way out of one is into the next, three
+ * pushes go back and forth across the join, and a creature that begins inside a zone is handed
+ * back its own position every frame for ever. Asked of a real painted map (live playtest on
+ * build 177d306, 22 Dec 2026): from the middle of each of its 30 boxes, 18 could not move in
+ * any direction and the other 12 were stuck in one or three. Jumping and swinging still worked,
+ * so it was reported as the movement keys being broken.
+ *
+ * So the rule is now in two halves, and the half that was kept is the one the old note argued
+ * for. From OUTSIDE you are pushed out, or you stay where you were, and either way you never
+ * end up in a wall. That includes the join between two boxes, which used to be a way in (see
+ * wallAt). From INSIDE, the step you asked for is the step you get, so you can walk out, and
+ * nothing moves you anywhere you did not ask to go. No pop to the nearest edge: that was the
+ * teleport.
+ *
+ * ⚠️ WHICH MAKES "NEVER PUT ANYBODY IN A WALL" EVERY MOVER'S JOB, WHERE IT USED TO BE THIS
+ * FUNCTION'S ALONE. A creature that is put inside a wall can now cross it, so the old rule was
+ * holding up something nobody had written down: a roll and a lunging swing shift a creature
+ * without asking the walls at all, and what kept them out was the next frame's walk finding the
+ * creature inside and pushing it back. With the push gone, one roll at any wall, a stamped hedge
+ * as much as a painted zone, went in and walked out the far side; and a spot inside a box is
+ * one a boss cannot see, or see out of: a boss called out onto a stamped hedge stood in the
+ * middle of it and never noticed anybody. So there are two rules now where there was one. What
+ * MOVES a creature without walking it goes through `carried` below. What PUTS one down (a start
+ * point, a boss stamped or called, somebody joining a fight) asks clearOf first. What is left
+ * is a map that is paint from edge to edge, and a wall that arrives over somebody already
+ * standing there.
  */
 export function slideAround(from: Spot, to: Spot, walls: Wall[]): Spot {
   if (!walls.length) return to
+  let hit = wallAt(to, walls)
+  if (!hit) return to
+  /* already in one: let the step through, so the way out is to walk — see above */
+  if (wallAt(from, walls)) return to
   let at = to
-  for (let pass = 0; pass < 3; pass++) {
-    const hit = inWall(at, walls)
-    if (!hit) return at
+  for (let pass = 0; pass < 3 && hit; pass++) {
     /* how far it is to each way out, and take the shortest */
     const left = at.x - hit.x0
     const right = hit.x1 - at.x
@@ -106,10 +175,113 @@ export function slideAround(from: Spot, to: Spot, walls: Wall[]): Spot {
     else if (least === right) at = { ...at, x: hit.x1 + SKIN }
     else if (least === up) at = { ...at, y: hit.y0 - SKIN }
     else at = { ...at, y: hit.y1 + SKIN }
+    hit = wallAt(at, walls)
   }
   /* three pushes and still inside something: stay where you were rather than end up somewhere
-     nobody asked for. A creature that does not move is recoverable; one that teleports is not */
-  return inWall(at, walls) ? from : at
+     nobody asked for. `from` is outside every wall here, so this is still a stop and never a trap */
+  return hit ? from : at
+}
+
+/**
+ * A creature that was moved by something other than walking, held to the same walls.
+ *
+ * ⚠️ FOR THE ROLL AND FOR A SWING THAT CARRIES ITS OWNER, which are the two things in the park
+ * that shift a creature without walking it. Each works out where it would like the creature to
+ * be and knows nothing about walls, and neither should: stepDodge and `driven` are in strike.ts,
+ * which is a fight and not a map. So the room hands the answer here, exactly as it hands a walk
+ * to slideAround, and for the reason slideAround's last note gives.
+ *
+ * ⚠️ EVERYTHING BUT THE POSITION IS THE MOVER'S OWN, AND IS KEPT. A roll stopped by a hedge is
+ * still a roll: its clock runs down, it is still the moment you cannot be hit, and it ends when
+ * a roll ends. Handing back the creature from before the step would stop that clock, and a roll
+ * that never ends is a creature nothing can hurt.
+ *
+ * ⚠️ AND NOTHING THAT DID NOT MOVE IS ASKED. This runs every frame for you and for the boss,
+ * and on nearly all of them nobody is rolling or lunging.
+ *
+ * @param from where it was before this move, which is what decides whether a wall may stop it
+ * @param to the creature as the move left it
+ */
+export function carried<T extends Spot>(from: Spot, to: T, walls: Wall[]): T {
+  if (to.x === from.x && to.y === from.y) return to
+  const at = slideAround(from, to, walls)
+  return at === to ? to : { ...to, x: at.x, y: at.y }
+}
+
+/** the most spots clearOf will try before it settles for the best it has found */
+const CLEAR_TRIES = 20000
+
+/**
+ * The nearest spot that is clear of every wall. The same spot, when it already is.
+ *
+ * ⚠️ FOR PUTTING SOMEBODY DOWN, NEVER FOR MOVING THEM. slideAround will not shift a creature it
+ * did not ask to move, and this does not change that: it is asked once, about a spot, before
+ * anybody is standing on it. A map's start can be inside a painted zone, and the maker hides
+ * the zone while the start is being placed, so it is an easy thing to do by accident. Beginning
+ * beside the zone is what was meant. The same goes for a boss, which is set down at a stamp or
+ * at the nearest landmark, and for somebody joining a fight: see putDown in ParkRoom.tsx.
+ *
+ * ⚠️ THE ANSWER IS ALWAYS ON A LINE SOMEBODY DREW. The nearest open spot to somewhere inside a
+ * pile of boxes is either straight out through an edge or at a corner where two edges meet, so
+ * the only places worth trying are the spots whose x is yours or an edge's and whose y is yours
+ * or an edge's. Each edge is tried a SKIN outside itself, which is where slideAround would
+ * have left you resting against it.
+ *
+ * ⚠️ NEAREST AS SEEN, WHICH IS WHAT `across` IS FOR. A wall is a box in world units and the
+ * world is not square on screen: one unit across is `across` times as long, to look at, as one
+ * unit down. Measured in plain world units a start would leave sideways when the top was
+ * nearer. It is handed in so this file can go on not knowing the shape of the field.
+ *
+ * ⚠️ AND IT GIVES UP, BECAUSE A MAP IS READ FROM STORAGE. zoneWalls allows eight hundred boxes
+ * and a zone can cover the whole map. After CLEAR_TRIES spots it returns the best it has, or
+ * the spot it was asked about if it has found nothing. That is a creature inside a wall, which
+ * slideAround lets walk.
+ *
+ * @param across how many times longer one unit of x is than one unit of y, on screen
+ * @param room if given, the answer stays inside it
+ */
+export function clearOf(
+  at: Spot,
+  walls: Wall[],
+  across = 1,
+  room?: { x0: number; y0: number; x1: number; y1: number },
+): Spot {
+  if (!walls.length || !wallAt(at, walls)) return at
+  const xs = new Set([at.x])
+  const ys = new Set([at.y])
+  for (const w of walls) {
+    xs.add(w.x0 - SKIN).add(w.x1 + SKIN)
+    ys.add(w.y0 - SKIN).add(w.y1 + SKIN)
+  }
+  if (room) {
+    xs.add(room.x0).add(room.x1)
+    ys.add(room.y0).add(room.y1)
+  }
+  const farX = (x: number) => Math.abs(x - at.x) * across
+  const farY = (y: number) => Math.abs(y - at.y)
+  /* nearest first on each axis, so both loops can stop the moment they cannot do better */
+  const byX = [...xs].sort((a, b) => farX(a) - farX(b))
+  const byY = [...ys].sort((a, b) => farY(a) - farY(b))
+  let best = at
+  let bestFar = Infinity
+  let tries = 0
+  for (const x of byX) {
+    const dx = farX(x)
+    if (dx >= bestFar) break
+    if (room && (x < room.x0 || x > room.x1)) continue
+    for (const y of byY) {
+      const far = Math.hypot(dx, farY(y))
+      if (far >= bestFar) break
+      if (room && (y < room.y0 || y > room.y1)) continue
+      if (++tries > CLEAR_TRIES) return best
+      const s = { x, y }
+      if (wallAt(s, walls)) continue
+      best = s
+      bestFar = far
+      break
+    }
+  }
+  return best
 }
 
 /**
