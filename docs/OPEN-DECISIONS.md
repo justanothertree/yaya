@@ -2782,3 +2782,104 @@ Defaults taken, each easy to change:
 - **42p. A circle's name keeps at least 80px.** Below that Rename and Delete move to the next
   line. At the ordinary text size nothing moves; at the 1.3 maximum on a 320px phone the name
   was 19px wide before.
+
+---
+
+## 61. Starter doodles on Paint's empty page (25 Dec 2026)
+
+On `feat/paint-starters`. While the page in Paint is empty, a small panel over the bottom of the
+paper says "Start from a doodle" and offers six: three minions (Star Sprite, Neon Bot, Sprout Frog)
+and three props (Crystal Tree, Glow Shroom, Park Lantern). One press puts one on the page as
+ordinary lines to draw on. The panel goes at the first line drawn, and nothing is saved anywhere
+until you press Keep or Save minion. One Undo puts the room back as it was before the press: the
+page, the layer you were on, the guide, and what a cleared minion acts like, its poses and its
+spells. Redo puts the doodle back the same way. Each choice below has a default already built.
+
+### 61a. A starter has no name when you save it — default taken
+
+Keep and Save minion ask for a name and suggest nothing. Both save over anything with the same name,
+so suggesting "Star Sprite" would let your second one replace your first. The other choice is to
+suggest the name, or the first free one ("Star Sprite 2").
+
+### 61b. A starter nobody has drawn on is not unsaved work — default taken
+
+Press one, change nothing, leave: no "Leave site?" question, and no "Your unsaved minion" next time.
+The first line you draw on it makes it yours, and both come back as usual. The other choice is to
+treat it like any drawing from the start.
+
+### 61c. What a visitor is told — default taken
+
+A visitor reads "Draw a minion. Save it. Play it in Games.", which they can do without an account. A
+member reads "Draw a minion. Draw it a park. Walk in together." A paused member cannot walk in, so
+they read the visitor's line. The other choice is to say the second to everybody and add that
+walking in needs an account.
+
+### 61d. No ready-made park, and no "walk one now" button — default taken
+
+A minion starter opens the minion guide, where "▶ Walk it around" is one more press and needs no
+account. A sample park would take one of the seven map places, which are the only copy of those maps,
+and a visitor could not walk in it. If you want a ten-second demo, a seventh button that opens the
+walking field straight away is a small addition.
+
+### 61e. The panel is open for everybody until they hide it — default taken
+
+Hide leaves a small "Starters" button in the corner, and that browser remembers. The other choice is
+to start hidden for somebody who already has drawings or minions.
+
+### 61f. No starters while drawing together — default taken
+
+A starter would land on your screen and nobody else's. Making it travel to the other people is
+possible and is its own piece of work.
+
+### 61g. Both legs move as one part, and both arms — default taken
+
+That makes three moving parts out of the four a new minion may use, so there is room for one more: a
+tail or a wing is the obvious first thing to add. The other choice is legs that take turns, which
+walks better and uses all four.
+
+### 61h. Only a minion opens the guide — default taken
+
+A prop opens nothing. If the guide is already open when you press a prop, the prop becomes the
+minion's body and the guide moves on to adding parts. Undo closes a guide the starter opened, so a
+prop picked after it is a prop. It never opens a guide you have closed.
+
+### 61i. Pip as a fourth minion — open
+
+The front page has a sample minion called Pip. Pip could join the six, but would need redrawing
+first: the body is drawn with a thicker line than a saved picture may have, and Pip has more parts
+than a new minion may use.
+
+### 61j. The next line on a minion goes on its head — default taken
+
+The head is the top layer, so a line drawn anywhere stays in front, and a hat or a face moves with
+the head. The note says so: "You are drawing on its head." On the body, a line drawn over the head
+or an arm would vanish behind it when you let go. The other choice is a new empty layer on top. It
+costs none of the moving parts until it is named, but a hat drawn on it would not move with the head.
+
+### 61k. On a short paper the panel gets smaller — default taken
+
+The paper is what is measured, not the screen, because Paint in a canvas window can be short on a
+tall screen. At 300px or less the line under the doodles goes. At 220px or less the panel is one row
+of names with Hide at the end, and no pictures. The other choice is to start hidden on a short paper.
+
+### 61l. After a pick from the keyboard, the focus is on the paper — default taken
+
+The button that was pressed has gone. From the paper, Undo and one Tab is meant to be the starters
+again. The other choice is the first button of the guide, which Undo closes.
+
+### 61m. What was checked in a browser, and what was not
+
+Seen in the Browser pane at 360×800 with touch, 800×360, 820 and 1440: the paper keeps its place and
+size with the panel open, hidden or gone; all six land whole; a line drawn over a head stays on top;
+Undo and Redo put the room back; Neon Bot walks with every limb attached; and on papers 320, 290, 210
+and 150px tall the panel stays inside the paper with Hide in reach. After a pick from the keyboard
+and an Undo, one Tab lands on Hide. Light and dark theme.
+
+Not checked:
+
+- Whether you like the six doodles. They are drawn to be drawn on, and any of them can be swapped.
+- A doodle stamped on a map, and a real canvas window made shorter by hand. The short papers above
+  were made by setting the height.
+- At the largest text size on a phone the panel may cover more than half the paper. Hide is there; if
+  it reads as too much, the line of text under the doodles is the part to drop.
+- Firefox, Safari, a real phone and a real tablet.

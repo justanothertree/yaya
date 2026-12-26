@@ -60,6 +60,8 @@ import { slotKey } from '../library/kept'
 import { notKept, notKeptLine, subscribeNotKept } from '../library/notKept'
 import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
+import { StarterStrip } from '../draw/StarterStrip'
+import { starterNote, starterOn, starterSteps, type Starter } from '../draw/starters'
 import { MorphStudio } from '../draw/MorphStudio'
 import { paintNote, type PaintViewer } from '../draw/paintNote'
 import { together } from '../party/together'
@@ -1751,6 +1753,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * gallery, or a minion handed over from the Minions room. The baseline is then read from the
    * page AFTER it has landed, by the same contentSig, rather than recomputed from the source —
    * which spells some fields differently from the room and would read as unsaved on arrival.
+   *
+   * ⚠️ AND A STARTER DOODLE, WHICH IS KEPT NOWHERE. It is here for the other reason there is
+   * nothing to lose: nobody has made anything yet — see loadStarter.
    */
   const [cleanAsk, setCleanAsk] = useState(() => (paintSession.arrivedSaved() ? 1 : 0))
   useEffect(() => paintSession.arrivalSeen(), [])
@@ -1855,6 +1860,141 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     void drafts.drop('paint').then(() => autosave.resume())
   }
   const offerWhen = offer ? whenKept(offer.at) : ''
+
+  /**
+   * ── Starter doodles (draw/starters.ts, draw/StarterStrip.tsx) ──────────────────────────────
+   *
+   * ⚠️ ONLY ON AN EMPTY PAGE, so a starter never lands on top of somebody's drawing and nothing
+   * here ever has to ask "replace this?". Not while a draft is being offered back (that question
+   * owns the paper), not while words are being typed onto it, and not while drawing together: a
+   * stroke that was never given a name does not travel (see tellRoom), so a starter would be on
+   * one screen and missing from everybody else's.
+   */
+  const blank = !strokes.length && !offer && !typing && !party.on
+  /**
+   * What a pick changes besides the picture, which Undo has to give back as well.
+   *
+   * ⚠️ A STEP HOLDS THE STROKES, THE LAYER NAMES AND THE PAPER, and that was all one Undo undid.
+   * The page looked empty and was not as it had been: the next line still went on the starter's
+   * layer, over empty ones nobody had made; the guide a minion opened was still open, so a Crystal
+   * Tree picked next — Undo and pick again is the only way to look through the six — arrived as a
+   * creature's body; and Clear, pick, Undo, Undo gave a minion back without its "acts like", its
+   * poses and its spells, which the pick had emptied.
+   *
+   * ⚠️ KEPT BESIDE THE HISTORY, NOT IN IT, and found by the stroke list itself. Undo and Redo hand
+   * back the very array the step was made from, so "this list has just turned into that one" means
+   * the pick was undone, or redone, and nothing else: a stroke, a Clear and a friend's line each
+   * make a new list. The map holds its lists weakly, so an entry goes when the history lets go.
+   *
+   * ⚠️ THE GUIDE IS ONLY MOVED WHILE IT IS UP. Undo closes the one the pick opened, and sends the
+   * one that was waiting for a body back to waiting; it never opens a guide somebody has closed.
+   */
+  type Around = {
+    layer: number
+    hidden: number[]
+    name: string
+    hits: Record<string, string>
+    acts: Record<string, string>
+    poses: Record<string, string>
+    spells: Record<string, string>
+    guide: PetStep | null
+  }
+  type Picked = { from: Stroke[]; before: Around; after: Around; baseline: string; said: Note }
+  const picks = useRef(new WeakMap<Stroke[], Picked>())
+  const setAround = useCallback((a: Around) => {
+    setLayer(a.layer)
+    setHidden(a.hidden)
+    setDocName(a.name)
+    setHits(a.hits)
+    setActs(a.acts)
+    setPoses(a.poses)
+    setSpells(a.spells)
+  }, [])
+  const strokesWere = useRef(strokes)
+  useEffect(() => {
+    const was = strokesWere.current
+    strokesWere.current = strokes
+    const undone = picks.current.get(was)
+    if (undone && undone.from === strokes) {
+      setAround(undone.before)
+      setPetStep((now) => (now ? undone.before.guide : null))
+      /* or a kept picture, cleared and brought back past a pick, would read as unsaved work */
+      setBaseline(undone.baseline)
+      /* it says the doodle is on the page */
+      setNote((now) => (now === undone.said ? null : now))
+    }
+    const redone = picks.current.get(strokes)
+    if (redone && redone.from === was) {
+      setAround(redone.after)
+      if (redone.after.guide) setPetStep(redone.after.guide)
+      setCleanAsk((n) => n + 1)
+    }
+  }, [strokes, setAround])
+  /**
+   * Put a starter on the page — the gallery's Open, for a picture nobody has kept.
+   *
+   * ⚠️ IT WRITES TO NO STORE. The strokes go on the page and that is all; the gallery, the
+   * minions and the account hear of it only if somebody keeps it, under a name they type.
+   *
+   * ⚠️ NO NAME, DELIBERATELY. Both stores replace by name, so offering "Star Sprite" at Keep
+   * would make the second remix silently overwrite the first.
+   *
+   * ⚠️ AND AN UNTOUCHED STARTER IS NOT UNSAVED WORK. cleanAsk re-reads the baseline once the
+   * strokes have landed, so pressing one button and leaving asks nothing and leaves no draft to
+   * be offered back; the first mark drawn on it makes it unsaved in the ordinary way.
+   *
+   * ⚠️ THE PAPER'S COLOUR AND SHAPE ARE LEFT AS THEY ARE. They are choices somebody made about
+   * this page before picking, and starterOn fits the doodle to the page rather than the reverse.
+   */
+  const loadStarter = (s: Starter) => {
+    const on = starterOn(s, drawingRef.current.ratio, !!petStep)
+    const said: Note = { text: starterNote(s) }
+    const from = strokesNow.current
+    const before: Around = {
+      layer,
+      hidden,
+      name: docName,
+      hits,
+      acts,
+      poses,
+      spells,
+      guide: petStep,
+    }
+    const after: Around = {
+      layer: on.layer,
+      /* a layer hidden on the last picture would hide this one's head — see the gallery's Open */
+      hidden: [],
+      name: '',
+      /* leftovers of whatever was on the page before it was emptied */
+      hits: {},
+      acts: {},
+      poses: {},
+      spells: {},
+      /* straight at its parts step: the body is already drawn, so the preview is moving and
+         Walk it around works */
+      guide: on.guide ? { phase: 'pick' } : null,
+    }
+    /* one Undo gives the empty page back, and the starters with it — see Around for the rest */
+    mark(`starting from “${s.label}”`)
+    picks.current.set(on.strokes, { from, before, after, baseline, said })
+    /* all of `after` is set here, in the press; the effect above is for a Redo of it */
+    strokesWere.current = on.strokes
+    setSel([])
+    setLayerNames(on.layerNames)
+    setAround(after)
+    setStrokes(on.strokes)
+    setCleanAsk((n) => n + 1)
+    if (after.guide) {
+      /* the room made ready the way startPetWizard makes it */
+      setSelecting(false)
+      if (frame !== null) goFrame(null)
+      if (tool === 'text' || tool === 'fill') setTool('brush')
+      setPetStep(after.guide)
+    }
+    setNote(said)
+    /* clears only itself — see the same line in finishPet */
+    window.setTimeout(() => setNote((now) => (now === said ? null : now)), 9000)
+  }
 
   const finishPet = () => {
     /* ⚠️ offered back, so keeping an edited creature under its own name updates it */
@@ -5304,6 +5444,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
             </span>
           </div>
         )}
+        <StarterStrip
+          show={blank}
+          board={host}
+          steps={starterSteps(viewer.authed && !viewer.suspended)}
+          onPick={loadStarter}
+        />
         {hitGuide && (
           <span className="paint-reach" aria-hidden>
             <i className="paint-reach-mid" style={{ left: `${hitGuide.cx * 100}%` }} />
