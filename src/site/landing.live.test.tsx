@@ -375,14 +375,18 @@ describe('the bubbles, with a finger', () => {
     expect(inTheAir()).toBe(SKY_BUBBLES.length + 1)
   })
 
-  it('are played with the main button only: a right-click is the browser’s', () => {
+  it.each([
+    ['the right button', { button: 2 }],
+    ['the middle one', { button: 1 }],
+    ['the main one with Ctrl held, which is a right click on a Mac', { ctrlKey: true }],
+  ])('are not played with %s: that press is the browser’s', (_what, press) => {
     browser()
     bubbles()
     const first = SKY_BUBBLES[0]
-    fireEvent.pointerDown(sky(), { ...at(first.x, first.y), button: 2 })
-    fireEvent.pointerUp(sky(), { ...at(first.x, first.y), button: 2 })
-    fireEvent.pointerDown(sky(), { ...at(0.97, 0.92), button: 1 })
-    fireEvent.pointerUp(sky(), { ...at(0.97, 0.92), button: 1 })
+    fireEvent.pointerDown(sky(), { ...at(first.x, first.y), ...press })
+    fireEvent.pointerUp(sky(), { ...at(first.x, first.y), ...press })
+    fireEvent.pointerDown(sky(), { ...at(0.97, 0.92), ...press })
+    fireEvent.pointerUp(sky(), { ...at(0.97, 0.92), ...press })
     frames(POP_TIME + 0.1)
     expect(inTheAir()).toBe(SKY_BUBBLES.length)
     /* the control: the same two presses with the main button burst one and blow one */
