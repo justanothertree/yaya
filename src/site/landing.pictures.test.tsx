@@ -161,12 +161,20 @@ async function visit({ arrives = true } = {}) {
     SAMPLE_PARK,
     moment,
     settle,
-    /** the file lands, or fails to, and React has heard */
+    /**
+     * The file lands, or fails to, and React has heard.
+     *
+     * ⚠️ IT WAITS FOR THE FILE AND NOT FOR A TIME. It was 30ms, and on a busy machine the park's
+     * ground was then not painted, twice in thirty-three runs of this folder and never by itself
+     * (25 Dec 2026). Several pieces of the page ask for the file at once, and one that is answered
+     * while it is still loading is handed a half of it, which throws, and the boundary round that
+     * picture then gives it up for good: no wait after that would have brought it back.
+     */
     land: () =>
       rtl.act(async () => {
         open()
         await import('./drawn').catch(() => {})
-        await new Promise((done) => setTimeout(done, 30))
+        await vi.dynamicImportSettled()
       }),
   }
 }
@@ -281,6 +289,28 @@ describe('when the pictures arrive', () => {
     expect(drawn(container).length).toBe(4)
     expect(door.measured).toContain(sample.SAMPLE_MINION)
     expect(door.measured).toContain(sample.SAMPLE_BOSS)
+  })
+
+  it('holds each box at the creature’s size, whatever its canvas says before it is painted', async () => {
+    /* ⚠️ A CANVAS NOBODY HAS SIZED YET IS 300 BY 150, and the painter sizes its own a frame after
+       it is put on the page. Step one's switches stand beside the creature, and for that frame
+       they were pushed out of the picture (measured on the built page, 24 Dec 2026). happy-dom
+       lays nothing out, so what is held is what holds the box: a size of its own, which is the
+       size the creature was waited for in. */
+    const { rtl, MinionParts, EvanCook, land, settle } = await visit()
+    for (const what of [<MinionParts key="parts" />, <EvanCook key="page" />]) {
+      const { container, unmount } = rtl.render(what)
+      const size = (c: Element) => [(c as HTMLElement).style.width, (c as HTMLElement).style.height]
+      const waitedIn = waiting(container).map(size)
+      await land()
+      settle()
+      const boxes = drawn(container).map((c) => c.parentElement!)
+      expect(waitedIn.length).toBeGreaterThan(0)
+      expect(boxes.map(size)).toEqual(waitedIn)
+      /* and the room round it is outside that size, as it was while the creature was waiting */
+      for (const b of boxes) expect(b.style.boxSizing).toBe('content-box')
+      unmount()
+    }
   })
 
   it('and the room round a drawn creature is the one that was measured for it', async () => {
