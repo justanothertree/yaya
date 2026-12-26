@@ -13,9 +13,17 @@ import { HomeViz } from '../site/HomeViz'
 import { TileArt } from '../site/TileArt'
 import { IconGitHub, IconLinkedIn } from '../components/Icons'
 import { moveTab } from '../ui/tabStrip'
+import { motionReduced } from '../ui/motion'
 import { projects, skills, SKILL_NOTES, type Project } from './work'
 import { HOME } from '../site/homeContent'
 import { HeroPlay } from '../site/HeroPlay'
+import { LAB, LOOP, type Door, type LoopStep } from '../site/showcase'
+import { HomeMinion } from '../site/HomeMinion'
+import { HomeParkArt } from '../site/HomeParkArt'
+import { HomeBubbles } from '../site/HomeBubbles'
+import { MinionParts } from '../site/MinionParts'
+import { SAMPLE_BOSS, SAMPLE_FRIEND, SAMPLE_MINION } from '../site/sampleMinion'
+import '../site/landing.css'
 
 /** the invitations that belong to the hero rather than to the grid — see the note in Hero() */
 const HERO_SLOT = TRY_THESE.filter((t) => t.slot === 'hero')
@@ -46,36 +54,56 @@ const STATUS_LABEL: Record<Project['status'], string> = {
  * decoration that is honest about being decoration.
  */
 function Hero() {
+  /* ⚠️ `useId`, for the reason AboutMe gives: this hero is also a pane in the banner's canvas
+     mode, so a written-in id is one that can be on the page twice. */
+  const headingId = useId()
   return (
-    <section className="home-hero">
+    <section className="home-hero" aria-labelledby={headingId}>
       <p className="home-eyebrow">{site.name}</p>
-      <h1 className="home-h1">{HOME.hero.heading}</h1>
+      <h1 className="home-h1" id={headingId}>
+        {HOME.hero.heading}
+      </h1>
       <p className="home-lede muted">{HOME.hero.blurb}</p>
-      <HeroPlay />
       {/**
-       * ⚠️ THE VISUALISER BELONGS TO THE HERO, not to the grid below. Down there it competed
-       * with this for the same job — both were "here is a tool, have a go" — and the hero won, so
-       * it read as a lesser repeat of the thing four inches above it. It is not a separate demo:
-       * it is the other half of this one. Press a key, the strings ring, the line plays, and this
-       * is what the visualiser does with it. Which is also why it needed no play button of its own.
+       * ⚠️ WHAT IS ACTUALLY IN HERE, IN ONE LINE. The heading says what the site is for and the
+       * lede says it is live, and neither named a single thing a visitor would find — somebody
+       * could read the whole first screen and not know whether this was a blog. Plain words, and
+       * deliberately not links: the doors are the showcase below, and a row of links here would
+       * sit before the toys in the document and after them on a phone.
        */}
-      {HERO_SLOT.map((t) => (
-        <div key={t.id} className="hero-seen">
-          <div className="demo-art">
-            <DemoArt t={t} />
-          </div>
-          <p className="muted hero-seen-line">{t.line}</p>
-          <DemoFoot t={t} />
-        </div>
-      ))}
+      <p className="hero-inside">
+        <strong>In here:</strong> {HOME.hero.inside}
+      </p>
+      {/**
+       * ⚠️ THE BUTTONS COME BEFORE THE TOYS IN THE DOCUMENT NOW, and the whole layout follows from
+       * that one line. They used to be last, which was right while the hero was a single column
+       * — and it is why they sat under two toys, below the fold, on a 1440px screen with half
+       * of it empty. Beside the toy they have to come first, because Tab follows the document:
+       * words and buttons down the left, then the instrument on the right, then the visualiser
+       * under both. landing.css gives every width an order in which nothing that takes focus is
+       * ever moved past anything else that does — a phone still gets its toy before its
+       * paragraph, by moving the paragraph, which nothing can tab to.
+       */}
       <div className="no-print home-cta">
         <button
           className="btn"
-          onClick={() =>
-            document
-              .getElementById('projects-showcase')
-              ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-          }
+          onClick={() => {
+            const showcase = document.getElementById('projects-showcase')
+            if (!showcase) return
+            /* ⚠️ ASKED FOR BY NAME, SO THE SITE'S BLANKET RULE CANNOT REACH IT. index.css sets
+               `scroll-behavior: auto` for anybody who asked for less motion, and a behaviour
+               passed here outranks any stylesheet: the page went on gliding with the switch on. */
+            showcase.scrollIntoView({
+              behavior: motionReduced() ? 'auto' : 'smooth',
+              block: 'start',
+            })
+            /* ⚠️ AND THE KEYBOARD GOES WHERE THE SCREEN WENT. Scrolling moves what is looked at
+               and nothing else: the next Tab went to the button beside this one and threw the
+               page back to the top, and a screen reader was told nothing at all. The heading
+               takes focus without taking a place in the tab order, and without a second scroll
+               of its own to cut the first one short. */
+            showcase.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
+          }}
         >
           See my work
         </button>
@@ -110,6 +138,25 @@ function Hero() {
           </a>
         </span>
       </div>
+      <HeroPlay />
+      {/**
+       * ⚠️ THE VISUALISER BELONGS TO THE HERO, not to the grid below. Down there it competed
+       * with this for the same job — both were "here is a tool, have a go" — and the hero won, so
+       * it read as a lesser repeat of the thing four inches above it. It is not a separate demo:
+       * it is the other half of this one. Press a key, the strings ring, the line plays, and this
+       * is what the visualiser does with it. Which is also why it needed no play button of its own.
+       */}
+      {HERO_SLOT.map((t) => (
+        <div key={t.id} className="hero-seen">
+          <div className="demo-art">
+            <DemoArt t={t} />
+          </div>
+          <div className="hero-seen-words">
+            <p className="muted hero-seen-line">{t.line}</p>
+            <DemoFoot t={t} />
+          </div>
+        </div>
+      ))}
     </section>
   )
 }
@@ -237,14 +284,21 @@ function SkillsCard() {
           </div>
         ))}
       </div>
-      {/* ⚠️ Keyed on the chip, so React replaces the paragraph rather than editing the old one
-          in place — which is what lets it fade in, and makes the change legible instead of the
-          text silently becoming different text. */}
-      {note && (
-        <p className="muted skill-note" key={open}>
-          <strong>{open}</strong> — {note}
-        </p>
-      )}
+      {/* ⚠️ THE BOX IS ALWAYS HERE AND ONLY ITS CONTENTS COME AND GO. The note is the whole
+          answer to pressing a chip, and it appears after all sixteen of them: a screen reader
+          said "pressed" and nothing else, and the sentence was sixteen stops away. A live region
+          is only listened to if it was on the page before it changed, so the region is mounted
+          empty and the note arrives inside it. */}
+      <div aria-live="polite">
+        {/* ⚠️ Keyed on the chip, so React replaces the paragraph rather than editing the old one
+            in place — which is what lets it fade in, and makes the change legible instead of the
+            text silently becoming different text. */}
+        {note && (
+          <p className="muted skill-note" key={open}>
+            <strong>{open}</strong> — {note}
+          </p>
+        )}
+      </div>
     </div>
   )
 }
@@ -366,6 +420,157 @@ function ProjectNotes({ id, inline = false }: { id: string; inline?: boolean }) 
  * its room cannot drift apart and there is no second place to keep in step.
  */
 const TAB_LABEL: Record<string, string> = Object.fromEntries(PLACES.map((p) => [p.id, p.label]))
+/** …and the glyph it wears there, for a door that is not attached to an invitation */
+const TAB_ICON: Record<string, string> = Object.fromEntries(PLACES.map((p) => [p.id, p.icon]))
+
+/**
+ * A door from a feature into a room — DemoFoot's link, for something that is not in tryThese.
+ *
+ * Same rule as there: the room's name is the nav's own word and its own glyph, looked up rather
+ * than typed, so what the link says is somewhere a visitor can find again. Only the words before
+ * it are free ("Make a minion in"), which is also what keeps two doors into one room apart.
+ */
+function RoomDoor({ door, preview = false }: { door: Door; preview?: boolean }) {
+  const go = (e: { preventDefault: () => void }) => {
+    e.preventDefault()
+    /* the whole target, not just the room — these doors carry ?make= and ?play= */
+    window.location.hash = door.href.replace(/^#/, '')
+  }
+  return (
+    <p className="demo-foot">
+      {preview && <span className="demo-preview">preview</span>}
+      <a className="demo-go" href={door.href} onClick={go}>
+        {door.say}{' '}
+        <span aria-hidden className="demo-go-ic">
+          {TAB_ICON[door.room]}
+        </span>
+        {TAB_LABEL[door.room]} <span aria-hidden>→</span>
+      </a>
+    </p>
+  )
+}
+
+function StepArt({ id }: { id: LoopStep['id'] }) {
+  /* the creature and its layers as switches: MinionParts.tsx */
+  if (id === 'minion') return <MinionParts />
+  if (id === 'park') {
+    return (
+      <HomeParkArt label="A small hand-drawn park: a pond, two trees, some rocks and a path across the grass" />
+    )
+  }
+  /* ⚠️ ONE PICTURE, SAID ONCE. The park's label already says who is standing in it. Each of
+     the three is a picture with a name of its own as well, so a screen reader was read four
+     images for one illustration — the three are hidden from it, and the label is the account. */
+  return (
+    <HomeParkArt label="The same park with three minions in it: two small ones and a big one, the boss">
+      {(park) => (
+        <>
+          <span className="home-park-pet" aria-hidden="true" style={{ left: '34%', top: '76%' }}>
+            <HomeMinion
+              art={SAMPLE_MINION}
+              size={Math.round(park * 0.13)}
+              watch={false}
+              label="A small green minion"
+            />
+          </span>
+          <span className="home-park-pet" aria-hidden="true" style={{ left: '52%', top: '64%' }}>
+            <HomeMinion
+              art={SAMPLE_FRIEND}
+              size={Math.round(park * 0.12)}
+              watch={false}
+              label="A small yellow minion"
+            />
+          </span>
+          {/* ⚠️ twice the others and a bit: a boss is one of your minions, big */}
+          <span className="home-park-pet" aria-hidden="true" style={{ left: '77%', top: '82%' }}>
+            <HomeMinion
+              art={SAMPLE_BOSS}
+              size={Math.round(park * 0.27)}
+              facing={-1}
+              watch={false}
+              label="A big purple minion: the boss"
+            />
+          </span>
+        </>
+      )}
+    </HomeParkArt>
+  )
+}
+
+/**
+ * Start here: draw a minion, draw it a park, walk in together.
+ *
+ * ⚠️ AN ORDERED LIST, BECAUSE IT IS AN ORDER. The three steps are one thing done in sequence — you
+ * cannot stamp a creature into a park before there is a creature — and a screen reader says "list,
+ * three items, one of three", which is the same information the numbered badges give the eye.
+ *
+ * ⚠️ AND THE PICTURES ARE MADE THE WAY THE REAL THINGS ARE. The creature is a `Drawing` with named
+ * layers, moved by the rig; the park is a `Drawing` painted by the Paint room's renderer; the
+ * boss is the same creature, big, because that is what a boss is. Nothing in the row is a
+ * screenshot, so nothing in it can go out of date behind the code's back.
+ */
+function LoopFeature() {
+  const titleId = useId()
+  return (
+    <article className="lp-feature lp-loop" aria-labelledby={titleId}>
+      <p className="lp-eyebrow">{LOOP.eyebrow}</p>
+      <h3 className="lp-title" id={titleId}>
+        {LOOP.title}
+      </h3>
+      <p className="muted lp-lead">{LOOP.lead}</p>
+      <ol className="lp-steps">
+        {LOOP.steps.map((step, i) => (
+          <li key={step.id} className="lp-step">
+            <div className="lp-step-art">
+              <StepArt id={step.id} />
+            </div>
+            {/* the words in one box, so between a phone and three columns a step can be a row:
+                its picture on one side and everything said about it on the other */}
+            <div className="lp-step-words">
+              <h4 className="lp-step-title">
+                <span className="lp-step-n" aria-hidden>
+                  {i + 1}
+                </span>
+                {step.title}
+              </h4>
+              <p className="muted lp-step-line">{step.line}</p>
+              {step.note && <p className="lp-note">{step.note}</p>}
+              {step.tryIt && <p className="muted lp-try">{step.tryIt}</p>}
+              {/* a step whose picture can be played with says, as every demo does, that it is a
+                  taste of the room and not the room */}
+              <RoomDoor door={step.door} preview={!!step.tryIt} />
+            </div>
+          </li>
+        ))}
+      </ol>
+    </article>
+  )
+}
+
+/** The Lab: what is in the room, in a visitor's words, and the one honest catch. */
+function LabFeature() {
+  const titleId = useId()
+  return (
+    <article className="lp-feature lp-labf" aria-labelledby={titleId}>
+      <HomeBubbles
+        label={LAB.sky}
+        emptyLabel={LAB.skyEmpty}
+        tryIt={LAB.tryIt}
+        tryStill={LAB.tryStill}
+      />
+      <div className="lp-lab-body">
+        <p className="lp-eyebrow">{LAB.eyebrow}</p>
+        <h3 className="lp-title" id={titleId}>
+          {LAB.title}
+        </h3>
+        <p className="lp-lead">{LAB.lead}</p>
+        <p className="muted lp-lab-line">{LAB.line}</p>
+        <p className="lp-note">{LAB.note}</p>
+        <RoomDoor door={LAB.door} preview />
+      </div>
+    </article>
+  )
+}
 
 function DemoArt({ t }: { t: Invite }) {
   return t.live === 'scribble' ? (
@@ -439,9 +644,16 @@ function Demos({ authed }: { authed: boolean }) {
   const items = TRY_THESE.filter((t) => (!t.members || authed) && !t.slot)
   const shown = new Set(items.map((t) => t.project).filter(Boolean))
   const leftovers = projects.filter((p) => p.id !== 'platform' && !shown.has(p.id))
+  const titleId = useId()
   return (
-    <section className="demos" id="projects-showcase" style={{ scrollMarginTop: 'var(--nav-h)' }}>
-      <h2 className="section-title" style={{ marginBottom: '0.2rem' }}>
+    <section
+      className="demos"
+      id="projects-showcase"
+      aria-labelledby={titleId}
+      style={{ scrollMarginTop: 'var(--nav-h)' }}
+    >
+      {/* focusable from a script and never from Tab: "See my work" lands here */}
+      <h2 className="section-title" id={titleId} tabIndex={-1} style={{ marginBottom: '0.2rem' }}>
         What I have built
       </h2>
       {/* ⚠️ SAYS THESE ARE PREVIEWS, because that is the one thing a visitor can get wrong
@@ -450,6 +662,14 @@ function Demos({ authed }: { authed: boolean }) {
           (This used to be evancook.dev's tagline, which said what the hero and About both already
           say: one app, everything live.) */}
       <p className="muted demos-lede">{DEMOS_LEAD}</p>
+
+      {/**
+       * ⚠️ TWO FEATURES, THEN THE RUNS. The runs below are flat on purpose and stay that way; what
+       * the section lacked was a top. These are the two things nobody expects a personal site to
+       * have, and until now the front door did not mention either — see showcase.ts.
+       */}
+      <LoopFeature />
+      <LabFeature />
 
       {GROUPS.map((g) => {
         const run = items.filter((t) => t.group === g.id)
@@ -499,7 +719,7 @@ function Demos({ authed }: { authed: boolean }) {
       {leftovers.length > 0 && (
         <div className="demo-run">
           <h3 className="demo-run-title">Also here</h3>
-          <p className="muted demo-run-lead">Written up rather than demoed up here.</p>
+          <p className="muted demo-run-lead">Written up rather than shown live.</p>
           <div className="demo-solos">
             {leftovers.map((o) => (
               <ProjectNotes key={o.id} id={o.id} inline />
@@ -520,9 +740,12 @@ function Demos({ authed }: { authed: boolean }) {
  * thing worth doing at the moment they have finished reading.
  */
 function Ending() {
+  const titleId = useId()
   return (
-    <section className="home-end">
-      <h2 className="home-end-h">{HOME.close.heading}</h2>
+    <section className="home-end" aria-labelledby={titleId}>
+      <h2 className="home-end-h" id={titleId}>
+        {HOME.close.heading}
+      </h2>
       <p className="muted home-end-line">{HOME.close.line}</p>
       <a
         className="btn home-end-go"
@@ -549,7 +772,7 @@ export function EvanCook({ authed = false }: { authed?: boolean } = {}) {
           subject. The demos answer the sentence directly above them now, and who I am is what you
           read once you have already pressed something. */}
       <Demos authed={authed} />
-      <section className="home-split">
+      <section className="home-split" aria-label="About me and skills">
         <AboutMe />
         <SkillsCard />
       </section>
