@@ -3479,3 +3479,65 @@ except where one of them says so:
   with the rules above, because the pill was never in the bar there.
 - On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
   Close button with it (320 by 454).
+
+---
+
+## 44. Paint, the minion guide and the map maker, from the 22 Dec playtest (23 Dec 2026)
+
+Part B of the 22 Dec list, on `fix/paint-minion-map`. Every item was seen in the Browser pane
+at 360×800 and at 1440; none on a real phone, and none in Firefox or Safari.
+
+What changed, in one line each:
+
+- **Make a minion over a drawing asks first.** "There is a drawing on this page." with
+  **Keep drawing** and **Start fresh**. An empty page is not asked.
+- **✕ Clear keeps you in the guide**, back at "Draw the body". One Undo brings back the whole
+  creature and the step you were on.
+- **Only the tab you are on is pressed** in the map maker. Stamp things used to stay lit.
+- **The red no-walk zone stays on the field** in Doors and Where you start, under the signs.
+- **A door says where it goes** ("🚪 Yard") and the start says "Start", at 12px. A sign near an
+  edge of the map leans back onto it, where it used to be cut off.
+- **"3 thing s" is "3 things".**
+- **The Save minion bar is only up for the minion.** It steps aside for the map maker, Walk it
+  around and the morph studio.
+- **On a phone the map is the second thing in the map maker, not the fifth.** It starts at y231
+  where it started at y657. The tabs are two rows.
+- **Found on the way and fixed here:** at 360 wide every tool row was wider than the card (297
+  to 331px in a 284px card), and with a long map name the Doors tab scrolled the page sideways.
+
+### 44a. "Start fresh" on a drawing that was never kept — default taken
+
+It clears the page the way ✕ Clear does, and the unsaved draft goes with it. Undo brings the
+drawing back until you leave Paint; after that it is gone. The line under the two buttons says
+exactly that for an unsaved drawing. It does not ask "are you sure" a second time. Say if you
+want a second question, or want the draft held until the new page has its first stroke.
+
+### 44b. Two buttons called "Start fresh" can be on screen together — default taken
+
+One is on the "Your unsaved drawing" card and one is in the minion question. Each sits in its
+own named box. The other choice is to rename the question's button ("Clear and start").
+
+### 44c. Coming from the Minions page's "Make a minion" is asked too — default taken
+
+If Paint still has a drawing on the page, the question is asked every time, including straight
+after saving a minion. The other choice is to open a clean page without asking when you came
+from Minions.
+
+### 44d. The phone order of the map maker is by eye only — default taken
+
+Tabs, map, what the last press did, this tab's tools, then name and Keep. The markup did not
+move, so a keyboard or a screen reader still meets name and Keep first. "Close the map maker"
+and the kept-maps list are where they were.
+
+### 44e. The red zone has no switch — default taken
+
+It is always shown in No-walk zones, Doors and Where you start, and never in Stamp things or
+Draw the ground. The 22 Dec note allowed either "visible" or "clearly toggled"; this is the
+first.
+
+### 44f. Left as they were
+
+- With the guide closed, ✕ Clear still leaves a creature's moves and poses behind, as before.
+- While drawing together, Start fresh clears the page for everybody, as Clear does, and the
+  line says so instead of promising Undo.
+- A status message long enough to wrap still moves the map maker's tool rows by one line.
