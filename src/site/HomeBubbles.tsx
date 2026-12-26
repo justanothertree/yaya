@@ -19,6 +19,7 @@ import {
   unpress,
   whole,
 } from './bubbleToy'
+import { isOurs } from './press'
 import { useOnScreen } from './useOnScreen'
 
 /**
@@ -212,7 +213,7 @@ export function HomeBubbles({
     const s = sky.current
     /* the main button, a finger or a pen's tip. A right-click is for the browser's menu, and
        used to burst a bubble on its way to opening it. */
-    if (still || !s.w || e.button !== 0) return
+    if (still || !s.w || !isOurs(e)) return
     const p = where(e)
     /* a finger the browser never said had lifted — a second touch, a capture it refused. Let
        that bubble go before starting another, or it stays on a finger nobody has. */
