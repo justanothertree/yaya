@@ -2453,9 +2453,9 @@ fails on a null player. Measured read-only in production on 21 Dec: under `searc
 `'Abc'::extensions.citext = 'abc'::extensions.citext` is false. The client then fell through to
 its copy on this device and told the run as saved.
 
-### 36a. Apply the name-in-any-case draft — ⏸ needs Evan's yes
+### 36a. Apply the name-in-any-case draft — ✅ applied 27 Dec 2026
 
-`docs/2026-12-21-a-name-in-any-case.DRAFT.sql` names the operator's schema in `submit_score`'s two
+`docs/applied/2026-12-21-a-name-in-any-case.DRAFT.sql` names the operator's schema in `submit_score`'s two
 lookups, refuses cleanly if a run still has no player, and fixes `rename_my_handle` the same way.
 **That one is worse than Snake: it casts to `citext` under `search_path = public, pg_temp`, where
 the type cannot be found, so every handle rename raises `type "citext" does not exist`.** Measured
@@ -2464,10 +2464,13 @@ functions (red), the draft (green), three wrong versions of the draft (each red 
 reason) and the rollback (both functions back byte for byte), in its throwaway database.
 
 The draft edits the live text and refuses if the text is not what it expects, so it cannot
-half-apply over a function that has moved on. Until it is applied, the game now says "Score not
+half-apply over a function that has moved on. Until it was applied, the game said "Score not
 saved — the board refused it." for this case instead of "Score saved!".
 
-**The ask:** apply it (recommended).
+✅ **APPLIED to production, 27 Dec 2026 at 6:37 PM EST**, as `a_name_in_any_case` (version
+20261227233733), with Evan's yes that day. Both functions came out as computed beforehand, with the
+same owner, grants and search path, and no player or score moved. A name in another case now posts
+to the same player, and a handle can be renamed again.
 
 ### 36b. Other functions with the same shape — none found
 
@@ -2727,6 +2730,8 @@ Defaults taken, each easy to change:
   `chronicle_activities_colour_check`) would close it at the source and protect any other client.
   That is a migration, so it waits for a yes. Before writing one, count the rows that would fail
   it: `select count(*) from circuit_people where color !~* '^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$'`.
+  **Later on 22 Dec: the CHECK is drafted and the count is 0 of 11. See §62; it still waits for a
+  yes.**
 - **42b. There is no Content-Security-Policy.** Neither index.html nor `public/` sets one, which
   is why a stored `url()` could reach another origin at all. An `img-src` and `style-src` policy
   would be a second lock on this whole class. It can break things that work today (picture hosts,
@@ -3479,3 +3484,46 @@ except where one of them says so:
   with the rules above, because the pill was never in the bar there.
 - On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
   Close button with it (320 by 454).
+
+---
+
+## 62. A person's colour, checked by the table: drafted, not applied (22 Dec 2026)
+
+This is the CHECK that 42a said was missing. It is written, with its way back and its test, and
+**nothing has been run on production.** The draft is
+`docs/2026-12-22-a-colour-is-a-hex-colour.DRAFT.sql`; the way back is the `.ROLLBACK.sql` beside
+it.
+
+- **The rule.** `circuit_people.color` is either empty or `#` followed by 3, 4, 6 or 8 hex
+  digits. That is exactly what the client's `safeColor` lets through.
+- **Nothing stored today breaks it.** Counted on production on 22 Dec with a SELECT: there are
+  11 people, every one has a colour, and all 11 are `#rrggbb`. The draft counts again before it
+  adds the rule and stops, naming the rows, if any would fail.
+- **One list, two askers.** `supabase/tests/hex-colour-cases.json` holds 29 strings, each marked
+  kept or refused. The `db guards` job puts every one to the table, as the owner's own update;
+  vitest puts the same file to `safeColor`. If the two rules ever part, one of them goes red.
+  The job also runs the test against today's table (it must fail), against four wrong rules (each
+  must fail), and checks that the way back leaves the table's rules as they were.
+- **The signed-out Circuit board had the same hole, and that is fixed in this PR.** #594 checked
+  the colour where a member's board loads. The board a signed-out visitor sees comes from a
+  different call and drew the colour unchecked. It now goes through `safeColor` as well. That
+  part is client code and goes live when the PR merges; it needs no migration.
+
+### 62a. Apply the draft — ⏸ needs Evan's yes
+
+One `alter table … add constraint` on a table of 11 rows. Until it is applied the two
+client checks are the only lock, and they do not cover a client other than this site.
+
+### 62b. Three, four, six or eight digits, not six only — default taken
+
+`chronicle_activities_colour_check` allows six digits only. The Circuit cannot use that rule: a
+person with no colour is drawn in `#888`, and the client sends that grey back as their colour on
+every edit of their grid, so a six-digit rule would refuse those saves. The other way to get to
+six digits is to change the client's grey to `#888888` first and tighten the CHECK afterwards.
+
+### 62c. Two old pairs of section numbers in this file — left alone
+
+There are two sections numbered 9 and two numbered 14, both from before November. Everything
+from 35 on is in order with no repeats. Renumbering the old ones would move every later number,
+and code comments and PRs cite those numbers. Say if you want the second of each pair renamed
+(9b, 14b), which moves nothing else.
