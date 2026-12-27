@@ -374,12 +374,13 @@ export function createSupabaseAdapter(
    *
    * ⚠️ AN UPSERT OF A NEW ROW ASKS A QUESTION A PLAIN INSERT DOES NOT, AND THE ANSWER WAS NO. It is
    * INSERT ... ON CONFLICT DO UPDATE, so Postgres holds the new row to the table's SELECT policy
-   * too — and both of these ask a function that looks the row up in the very table it is not in
+   * too — and both of these asked a function that looks the row up in the very table it is not in
    * yet. A member who is not an admin was refused, "Not saved — the database refused it": every new
    * review from 3 Nov 2026 until a member said so in December. It had happened once before and been
    * fixed in the policy alone (docs/2026-09-13-a-review-could-never-be-added.sql); the policy was
-   * then changed back for another reason, and nothing here could tell. An insert needs only the
-   * INSERT policy, so this does not depend on how the other one is written.
+   * then changed back for another reason, and nothing here could tell. The policies read the row
+   * itself again since 27 Dec 2026. An insert needs only the INSERT policy, so this does not depend
+   * on how the other one is written.
    *
    * ⚠️ A DUPLICATE KEY IS "IT IS ALREADY THERE", NOT A FAILURE. The board may simply not have
    * loaded it: an edit made from a kept board, a save whose answer was lost and is made again, a

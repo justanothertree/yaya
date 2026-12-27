@@ -704,24 +704,24 @@ jobs:
           fi
           echo "rolled back: submit_score and rename_my_handle are today's again"
 
-      # ⏸ DRAFT, NOT APPLIED: a person's colour is a hex colour
-      # (docs/2026-12-22-a-colour-is-a-hex-colour.DRAFT.sql, OPEN-DECISIONS §42a). The column is
-      # plain text that is drawn as a style, and the owner of a person can write any string into
-      # it, `url(https://…)` included. The draft puts a CHECK on the table, admitting exactly what
-      # the client's own rule admits (safeColor): one file of strings, hex-colour-cases.json, is
-      # put to the table here and to safeColor in vitest, so neither can drift alone. ⚠️ TODAY's
-      # table is asked first and the test must go red for its own reason. Then the draft is
-      # loaded and it must pass, and loaded AGAIN, which must refuse rather than pass quietly.
-      # Then wrong rules put in the draft's place inside the test's transaction, each of which
-      # must go red for its own reason (a swap that changed nothing fails the step). Then the
-      # rollback, which must leave the table's constraints exactly as they were before.
+      # ✅ APPLIED 27 Dec 2026 as 20261227235711_a_colour_is_a_hex_colour: a person's colour is a hex
+      # colour (docs/applied/2026-12-22-a-colour-is-a-hex-colour.DRAFT.sql, OPEN-DECISIONS §62). The
+      # column is plain text that is drawn as a style, and the owner of a person could write any
+      # string into it, `url(https://…)` included. The migration puts a CHECK on the table,
+      # admitting exactly what the client's own rule admits (safeColor): one file of strings,
+      # hex-colour-cases.json, is put to the table here and to safeColor in vitest, so neither can
+      # drift alone. ⚠️ The table as it WAS is asked first and the test must go red for its own
+      # reason. Then the migration runs and the test must pass, and it runs AGAIN, which must refuse
+      # rather than pass quietly. Then wrong rules put in its place inside the test's transaction,
+      # each of which must go red for its own reason (a swap that changed nothing fails the step).
+      # Then the rollback, which must leave the table's constraints exactly as they were before.
       - name: Run the Circuit hex-colour checks
         run: |
           DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
           if [ -z "$DB_URL" ]; then
             DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
           fi
-          D=docs/2026-12-22-a-colour-is-a-hex-colour.DRAFT.sql
+          D=supabase/migrations/20261227235711_a_colour_is_a_hex_colour.sql
           R=docs/2026-12-22-a-colour-is-a-hex-colour.ROLLBACK.sql
           T=supabase/tests/a-colour-is-a-hex-colour.sql
           cases="$(tr -d '\n' < supabase/tests/hex-colour-cases.json)"
@@ -779,22 +779,24 @@ jobs:
           fi
           echo "rolled back: circuit_people has the constraints it had before, and no more"
 
-      # ⏸ DRAFT, NOT APPLIED: a member who is not an admin can save a new review and a new pool
-      # (docs/2026-12-25-new-reviews-and-pools-can-be-saved.DRAFT.sql, OPEN-DECISIONS §57). Both
-      # tables' SELECT policies ask a function that looks the row up in the table it is being added
-      # to, so an upsert of a NEW row is refused (42501) for everybody but the admin. ⚠️ `db reset`
-      # builds from the 4 Nov dump, which holds both policies as production has them, so TODAY's are
-      # asked first: they must go red for the new saves AND FOR NOTHING ELSE — that is also what
-      # says the plain insert the app sends instead works without the draft. Then the draft, green.
-      # Then wrong versions of it, each made inside the transaction the test rolls back, each red.
-      # Then the rollback, which must give both policies back.
+      # ✅ APPLIED 27 Dec 2026 as 20261227235735_new_reviews_and_pools_can_be_saved: a member who is
+      # not an admin can save a new review and a new pool
+      # (docs/applied/2026-12-25-new-reviews-and-pools-can-be-saved.DRAFT.sql, OPEN-DECISIONS §57).
+      # Both tables' SELECT policies asked a function that looks the row up in the table it is being
+      # added to, so an upsert of a NEW row was refused (42501) for everybody but the admin. ⚠️ `db
+      # reset` builds from the 4 Nov dump, which holds both policies as production had them until
+      # then, and the Chronicle step replays nothing newer than its own migration, so the policies
+      # as they WERE are asked first: they must go red for the new saves AND FOR NOTHING ELSE — that
+      # is also what says the plain insert the app sends instead works without it. Then the
+      # migration, green. Then wrong versions of it, each made inside the transaction the test rolls
+      # back, each red. Then the rollback, which must give both policies back.
       - name: Run the new review and new pool checks
         run: |
           DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
           if [ -z "$DB_URL" ]; then
             DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
           fi
-          D=docs/2026-12-25-new-reviews-and-pools-can-be-saved.DRAFT.sql
+          D=supabase/migrations/20261227235735_new_reviews_and_pools_can_be_saved.sql
           R=docs/2026-12-25-new-reviews-and-pools-can-be-saved.ROLLBACK.sql
           T=supabase/tests/new-reviews-and-pools.sql
           policies() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select polrelid::regclass || ' ' || polname || ' ' || polcmd::text || ' ' || pg_get_expr(polqual, polrelid) from pg_policy where polname in ('circuit_movies_select', 'pools_select') order by 1"; }

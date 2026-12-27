@@ -1,6 +1,9 @@
--- ⏸ DRAFT, NOT APPLIED. 25 Dec 2026. Applying it to production needs Evan's yes: it changes two
--- row policies (OPEN-DECISIONS §57). CI loads it into its throwaway database and asks it there
--- (supabase/tests/new-reviews-and-pools.sql, run by db-guards.yml), with its rollback.
+-- ✅ APPLIED to production 27 Dec 2026 as migration `new_reviews_and_pools_can_be_saved`, version
+-- 20261227235735: md5(statements[1]) = eb942844f9b9cb5df77a13dcef285b4e, this file's body. The record is
+-- supabase/migrations/20261227235735_new_reviews_and_pools_can_be_saved.sql, and db guards runs
+-- that one, with the rollback, against supabase/tests/new-reviews-and-pools.sql.
+--
+-- (as drafted, 25 Dec 2026, OPEN-DECISIONS §57: it changes two row policies)
 --
 -- ⚠️ A MEMBER COULD NOT ADD A REVIEW. AGAIN. Josh, on #ratings: type a title, press Add, watch it
 -- appear and vanish. Postgres says

@@ -1,10 +1,11 @@
 -- A member who is not an admin can save a new review and a new pool, and nobody can see anything
 -- they could not see before. Asked of the real policies as two members and the admin.
 --
--- ⛔ NEEDS docs/2026-12-25-new-reviews-and-pools-can-be-saved.DRAFT.sql LOADED FIRST. Without it
--- this goes red, for the two saves that production refuses today; db-guards.yml asks it that
--- question first, so a pass afterwards means something. It runs only where a throwaway database has
--- been built from the baseline and seed, and it rolls back. NEVER against production: it writes.
+-- ⛔ NEEDS supabase/migrations/20261227235735_new_reviews_and_pools_can_be_saved.sql LOADED FIRST.
+-- Without it this goes red, for the two saves that production refused until 27 Dec 2026;
+-- db-guards.yml asks it that question first, so a pass afterwards means something. It runs only
+-- where a throwaway database has been built from the baseline and seed, and it rolls back. NEVER
+-- against production: it writes.
 --
 -- ⚠️ NOT AS THE ADMIN, WHICH IS HOW THIS WAS MISSED TWICE. Both policies end `or is_admin()`, so
 -- every check made as the owner passed while every member was refused. The saves are asked as the

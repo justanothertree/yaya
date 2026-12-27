@@ -1,5 +1,5 @@
--- A person's colour is a hex colour (docs/2026-12-22-a-colour-is-a-hex-colour.DRAFT.sql), asked
--- of the table under real roles with real claims.
+-- A person's colour is a hex colour (docs/applied/2026-12-22-a-colour-is-a-hex-colour.DRAFT.sql),
+-- asked of the table under real roles with real claims.
 --
 -- WHY IT EXISTS: `circuit_people.color` is drawn as a style, and the owner of a person could
 -- store any text in it. The draft puts the rule on the table. This file asks the table, by every
