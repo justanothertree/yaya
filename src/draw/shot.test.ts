@@ -371,4 +371,34 @@ describe('the name it arrives under', () => {
     expect(got).toMatch(/ 2$/)
     expect(got.length).toBeLessThanOrEqual(60)
   })
+
+  /* it could come back as " 2", which the gallery keeps as "2", over a picture already called that */
+  it('and a blank one is called Shot', () => {
+    for (const blank of ['', '   ', '\n\t']) {
+      expect(freeName(blank, ['', '2'])).toBe('Shot')
+      expect(freeName(blank, ['shot', 'Shot 2'])).toBe('Shot 3')
+    }
+  })
+
+  /* ⚠️ asked of readDrawing, which is what the gallery puts a name through before comparing it. A
+     name it would change is one that was never checked against yours */
+  it('and is the name it will be kept under, whatever it was called', () => {
+    const long = 'n'.repeat(60)
+    const names = ['', ' ', ' walk ', '2', long, `${long}n`, `${' '.repeat(60)}walk`, 'Untitled']
+    names.push(`${'n'.repeat(57)} nn`, `${'n'.repeat(59)} n`)
+    const kept = (name: string) => readDrawing({ ...WALK, name })!.name
+    const mine = ['', ...names.map(kept)]
+    for (const taken of [[], mine, [...mine, ...mine.map((m) => `${m} 2`)]]) {
+      for (const name of names) {
+        const got = freeName(name, taken)
+        const said = JSON.stringify([name, taken.length, got])
+        expect(got.trim(), said).toBe(got)
+        expect(kept(got), said).toBe(got)
+        expect(
+          taken.map((t) => t.trim().toLowerCase()),
+          said,
+        ).not.toContain(got.toLowerCase())
+      }
+    }
+  })
 })

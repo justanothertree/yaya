@@ -3,6 +3,7 @@ import { packDrawing, packForAccount, type Drawing, type Stroke } from './stroke
 import { ACCOUNT_ITEM_BYTES, bodyBytes } from '../library/kept'
 import type { MapDoc } from '../park/mapDoc'
 import { WALK } from './__fixtures__/walk'
+import { freeName } from './shot'
 
 /**
  * The two stores that hold what people have actually made.
@@ -120,6 +121,20 @@ describe('the gallery', () => {
     g.saveArt(art('FLAPPY'))
     g.saveArt(art('flappy'))
     expect(g.gallery()).toHaveLength(1)
+  })
+
+  /* ⚠️ through the store, because the store is what trims a name and what fills in a blank one: " 2"
+     took the place of "2" here, and "" took the place of "Untitled" */
+  it('and a shot with a blank name takes the place of nothing you have', async () => {
+    const g = await theGallery()
+    const two = g.saveArt(art('2'))!
+    const untitled = g.saveArt(art(''))!
+    const names = () => g.gallery().map((a) => a.name)
+    g.saveArt(art(freeName('', names())))
+    g.saveArt(art(freeName('', ['', ...names()])))
+    expect(names()).toEqual(['Shot 2', 'Shot', 'Untitled', '2'])
+    /* the same two pictures, and not new ones under their names */
+    expect(g.gallery().map((a) => a.id)).toEqual(expect.arrayContaining([two.id, untitled.id]))
   })
 
   it('but two different names are two pictures', async () => {

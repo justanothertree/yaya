@@ -196,10 +196,17 @@ export function packShot(d: Drawing): { text: string } | { why: string } {
  *
  * ⚠️ WHATEVER THE CAPITALS, because the gallery is: keeping "Walk" replaces "walk". A friend's shot
  * called walk would otherwise take the place of yours the moment you pressed Keep.
+ *
+ * ⚠️ AND IT IS THE NAME THE GALLERY WOULD WRITE DOWN: cut and trimmed the way readDrawing does it.
+ * A name that changes on the way in was never checked: a blank one could come back as " 2", which is
+ * kept as "2" over a picture called that, and a long one cut at sixty can land on one already here.
+ *
+ * ⚠️ A BLANK ONE IS "Shot", NOT "" OR "Untitled". Left blank it is kept as "Untitled", over any
+ * other picture called that, and the room reads "Untitled" as having no name at all.
  */
 export function freeName(name: string, taken: string[]): string {
   const has = new Set(taken.map((t) => t.trim().toLowerCase()))
-  const said = name.trim()
+  const said = name.slice(0, MAX_NAME).trim() || 'Shot'
   if (!has.has(said.toLowerCase())) return said
   for (let n = 2; ; n++) {
     const tail = ` ${n}`
