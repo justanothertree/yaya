@@ -3485,7 +3485,11 @@ except where one of them says so:
 ## 50. The weekly database backup, brought up to date (24 Dec 2026)
 
 On `chore/db-backup-weekly`, draft #439. It was 618 commits behind main and is merged up to it
-now. Nothing in it was changed. It is still off, and still a draft.
+now. Nothing in it was changed then. It is still off, and still a draft.
+
+One thing was added on 27 Dec, before merging it: a restored account with an email now comes back
+confirmed, with its email identity and its dates, so its owner can get in once they have set a new
+password. The restore test checks it. No real Supabase project has been restored into yet.
 
 Checked this time: the workflow file parses; the dump job cannot run on a pull request; its
 first step was run here with made-up inputs and stopped the eight ways it says it does (nothing

@@ -418,19 +418,30 @@ neutralise_defaults() {
 }
 
 # Each account's id and email, as rows of auth.users, so the member rows have somebody to point at
-# and each member has an address to ask for a password reset with.
+# and each member has an address to ask for a password reset with, and can sign in once it is set.
 #
 # ⚠️ A ROW GoTrue CAN READ. Its token columns have no default, and it reads them into strings that
 # cannot be NULL — a bare (id) row breaks the user list for the whole project and the password
 # reset for that member. So every such column this auth.users has is given '', and the row the
-# fields an email user has. On the stand-in most of these columns do not exist.
+# fields an email user has. On the stand-in most of these columns do not exist. created_at and
+# updated_at are the same trap: GoTrue's have no default either, and it cannot read a NULL there.
+#
+# ⚠️ AND ONE A MEMBER CAN SIGN IN TO. GoTrue refuses a password with "Email not confirmed" until
+# email_confirmed_at is set, and keeps how somebody signs in as a row of auth.identities, which it
+# makes at sign-up and nobody here signs up. So an account with an email is marked confirmed and
+# given its email identity; one with no email gets neither. The bundle does not say whether an
+# address had been confirmed, and marking every one is safe because no password comes back: the
+# way in is still a link sent to that address. confirmed_at is never named: GoTrue generates it.
+# auth.identities is asked for, since a plain target has none, and so is the column holding the
+# member's id: provider_id, or on a GoTrue older than Nov 2023 a text `id`. The row is made only
+# where there is none, because a restore that stops after this step is run again over it.
 #
 # ⚠️ AN EMAIL IS UNIQUE ON A REAL PROJECT (GoTrue's users_email_partial_key), so if somebody signed
 # up to the new project before the restore, their address is already taken by a new id and the
 # load stops — in one transaction, so nothing is half loaded. The database's message names the
 # address; with a public log it goes to restore-errors.txt like every other.
 load_auth_users() {
-  local dir="${1:?load-auth-users DIR}" before after cols vals
+  local dir="${1:?load-auth-users DIR}" before after cols vals key
   require_empty_target
   read -r cols vals < <(one "select coalesce(string_agg(quote_ident(attname), ',' order by attname), ''),
                                     coalesce(string_agg(case attname
@@ -438,11 +449,19 @@ load_auth_users() {
                                         when 'role' then '''authenticated'''
                                         when 'instance_id' then '''00000000-0000-0000-0000-000000000000'''
                                         when 'raw_app_meta_data' then '''{\"provider\": \"email\", \"providers\": [\"email\"]}'''
+                                        when 'email_confirmed_at' then 'case when email is not null then now() end'
+                                        when 'created_at' then 'now()'
+                                        when 'updated_at' then 'now()'
                                         else '''''' end, ',' order by attname), '')
                                from pg_attribute where attrelid = 'auth.users'::regclass and not attisdropped
-                                and attname in ('aud', 'role', 'instance_id', 'raw_app_meta_data', 'confirmation_token',
-                                                'recovery_token', 'email_change_token_new', 'email_change_token_current',
-                                                'email_change', 'phone_change', 'phone_change_token', 'reauthentication_token')" | tr '|' ' ')
+                                and attname in ('aud', 'role', 'instance_id', 'raw_app_meta_data', 'email_confirmed_at',
+                                                'created_at', 'updated_at', 'confirmation_token', 'recovery_token',
+                                                'email_change_token_new', 'email_change_token_current', 'email_change',
+                                                'phone_change', 'phone_change_token', 'reauthentication_token')" | tr '|' ' ')
+  # the column of auth.identities that holds the member's id; empty where there is no such table
+  key="$(one "select attname from pg_attribute
+               where attrelid = to_regclass('auth.identities') and not attisdropped and attname in ('id', 'provider_id')
+               order by attname = 'provider_id' desc limit 1")"
   before="$(one 'select count(*) from auth.users')"
   {
     echo 'create temp table restore_users (id uuid primary key, email text) on commit drop;'
@@ -450,6 +469,14 @@ load_auth_users() {
     cat "$dir/auth-users.tsv"
     echo '\.'
     echo "insert into auth.users (id, email${cols:+,$cols}) select id, email${vals:+,$vals} from restore_users on conflict (id) do nothing;"
+    [ -z "$key" ] ||
+      echo "insert into auth.identities ($key, user_id, provider, identity_data, created_at, updated_at)
+              select r.id::text, r.id, 'email',
+                     jsonb_build_object('sub', r.id, 'email', r.email, 'email_verified', true, 'phone_verified', false),
+                     now(), now()
+                from restore_users r
+               where r.email is not null
+                 and not exists (select 1 from auth.identities i where i.user_id = r.id and i.provider = 'email');"
   } | quietly "$dir" q -1
   after="$(one 'select count(*) from auth.users')"
   if public_log; then

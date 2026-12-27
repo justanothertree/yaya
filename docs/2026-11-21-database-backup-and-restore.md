@@ -18,6 +18,9 @@ backup there is.** Nothing else in this doc is as important as that sentence.
 - **27 Nov: and each account's email**, so a member can get their id back after a restore by
   asking for a password reset. The restore test proves every email comes back exactly, and that
   none reaches a public log.
+- **27 Dec: and a restored account has what its owner needs to get back in.** Every account with an
+  email comes back confirmed, with an email identity and with dates, as one that signed up with an
+  email would be. Without the dates, Supabase's sign-in service can't read the account at all.
 - The restore **turns off a fresh project's default grants** first. Without that, it reopens every
   deny-all table: measured, 54 tables `TRUNCATE`-able by anon.
 - **Every backup is restored and compared** with production's own account of itself before it is
@@ -83,20 +86,20 @@ select pg_size_pretty(pg_database_size(current_database()));
 
 ## What it does not carry, and where each piece lives instead
 
-| not in the bundle                                                                                            | where it is, and what a recovery does about it                                                                                                                                                                                                                |
-| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **the rest of auth**: password hashes, identities (14 on 27 Nov), sessions, MFA                              | **Nowhere else, on the Free plan.** A restore makes an `auth.users` row per account, with its id and email, so member data lines up and each member has an address to reset a password with. Nobody can sign in until they do. See **Bringing members back**. |
-| **pg_cron's jobs** (6 on 26 Nov)                                                                             | captured in `extras.tsv`, paused or not, if the backup role may read `cron.job`; `after-restore` prints the `cron.schedule` calls                                                                                                                             |
-| **realtime publication membership** (12 tables)                                                              | captured in `extras.tsv`; `after-restore` prints the `alter publication` lines                                                                                                                                                                                |
-| **the app's policies on Supabase's own tables**: 11 on `realtime.messages`, Realtime's channel authorization | captured in `extras.tsv`; `after-restore` prints the `create policy` statements. Without them, private channels refuse everybody                                                                                                                              |
-| **triggers on Supabase's own tables that call ours**                                                         | captured in `extras.tsv` (there were none on 26 Nov; a profile-on-signup trigger on `auth.users` is the usual one)                                                                                                                                            |
-| **Vault**: one secret, `finnhub_api_key`                                                                     | not captured, on purpose. It is the Finnhub API key the stock-price function reads; without it, stock quotes stop, quietly. Re-create it with `select vault.create_secret('<key>', 'finnhub_api_key');`                                                       |
-| **edge-function secrets** (VAPID, R2 credentials)                                                            | the Supabase dashboard. They aren't in the database                                                                                                                                                                                                           |
-| **R2 objects**: pictures, chat songs                                                                         | Cloudflare R2. The rows that name them are backed up; the files are not                                                                                                                                                                                       |
-| **Supabase Storage** objects                                                                                 | the `storage` schema and its bucket; not dumped                                                                                                                                                                                                               |
-| **migration history** (`supabase_migrations.schema_migrations`)                                              | the repository: `supabase/migrations/` and `applied.md5` are the record. After a restore, the new project's history is empty. Don't let that invite re-running migrations over a schema that already has them                                                 |
-| **dashboard configuration**: auth URLs, SMTP, providers                                                      | the dashboard                                                                                                                                                                                                                                                 |
-| **extensions** (citext, pgcrypto, pg_cron, pg_net, http, …)                                                  | available on every Supabase project, but a new project has only some of them switched on: enable them first (see **Restoring by hand**). A plain Postgres gets stand-ins for the only two the schema needs                                                    |
+| not in the bundle                                                                                            | where it is, and what a recovery does about it                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **the rest of auth**: password hashes, identities (14 on 27 Nov), sessions, MFA                              | **Nowhere else, on the Free plan.** A restore makes an `auth.users` row per account, with its id and email, so member data lines up and each member has an address to reset a password with. It also marks each address confirmed and makes it a new email identity. Nobody can sign in until they have reset theirs. See **Bringing members back**. |
+| **pg_cron's jobs** (6 on 26 Nov)                                                                             | captured in `extras.tsv`, paused or not, if the backup role may read `cron.job`; `after-restore` prints the `cron.schedule` calls                                                                                                                                                                                                                    |
+| **realtime publication membership** (12 tables)                                                              | captured in `extras.tsv`; `after-restore` prints the `alter publication` lines                                                                                                                                                                                                                                                                       |
+| **the app's policies on Supabase's own tables**: 11 on `realtime.messages`, Realtime's channel authorization | captured in `extras.tsv`; `after-restore` prints the `create policy` statements. Without them, private channels refuse everybody                                                                                                                                                                                                                     |
+| **triggers on Supabase's own tables that call ours**                                                         | captured in `extras.tsv` (there were none on 26 Nov; a profile-on-signup trigger on `auth.users` is the usual one)                                                                                                                                                                                                                                   |
+| **Vault**: one secret, `finnhub_api_key`                                                                     | not captured, on purpose. It is the Finnhub API key the stock-price function reads; without it, stock quotes stop, quietly. Re-create it with `select vault.create_secret('<key>', 'finnhub_api_key');`                                                                                                                                              |
+| **edge-function secrets** (VAPID, R2 credentials)                                                            | the Supabase dashboard. They aren't in the database                                                                                                                                                                                                                                                                                                  |
+| **R2 objects**: pictures, chat songs                                                                         | Cloudflare R2. The rows that name them are backed up; the files are not                                                                                                                                                                                                                                                                              |
+| **Supabase Storage** objects                                                                                 | the `storage` schema and its bucket; not dumped                                                                                                                                                                                                                                                                                                      |
+| **migration history** (`supabase_migrations.schema_migrations`)                                              | the repository: `supabase/migrations/` and `applied.md5` are the record. After a restore, the new project's history is empty. Don't let that invite re-running migrations over a schema that already has them                                                                                                                                        |
+| **dashboard configuration**: auth URLs, SMTP, providers                                                      | the dashboard                                                                                                                                                                                                                                                                                                                                        |
+| **extensions** (citext, pgcrypto, pg_cron, pg_net, http, …)                                                  | available on every Supabase project, but a new project has only some of them switched on: enable them first (see **Restoring by hand**). A plain Postgres gets stand-ins for the only two the schema needs                                                                                                                                           |
 
 ## The weekly run
 
@@ -178,7 +181,9 @@ test refuses to run with fewer than 25 tables holding rows, or fewer than 20 of 
 into `auth.users` in use.
 
 **The target is shaped like a fresh Supabase project**, with Supabase's default grants on
-`public`. On an empty Postgres the trap below can't spring.
+`public`. On an empty Postgres the trap below can't spring. The stand-in for `auth` has no
+`auth.identities`, so the test adds one shaped as Supabase's is, and takes away the default dates
+the stand-in gives an account. The scratch server in the second restore keeps the bare stand-in.
 
 **The procedure** is the weekly job's own, through the same subcommands:
 
@@ -192,7 +197,12 @@ into `auth.users` in use.
    no public log contains any of the source's addresses, written either as the database prints
    them or as the bundle stores them. Both checks are first made to fail: an address changed only
    in case must read as different, and a log with an address added must be caught.
-5. Run `after-restore`'s SQL against the copy. The policies, trigger, publication and cron jobs
+5. Check that every account is dated, that each one with an email is confirmed and has exactly one
+   email identity, whose id, `sub` and email are its own, and that the one with no email has
+   neither. On the scratch server, which keeps no identities, check only who is confirmed.
+   This is made to fail first by accounts loaded by id and email alone, then by one wrong thing
+   at a time. The same must hold after loading twice into the shape an older Supabase had.
+6. Run `after-restore`'s SQL against the copy. The policies, trigger, publication and cron jobs
    must come back identical, every cron command byte for byte.
 
 **Then it breaks the backup on purpose, on every run.** Every check has a fault that must be
@@ -213,7 +223,8 @@ refused, for its own reason, or the run is red. The faults cover:
   with stand-ins; on a real project the restore runs as `postgres`, which isn't a superuser.
   - The known differences are handled and named: `supabase_admin`'s default-privilege entries and
     `CREATE SCHEMA public` are left out.
-  - `auth.users` rows get the empty tokens GoTrue needs.
+  - `auth.users` rows get the empty tokens, the dates, the confirmed address and the email
+    identity GoTrue needs. The test checks the rows; no GoTrue reads them there.
 
   The first real-project restore is still a first.
 
@@ -318,9 +329,16 @@ bash scripts/db-backup.sh restore "$WORK/bundle"
 **Bringing members back.** _This is untested._
 
 Every account comes back with its id and its email, so every member's rows still belong to the
-right id and every member has an address. `load-auth-users` also gives each row the empty token
-columns GoTrue needs to read it, because a row with NULL tokens breaks the user list for the whole
-project. No password comes back, so nobody can sign in yet.
+right id and every member has an address. `load-auth-users` also gives each account what GoTrue,
+Supabase's sign-in service, needs:
+
+- **Empty tokens and today's dates**, because a row with a NULL in either breaks the user list for
+  the whole project.
+- **A confirmed address and an email identity**, if it has an email, as somebody who signed up with
+  one has. GoTrue answers "Email not confirmed" to a password without the first (opening a reset
+  link confirms it too), and the second is its record of how a member signs in.
+
+No password comes back, so nobody can sign in yet.
 
 The way back is for each member to use "forgot password" with their usual email and set a new
 password. That way they keep their id, and with it everything they made. Two things to know:
@@ -328,13 +346,10 @@ password. That way they keep their id, and with it everything they made. Two thi
 - **A member who signs up again instead gets a new id that owns nothing**, and if they do it
   before the restore, the restore stops: their email is already taken. Delete that new account
   (it owns nothing yet) and run `restore` again.
-- **The bundle doesn't say whether an address was confirmed**, and identities aren't carried. If a
-  reset link is refused, marking the restored addresses confirmed, as `postgres`, is the next
-  thing to try:
-
-  ```sql
-  update auth.users set email_confirmed_at = now() where email is not null and email_confirmed_at is null;
-  ```
+- **The bundle doesn't say whether an address was confirmed, or how a member used to sign in.** So
+  every address is marked confirmed, which is safe because the only way in is a link sent to it,
+  and everybody comes back as an email account. An account with no email gets neither, and has no
+  way back by itself.
 
 ## Turning it on — the walkthrough, 28 Nov
 

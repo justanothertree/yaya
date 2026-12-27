@@ -292,6 +292,25 @@ fresh_project() {
   dq "$db" -c "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" \
     -c "alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role" \
     -c "alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role"
+  # ⚠️ AND TWO THINGS OF GoTrue's THAT THE STAND-IN LACKS, because the account load writes both:
+  # auth.identities, and users whose dates have no default — the stand-in's now() would fill in
+  # whatever the load forgot. The plain scratch target below keeps the bare stand-in, with no
+  # auth.identities at all, so the load meets both kinds of target on every run.
+  dq "$db" <<'SQL'
+alter table auth.users alter column created_at drop default, alter column updated_at drop default;
+create table auth.identities (
+  id uuid not null default gen_random_uuid() primary key,
+  provider_id text not null,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  identity_data jsonb not null,
+  provider text not null,
+  last_sign_in_at timestamptz,
+  created_at timestamptz,
+  updated_at timestamptz,
+  email text generated always as (lower(identity_data ->> 'email')) stored,
+  unique (provider_id, provider)
+);
+SQL
 }
 
 # ⚠️ FIRST, BECAUSE ROLES BELONG TO THE SERVER AND NOT TO A DATABASE: once any database here has
@@ -355,6 +374,64 @@ done
 dq restored_other -c "update auth.users set email = upper(email) where email = 'owner@example.test'"
 [ "$(dst restored_other "$PSQL" -X -At -c "$ACCOUNTS")" != "$accounts_src" ] ||
   fail "an address changed in case reads the same as the source's: the accounts check cannot tell"
+
+# ⚠️ AND EVERY ACCOUNT WITH AN EMAIL IS ONE GoTrue WOULD LET ITS OWNER INTO. It is dated and
+# confirmed, and holds exactly one email identity, verified, whose id, sub and email are its own; the
+# account with no email is neither confirmed nor given one. Numbers rather than a yes, so a failure says
+# which part is missing. No GoTrue runs here: this is about the rows it would read.
+READY="select count(*) || ' accounts, ' ||
+              count(*) filter (where u.created_at is not null and u.updated_at is not null) || ' dated, ' ||
+              count(*) filter (where (u.email is null) = (u.email_confirmed_at is null)) || ' rightly confirmed or not, ' ||
+              (select count(*) from auth.identities) || ' identities, ' ||
+              count(*) filter (where 1 = (select count(*) from auth.identities i
+                                           where i.user_id = u.id and i.provider = 'email' and i.provider_id = u.id::text
+                                             and i.identity_data ->> 'sub' = u.id::text and i.identity_data ->> 'email' = u.email
+                                             and i.identity_data -> 'email_verified' = 'true'::jsonb
+                                             and i.created_at is not null and i.updated_at is not null)) || ' accounts with one of their own'
+         from auth.users u"
+ready='6 accounts, 6 dated, 6 rightly confirmed or not, 5 identities, 5 accounts with one of their own'
+for db in restored restored_public; do
+  got="$(dst "$db" "$PSQL" -X -At -c "$READY")"
+  echo "    accounts in $db: $got"
+  [ "$got" = "$ready" ] || fail "$db holds accounts nobody can sign in to: $got"
+done
+# the plain scratch target has no auth.identities, and its accounts are loaded all the same
+[ "$(dst restored_other "$PSQL" -X -At -c "select to_regclass('auth.identities') is null and bool_and((email is null) = (email_confirmed_at is null)) from auth.users")" = t ] ||
+  fail "a plain target with no auth.identities does not hold each account with an email as confirmed"
+# ⚠️ and the question is made to tell. First, accounts as the load left them before it did any of
+# this: an id and an email, unconfirmed and with no identity.
+fresh_project ids_and_emails
+dq ids_and_emails -c "\copy auth.users (id, email) from '$WORK/opened/auth-users.tsv'"
+got="$(dst ids_and_emails "$PSQL" -X -At -c "$READY")"
+echo "    accounts loaded by id and email alone: $got"
+[ "$got" = '6 accounts, 0 dated, 1 rightly confirmed or not, 0 identities, 0 accounts with one of their own' ] ||
+  fail "accounts loaded by id and email alone do not read as ones nobody can sign in to: $got"
+# then one thing wrong at a time, each put back
+its="where user_id = '00000000-0000-4000-a000-000000000001'"
+for wrong in "update auth.users set email_confirmed_at = null where email = 'owner@example.test'" \
+  "update auth.identities set provider_id = 'somebody else' $its" \
+  "update auth.identities set identity_data = identity_data || '{\"sub\": \"somebody else\"}' $its" \
+  "update auth.identities set identity_data = identity_data || '{\"email\": \"old@example.test\"}' $its" \
+  "update auth.identities set identity_data = identity_data - 'email_verified' $its" \
+  "insert into auth.identities (provider_id, user_id, provider, identity_data) select 'a second', user_id, provider, identity_data from auth.identities $its"; do
+  got="$(dst restored "$PSQL" -X -q -At -v ON_ERROR_STOP=1 -c begin -c "$wrong" -c "$READY" -c rollback)" || got=""
+  case "$got" in
+    "$ready") fail "the sign-in check cannot tell: $wrong" ;;
+    "6 accounts, "*) ;;
+    *) fail "the sign-in check could not be asked about: $wrong" ;;
+  esac
+done
+
+# ⚠️ AND WHERE AN OLDER GoTrue KEEPS THE MEMBER'S ID, a text column called id with no provider_id
+# beside it. Loaded TWICE, because a restore that stops after this step is run again over the
+# accounts it left, and must neither stop on them nor give anybody a second identity.
+fresh_project older_identities
+dq older_identities -c "alter table auth.identities drop column id" -c "alter table auth.identities rename column provider_id to id"
+for run in first second; do
+  dst older_identities bash "$BK" load-auth-users "$WORK/opened" >/dev/null || fail "the $run load into an older auth.identities failed"
+done
+got="$(dst older_identities "$PSQL" -X -At -c "${READY//i.provider_id/i.id}")"
+[ "$got" = "$ready" ] || fail "two loads into an older auth.identities did not leave one identity each: $got"
 
 # ⚠️ AND AGAIN THROUGH A PATH THAT SHARES NO CODE WITH THE MANIFEST. verify compares aclexplode()
 # text; this asks has_*_privilege() of every table, sequence, function and schema, for every API
