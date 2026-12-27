@@ -2453,9 +2453,9 @@ fails on a null player. Measured read-only in production on 21 Dec: under `searc
 `'Abc'::extensions.citext = 'abc'::extensions.citext` is false. The client then fell through to
 its copy on this device and told the run as saved.
 
-### 36a. Apply the name-in-any-case draft — ⏸ needs Evan's yes
+### 36a. Apply the name-in-any-case draft — ✅ applied 27 Dec 2026
 
-`docs/2026-12-21-a-name-in-any-case.DRAFT.sql` names the operator's schema in `submit_score`'s two
+`docs/applied/2026-12-21-a-name-in-any-case.DRAFT.sql` names the operator's schema in `submit_score`'s two
 lookups, refuses cleanly if a run still has no player, and fixes `rename_my_handle` the same way.
 **That one is worse than Snake: it casts to `citext` under `search_path = public, pg_temp`, where
 the type cannot be found, so every handle rename raises `type "citext" does not exist`.** Measured
@@ -2464,10 +2464,13 @@ functions (red), the draft (green), three wrong versions of the draft (each red 
 reason) and the rollback (both functions back byte for byte), in its throwaway database.
 
 The draft edits the live text and refuses if the text is not what it expects, so it cannot
-half-apply over a function that has moved on. Until it is applied, the game now says "Score not
+half-apply over a function that has moved on. Until it was applied, the game said "Score not
 saved — the board refused it." for this case instead of "Score saved!".
 
-**The ask:** apply it (recommended).
+✅ **APPLIED to production, 27 Dec 2026 at 6:37 PM EST**, as `a_name_in_any_case` (version
+20261227233733), with Evan's yes that day. Both functions came out as computed beforehand, with the
+same owner, grants and search path, and no player or score moved. A name in another case now posts
+to the same player, and a handle can be renamed again.
 
 ### 36b. Other functions with the same shape — none found
 
