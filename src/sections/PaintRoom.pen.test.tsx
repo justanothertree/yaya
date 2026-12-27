@@ -134,6 +134,45 @@ describe('a pen, and the hand holding it', () => {
   })
 })
 
+describe('a pen held over the paper without touching it', () => {
+  it('leaves a finger to draw, and adds nothing to its line', async () => {
+    move('pen', PEN, 50, 50)
+    down('touch', HAND, 10, 10)
+    move('touch', HAND, 20, 20)
+    move('pen', PEN, 52, 52)
+    move('touch', HAND, 30, 30)
+    up('touch', HAND, 30, 30)
+    expect(await lines()).toEqual(['10 10 20 20 30 30'])
+  })
+
+  it('leaves two fingers to move the paper closer', async () => {
+    const zoom = () => document.body.textContent!.match(/(\d+\.\d)×/)![1]
+    expect(zoom()).toBe('1.0')
+    move('pen', PEN, 50, 50)
+    down('touch', HAND, 40, 40)
+    down('touch', 22, 60, 60)
+    move('pen', PEN, 52, 52)
+    move('touch', 22, 80, 80)
+    up('touch', 22, 80, 80)
+    up('touch', HAND, 40, 40)
+    expect(zoom()).toBe('2.0')
+    expect(await lines()).toEqual([])
+  })
+
+  it('takes the paper back from the hand when it lands', async () => {
+    move('pen', PEN, 12, 12)
+    down('touch', HAND, 80, 90)
+    move('touch', HAND, 85, 95)
+    move('pen', PEN, 11, 11)
+    down('pen', PEN, 10, 10)
+    move('touch', HAND, 86, 96)
+    move('pen', PEN, 20, 20)
+    up('pen', PEN, 20, 20)
+    up('touch', HAND, 86, 96)
+    expect(await lines()).toEqual(['10 10 20 20'])
+  })
+})
+
 describe('with no pen about', () => {
   it('a finger still draws, and so does a mouse', async () => {
     down('touch', HAND, 10, 10)

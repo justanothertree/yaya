@@ -44,16 +44,46 @@ describe('penAndHand', () => {
     expect(g.down(8, 'touch', 5200)).toBe('draw')
   })
 
-  it('takes a touch just after the pen was here for the hand, lifted or only passing over', () => {
+  it('takes a touch just after the pen lifted for the hand', () => {
     const g = penAndHand()
     g.down(5, 'pen', 0)
     g.up(5, 100)
     expect(g.down(6, 'touch', 100 + HAND_NEAR - 1)).toBe('ignore')
-    g.up(6, 700)
-    g.move(5, 'pen', 2000)
-    expect(g.down(7, 'touch', 2010)).toBe('ignore')
-    g.up(7, 2020)
-    expect(g.down(8, 'touch', 2000 + HAND_NEAR)).toBe('draw')
+    g.up(6, 100 + HAND_NEAR)
+    expect(g.down(7, 'touch', 100 + HAND_NEAR)).toBe('draw')
+  })
+
+  it('leaves the fingers alone under a pen that is only held over the paper', () => {
+    const g = penAndHand()
+    g.down(5, 'pen', 0)
+    g.up(5, 100)
+    /* it lifts and stays in the air, saying where it is all the while */
+    for (let t = 110; t <= 3000; t += 10) expect(g.move(5, 'pen', t)).toBe(false)
+    expect(g.down(6, 'touch', 3001)).toBe('draw')
+    expect(g.move(5, 'pen', 3005)).toBe(true)
+    expect(g.down(7, 'touch', 3010)).toBe('draw')
+    expect(g.move(6, 'touch', 3020)).toBe(false)
+    expect(g.up(6, 3030)).toBe(false)
+    expect(g.up(7, 3030)).toBe(false)
+  })
+
+  it('still knows the hand when the pen has only been held over the paper for a while', () => {
+    const g = penAndHand()
+    g.down(5, 'pen', 0)
+    g.down(6, 'touch', 10)
+    g.up(5, 100)
+    g.move(5, 'pen', 3000)
+    /* one that never lifted is the hand yet, and so is the rest of it */
+    expect(g.move(6, 'touch', 3010)).toBe(true)
+    expect(g.down(7, 'touch', 3020)).toBe('ignore')
+    g.up(6, 3030)
+    g.up(7, 3030)
+    /* one put down afresh is a finger until the pen lands, and then it gives way */
+    g.move(5, 'pen', 4000)
+    expect(g.down(8, 'touch', 4010)).toBe('draw')
+    expect(g.down(5, 'pen', 4100)).toBe('takeover')
+    expect(g.move(8, 'touch', 4110)).toBe(true)
+    expect(g.up(8, 4200)).toBe(true)
   })
 
   it('lets fingers draw again after a pen that never said it had gone', () => {

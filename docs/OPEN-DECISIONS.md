@@ -3487,9 +3487,14 @@ except where one of them says so:
 ### 58a. A hand resting on the paper — default taken
 
 In Paint, while a pen is on the paper every touch is taken for the hand holding it and does nothing,
-until all of it has been lifted. A touch within half a second of the pen is the hand as well. So with
-a pen in use you cannot pinch to zoom until the pen has been away for half a second. Fingers with no
-pen about draw and pinch as before.
+until all of it has been lifted. A touch within half a second of the pen lifting is the hand as well.
+So with a pen in use you cannot pinch to zoom until the pen has been off the paper for half a second.
+A pen held over the paper without touching it does not count: fingers draw and pinch under it. If the
+hand lands before the pen it draws until the pen lands, and then the line it was drawing is taken
+back. Only a line still being drawn is: a bucket fill, a change of zoom, or a dot from a hand that
+lifted again before the pen landed stays, and Undo takes the marks away. That was already so for a
+pen that does not report being held over the paper. Fingers with no pen about draw and pinch as
+before.
 
 ### 58b. A picture that draws itself on a profile — default taken
 

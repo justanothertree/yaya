@@ -7,13 +7,18 @@
  * in a quieter way: its movements were added to the pen's line, and lifting it ended that line.
  *
  * The rule: while there is a pen on the paper, touches are the hand, and a hand stays a hand until
- * the whole of it has been lifted. A touch that lands within a moment of the pen being here is the
- * hand too, because it is put down just before the pen and shifts between lines.
+ * the whole of it has been lifted. A touch that lands within a moment of the pen lifting is the hand
+ * too, because it shifts between lines.
+ *
+ * ⚠️ A PEN HELD OVER THE PAPER IS NOT ON IT. Some tablets report a pen from the moment it comes
+ * near, and that used to count as the pen being here: held in the air, it shut the fingers out for as
+ * long as it was held, so nobody could pinch without putting it away. So a hand put down before the
+ * pen lands is taken for a finger, and gives the paper up when the pen does land ('takeover').
  *
  * Fingers with no pen about are untouched by any of this: they draw, and two of them move the paper.
  */
 
-/** how long after the pen was last here a touch is still taken for the hand holding it, in ms */
+/** how long after the pen was last on the paper a touch is still taken for the hand holding it, in ms */
 export const HAND_NEAR = 500
 
 /** 'draw' it is a press like any other · 'ignore' it is the hand · 'takeover' the pen has arrived
@@ -47,10 +52,15 @@ export function penAndHand() {
       return 'draw'
     },
 
-    /** a movement, or the pen passing over the paper without touching it; true when it is the hand's */
+    /**
+     * a movement; true when nothing is to follow it. That is the hand's, and a pen's while it is only
+     * in the air over somebody's finger: the room has one line that every pointer adds to, so the
+     * finger's went to the pen and back.
+     */
     move(id: number, type: string, t: number): boolean {
-      if (type === 'pen') seen = t
-      return hand.has(id)
+      /* touching, not passing over: see the header */
+      if (type === 'pen' && pen !== null) seen = t
+      return hand.has(id) || (type === 'pen' && id !== pen && fingers.size > 0)
     },
 
     /** lifted, or taken away by the browser; true when it was the hand's and ends nothing */
