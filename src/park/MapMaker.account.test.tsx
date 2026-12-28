@@ -1000,8 +1000,8 @@ describe('a map on the account that this browser has by the same name', () => {
   })
 
   it('asks for a name this browser has in another case, which keeping would replace all the same', async () => {
-    /* the mark is the exact name, but this browser keeps names in either case — so "Garden"
-       opened from the account and kept goes over "garden" here, which may be the only copy */
+    /* this browser keeps names in either case — so "Garden" opened from the account and kept
+       goes over "garden" here, which may be the only copy */
     const { saveMap, packMapDoc } = await import('./maps')
     saveMap(doc('garden'))
     bodies = { Garden: packMapDoc(doc('Garden')) }
@@ -1018,6 +1018,17 @@ describe('a map on the account that this browser has by the same name', () => {
     fireEvent.click(within(asked).getByRole('button', { name: 'Open it' }))
     await settle()
     expect(gets()).toEqual([{ fn: 'park_map_get', args: { p_name: 'Garden' } }])
+  })
+
+  /* #531, decided 11 Dec: the mark asks keeping's question, so it says what the press will */
+  it('marks a name this browser has in another case, as the question it asks already does', async () => {
+    const { saveMap, packMapDoc } = await import('./maps')
+    saveMap(doc('garden'))
+    bodies = { Garden: packMapDoc(doc('Garden')), Faraway: packMapDoc(doc('Faraway')) }
+    mine = [onAccount(['Garden', 'Faraway'])]
+    await open()
+    expect(fetchButton('Garden')!.textContent).toMatch(/also in this browser$/)
+    expect(fetchButton('Faraway')!.textContent).not.toMatch(/also in this browser/)
   })
 
   it('and one this browser lacks opens at the first press, as before', async () => {

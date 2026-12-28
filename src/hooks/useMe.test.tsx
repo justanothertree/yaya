@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { act, renderHook } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
  * Who the menu thinks you are, and what it does when you rename yourself.
@@ -58,6 +58,7 @@ vi.mock('../dev/previewMember', () => ({
 }))
 
 const { useMe } = await import('./useMe')
+const { finishSignup, forgetFinished } = await import('../auth/finishSignup')
 const settle = () =>
   act(async () => {
     for (let i = 0; i < 10; i++) await Promise.resolve()
@@ -65,6 +66,9 @@ const settle = () =>
 
 const ADA = { username: 'ada1', first_name: 'Ada', last_name: 'L' }
 const BOB = { username: 'bob7', first_name: 'Bob', last_name: 'K' }
+
+/* a hook left mounted keeps listening, and the signup listeners live in a module that outlasts it */
+afterEach(cleanup)
 
 beforeEach(() => {
   answers = [ok([ADA])]
@@ -202,6 +206,103 @@ describe('useMe, when the session becomes somebody else', () => {
     becomes(ADA_SESSION, 'SIGNED_IN')
     await settle()
     expect(asked).toBe(1)
+    expect(h.result.current.me.username).toBe('ada1')
+  })
+})
+
+/**
+ * ⚠️ A NEW MEMBER'S PROFILE APPEARS AFTER THE MENU HAS READ IT. App starts finishing the invite on
+ * the first sign-in and does not wait (`void finishSignup(...)`), so the menu's read can reach the
+ * database before `complete_member_signup` has written the row and hear "no profile". Every auth
+ * event after that is the same user, which reads nothing again (above), so "My profile" was missing
+ * from the menu until a reload. Driven through the real `finishSignup`, as App runs it.
+ */
+describe('useMe, on the sign-in that finishes joining', () => {
+  type Fake = Parameters<typeof finishSignup>[0]
+  /** the database as `finishSignup` sees it: no profile, until the redemption writes one */
+  const joining = () => {
+    let profile = false
+    return {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: () =>
+              Promise.resolve({ data: profile ? { user_id: 'u1' } : null, error: null }),
+          }),
+        }),
+      }),
+      rpc: (fn: string) => {
+        if (fn === 'complete_member_signup') profile = true
+        return Promise.resolve({ data: null, error: null })
+      },
+      auth: { updateUser: () => Promise.resolve({ data: {}, error: null }) },
+    } as unknown as Fake
+  }
+  const PENDING = { token: 't0k3n', username: 'ada1', displayName: 'Ada L', email: null }
+  const finish = (id: string) =>
+    act(async () => {
+      await finishSignup(joining(), { id }, PENDING)
+    })
+
+  beforeEach(() => forgetFinished())
+
+  it('reads the profile again once joining is finished, and My profile appears', async () => {
+    answers = [ok([]), ok([ADA])]
+    const h = renderHook(() => useMe(true))
+    await settle()
+    /* the premise: the first read found no profile, and the user's own events do not ask again */
+    expect(h.result.current.me.username).toBe(null)
+    becomes(ADA_SESSION, 'SIGNED_IN')
+    becomes(ADA_SESSION, 'USER_UPDATED')
+    await settle()
+    expect(asked).toBe(1)
+
+    await finish('u1')
+    await settle()
+    expect(asked).toBe(2)
+    expect(h.result.current.me).toEqual({
+      name: 'Ada L',
+      email: 'ada@example.test',
+      username: 'ada1',
+    })
+  })
+
+  /* ⚠️ a late "no profile" would change nothing (a read with no row leaves the menu as it is), so
+     the late answer that can do harm is a FAILED one: it would say the read failed beside a
+     profile that was read */
+  it('a read still out when joining finishes cannot land after the answer', async () => {
+    let release!: (a: Answer) => void
+    answers = [new Promise<Answer>((r) => (release = r)), ok([ADA])]
+    const h = renderHook(() => useMe(true))
+    await settle()
+    expect(asked).toBe(1)
+
+    await finish('u1')
+    await settle()
+    expect(asked).toBe(2)
+    expect(h.result.current.me.username).toBe('ada1')
+    release(refused)
+    await settle()
+    expect(h.result.current.failed).toBe(false)
+    expect(h.result.current.me.username).toBe('ada1')
+  })
+
+  it('another account finishing, or an answer handed out again, reads nothing', async () => {
+    const h = renderHook(() => useMe(true))
+    await settle()
+    expect(asked).toBe(1)
+
+    await finish('u2')
+    await settle()
+    expect(asked).toBe(1)
+
+    await finish('u1')
+    await settle()
+    expect(asked).toBe(2)
+    /* the same account asked again is answered from what this page kept: no run, no read */
+    await finish('u1')
+    await settle()
+    expect(asked).toBe(2)
     expect(h.result.current.me.username).toBe('ada1')
   })
 })

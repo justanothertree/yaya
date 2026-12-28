@@ -2198,16 +2198,18 @@ export function MapMaker() {
       {/* ⚠️ EVERY MAP ON THE ACCOUNT, and one this browser has by the same name MARKED rather
           than left out (decided 4 Dec 2026). Left out, a map kept on a phone under a name this
           browser also used could not be seen from here at all, which read as the account not
-          having it. The MARK is this list's own, exact "same name"; the question a press asks
-          first is keeping's, in either case — see `twinAsk`. */}
+          having it. ⚠️ The MARK is keeping's "same name", in either case, as the question a
+          press asks first already was (#531, decided 11 Dec): it was this list's own exact match,
+          so "pond" here and "Pond" there asked "Open it from your account?" about a map that was
+          not marked as being here at all. One rule for the mark and the question — see `twinAsk`. */}
       {shared?.ok && shared.data.length > 0 && (
         <div className="map-kept">
           <span className="muted map-count">On your account</span>
           {shared.data.map((r) => {
-            const twin = mine.some((m) => m.name === r.name)
             /* this browser's map that keeping this one would replace — saveMap's rule, so in
                either case, and named as this browser has it */
             const ours = named(mine, r.name).at(0)
+            const twin = ours !== undefined
             /* the existing door, unchanged: fetch it and put it on the board */
             const open = () => {
               /* the same door as a kept map: it replaces the board, so it asks first */

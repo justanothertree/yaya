@@ -2748,8 +2748,636 @@ characters), 320 and 375 with touch. The planted faults were named at every widt
 figure was 0; buttons were 44 px, 36 px at 1440; and the 320 screenshot showed the sentence on
 two lines inside the table.
 
+### Two catches from Evan's audit, for the step that turns live tables on (18 Dec 2026)
+
+Evan's audit of the merged step 6 named two. Each was checked against 32aea868, the head #552
+merged, in the hook test's own harness: the real `labDoor` functions behind the relay double. One
+analyst checked each catch, then an adversarial verifier tried to disprove the analyst.
+
+**Both are real.**
+
+- Catch 1 needs a different gate from the audit's wording.
+- Catch 2's wording states a goal. Meeting it takes two rules, and the fix covers one tab as well as
+  two.
+
+Neither can be reached today: `LIVE_TOYS` is empty, and only the DEV probe mounts the hook. Nothing
+was changed. The step that puts the first toy on `LIVE_TOYS` fixes both first, each with its test
+red first.
+
+`src/lab/live` is unchanged on main since that head, so the line numbers below hold at 4e674b00.
+
+In the scenarios, Bo (…0001) hosts and watches, Ann (…0002) referees, and Cy and Dee are seated.
+There are two exceptions:
+
+- In the pace-window case, Bo hosts and sits at a table of Bo, Ann and a computer, so he is the
+  first referee.
+- In the case where the relay drops a handover claim, Eve is a watcher who arrives while Cy's start
+  is held.
+
+#### 1. A frame about a round not yet started is kept, whoever sent it (`useLiveTable.ts` 702–708)
+
+The audit's wording: tighten the pre-round gate (`b.r === round.n + 1`) to require
+`b.said === 'claim' && uid === b.by && b.e === 1`, so that a frame which is not a claim cannot
+poison `r.heard` with a high epoch.
+
+- **What the code does.** Before a tab has started a round, it keeps any `ref` body for that round
+  that has `e >= 1` and a `by`. It does the same while its own start is held for the pace, through
+  line 703's other arm, `on && b.r === round.n`.
+  - Only a `claim` is checked against the relay's stamp (line 705). A `tell` or `back` from any
+    account let in may name anybody at any epoch, and `takes` ranks it ahead of the real claim.
+  - When the round starts (line 551), the tab holds it whenever its `by` is a starter.
+  - So two sentences in step 5's Left above describe the intent, not lines 703–707: "keeping only
+    a claim to that next round heard before its start", and "believe a `claim` only from a
+    relay-stamped `uid` equal to its `by` and among the starters". Before the start, neither the
+    starters nor the sender of a tell or back is checked until `takes` has chosen.
+- **Measured at 32aea868.** Each case failed in the hook harness.
+  - **A forged `tell` or `back` {e: 5, by: Ann} reaches Dee before her start.** Dee holds
+    {5, Ann}, and `believeGame` refuses every frame of Ann's. Dee first believes a snapshot about
+    10 s later, at Ann's beat, and by then the whole room is on e=5.
+  - **A forged `tell` {e: 2, by: Ann} reaches Ann herself before her start.** She holds a claim
+    she never made and sends no claim and no `go`. With e ≠ 1 and no snapshot, every tab reads
+    round 1 lost.
+  - **The same through the pace-window arm.** At the table of Bo, Ann and a computer, a `tell`
+    {e: 2, by: Bo} reaches Bo while his own start is held, and both tabs read lost.
+  - **At e=1 too.** A `tell` {e: 1, by: Dee} naming a starter who is away makes the first referee
+    hand over at e+1 with no snapshot, and the round is lost. What matters is who sent the frame,
+    not its epoch.
+- **Not `b.e === 1`.** That clause drops a legitimate handover claim.
+  - The case: Cy's call is slow. Cy hides and then Ann hides, so Dee, the one starter shown, hands
+    over at e=2 from Ann's snapshot. Cy is shown again, and that claim has reached her before her
+    own start lands. Today Cy keeps it and follows Dee.
+  - Under the worded gate, Cy starts from {1, Ann} and finds Ann away. She claims {2, Cy}, wins
+    the tie on her lower id, has no snapshot, and every tab reads lost.
+  - It passes today, fails with the worded gate, and passes again with only `e === 1` removed.
+- **The gate to build.** After line 703, so that it covers both arms, keep a pre-start ref frame
+  only when the relay's `uid` is its `by`. That applies to any `said`, with no epoch test.
+  - Emulated on every tab, it closed every forged tell and back above: to Dee, to the first
+    referee, through the pace window, and naming a starter who is away. All 44 hook tests stayed
+    green, and across the whole suite it refused nothing.
+  - **It has a cost, measured.** It also refuses honest relays by third parties, such as an
+    arrival's tell after its backs or a tell after a back. In one case the relay had already
+    dropped Dee's handover claim to Cy, and an honest tell from Eve was the only thing that
+    carried {2, Dee} to her. That round plays on today and was lost under the gate.
+  - **An untested refinement might keep that case.** A third party's relay may decide whom this tab
+    follows, but never becomes what it holds as its own claim (`by` is me), nor the base it claims
+    from at its start.
+    - It would still close the cases that end the round: the forged tell to the first referee, the
+      pace window, and the starter who is away.
+    - It would not close the forged tell or back to Dee, which would still choose whom she follows
+      and blind her until the beat, as after the start.
+    - And `r.heard` would no longer be bounded by the uid rule.
+- **A second hole the wording misses.** `takes` chooses between claims before the tab knows the
+  starters, because the starters check comes at line 552.
+  - So a watcher's own claim at e=1 with a lower id (Bo below Ann) displaces Ann's, and the start
+    falls back to UNCLAIMED: Dee followed nobody for 9.9 s. It passes every form of the gate.
+  - The fix: keep `r.heard` per claimant (round → `by` → highest e), and choose among the starters
+    with `takes` only at the start. That stays bounded at eight sockets only because the uid rule
+    makes `by` a sender in the room. This fix is reasoning only, untested.
+  - This widens one Found and left item in the fixer-round-1 notes above, "a forged pre-start claim
+    by a watcher at a higher epoch": e=1 is enough.
+  - The test "before the start, a claim by somebody the round does not seat is never taken" stays
+    green through it, because it asserts only `by !== BO`. Tighten it to expect
+    `{e: 1, by: ANN}`.
+- **Tests, red first:** the forged tell and back to Dee, the forged tell to the first referee, the
+  one through the pace window, the one naming a starter who is away, and the watcher's e=1 claim.
+  - The e=2 handover reaching a slow tab before its start passes today and must keep passing.
+  - The same handover, with its claim dropped and carried by Eve's tell, passes today and fails
+    under the plain uid rule. The refinement is meant to keep it (untested), and if it does, the
+    forged tell and back to Dee stay red.
+  - Today's suite sends no pre-start tell or back that lines 703–707 would keep, and no starter's
+    e≥2 claim. Its only pre-start frames are a claim for Cy and a tell naming nobody, both
+    refused (hook test 1344–1345), and the watcher's own {2, Bo} claim (1357).
+- **What no pre-start gate closes.** After the start, `believeRef` has to accept a third party's
+  tell. So the same forged tell a moment later blinds a tab until the beat, and one naming the
+  receiver before the first snapshot ends the round as lost (measured). Closing that takes claims
+  that can be checked, which is a design change. Honest clients send none of these frames.
+
+#### 2. A second tab of the same account restarts the game (`useLiveTable.ts` 622)
+
+The audit's wording: handle a local handover between one account's two tabs, after `go` has
+elapsed and before the first snapshot, without silently resetting the round's state.
+
+- **What the code does.** A tab that becomes the runner calls the game's first run when
+  `fresh = held.ep.e === 1 && r.snap === null`.
+  - Another account taking over always claims e+1 (`handover`, `referee.ts` 157). It is never
+    `fresh`, so with no snapshot it reports the round lost (line 634, "THE GAME MOVED HERE").
+  - A takeover inside one account claims nothing, so the epoch stays at 1. `handover()` returns
+    null while the account is linked and, as the sibling sees it, shown.
+  - Three sentences say such a handover resumes, and each holds only once a snapshot has been
+    heard:
+    - the comment at lines 84–89 ("resumes from the snapshots it has been hearing");
+    - the `LiveGame.onClaim` contract at lines 163–166 ("from a sibling tab of my account — with
+      the latest snapshot heard");
+    - and "The rules" above ("A hidden runner hands it to the other, which carries on from the last
+      snapshot").
+- **Measured at 32aea868.**
+  - The setup: Ann's tab A runs the round, with her tab B beside it. The countdown is over, Cy's
+    move reaches A, and A's game has said `out {score: 5}`, but there is no snapshot yet.
+  - Ann hides A. B takes over under {1, Ann}, which is `fresh`, so it calls `onClaim(1, null)` and
+    the toy starts again from its initial state.
+  - There is no countdown (B kept the old `go`, which is over), no line and nothing said, no
+    `over`, and `stopped` is null on every tab. The next snapshot friends hear says
+    `{score: 1}`. Closing A instead of hiding it does the same.
+  - `expect(ann2.g.claims).not.toContainEqual({ n: 1, snap: null })` fails with
+    `expected [ { n: 1, snap: null } ] to not deep equally contain { n: 1, snap: null }`.
+- **A sibling that never believed the `go` is worse.** It sends a second `go`, and every tab counts
+  down again into the reset.
+  - That happens when the sibling opened after the `go`, or when its call delivered the round's
+    start after the relay delivered the `go`.
+  - `believeGame` refuses a `go` for a round that is not yet on, and an early `go` is not kept the
+    way `r.heard` keeps an early claim.
+- **The fix is two rules.**
+  - (a) Count an elapsed `go` as begun:
+    `fresh = held.ep.e === 1 && r.snap === null && !(r.go?.n === n && performance.now() >= r.go.at + r.go.ms)`.
+    The existing branch then reports the round lost, as it does for another account.
+  - (b) For a tab that never believed the `go`, count the game as begun when the runner before it
+    was another of my sockets.
+  - (a) alone, measured: the sibling that missed the `go` still restarts the toy, sends a second
+    `go` and restarts Dee's countdown, with nothing stopped. (a) and (b) together, emulated,
+    kept all 44 hook tests green.
+- **The cost.** A sibling that missed the `go` and takes over during the countdown reports the
+  round lost, where today it counts down again.
+  - Keeping an early `go`, the way `r.heard` keeps an early claim, narrows that. It also gives a
+    friend whose call lags the relay the countdown that Found and left says they miss today.
+  - Carrying the `go`'s remaining time in `tell` and `back` closes every path where a `go` is
+    missed, at the price of a wire change.
+- **One tab.** A tab that hides and comes back, with nobody able to take over, hits the same line
+  today: it claims twice and its score goes back to 0.
+  - Rule (a) reports that round lost while its game is still in memory. Resume it in place
+    instead, as the `paused` path does after a link blip.
+  - Lines 591–592 clear `paused` on hide. So this means setting it when a running tab hides, and
+    clearing it when another snapshot is heard, the claim changes, or another of my sockets is
+    seen running. This is reasoning only, untested.
+- **The account's own claim before the start.** Reasoning only, untested: a slow second tab of the
+  referee's account keeps that account's own e≥2 claim before its start. That is line 705 today,
+  and the uid rule in catch 1 keeps it too. So the tab starts holding a claim it never made, and
+  whether it then reports the round lost depends on which of the account's sockets is older.
+- **Tests with the fix:** the failing case above; the missed-go case; the one-tab case; and a
+  sibling taking over during the countdown.
+  - The countdown case must stay a fresh start with no second `go`. It passes today and must keep
+    passing.
+  - It is the only test that catches an over-broad rule: a rule counting any believed `go` as
+    begun passes all 44 hook tests and fails only this one.
+- **The words.** When the round is reported lost, LiveTable's rule picks the sentence per tab.
+  `LOST_ROUND` goes to a tab whose link was out when the loss landed and which had seen that round
+  with its link in. `ROUND_LOST_HERE` goes to every other tab.
+- **Toys.** The hook never sends a snapshot itself, so a toy should snapshot from its first step
+  and regularly after that. That narrows the window to one snapshot interval.
+  - LiveProbe already does this, 100 ms after its claim. So, by reading the code (not measured),
+    the probe reaches the window only if those snapshots are lost: a relay drop past a rate window,
+    or the sibling's link out while they are sent.
+  - The hook could also ask the toy for a last snapshot when a running tab stops because it hid.
+    That covers switching tabs, though not a close or a crash.
+
+#### The scratch tests
+
+These ran at 32aea868 and were then deleted. They use only the harness in
+`useLiveTable.hook.test.ts`, and they drop in after `startLands`. Not all of them belong in the
+suite as they stand:
+
+- **Pass today and fail after a fix:** in catch 1, the tests named "measured" or "mechanism", and
+  the post-start one; in catch 2, the "today it sends a SECOND go" test. Each asserts the behaviour
+  as it is now. Invert them, or keep them out of the suite.
+- **Demonstrations of the rejected gate:** catch 1's two Q2 tests that emulate the worded gate
+  (one fails, one passes, and both for good). Keep them out of the suite.
+- **Written to the fix, so it fails today:** catch 2's one-tab test. It was rewritten after the
+  run, which pinned today's two claims.
+
+<details><summary>Catch 1</summary>
+
+```ts
+/*
+ * Catch 1 scratch tests (run at 32aea868, then deleted). They drop into
+ * src/lab/live/useLiveTable.hook.test.ts after `startLands` (line 1314) and use only that file's
+ * harness: sat, tab, run, until, play, start, raw, ref, refsTo, heardFrom, runners, claimsFrom,
+ * claimBeforeStart, startLands, and the constants and fixtures it imports. The scratch file was
+ * that file's lines 1-321, 645-662, 865 and 1289-1314 copied verbatim, then what follows.
+ * Tests named 'measured' or 'mechanism', and the on-round one, assert the behaviour AT THIS COMMIT
+ * (green now, red after a fix). Keep them out of the suite, or invert them.
+ */
+
+/** the round a tab's table reads, and its referee, for a failure message */
+const where = (t: Tab) => ({ round: t.v.table?.round, referee: t.v.referee })
+const gosSent = () =>
+  relay.delivered.filter((x) => x.f.type === 'lab' && (x.f.d as string).includes('"go"')).length
+
+describe('catch 1, Q1: a tell or back about the next round poisons r.heard', () => {
+  for (const said of ['tell', 'back'] as const)
+    it(`Q1a: a ${said} naming the real referee at e=5, to Dee alone before her start: she should follow Ann at e=1 and hear her snapshots`, async () => {
+      const { bo, dee, all } = await claimBeforeStart()
+      raw(bo, ref(said, 5, ANN), DEE)
+      await run(100)
+      expect(refsTo(dee.sock(), said).some((b) => b.t === 'ref' && b.e === 5)).toBe(true)
+      startLands()
+      await run(50)
+      await play(all, 3)
+      expect(runners(all)).toEqual(['ann'])
+      expect(where(dee)).toMatchObject({ referee: { e: 1, by: ANN } })
+      expect(heardFrom(dee, ANN, 'snap').length).toBe(3)
+    })
+
+  it('Q1a, measured (green at this commit): how long the poisoned tab misses the referee, and where the room ends', async () => {
+    const { bo, ann, dee, all } = await claimBeforeStart()
+    raw(bo, ref('tell', 5, ANN), DEE)
+    await run(100)
+    startLands()
+    await run(50)
+    const t0 = performance.now()
+    expect(dee.v.referee).toEqual({ e: 5, by: ANN })
+    expect(dee.v.starting).toBe(null)
+    let snapsAt = -1
+    for (let i = 0; i < 130 && snapsAt < 0; i++) {
+      await play(all, 1)
+      if (heardFrom(dee, ANN, 'snap').length > 0) snapsAt = performance.now() - t0
+    }
+    console.info(`Q1a measured: Dee first believed a snapshot ${snapsAt} ms after her start`) // 10000
+    expect(snapsAt).toBeGreaterThan(0)
+    for (const t of all) expect(t.v.referee, t.owner).toEqual({ e: 5, by: ANN })
+    expect(runners(all)).toEqual(['ann'])
+    expect(ann.g.claims.length).toBe(1)
+  })
+
+  it('Q1b: a tell naming the round’s first referee at e=2, reaching HER before her own start: she should claim e=1 and play, not report the round lost', async () => {
+    const { bo, ann, cy, dee, all } = await sat()
+    act(() => call.hold('ann', true))
+    cy.do({ t: 'start', n: 1 })
+    await until(() => [bo, cy, dee].every((t) => t.v.table?.round.phase === 'on'), 3000)
+    await run(100)
+    expect(ann.v.table?.round.n).toBe(0)
+    /* nobody claims: Ann is the lowest starter linked and shown, and her round has not begun */
+    for (const t of [bo, cy, dee]) expect(t.v.referee).toEqual({ e: 0, by: '' })
+    raw(bo, ref('tell', 2, ANN), ANN)
+    await run(100)
+    relay.as('ann', () => act(() => call.hold('ann', false)))
+    await run(2500)
+    for (const t of all) expect(where(t), t.owner).toMatchObject({ round: { n: 1, phase: 'on' } })
+    expect(ann.v.referee).toEqual({ e: 1, by: ANN })
+    expect(ann.g.claims).toEqual([{ n: 1, snap: null }])
+  })
+})
+
+describe('catch 1, Q3: the other arm, `on && b.r === round.n`, in the pace window', () => {
+  it('Q3: a tell naming the host-referee at e=2, reaching it while its own start is held for the pace: it should claim e=1 and count down, not report the round lost', async () => {
+    const bo = tab('bo', BO)
+    const ann = tab('ann', ANN)
+    await run(1200)
+    ann.do({ t: 'sit', chair: 0 })
+    await run(1200)
+    bo.do({ t: 'sit', chair: 2 })
+    await run(LINK_AFTER_MS + 1500)
+    ann.do({ t: 'cpu', chair: 1, level: 0 })
+    await run(200)
+    ann.do({ t: 'start', n: 1 })
+    await until(() => bo.v.table?.round.phase === 'on', 500)
+    /* Bo hosts: his own table reads round 1 on, not yet told (chairs.ts's told) */
+    expect(bo.v.table!.told).toBe(0)
+    raw(ann, ref('tell', 2, BO), BO)
+    await run(60)
+    expect(refsTo(bo.sock(), 'tell').some((b) => b.t === 'ref' && b.e === 2)).toBe(true)
+    /* it landed inside the window, so through the other arm, not the n+1 one */
+    expect(bo.v.table!.told).toBe(0)
+    await run(2500)
+    for (const t of [bo, ann])
+      expect(where(t), t.owner).toMatchObject({
+        round: { n: 1, phase: 'on' },
+        referee: { e: 1, by: BO },
+      })
+  })
+})
+
+/**
+ * Q2: what the fix AS WORDED (claim && uid === by && e === 1) drops. A pre-start ref frame does
+ * nothing but write r.heard (useLiveTable.ts:702-708), so "the gate refuses it" is the same as "the
+ * relay never delivers it to that tab while its round has not started". That is emulated with
+ * relay.drop, decided at delivery by the receiving tab's own table, without touching a tracked file.
+ */
+const wordedFixRefuses = (f: { uid?: unknown; d?: unknown }) => {
+  const b = JSON.parse(f.d as string) as Body
+  return b.t === 'ref' && !(b.said === 'claim' && f.uid === b.by && b.e === 1)
+}
+async function handoverBeforeCysStart(emulateWordedFix: boolean) {
+  const s = await sat()
+  const { ann, cy, dee, all } = s
+  act(() => call.hold('cy', true))
+  if (emulateWordedFix)
+    for (let i = 0; i < 50; i++)
+      relay.drop(
+        (to, f) =>
+          to === cy.sock() &&
+          f.type === 'lab' &&
+          (cy.v.table?.round.n ?? 0) < 1 &&
+          wordedFixRefuses(f),
+      )
+  cy.do({ t: 'start', n: 1 })
+  await until(() => ann.v.runsHere && ann.v.referee?.e === 1, 3000)
+  await run(100)
+  expect(cy.v.table?.round.n).toBe(0)
+  await play(all, 3)
+  /* Cy's tab goes to the background, then Ann's: Dee, the one starter shown, takes the role at e=2
+     from Ann's last snapshot. That is a legitimate handover claim, made while Cy's start is still
+     on its way */
+  cy.hide(true)
+  await run(300)
+  ann.hide(true)
+  await run(300)
+  expect(dee.v.referee).toEqual({ e: 2, by: DEE })
+  expect(dee.g.claims).toEqual([{ n: 1, snap: { score: 3 } }])
+  expect(runners(all)).toEqual(['dee'])
+  expect(refsTo(cy.sock(), 'claim').map((b) => b.t === 'ref' && [b.e, b.by])).toEqual(
+    emulateWordedFix
+      ? [[1, ANN]]
+      : [
+          [1, ANN],
+          [2, DEE],
+        ],
+  )
+  /* Cy comes back to the screen, and her start lands */
+  cy.hide(false)
+  await run(300)
+  relay.as('cy', () => act(() => call.hold('cy', false)))
+  await run(100)
+  await play(all, 3)
+  await run(1500)
+  return s
+}
+
+describe('catch 1, Q2: the fix as worded drops a legitimate handover claim', () => {
+  for (const emulate of [false, true])
+    it(`Q2 ${emulate ? '(the worded fix, emulated — red shows the regression)' : '(this commit — green)'}: a handover claim at e=2 reaching Cy before her start: she follows Dee, the round plays on`, async () => {
+      const { cy, dee, all } = await handoverBeforeCysStart(emulate)
+      for (const t of all) expect(where(t), t.owner).toMatchObject({ round: { n: 1, phase: 'on' } })
+      expect(cy.v.referee).toEqual({ e: 2, by: DEE })
+      expect(runners(all)).toEqual(['dee'])
+      expect(heardFrom(cy, DEE, 'snap').length).toBeGreaterThan(0)
+      void dee
+    })
+})
+
+describe('catch 1, Q4: what the worded fix still lets in', () => {
+  it('Q4: a watcher’s own claim at e=1 (passes claim && uid === by && e === 1), lower id than the referee: Dee should still follow Ann at her start', async () => {
+    const { bo, dee, all } = await claimBeforeStart()
+    raw(bo, ref('claim', 1, BO))
+    await run(100)
+    startLands()
+    await run(50)
+    await play(all, 3)
+    expect(where(dee)).toMatchObject({ referee: { e: 1, by: ANN } })
+    expect(heardFrom(dee, ANN, 'snap').length).toBe(3)
+  })
+
+  it('Q4, the existing test’s own fixture (`claim` e=2 by Bo): what Dee holds once it lands', async () => {
+    const { bo, dee, all } = await claimBeforeStart()
+    raw(bo, ref('claim', 2, BO))
+    await run(100)
+    startLands()
+    await run(50)
+    await play(all, 2)
+    expect(dee.v.referee?.by).not.toBe(BO)
+    expect(where(dee)).toMatchObject({ referee: { e: 1, by: ANN } })
+  })
+})
+
+describe('catch 1: the mechanism behind each red, asserted as it is at this commit (green)', () => {
+  it('Q1b mechanism: Ann starts holding {2, Ann} she never claimed, says no claim, calls no onClaim, and reports `lost`', async () => {
+    const { bo, ann, cy, dee, all } = await sat()
+    act(() => call.hold('ann', true))
+    cy.do({ t: 'start', n: 1 })
+    await until(() => [bo, cy, dee].every((t) => t.v.table?.round.phase === 'on'), 3000)
+    await run(100)
+    raw(bo, ref('tell', 2, ANN), ANN)
+    await run(100)
+    const before = claimsFrom(ann.sock())
+    relay.as('ann', () => act(() => call.hold('ann', false)))
+    await run(2500)
+    expect(claimsFrom(ann.sock()) - before).toBe(0)
+    expect(ann.g.claims).toEqual([])
+    expect(gosSent()).toBe(0)
+    for (const t of all)
+      expect(t.v.table?.round, t.owner).toMatchObject({
+        phase: 'over',
+        result: { stopped: 'lost' },
+      })
+  })
+
+  it('Q3 mechanism: Bo, host and first referee, starts holding {2, Bo} from the pace window and reports `lost`', async () => {
+    const bo = tab('bo', BO)
+    const ann = tab('ann', ANN)
+    await run(1200)
+    ann.do({ t: 'sit', chair: 0 })
+    await run(1200)
+    bo.do({ t: 'sit', chair: 2 })
+    await run(LINK_AFTER_MS + 1500)
+    ann.do({ t: 'cpu', chair: 1, level: 0 })
+    await run(200)
+    ann.do({ t: 'start', n: 1 })
+    await until(() => bo.v.table?.round.phase === 'on', 500)
+    raw(ann, ref('tell', 2, BO), BO)
+    await run(2500)
+    expect(claimsFrom(bo.sock())).toBe(0)
+    expect(bo.g.claims).toEqual([])
+    for (const t of [bo, ann])
+      expect(t.v.table?.round, t.owner).toMatchObject({
+        phase: 'over',
+        result: { stopped: 'lost' },
+      })
+  })
+
+  it('Q2 mechanism under the emulated worded fix: Cy starts from {1, Ann}, finds Ann away, claims {2, Cy}, wins the tie over Dee, has no snapshot, reports `lost`', async () => {
+    const { cy, dee, all } = await handoverBeforeCysStart(true)
+    const cyClaims = relay.delivered
+      .filter(
+        (x) =>
+          x.f.type === 'lab' && x.f.from === cy.sock() && (x.f.d as string).includes('"claim"'),
+      )
+      .map((x) => JSON.parse(x.f.d as string) as Body)
+    expect(cyClaims.map((b) => b.t === 'ref' && [b.r, b.e, b.by])).toContainEqual([1, 2, CY])
+    expect(cy.g.claims).toEqual([])
+    expect(dee.v.referee).toEqual({ e: 2, by: CY })
+    for (const t of all)
+      expect(t.v.table?.round, t.owner).toMatchObject({
+        phase: 'over',
+        result: { stopped: 'lost' },
+      })
+  })
+
+  it('Q4 mechanism: Dee starts holding UNCLAIMED, claims nothing, and believes no snapshot until Ann’s beat', async () => {
+    const { bo, dee, all } = await claimBeforeStart()
+    raw(bo, ref('claim', 1, BO))
+    await run(100)
+    startLands()
+    await run(50)
+    expect(dee.v.referee).toEqual({ e: 0, by: '' })
+    const t0 = performance.now()
+    let at = -1
+    for (let i = 0; i < 130 && at < 0; i++) {
+      await play(all, 1)
+      if (heardFrom(dee, ANN, 'snap').length > 0) at = performance.now() - t0
+    }
+    console.info(`Q4 measured: Dee first believed a snapshot ${at} ms after her start`) // 9900
+    expect(at).toBeGreaterThan(0)
+    expect(dee.v.referee).toEqual({ e: 1, by: ANN })
+    expect(claimsFrom(dee.sock())).toBe(0)
+  })
+})
+
+describe('catch 1: the on-round door, and the corrected gate emulated', () => {
+  it('on-round (green at this commit): the same forged tell sent to Dee one moment AFTER her start does Q1a’s damage through believeRef + hear', async () => {
+    const { bo, dee, all } = await sat()
+    await start(all[2], 1)
+    expect(dee.v.referee).toEqual({ e: 1, by: ANN })
+    const snaps = heardFrom(dee, ANN, 'snap').length
+    raw(bo, ref('tell', 5, ANN), DEE)
+    await run(100)
+    await play(all, 3)
+    expect(dee.v.referee).toEqual({ e: 5, by: ANN })
+    expect(heardFrom(dee, ANN, 'snap').length).toBe(snaps)
+    expect(runners(all)).toEqual(['ann'])
+  })
+
+  it('Q2 under the CORRECTED gate emulated (drop pre-start ref frames whose relay uid is not their `by`, any `said`, any epoch): Cy follows Dee, the round plays on', async () => {
+    const s = await sat()
+    const { ann, cy, dee, all } = s
+    act(() => call.hold('cy', true))
+    let refused = 0
+    for (let i = 0; i < 50; i++)
+      relay.drop((to, f) => {
+        if (to !== cy.sock() || f.type !== 'lab' || (cy.v.table?.round.n ?? 0) >= 1) return false
+        const b = JSON.parse(f.d as string) as Body
+        const no = b.t === 'ref' && f.uid !== b.by
+        if (no) refused++
+        return no
+      })
+    cy.do({ t: 'start', n: 1 })
+    await until(() => ann.v.runsHere && ann.v.referee?.e === 1, 3000)
+    await run(100)
+    await play(all, 3)
+    cy.hide(true)
+    await run(300)
+    ann.hide(true)
+    await run(300)
+    cy.hide(false)
+    await run(300)
+    relay.as('cy', () => act(() => call.hold('cy', false)))
+    await run(100)
+    await play(all, 3)
+    await run(1500)
+    console.info(`corrected-gate emulation refused ${refused} pre-start frames to Cy`) // 0
+    for (const t of all) expect(t.v.table?.round, t.owner).toMatchObject({ n: 1, phase: 'on' })
+    expect(cy.v.referee).toEqual({ e: 2, by: DEE })
+    expect(runners(all)).toEqual(['dee'])
+    void dee
+  })
+})
+```
+
+</details>
+
+<details><summary>Catch 2</summary>
+
+```ts
+// Append to src/lab/live/useLiveTable.hook.test.ts. It reuses that file's sat, satTwice, start, run,
+// until, tab, runners, nextBelow, gosDelivered, heardFrom, call and relay. Add GO_MS to the existing
+// `import { … } from './useLiveTable'`.
+
+const snapsDelivered = () =>
+  relay.delivered.filter((x) => x.f.type === 'lab' && (x.f.d as string).includes('"snap"')).length
+/** the running tab's game moves on without a snapshot: it takes a point and says so with `out` */
+const moveOn = (t: Tab, score: number) =>
+  relay.as(t.owner, () =>
+    act(() =>
+      t.v.runStep(() => {
+        t.g.score = score
+        t.v.send({ t: 'out', o: { score } })
+      }),
+    ),
+  )
+
+describe('a game moving inside one account after its countdown, before any snapshot', () => {
+  // RED at 32aea868
+  it('the sibling is never handed a first claim (snap null): like another account taking over, the round is reported lost', async () => {
+    const { ann, ann2, cy, all } = await satTwice()
+    await start(cy, 1)
+    await run(GO_MS)
+    cy.input({ tap: 1 })
+    await run(100)
+    moveOn(ann, 5)
+    await run(300)
+    expect(snapsDelivered()).toBe(0)
+    ann.hide(true)
+    await run(1500)
+    /* fix-neutral: onClaim(n, null) is "your own first claim, start from nothing" */
+    expect(ann2.g.claims).not.toContainEqual({ n: 1, snap: null })
+    /* the 'lost' fix: parity with the cross-account case */
+    for (const t of all) expect(t.v.stopped).toBe('lost')
+  })
+
+  // GREEN at 32aea868 and should stay green after the fix: the countdown case is not a reset
+  it('during the countdown the sibling starts fresh under the same go, with no second countdown', async () => {
+    const { ann, ann2, cy, dee, all } = await satTwice()
+    await start(cy, 1)
+    expect(ann2.v.starting!.at + ann2.v.starting!.ms - performance.now()).toBeGreaterThan(500)
+    const gos = gosDelivered()
+    const deeGo = dee.v.starting
+    ann.hide(true)
+    await run(300)
+    expect(runners(all)).toEqual(['ann2'])
+    expect(ann2.g.claims).toEqual([{ n: 1, snap: null }])
+    expect(gosDelivered()).toBe(gos)
+    expect(dee.v.starting).toEqual(deeGo)
+    for (const t of all) expect(t.v.stopped).toBe(null)
+  })
+
+  // RED at 32aea868 as written (the same defect, one tab): today it claims twice from nothing and
+  // its score goes back to 0; the run that went green pinned exactly that. With the fix it must
+  // claim once: resumed in place, as recommended, rather than reported lost
+  it('one tab hidden and shown again after go, nobody able to take over, no snapshot: not restarted from nothing', async () => {
+    const { ann, cy, dee, all } = await sat()
+    await start(cy, 1)
+    await run(GO_MS)
+    moveOn(ann, 5)
+    await run(300)
+    cy.hide(true)
+    dee.hide(true)
+    await run(300)
+    ann.hide(true)
+    await run(300)
+    ann.hide(false)
+    await run(300)
+    // today: ann.g.claims === [{n:1,snap:null},{n:1,snap:null}], ann.g.score === 0, stopped null
+    expect(ann.g.claims.filter((c) => c.snap === null).length).toBe(1)
+  })
+
+  // GREEN at 32aea868: the residual case the go rule alone does not close
+  it('a sibling that opened after the go takes over before any snapshot: today it sends a SECOND go', async () => {
+    const { ann, cy, dee, bo } = await sat()
+    await start(cy, 1)
+    await run(GO_MS)
+    moveOn(ann, 5)
+    await run(300)
+    nextBelow(ann.sock()!)
+    const ann2 = tab('ann2', ANN)
+    await until(() => ann2.v.link.state.k === 'in', LINK_AFTER_MS + 3000)
+    await run(BACK_WAIT_MS + 300)
+    const all = [bo, ann, cy, dee, ann2]
+    expect(ann2.v.starting).toBe(null)
+    const gos = gosDelivered()
+    ann.hide(true)
+    await run(300)
+    expect(runners(all)).toEqual(['ann2'])
+    expect(ann2.g.claims).toEqual([{ n: 1, snap: null }])
+    expect(gosDelivered()).toBeGreaterThan(gos)
+    expect(dee.v.starting!.at + dee.v.starting!.ms).toBeGreaterThan(performance.now())
+  })
+})
+```
+
+</details>
+
 ### Left
 
+- **Before the first toy goes on `LIVE_TOYS`:** the two catches from Evan's audit above, a
+  pre-start frame kept whoever sent it and a same-account takeover that restarts the game,
+  each fixed with its test red first.
 - **Step 7:** the first toy on `LIVE_TOYS` (Stackfall), its `onClaim`/`onBody`/`onOver`, and
   with real game traffic: `LAB.globalHz`'s revisit (ledger 2, D22: at 20 a second a tab one
   four-player table fits under 150 a second and two do not), `relayed` (ledger 8, D23, a chairs.ts
