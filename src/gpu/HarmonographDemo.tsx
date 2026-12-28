@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { noteOff, noteOn } from '../audio/synth'
+import { motionReduced } from '../ui/motion'
 import { touchOnly } from '../ui/pointerKind'
 import { INKS, RATIOS, pendulumsFor, semitones, type Pendulums, type RatioId } from './harmonograph'
 import { createHarmonograph, type HarmonographView } from './harmonographEngine'
@@ -51,13 +52,17 @@ export function HarmonographDemo({ running, setRunning, onAdapter }: Props) {
     }
   }
 
-  /** a new drawing over whatever is on the paper, from a flick (fractions of the canvas) */
-  const swing = (flick: readonly [number, number], r = now.current.ratio) => {
+  /**
+   * a new drawing over whatever is on the paper, from a flick (fractions of the canvas). One that
+   * nobody `asked` for is only set up: no notes, and the pen waits for the room to move.
+   */
+  const swing = (flick: readonly [number, number], r = now.current.ratio, asked = true) => {
     drawing.current = {
       p: pendulumsFor(r, now.current.detune, FADE, flick),
       t: 0,
       ink: INKS[inks.current++ % INKS.length],
     }
+    if (!asked) return
     play(r)
     if (!running) setRunning(true)
   }
@@ -83,7 +88,12 @@ export function HarmonographDemo({ running, setRunning, onAdapter }: Props) {
         make={async ({ device, context, format, canvas }) => {
           const v = await createHarmonograph(device, context, format, canvas)
           engine.current = v
-          if (!drawing.current) swing([0.8, 0.35])
+          /* it opens swinging — except under reduced motion, where the room is still until
+             somebody asks (GpuLab): the swing is set up and waits, and its interval is not played.
+             There is no Run here; a flick, a key or a ratio swings it, as asking always has.
+             With motion allowed, a still room here is a pause carried over from the toy before,
+             and the swing lifts it, with its two notes, as it always has */
+          if (!drawing.current) swing([0.8, 0.35], now.current.ratio, !motionReduced())
           const draw = (dt: number) => {
             const d = drawing.current
             let segments = 0

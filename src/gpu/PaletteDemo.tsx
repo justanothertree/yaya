@@ -120,7 +120,7 @@ export function PaletteDemo({ running, setRunning, onAdapter }: Props) {
       ? ' Every colour is locked, so the palette has not changed: unlock some to fit them to this picture.'
       : ''
 
-  const paint = async (id: PictureId) => {
+  const paint = async (id: PictureId, was: Source) => {
     const v = engine.current
     if (!v) return
     setBusy(true)
@@ -128,6 +128,18 @@ export function PaletteDemo({ running, setRunning, onAdapter }: Props) {
       const rgba = await v.paint(id, WORK, Math.round((WORK * 3) / 4))
       takePixels(rgba, WORK, Math.round((WORK * 3) / 4))
       fitNow.current()
+    } catch {
+      /* ⚠️ A FAILED PAINT LEAVES THE PAGE AS IT WAS, AND SAYS SO — Colour sight's rule for the
+         same painter. A device lost mid-readback, or the toy left then, fails the read the
+         palette and a tap work from; it rejected into `void`, said nothing, and left the menu
+         naming the new picture while the bytes under a tap were still the old one's — and a
+         Try again then painted the menu's picture over them. So the menu goes back, and the
+         stage too: the render that paints a picture runs before its read, so it may already
+         be showing the new one. */
+      setSource(was)
+      const p = pixels.current
+      if (p) v.photo(Uint8ClampedArray.from(p.rgba), p.w, p.h)
+      setNote('That picture could not be painted just now — try it again.')
     } finally {
       setBusy(false)
     }
@@ -135,9 +147,10 @@ export function PaletteDemo({ running, setRunning, onAdapter }: Props) {
 
   const choose = (s: Source) => {
     if (s === 'own') return fileRef.current?.click()
+    const was = source
     setSource(s)
     setNote(stuck().trim() || null)
-    void paint(s)
+    void paint(s, was)
   }
 
   const photo = async (file: File) => {

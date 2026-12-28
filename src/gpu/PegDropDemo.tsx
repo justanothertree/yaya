@@ -126,69 +126,78 @@ export function PegDropDemo() {
     >
       <CanvasStage
         label={`A peg board of ${ROWS} rows. Slots pay, left to right: ${pays.join(', ')} times the drop.`}
-        make={(ctx, canvas) => ({
-          frame: (dt) => {
-            // move every ball, and pay the ones that arrive
-            for (const b of balls.current) {
-              b.t += dt
-              if (!b.done && b.t >= FALL) {
-                b.done = true
-                landRef.current(b)
+        make={(ctx, canvas) => {
+          let key = ''
+          return {
+            frame: (dt) => {
+              // move every ball, and pay the ones that arrive
+              for (const b of balls.current) {
+                b.t += dt
+                if (!b.done && b.t >= FALL) {
+                  b.done = true
+                  landRef.current(b)
+                }
               }
-            }
-            const before = balls.current.length
-            balls.current = balls.current.filter((b) => b.t < FALL + 0.6)
-            if (balls.current.length !== before) setInAir(balls.current.length)
-            for (let i = 0; i < SLOTS; i++)
-              flash.current[i] = Math.max(0, flash.current[i] - dt * 2)
+              const before = balls.current.length
+              balls.current = balls.current.filter((b) => b.t < FALL + 0.6)
+              if (balls.current.length !== before) setInAir(balls.current.length)
+              for (let i = 0; i < SLOTS; i++)
+                flash.current[i] = Math.max(0, flash.current[i] - dt * 2)
 
-            const { width: w, height: h } = canvas
-            ctx.fillStyle = '#07071a'
-            ctx.fillRect(0, 0, w, h)
-            const s = Math.min(w / 1.02, h / HEIGHT)
-            const ox = (w - s) / 2
-            const oy = (h - s * HEIGHT) / 2
-            const X = (x: number) => ox + x * s
-            const Y = (y: number) => oy + y * s
+              const { width: w, height: h } = canvas
+              /* an empty board is painted once, and again when its size or its payouts change;
+                 while a ball is in the air or a slot is still lit, every frame */
+              const moving = balls.current.length > 0 || flash.current.some((f) => f > 0)
+              const k = `${w}x${h}|${now.current.risk}|${moving}`
+              if (!moving && k === key) return
+              key = k
+              ctx.fillStyle = '#07071a'
+              ctx.fillRect(0, 0, w, h)
+              const s = Math.min(w / 1.02, h / HEIGHT)
+              const ox = (w - s) / 2
+              const oy = (h - s * HEIGHT) / 2
+              const X = (x: number) => ox + x * s
+              const Y = (y: number) => oy + y * s
 
-            ctx.fillStyle = '#c9c9ee'
-            for (const [x, y] of PEGS) {
-              ctx.beginPath()
-              ctx.arc(X(x), Y(y), Math.max(1.5, PEG_R * s), 0, Math.PI * 2)
-              ctx.fill()
-            }
-            // the slots: their payouts for the risk chosen now
-            const risk = RISKS[now.current.risk]
-            const sw = GAP * s * 0.94
-            const sy = Y(FLOOR + GAP * 0.25)
-            const sh = GAP * s * 0.75
-            ctx.textAlign = 'center'
-            ctx.textBaseline = 'middle'
-            ctx.font = `700 ${Math.max(8, Math.round(sh * 0.36))}px system-ui, sans-serif`
-            for (let k = 0; k < SLOTS; k++) {
-              const x = X(slotX(k)) - sw / 2
-              const lift = flash.current[k] * sh * 0.25
-              ctx.fillStyle = tint(risk[k])
-              ctx.globalAlpha = 0.75 + flash.current[k] * 0.25
-              ctx.beginPath()
-              ctx.roundRect(x, sy + lift, sw, sh, Math.min(6, sw * 0.15))
-              ctx.fill()
+              ctx.fillStyle = '#c9c9ee'
+              for (const [x, y] of PEGS) {
+                ctx.beginPath()
+                ctx.arc(X(x), Y(y), Math.max(1.5, PEG_R * s), 0, Math.PI * 2)
+                ctx.fill()
+              }
+              // the slots: their payouts for the risk chosen now
+              const risk = RISKS[now.current.risk]
+              const sw = GAP * s * 0.94
+              const sy = Y(FLOOR + GAP * 0.25)
+              const sh = GAP * s * 0.75
+              ctx.textAlign = 'center'
+              ctx.textBaseline = 'middle'
+              ctx.font = `700 ${Math.max(8, Math.round(sh * 0.36))}px system-ui, sans-serif`
+              for (let k = 0; k < SLOTS; k++) {
+                const x = X(slotX(k)) - sw / 2
+                const lift = flash.current[k] * sh * 0.25
+                ctx.fillStyle = tint(risk[k])
+                ctx.globalAlpha = 0.75 + flash.current[k] * 0.25
+                ctx.beginPath()
+                ctx.roundRect(x, sy + lift, sw, sh, Math.min(6, sw * 0.15))
+                ctx.fill()
+                ctx.globalAlpha = 1
+                ctx.fillStyle = '#0b0b1c'
+                const m = risk[k]
+                ctx.fillText(m >= 100 ? String(m) : `${m}×`, X(slotX(k)), sy + lift + sh / 2)
+              }
+              for (const b of balls.current) {
+                const [x, y] = at(b.d, b.t)
+                ctx.globalAlpha = b.done ? Math.max(0, 1 - (b.t - FALL) / 0.6) : 1
+                ctx.fillStyle = '#ff5f8f'
+                ctx.beginPath()
+                ctx.arc(X(x), Y(y), Math.max(3, BALL_R * s), 0, Math.PI * 2)
+                ctx.fill()
+              }
               ctx.globalAlpha = 1
-              ctx.fillStyle = '#0b0b1c'
-              const m = risk[k]
-              ctx.fillText(m >= 100 ? String(m) : `${m}×`, X(slotX(k)), sy + lift + sh / 2)
-            }
-            for (const b of balls.current) {
-              const [x, y] = at(b.d, b.t)
-              ctx.globalAlpha = b.done ? Math.max(0, 1 - (b.t - FALL) / 0.6) : 1
-              ctx.fillStyle = '#ff5f8f'
-              ctx.beginPath()
-              ctx.arc(X(x), Y(y), Math.max(3, BALL_R * s), 0, Math.PI * 2)
-              ctx.fill()
-            }
-            ctx.globalAlpha = 1
-          },
-        })}
+            },
+          }
+        }}
       />
       <div className="lab-controls">
         <div className="lab-group" role="group" aria-label="Risk">

@@ -87,11 +87,14 @@ const bytes = (n: number) =>
 const shownLimit = (name: string, n: number) => (/Size$/.test(name) ? bytes(n) : n.toLocaleString())
 
 function reportOf(adapter: GPUAdapter, format: string): Report {
-  const info = adapter.info
+  /* ⚠️ `info` IS CHROME 127 AND LATER, and WebGPU is 113 (121 on Android), whatever lib.dom's type
+     says: read bare, an adapter without it failed every toy over this report (LabStage's start
+     calls onAdapter), with "Cannot read properties of undefined (reading 'vendor')" */
+  const info: Partial<GPUAdapterInfo> = adapter.info ?? {}
   return {
     vendor: info.vendor || 'not said',
     architecture: info.architecture || 'not said',
-    description: info.description,
+    description: info.description ?? '',
     software: info.isFallbackAdapter ?? false,
     format,
     features: [...adapter.features].sort(),

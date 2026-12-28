@@ -158,11 +158,16 @@ export async function createVoiceprint(
       p.end()
       e.copyBufferToBuffer(sound, 0, back, 0, total * 4)
       device.queue.submit([e.finish()])
-      await back.mapAsync(GPUMapMode.READ)
-      const out = new Float32Array(back.getMappedRange().slice(0))
-      back.unmap()
-      back.destroy()
-      return out
+      /* ⚠️ THE READBACK CAN FAIL, and its buffer is let go either way. A device lost while the
+         sound is being made rejects the map, and so does leaving the toy then, because LabStage
+         destroys the device; the buffer used to be destroyed only on the way out of a success.
+         The samples are copied out before it goes — destroying a mapped buffer unmaps it. */
+      try {
+        await back.mapAsync(GPUMapMode.READ)
+        return new Float32Array(back.getMappedRange().slice(0))
+      } finally {
+        back.destroy()
+      }
     },
     frame(f, dabs) {
       last = f

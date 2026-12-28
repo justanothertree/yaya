@@ -295,6 +295,8 @@ export function LanderDemo() {
               x: (Math.sin(i * 12.9898) * 43758.5453) % 1,
               y: (Math.sin(i * 78.233) * 12345.678) % 1,
             })).map((p) => ({ x: Math.abs(p.x), y: Math.abs(p.y) }))
+            let key = ''
+            let lastSim: typeof sim.current | null = null
             return {
               frame: (dt) => {
                 const S = sim.current
@@ -326,6 +328,13 @@ export function LanderDemo() {
                   }
                 }
                 const sv = savedRef.current
+                /* only a craft in flight moves: waiting on the pad or come down, a frame is
+                   painted once, and again when the size or the look changes or the flight is
+                   replaced (a new terrain or level makes a new one) */
+                const k = `${c.width}x${c.height}|${sv.look}|${sv.craft}|${sv.ghost}|${S.phase}`
+                if (S.phase !== 'flying' && k === key && S === lastSim) return
+                key = k
+                lastSim = S
                 const look = LOOK[sv.look]
                 const craft = CRAFT[sv.craft]
                 const w = c.width

@@ -81,13 +81,21 @@ export function MusicDemo({ running, setRunning, onAdapter }: Props) {
 
   /* ⚠️ THE MIC GOES WHEN YOU DO, music does not — the same rule the Visualiser keeps. A device
      with a recording light must not stay on because somebody followed a link; a song is meant to
-     follow you round the site, which is what the AudioDock is for. */
-  useEffect(
-    () => () => {
+     follow you round the site, which is what the AudioDock is for.
+     ⚠️ AND THAT INCLUDES A YES THAT ARRIVES LATE. The permission prompt can sit open while
+     somebody leaves, and stopLocalMic() run then finds no stream to stop — the grant has not come
+     yet — so the mic came on for a toy that had gone, recording light and all. `here` is set back
+     to true in the effect's own body, not only cleared in its cleanup, because StrictMode mounts,
+     cleans up and mounts again in development, and a flag left false by that would let go of
+     every yes the moment it arrived. */
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
       stopLocalMic()
-    },
-    [],
-  )
+    }
+  }, [])
 
   const toggleMic = async () => {
     if (localMicOn()) {
@@ -96,6 +104,7 @@ export function MusicDemo({ running, setRunning, onAdapter }: Props) {
       return
     }
     const ok = await startLocalMic()
+    if (!here.current) return void stopLocalMic()
     setMicOn(ok)
     setNote(ok ? null : 'The microphone was not allowed, or there is not one.')
     if (ok && !running) setRunning(true)

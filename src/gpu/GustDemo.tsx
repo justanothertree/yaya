@@ -259,7 +259,7 @@ export function GustDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <span className="lab-score gust-score" aria-live="polite">
+          <span className="lab-score gust-score lab-sentence" aria-live="polite">
             <span className="gust-blue">
               {NAMES[0]} {s[0]}
             </span>
