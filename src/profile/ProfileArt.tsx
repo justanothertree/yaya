@@ -28,6 +28,8 @@ const MAX_RATIO = 1.25
 const REPLAY_STEPS = 48
 /** how long the finished picture sits there before it starts again */
 const REPLAY_HOLD_MS = 2600
+/** how much of the finished picture shows through while it draws itself */
+const TRACE = 0.22
 
 export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
   const host = useRef<HTMLDivElement>(null)
@@ -192,6 +194,34 @@ export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
      * Width is then the only thing measured, and nothing this function does can change it.
      */
     let lastW = 0
+    /**
+     * ⚠️ THE FINISHED PICTURE, FAINTLY, UNDER ONE THAT IS STILL DRAWING ITSELF. A picture's first
+     * strokes are often the part you cannot see — a dot, a pale wash, something rubbed out later —
+     * so a replay from nothing is a blank card with a name under it. Measured on a real page: three
+     * pictures out of four showed nothing at all for 2 to 3 of their 7 seconds, which was reported
+     * as an empty dark card.
+     *
+     * ⚠️ ON A SURFACE OF ITS OWN and laid in underneath afterwards, because an eraser rubs out
+     * whatever is already on the canvas and would have cut holes through it. Drawn once for each
+     * size, not once a step.
+     */
+    const trace = document.createElement('canvas')
+    let tracedAt = ''
+    const underneath = (pw: number, h: number, dpr: number) => {
+      const size = `${pw}:${h}:${dpr}`
+      if (tracedAt !== size) {
+        const t = trace.getContext('2d')
+        if (!t) return
+        tracedAt = size
+        trace.width = Math.max(1, Math.round(pw * dpr))
+        trace.height = Math.max(1, Math.round(h * dpr))
+        t.setTransform(dpr, 0, 0, dpr, 0, 0)
+        paintDrawing(t, current, pw, h)
+      }
+      ctx.globalCompositeOperation = 'destination-over'
+      ctx.globalAlpha = TRACE
+      ctx.drawImage(trace, 0, 0, pw, h)
+    }
     const draw = () => {
       const w = Math.round(box.clientWidth)
       if (w < 1) return
@@ -240,6 +270,7 @@ export function ArtBlock({ cfg }: { cfg: Record<string, unknown> }) {
           ? { ...current, strokes: current.strokes.slice(0, k) }
           : current
       paintDrawing(ctx, part, pw, h, { frame: frameRef.current })
+      if (part !== current) underneath(pw, h, dpr)
       ctx.restore()
       lastW = w
     }
