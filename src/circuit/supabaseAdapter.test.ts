@@ -729,3 +729,19 @@ describe('two boards in flight at once', () => {
     })
   })
 })
+
+describe("a person's colour from the server", () => {
+  /* ⚠️ the column is plain text, so the owner of a person can store anything in it, and every
+     place it is drawn is a `background:` — see safeColor in catColors.ts */
+  it('lets a hex colour through and turns anything else into grey', async () => {
+    tables.circuit_people = [
+      { ...person('mine', 'user-1'), color: '#2ec4b6' },
+      { ...person('pixel', 'user-2'), color: 'url(https://a.example/px.gif)' },
+      { ...person('blend', 'user-3'), color: 'red; background-image: url(https://a.example/x)' },
+      { ...person('short', 'user-4'), color: '#fA0' },
+    ]
+    const s = await createSupabaseAdapter().load()
+    const colour = Object.fromEntries(s.people.map((p) => [p.id, p.color]))
+    expect(colour).toEqual({ mine: '#2ec4b6', pixel: '#888', blend: '#888', short: '#fA0' })
+  })
+})

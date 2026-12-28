@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { circuitStore } from '../store'
 import { showToast } from '../toast'
 import { CAT_COLORS, catColor } from '../catColors'
@@ -89,12 +89,28 @@ export function LogSheet({ log, person }: { log: LogState; person: Person }) {
     )
     void circuitStore.savePerson({ ...person, colLabels, exercises })
   }
+  /**
+   * ⚠️ WHERE FOCUS GOES WHEN A COLUMN'S 🗑 IS PRESSED FROM THE KEYBOARD: the heading of the column
+   * its exercises joined. The 🗑 is removed with the column, and focus left on a removed button
+   * falls to <body>, so the next Tab starts from the top of the page. It is done after the render,
+   * because the first column's neighbour only becomes column one once the sheet is drawn again.
+   * A mouse or a finger never has focus on the 🗑 (see its onMouseDown), and nothing moves for them.
+   */
+  const sheet = useRef<HTMLDivElement>(null)
+  const focusCol = useRef<number | null>(null)
+  useEffect(() => {
+    if (focusCol.current === null) return
+    const col = sheet.current?.querySelectorAll('.cz-ex-col')[focusCol.current]
+    focusCol.current = null
+    col?.querySelector<HTMLElement>('button.cz-sec')?.focus()
+  })
   // delete a column: its exercises merge into the neighbouring column (no data lost),
   // later columns shift down, and rows renumber per column. Keeps at least one column.
-  const deleteCol = (ci: number) => {
+  const deleteCol = (ci: number, focusWasOnIt: boolean) => {
     if (!canEdit) return
     if (person.colLabels.length <= 1) return
     const target = ci > 0 ? ci - 1 : 0
+    if (focusWasOnIt) focusCol.current = target
     const moved = person.exercises.map((e) =>
       e.col === ci ? { ...e, col: target } : e.col > ci ? { ...e, col: e.col - 1 } : e,
     )
@@ -222,11 +238,21 @@ export function LogSheet({ log, person }: { log: LogState; person: Person }) {
       )}
 
       {/* the sheet: columns side by side (spreadsheet style), slots stacked inside */}
-      <div className="cz-ex-sheet">
+      <div className="cz-ex-sheet" ref={sheet}>
         {cols.map((col) => (
           <div key={col.ci} className="cz-ex-col">
             {colEdit === col.ci ? (
               <div
+                /* ⚠️ THE ROW CLOSES WHEN FOCUS LEAVES THE ROW, NOT THE INPUT. This was the input's
+                   own onBlur, so Tab from the name to the 🗑 closed the row and removed the 🗑 as
+                   it took focus: the only way to delete a column could not be reached from a
+                   keyboard. A click on the 🗑 never blurred the input (its onMouseDown), which is
+                   why it worked for a mouse and a finger, and still does. */
+                onBlur={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget)) return
+                  setColEdit(null)
+                  if (!col.label.trim()) renameCol(col.ci, 'Column')
+                }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -238,12 +264,13 @@ export function LogSheet({ log, person }: { log: LogState; person: Person }) {
                   className="cz-num cz-col-rename"
                   value={col.label}
                   onChange={(e) => renameCol(col.ci, e.target.value)}
-                  onBlur={() => {
-                    setColEdit(null)
-                    if (!col.label.trim()) renameCol(col.ci, 'Column')
-                  }}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+                    if (e.key !== 'Enter') return
+                    /* Enter is a keyboard's way out, and the box goes with the row it closes:
+                       back to this column's heading, which is the button that opened it. A blur
+                       by Tab or a press already has somewhere to be and is left alone. */
+                    focusCol.current = col.ci
+                    ;(e.target as HTMLInputElement).blur()
                   }}
                   autoFocus
                   onFocus={(e) => e.target.select()}
@@ -264,7 +291,7 @@ export function LogSheet({ log, person }: { log: LogState; person: Person }) {
                   <button
                     className="cz-slot-btn cz-del"
                     onMouseDown={(e) => e.preventDefault()} // don't blur the input before the click
-                    onClick={() => deleteCol(col.ci)}
+                    onClick={(e) => deleteCol(col.ci, document.activeElement === e.currentTarget)}
                     aria-label="Delete this column"
                     title="Delete this column — its exercises merge into the neighbouring one"
                     style={{ fontSize: '0.78rem' }}
@@ -472,9 +499,11 @@ function Slot({
       </div>
 
       <div className="cz-slot-body">
+        {/* named for its exercise: the name above is a sibling, which labels nothing — see ScrubInput */}
         <ScrubInput
           value={val}
           onChange={onVal}
+          ariaLabel={[ex.name || 'Exercise', ex.unit].filter(Boolean).join(', ')}
           style={{ width: 72, textAlign: 'right', padding: '0.35rem 0.5rem' }}
         />
         <span className="muted" style={{ fontSize: '0.75rem' }}>
@@ -566,6 +595,13 @@ function ExerciseEditModal({
   onClose: () => void
 }) {
   const [tagDraft, setTagDraft] = useState('')
+  /**
+   * ⚠️ EACH CAPTION IS A <label> FOR ITS FIELD. They were spans, which sit above a field and name
+   * nothing: Name, Multiplier and Category were read as "edit text", "spin button, 1" and "combo
+   * box, other", and Unit and the tag box only by their placeholders. The inline style already
+   * makes a caption a block, so a label draws exactly as the span did.
+   */
+  const id = useId()
   /* where focus goes after a tag's × removes the button it was on — see removeTag */
   const tagBox = useRef<HTMLInputElement>(null)
   const tags = ex.tags ?? []
@@ -618,8 +654,11 @@ function ExerciseEditModal({
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
         <div>
-          <span style={label}>Name</span>
+          <label style={label} htmlFor={`${id}-name`}>
+            Name
+          </label>
           <input
+            id={`${id}-name`}
             value={ex.name}
             autoFocus
             onFocus={(e) => e.target.select()}
@@ -632,8 +671,11 @@ function ExerciseEditModal({
         </div>
         <div style={{ display: 'flex', gap: '0.7rem' }}>
           <div style={{ flex: '0 0 6rem' }}>
-            <span style={label}>Multiplier</span>
+            <label style={label} htmlFor={`${id}-mult`}>
+              Multiplier
+            </label>
             <input
+              id={`${id}-mult`}
               type="number"
               value={ex.mult}
               onChange={(e) => onPatch({ mult: parseFloat(e.target.value) || 0 })}
@@ -641,8 +683,11 @@ function ExerciseEditModal({
             />
           </div>
           <div style={{ flex: 1 }}>
-            <span style={label}>Unit</span>
+            <label style={label} htmlFor={`${id}-unit`}>
+              Unit
+            </label>
             <input
+              id={`${id}-unit`}
               list="cz-log-units"
               value={ex.unit}
               placeholder="reps, min, mi…"
@@ -655,8 +700,11 @@ function ExerciseEditModal({
           Points = the value you log × the multiplier.
         </p>
         <div>
-          <span style={label}>Category (sets the dot color)</span>
+          <label style={label} htmlFor={`${id}-cat`}>
+            Category (sets the dot color)
+          </label>
           <select
+            id={`${id}-cat`}
             value={ex.cat ?? 'other'}
             onChange={(e) => onPatch({ cat: e.target.value })}
             style={field}
@@ -669,7 +717,9 @@ function ExerciseEditModal({
           </select>
         </div>
         <div>
-          <span style={label}>Tags</span>
+          <label style={label} htmlFor={`${id}-tags`}>
+            Tags
+          </label>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
             {tags.map((t) => (
               <span
@@ -711,6 +761,7 @@ function ExerciseEditModal({
               </span>
             ))}
             <input
+              id={`${id}-tags`}
               ref={tagBox}
               value={tagDraft}
               onChange={(e) => setTagDraft(e.target.value)}

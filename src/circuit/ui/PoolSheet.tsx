@@ -207,10 +207,15 @@ export function PoolSheet({
             <span className="muted" style={{ fontSize: '0.82rem' }}>
               What is it for?
             </span>
+            {/* ⚠️ NO `stopPropagation` ON THIS FIELD'S KEYS. It had one, carried over from the
+                pool's page-level composer, and this field is where focus starts: the dialog is
+                portalled to the body and hears Escape on window, so a key stopped here never
+                got there and Escape did nothing until focus left the name. No other field in
+                these dialogs stops its keys, and the page's own shortcuts (the arrows between
+                rooms, undo, ?) already skip a field being typed in. */}
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => e.stopPropagation()}
               placeholder="Friday film, lunch, board games…"
               autoFocus
             />

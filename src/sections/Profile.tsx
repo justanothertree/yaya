@@ -43,6 +43,7 @@ import { useRead } from '../lib/useRead'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
 import { useFriendRoster } from '../components/friendRoster'
 import { ProfileChallenge, ProfileChallengeButton } from '../lab/matches/ProfileChallenge'
+import { isBlockEmpty } from '../profile/blockEmpty'
 
 /**
  * A member's profile — the page behind every name on the site.
@@ -1448,6 +1449,13 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
     p.movies_rated === 0 && (p.is_me ? 'no ratings yet' : 'no ratings you can see'),
     !p.snake_best && (p.is_me ? 'no Snake score — go set one' : 'no Snake score'),
   ].filter((x): x is string => typeof x === 'string')
+  /**
+   * ⚠️ WHETHER THE PAGE ABOVE DRAWS ANYTHING, which the line below used to take for granted it
+   * did not. It said "Nothing on your page yet — no circuits yet, no ratings yet, no Snake score"
+   * under a page full of blocks: it counts three cards and nothing else, so a page of songs and
+   * drawings read as empty. The same question ProfileBlocksView asks before it draws a grid.
+   */
+  const pageDraws = blocks.some((b) => !isBlockEmpty(b))
 
   return (
     /**
@@ -2171,12 +2179,16 @@ export function Profile({ authed, username }: { authed: boolean; username?: stri
       {!previewing && nothingYet.length > 0 && (
         <p className="muted" style={{ margin: 0, fontSize: '0.88rem' }}>
           {p.is_me
-            ? 'Nothing on your page yet — '
+            ? pageDraws
+              ? 'Not on your page yet — '
+              : 'Nothing on your page yet — '
             : authed
               ? 'Nothing in common yet — '
               : /* ⚠️ in common WITH WHOM? Signed out the reader is not one of the two being
                    compared, so it just reads as a fault. */
-                'Nothing here yet — '}
+                pageDraws
+                ? 'Not here yet — '
+                : 'Nothing here yet — '}
           {nothingYet.join(', ')}.
         </p>
       )}

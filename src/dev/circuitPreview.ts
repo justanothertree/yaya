@@ -217,6 +217,8 @@ const client = {
       select: () => Promise.resolve(ok(select(table))),
       upsert: (row: Row) => Promise.resolve(upsert(table, row)),
       delete: () => deleting(table),
+      /* a review or a pool the board has never held (supabaseAdapter's saveNew), taken as above */
+      insert: (row: Row) => Promise.resolve(upsert(table, row)),
     }
   },
   rpc: (name: string, args: Record<string, unknown> = {}) => Promise.resolve(rpc(name, args)),

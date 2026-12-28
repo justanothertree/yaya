@@ -246,13 +246,16 @@ export function MessageLog({
           )
         })}
       </div>
-      {/* A button, and it says how many: it is the only sign that somebody spoke. role=status
-          so a screen reader hears it arrive without the focus being moved off what is being
-          read. */}
+      {/* A button, and it says how many: it is the only sign that somebody spoke.
+          ⚠️ AND IT IS ONLY A BUTTON. It carried role="status" so a screen reader would hear it
+          arrive, and that did the opposite twice over: the role REPLACES button, so it was read
+          as a status and nothing said it could be pressed; and a region that mounts with its
+          words already in it is often not announced at all — the first arrival, the one that
+          matters (Toast.tsx has the same lesson). So the saying is the line under it, which is
+          always here and only changes its words; the focus stays on what is being read. */}
       {unseen > 0 && (
         <button
           className="cz-chat-new"
-          role="status"
           onClick={() => {
             const el = logRef.current
             if (el) el.scrollTop = el.scrollHeight
@@ -261,6 +264,9 @@ export function MessageLog({
           ↓ {newMessagesLabel(unseen)}
         </button>
       )}
+      <p className="sr-only" role="status">
+        {unseen > 0 ? newMessagesLabel(unseen) : ''}
+      </p>
     </div>
   )
 }
