@@ -198,9 +198,8 @@ describe('the four slots in the minion guide', () => {
     expect(undo().disabled).toBe(false)
     fireEvent.click(undo())
     expect(rail()).toEqual(['Layer 1'])
-    /* the leg layer has gone and your hand has not moved, so it is on no layer at all: none is
-       filled, least of all Body */
-    expect(on()).toEqual([])
+    /* the leg layer has gone, so your hand is on the one under it, which is the body */
+    expect(on()).toEqual(['Body'])
   })
 
   /* ⚠️ deleting a body to draw it again is an ordinary thing to do, and it leaves a creature with

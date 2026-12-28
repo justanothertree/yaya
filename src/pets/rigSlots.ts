@@ -46,12 +46,22 @@ export type RigSlot = {
   here: boolean
 }
 
-/** every layer's kind, and which of them hold a stroke — one walk each, shared by both readers */
-function read(d: Drawing): { kinds: PartKind[]; inked: Set<number> } {
+/**
+ * Every layer's kind, and which of them hold a stroke — one walk each, shared by both readers.
+ *
+ * ⚠️ A GUIDE LAYER IS NO KIND AT ALL. Its place in the names is left empty (see splitGuides), and a
+ * layer with no name is a body, so the sketch you are tracing would be a second Body: pressing the
+ * slot again would put your hand on it and the guide would wait for a body there.
+ */
+function read(d: Drawing): { kinds: (PartKind | null)[]; inked: Set<number> } {
   /* ⚠️ `l ?? 0`: a stroke with no layer is on the bottom one, and that is every stroke drawn
      before layers existed. Compared directly, a whole creature reads as an empty page. */
   const inked = new Set(d.strokes.map((s) => s.l ?? 0))
-  return { kinds: Array.from({ length: layerCount(d) }, (_, i) => kindOf(d, i)), inked }
+  const traced = new Set(d.guide?.layers)
+  const kinds = Array.from({ length: layerCount(d) }, (_, i) =>
+    traced.has(i) ? null : kindOf(d, i),
+  )
+  return { kinds, inked }
 }
 
 /** The four slots as the drawing stands — always four, always in SLOTS order. */
@@ -63,8 +73,8 @@ export function rigSlots(d: Drawing, layer: number): RigSlot[] {
       ...slot,
       inked: mine.filter((i) => inked.has(i)),
       empty: mine.filter((i) => !inked.has(i)),
-      /* ⚠️ off the list just read, never kindOf(d, layer): Undo takes a layer away and leaves
-         your hand on its number, and kindOf calls a layer that is not there a body */
+      /* ⚠️ off the list just read, never kindOf(d, layer), which calls a layer that is not there a
+         body, and a guide layer too */
       here: kinds[layer] === slot.kind,
     }
   })

@@ -517,6 +517,42 @@ describe('what a pick must not do', () => {
   })
 })
 
+describe('a starter on a page that was marked up before it was emptied', () => {
+  it('is all in the picture, whatever layer was a guide, and Undo gives the mark back', async () => {
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Guide layer' }))
+    await settle()
+    expect(onThePage().guide?.layers).toEqual([0])
+    pick('Crystal Tree')
+    await settle()
+    const tree = STARTERS.find((s) => s.label === 'Crystal Tree')!
+    expect(onThePage().guide).toBeUndefined()
+    expect(onThePage().strokes).toHaveLength(tree.art.strokes.length)
+
+    undo()
+    await settle()
+    expect([onThePage().strokes, onThePage().guide?.layers]).toEqual([[], [0]])
+  })
+
+  it('is on the first frame of a reel that has none of its own', async () => {
+    const c = await open()
+    draw(c)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: '🎬 Frames' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ Blank frame' }))
+    await settle()
+    const at = () => c.querySelector('.paint-frame-at')?.textContent
+    expect(at()).toBe('2 / 2')
+    undo()
+    undo()
+    await settle()
+    expect(onThePage().strokes).toEqual([])
+    pick('Crystal Tree')
+    await settle()
+    expect(at()).toBe('1 / 1')
+  })
+})
+
 describe('hiding the strip', () => {
   it('is remembered, and one small button brings it back', async () => {
     await open()

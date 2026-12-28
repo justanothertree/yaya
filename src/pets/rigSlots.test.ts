@@ -140,6 +140,31 @@ describe('pressing a slot', () => {
     expect(slot(upper, 0, 'leg')).toMatchObject({ inked: [4], empty: [1] })
   })
 
+  /* the page of somebody tracing: the sketch under the creature, and one more over it. splitGuides
+     leaves the lower one's place in the names empty and takes the top one's away */
+  it('never counts a guide layer as a part, or lands on one', () => {
+    const traced: Drawing = {
+      ...creature,
+      layers: ['', 'body', 'Head'],
+      acts: undefined,
+      strokes: [ink(1, 0.4)],
+      guide: {
+        layers: [0, 3],
+        names: ['sketch', 'head'],
+        strokes: [ink(undefined, 0.2), ink(3, 0.5)],
+      },
+    }
+    expect([slot(traced, 1, 'body').inked, slot(traced, 1, 'body').empty]).toEqual([[1], []])
+    expect([slot(traced, 1, 'head').inked, slot(traced, 1, 'head').empty]).toEqual([[], [2]])
+    /* pressed again it stays on the only body there is */
+    expect(slotTarget(traced, 'body', 1)).toEqual({ go: 1, inked: true, name: 'body' })
+    expect(rigSlots(traced, 0).some((x) => x.here)).toBe(false)
+    /* and with nothing but the sketch there is a body still to make */
+    expect(slotTarget({ ...traced, layers: undefined, strokes: [] }, 'body', 0)).toEqual({
+      add: 'body',
+    })
+  })
+
   it('makes one when there is none, and then finds the one it made', () => {
     const plain: Drawing = {
       ...creature,
