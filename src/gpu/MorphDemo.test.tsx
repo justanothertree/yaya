@@ -431,9 +431,9 @@ describe('the pads', () => {
     expect(marks(a)).toHaveLength(128)
   })
 
-  /* a browser with WebGPU that will not hand this machine a GPU is no nearer a stage than one
-     without it, and is told the same */
-  it('says the looks cannot be shown where the browser has WebGPU but no GPU for it', async () => {
+  /* a browser with WebGPU may hand over a GPU the second time it is asked: right after one is lost
+     there may be none until its GPU process is back, which is what the veil's Try again is for */
+  it('says the looks wait where the browser has WebGPU but handed over no GPU', async () => {
     Object.defineProperty(navigator, 'gpu', {
       configurable: true,
       value: { requestAdapter: async () => null },
@@ -442,10 +442,11 @@ describe('the pads', () => {
       open()
       expect(await screen.findByText(/would not hand over a GPU/)).toBeTruthy()
       const soft = button('Soft')
+      expect(button('Try again')).toBeTruthy()
       /* the room hears of the stage's phase a render after the stage shows it */
       await waitFor(() => expect(soft.disabled).toBe(true))
       expect(document.getElementById(soft.getAttribute('aria-describedby')!)?.textContent).toMatch(
-        /^The looks are for the stage, which this browser cannot show/,
+        /^A look is how the stage draws, so it waits for the stage/,
       )
     } finally {
       delete (navigator as { gpu?: unknown }).gpu

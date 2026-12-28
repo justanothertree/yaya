@@ -5565,10 +5565,11 @@ call Soft "Glow".
 
 **80i.** With no WebGPU, or a stage that failed or was lost, the four switches stay on screen, off,
 and a sentence under the row of Easing and Filmstrip says why, worded by why there is no stage.
-Where the browser has no WebGPU, or has it and will not hand this machine a GPU, no stage is coming:
-"The looks are for the stage, which this browser cannot show; the filmstrip and the export draw
-plain ink." Where the stage failed or was lost, Try again can bring it back: "A look is how the
-stage draws, so it waits for the stage; the filmstrip and the export draw plain ink." Until a review
+Where the browser has no WebGPU, no stage is coming: "The looks are for the stage, which this browser
+cannot show; the filmstrip and the export draw plain ink." Where the stage failed or was lost, or the
+browser handed over no GPU (since 81, whose notice for that has a Try again too), it can come back: "A
+look is how the stage draws, so it waits for the stage; the filmstrip and the export draw plain ink."
+Until a review
 on 22 Dec 2026 the second was said in every case, so a browser without WebGPU was promised a stage
 beside a notice telling it to open the page somewhere else, and "one look of their own" never said
 which. Each sentence starts by naming the looks, because at 375 px the row wraps and it lands under
@@ -5648,8 +5649,8 @@ An audit of every toy in the Lab at `177d306c`: 133 toys, of which 68 draw on `L
 (WebGPU), 26 on `CanvasStage` (2D) and 39 on neither, plus `GpuLab` that hosts them. It asked what
 each toy does with a device it loses, a canvas that changes size or density, a room that is still,
 a tab that is hidden, a throw, a 320 px screen, and anything it starts and does not stop. The fixes
-are integrated on the local branch `claude/lab-gpu-audit`; nothing here is live, and the
-**product calls at the end (81a–81y) each took the conservative default** and wait for Evan.
+were built on `claude/lab-gpu-audit` (PR 591). The **product calls at the end (81a–81y) each took the
+conservative default** and wait for Evan.
 
 ### How it was audited
 
@@ -6019,6 +6020,14 @@ or it is the one patch in forty that bursts anyway. Clear or Scatter recovers it
 than about 2.5 × (4 × seed)² cells (21,000 for Drifters; a 1440 room has 65,000) already asks for
 three or more at arm's length, and the nearer rule applies only if fewer than three fit.
 
+That was before 83 shortened a phone's stage. A 320 × 640 phone's field is 90 × 108 cells now, where
+the first two patches at arm's length mostly stand so that no third fits, though three rim to rim
+would. So Drifters, when that happens, have all three placed again, rim to rim from the first.
+Counted on the CPU over 200 steps, 400 seeded Drifters fields each way at that size (28 Dec 2026):
+81 came out empty before and 41 after, against 48 of 400 on the old 90 × 131, and 1 burst before and
+3 after. Not Cogs: three of theirs that close burst in 82 of 300 fields, against 8 with two, which is
+worse than the few that come out empty (11 of 300). A 360 px phone still takes three as above.
+
 On the GPU (headless Chromium, SwiftShader) the engine agreed with the CPU step to **4.8e-7 after
 one step and 2.8e-6 after ten**. That was Cogs on a 183 × 156 field from a known state, with one
 patch straddling the corner and a blob across the left edge. One press of Step made exactly one
@@ -6038,7 +6047,8 @@ recovers it.
 **82d.** The field's size comes from the canvas when the toy starts: a cell every 3 CSS px, at
 most 65,536 cells. A resize (a phone turning) stretches the same cells over the new box instead
 of making a new field, which would throw away every creature somebody grew. The cost is
-oblong cells until the toy is reopened. Life makes a new board on resize; Growth stretches.
+oblong cells until the toy is reopened. Life makes a new board on resize. Growth carries its dish
+across a cell for a cell (81n), which Lenia could do too: that is the alternative here.
 
 **82e.** A field grown under one rule is only noise to another. It mostly dies within a second or
 bursts, and either way it says nothing about the species just picked. So choosing a species clears
@@ -6164,7 +6174,8 @@ Defaults taken, each easy to change:
 - **83f. In a call on a phone, more of a toy's controls start under the dock**, as they do on `main`,
   and have to be scrolled to. Making the stage smaller while a call is on would clear some of
   them, but it would start about fifteen toys again each time the dock changed. The other way is
-  to teach those fifteen to keep their picture through a resize.
+  to teach those fifteen to keep their picture through a resize, which 81 has since done for
+  Marbling, Growth, Kaleidoscope and Lightning.
 
 Needs a look on a real phone, and in Firefox and Safari: the stage is sized from `svh`, and the
 scroll on arrival is corrected while the page is still loading. Only Chromium was measured. A

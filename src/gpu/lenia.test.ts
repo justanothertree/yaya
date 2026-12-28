@@ -362,14 +362,22 @@ describe('Scatter', () => {
     // about half of all patches die (§82c), so two at arm's length left a phone's field empty
     // now and then; three fit if they may come as close as rim to rim
     const s = SPECIES.drifters
-    for (let k = 1; k <= 20; k++) {
-      const dabs = scatterDabs(90, 131, s, lcg(k))
-      expect(dabs.length).toBeGreaterThanOrEqual(3)
-      for (const a of dabs)
-        for (const b of dabs)
-          if (a !== b)
-            expect(torusGap([a.x, a.y], [b.x, b.y], 90, 131)).toBeGreaterThanOrEqual(2 * s.seed)
-    }
+    // a 360×800 phone, and the shortest of the 320 px wide ones, where two at arm's length mostly
+    // leave no room for a third
+    for (const [cols, rows] of [
+      [103, 141],
+      [90, 108],
+    ])
+      for (let k = 1; k <= 20; k++) {
+        const dabs = scatterDabs(cols, rows, s, lcg(k))
+        expect(dabs.length).toBeGreaterThanOrEqual(3)
+        for (const a of dabs)
+          for (const b of dabs)
+            if (a !== b)
+              expect(torusGap([a.x, a.y], [b.x, b.y], cols, rows)).toBeGreaterThanOrEqual(
+                2 * s.seed,
+              )
+      }
   })
 
   it('still plants something on a phone’s field and on the smallest field there is', () => {

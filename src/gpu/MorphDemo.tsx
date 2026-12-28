@@ -212,12 +212,13 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
 
   const live = phase.kind === 'running'
   /**
-   * ⚠️ AND NOT FROM LabStage'S OWN RESIZE EITHER, once the stage has failed or been lost. Its
-   * ResizeObserver asks for a frame whenever the box changes, without asking whether the veil is
-   * up — so a window resized behind "Something went wrong" submitted one more frame to the broken
-   * device (measured in the review, headless Chromium, 22 Dec 2026). Set as the phase arrives,
-   * not on the render after it. ⚠️ NOT "ONLY WHILE RUNNING": LabStage draws the first frame
-   * before it says 'running', and that frame is the one a paused stage shows.
+   * ⚠️ AND NOT WHEN LabStage ASKS, once the stage has failed or been lost. Its ResizeObserver used
+   * to ask for a frame without asking whether the veil was up, so a window resized behind
+   * "Something went wrong" submitted one more frame to the broken device (measured in the review,
+   * headless Chromium, 22 Dec 2026). It refuses that itself since the Lab's audit (OPEN-DECISIONS
+   * 81), and this is a second lock. Set as the phase arrives, not on the render after it.
+   * ⚠️ NOT "ONLY WHILE RUNNING": LabStage draws the first frame before it says 'running', and that
+   * frame is the one a paused stage shows.
    */
   const broken = useRef(false)
   const onPhase = useCallback((p: Phase) => {
@@ -229,8 +230,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
    * The stage follows the drawings, the frame, the style, the tint and the look; the engine draws
    * only if one moved.
    *
-   * ⚠️ ONLY WHILE THE STAGE IS RUNNING. This draws from React, outside LabStage's loop, and
-   * LabStage keeps its "stop feeding a broken device" promise only in that loop — so when the
+   * ⚠️ ONLY WHILE THE STAGE IS RUNNING. This draws from React, and LabStage keeps its "stop
+   * feeding a broken device" promise only for the frames it asks for itself — so when the
    * device reported an error, the veil went up and this went on submitting a frame every time the
    * playhead moved, twelve a second. When the error was the morph's own frame, each of those
    * raised it again: 36 submits and 72 errors in the three seconds after the veil (headless
@@ -647,13 +648,13 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
           Filmstrip
         </button>
         {/* at the row's end, so its controls stay together on a wide screen. ⚠️ WORDED BY WHY
-            THERE IS NO STAGE: a browser without WebGPU, or with no GPU to give it, will never
-            show one, and "waits for the stage" promised one beside a notice saying to open the
-            page somewhere else; a stage that failed or was lost can come back with Try again.
+            THERE IS NO STAGE: a browser without WebGPU will never show one, and "waits for the
+            stage" promised one beside a notice saying to open the page somewhere else; every other
+            veil has a Try again, and the stage can come back: failed, lost, or no GPU handed over.
             Each sentence names the looks first, since at 375 it wraps to under Filmstrip (80i) */}
         {noGpu && (
           <span className="muted morph-why" id="morph-look-why">
-            {phase.kind === 'no-webgpu' || phase.kind === 'no-adapter'
+            {phase.kind === 'no-webgpu'
               ? 'The looks are for the stage, which this browser cannot show; the filmstrip and the export draw plain ink.'
               : 'A look is how the stage draws, so it waits for the stage; the filmstrip and the export draw plain ink.'}
           </span>
