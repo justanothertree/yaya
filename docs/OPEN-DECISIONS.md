@@ -6020,6 +6020,14 @@ or it is the one patch in forty that bursts anyway. Clear or Scatter recovers it
 than about 2.5 × (4 × seed)² cells (21,000 for Drifters; a 1440 room has 65,000) already asks for
 three or more at arm's length, and the nearer rule applies only if fewer than three fit.
 
+That was before 83 shortened a phone's stage. A 320 × 640 phone's field is 90 × 108 cells now, where
+the first two patches at arm's length mostly stand so that no third fits, though three rim to rim
+would. So Drifters, when that happens, have all three placed again, rim to rim from the first.
+Counted on the CPU over 200 steps, 400 seeded Drifters fields each way at that size (28 Dec 2026):
+81 came out empty before and 41 after, against 48 of 400 on the old 90 × 131, and 1 burst before and
+3 after. Not Cogs: three of theirs that close burst in 82 of 300 fields, against 8 with two, which is
+worse than the few that come out empty (11 of 300). A 360 px phone still takes three as above.
+
 On the GPU (headless Chromium, SwiftShader) the engine agreed with the CPU step to **4.8e-7 after
 one step and 2.8e-6 after ten**. That was Cogs on a 183 × 156 field from a known state, with one
 patch straddling the corner and a blob across the left edge. One press of Step made exactly one
@@ -6166,7 +6174,8 @@ Defaults taken, each easy to change:
 - **83f. In a call on a phone, more of a toy's controls start under the dock**, as they do on `main`,
   and have to be scrolled to. Making the stage smaller while a call is on would clear some of
   them, but it would start about fifteen toys again each time the dock changed. The other way is
-  to teach those fifteen to keep their picture through a resize.
+  to teach those fifteen to keep their picture through a resize, which 81 has since done for
+  Marbling, Growth, Kaleidoscope and Lightning.
 
 Needs a look on a real phone, and in Firefox and Safari: the stage is sized from `svh`, and the
 scroll on arrival is corrected while the page is still loading. Only Chromium was measured. A

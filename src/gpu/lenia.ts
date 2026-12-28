@@ -181,6 +181,8 @@ export type Species = {
    * without bursting. Measured, not derived: see section 82 of docs/OPEN-DECISIONS.md.
    */
   seed: number
+  /** three patches rim to rim hatch more often than two apart, and seldom burst (§82c) */
+  packs?: true
 }
 
 /**
@@ -197,6 +199,7 @@ export const SPECIES = {
     mu: 0.13,
     sigma: 0.0117,
     seed: 23,
+    packs: true,
   },
   cogs: {
     name: 'Cogs',
@@ -360,13 +363,14 @@ export function torusGap(
  * one for every (4 × seed)² cells — kept far enough apart that no cell of one patch feels
  * another, so two patches hatch as two creatures rather than one tangle.
  *
- * ⚠️ NEVER FEWER THAN THREE WHERE THREE FIT. About half of all patches die (docs/OPEN-DECISIONS.md
- * §82c), and a phone's 90 × 131 field holds only two at arm's length: on the CPU, 1 in 16 of those
- * fields came out empty, and a review saw 1 in 6 on the GPU, with the hint promising creatures. So
- * a field that took fewer than three takes the rest closer, as near as rim to rim, which still
- * never lays one patch over another. Measured again with three, no field came out empty (16 of
- * Drifters, 12 of Cogs, 8 of Knots) and one Cogs field burst; §82c has the table. A field too
- * small for even that takes what fits.
+ * ⚠️ THREE WHERE THREE FIT. About half of all patches die (docs/OPEN-DECISIONS.md §82c), and a
+ * phone's field holds only two at arm's length: a review saw 1 in 6 of them hatch nothing, with the
+ * hint promising creatures. So a field that took fewer than three takes the rest closer, as near as
+ * rim to rim, which still never lays one patch over another.
+ * On the smallest phones, 90 × 108 cells since a phone's stage was shortened (§83), the first two at
+ * arm's length mostly stand where no third fits, though three would: then a species that `packs`
+ * has all three placed again, rim to rim from the first. Not Cogs, whose three burst far more often
+ * than its two come to nothing. A field too small for even that takes what fits.
  */
 export function scatterDabs(
   cols: number,
@@ -387,6 +391,10 @@ export function scatterDabs(
     2 * s.seed + s.R,
   )
   if (out.length < 3) place(3, 2 * s.seed)
+  for (let go = 0; s.packs && out.length < 3 && go < 20; go++) {
+    out.length = 0
+    place(3, 2 * s.seed)
+  }
   return out
 }
 

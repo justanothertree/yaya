@@ -37,9 +37,9 @@ describe('the lab measures a phone between its bars', () => {
     expect(code(labCss).match(/\* var\(--lab-vh, 1vh\)/g)?.length).toBeGreaterThan(20)
   })
 
-  /* ⚠️ A NUMBER ON PURPOSE. About fifteen toys start again when their stage changes size, so a size may
-     hang on nothing that moves while somebody is playing: the call dock did, and a friend pressing
-     Share wiped the drawing */
+  /* ⚠️ A NUMBER ON PURPOSE. Some toys start again when their stage changes size (Life gets a new
+     board), so a size may hang on nothing that moves while somebody is playing: the call dock did,
+     and a friend pressing Share wiped the drawing */
   it('takes the two bars off as a number, not as the heights the site publishes', () => {
     const units = [...code(labCss).matchAll(/--lab-vh\s*:\s*([^;]+);/g)].map((m) => m[1])
     expect(units).toEqual(['1vh', 'calc((100svh - 114px) / 100)'])
