@@ -432,14 +432,17 @@ describe('what the dock floats over', () => {
 
   it('leaves back to top and the corner pet where they were outside a call', () => {
     /* back to top: 84 px over a phone's bottom bar below 820, 14 px from the edge from there up;
-       the pet: 0.6rem over the bottom guard */
+       the pet: 0.6rem over the bottom guard.
+       ⚠️ EACH ASKED ALONE (21 Dec 2026): while Back to top shows, the pet stands one gap above it
+       rather than on it (Gemini found it covering the button) — see src/pets/cornerLayout.test.ts.
+       This asks where each one's own corner is, so the other is taken away before it is asked. */
     const was = { 375: [84, 60 + 9.6], 820: [14, 9.6], 1440: [14, 9.6] }
     for (const width of [375, 820, 1440] as const) {
       tokens(width, null)
       corner.forEach(([name, tag, className], i) => {
-        expect(px(getComputedStyle(el(tag, className)).bottom), `${name} at ${width}`).toBe(
-          was[width][i],
-        )
+        const one = el(tag, className)
+        expect(px(getComputedStyle(one).bottom), `${name} at ${width}`).toBe(was[width][i])
+        one.remove()
       })
     }
   })

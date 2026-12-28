@@ -1,5 +1,6 @@
 import { GifEncoder } from './gif'
 import { frameCount, paintDrawing, type Drawing } from './strokes'
+import { gifDelays, morphPicture, MORPH_MOST, type MorphKeys, type MorphStep } from './tween'
 
 /**
  * A drawing, as a file you can send somebody.
@@ -24,7 +25,7 @@ import { frameCount, paintDrawing, type Drawing } from './strokes'
 
 /** Height from a width — Drawing.ratio is width over height, and reading it the other way round
     has been a bug here twice. @see Drawing.ratio */
-export const sizeOf = (d: Drawing, width: number) => {
+export const sizeOf = (d: Pick<Drawing, 'ratio'>, width: number) => {
   const wh = d.ratio > 0.05 && d.ratio < 20 ? d.ratio : 1
   return { w: Math.max(8, Math.round(width)), h: Math.max(8, Math.round(width / wh)) }
 }
@@ -47,6 +48,22 @@ export const MOTION_WIDTHS: Array<[string, number]> = [
   ['Big', 640],
 ]
 
+/**
+ * What a morph GIF may ask the encoder to hold, in bytes.
+ *
+ * ⚠️ HEIGHT DECIDES IT, NOT THE PICTURE COUNT ALONE. GifEncoder keeps every picture that differs
+ * from the last as two bytes a pixel until it finishes, and in a morph nearly every picture
+ * differs. 120 pictures at Big is 46MB on wide paper, 98MB on square and 175MB on Phone 9:16 —
+ * and a Free drawing made on a tall phone is taller still. 96MiB is the frames GIF's own worst
+ * case (60 frames, Big, 9:16, 87MB) with a little room, so a morph asks no more of a phone than
+ * the export beside it already does. Past it, the studio asks for a smaller size.
+ */
+export const MORPH_GIF_BYTES = 96 * 1024 * 1024
+export const morphGifBytes = (ratio: number, width: number, pictures: number) => {
+  const { w, h } = sizeOf({ ratio }, width)
+  return w * h * 2 * pictures
+}
+
 function surface(d: Drawing, width: number, opaque: boolean) {
   const { w, h } = sizeOf(d, width)
   const c = document.createElement('canvas')
@@ -63,18 +80,25 @@ function surface(d: Drawing, width: number, opaque: boolean) {
  * a background painted into the picture would be rubbed out along with the paint. So every
  * renderer has to lay it down itself, and this is the only place that decides what "no paper"
  * means for a file: transparent in a PNG, and white in a GIF, which cannot do both.
+ *
+ * ⚠️ AND IT IS LAID AFTER THE PICTURE, UNDERNEATH IT. It used to go down first — and paintDrawing
+ * begins by clearing the canvas, so the paper was wiped before a stroke was drawn. Every GIF this
+ * room ever exported came out on BLACK (the encoder ignores alpha, and cleared is 0,0,0,0) and
+ * every PNG lost its paper colour; measured on 22 Dec 2026, a red-papered drawing's corner pixel
+ * read [0,0,0,255] in the GIF and [0,0,0,0] in the PNG. `destination-over` paints only where the
+ * picture is not, which is also exactly what an eraser has left: rubbed-out paint shows paper.
  */
 function paper(
   ctx: CanvasRenderingContext2D,
-  d: Drawing,
+  d: Pick<Drawing, 'bg'>,
   w: number,
   h: number,
   fallback: string | null,
 ) {
-  ctx.clearRect(0, 0, w, h)
   const fill = d.bg ?? fallback
   if (!fill) return
   ctx.save()
+  ctx.globalCompositeOperation = 'destination-over'
   ctx.fillStyle = fill
   ctx.fillRect(0, 0, w, h)
   ctx.restore()
@@ -84,10 +108,10 @@ function paper(
 export async function stillOf(d: Drawing, width: number): Promise<Blob | null> {
   const s = surface(d, width, false)
   if (!s) return null
-  paper(s.ctx, d, s.w, s.h, null)
   /* the last frame of an animation is not "the picture" — the first is what it is a picture OF,
      and is what its thumbnail shows everywhere else on the site */
   paintDrawing(s.ctx, d, s.w, s.h, { frame: 0 })
+  paper(s.ctx, d, s.w, s.h, null)
   return new Promise((done) => s.c.toBlob((b) => done(b), 'image/png'))
 }
 
@@ -205,9 +229,6 @@ export async function motionGifOf(
   const enc = new GifEncoder(w, h)
 
   for (let i = 0; i < plan.steps; i++) {
-    /* ⚠️ Opaque, always. GIF's one transparent index means "leave what was underneath", which
-       cannot express an eraser — and a picture being drawn is the one thing that erases. */
-    paper(ctx, d, w, h, '#ffffff')
     if (plan.kind === 'frames') {
       paintDrawing(ctx, d, w, h, { frame: i })
     } else {
@@ -215,6 +236,9 @@ export async function motionGifOf(
       const k = Math.max(1, Math.round(((i + 1) * d.strokes.length) / plan.steps))
       paintDrawing(ctx, { ...d, strokes: d.strokes.slice(0, k) }, w, h)
     }
+    /* ⚠️ Opaque, always. GIF's one transparent index means "leave what was underneath", which
+       cannot express an eraser — and a picture being drawn is the one thing that erases. */
+    paper(ctx, d, w, h, '#ffffff')
     const last = i === plan.steps - 1
     enc.add(
       ctx.getImageData(0, 0, w, h).data,
@@ -224,6 +248,50 @@ export async function motionGifOf(
     await new Promise((r) => setTimeout(r, 0))
   }
 
+  const bytes = enc.finish()
+  return bytes.length ? new Blob([bytes], { type: 'image/gif' }) : null
+}
+
+/**
+ * A morph as an animated GIF — every picture tweenStrokes makes, in the order it plays.
+ *
+ * ⚠️ THE SAME PAPER, PAINTER AND YIELD AS motionGifOf, so a morph's file and a drawing's frames
+ * file can never disagree about what a picture looks like. The only differences are where each
+ * picture's strokes come from and that the delays are carried (see gifDelays), because a morph is
+ * usually played at a speed 100 does not divide by.
+ *
+ * ⚠️ AND IT REFUSES MORE THAN MORPH_MOST PICTURES rather than thinning them. Thinning would drop
+ * in-betweens without saying so; the studio says how many there are and what the most is.
+ *
+ * ⚠️ A "ONCE" STILL LOOPS, because every viewer and chat app loops a GIF whatever the file asks
+ * for — so its last picture is held for HOLD, as a replay's is, and the end reads as an ending
+ * rather than a cut back to the start. A loop or a ping-pong has no end to hold.
+ */
+export async function morphGifOf(
+  base: Pick<Drawing, 'ratio' | 'bg' | 'name'>,
+  keys: MorphKeys,
+  steps: MorphStep[],
+  how: { eased: boolean; width: number; fps: number; once: boolean },
+  onStep?: Progress,
+): Promise<Blob | null> {
+  const { eased, width, fps, once } = how
+  if (!steps.length || steps.length > MORPH_MOST) return null
+  if (morphGifBytes(base.ratio, width, steps.length) > MORPH_GIF_BYTES) return null
+  const first = morphPicture(base, keys, steps[0], eased)
+  const s = surface(first, width, true)
+  if (!s) return null
+  const { ctx, w, h } = s
+  const enc = new GifEncoder(w, h)
+  const delays = gifDelays(steps.length, fps)
+  for (let i = 0; i < steps.length; i++) {
+    const d = i === 0 ? first : morphPicture(base, keys, steps[i], eased)
+    paintDrawing(ctx, d, w, h)
+    paper(ctx, d, w, h, '#ffffff')
+    const end = once && i === steps.length - 1 ? HOLD : 0
+    enc.add(ctx.getImageData(0, 0, w, h).data, delays[i] + end)
+    onStep?.(i + 1, steps.length)
+    await new Promise((r) => setTimeout(r, 0))
+  }
   const bytes = enc.finish()
   return bytes.length ? new Blob([bytes], { type: 'image/gif' }) : null
 }

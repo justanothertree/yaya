@@ -30,6 +30,7 @@ import { OWNER_RETRY_MS, makeParkHosts, ownerOfRoom } from './lib/parkHost.mjs'
 import { stampOfServer } from './lib/buildStamp.mjs'
 /* the largest frame read from a client, and why it is that size — see the header of that file */
 import { MAX_MSG_BYTES } from './lib/frameCap.mjs'
+import { forgetRoom } from './lib/forgetRoom.mjs'
 /* every decision about a Lab table room — see the header of that file, and the note under isBout */
 import {
   LAB,
@@ -1973,7 +1974,7 @@ wss.on('connection', (ws, req) => {
     /* windows that are spent, which this account's is not if it sent anything this second */
     if (st?.vouched) forgetSpent(labPersonTimes, Date.now())
     if (room.clients.size === 0) {
-      if (rooms.get(roomId) === room) rooms.delete(roomId)
+      forgetRoom(rooms, roomId, room)
       return
     }
     for (const frame of leaveFrames(id, !!st?.vouched)) broadcastVouched(room, frame)
@@ -3348,7 +3349,8 @@ wss.on('connection', (ws, req) => {
       // then delete — otherwise the async finalize races the delete and loses.
       const r = room.round
       if (r && r.active && !r.finalized && !r.finalizing) {
-        void tryFinalize(room, joinedRoomId).finally(() => rooms.delete(joinedRoomId))
+        /* ⚠️ AFTER AN AWAIT, SO BY IDENTITY AND NOT BY NAME — see forgetRoom (#536) */
+        void tryFinalize(room, joinedRoomId).finally(() => forgetRoom(rooms, joinedRoomId, room))
       } else {
         rooms.delete(joinedRoomId)
       }

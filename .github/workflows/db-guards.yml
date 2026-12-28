@@ -4,7 +4,9 @@ name: db guards
 # supabase/tests/lab-nudge-guards.sql, then the profile page version checks and race, then the chat
 # songs checks, then the phone alerts checks, then the cron log trim checks, then the Lounge presence
 # id checks, then the map compare-and-swap checks and race, then the library body size checks, then
-# the database speed tidy-up checks, against a throwaway local database on every push.
+# the database speed tidy-up checks, then the Chronicle branch checks, then the Snake name-in-any-case
+# checks, then the Circuit hex-colour checks, then the new review and new pool checks, against a
+# throwaway local database on every push.
 #
 # ⚠️ NO PRODUCTION CREDENTIALS ARE USED OR WANTED HERE. The database this builds is created by
 # `supabase start`, lives for the length of the job and is thrown away. Giving Actions a
@@ -508,8 +510,9 @@ jobs:
           for f in $(ls supabase/migrations/2*.sql | sort); do
             v=$(basename "$f" | cut -d_ -f1)
             if [ "$v" \< "20261104171729" ]; then continue; fi
-            # everything production had BEFORE this migration: the steps below apply it themselves
-            if [ "$f" = "$D" ]; then continue; fi
+            # everything production had BEFORE this migration: the steps below apply it themselves,
+            # and nothing after it, since everything after it needs it first
+            if [ ! "$v" \< "20261220065946" ]; then continue; fi
             if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$f" > /tmp/m.out 2>&1; then ok=$((ok+1)); else failed="$failed $(basename "$f")"; fi
           done
           echo "replayed $ok migrations after the dump; could not replay:${failed:- none}"
@@ -632,6 +635,224 @@ jobs:
             echo "::error title=The rollback is not a way back::see above"; exit 1
           fi
           echo "rolled back: the readers are production's again, and nothing the draft made is left"
+
+      # ✅ APPLIED 27 Dec 2026 as 20261227233733_a_name_in_any_case: a Snake name in any case
+      # (docs/applied/2026-12-21-a-name-in-any-case.DRAFT.sql, OPEN-DECISIONS §36a). citext's `=` lives
+      # in `extensions`, so under a pinned `public` search path submit_score compared names
+      # case-sensitively against a case-insensitive unique index — an HTTP 400 for a name differing
+      # only in case from a registered one — and rename_my_handle could not find the type at all.
+      # ⚠️ `db reset` builds from the 4 Nov dump, which holds both
+      # functions as production had them until then, and the step above replays nothing newer than
+      # its own migration, so the functions as they WERE are asked first and the test must go red
+      # for its own reason. Then the migration runs and it must pass. Then wrong versions made from
+      # it inside the test's transaction, each of which must go red for its own
+      # reason (a replace that changed nothing fails the step). Then the rollback, which must give
+      # back both functions byte for byte.
+      - name: Run the Snake name-in-any-case checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          D=supabase/migrations/20261227233733_a_name_in_any_case.sql
+          R=docs/2026-12-21-a-name-in-any-case.ROLLBACK.sql
+          T=supabase/tests/a-name-in-any-case.sql
+          SS="'public.submit_score(text,integer,text,integer,integer,timestamptz)'::regprocedure"
+          RN="'public.rename_my_handle(text)'::regprocedure"
+          md5s() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select md5(pg_get_functiondef($SS)) || ' ' || md5(pg_get_functiondef($RN))"; }
+          before="$(md5s)"
+
+          # 1. today's functions: red, and for this file's reason
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T" > /tmp/nc.out 2>&1; then
+            echo "::error::the name-in-any-case test passed today's functions, so it cannot see the bug"; exit 1
+          fi
+          if ! grep -q 'A NAME IN ANY CASE FAILED' /tmp/nc.out; then
+            echo "::error::today's functions went red, but not for that:"; cat /tmp/nc.out; exit 1
+          fi
+          echo "RED as it should be: today's functions"; grep -h -A16 'A NAME IN ANY CASE FAILED' /tmp/nc.out | head -18
+
+          # 2. the draft: green
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T"
+
+          # 3. wrong versions of the draft, each made inside the transaction the test rolls back
+          for wrong in text-compare no-guard rename-bare; do
+            case "$wrong" in
+              text-compare) fn="$SS"; from="'operator(extensions.=) v_name::extensions.citext'"; to="'= v_name::extensions.citext'" ;;
+              no-guard)     fn="$SS"; from="E'  if v_player_id is null then\\n    return null;\\n  end if;\\n\\n'"; to="''" ;;
+              rename-bare)  fn="$RN"; from="'set player_name = v_new::extensions.citext'"; to="'set player_name = v_new::citext'" ;;
+            esac
+            sql="do \$w\$ declare v text := pg_get_functiondef($fn); w text; begin w := replace(v, $from, $to); if w = v then raise exception 'NAME CASE PERTURBATION CHANGED NOTHING'; end if; execute w; end \$w\$;"
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f "$T" > /tmp/nw.out 2>&1; then
+              echo "::error::the name-in-any-case test passed a wrong version: $wrong"; exit 1
+            fi
+            if ! grep -q 'A NAME IN ANY CASE FAILED' /tmp/nw.out; then
+              echo "::error::the wrong version '$wrong' went red for some other reason:"; cat /tmp/nw.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -h -A6 'A NAME IN ANY CASE FAILED' /tmp/nw.out | head -8
+          done
+          if [ "$(md5s)" = "$before" ]; then
+            echo "::error::the draft is not in place after the wrong versions rolled back"; exit 1
+          fi
+
+          # 4. the rollback gives back both functions, byte for byte
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$R"
+          after="$(md5s)"
+          if [ "$after" != "$before" ]; then
+            echo "before: $before"; echo "after:  $after"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          echo "rolled back: submit_score and rename_my_handle are today's again"
+
+      # ✅ APPLIED 27 Dec 2026 as 20261227235711_a_colour_is_a_hex_colour: a person's colour is a hex
+      # colour (docs/applied/2026-12-22-a-colour-is-a-hex-colour.DRAFT.sql, OPEN-DECISIONS §62). The
+      # column is plain text that is drawn as a style, and the owner of a person could write any
+      # string into it, `url(https://…)` included. The migration puts a CHECK on the table,
+      # admitting exactly what the client's own rule admits (safeColor): one file of strings,
+      # hex-colour-cases.json, is put to the table here and to safeColor in vitest, so neither can
+      # drift alone. ⚠️ The table as it WAS is asked first and the test must go red for its own
+      # reason. Then the migration runs and the test must pass, and it runs AGAIN, which must refuse
+      # rather than pass quietly. Then wrong rules put in its place inside the test's transaction,
+      # each of which must go red for its own reason (a swap that changed nothing fails the step).
+      # Then the rollback, which must leave the table's constraints exactly as they were before.
+      - name: Run the Circuit hex-colour checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          D=supabase/migrations/20261227235711_a_colour_is_a_hex_colour.sql
+          R=docs/2026-12-22-a-colour-is-a-hex-colour.ROLLBACK.sql
+          T=supabase/tests/a-colour-is-a-hex-colour.sql
+          cases="$(tr -d '\n' < supabase/tests/hex-colour-cases.json)"
+          CK="'public.circuit_people'::regclass"
+          rules() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select coalesce(md5(string_agg(conname || ' ' || pg_get_constraintdef(oid), ',' order by conname)), 'none') from pg_constraint where conrelid = $CK"; }
+          before="$(rules)"
+
+          # 1. today's table: red, and for this file's reason
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -v cases="$cases" -f "$T" > /tmp/hc.out 2>&1; then
+            echo "::error::the hex-colour test passed today's table, so it cannot see the gap"; exit 1
+          fi
+          if ! grep -q 'A COLOUR IS A HEX COLOUR FAILED' /tmp/hc.out; then
+            echo "::error::today's table went red, but not for that:"; cat /tmp/hc.out; exit 1
+          fi
+          echo "RED as it should be: today's table"; grep -h -A12 'A COLOUR IS A HEX COLOUR FAILED' /tmp/hc.out | head -14
+
+          # 2. the draft: green, and a second run of it refuses
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -v cases="$cases" -f "$T"
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D" > /tmp/hd.out 2>&1; then
+            echo "::error::the draft ran a second time without refusing"; exit 1
+          fi
+          if ! grep -q 'circuit_people_color_check is already there' /tmp/hd.out; then
+            echo "::error::the second run failed, but not by refusing:"; cat /tmp/hd.out; exit 1
+          fi
+          echo "refused as it should be: the draft, run twice"
+
+          # 3. wrong rules in the draft's place, each made inside the transaction the test rolls back
+          for wrong in unanchored lower-only any-length six-only; do
+            case "$wrong" in
+              unanchored) rule="color is null or color ~ '#[0-9a-fA-F]{6}'" ;;
+              lower-only) rule="color is null or color ~ '^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\$'" ;;
+              any-length) rule="color is null or color ~ '^#[0-9a-fA-F]{3,8}\$'" ;;
+              six-only)   rule="color is null or color ~ '^#[0-9a-fA-F]{6}\$'" ;;
+            esac
+            sql="do \$w\$ declare a text; b text; begin select pg_get_constraintdef(oid) into a from pg_constraint where conrelid = $CK and conname = 'circuit_people_color_check'; alter table public.circuit_people drop constraint circuit_people_color_check; execute 'alter table public.circuit_people add constraint circuit_people_color_check check (' || \$r\$$rule\$r\$ || ')'; select pg_get_constraintdef(oid) into b from pg_constraint where conrelid = $CK and conname = 'circuit_people_color_check'; if a is not distinct from b then raise exception 'HEX COLOUR PERTURBATION CHANGED NOTHING'; end if; end \$w\$;"
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -v cases="$cases" -c "begin" -c "$sql" -f "$T" > /tmp/hw.out 2>&1; then
+              echo "::error::the hex-colour test passed a wrong rule: $wrong"; exit 1
+            fi
+            if ! grep -q 'A COLOUR IS A HEX COLOUR FAILED' /tmp/hw.out; then
+              echo "::error::the wrong rule '$wrong' went red for some other reason:"; cat /tmp/hw.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -h -A6 'A COLOUR IS A HEX COLOUR FAILED' /tmp/hw.out | head -8
+          done
+          if [ "$(rules)" = "$before" ]; then
+            echo "::error::the draft is not in place after the wrong rules rolled back"; exit 1
+          fi
+
+          # 4. the rollback leaves the table's constraints exactly as they were
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$R"
+          after="$(rules)"
+          if [ "$after" != "$before" ]; then
+            echo "before: $before"; echo "after:  $after"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          echo "rolled back: circuit_people has the constraints it had before, and no more"
+
+      # ✅ APPLIED 27 Dec 2026 as 20261227235735_new_reviews_and_pools_can_be_saved: a member who is
+      # not an admin can save a new review and a new pool
+      # (docs/applied/2026-12-25-new-reviews-and-pools-can-be-saved.DRAFT.sql, OPEN-DECISIONS §57).
+      # Both tables' SELECT policies asked a function that looks the row up in the table it is being
+      # added to, so an upsert of a NEW row was refused (42501) for everybody but the admin. ⚠️ `db
+      # reset` builds from the 4 Nov dump, which holds both policies as production had them until
+      # then, and the Chronicle step replays nothing newer than its own migration, so the policies
+      # as they WERE are asked first: they must go red for the new saves AND FOR NOTHING ELSE — that
+      # is also what says the plain insert the app sends instead works without it. Then the
+      # migration, green. Then wrong versions of it, each made inside the transaction the test rolls
+      # back, each red. Then the rollback, which must give both policies back.
+      - name: Run the new review and new pool checks
+        run: |
+          DB_URL="$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          fi
+          D=supabase/migrations/20261227235735_new_reviews_and_pools_can_be_saved.sql
+          R=docs/2026-12-25-new-reviews-and-pools-can-be-saved.ROLLBACK.sql
+          T=supabase/tests/new-reviews-and-pools.sql
+          policies() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -c "select polrelid::regclass || ' ' || polname || ' ' || polcmd::text || ' ' || pg_get_expr(polqual, polrelid) from pg_policy where polname in ('circuit_movies_select', 'pools_select') order by 1"; }
+          before="$(policies)"
+          echo "$before"
+
+          # 1. today's policies: red, for the five new saves and nothing else
+          if psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T" > /tmp/nr.out 2>&1; then
+            echo "::error::the new-review test passed today's policies, so it cannot see the bug"; exit 1
+          fi
+          if ! grep -q 'NEW REVIEWS AND POOLS FAILED' /tmp/nr.out; then
+            echo "::error::today's policies went red, but not for that:"; cat /tmp/nr.out; exit 1
+          fi
+          grep -E 'NEW REVIEWS AND POOLS FAILED|^  [A-H] ' /tmp/nr.out
+          refused="$(grep -cE '(A a member could not save a new review|G a member could not save a new pool).*42501' /tmp/nr.out || true)"
+          named="$(grep -cE '(FAILED: |^  )[A-H] ' /tmp/nr.out || true)"
+          if [ "$refused" != "5" ] || [ "$named" != "5" ]; then
+            echo "::error::today's policies should fail exactly the 5 new saves; $refused of them did, and $named checks in all"
+            cat /tmp/nr.out; exit 1
+          fi
+          echo "RED as it should be: today's policies, for the 5 new saves and nothing else"
+
+          # 2. the draft: green
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$D"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$T"
+
+          # 3. wrong versions of the draft
+          for wrong in no-creator no-member no-rated everybody no-owner; do
+            case "$wrong" in
+              no-creator) t=circuit_movies; from='(created_by = ( SELECT auth.uid() AS uid))'; to=false ;;
+              no-member)  t=circuit_movies; from='circuit_is_member(group_id)'; to=false ;;
+              no-rated)   t=circuit_movies; from='(r.user_id = ( SELECT auth.uid() AS uid))'; to=false ;;
+              everybody)  t=circuit_movies; from='circuit_is_member(group_id)'; to=true ;;
+              no-owner)   t=pools; from='(owner_user_id = ( SELECT auth.uid() AS uid))'; to=false ;;
+            esac
+            sql="do \$w\$ declare v text; w text; begin select pg_get_expr(polqual, polrelid) into v from pg_policy where polrelid = 'public.$t'::regclass and polname = '${t}_select'; w := replace(v, '$from', '$to'); if w = v then raise exception 'NEW REVIEWS PERTURBATION CHANGED NOTHING: %', v; end if; execute 'alter policy ${t}_select on public.$t using (' || w || ')'; end \$w\$;"
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -c "begin" -c "$sql" -f "$T" > /tmp/nw.out 2>&1; then
+              echo "::error::the new-review test passed a wrong version: $wrong"; exit 1
+            fi
+            if ! grep -q 'NEW REVIEWS AND POOLS FAILED' /tmp/nw.out; then
+              echo "::error::the wrong version '$wrong' went red for some other reason:"; cat /tmp/nw.out; exit 1
+            fi
+            echo "RED as it should be: $wrong"; grep -E 'NEW REVIEWS AND POOLS FAILED|^  [A-H] ' /tmp/nw.out
+          done
+          if [ "$(policies)" = "$before" ]; then
+            echo "::error::the draft is not in place after the wrong versions rolled back"; exit 1
+          fi
+
+          # 4. the rollback gives both policies back
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -q -1 -f "$R"
+          after="$(policies)"
+          if [ "$after" != "$before" ]; then
+            echo "before: $before"; echo "after:  $after"
+            echo "::error title=The rollback is not a way back::see above"; exit 1
+          fi
+          echo "rolled back: both SELECT policies are today's again"
 
       - name: Stop the database
         if: always()

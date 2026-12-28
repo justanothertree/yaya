@@ -261,7 +261,22 @@ export function CirclesCard() {
                     }}
                   />
                 ) : (
-                  <strong style={{ flex: 1, minWidth: 0 }}>{c.name}</strong>
+                  /* ⚠️ `minWidth: 0` ALONE DID NOT HOLD IT. That lets this shrink inside its
+                     row, but the row's own least width still came from the name, and a circle's
+                     name is 40 characters with no space needed — so the card, and the page's one
+                     column with it, could not be narrower than the name. `anywhere` lets it
+                     break when nothing else fits; the Delete button below repeats the name.
+                     ⚠️ AND A FLOOR IN PIXELS, or the name is the one flexible thing in the row
+                     and pays the whole bill. Measured at 320 with the text size at its 1.3
+                     maximum: what Rename and Delete left it was 19px, "Family" on seven lines
+                     and a 40-character name on forty-five. With the floor the buttons go to the
+                     next line instead (99px, one line and five). At the ordinary size nothing
+                     moves: 80 fits beside both buttons, one row, 26px tall.
+                     ⚠️ ON min-width, NOT flex-basis. `flex: 1 1 80px` wraps the same way and
+                     made every row 60px tall with all three still on one line. */
+                  <strong style={{ flex: 1, minWidth: 80, overflowWrap: 'anywhere' }}>
+                    {c.name}
+                  </strong>
                 )}
                 <button
                   type="button"
@@ -282,7 +297,7 @@ export function CirclesCard() {
                     <button
                       type="button"
                       className="btn"
-                      style={small}
+                      style={{ ...small, minWidth: 0, overflowWrap: 'anywhere' }}
                       disabled={busy}
                       onClick={() =>
                         void act(() => sb.rpc('visibility_circle_delete', { p_id: c.id })).then(

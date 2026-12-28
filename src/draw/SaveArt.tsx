@@ -154,7 +154,7 @@ export function SaveArt({ art, onClose }: { art: Drawing; onClose: () => void })
           title={
             anim
               ? 'Play through the frames you drew'
-              : 'This picture has no frames. Draw some with ⧉ Frames in the paint room, then come back.'
+              : 'This picture has no frames. Draw some with 🎬 Frames in the paint room, then come back.'
           }
           onClick={() => pick('frames')}
         >
