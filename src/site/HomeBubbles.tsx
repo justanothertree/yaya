@@ -176,7 +176,13 @@ export function HomeBubbles({
     return () => cancelAnimationFrame(raf)
   }, [still, seen, paint, recount])
 
-  /** after a change with no clock running: nothing is mid-burst, and the picture is redrawn */
+  /**
+   * after a change with no clock running: nothing is mid-burst, and the picture is redrawn.
+   *
+   * ⚠️ THE CLOCK IS STOPPED OFF SCREEN AS WELL AS UNDER REDUCED MOTION, and a button keeps the
+   * keyboard after the page has been scrolled away from it. A press there changed the sky and drew
+   * nothing, so the picture was the one from before it until the clock next ran.
+   */
   const settleNow = useCallback(() => {
     const s = sky.current
     s.list = settle(s.list)
@@ -274,7 +280,7 @@ export function HomeBubbles({
     s.list = breathe(s.list, s.w, s.h, s.next++)
     s.quiet = 0
     say(`Blew a bubble. ${whole(s.list)} in the air.`)
-    if (still) settleNow()
+    if (still || !seen) settleNow()
     else recount()
   }
 
@@ -287,7 +293,7 @@ export function HomeBubbles({
        frame and the count under it never shows the pop */
     s.quiet = 0
     say(left < had ? `Popped one. ${left} in the air.` : 'Nothing to pop.')
-    if (still) settleNow()
+    if (still || !seen) settleNow()
     else recount()
   }
 

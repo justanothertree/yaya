@@ -32,6 +32,8 @@ const failure = (name: string) => ({
 let held: Promise<void> | null = null
 /** while set, a cell write waits on it — sent, and not yet answered */
 let writing: Promise<void> | null = null
+/** a request, which supabase-js lets a caller call off. Nothing here waits long enough to be */
+const request = <T>(answer: Promise<T>) => Object.assign(answer, { abortSignal: () => answer })
 const fake = {
   from(table: string) {
     return {
@@ -44,10 +46,11 @@ const fake = {
       },
       upsert: (row: unknown) => {
         calls.push({ kind: 'upsert', name: table, args: row })
-        return Promise.resolve({ error: null })
+        return request(Promise.resolve({ error: null }))
       },
-      /* a thenable narrowed by any number of `.eq()`s, which is PostgREST's shape — deleteRating and
-         deleteVote name two columns, and a stand-in that allowed one would throw for them */
+      /* a thenable narrowed by any number of filters, which is PostgREST's shape. ⚠️ EVERY ONE THE
+         ADAPTER USES: a stand-in without one throws, and a test that a write is refused would pass
+         on that. The conditions themselves are asked in rapidEntry.test.ts */
       delete: () => {
         const where: Record<string, string> = {}
         const q = {
@@ -55,9 +58,13 @@ const fake = {
             where[col] = v
             return q
           },
-          then<T>(res: (a: { error: null }) => T, rej?: (e: unknown) => T) {
+          containedBy: () => q,
+          is: () => q,
+          select: () => q,
+          abortSignal: () => q,
+          then<T>(res: (a: { data: unknown[]; error: null }) => T, rej?: (e: unknown) => T) {
             calls.push({ kind: 'delete', name: table, args: where })
-            return Promise.resolve({ error: null }).then(res, rej)
+            return Promise.resolve({ data: [{ id: where.id }], error: null }).then(res, rej)
           },
         }
         return q
@@ -69,11 +76,11 @@ const fake = {
     /* the readers run on every load; the calls recorded are the writes */
     if (name !== 'circuit_session_sums' && name !== 'circuit_manual_sums')
       calls.push({ kind: 'rpc', name, args })
-    if (failing.has(name)) return Promise.resolve(failure(name))
+    if (failing.has(name)) return request(Promise.resolve(failure(name)))
     const answer = { data: null, error: null, ...rpcAnswer(name, args) }
-    return name === 'circuit_cell_set' && writing
-      ? writing.then(() => answer)
-      : Promise.resolve(answer)
+    return request(
+      name === 'circuit_cell_set' && writing ? writing.then(() => answer) : Promise.resolve(answer),
+    )
   },
   channel: () => ({
     on: (_kind: string, _filter: unknown, cb: () => void) => void onChange.push(cb),
@@ -580,15 +587,17 @@ describe('two boards in flight at once', () => {
   })
 
   /**
-   * ⚠️ A WRONG WRITE, NOT A STALE SCREEN. A linked person's day is saved as the cells that differ
+   * ⚠️ A WRONG WRITE, NOT A STALE SCREEN. A linked person's day was saved as the cells that differed
    * from what the adapter last knew the day to be. Answered with the later board, the first load
    * put the screen back to before the save and left the adapter's copy after it — so the next cell
    * typed on that day sent the saved one back to its old value as well, and with the figures the
    * server holds under it, so nothing refused.
    *
-   * ⚠️ ASKED OF WHAT THE SERVER IS SENT, and the day is taken from the store each time — the day as
-   * the screen has it, which is what an autosave sends. Three ways the older board can arrive, and
-   * each got it wrong differently.
+   * ⚠️ A SAVE HAS BEEN THE CELLS THAT DIFFER FROM THE DAY ON SCREEN SINCE 24 DEC 2026
+   * (rapidEntry.test.ts), so that write cannot be made this way any more, and what is sent below
+   * says so whatever the screen shows. What is left to get wrong is the screen: a saved number gone
+   * from it, which somebody types again and has refused. So each asks what the day shows once the
+   * older board is in, in the three ways it can arrive.
    */
   describe('a cell saved on the later board, and then the earlier one lands', () => {
     const DAY = 'l-mine-2026-11-07'
@@ -672,13 +681,12 @@ describe('two boards in flight at once', () => {
     })
 
     /**
-     * ⚠️ THE SAME BOARD ARRIVING THE OTHER WAY: behind a kept board, as a friend's edit does. There
-     * the store puts the last few seconds of its own writes back on top, so the screen kept the
-     * saved cell whatever the adapter did — and taking the adapter's copy back to before the save
-     * (the first fix tried for the test above) made the next cell re-send the saved one, against
-     * figures the server had moved past. It refuses that, and the new cell is rolled back.
+     * ⚠️ THE SAME BOARD ARRIVING THE OTHER WAY: behind a kept board, as a friend's edit does, where
+     * the answer goes out through the channel and not from `load`. Long after again: for its first
+     * few seconds the store puts the save back on top and this could not fail.
      */
-    it('is not sent a second time when the board behind a kept one lands after the save', async () => {
+    it('stays on screen when the board behind a kept one lands long after the save', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
       twoCells()
       /* this device has a kept board */
       await createSupabaseAdapter().reload!()
@@ -691,6 +699,7 @@ describe('two boards in flight at once', () => {
       await s.refresh()
       await s.saveLog(typed('quad', 25))
       expect(cells()).toEqual(['quad = 25'])
+      vi.setSystemTime(Date.now() + 60_000)
       release()
       await settle()
       expect(day().entries).toEqual(saved)
@@ -701,11 +710,10 @@ describe('two boards in flight at once', () => {
 
     /**
      * ⚠️ AND WITH THE SAVE STILL ON ITS WAY. The first load landing between a cell write being sent
-     * and being answered wiped the typed cell off the screen; the write then succeeded, and the
-     * next cell typed on that day sent the wiped one back to its old value. The store's first
-     * load puts what was typed while it was out back on top, as every other arrival does.
+     * and being answered wiped the typed cell off the screen. The adapter puts what is still out on
+     * every board it answers with; the store's own way of keeping it is asked in store.test.ts.
      */
-    it('stays on screen, and is not sent back, when the first load lands while its save is still out', async () => {
+    it('stays on screen when the first load lands while its save is still out', async () => {
       twoCells()
       const { s, a, day, typed, cells } = room()
       let release!: () => void
