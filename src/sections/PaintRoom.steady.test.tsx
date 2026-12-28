@@ -366,29 +366,36 @@ describe('Download, lying over the tools', () => {
       expect(
         saveArt({ v: 1, name: `kept ${i}`, ratio: 1.6, bg: null, strokes: [s(0.1)] }),
       ).toBeTruthy()
-    window.prompt = () => 'one too many'
+  }
+  /** ⬇ Keep, and a name for it */
+  const keepAnother = async () => {
+    fireEvent.click(screen.getByRole('button', { name: '⬇ Keep' }))
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'one too many' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Keep it' }))
+    })
   }
   const FULL = 'Your gallery is full'
 
-  it('gives way to a line the room has to say, which is said underneath it', () => {
+  it('gives way to a line the room has to say, which is said underneath it', async () => {
     fillGallery()
     twoStrokes()
     const { q } = open()
     fireEvent.click(screen.getByRole('button', { name: /Download/ }))
-    fireEvent.click(screen.getByRole('button', { name: '⬇ Keep' }))
+    await keepAnother()
     /* the line is in the tools, which is what the panel lies over */
     expect(q('.paint-tools-panel').textContent).toContain(FULL)
     expect(q('.paint-save')).toBeNull()
   })
 
-  it('and a line going away again closes nothing opened since', () => {
+  it('and a line going away again closes nothing opened since', async () => {
     vi.useFakeTimers()
     fillGallery()
     twoStrokes()
     const { q } = open()
     /* with the guide up, which is one of the things that closes it */
     fireEvent.click(screen.getByRole('button', { name: /Make a minion/ }))
-    fireEvent.click(screen.getByRole('button', { name: '⬇ Keep' }))
+    await keepAnother()
     fireEvent.click(screen.getByRole('button', { name: /Download/ }))
     expect(q('.paint-tools-panel').textContent).toContain(FULL)
     expect(q('.paint-save')).toBeTruthy()

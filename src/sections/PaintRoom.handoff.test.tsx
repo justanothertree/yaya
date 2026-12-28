@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useEffect, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PaintRoom } from './PaintRoom'
@@ -72,10 +72,13 @@ function Site({ canvas }: { canvas: boolean }) {
 const stroke: Stroke = { t: 'brush', c: '#222', a: 1, w: 0.03, p: [0.2, 0.2, 0.5, 0.5, 0.7, 0.3] }
 const picture = (name: string): Drawing => ({ v: 1, name, ratio: 1, bg: null, strokes: [stroke] })
 
-/** the name prompt, answered from `answers` in turn */
-function answering(answers: (string | null)[]) {
-  window.prompt = () => answers.shift() ?? null
-}
+/** answer the name question that is up. ⚠️ The save is after the answer and not inside the click */
+const named = (name: string) =>
+  act(async () => {
+    const box = within(screen.getByRole('dialog'))
+    fireEvent.change(box.getByLabelText('Name'), { target: { value: name } })
+    fireEvent.click(box.getByRole('button', { name: /^(Keep it|Save minion)$/ }))
+  })
 
 /** Paint, with a page already on the board, arrived at by `hash` */
 async function inPaint(hash: string, canvas: boolean) {
@@ -91,7 +94,10 @@ async function inPaint(hash: string, canvas: boolean) {
   }
 }
 
-const saveMinion = () => fireEvent.click(screen.getAllByRole('button', { name: /Save minion/ })[0])
+const saveMinion = async (name: string) => {
+  fireEvent.click(screen.getAllByRole('button', { name: /Save minion/ })[0])
+  await named(name)
+}
 const parkDoor = () => screen.queryByRole('link', { name: '🌳 Walk them into the park' })
 /* every one on the page: there must only ever be one, and asking for "the" door would not say */
 const stampDoors = () => screen.queryAllByRole('button', { name: '🗺 Stamp it on a map' })
@@ -102,8 +108,7 @@ const noteSays = () => document.querySelector('.paint-note[role="status"]')?.tex
 describe('Save minion → the park', () => {
   it('offers the park after a clean save, and the door lands at its gate with that minion named', async () => {
     await inPaint('#paint?make=minion', true)
-    answering(['Rex'])
-    saveMinion()
+    await saveMinion('Rex')
     await settle()
     /* the errand still walks back to Minions, as it always has — the door is beside that, not
        instead of it */
@@ -126,8 +131,7 @@ describe('Save minion → the park', () => {
   it('offers no door when the minions are full, only the sentence that says so', async () => {
     for (let i = 0; i < 40; i++) savePet(`m${i}`, picture(`m${i}`))
     await inPaint('#paint?make=minion', false)
-    answering(['Rex'])
-    saveMinion()
+    await saveMinion('Rex')
     await settle()
     expect(noteSays()).toMatch(/no room for another minion/)
     expect(parkDoor()).toBeNull()
@@ -138,8 +142,7 @@ describe('Save minion → the park', () => {
   it('offers no door when the minion was kept and its picture was refused', async () => {
     for (let i = 0; i < 120; i++) saveArt(picture(`p${i}`))
     await inPaint('#paint?make=minion', false)
-    answering(['Rex'])
-    saveMinion()
+    await saveMinion('Rex')
     await settle()
     expect(noteSays()).toBe('Rex is yours, but the picture was not kept: your gallery is full.')
     expect(parkDoor()).toBeNull()
@@ -166,8 +169,8 @@ describe('⬇ Keep → stamp it on a map', () => {
       d.closest('.paint-gallery') ? 'menu' : d.closest('.paint-note') ? 'note' : 'elsewhere',
     )
   const keep = async (name: string) => {
-    answering([name])
     fireEvent.click(screen.getByRole('button', { name: '⬇ Keep' }))
+    await named(name)
     await settle()
   }
 
@@ -200,8 +203,8 @@ describe('⬇ Keep → stamp it on a map', () => {
     /* ⚠️ only the two timers the note uses: React's own scheduling is left real */
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
-      answering(['Tree'])
       fireEvent.click(screen.getByRole('button', { name: '⬇ Keep' }))
+      await named('Tree')
       expect(doorsIn()).toEqual(['menu'])
       /* it was four seconds: long enough to read "Kept", not to find a button and press it */
       act(() => {

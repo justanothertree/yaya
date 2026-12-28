@@ -166,8 +166,8 @@ describe('when the starters are there', () => {
     expect(strip()).toBeNull()
 
     /* the control: once it has been answered the page is just an empty page */
-    window.confirm = () => true
     fireEvent.click(screen.getByRole('button', { name: 'Start fresh' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Throw it away' }))
     await settle()
     expect(strip()).not.toBeNull()
   })
@@ -413,8 +413,8 @@ describe('undoing a pick', () => {
     )
     await open()
     expect(askedOnLeaving()).toBe(false)
-    window.confirm = () => true
     fireEvent.click(screen.getByRole('button', { name: '✕ Clear' }))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Clear it' })))
     pick('Neon Bot')
     await settle()
     expect(onThePage().acts).toBeUndefined()
@@ -499,16 +499,21 @@ describe('what a pick must not do', () => {
   it('suggests no name at Keep, so a second remix never replaces the first', async () => {
     paintSession.keep({ ...EMPTY, name: 'My best one' })
     await open()
-    const offered: string[] = []
-    window.prompt = (_q?: string, d?: string) => {
-      offered.push(d ?? '')
-      return null
+    /** the name the question that is up suggests, and then Cancel. ⚠️ No awaited act: the guide's
+        preview is moving, and act waits for a page that has stopped changing */
+    const offered = async () => {
+      const box = within(screen.getByRole('dialog'))
+      const { value } = box.getByLabelText<HTMLInputElement>('Name')
+      fireEvent.click(box.getByRole('button', { name: 'Cancel' }))
+      await settle()
+      return value
     }
     pick('Star Sprite')
     await settle()
     fireEvent.click(screen.getByRole('button', { name: '⬇ Keep' }))
+    expect(await offered()).toBe('')
     fireEvent.click(screen.getAllByRole('button', { name: /Save minion/ })[0])
-    expect(offered).toEqual(['', ''])
+    expect(await offered()).toBe('')
   })
 })
 

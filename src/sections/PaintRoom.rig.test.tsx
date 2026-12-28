@@ -207,10 +207,6 @@ describe('the four slots in the minion guide', () => {
      no body layer: the one case where Body has to make one. It used to ask for it in the words a
      part gets, "this part breathes on its own. Draw it where it belongs on the body" */
   it('ask for the body again when it has been deleted, on a new layer over the rest', async () => {
-    vi.stubGlobal(
-      'confirm',
-      vi.fn(() => true),
-    )
     await guide()
     draws(0)
     await settle()
@@ -219,6 +215,8 @@ describe('the four slots in the minion guide', () => {
     await settle()
     press('Body, drawn')
     fireEvent.click(screen.getByTitle('Delete body'))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete layer' }))
+    await settle()
     expect(rail()).toEqual(['head'])
 
     press('Body, not drawn')

@@ -79,6 +79,12 @@ async function room(page: PaintSession, hash = '#paint', kept = false) {
 
 const minionButton = () => screen.getByRole('button', { name: '🐾 Make a minion' })
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+/** ✕ Clear, and yes to what it asks */
+const clearIt = async () => {
+  press('✕ Clear')
+  press('Clear it')
+  await settle()
+}
 const pressed = (name: string) =>
   screen.getByRole('button', { name }).getAttribute('aria-pressed') === 'true'
 const question = () => screen.queryByRole('group', { name: 'Make a minion' })
@@ -110,7 +116,6 @@ const friendDraws = (s: Stroke) =>
   })
 
 beforeEach(() => {
-  window.confirm = () => true
   clearHandler = vi.spyOn(drawParty, 'setClearHandler')
   strokeHandler = vi.spyOn(drawParty, 'setHandler')
 })
@@ -239,12 +244,12 @@ describe('🐾 Make a minion with a drawing already on the page', () => {
    */
   it.each([
     ['"Start fresh"', () => press('Start fresh')],
-    ['✕ Clear', () => press('✕ Clear')],
+    ['✕ Clear', clearIt],
     ["a friend's Clear", () => friendClears()],
   ])('Undo after %s asks again, and nothing has taken the drawing', async (_door, empty) => {
     await room({ ...DRAWN, name: 'Sunset' })
     press('🐾 Make a minion')
-    empty()
+    await empty()
     expect([screen.queryByText('0 strokes') !== null, atBody() !== null]).toEqual([true, true])
 
     fireEvent.click(undo())
@@ -437,8 +442,7 @@ describe('the keyboard, when the guide asks', () => {
     await settle()
     const clear = screen.getByRole('button', { name: '✕ Clear' })
     clear.focus()
-    fireEvent.click(clear)
-    await settle()
+    await clearIt()
 
     expect(question()).toBeNull()
     expect(document.activeElement).toBe(clear)
@@ -491,7 +495,7 @@ describe('✕ Clear', () => {
     press('Keep drawing')
     expect(atPick()).not.toBeNull()
 
-    press('✕ Clear')
+    await clearIt()
 
     expect(atBody()).not.toBeNull()
     expect(atPick()).toBeNull()
@@ -518,7 +522,7 @@ describe('✕ Clear', () => {
       'wing',
     )
 
-    press('✕ Clear')
+    await clearIt()
     await settle()
 
     const left = paintSession.restore()!
@@ -534,7 +538,7 @@ describe('✕ Clear', () => {
     await room({ ...DRAWN, acts: { 0: 'wing' } })
     press('🐾 Make a minion')
     press('Keep drawing')
-    press('✕ Clear')
+    await clearIt()
     fireEvent.click(undo())
     await settle()
 
@@ -558,7 +562,7 @@ describe('✕ Clear', () => {
     press('wing')
     expect(screen.getByText('Draw the wing.')).toBeTruthy()
 
-    press('✕ Clear')
+    await clearIt()
     expect(atBody()).not.toBeNull()
     fireEvent.click(undo())
     await settle()
@@ -574,7 +578,7 @@ describe('✕ Clear', () => {
     await room(DRAWN)
     press('🐾 Make a minion')
     press('Keep drawing')
-    press('✕ Clear')
+    await clearIt()
     press('🐾 Make a minion')
     expect(minionButton().getAttribute('aria-expanded')).toBe('false')
 
@@ -588,7 +592,7 @@ describe('✕ Clear', () => {
 
   it('with the guide closed, then the guide opened on the empty page, then Undo: asked', async () => {
     await room({ ...DRAWN, name: 'Sunset' })
-    press('✕ Clear')
+    await clearIt()
     press('🐾 Make a minion')
     expect(atBody()).not.toBeNull()
 
@@ -605,7 +609,7 @@ describe('✕ Clear', () => {
      left to ask about, so it gives way to the step an empty page always gets. */
   it('redone while the question is up: the page is empty again, so the body step', async () => {
     await room(DRAWN)
-    press('✕ Clear')
+    await clearIt()
     fireEvent.click(undo())
     await settle()
     press('🐾 Make a minion')
@@ -635,7 +639,7 @@ describe('✕ Clear', () => {
     press('⬚ Select')
     expect([pressed('Text'), pressed('🎬 Frames'), pressed('⬚ Select')]).toEqual([true, true, true])
 
-    press('✕ Clear')
+    await clearIt()
 
     expect(atBody()).not.toBeNull()
     /* every brush, to see which one is held: the belt above it is only the last five used */
@@ -678,7 +682,7 @@ describe('✕ Clear', () => {
     )
     expect(shown()).not.toBeNull()
 
-    press('✕ Clear')
+    await clearIt()
     friendDraws({ ...stroke, id: 'friend:1' })
     await settle()
 
@@ -689,7 +693,7 @@ describe('✕ Clear', () => {
   it('while the question is up answers it: an empty page, and the guide on the body', async () => {
     await room(DRAWN)
     press('🐾 Make a minion')
-    press('✕ Clear')
+    await clearIt()
 
     expect(question()).toBeNull()
     expect(atBody()).not.toBeNull()
@@ -698,7 +702,7 @@ describe('✕ Clear', () => {
 
   it('with the guide closed leaves it closed', async () => {
     await room(DRAWN)
-    press('✕ Clear')
+    await clearIt()
 
     expect(screen.getByText('0 strokes')).toBeTruthy()
     expect([question(), atBody(), atPick(), saveBar()]).toEqual([null, null, null, null])

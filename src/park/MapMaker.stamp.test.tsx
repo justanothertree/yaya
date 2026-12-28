@@ -111,7 +111,6 @@ describe('the map maker, opened to stamp a picture', () => {
 
   it('still holds it once the question about an unkept map is answered, either way', async () => {
     const { draftKey } = await import('../drafts/drafts')
-    window.confirm = () => true
     for (const answer of ['Bring it back', 'Start fresh']) {
       const ids = await kept()
       draftRows.set(draftKey('map', 'u1'), { v: 1, at: Date.now(), body: unkeptMap })
@@ -119,6 +118,8 @@ describe('the map maker, opened to stamp a picture', () => {
       /* only the question until it is answered: no palette to hold anything in yet */
       expect([answer, holding()]).toEqual([answer, []])
       fireEvent.click(screen.getByRole('button', { name: answer }))
+      if (answer === 'Start fresh')
+        fireEvent.click(screen.getByRole('button', { name: 'Throw it away' }))
       await settle()
       expect([answer, holding()]).toEqual([answer, ['Tree']])
       cleanup()

@@ -21,7 +21,13 @@ import {
   type PaintDraft,
 } from '../draw/paintDraft'
 import { useNoPullToRefresh } from '../hooks/useNoPullToRefresh'
-import { ShadePad } from '../theme/ColorField'
+import { HexField, ShadePad } from '../theme/ColorField'
+import { useAsk } from '../ui/ask'
+import { PaintPicks } from '../draw/PaintPicks'
+import { coloursIn, loadRecent, pushRecent, saveRecent } from '../draw/swatches'
+import { pickedColour } from '../draw/pickedColour'
+import { dropperKey } from '../draw/dropperKey'
+import { layerMark, layerSelf } from '../draw/layerMark'
 import { loadLastKit, saveLastKit } from '../draw/paintKit'
 import {
   NONE,
@@ -81,7 +87,7 @@ import {
   zoomKey,
 } from '../draw/paperZoom'
 import { learnWheel, wheelLearned } from '../draw/wheelHint'
-import { petsSaved, petsTrouble, savePet } from '../pets/pets'
+import { PET_NAME_MAX, petsSaved, petsTrouble, savePet } from '../pets/pets'
 import { asleepLine, budgetFrom, fightRow, sleeping } from '../pets/budget'
 import { keptNoteMs, madeNote, stampNext, type Note } from '../pets/madeNote'
 import { PaintNote, StampDoor } from '../pets/PaintNote'
@@ -126,6 +132,12 @@ const ACT_KINDS = Object.keys(PART_DOES) as PartKind[]
  * under "So far:" says which parts and what wakes one.
  */
 const ASLEEP_HERE = 'asleep in the park'
+
+/** the longest new name a picture can be given — what strokes.ts reads back of one. A minion keeps
+    less of its own: PET_NAME_MAX. */
+const NAME_MAX = 60
+/** and a layer, which layerOps cuts to the same length at a friend's end */
+const LAYER_NAME_MAX = 24
 
 const said = (v: number) =>
   v > 1.3
@@ -947,7 +959,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     if (!paperOpen && !colourOpen && !fxOpen) return
     const away = (e: PointerEvent) => {
       const t = e.target
-      if (t instanceof Element && t.closest('.paint-fold')) return
+      /* and a question asked over the room is not somewhere else in it (ui/ask.tsx) */
+      if (t instanceof Element && t.closest('.paint-fold, .ask-scrim')) return
       setPaperOpen(false)
       setColourOpen(false)
       setFxOpen(false)
@@ -1711,6 +1724,11 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setColour(c)
     restyle({ c })
   }
+  /* four controls change the paper, and everybody drawing on the page has to hear each of them */
+  const pickPaper = (c: string | null) => {
+    setBg(c)
+    drawParty.paper(c)
+  }
 
   /**
    * Armed to take the next colour off the picture instead of drawing with it.
@@ -1725,6 +1743,28 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * was reported for: a button that stayed lit and swallowed every drag after it.
    */
   const [dropper, setDropper] = useState(false)
+
+  /** The colours you last drew with, newest first — see commit, the only thing that adds to them. */
+  const [recent, setRecent] = useState(loadRecent)
+  const recentRef = useRef(recent)
+  /* ⚠️ only while one of the two popovers that show it is open: it walks every stroke there is, and
+     this component renders on every move of a drag */
+  const drawingColours = useMemo(
+    () => (colourOpen || paperOpen ? coloursIn(strokes, bg) : []),
+    [strokes, bg, colourOpen, paperOpen],
+  )
+
+  /**
+   * Every question this room asks. ⚠️ THE ROOM CARRIES ON WHILE ONE IS UP — a friend's strokes
+   * still land — so whatever a handler does after its await, it reads from a ref. See ui/ask.tsx.
+   */
+  const ask = useAsk()
+  /** One line under the tools for a while. Clears only itself — see the same line in finishPet. */
+  const say = (text: string) => {
+    const said = { text }
+    setNote(said)
+    window.setTimeout(() => setNote((now) => (now === said ? null : now)), 9000)
+  }
 
   /**
    * The colour actually on the paper at a point.
@@ -1753,10 +1793,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     }
     /* ⚠️ BARE PAPER IS TRANSPARENT, WHICH IS A COLOUR HERE. The swatch row already carries
        it as something any tool can be loaded with, so pointing at a blank part of the page and
-       getting the rubber is a true answer rather than a failure to find one. */
-    if (d[3] < 8) return NONE
-    const hex = (n: number) => n.toString(16).padStart(2, '0')
-    return '#' + hex(d[0]) + hex(d[1]) + hex(d[2])
+       getting the rubber is a true answer rather than a failure to find one.
+
+       ⚠️ UNLESS THE PAGE HAS A PAPER COLOUR, which is behind the picture and not in it: `base` is
+       empty there too, and somebody pointing at blue was handed a brush that rubs out. Then the
+       paper is what is seen, and what thin paint over it is seen through — see pickedColour. */
+    return pickedColour(d, bg)
   }
 
   const nameOf = (i: number) => layerNames[i]?.trim() || `Layer ${i + 1}`
@@ -2006,7 +2048,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   /**
    * Back to the minions room, once, if that is where the errand started — see errand.ts.
    *
-   * ⚠️ ASKED FOR IN THE CLICK, TAKEN AFTER ITS COMMIT. The return tells App at once (goHere), and
+   * ⚠️ ASKED FOR WITH THE SAVE, TAKEN AFTER ITS COMMIT. The return tells App at once (goHere), and
    * App answers by moving `active`, which off the canvas deletes this room. Called straight from
    * Save minion, that move landed in the same render as the save's own `setDocName(name)`, so the
    * room went with the name still pending: the keep effect never wrote it into paintSession, and
@@ -2212,8 +2254,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
 
   /** Kept for real: what is on the page is the new baseline, and its draft goes now, not later. */
   const markSaved = () => {
-    setBaseline(sig)
-    paintSession.setBaseline(sig)
+    /* ⚠️ from the ref: the name is asked for between the press and this, and a stroke a friend sent
+       meanwhile is in what was just saved — `sig` from the press would call it unsaved at once */
+    setBaseline(sigRef.current)
+    paintSession.setBaseline(sigRef.current)
     autosave.change(null)
     void autosave.flush()
   }
@@ -2247,10 +2291,16 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setOffer(null)
     autosave.resume()
   }
-  const startFresh = () => {
+  const startFresh = async () => {
     if (!offer) return
     const what = offer.body.minion ? 'minion' : 'drawing'
-    if (!window.confirm(`Throw away the unsaved ${what}? It cannot be brought back.`)) return
+    const sure = await ask.confirm({
+      title: `Throw away the unsaved ${what}?`,
+      body: 'It cannot be brought back.',
+      yes: 'Throw it away',
+      no: 'Keep it',
+    })
+    if (!sure) return
     setOffer(null)
     void drafts.drop('paint').then(() => autosave.resume())
   }
@@ -2391,10 +2441,18 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     window.setTimeout(() => setNote((now) => (now === said ? null : now)), 9000)
   }
 
-  const finishPet = () => {
+  const finishPet = async () => {
     /* ⚠️ offered back, so keeping an edited creature under its own name updates it */
-    const name = window.prompt('What is your minion called?', docName)?.trim() ?? ''
+    const name = await ask.text({
+      title: 'What is your minion called?',
+      label: 'Name',
+      value: docName,
+      max: PET_NAME_MAX,
+      yes: 'Save minion',
+    })
     if (!name) return
+    /* ⚠️ NOTHING BELOW MAY WAIT FOR ANYTHING. The name and the way back have to land in one render
+       — see goBackIfSent — and everything set after a single await still does */
     setDocName(name)
     const art = { ...drawingRef.current, name }
     /**
@@ -2466,7 +2524,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * about a creature with no budget at all. See budget.ts.
    *
    * ⚠️ THE NAME IS docName, which is what Save minion offers back — so it is the creature this
-   * drawing will be kept as unless somebody changes the name at the prompt.
+   * drawing will be kept as unless somebody changes the name when it asks.
    */
   const petWins = useSyncExternalStore(
     subscribeWins,
@@ -2894,7 +2952,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ⚠️ Everything above it shifts DOWN a number, or the strokes on those layers would be
    * pointing at a layer that is no longer there and would all collapse onto the bottom.
    */
-  const removeLayer = (i: number) => {
+  const removeLayer = async (i: number) => {
     if (layers <= 1) return
     const count = strokes.filter((st) => (st.l ?? 0) === i).length
     /**
@@ -2914,11 +2972,71 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
      * The question is asked HERE and not at the other end: the peer is being told what happened,
      * and asking them to approve a decision somebody already made is how you get two different
      * pictures, which is the thing this travels to prevent.
+     *
+     * ⚠️ AND A FRIEND CAN CHANGE THE STACK WHILE IT IS UP. Layer 2 when it was asked can be a
+     * different layer when it is answered, or have forty more strokes on it than the question
+     * said, so the layer is looked at again — see layerMark. The count above came from the press.
      */
-    if (count && !window.confirm(`Delete ${nameOf(i)} and the ${count} strokes on it?`)) return
+    if (count) {
+      const which = () => layerMark(strokesNow.current, namesNow.current, i)
+      const asked = which()
+      const sure = await ask.confirm({
+        title: `Delete ${nameOf(i)} and the ${count} ${count === 1 ? 'stroke' : 'strokes'} on it?`,
+        /* ⚠️ said only when it is true for everybody looking. Undo puts the whole layer back here,
+           and gives a friend back only the strokes on it that were yours — see tellRoom. And not
+           under a layer that is switched off: that one moves down a number, Undo moves it back up
+           without its switch, and the wrong layer is left off — the one it brought back, if they
+           were neighbours. */
+        body: party.on || hidden.some((h) => h > i) ? undefined : 'Undo brings it back.',
+        yes: 'Delete layer',
+        no: 'Keep it',
+        /* the top layer's ✕ goes with its row, and then the keyboard goes to the layer you are
+           left on; any other's stays, and is the one that slid down into its place */
+        backTo: () =>
+          wrap.current?.querySelector<HTMLElement>('.paint-layer-pick[aria-pressed="true"]') ??
+          null,
+      })
+      if (!sure) return
+      if (which() !== asked || layerCount(drawingRef.current) <= 1) {
+        say('The layers changed, so nothing was deleted.')
+        return
+      }
+    }
     mark(`removing ${nameOf(i)}`)
     setSel([])
     runLayerOp({ k: 'remove', i }, true)
+  }
+
+  /**
+   * Call a layer something, or nothing.
+   *
+   * ⚠️ BOTH VOCABULARIES IN THE HINT, because a layer name decides two different things and this
+   * text only knew about one of them. mapOf shipped the day `pond` started meaning somewhere you
+   * can walk, and the only place the words are ever offered still listed parts of a creature. The
+   * map half of that vocabulary is now the stamp maker's pickers, where a kind is chosen rather
+   * than typed.
+   *
+   * ⚠️ AN EMPTY NAME IS AN ANSWER AND CANCEL IS NOT ONE: cleared, it is "Layer 2" again.
+   */
+  const renameLayer = async (i: number) => {
+    const which = () => layerSelf(strokesNow.current, namesNow.current, i)
+    const asked = which()
+    const to = await ask.text({
+      title: 'Name this layer',
+      label: 'Name',
+      value: layerNames[i] ?? '',
+      max: LAYER_NAME_MAX,
+      mayBeEmpty: true,
+      hint: 'Wing, head, leg, tail, ear, eye, arm or antenna makes it move in Minions. Pond, trees, rocks, hedge or clearing makes it a place on a map, and a number after it is how high you stand on it. Leave it empty for no name.',
+      yes: 'Rename',
+    })
+    if (to === null) return
+    if (which() !== asked) {
+      say('The layers changed, so nothing was renamed.')
+      return
+    }
+    mark(`renaming ${nameOf(i)}`)
+    runLayerOp({ k: 'name', i, name: to.slice(0, LAYER_NAME_MAX) }, true)
   }
 
   /**
@@ -3287,6 +3405,16 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     mark('that stroke')
     s.id = drawParty.mark()
     setStrokes((prev) => [...prev, s])
+    /* ⚠️ RECENT IS WHAT YOU DREW WITH, so it is remembered here: every mark of your own passes
+       through this function and nobody else's does. On the pad instead, one drag across the shades
+       would push out everything worth keeping. The eraser says NONE because its stroke carries
+       whatever colour was loaded, and none of it lands on the page. */
+    const next = pushRecent(recentRef.current, s.t === 'eraser' ? NONE : s.c)
+    if (next !== recentRef.current) {
+      recentRef.current = next
+      setRecent(next)
+      saveRecent(next)
+    }
     // ⚠️ sent on COMPLETION, never while dragging — see party/draw.ts for why a half-drawn
     // stroke is not something the room should be shown
     drawParty.send(s)
@@ -3908,11 +4036,14 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ⚠️ A PRESS INSIDE THE MENU IS NOT OUTSIDE IT, which is what the closest() checks are for:
    * choosing a tool, opening a picture or deleting one all happen inside and must not be treated
    * as dismissals. Each of those closes the menu itself where that is the right thing to do.
+   * Nor is a press on the question a menu asked: "Delete “fox”?" is drawn over the whole room, and
+   * answering it closed the gallery the picture was being deleted from.
    */
   useEffect(() => {
     if (!galleryOpen && !toolsOpen) return
     const away = (e: PointerEvent) => {
       const t = e.target as Element | null
+      if (t?.closest?.('.ask-scrim')) return
       if (galleryOpen && !t?.closest?.('.paint-gallery-anchor')) setGalleryOpen(false)
       if (toolsOpen && !t?.closest?.('.paint-bar')) setToolsOpen(false)
     }
@@ -4012,6 +4143,29 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       /* ⚠️ THE MORPH STUDIO HAS THE ROOM, so the drawing's keys stand down with its board — Ctrl+Z
          undoing a picture nobody can see is a change made behind somebody's back */
       if (morphing) return
+      /* and so has a question, which stops these keys inside its own box; this is for a press that
+         lands anywhere else while it is up */
+      if (ask.open) return
+      /**
+       * ⚠️ I IS READ ABOVE THE LINE THAT IGNORES INPUTS, ON PURPOSE. A slider is an input, and
+       * focus stays on it after Size has been moved — which is just when somebody wants a colour
+       * off the picture, and just when a key read below that line does nothing. dropperKey asks the
+       * narrower question, whether a letter would have been typed there.
+       *
+       * ⚠️ OFF IN A CANVAS WINDOW, because every room there hears the window's keys and the
+       * instrument beside this one plays a note on I.
+       */
+      const arm = dropperKey(e, e.target as HTMLElement | null, {
+        armed: dropper,
+        menuOpen: galleryOpen || toolsOpen,
+        busy: making || trying || !!saving || !!typing,
+        mine: !inWindow,
+      })
+      if (arm) {
+        e.preventDefault()
+        setDropper(arm === 'toggle' ? (v) => !v : false)
+        return
+      }
       const t = e.target as HTMLElement | null
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
       /* ⚠️ BEFORE EVERY KEY THIS LISTENER TAKES, NOT ONLY CTRL+Z. Escape, Delete, Backspace and
@@ -4272,7 +4426,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                * bobs and a bird that flaps — and a gesture with no button cannot be found by
                * somebody who has not been told, and does not exist at all on a phone.
                *
-               * ⚠️ THE PROMPT SAYS WHICH WORDS DO SOMETHING. It is the only moment where that
+               * ⚠️ THE QUESTION SAYS WHICH WORDS DO SOMETHING. It is the only moment where that
                * fact is useful, and the alternative is a page of documentation nobody opens.
                */}
               <button
@@ -4342,23 +4496,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                 <>
                   <button
                     className="paint-layer-eye"
-                    onClick={() => {
-                      /* ⚠️ BOTH VOCABULARIES, because a layer name now decides two different
-                         things and this text only knew about one of them. mapOf shipped the day
-                         `pond` started meaning somewhere you can walk, and the only place the
-                         words are ever offered still listed parts of a creature. The map half
-                         of that vocabulary is now the stamp maker's pickers, where a kind is
-                         chosen rather than typed. */
-                      const to = window
-                        .prompt(
-                          'Name this layer. wing, head, leg, tail, ear, eye, arm and antenna give it movement in the Minions room — pond, trees, rocks, hedge or clearing make it a place on a map, and a number after it is how high you stand on it.',
-                          layerNames[i] ?? '',
-                        )
-                        ?.trim()
-                      if (to === undefined) return
-                      mark(`renaming ${nameOf(i)}`)
-                      runLayerOp({ k: 'name', i, name: to.slice(0, 24) }, true)
-                    }}
+                    onClick={() => renameLayer(i)}
                     title={`Rename ${nameOf(i)}`}
                     aria-label={`Rename ${nameOf(i)}`}
                   >
@@ -4715,6 +4853,17 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                   value={colour === NONE || colour === RAINBOW ? '#22c55e' : colour}
                   onChange={pickColour}
                 />
+                <HexField
+                  label="Colour code"
+                  value={colour === NONE || colour === RAINBOW ? '' : colour}
+                  onChange={pickColour}
+                />
+                <PaintPicks
+                  recent={recent}
+                  drawing={drawingColours}
+                  value={colour}
+                  onPick={pickColour}
+                />
               </span>
             )}
           </span>
@@ -4737,12 +4886,20 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                pressing it disarms — and with a fixed `aria-label` over it, what you read and what
                it was called were different words, so a voice-control user saying the ones on
                screen found nothing (WCAG 2.5.3). It reads "Copy a colour" either way, pressed
-               while armed; the instruction moved to a line at the end of this row. */
+               while armed; the instruction moved to a line at the end of this row.
+
+               ⚠️ AND THE I AFTER THEM IS THE KEY, NOT PART OF THE NAME: hidden from a reader, who
+               is told it by aria-keyshortcuts, and from a finger, which has no key to press. The
+               stylesheet takes it off for that, and in a canvas window, where the key is off. */
             aria-pressed={dropper}
+            aria-keyshortcuts={inWindow ? undefined : 'I'}
             title="Take a colour that is already in the picture"
             onClick={() => setDropper((v) => !v)}
           >
             <span aria-hidden>💧</span> Copy a colour
+            <span className="paint-key" aria-hidden>
+              I
+            </span>
           </button>
           {/**
            * ⚠️ PAPER IS FOLDED AWAY, and the reason is how often each one is wanted rather than
@@ -4770,21 +4927,18 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
             </button>
             {paperOpen && (
               <span className="paint-fold-pop">
-                <ShadePad
-                  label="Paper"
-                  value={bg ?? '#111111'}
-                  onChange={(c) => {
-                    setBg(c)
-                    drawParty.paper(c)
-                  }}
+                <ShadePad label="Paper" value={bg ?? '#111111'} onChange={pickPaper} />
+                <HexField label="Paper code" value={bg ?? ''} onChange={pickPaper} />
+                <PaintPicks
+                  recent={recent}
+                  drawing={drawingColours}
+                  value={bg}
+                  onPick={pickPaper}
                 />
                 <button
                   className={'btn' + (bg === null ? ' is-on' : '')}
                   aria-pressed={bg === null}
-                  onClick={() => {
-                    setBg(null)
-                    drawParty.paper(null)
-                  }}
+                  onClick={() => pickPaper(null)}
                   title="No paper — the picture stays transparent"
                 >
                   None
@@ -5056,13 +5210,27 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
              it and nothing drawn is still a page with something to clear — gating on strokes
              alone left the one case the fix was reported for unreachable. */
             disabled={!strokes.length && !bg}
-            onClick={() => {
+            onClick={async () => {
               /* ⚠️ the question names the audience, because the answer changes what it does: while
-               drawing together this clears everybody's page, not just yours */
-              const q = party.on
-                ? 'Clear the whole picture for everyone drawing?'
-                : 'Clear the whole picture?'
-              if (window.confirm(q)) clearPage()
+               drawing together this clears everybody's page, not just yours. ⚠️ AND IT IS ASKED
+               AGAIN IF THE AUDIENCE CHANGED WHILE IT WAS UP: a yes to clearing your own page is
+               not a yes to clearing the one a friend has just started drawing on. */
+              let all: boolean
+              do {
+                all = drawParty.getState().on
+                const sure = await ask.confirm({
+                  title: all
+                    ? 'Clear the whole picture for everyone drawing?'
+                    : 'Clear the whole picture?',
+                  /* here, and not for a friend: see removeLayer. Undo gives the rest back with it: the
+                     name, the speed and a minion's rig travel on a Clear's own step (see Rig) */
+                  body: all ? undefined : 'Undo brings the drawing back.',
+                  yes: 'Clear it',
+                  no: 'Keep it',
+                })
+                if (!sure) return
+              } while (all !== drawParty.getState().on)
+              clearPage()
             }}
           >
             ✕ Clear
@@ -5793,8 +5961,18 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                         </button>
                         <button
                           className="btn"
-                          onClick={() => {
-                            if (window.confirm(`Delete “${a.name}”?`)) removeArt(a.id)
+                          aria-label={`Delete “${a.name}”`}
+                          onClick={async (e) => {
+                            /* read before the question: by the time it is answered the event is
+                               over, and after a yes this button has gone with its row */
+                            const menu = e.currentTarget.closest('.paint-gallery-anchor')
+                            const sure = await ask.confirm({
+                              title: `Delete “${a.name}”?`,
+                              yes: 'Delete',
+                              no: 'Keep it',
+                              backTo: () => menu?.querySelector('button') ?? null,
+                            })
+                            if (sure) removeArt(a.id)
                           }}
                         >
                           ✕
@@ -5814,8 +5992,14 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         <button
           className="btn paint-keep"
           disabled={!strokes.length}
-          onClick={() => {
-            const name = window.prompt('Name this picture', docName)?.trim() ?? ''
+          onClick={async () => {
+            const name = await ask.text({
+              title: 'Name this picture',
+              label: 'Name',
+              value: docName,
+              max: NAME_MAX,
+              yes: 'Keep it',
+            })
             if (!name) return
             setDocName(name)
             const item = saveArt({ ...drawingRef.current, name })
@@ -6033,6 +6217,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         />
       )}
       {saving && <SaveArt art={saving} onClose={() => setSaving(null)} />}
+      {ask.dialog}
       {making && (
         <>
           {/* ⚠️ CLOSING IS FINISHING, so an errand that started in the minions room ends back
