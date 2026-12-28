@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /**
  * The tree is offered in the development build only, until 4A and 4B are applied (OPEN-DECISIONS
- * §43l). This is the gate's half that a unit can ask; the other half, that a production bundle
+ * §69l). This is the gate's half that a unit can ask; the other half, that a production bundle
  * carries none of the tree, is a grep of `dist/`.
  *
  * ⚠️ THAT GREP ASKED FOR THE PAGE'S HEADING AND NOTHING ELSE, AND THE REST SHIPPED. Until 24 Dec

@@ -11,6 +11,7 @@ import { onNotificationsChanged } from './notifySignal'
 import { useRealtimeLife } from '../finance/realtimeLife'
 import { readView } from '../lab/matches/cloud'
 import { matchHash, noticeText } from '../lab/matches/words'
+import { TOY_EVENT, hashParam } from '../lab/links'
 
 /**
  * What's waiting for you, in one place: unread messages per conversation and friend requests
@@ -95,12 +96,31 @@ function activityNotice(a: ActivityRow, i: number): Notice {
 }
 
 export function useNotifications(authed: boolean): Notifications {
-  const [items, setItems] = useState<Notice[]>([])
+  const [found, setItems] = useState<Notice[]>([])
   const [rooms, setAllRooms] = useState<NotifRoom[]>([])
   // set once the bell has been opened, so activity drops out of the count immediately while
   // the panel you're reading still shows it
   const seenRef = useRef(false)
   const [seen, setSeen] = useState(false)
+  /**
+   * The match on screen, and the one just left until the list has been read again.
+   *
+   * ⚠️ THE BELL WENT ON COUNTING A MATCH WHILE YOU PLAYED IT. The list is read when the address
+   * changes and once a minute, and a challenge is accepted and a move made with the address
+   * standing still: so you pressed Accept, or moved, and the bell said "challenged you" or "Your
+   * move" for up to a minute more, about the very board in front of you. A match you are looking
+   * at is not waiting for you to notice it, so while the address names it the bell leaves it out,
+   * whatever the last read said.
+   *
+   * ⚠️ AND THE ONE JUST LEFT STAYS OUT UNTIL A READ MADE AFTER LEAVING HAS ANSWERED. The list in
+   * hand is from before the move, so without this, leaving a match lit the bell for a moment about
+   * a turn already taken. If it still waits on you when that read lands, it is counted again.
+   */
+  const [match, setMatch] = useState(() => ({
+    open: hashParam('match'),
+    left: null as string | null,
+  }))
+  const openMatch = useRef(match.open)
 
   const load = useCallback(async () => {
     if (previewMember) {
@@ -280,18 +300,35 @@ export function useNotifications(authed: boolean): Notifications {
   // reading a room or answering a request happens on another screen — recheck on navigation
   useEffect(() => {
     let t = 0
+    /** the match on screen changed, or closed: `read` is a read of the list made since */
+    const follow = (now: string | null, read: Promise<void>) => {
+      const left = openMatch.current
+      openMatch.current = now
+      setMatch({ open: now, left })
+      const settled = () => setMatch((m) => (m.open === now ? { open: now, left: null } : m))
+      read.then(settled, settled)
+    }
     const onHash = () => {
-      void load()
+      const read = load()
+      const now = hashParam('match')
+      if (now !== openMatch.current) follow(now, read)
       // Opening a room marks it read as part of the same navigation, so an immediate reload can
       // still count the message you just opened. Check again once that has landed — this is why
       // the badge appeared not to clear.
       clearTimeout(t)
       t = window.setTimeout(() => void load(), 900)
     }
+    /* picking another toy puts a match away with the address replaced, which fires no hashchange */
+    const onToy = () => {
+      const now = hashParam('match')
+      if (now !== openMatch.current) follow(now, load())
+    }
     window.addEventListener('hashchange', onHash)
+    window.addEventListener(TOY_EVENT, onToy)
     return () => {
       clearTimeout(t)
       window.removeEventListener('hashchange', onHash)
+      window.removeEventListener(TOY_EVENT, onToy)
     }
   }, [load])
 
@@ -320,6 +357,7 @@ export function useNotifications(authed: boolean): Notifications {
       })
   }, [authed])
 
+  const items = found.filter((i) => i.id !== 'lab-' + match.open && i.id !== 'lab-' + match.left)
   const unreadChats = items.filter((i) => i.kind === 'chat').reduce((n, i) => n + (i.count ?? 0), 0)
   const friendRequests = items.filter((i) => i.kind === 'friend').length
   // everything that isn't a chat, a friend request or a match waiting on you counts until the bell
