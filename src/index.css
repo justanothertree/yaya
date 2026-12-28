@@ -2088,6 +2088,28 @@
   min-width: 0;
   min-height: 0;
 }
+/* THE END OF A SHORT PAGE IS THE BOTTOM OF THE WINDOW. A page with a sentence on it and nothing else
+   (a profile nobody has, Ratings with nothing in it, a room that asks you to sign in) put the
+   site's footer straight under that sentence, near the top of an empty window. Every page is at
+   least the window now, and the footer sits at the end of whichever is longer.
+   ⚠️ The footer is `sticky` and not a flex child with `margin-top: auto`: App's root holds main, and
+   turning that into a flex column shrinks a `.container` to its contents. Not on paper, where a
+   page as tall as the window is a sheet with nothing on it. */
+@media screen {
+  [data-page] {
+    min-height: calc(100dvh - var(--nav-h, 60px));
+  }
+  /* in a call the body already keeps the dock's strip clear below the page, so the page is that much
+     shorter — or every short page would scroll by exactly the height of the dock */
+  :root[data-in-call='1'] [data-page] {
+    min-height: calc(100dvh - var(--nav-h, 60px) - var(--dock-h) - var(--pin-gap));
+  }
+  [data-page] > footer {
+    position: sticky;
+    top: 100dvh;
+  }
+}
+
 /* ── HOW TALL A CHAT IS, in the three places one lives ───────────────────────────────────────
    ⚠️ IT WAS ONE NUMBER FOR ALL OF THEM: `.cz-chat` is clamp(26rem, 100dvh − nav − 13rem, 62rem),
    a guess at the chrome above and below it made from the viewport. On the page that left the
@@ -5419,7 +5441,10 @@ select {
 .pal-scrim {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  /* ⚠️ ABOVE THE NAV (100), the same as every other dialog (circuit/ui/Modal.tsx). It was 90, so
+     on a tab tall enough to fill the window the nav was drawn over the title and most of the ✕
+     (Colour, with your own palette on, at 1280x800), and over the top of the ✕ on a phone. */
+  z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5599,6 +5624,26 @@ select {
   background: #fff;
   border: 1px solid rgba(0, 0, 0, 0.5);
   cursor: pointer;
+}
+/* a colour's code beside the pad — HexField in ColorField.tsx. The field's floor is in pixels
+   because rem moves with the screen here, and seven characters do not get narrower with it. */
+.cf-code-row {
+  display: grid;
+  grid-template-columns: auto minmax(80px, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+}
+/* what is wrong with it, and only after an Enter that was refused */
+.cf-code-help {
+  font-size: 0.76rem;
+}
+/* ⚠️ iPhone Safari zooms the whole page when a field under 16px takes the focus, and does not zoom
+   back — so tapping this one threw the picture off the screen. */
+@media (max-width: 640px), (pointer: coarse) {
+  .cf-code {
+    font-size: 16px;
+  }
 }
 
 /* the little Snake board in the preview */
@@ -9379,11 +9424,6 @@ a.cz-msg-author:focus-visible {
 }
 
 /**
- * ⚠️ EVERYTHING ABOVE THE PAPER GOES, except the row holding the way back — see the note by the
- * button. In fullscreen this is what turns the room into a picture; on the ordinary page it is
- * the same press for the same reason.
- */
-/**
  * ⚠️ THE WIZARD COMES FIRST IN THE PANEL, at every width, because while it is open it is the
  * task. In the side rail that puts it beside the paper; on a phone, where the panel sits under the
  * canvas, it puts it directly under the tool row instead of at the bottom of the column — measured
@@ -9427,18 +9467,6 @@ a.cz-msg-author:focus-visible {
   gap: 0.7rem;
   min-width: 0;
 }
-.paint-wrap.tools-hidden .paint-tools-panel {
-  display: none;
-}
-/**
- * ⚠️ AND THE BRUSHES, which this stopped covering the moment the tool bar moved out of the
- * panel to stop it crushing the rail. One rule hid "the tools" by hiding the box they were in, so
- * taking the biggest tool out of that box quietly changed what the button does: ⌃ Tools left the
- * whole brush row on screen while claiming to hide the tools and give you the paper.
- */
-.paint-wrap.tools-hidden .paint-bar {
-  display: none;
-}
 
 /**
  * THE PAPER IS THE SUBJECT, and on a desktop it was the last thing on screen.
@@ -9456,8 +9484,13 @@ a.cz-msg-author:focus-visible {
  * is a thing you do to a picture you have already finished — they were ABOVE the canvas.
  *
  * ⚠️ display:contents ON THE PANEL, so its rows become children of the wrap and can be
- * ordered against the board without moving a line of JSX. Written as :not(.tools-hidden) because
- * hiding the tools is display:none on this same element, and contents would beat it.
+ * ordered against the board without moving a line of JSX.
+ *
+ * ⚠️ `:not(.tools-hidden)` IS ONLY WEIGHT NOW, here and in every rule that has it. Hiding the tools
+ * used to set that class and drop the room out of these rules, which is how pressing a button
+ * resized the paper. The room sets `tools-away` instead and nothing below asks about it, so the
+ * condition is always true. It is left in place because the rules are balanced against each other
+ * by weight; a tidy-up can strip it from all of them together.
  */
 @media (min-width: 781px) {
   .paint-wrap:not(.tools-hidden) .paint-tools-panel {
@@ -9691,7 +9724,8 @@ a.cz-msg-author:focus-visible {
    * which was the only thing it could mean while the tools were stacked above the paper — they
    * were what fullscreen was escaping. Beside it, they cost the picture no height at all, so
    * escaping them costs you a brush, a colour and your layer names for nothing. The rules below
-   * simply let the pair fill the screen; the ⌃ Tools button is still there for bare paper.
+   * simply let the pair fill the screen; the ⌃ Tools button still puts the rail away, and the
+   * paper keeps its size when it does.
    *
    * ⚠️ The height is stated rather than stretched, because these are flex LINES: the board
    * and the panel sit on the first one and the paper shape row wraps onto the second, and a line
@@ -9735,20 +9769,6 @@ a.cz-msg-author:focus-visible {
     grid-template-columns: minmax(0, 1fr) 21rem;
     grid-template-rows: auto minmax(0, 1fr) auto;
     align-content: stretch;
-  }
-  /**
-   * ⚠️ AND IT STAYS A GRID WITH THE TOOLS HIDDEN, which is the whole of the reported bug.
-   * Every rule here said :not(.tools-hidden), so pressing ⌃ Tools did not hide a column — it
-   * dropped the room out of the grid altogether and back into the plain flex column, where the
-   * paper-shape strip sits in SOURCE order, which is above the picture. That is the "bottom bar
-   * pops out" as a row, and pressing it again left a gap where the panel had been.
-   *
-   * Hiding the tools is one column fewer, and nothing else. The rows are untouched, so the paper
-   * simply takes the width the rail was using and the strip stays where it was.
-   */
-  .paint-wrap:fullscreen.tools-hidden,
-  .paint-wrap.is-full.tools-hidden {
-    grid-template-columns: minmax(0, 1fr);
   }
   /* ⚠️ THE BAR IS NOT A GRID ITEM ANY MORE — it is inside the panel, which is the cell at
      column 2. It used to be placed in a full-width row 1 of its own; that row is now empty and
@@ -9804,17 +9824,8 @@ a.cz-msg-author:focus-visible {
     grid-row: 3;
   }
 }
-/* with the tools gone there is room, so the paper takes it */
-.paint-wrap.tools-hidden .paint-board {
-  height: clamp(18rem, 74vh, 52rem);
-}
-.paint-wrap.tools-hidden .paint-board.has-shape {
-  height: auto;
-  width: min(100%, calc(clamp(18rem, 74vh, 52rem) * var(--paint-ar)));
-}
 /* ⚠️ The phone-only 84vh override that used to be here is gone: it existed to claw space back
-   from the controls, and in fullscreen the board now simply takes everything they are not using.
-   A second number competing with flex would only be able to make it smaller. */
+   from the controls. How tall the paper is in fullscreen is one number now, --paint-full. */
 
 /**
  * ⚠️ PUSHED RIGHT ON A DESKTOP, PACKED LEFT ON A PHONE.
@@ -10404,6 +10415,11 @@ a.cz-msg-author:focus-visible {
  */
 .park-field {
   position: relative;
+  /* ⚠️ ITS LAYERS STAY INSIDE IT. A creature's z-index is how far down the field it stands, up to
+     10000 (depthOf), so that whoever is nearer is drawn in front. Without this those numbers were
+     compared with the whole site's: your minion walked over the top bar (100), and over the
+     settings sheet on a phone (201). */
+  isolation: isolate;
   width: min(100%, calc(68vh * 1.6));
   margin-inline: auto;
   aspect-ratio: 16 / 10;
@@ -10832,9 +10848,17 @@ a.cz-msg-author:focus-visible {
  * out of the way of the map in the other one — the field is the game, and a HUD that takes a
  * quarter of it to say three words has cost more than it gave.
  *
- * ⚠️ AND IT IS NOT CLICKABLE, on purpose. These are a readout of keys, not buttons: a chip you
- * can press on a phone would promise a control the rest of the fight does not have, since every
- * other combat key here is a keyboard key. pointer-events stays off until that is untrue.
+ * ⚠️ THE CHIPS ARE PRESSABLE, WITH ANY POINTER, AND THIS USED TO SAY THE OPPOSITE. It read "it
+ * is not clickable, on purpose. These are a readout of keys, not buttons", and pointer-events
+ * was off for the whole strip. They became buttons for a thumb when the pad arrived, and stayed
+ * inert for a mouse on the reasoning that a keyboard has the number row. Inert is not what they
+ * were. Everything else over the grass lets the pointer through, so a click on a chip landed on
+ * the ground under it, went up to the field, and the field throws slot one on a left click:
+ * "2 swell" and "3 fissure" both threw the bolt (live playtest on build 177d306, 22 Dec 2026,
+ * measured at 1280 wide with a mouse, where the thing under each chip was the ground).
+ *
+ * ⚠️ THE STRIP ITSELF STILL LETS THE POINTER THROUGH, and only the chips take it. The gaps
+ * between them are grass, and a click on grass is an aim.
  */
 .park-belt {
   position: absolute;
@@ -10859,6 +10883,15 @@ a.cz-msg-author:focus-visible {
   background: color-mix(in srgb, var(--bg, #111) 72%, transparent);
   border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
   color: var(--text);
+  /* at every width and for every pointer — see the note above. Only the THUMB size is a phone's */
+  pointer-events: auto;
+  cursor: pointer;
+  /* ⚠️ AND A CONTROL HAS A FLOOR A READOUT DID NOT. Measured at 23px tall at 1280 wide with a
+     mouse (live playtest on build 177d306, 22 Dec 2026): one under the 24 that WCAG 2.5.8 asks
+     of anything pressable, and less in a narrower window, because that height came from the
+     text and the root size is fluid. In pixels for the same reason. The 44 below still wins
+     wherever there is a thumb. */
+  min-height: 24px;
 }
 .park-belt-one b {
   font-size: 0.6rem;
@@ -11690,53 +11723,231 @@ a.cz-msg-author:focus-visible {
 .park-pad {
   display: none;
 }
+/* ⚠️ BEFORE the phone block below, which is the one place it shows: same weight, so order decides */
+.park-map-tap {
+  display: none;
+}
+/**
+ * ⚠️ ON A PHONE THE GAME IS THE WIDTH OF THE PHONE. Measured at 360x800 on 22 Dec 2026: the
+ * field was 338 wide inside the card's padding and the little map was 81px of it, a quarter of
+ * the width, over the corner a boss walks in from. Edge to edge the field is every pixel the
+ * screen has, which matters more here than anywhere: the field is 16:10 whatever happens, so
+ * its width is the only thing that makes it bigger.
+ *
+ * ⚠️ ONLY WHILE WALKING, AND ONLY STRAIGHT INSIDE A CARD, which is the one place the padding
+ * being cancelled is known to be the card's. Before Walk the stage is a notice and a button, and
+ * it stays inside the card like everything else.
+ *
+ * ⚠️ AND THE MAP IS A THUMBNAIL WITH A BUTTON OVER IT. 48px is 14% of the field's width and 3%
+ * of its area; pressed, it is the old map again (see .park-map-tap in ParkRoom). By WIDTH, not
+ * by pointer, because the map's size is a question about how big the field is.
+ */
+@media (max-width: 640px) {
+  .card > .park.is-walking .park-stage {
+    margin-inline: calc(-1 * var(--card-pad));
+  }
+  .card > .park.is-walking .park-field {
+    border-inline: 0;
+    border-radius: 0;
+  }
+  /* the pad's keys carry these five words themselves now */
+  .park.is-walking > .park-touch {
+    display: none;
+  }
+  .park-map {
+    right: 6px;
+    top: 6px;
+    width: 48px;
+  }
+  .park-map.is-big {
+    width: min(132px, 40%);
+  }
+  .park-map-tap {
+    display: block;
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    width: 48px;
+    aspect-ratio: 1;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    touch-action: manipulation;
+  }
+  .park-map.is-big + .park-map-tap {
+    width: min(132px, 40%);
+  }
+  .park-map-tap:focus-visible {
+    outline: 2px solid var(--accent, #7c6af7);
+    outline-offset: 2px;
+  }
+  /* ⚠️ what is happening is said BESIDE the thumbnail, not over it: its 48 and the 6 either
+     side. "Wave 1 called: 10 on the way. The boss is still here." ran across it at 360. */
+  .park-live {
+    padding-right: 60px;
+  }
+}
 /**
  * ⚠️ TWO CLUSTERS, ONE PER THUMB. Walking lives on the left and the five things you do live
  * on the right, because a phone is held in two hands and the one thing this layout has to get
  * right is that you can walk and swing at the same time — which is most of the fight.
  *
- * ⚠️ AND THE ACTIONS WRAP WHERE THE ARROWS DO NOT. Four arrows are a shape and must keep it;
- * five actions are a list and may take two rows on a narrow phone rather than shrinking below
- * a thumb.
+ * ⚠️ AND EACH CLUSTER IS A SHAPE NOW, NOT A ROW. Measured at 360x800 on 22 Dec 2026 (live
+ * playtest on build 177d306): four arrows in a line and five actions in a line were 48 + 8 apiece,
+ * so the actions wrapped under the arrows, the pad was two rows of different things, and it
+ * started at y740 — under the nav. A cross and a block of the same size fit side by side: three
+ * keys wide and two tall each, 94 to 106px in all, with ◀ ▼ ▶ under ▲ where a thumb expects them
+ * and Jump two keys wide because it is the one pressed without looking.
+ *
+ * ⚠️ THE KEY IS SIZED BY THE PAD IT IS IN, NEVER BY THE SCREEN. The first cut of this said
+ * `(100vw - 56px) / 6`, which is a sum about a pad as wide as the phone — and the pad is as wide
+ * as the STAGE, 23px less at 360. It came out 50 where 46.8 fits, and the right-hand cluster sat
+ * 7px past the stage's edge: inside the screen, so nothing scrolled and no number complained.
+ * So there is no sum now. The pad is two equal halves, a cluster is three tracks that may be
+ * anything from 44 to 50, and a key is a square of whatever its track came to. 44 is the floor
+ * in pixels because the root size is fluid (CLAUDE.md §6); the block under this one is what
+ * makes six of them fit a 320px phone.
+ *
+ * ⚠️ AND A KEY SAYS WHAT IT IS. ✦ ✸ ↻ 🛡 ⤒ are five marks nobody has been taught, in the one
+ * place there is no time to find out by trying. The word is 10px, which is small; it is under a
+ * 50px button whose glyph is the thing a thumb aims at, and the paragraph above the field that
+ * used to carry the same five words is hidden while you walk.
  */
 @media (pointer: coarse) {
   .park-pad {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 8px;
+    padding: 2px 12px 0;
+    /* ⚠️ where ParkRoom's scrollIntoView stops: above the nav and anything pinned over it,
+       the same terms every pinned bar on the site stands on */
+    scroll-margin-bottom: calc(
+      var(--bottom-guard) + var(--kb) + var(--dock-h) + var(--pin-gap) + 8px
+    );
   }
   .park-pad-walk,
   .park-pad-do {
-    display: flex;
-    gap: 8px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(44px, 50px));
+    gap: 6px;
+  }
+  /* each thumb's cluster keeps to its own corner, so what is left over is in the middle */
+  .park-pad-walk {
+    justify-content: start;
   }
   .park-pad-do {
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    justify-content: end;
+  }
+  /* one class heavier than .pet-play-key, whose 48px square this replaces in the park only */
+  .park-pad .pet-play-key {
+    width: auto;
+    height: auto;
+    min-width: 0;
+    aspect-ratio: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    line-height: 1;
+  }
+  .park-key-word {
+    font-size: 10px;
+    font-weight: 600;
+  }
+  /* ▲ over ◀ ▼ ▶ — the markup's order is left, up, down, right */
+  .park-pad-walk .pet-play-key:nth-child(1) {
+    grid-area: 2 / 1;
+  }
+  .park-pad-walk .pet-play-key:nth-child(2) {
+    grid-area: 1 / 2;
+  }
+  .park-pad-walk .pet-play-key:nth-child(3) {
+    grid-area: 2 / 2;
+  }
+  .park-pad-walk .pet-play-key:nth-child(4) {
+    grid-area: 2 / 3;
+  }
+  /* the three answers on top, the two you throw underneath, nearest the thumb */
+  .park-pad-do .pet-play-key.is-roll {
+    grid-area: 1 / 1;
+  }
+  .park-pad-do .pet-play-key.is-guard {
+    grid-area: 1 / 2;
+  }
+  .park-pad-do .pet-play-key.is-heavy {
+    grid-area: 1 / 3;
+  }
+  .park-pad-do .pet-play-key.is-quick {
+    grid-area: 2 / 1;
+  }
+  /* two tracks wide and as tall as the row Swing makes: the one key that is not a square */
+  .park-pad-do .pet-play-key.is-jump {
+    grid-area: 2 / 2 / auto / span 2;
+    aspect-ratio: auto;
+  }
+  /**
+   * ⚠️ FULLSCREEN HAD NO PAD AT ALL. The pad was beside the stage and fullscreen is the stage,
+   * so on a phone the one mode built for playing was the one with nothing to play it with. It
+   * is inside the stage now (ParkRoom), and here it lies over the bottom corners instead of
+   * under the field, because in landscape there is no "under": the field is the screen's
+   * height. The pad itself takes no presses, so the grass between the thumbs is still grass.
+   * NOT SEEN ON A DEVICE: the pane cannot go fullscreen. See docs/OPEN-DECISIONS.md.
+   */
+  .park-stage:fullscreen .park-pad {
+    position: absolute;
+    inset: auto 12px 12px 12px;
+    padding: 0;
+    pointer-events: none;
+  }
+  /**
+   * ⚠️ AND THE CHIPS GO TO THE MIDDLE, BETWEEN THE THUMBS. They live in the field's bottom-left
+   * corner, which in landscape is exactly where the walking cross now lies: with the rule above
+   * and nothing else, ▶ was underneath "1 bolt" and could not be pressed (the same rules on a
+   * stand-in class at 740x360, 23 Dec 2026, which is as near as the pane gets to fullscreen).
+   * The field is centred, so its middle is the screen's, and the two clusters are 162 each from
+   * either edge: the chips' 190 clears them from 540 wide, which is every phone on its side.
+   */
+  .park-stage:fullscreen .park-belt {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  /**
+   * ⚠️ SIX KEYS AT 44 DO NOT FIT A 320px PHONE WITH THE GAPS ABOVE: two clusters of 144 and the
+   * 8 between them is 296, and the pad's own 12 either side leaves 273. With 4 where there was
+   * 6 and 4 where there was 12 it is 288 in 289. Up to 342 rather than only at 320: the stage is
+   * the screen less 23 (measured at 320, 340, 341 and 360), so 343 is the first width whose
+   * stage holds the 320 that six keys and the gaps above come to.
+   */
+  @media (max-width: 342px) {
+    .park-pad {
+      padding-inline: 4px;
+    }
+    .park-pad-walk,
+    .park-pad-do {
+      gap: 4px;
+    }
   }
   /* ⚠️ the guard is the one you hold, so it says so by staying lit while it is down */
   .park-pad-do .pet-play-key.is-guard:active {
     background: color-mix(in srgb, var(--accent, #7c6af7) 55%, transparent);
   }
   /**
-   * ⚠️ AND THE BELT BECOMES PRESSABLE, which its own note said to wait for: "a chip you can
-   * press on a phone would promise a control the rest of the fight does not have — pointer
-   * events stays off until that is untrue". The pad above makes it untrue. Only here, because
-   * a keyboard already has the number row and a mouse should not be poking at a readout.
+   * ⚠️ THE BELT IS PRESSABLE EVERYWHERE NOW, SO ALL THAT IS LEFT HERE IS ITS SIZE. This block
+   * used to be where the chips were switched on, "only here, because a keyboard already has the
+   * number row and a mouse should not be poking at a readout". A mouse that could not press
+   * them threw the wrong move instead, so that moved up to .park-belt-one itself, with the
+   * reason. The strip's own pointer-events: auto went with it: the strip is not a control, and
+   * the gap between two chips is grass on a phone as much as on a desk.
    */
-  .park-belt {
-    pointer-events: auto;
-  }
   /* ⚠️ 44px, because the moment it became a button it acquired a thumb. It was 30 for one
      measurement, which is exactly the size a readout is allowed to be and a control is not. */
   .park-belt-one {
-    pointer-events: auto;
     min-height: 44px;
     font-size: 0.72rem;
     padding: 4px 11px;
-    cursor: pointer;
   }
 }
 
@@ -12170,12 +12381,16 @@ a.cz-msg-author:focus-visible {
      overflow let the others squeeze it to a single 25px line — a cap is not a collapse */
   flex: 0 0 auto;
   /**
-   * ⚠️ TALL ENOUGH TO HOLD THE WHOLE JOB, which is the heading, the line under it, the
-   * fifteen parts and the done button — 261px measured at 1440x810. At 40vh/22rem the cap was
-   * 322px, which held all of that only because the preview had been ordered above it and pushed
-   * it out; with the parts back on top, 52vh leaves room for them AND most of the preview rather
-   * than a choice between the two. min() so a short screen still gets a cap and not a column
-   * that runs off the bottom.
+   * ⚠️ TALL ENOUGH TO HOLD THE WHOLE JOB, which was the heading, the line under it, the
+   * fifteen parts and the done button — 261px measured at 1440x810. That figure is older than
+   * the fight row and older than the rig strip (.paint-rig), which now sits above all of it and
+   * adds 76px with a mouse and 92px on a phone plus the column's gap (measured 25 Dec 2026).
+   * Nobody has re-measured the whole job since, so do not read 261 as what the cap has to hold
+   * today. At 40vh/22rem the cap was 322px, which held all
+   * of that only because the preview had been ordered above it and pushed it out; with the parts
+   * back on top, 52vh leaves room for them AND most of the readout under them rather than a
+   * choice between the two. min() so a short screen still gets a cap and not a column that runs
+   * off the bottom.
    */
   max-height: min(52vh, 30rem);
   overflow-y: auto;
@@ -12193,6 +12408,14 @@ a.cz-msg-author:focus-visible {
  * guide's own button gives way to this one, so there is still one Save; above it the guide sits
  * beside the paper and its button is on screen. Fixed rather than sticky because the room's
  * ancestors reveal with a transform; PaintRoom portals it to <body> for the same reason.
+ *
+ * ⚠️ "GIVES WAY TO THIS ONE" MEANS WHILE THIS ONE IS THERE, AND IT USED TO MEAN "BELOW 700px".
+ * The guide's button was hidden by the width alone, which was the same thing for as long as the
+ * bar was up whenever the guide was. It is not any more: the bar steps aside while the minion is
+ * walked around (see saveBarOn in PaintRoom), and the guide stays on the page with that field —
+ * so a phone had the guide open and no Save anywhere until Done was pressed. The guide's button
+ * is hidden by `.has-savebar` now, the class PaintRoom sets from the very condition that renders
+ * the bar: one Save while the guide is on the page, and never none.
  */
 .paint-savebar {
   display: none;
@@ -12223,12 +12446,33 @@ a.cz-msg-author:focus-visible {
     min-width: 80px;
     font-size: 0.8rem;
   }
-  .paint-pet-guide .paint-pet-done {
+  .paint-wrap.has-savebar .paint-pet-done {
     display: none;
   }
   /* so the last row of the room can still be scrolled out from under the bar */
   .paint-wrap.has-savebar {
     padding-bottom: 5.5rem;
+  }
+  /**
+   * ⚠️ AND THE GUIDE STOPS ABOVE THE BAR WHEN IT IS BROUGHT INTO VIEW. PaintRoom scrolls the guide
+   * to you with `scrollIntoView({ block: 'nearest' })`, and `nearest` parks a box that was below
+   * the fold with its bottom edge on the bottom edge of the screen — which on a phone is under
+   * this bar and under the nav. Measured at 360x800 on 22 Dec 2026 (live playtest on build
+   * 177d306): the guide landed at y384..800 with the bar over y668..728 and the nav from y728, so
+   * its last 132px were covered, and its short first step arrived wholly underneath.
+   *
+   * ⚠️ BUILT FROM THE BAR'S OWN `bottom`, TERM FOR TERM, so the two cannot drift: whatever lifts
+   * the bar — the nav, the keyboard, a call's dock — lifts the line the guide stops at by the
+   * same amount. Then the bar itself, 60px as measured (a 44px button, its padding and border),
+   * in pixels because the root size is fluid; then one more pin-gap so the two do not touch.
+   * The question the guide asks first wears the same class and stops in the same place.
+   *
+   * Only here, under 700px: above it there is no bar and the guide is in the rail.
+   */
+  .paint-pet-guide {
+    scroll-margin-bottom: calc(
+      var(--bottom-guard) + var(--kb) + var(--dock-h) + var(--pin-gap) + 60px + var(--pin-gap)
+    );
   }
 }
 
@@ -12363,6 +12607,17 @@ a.cz-msg-author:focus-visible {
   flex-wrap: wrap;
   gap: 0.3rem;
 }
+/* ⚠️ THE GUIDE'S ONE QUESTION — "Keep drawing" or "Start fresh", see petAsk in PaintRoom. It
+   borrows the parts row for its two buttons, and that row is spaced for fourteen words pressed
+   one after another: 0.3rem apart and as tall as their text. These two are a choice, and one of
+   them empties the page, so they stand further apart and are a full thumb tall — in pixels,
+   because the root size is fluid. */
+.paint-pet-ask .paint-pet-parts {
+  gap: 0.6rem;
+}
+.paint-pet-ask .btn {
+  min-height: 44px;
+}
 /* the live pet, beside what it has understood */
 /**
  * ⚠️ THE PART BUTTONS GO FIRST, AND THIS USED TO SAY THE OPPOSITE. The argument was that
@@ -12373,9 +12628,16 @@ a.cz-msg-author:focus-visible {
  * layer buttons which seem very hidden". The parts are what you PRESS, over and over, and the
  * preview is what you glance at between presses — so the thing you act on is the thing on screen.
  *
- * The preview is last in the DOM already, so this needs no order at all; it needed one to be
- * wrong. It keeps its place, one short scroll down, and the cap below is raised so most of it is
- * on screen anyway.
+ * The readout is last in the DOM already, so this needs no order at all; it needed one to be
+ * wrong. It keeps its place, one short scroll down, and the guide's cap was raised so most of it
+ * is on screen anyway.
+ *
+ * ⚠️ THE MOVING CREATURE IS NO LONGER IN IT. It sits in .paint-rig at the top of the guide (the
+ * rules after this block), which is not the mistake above made a second time: what went first
+ * and hid the parts was this whole block at 526px, and what goes first now is the creature alone
+ * in a 76px box, beside the four parts pressed most. Measured on 25 Dec 2026 at 360x800, page not
+ * scrolled: those four are in view, and the first row of the other parts starts 47px below the top
+ * of the Save bar, where it used to start 52px above it.
  */
 .paint-pet-preview {
   display: flex;
@@ -12418,8 +12680,79 @@ a.cz-msg-author:focus-visible {
   max-width: 28rem;
 }
 
+/**
+ * ── the rig strip: the creature, moving, beside its four main parts (pets/RigStrip.tsx) ──
+ *
+ * ⚠️ THIS IS THE PREVIEW GOING BACK TO THE TOP, AND IT IS NOT THE MISTAKE RECORDED ABOVE
+ * .paint-pet-preview. That was a 96px creature with its whole readout attached, 526px in all.
+ * This is the creature alone in a 76px box, with everything it had to say left where it was. The
+ * strip is 76px tall with a mouse and 92px on a phone (two 44px rows and a 4px gap).
+ *
+ * ⚠️ PIXELS THROUGHOUT, because the root size is fluid and none of these is a length that should
+ * move with it: a touch target, a canvas drawn at a size given in JS, and a floor under a word.
+ */
+.paint-rig {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  /* ⚠️ the guide is a column with align-items: flex-start, so without this the strip is only as
+     wide as its words and the four buttons sit in a huddle beside the box */
+  align-self: stretch;
+  /* a cap on the guide is not permission to squeeze its first row — see .paint-pet-guide */
+  flex: 0 0 auto;
+}
+/**
+ * ⚠️ THE BOX IS THERE BEFORE THE CREATURE IS, dashed and empty, so the first stroke does not push
+ * four buttons sideways under a finger.
+ *
+ * ⚠️ AND IT CLIPS. PetView makes its canvas bigger than the creature, so a swinging part is not
+ * cut off by its own bitmap, and pulls it back with negative margins: unclipped, that margin
+ * paints over the buttons beside it. The creature is 64px on its long side, which leaves 5px of
+ * box on each side for a swing (the border is inside the 76).
+ */
+.paint-rig-view {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  overflow: hidden;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+/* ⚠️ a picture, never a target: a press on the edge of Body must reach Body, wherever a wing is */
+.paint-rig-view canvas {
+  pointer-events: none;
+}
+.paint-rig-slots {
+  display: grid;
+  /* ⚠️ a floor in pixels under each word. The buttons carry min-width: 0 so each stays inside
+     its own column, and a column with no floor would then be free to close up under "Legs ✓ 2":
+     min-width: 0 without a floor is "let it vanish" (CLAUDE.md §6) */
+  grid-template-columns: repeat(2, minmax(72px, 1fr));
+  gap: 4px;
+  /* ⚠️ more than the side rail or a phone ever gives it, so this only acts where the guide has a
+     whole row to itself (a tablet, or a wide page): four one-word buttons at 350px each would
+     read as a form rather than as four parts of the creature beside them */
+  max-width: 320px;
+}
+.paint-rig-slots .btn {
+  min-width: 0;
+  /* ⚠️ 36px with a mouse, well over the 24px WCAG 2.5.8 asks; a finger gets 44 below */
+  min-height: 36px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+/* ⚠️ `(pointer: coarse)` as well as the width, because a width query is not a pointer: a tablet
+   held in the hand is wider than 640px and still a finger (CLAUDE.md §6) */
+@media (max-width: 640px), (pointer: coarse) {
+  .paint-rig-slots .btn {
+    min-height: 44px;
+  }
+}
+
 /* ── taking the picture away with you ────────────────────────────────
-   A panel between the button and the paper. It is a column rather than a wrapping row, because
+   Where it opens is under PAPER THAT STAYS PUT. It is a column rather than a wrapping row, because
    every line in it answers a different question and a wrap would mix them up. */
 .paint-save {
   flex-direction: column;
@@ -12622,6 +12955,10 @@ a.cz-msg-author:focus-visible {
  * open for a panel that was not there. A vh number cannot know whether the tools are showing. So
  * the board stops guessing and takes what is actually left, which is what flex is for.
  *
+ * ⚠️ UP TO --paint-full, AND WHETHER THE TOOLS ARE SHOWING NO LONGER COMES INTO IT. "What is left"
+ * was one height for a blank page and another once it had a stroke on it, so the paper shrank
+ * under the first mark. See PAPER THAT STAYS PUT, below.
+ *
  * ⚠️ AND THE TOOLS STOP COMPETING FOR THAT SPACE. In fullscreen they are lifted out of the
  * flow and float over the picture, so revealing them costs you a view of part of the drawing for
  * as long as you are using them rather than permanently shrinking the drawing. The row with the
@@ -12676,7 +13013,7 @@ a.cz-msg-author:focus-visible {
 .paint-wrap:fullscreen:not(.tools-hidden) .paint-board.has-shape,
 .paint-wrap.is-full:not(.tools-hidden) .paint-board.has-shape {
   height: auto;
-  width: min(100%, calc(clamp(18rem, calc(100vh - 160px), 60rem) * var(--paint-ar)));
+  width: min(100%, calc(var(--paint-full) * var(--paint-ar)));
 }
 /**
  * ⚠️ AND THE PROSE GOES. Two paragraphs sit after the board — the "anyone in a call can draw
@@ -12694,7 +13031,8 @@ a.cz-msg-author:focus-visible {
 /* ⚠️ EXCEPT THE ARMED DROPPER'S LINE, which is read while drawing. Fullscreen keeps the tools,
    and a touch screen shows no `copy` cursor, so this line is the only thing saying the next tap on
    the picture takes a colour rather than painting one. It lives in the colour row (see
-   PaintRoom), so a note inside a row is the one this brings back. */
+   PaintRoom), so a note inside a row is what this brings back — which is the line under Guide layer
+   and the one in the frame bar as well: each is about the button beside it. */
 .paint-wrap:fullscreen .paint-row > .paint-note,
 .paint-wrap.is-full .paint-row > .paint-note {
   display: block;
@@ -12786,6 +13124,311 @@ a.cz-msg-author:focus-visible {
   .paint-wrap.is-full .also-together {
     display: none;
   }
+}
+
+/* ── PAPER THAT STAYS PUT ────────────────────────────────────────────────────
+   Nothing that opens, closes or appears around the paper may move it or change its size.
+
+   ⚠️ IT DID, FROM FIVE PLACES. Hiding the tools gave the paper their room, so it changed size on
+   every press of the button. Download landed above the paper on a wide screen and pushed it
+   down. The first stroke swapped the free page's rules for a chosen shape's, a few pixels
+   narrower, with the pen on it. In a canvas window every row that opened took its height out of
+   the paper. And the canvas's own width and height attributes, which are written from the board,
+   were being used to size the board.
+
+   ⚠️ THE ORDER OF THE PARTS MATTERS. Several weigh the same, and the fullscreen ones have to come
+   after the page and the window ones, because a room can go fullscreen from inside a window. */
+
+/**
+ * Tools hidden: they go, and the place they had stays.
+ *
+ * ⚠️ NOTHING NAMED `tools-away` MAY SIZE OR ORDER THE BOARD, THE SHAPE ROW OR THE WRAP. That is the
+ * whole rule, and scripts/paint-steady-css.test.mjs holds it.
+ *
+ * ⚠️ AND EVERY RANGE HAS TO TAKE THE BRUSHES WITH IT. One rule hid the tools by hiding the box they
+ * were in, and when the brush bar was moved out of that box the button quietly went on claiming
+ * to hide it.
+ */
+@media (max-width: 780px) {
+  /* under the paper, or in fullscreen a sheet over it, so nothing above has to be held open */
+  .paint-wrap.tools-away .paint-tools-panel {
+    display: none;
+  }
+}
+@media (min-width: 781px) and (max-width: 63.99rem) {
+  /* ⚠️ HIDDEN, NOT REMOVED: the brush bar is the one row above the paper here, and taking its line
+     away is a jump of about 50px */
+  .paint-wrap.tools-away .paint-bar {
+    visibility: hidden;
+  }
+  .paint-wrap.tools-away .paint-tools-panel > :not(.paint-bar) {
+    display: none;
+  }
+}
+@media (min-width: 64rem) {
+  /* the column stays; `visibility` takes its controls out of the Tab order as well */
+  .paint-wrap.tools-away .paint-tools-panel {
+    visibility: hidden;
+  }
+  /* in a narrow window the tools are a line of their own under the paper, and an empty one is only
+     a gap; beside the paper this keeps the column's width and gives up its height */
+  .paint-wrap.is-inwindow.tools-away .paint-tools-panel {
+    height: 0;
+    padding-block: 0;
+    overflow: hidden;
+  }
+}
+
+/**
+ * Download is a drawer over the tools, not a row above the paper.
+ *
+ * ⚠️ IT HAD NO `order`, WHICH IS 0, AND THE PAPER'S IS 1. So on a wide screen it came first and the
+ * paper dropped by its height. Over the tools and not over the paper: nobody is drawing while they
+ * choose a file size, and the picture stays in view while they do. Below 64rem on the page it is
+ * already under the paper and is left alone.
+ *
+ * z-index 31 because the open brush grid is 30 and has no stacking context of its own; the gallery
+ * menu is 40 and stays on top.
+ */
+.paint-wrap {
+  position: relative;
+}
+@media (min-width: 64rem) {
+  .paint-wrap:not(.is-inwindow) > .paint-save {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 31;
+    width: 21rem;
+    max-height: var(--paint-h);
+    overflow-y: auto;
+    margin: 0;
+    /* ⚠️ .paint-row wraps, and a wrapping column with a max-height starts a second column */
+    flex-wrap: nowrap;
+    background: var(--panel);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+  /* a window has no column to lie over when the tools are under the paper, so here it is a row:
+     after the paper, and just above the button that opened it */
+  .paint-wrap.is-inwindow > .paint-save {
+    order: 2;
+    flex: 1 1 100%;
+  }
+}
+/* ⚠️ AND IN FULLSCREEN IT IS PINNED TO THE SCREEN AT EVERY WIDTH. On a phone it was laid out past
+   the bottom of a box that does not scroll, so pressing Download did nothing you could see.
+
+   ⚠️ `fixed` AND NOT `absolute`, because from 781 to 1023 wide the room scrolls in fullscreen and
+   the button is in its last row. Measured at 844x390: absolute, the panel opened from -392 to -107,
+   a screen above the thumb that had just asked for it. */
+.paint-wrap:fullscreen > .paint-save,
+.paint-wrap.is-full > .paint-save {
+  position: fixed;
+  top: 0.6rem;
+  right: 0.6rem;
+  z-index: 31;
+  width: min(21rem, calc(100% - 1.2rem));
+  max-height: calc(100% - 1.2rem);
+  overflow-y: auto;
+  margin: 0;
+  flex-wrap: nowrap;
+  background: var(--panel);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+/**
+ * The canvas fills the board and has no say in its size.
+ *
+ * ⚠️ IT DID WHEREVER THE BOARD'S HEIGHT WAS `auto`. fit() writes the canvas's width and height
+ * attributes from the board's box, and a canvas in the flow with nothing definite above it takes
+ * its size from those attributes, so each was being measured from the other. Everything laid over
+ * the paper comes after the canvas in the markup and stays on top of it.
+ */
+.paint-board > .paint-canvas {
+  position: absolute;
+  inset: 0;
+}
+/* a window's scrollbar would otherwise take its width out of the paper the first time it shows */
+.cz-body:has(.paint-wrap) {
+  scrollbar-gutter: stable;
+}
+/**
+ * ⚠️ SO A FREE PAGE IN A WINDOW HAS ITS HEIGHT STATED, because there is no canvas left to supply
+ * one. 4:3 of the width it is given, and never taller than the page's own paper.
+ *
+ * `--paint-stack` is set by the rules that choose, from the window's own width, whether the tools
+ * stand beside the paper or under it (fix/paint-paper-floor). The 100% is for when it is not set:
+ * the page then always takes a whole line, which it used to do on the strength of the canvas.
+ */
+@media (min-width: 64rem) {
+  .paint-wrap.is-inwindow:not(.tools-hidden) > .paint-board:not(.has-shape) {
+    flex: 1 1 max(0px, min(100%, var(--paint-stack, 100%)));
+    aspect-ratio: 4 / 3;
+    max-height: var(--paint-h);
+    max-width: max(calc(100% - 22rem), var(--paint-stack, 100%));
+    margin-inline: auto;
+  }
+}
+@media (max-width: 63.99rem) {
+  /* ⚠️ NEITHER GROWS NOR SHRINKS. The paper was the only thing in this column that could give way, so
+     every row that opened came out of it, down to 6rem. The tools scroll under it instead. */
+  .paint-wrap.is-inwindow:not(.tools-hidden) > .paint-board {
+    flex: 0 0 auto;
+  }
+  /* ⚠️ THE CLAMP IS THE PAGE'S OWN, from the stacked layout above, because that is what the first
+     stroke sizes the paper by. Kept no taller than it, the page comes out the same width after. */
+  .paint-wrap.is-inwindow:not(.tools-hidden) > .paint-board:not(.has-shape) {
+    height: min(max(10rem, 60%), clamp(14rem, calc(100vh - 334px), 40rem));
+  }
+}
+
+/**
+ * The first stroke changes nothing.
+ *
+ * ⚠️ IT PINS THE PAGE'S SHAPE, so from then on the board answers to `.has-shape`, and that rule and
+ * the free page's did not agree: 0.3rem apart beside the tools, about 70px in fullscreen. The free
+ * page is given the pinned one's limits rather than the other way round, because those are the
+ * size every drawing already had.
+ */
+@media (min-width: 64rem) {
+  .paint-wrap:not(.is-inwindow):not(.tools-hidden) .paint-board:not(.has-shape) {
+    max-width: calc(100% - 22rem);
+    margin-inline: auto;
+  }
+}
+/* one height for the paper in fullscreen, read by the free page here and the shaped one above */
+.paint-wrap {
+  --paint-full: clamp(18rem, calc(100vh - 160px), 60rem);
+}
+/* ⚠️ `width: 100%` AND NO AUTO MARGIN ARE LOAD-BEARING. An auto margin switches a grid item's
+   stretching off, and with the canvas out of the flow the paper would then be its border and
+   nothing else: 2px wide.
+   ⚠️ `max-height`, NOT `height`: on a phone the shape row can take four lines, and a stated height
+   would push the button that leaves fullscreen off the bottom. */
+.paint-wrap:fullscreen:not(.tools-hidden) .paint-board:not(.has-shape),
+.paint-wrap.is-full:not(.tools-hidden) .paint-board:not(.has-shape) {
+  align-self: stretch;
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+  aspect-ratio: auto;
+  max-height: var(--paint-full);
+}
+/* ⚠️ AND A SHAPED PAGE SENT TO FULLSCREEN FROM A CANVAS WINDOW IS STILL FULLSCREEN'S. The window has
+   a width of its own for a shaped page (fix/paint-paper-floor), it stops short of a rail that in
+   fullscreen is another grid cell, and it weighs the same as the shaped rule above and comes
+   later. Naming both is what makes this one win. */
+.paint-wrap.is-inwindow:fullscreen:not(.tools-hidden) .paint-board.has-shape,
+.paint-wrap.is-inwindow.is-full:not(.tools-hidden) .paint-board.has-shape {
+  width: min(100%, calc(var(--paint-full) * var(--paint-ar)));
+}
+@media (min-width: 40.01rem) and (max-width: 780px) {
+  /* a shaped page is as tall as its shape; it was growing down the column past it */
+  .paint-wrap:fullscreen:not(.tools-hidden) .paint-board.has-shape,
+  .paint-wrap.is-full:not(.tools-hidden) .paint-board.has-shape {
+    flex: 0 1 auto;
+    align-self: center;
+  }
+}
+/**
+ * ⚠️ BETWEEN 781 AND 1023 THE TOOLS ARE ROWS IN THE SAME COLUMN AS THE PAPER, in fullscreen too: the
+ * panel is `display: contents` from 781 up, so it is never the sheet the note above describes. An
+ * upright tablet is the case, and so is a phone held sideways, which has its own share below. The
+ * paper takes the phone's share of the screen and keeps it, and the column scrolls when the rows
+ * need more.
+ *
+ * ⚠️ WITH THE SCROLLBAR'S WIDTH KEPT WHETHER OR NOT THERE IS ONE. Putting the tools away can leave
+ * nothing to scroll, and with a mouse the bar then hands its width to the paper: a press on Tools
+ * would resize it here after all.
+ */
+@media (min-width: 781px) and (max-width: 63.99rem) {
+  .paint-wrap {
+    --paint-full: 62vh;
+  }
+  .paint-wrap:fullscreen,
+  .paint-wrap.is-full {
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+  .paint-wrap:fullscreen:not(.tools-hidden) .paint-board:not(.has-shape),
+  .paint-wrap.is-full:not(.tools-hidden) .paint-board:not(.has-shape) {
+    flex: 0 0 auto;
+    height: var(--paint-full);
+  }
+  /* ⚠️ AND THE SHAPED ONE MUST NOT SHRINK EITHER. Its floor in fullscreen is 0, so in a column that
+     is too full it would be the only thing to give way. */
+  .paint-wrap:fullscreen:not(.tools-hidden) .paint-board.has-shape,
+  .paint-wrap.is-full:not(.tools-hidden) .paint-board.has-shape {
+    flex: 0 0 auto;
+    align-self: center;
+  }
+}
+/**
+ * ⚠️ A PHONE HELD SIDEWAYS IS 844 BY 390, SO IT IS IN THAT RANGE TOO, and 62% of a screen that short
+ * is no more paper than the page already had: ⛶ worked out at 242px for 234. Here it is the screen
+ * less 110px, which is the brush bar above and a strip of the next row below. The strip is not
+ * spare: a finger on the paper draws, so it is what there is to scroll the rest up by. 560px is
+ * where the instrument draws the same line (see its landscape rules).
+ */
+@media (min-width: 781px) and (max-width: 63.99rem) and (max-height: 560px) {
+  .paint-wrap {
+    --paint-full: max(62vh, calc(100vh - 110px));
+  }
+}
+
+/* ⚠️ THE CARD DOES NOT LIFT UNDER THE MOUSE HERE. Every card rises 2px as the pointer arrives, and
+   in this one that moves the paper just as somebody goes to draw on it. The shadow stays. */
+@media (hover: hover) and (pointer: fine) {
+  #paint.card:hover {
+    transform: none;
+  }
+}
+
+/* − Zoom + : the buttons either side of the slider, kept together when the row wraps */
+.paint-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.paint-zoom .appearance-slider {
+  min-width: 0;
+}
+.paint-zoom .btn {
+  flex: none;
+  min-width: 1.77rem;
+  min-height: 1.77rem;
+  padding: 0 0.4rem;
+}
+@media (max-width: 40rem), (pointer: coarse) {
+  .paint-zoom .btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+/* What a plain wheel says, once: see WHEEL_HINT. Empty it draws nothing, and it is never
+   `display: none`, or the words would not be read out when they arrive. It appears and goes
+   without a fade, so there is nothing here for reduced motion to turn off. */
+.paint-wheel-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 0.6rem;
+  z-index: 4;
+  transform: translateX(-50%);
+  /* it lies over a drawing surface, and must not eat a stroke */
+  pointer-events: none;
+}
+.paint-wheel-hint:not(:empty) {
+  width: max-content;
+  max-width: calc(100% - 1rem);
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 0.85rem;
+  text-align: center;
 }
 
 /* ⚠️ THE FRAME THAT BECOMES THE CREATURE. Never catches a pointer — it sits over a drawing
@@ -12981,6 +13624,50 @@ a.cz-msg-author:focus-visible {
   font-size: 0.8rem;
   margin: 0;
 }
+/* ⚠️ THE DOOR AFTER A SAVE — "Walk them into the park" and "Stamp it on a map" at the end of
+   this note, and "Explore it now" under the map maker's own status line (PaintNote, ExploreDoor).
+   One press from the thing just kept to the place it is used (live playtest, build 177d306,
+   22 Dec 2026).
+
+   ⚠️ A BUTTON, NOT A WORD IN THE SENTENCE, so it is not the prose exclusion the link beside it
+   is: it sits after the full stop and has to be big enough to press. `inline-flex` because two of
+   the three are links, and an inline link's padding does not make its line any taller — the row
+   above and below would run under it. Forty pixels under a thumb, in pixels because the root size
+   is fluid, and gated on the pointer as well as the width because a width query is not a pointer.
+   `justify-self` is for the map maker, a grid, where it would otherwise stretch across the card.
+
+   ⚠️ AND WHERE IT STOPS WHEN IT IS BROUGHT INTO VIEW — a door comes to whoever pressed the save
+   (nav/comeIntoView.ts), and "into view" on a phone is not the screen's edge: the bottom bar, the
+   keyboard and a call's dock are pinned over it, and the top nav over the other end. The same sum
+   everything pinned down there clears them by, so nothing here knows a height; each term is 0
+   where its thing is absent.
+
+   ⚠️ IN THE GALLERY MENU IT KEEPS ITS OWN SIZE. "Stamp it on a map" is drawn at the top of that
+   menu while a Keep has it open (PaintNote's StampDoor), and the menu hangs off `.paint-shape-row`,
+   whose `.btn` rule squeezes every button in the row to 2px of padding — two classes, so it has
+   to be answered with two. */
+.next-door {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  margin: 0.25rem 0;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.8rem;
+  text-decoration: none;
+  vertical-align: middle;
+  scroll-margin-top: calc(var(--nav-h, 0px) + var(--pin-gap, 0.75rem));
+  scroll-margin-bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--dock-h, 0px) + var(--pin-gap, 0.75rem)
+  );
+}
+.paint-gallery .next-door {
+  padding: 0.4rem 0.8rem;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .next-door {
+    min-height: 40px;
+  }
+}
 /* ⚠️ A NOTE IN A ROW IS A LINE OF ITS OWN, under the controls rather than squeezed in after the
    last of them. The armed dropper's words live at the end of the colour row so that arming it can
    never put a line above the button — see PaintRoom — and a full-width basis is what wraps them
@@ -13068,8 +13755,9 @@ a.cz-msg-author:focus-visible {
   background-image: none;
 }
 
-/* In a canvas window the board takes the height it is given, the same way the visualiser's
-   stage does — outside one it keeps its vh guess, because there is nothing else to ask. */
+/* In a canvas window the board takes a share of the height it is given: how much, and why a share
+   rather than all that is left, is under PAPER THAT STAYS PUT. Outside one it keeps its vh guess,
+   because there is nothing else to ask. */
 .paint-wrap.is-inwindow {
   height: 100%;
   min-height: 0;
@@ -13079,13 +13767,61 @@ a.cz-msg-author:focus-visible {
   flex: 1 1 auto;
   min-height: 6rem;
 }
+/**
+ * ⚠️ A CANVAS WINDOW IS AS WIDE AS SOMEBODY DRAGGED IT, AND THE RAIL LAYOUT ASKS THE SCREEN.
+ * "The controls go beside the paper once there is room" is decided by `min-width: 64rem` on the
+ * viewport, which a 400px window on a 1280px screen passes. The shaped paper is then capped at
+ * `100% - 22rem` to leave the rail its column, and in a window narrower than the rail that is
+ * nothing. Seen on 23 Dec 2026 and measured again on the 24th: a default window (406px of
+ * layout inside), Shape set to Wide 16:9, and the paper was 18.45px wide beside a 370px rail.
+ * Every fixed shape did it. Free did not, because an unshaped paper has no cap and wrapped.
+ *
+ * So in a window the same two layouts are chosen by the WINDOW's width. Under `--paint-stack`
+ * the paper and the tools each take a whole line, paper first; at or above it they sit side by
+ * side exactly as on the page. 44rem is where the paper beside a 21rem rail and its gap would
+ * be narrower than the rail itself.
+ *
+ * ⚠️ NO CONTAINER QUERY, though that is what this is. The box to ask would be the window's
+ * body, and "Fit to content" measures that body at `width: max-content`: a query container's
+ * own width cannot come from its contents, so it would measure as empty. Putting the container
+ * on the wrap instead turns anything past its `height: 100%` into overflow the window cannot
+ * scroll to. The switch below needs neither: a percentage here is a percentage of the wrap, so
+ * `(44rem - 100%) * 999` is hugely positive in a narrow window and hugely negative in a wide
+ * one, and `min()` and `max()` pick a layout from the sign.
+ *
+ * ⚠️ INSIDE THE SAME MEDIA QUERY AS THE RAIL. Below 64rem the wrap is a column, where a flex
+ * basis is a HEIGHT, and none of this applies.
+ */
+@media (min-width: 64rem) {
+  .paint-wrap.is-inwindow {
+    --paint-stack: calc((44rem - 100%) * 999);
+  }
+  .paint-wrap.is-inwindow:not(.tools-hidden) .paint-tools-panel {
+    flex: 0 0 max(21rem, min(100%, var(--paint-stack)));
+    width: auto;
+    max-width: 100%;
+  }
+  .paint-wrap.is-inwindow:not(.tools-hidden) .paint-board {
+    flex: 1 1 max(0px, min(100%, var(--paint-stack)));
+  }
+  .paint-wrap.is-inwindow:not(.tools-hidden) .paint-board.has-shape {
+    flex: 0 1 auto;
+    width: min(
+      100%,
+      calc(var(--paint-h) * var(--paint-ar)),
+      max(calc(100% - 22rem), var(--paint-stack))
+    );
+  }
+}
 
 /* Pictures you have kept, and who you are drawing with. */
 /**
  * The kept pictures, as a menu hanging off their own button.
  *
- * ⚠️ UPWARDS, because the row this button lives in is the last one on the screen. Opening
- * downwards would put the list off the bottom, which is the bug this is fixing in a new direction.
+ * ⚠️ UPWARDS WHILE THERE IS ROOM UP THERE. The row this button lives in is the last one on the
+ * screen, so opening downwards would put the list off the bottom — until the page is scrolled, when
+ * opening upwards put it off the top instead. Which side, and how tall (`--menu-room`), is
+ * useMenuRoom's answer (ui/menuRoom.ts).
  */
 /**
  * ⚠️ THE MENU HANGS OFF THE ROW, NOT OFF THE BUTTON. Anchored to the button it is placed at
@@ -13115,13 +13851,17 @@ a.cz-msg-author:focus-visible {
   width: auto;
   max-width: min(32rem, 100%);
   /* its own scroll, so a long gallery is a long menu and never a taller page */
-  max-height: min(62vh, 30rem);
+  max-height: min(62vh, 30rem, var(--menu-room, 62vh));
   overflow-y: auto;
   padding: 0.6rem 0.7rem;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--panel);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.4);
+}
+.paint-gallery[data-side='below'] {
+  bottom: auto;
+  top: calc(100% + 6px);
 }
 .paint-gallery-list {
   list-style: none;
@@ -13170,6 +13910,58 @@ a.cz-msg-author:focus-visible {
   margin-right: auto;
   flex: 0 0 auto;
   white-space: nowrap;
+}
+/* ⚠️ THE COUNT GIVES WAY ON A PHONE, NOT THE NAME. "+ Layer" is a fourth button in a row that may
+   not wrap (see the note above), and at 360 something has to pay for it. How many strokes a picture
+   has is the one thing here nobody chooses a picture by.
+   ⚠️ AND THE BUTTONS GIVE UP SOME PADDING, because the count alone was not enough: added up from
+   the sizes in this file, the name came to about thirty pixels of a 360px phone, which is "ey…".
+   The floor on the name is in pixels, since the root size is fluid, and so is the one on ⤓ and ✕,
+   which would be under the 24px a thumb needs without it. */
+@media (max-width: 40rem) {
+  .paint-gallery-list li {
+    gap: 0.3rem;
+  }
+  .paint-gallery-list li > .paint-gallery-meta {
+    display: none;
+  }
+  .paint-gallery-list li > .btn {
+    min-width: 28px;
+    padding-inline: 6px;
+  }
+  .paint-gallery-list li > .paint-gallery-name {
+    min-width: 48px;
+  }
+}
+/* ⚠️ :where(), SO IT ASKS FOR NOTHING BUT A FLOOR. The row these sit in cuts a button's padding to
+   2px, which leaves it 21px tall under a mouse, and gives it 40 under a thumb. Named outright this
+   would beat the second of those as well as the first. */
+:where(.paint-gallery-list li, .paint-shot-open) > .btn {
+  min-height: 24px;
+}
+/* opening a shot file, under the list, and what came of it */
+.paint-shot-open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding-top: 0.5rem;
+  font-size: 0.78rem;
+}
+/* a label and not a button, so nothing puts its words in the middle of it but this */
+.paint-shot-open > .btn {
+  display: inline-flex;
+  align-items: center;
+}
+.paint-shot-open > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* the file input is what takes the keyboard and it is out of sight, so the ring goes on the label
+   that stands for it */
+.paint-shot-open .btn:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 /* which of these the account does not have: a sentence, so it wraps where the rows do not.
    ⚠️ AND IT BREAKS INSIDE A NAME. The rows ellipsize a long name on purpose; this line repeats
@@ -14558,6 +15350,125 @@ a.cz-msg-author:focus-visible {
   border: 0;
   width: 100%;
 }
+/* ⚠️ AND A LINE OF ITS OWN, WHICH BOTH OF THOSE MEANT AND NEITHER GOT. The button and what it opens
+   are in one flex row, so `static` put the box BESIDE the button: at 360px the button was squeezed
+   onto two lines and the colours had 210px of a 312px row. */
+@media (max-width: 40rem) {
+  .paint-fold:has(> .paint-fold-pop) {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+}
+.paint-wrap:fullscreen .paint-fold:has(> .paint-fold-pop),
+.paint-wrap.is-full .paint-fold:has(> .paint-fold-pop) {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+}
+/* Recent and In this drawing, under both pads (draw/PaintPicks.tsx): the group's name on a line of
+   its own, then its colours */
+.paint-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.paint-picks > .muted {
+  flex: 1 0 100%;
+  font-size: 0.76rem;
+}
+/* ⚠️ MINIMUMS, NOT SIZES. A swatch is 22px for a mouse and 36px for a finger, and a width here
+   would carry one class more than the finger's rule and beat it. */
+.paint-picks .paint-swatch {
+  min-width: 24px;
+  min-height: 24px;
+}
+/* the key that does what the button does. A finger has none, and there it is two characters of a
+   row that has none to spare. */
+.paint-key {
+  margin-left: 0.35rem;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+@media (hover: none), (pointer: coarse) {
+  .paint-key {
+    display: none;
+  }
+}
+/* and in a canvas window the key is off, because the rooms beside this one hear it too */
+.paint-wrap.is-inwindow .paint-key {
+  display: none;
+}
+
+/**
+ * The site's own confirm and prompt — ui/ask.tsx.
+ *
+ * ⚠️ AT THE TOP OF THE SCREEN, NOT THE MIDDLE. A phone's keyboard takes the bottom half the moment
+ * a name is asked for, and a centred box ends up with its buttons under it.
+ *
+ * ⚠️ NOTHING HERE MOVES, so there is nothing to switch off for somebody who asked for less motion:
+ * it is there, or it is not.
+ */
+.ask-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: max(4vh, env(safe-area-inset-top, 0px)) 1rem 1rem;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.6);
+}
+.ask-box {
+  width: min(420px, 100%);
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  /* a name can be sixty letters with no space in it */
+  overflow-wrap: anywhere;
+}
+.ask-box h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.ask-box p {
+  margin: 0.5rem 0 0;
+}
+.ask-box p.muted {
+  font-size: 0.8rem;
+}
+.ask-box label {
+  display: block;
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.8rem;
+}
+.ask-box input {
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+}
+.ask-do {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.ask-do .btn {
+  min-height: 2.2rem;
+}
+@media (max-width: 40rem), (pointer: coarse) {
+  .ask-do .btn {
+    min-height: 44px;
+  }
+}
 
 /* the governor saying so — see AudioVisualizer's renderQ */
 .viz-quality {
@@ -14619,13 +15530,31 @@ a.cz-msg-author:focus-visible {
 }
 /**
  * ⚠️ TALL ENOUGH TO PUT A THUMB ON. A range input is about 16px high by default, which is well
- * under the 24×24 WCAG 2.5.8 bar the audit holds everything else to — and these two live in the
+ * under the 24×24 WCAG 2.5.8 bar the audit holds everything else to — and these live in the
  * frames row, which is a row you use while drawing on a phone. The track stays as thin as it
  * looks; the padding is what the finger gets.
  */
 .paint-onion input[type='range'] {
   width: 4.5rem;
   min-height: 24px;
+}
+/* the colour the ghosts on that side are painted in, set inline from the same sum that paints them */
+.paint-onion-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+/* what comes after it in a wrapping row starts a line, whatever was before it */
+.paint-line-break {
+  flex: 0 0 100%;
+  height: 0;
+}
+/* "guide", after the name on a guide layer's chip */
+.paint-layer-tag {
+  font-size: 0.68rem;
+  color: var(--muted);
+  padding-left: 0.3rem;
 }
 
 /* the art mode's drawing picker — see AudioVisualizer */
@@ -16948,8 +17877,21 @@ a.cz-msg-author:focus-visible {
 
 /* ── the map maker ─────────────────────────────────────────────────────────
    Stamping things onto a field, rather than naming layers — see MapMaker. */
+/**
+ * ⚠️ ONE COLUMN THAT IS THE CARD'S WIDTH AND NOT ITS WIDEST CHILD'S. A grid with no template has
+ * an `auto` column, and an auto column is never narrower than the min-content of what is in it.
+ * Measured at 360 wide on 23 Dec 2026, with the card 284px inside: the column was 303 in Stamp,
+ * 309 in Draw, 297 in No-walk zones and 331 in Doors once a kept map had a long name — so the
+ * field, the tabs and the bar were all drawn wider than the card they sit in, and in Doors the
+ * whole page scrolled sideways by 9px. Every row had `flex-wrap`, which could not help: the row
+ * itself was being made wide enough not to need it.
+ *
+ * `minmax(0, 1fr)` is the one-column form of `min-width: 0`: the column is the card, and what is
+ * in a row has to fit or shrink — see .map-size, which is the thing that had to learn to.
+ */
 .map-maker {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
 }
 .map-bar,
@@ -17065,6 +18007,82 @@ a.cz-msg-author:focus-visible {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+/**
+ * ⚠️ ON A PHONE THE FIELD COMES SECOND, AND IT WAS FIFTH. Measured at 360x800 on 22 Dec 2026
+ * (live playtest on build 177d306): the bar at y142 and 127 tall, the five tabs 127, a hint 62,
+ * the tool row 134 — and the field, which is the map, starting at y657 of an 800px screen with
+ * the nav over the last 72. Every press on it began with a scroll.
+ *
+ * ⚠️ REORDERED, NOT HIDDEN, which is what the paint room does with its own board (see "THE
+ * CANVAS COMES FIRST ON A PHONE"). `.map-maker` is a grid, so `order` moves its children and the
+ * markup stays in the order a keyboard and a screen reader walk it. What a phone gets:
+ *
+ *   the five tabs      still first, because they decide what every control under them means
+ *   the field          and what it just said, straight under it
+ *   this tab's tools   the stamps and their row, the brushes, the zone's row, the doors' row
+ *   the bar            name, Keep, zoom, Undo — true in every mode, so they can wait their turn
+ *   kept maps, notes   as before
+ *
+ * The bar and everything after it keep `order: 0`, and the bar is first in the markup, so it
+ * lands directly under the tools without being named here.
+ *
+ * ⚠️ AND THE TABS ARE TWO ROWS, WHERE THEY WERE THREE. Five full-size buttons wrap to three rows
+ * in 303px. Six columns: the first two tabs take three each and the other three take two each,
+ * so the rows are always 2 + 3 whatever the labels measure. A label that does not fit its cell
+ * breaks onto a second line instead of pushing a tab down to a third row; 40px is the least any
+ * of them may be, in pixels because the root size is fluid (CLAUDE.md §6).
+ *
+ * ⚠️ AND THE LINE UNDER THE FIELD KEEPS ITS ROOM WHETHER OR NOT IT IS SAYING ANYTHING. It is a
+ * paragraph, so it arrived with a line of text and a margin above and below it — and with the
+ * tools and the bar now under it, everything a thumb was on moved by that much each time the
+ * maker spoke or fell silent. MapMaker keeps the element on the page; here it has no margins and
+ * one line of height, held even when empty (`lh` where the browser knows it, 1.5em where not).
+ * A message long enough to wrap still moves the rows, by one line.
+ *
+ * A first cut, laid out from those measurements and not yet looked at on a phone.
+ * Nothing here applies from 700px up — where the one rule after this block puts the empty line
+ * away, so the wide layout has the gap it always had and no new one.
+ */
+@media (max-width: 699.98px) {
+  .map-maker > .map-modes {
+    order: -3;
+  }
+  .map-maker > .map-field,
+  .map-maker > [role='status'] {
+    order: -2;
+  }
+  .map-maker > [role='status'] {
+    margin: 0;
+    min-height: 1.5em;
+    min-height: 1lh;
+  }
+  .map-maker > .map-row,
+  .map-maker > .map-palette,
+  .map-maker > .map-hint {
+    order: -1;
+  }
+  .map-modes {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .map-modes .btn {
+    grid-column: span 2;
+    min-height: 40px;
+    padding: 4px 6px;
+    font-size: max(0.8rem, 12px);
+    line-height: 1.15;
+    white-space: normal;
+  }
+  .map-modes .btn:nth-child(-n + 2) {
+    grid-column: span 3;
+  }
+}
+@media (min-width: 700px) {
+  .map-maker > [role='status']:empty {
+    display: none;
+  }
+}
 .map-tool {
   min-width: 44px;
   min-height: 40px;
@@ -17095,15 +18113,33 @@ a.cz-msg-author:focus-visible {
   place-items: center;
 }
 /* a size and what it means, on one line — the number is said in creatures, see MapMaker */
+/**
+ * ⚠️ AND NEVER WIDER THAN THE ROW IT IS IN. A word, a 9rem slider and a 7.5rem number is 297 to
+ * 309px with the gaps, and a phone's card is 284 — and nothing in it could give, because a flex
+ * child's `min-width: auto` is its own width for a slider and its longest option for a select
+ * (CLAUDE.md §6, "flex: 1 does not shrink an input"). So the label stops at the row, and the one
+ * stretchy thing in it is allowed to shrink: the slider down to 64px, which is still a thing a
+ * thumb can drag, and the "Leads to" select down to whatever is left, where the browser cuts the
+ * name short itself. In pixels because the root size is fluid. Where there is room — every row
+ * from 700px up — none of this changes a width.
+ */
 .map-size {
   display: flex;
   align-items: center;
   gap: 0.4rem;
   font-size: 0.8rem;
+  min-width: 0;
+  max-width: 100%;
 }
 .map-size input[type='range'] {
   width: 9rem;
   max-width: 40vw;
+  min-width: 64px;
+  flex: 0 1 9rem;
+}
+.map-size select {
+  min-width: 0;
+  flex: 0 1 auto;
 }
 /* ⚠️ a fixed width, or the row jiggles sideways every time the number changes under the
    thumb — which is exactly when somebody is looking at it */
@@ -17154,10 +18190,14 @@ a.cz-msg-author:focus-visible {
 }
 .map-door {
   aspect-ratio: 1;
+  /* over the no-walk zone while a door is being placed (`.map-fence.is-under` is 0), and still
+     under it while the zone is being painted (3) — see .map-fence */
+  z-index: 1;
 }
 /* ⚠️ THE NAME SITS OUTSIDE THE RING, not inside it. A door is drawn at three creatures across,
    which on a phone is about twenty pixels — a label inside would be one letter wide. */
 .map-door b,
+.map-spawn b,
 .park-door b {
   position: absolute;
   top: 100%;
@@ -17169,6 +18209,71 @@ a.cz-msg-author:focus-visible {
   white-space: nowrap;
   color: var(--bg, #0b0f19);
   background: var(--accent, #22c55e);
+}
+/**
+ * ⚠️ IN THE MAKER THEY ARE SIGNS, AND ONLY IN THE MAKER. Measured at 360 wide on 22 Dec 2026, a
+ * placed door was a 16px ring over a 36x15 pill at 10.4px, and the start had no words at all — so
+ * a map with three doors and a start read as four green dots (live playtest on build 177d306).
+ * In the maker these marks are the answer to "what did I put where", which is a thing to READ;
+ * in the park a door is something you walk into, at the park's own scale, and `.park-door b` is
+ * left exactly as it was.
+ *
+ * ⚠️ max(), BECAUSE rem ALONE IS NOT A FLOOR HERE: the root size is fluid (CLAUDE.md §6), so the
+ * pixel term is what holds on a narrow screen and the rem term only lets it grow with the page.
+ *
+ * ⚠️ AND A LONG NAME ENDS IN AN ELLIPSIS. A map's name can be forty characters and this is
+ * nowrap; at the old size that ran well past the ring and the field clipped it wherever its edge
+ * happened to be. Bigger letters would run further, so the sign stops itself at a width in
+ * pixels — the "Leads to" list still has the whole name.
+ */
+.map-door b,
+.map-spawn b {
+  margin-top: 3px;
+  font-size: max(0.75rem, 12px);
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* ⚠️ "Start", CENTRED BY HAND. A door is a grid, which centres its label for it; the start ring
+   is a plain box with a dot in it. A little lower than a door's, because this ring's outline is
+   a shadow drawn outside its box. AFTER the rule above, which it has to win against. */
+.map-spawn b {
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 6px;
+}
+/**
+ * ⚠️ AND A SIGN LEANS BACK ONTO THE FIELD AT ITS EDGES, which is where a door goes. Centred under
+ * the ring, a door on the left edge lost the front of its sign, one on the right the end of it,
+ * and one on the bottom edge all of it — the field clips what leaves it (measured at 360 wide on
+ * 23 Dec 2026: 15px, 15px and the whole 17px). MapMaker puts these classes on from where the mark
+ * is in the WORLD, so a sign never changes sides as the view moves; see signSide.ts, whose test
+ * holds the sign inside the field for every place a ring can be.
+ *
+ * `left: 0` and `right: 0` are the ring's own sides, since the ring is what the sign is placed
+ * in. AFTER the two rules above, which centre it, and one class heavier than either.
+ */
+.map-door.is-west b,
+.map-spawn.is-west b {
+  left: 0;
+  right: auto;
+  transform: none;
+}
+.map-door.is-east b,
+.map-spawn.is-east b {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.map-door.is-low b,
+.map-spawn.is-low b {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 3px;
+}
+.map-spawn.is-low b {
+  margin-bottom: 6px;
 }
 /* ⚠️ A DOOR TO A MAP THAT IS GONE SAYS SO WHERE YOU CAN SEE IT, rather than when you reach it.
    Maps are one-name-one-thing and a door points at a name, so deleting the far map leaves this
@@ -17190,8 +18295,63 @@ a.cz-msg-author:focus-visible {
 .park-door {
   z-index: 1;
 }
-/* ⚠️ OVER EVERYTHING, because it is the rule rather than the scenery — the park never
-   draws it at all, so on the field it has to show through whatever it covers.
+/* ⚠️ IN THE PARK THE NAME IS A SIGNPOST, FLOATING OVER THE DOOR — see DoorSign. It was the pill
+   under the ring from the rule above, 0.65rem (10.4px on a phone) and centred by CSS alone, so
+   the field's `overflow: hidden` cut it off wherever a door stood near an edge (live playtest,
+   build 177d306, 22 Dec 2026). The map maker's own label is untouched: that rule still draws it.
+
+   ⚠️ WHERE IT GOES IS DECIDED IN signpost.ts AND HANDED OVER AS TWO VARIABLES AND A CLASS — above
+   unless the door is near the top, and nudged sideways by exactly what keeps it on the field.
+   `width: max-content` is load-bearing: the box it is placed in is half a door wide, and without
+   it the name would be shrunk to fit that.
+
+   ⚠️ THE PAGE'S OWN INK ON THE PAGE'S OWN PAPER, NOT ACCENT ON GRASS. The old pill was the accent
+   colour, which on this field is green on green; `--text` on `--bg` is readable in the light theme
+   and the dark one, and the accent is kept as the outline that ties it to its ring. Twelve pixels
+   at least, in pixels because the root size is fluid. It takes no press: the field under it does.
+   No animation, so there is no reduced-motion rule to write. */
+.park-door b {
+  top: auto;
+  bottom: calc(100% + var(--sign-gap, 4px));
+  left: 50%;
+  transform: translateX(calc(-50% + var(--sign-nudge, 0px)));
+  display: flex;
+  gap: 0.3em;
+  width: max-content;
+  max-width: 26ch;
+  font-size: max(0.75rem, 12px);
+  line-height: 1.5;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent, #22c55e) 80%, transparent);
+  color: var(--text);
+  background: color-mix(in srgb, var(--bg, #0b0f19) 88%, transparent);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+.park-door b.is-below {
+  top: calc(100% + var(--sign-gap, 4px));
+  bottom: auto;
+}
+/* a long name gives way; the words after it ("— gone") do not */
+.park-door b span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.park-door.is-gone b {
+  border-color: color-mix(in srgb, #fff 75%, transparent);
+}
+/* ⚠️ OVER EVERYTHING WHILE IT IS BEING PAINTED, because it is the rule rather than the
+   scenery — the park never draws it at all, so on the field it has to show through whatever it
+   covers.
+
+   ⚠️ AND UNDER THE DOORS AND THE START WHILE THOSE ARE BEING PLACED (`is-under`, set by
+   MapMaker in its Doors and Where-you-start modes). It is shown there so nobody puts either
+   inside a zone without seeing it, which makes it the background to that decision: still over
+   every stamp and the ground, which are canvases below this layer, but beneath the signs —
+   doors are 1 and the start ring is 2 in this same stacking context — so a wash of red never
+   sits across the name being read.
 
    ⚠️ AND `pixelated`, WHICH IS HONESTY RATHER THAN STYLE. The canvas is one pixel per
    cell stretched to the field; smoothed, its edges would be soft and a zone would look like it
@@ -17209,6 +18369,9 @@ a.cz-msg-author:focus-visible {
      detail — there is no detail between cells. `pixelated` then keeps the edges where the
      collision boxes actually are, which is honesty rather than style. */
   image-rendering: pixelated;
+}
+.map-fence.is-under {
+  z-index: 0;
 }
 .map-ink-any input[type='color'] {
   width: 44px;
@@ -17992,7 +19155,8 @@ a.cz-msg-author:focus-visible {
 .paint-morph-play,
 .paint-morph-modes,
 .paint-morph-dials,
-.paint-morph-save {
+.paint-morph-save,
+.paint-morph-bake {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
