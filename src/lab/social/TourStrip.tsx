@@ -103,7 +103,7 @@ export function TourStrip({
   onFollow: (id: string | null) => void
   /** open a toy WITHOUT ending the follow: the move a follow makes */
   onLead: (toy: string) => void
-  /** the kind the Lab's filter brings forward, or 'all', and each toy's kind: for 🎲 */
+  /** the kind the Lab's filter is narrowed to, or 'all', and each toy's kind: for 🎲 */
   filter: string
   kindOf: (toy: string) => string | undefined
   /** the toys listed for everybody — never one the owner hid, even on an admin's screen */

@@ -6020,6 +6020,14 @@ or it is the one patch in forty that bursts anyway. Clear or Scatter recovers it
 than about 2.5 × (4 × seed)² cells (21,000 for Drifters; a 1440 room has 65,000) already asks for
 three or more at arm's length, and the nearer rule applies only if fewer than three fit.
 
+That was before 83 shortened a phone's stage. A 320 × 640 phone's field is 90 × 108 cells now, where
+the first two patches at arm's length mostly stand so that no third fits, though three rim to rim
+would. So Drifters, when that happens, have all three placed again, rim to rim from the first.
+Counted on the CPU over 200 steps, 400 seeded Drifters fields each way at that size (28 Dec 2026):
+81 came out empty before and 41 after, against 48 of 400 on the old 90 × 131, and 1 burst before and
+3 after. Not Cogs: three of theirs that close burst in 82 of 300 fields, against 8 with two, which is
+worse than the few that come out empty (11 of 300). A 360 px phone still takes three as above.
+
 On the GPU (headless Chromium, SwiftShader) the engine agreed with the CPU step to **4.8e-7 after
 one step and 2.8e-6 after ten**. That was Cogs on a 183 × 156 field from a known state, with one
 patch straddling the corner and a blob across the left edge. One press of Step made exactly one
@@ -6104,3 +6112,71 @@ answer `false` for a frame it skipped, and the badge counts only the rest. Every
 nothing and is counted exactly as before. A temporary type that refused any answer but nothing or
 `false` showed only Lenia's `frame` answering anything at all. Measured after, at 1440 on
 SwiftShader: 16 frames reached the GPU in 10.4 s, 1.5 a second, and the badge read 0 to 2 fps.
+
+---
+
+## 83. The Lab on a phone: the filter hides, and the toy comes to you (24 Dec 2026, Part A)
+
+From the Gemini playtest at 360×800, on `claude/lab-mobile-filter`. Its own number was 51 until it
+was merged.
+
+What was found on `main`, measured in headless Chromium:
+
+- The filter faded the other kinds and left their buttons in place, so Sand's stage started
+  2,349px down the page whichever kind was chosen. It hides them now: under Poke at nature Sand's
+  stage starts at 685px.
+- Sand's own controls do fit above the bottom nav (last one 730px, nav at 734px), but only with
+  the toy's line exactly at the top of the screen, and nothing put it there. Scrolled by hand to
+  the middle of the stage, Hourglass, Shelves and Empty box were under the nav.
+- Every toy, line at the top, counting toys with all their controls clear of the nav:
+
+  | screen  | `main`    | this branch | controls under the nav |
+  | ------- | --------- | ----------- | ---------------------- |
+  | 360×800 | 14 of 133 | 42 of 133   | 1,450 → 1,203          |
+  | 320×640 | 3 of 133  | 6 of 133    | 2,791 → 2,596          |
+
+  No toy got worse at either size. A 1440×900 desktop draws the same sizes as before.
+
+A review of the first version found that it broke things `main` did not, all fixed on this branch:
+
+- The stage's height followed the call dock, and about fifteen of the drawing and simulation toys
+  start again when their stage changes size, so a friend pressing Share wiped your drawing. Now
+  nothing that moves in a call resizes a stage. The window and the site's text size still do, as
+  on `main`.
+- Putt, the lander, darts, bowling and keepy-uppy had no smallest size, and on a phone held
+  sideways Putt was 109px wide. All five have the 240px-tall floor the shared stage has.
+- Reload and Back were thrown down to the toy. They leave the page where the browser puts it, as on
+  `main`: only following a link moves it, so reloading one opens at the top.
+- A toy chosen by keyboard left the focus on its button, off the top of the screen, and Tab threw
+  the page back up. The focus goes to the toy's line now, and Tab goes on into the toy. Back
+  returns it to the link that was pressed.
+
+Defaults taken, each easy to change:
+
+- **83a. Two buttons stay under a filter that does not match them, faded.** The toy on screen,
+  because its pressed button is what says which toy you are looking at; and any toy a friend in
+  the call is on, because Go moves the keyboard focus to that button first. The other choice is to
+  hide those too, and give Go somewhere else to put the focus.
+- **83b. On a phone, choosing a toy scrolls to it, and so does opening a link that names one.** This
+  was not asked for by name. It is what clears Sand's controls: hiding buttons does nothing for a
+  link, or for a pick under All. It happens only where the bottom nav is showing, never when a
+  follow or the bus moves you, not on Back or a reload, and stops the moment you touch, scroll or
+  type. To take it out, delete `bringToy` in GpuLab.tsx, and `arrival.ts` with it.
+- **83c. All still puts every button above the toy**, 2,299px of them at 360×800. Seeing every toy
+  at once was the point of All (9 Nov), so it is left. Opening the Lab on the last kind used
+  already works, since the choice is remembered.
+- **83d. 91 toys are still taller than a phone** (their controls, not their stage) and scroll as
+  before. Fitting those means changing each toy's own controls. A cheaper general answer would be
+  controls that stick above the nav, which is a design choice for all of them at once.
+- **83e. A phone's stage is smaller: 496px to 425px at 360×800.** It is now 62% of the space
+  between the two bars rather than of the whole window. Tablets below 820px wide change too,
+  because they have the same nav.
+- **83f. In a call on a phone, more of a toy's controls start under the dock**, as they do on `main`,
+  and have to be scrolled to. Making the stage smaller while a call is on would clear some of
+  them, but it would start about fifteen toys again each time the dock changed. The other way is
+  to teach those fifteen to keep their picture through a resize, which 81 has since done for
+  Marbling, Growth, Kaleidoscope and Lightning.
+
+Needs a look on a real phone, and in Firefox and Safari: the stage is sized from `svh`, and the
+scroll on arrival is corrected while the page is still loading. Only Chromium was measured. A
+browser without `svh` keeps the old sizes.
