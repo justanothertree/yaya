@@ -210,13 +210,14 @@ export function Circuit({
 
   const doUndo = () => {
     if (!circuitStore.getHistoryState().canUndo) return
-    void circuitStore.undo()
+    /* said first: the store may answer at once that it was not, and the last message is the one shown */
     showToast('Undone')
+    void circuitStore.undo()
   }
   const doRedo = () => {
     if (!circuitStore.getHistoryState().canRedo) return
-    void circuitStore.redo()
     showToast('Redone')
+    void circuitStore.redo()
   }
 
   useEffect(() => {
