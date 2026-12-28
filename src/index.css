@@ -661,7 +661,7 @@
        two parts so each is tunable: ~250px of chrome above the chat (title + tab row +
        margins), and ~84px for the bottom nav + safe-area + a little slack. Verified in the
        member preview harness that the composer clears the nav (was buried at -300px). */
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     height: calc(100dvh - 250px - 84px);
     min-height: 14rem;
   }
@@ -2048,9 +2048,15 @@
      minmax(200px,260px) 1fr }` was beating it — the phone kept the desktop two-column grid,
      with the empty list column still reserving its width. Result: the thread rendered 260px
      wide inside a 375px screen and roughly 90px sat unused, which is what made the call
-     panel's controls overflow. Same trap the note above describes, one property later. */
+     panel's controls overflow. Same trap the note above describes, one property later.
+     ⚠️ AND IT IS minmax(0, 1fr), NOT 1fr, like the base rule. A bare `1fr` has an `auto`
+     minimum, so the open thread could not be narrower than its widest unbreakable content: a
+     long circuit name in the head (whose ellipsis then never applied), a DM head with
+     "Christopher Robinson" and the Challenge button, a long Lounge name. Each widened the
+     thread past a 320px screen, and the fixed phone card cannot scroll sideways, so Send and
+     Leave sat off the edge. scripts/long-names-css.test.mjs holds every `.cz-chat` column to this. */
   .cz-chat {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .cz-chat[data-view='list'] .cz-chat-thread {
     display: none;
@@ -2161,8 +2167,9 @@
 }
 
 @container chat (max-width: 620px) {
+  /* minmax(0, …) for the reason in the phone block above */
   .cz-chat {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .cz-chat[data-view='list'] .cz-chat-thread {
     display: none;
@@ -2221,6 +2228,24 @@
 }
 .cz-slot-name:hover {
   opacity: 1;
+}
+/* ⚠️ TWO LINES ON A PHONE, NOT AN ELLIPSIS — AND IT HAS TO BE DECLARED HERE, after the base rule
+   above. The phone block near the top of this file also styles .cz-slot-name, but it comes
+   first and has the same specificity, so the base rule's `nowrap` beat a first attempt there.
+   On a phone the row is one line (name left, number right), which leaves the name about 54px
+   at 320: "Quad Curl" read "Quad C…" and "Mystery move" read "Myste…", beside the only field
+   that says which number you are typing. The row is already 44px tall for the input, so a
+   second line of name costs no height. Past two lines it is cut, so one long name cannot
+   stretch its row. */
+@media (max-width: 640px) {
+  .cz-slot-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
 }
 .cz-handle {
   cursor: grab;
@@ -2452,7 +2477,9 @@ h2 {
   }
 }
 p,
-li {
+li,
+/* and a line that cannot be a paragraph, because there is a heading in it (the front page) */
+.demo-notes-head {
   font-size: clamp(0.95rem, 0.9rem + 0.3vw, 1.05rem);
 }
 
@@ -3602,7 +3629,9 @@ section[id] {
    one-row dock's height, and a phone's dock has been two rows: the audio dock sat 35px into it at
    375 and covered the call's name. Since 11 Dec 2026 the call dock is two rows at every width, so
    it would have at 820 too (31px, measured). With no call --dock-h is 0 and 3.1rem still holds, so
-   the player sits where it always did until a call starts, and then one gap above the dock. */
+   the player sits where it always did until a call starts, and then one gap above the dock.
+   On a phone the front page puts it somewhere else, and one that has been given a place leaves out
+   its words in every room: src/site/landing.css has both. */
 .audio-dock {
   position: fixed;
   left: 50%;
@@ -5157,6 +5186,11 @@ select {
     background: #fff !important;
     color: #111 !important;
   }
+  /* and the page behind the body: `html` carries the theme's own gradient, which is what fills
+     the margins of every sheet when somebody prints with backgrounds on */
+  html {
+    background: #fff !important;
+  }
   .container {
     max-width: none !important;
     padding: 0 !important;
@@ -6323,6 +6357,12 @@ button.appearance-slider-val:not(:disabled):focus-visible {
  *
  * Reordering is safe here because nothing in the lede takes focus: the tab order is still keys
  * then buttons, so it matches what is on screen. Reordering past a focusable element would not be.
+ *
+ * ⚠️ 24 Dec 2026: ALL OF THE ABOVE IS HOW IT WAS, AND THE ORDER BELOW IS NOT WHAT A PHONE GETS.
+ * The buttons come before the toys in the document now, and the paragraph is two lines (49px tall
+ * at 375 wide), so src/site/landing.css gives the page an order of its own, one for a short phone
+ * and one for a tall one, and outranks this on every piece but the name and the heading. Change
+ * the order there. What still comes from here is the single column.
  */
 @media (max-width: 40rem) {
   .home-hero {
@@ -6455,6 +6495,14 @@ button.appearance-slider-val:not(:disabled):focus-visible {
   color: var(--text);
   transform: translateY(2px);
   border-bottom-width: 1px;
+}
+/* ⚠️ AND KEEPS THE TOP EDGE IT HAD, for the finger. A key that is down is drawn 2px lower, so a
+   finger on the very top of it was on nothing: the next movement let the key go, it came back up,
+   and the one after struck it again, twenty times in a second (Chrome, 25 Dec 2026). */
+.hero-key.is-down::before {
+  content: '';
+  position: absolute;
+  inset: -3px 0 0;
 }
 .hero-play-hint {
   margin: 0.7rem 0 0;
@@ -8723,6 +8771,8 @@ table.reconcile tfoot .reconcile-total td {
   padding: 0.3rem 0.75rem;
   font-size: 0.8rem;
   border-bottom: 1px solid var(--border);
+  /* a Lounge name is any 40 characters, spaces optional */
+  overflow-wrap: anywhere;
 }
 
 .fx-style-row {
@@ -8757,6 +8807,10 @@ table.reconcile tfoot .reconcile-total td {
    shows up on hover, where you're already pointing. */
 .cz-msg-author {
   display: block;
+  /* ⚠️ a Lounge name is any 40 characters with no spaces needed, so it has to be allowed to break
+     the way the message under it already can (.cz-msg-body), or it runs out of its bubble */
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 0.72rem;
   font-weight: 700;
   opacity: 0.85;
@@ -8785,6 +8839,22 @@ a.cz-msg-author:focus-visible {
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
+  border: 0;
+}
+/* A polite answer's line, waiting. role="status" is read out when its words CHANGE, and a region
+   that arrives already holding them is often missed — so the line is on the page before there is
+   anything to say. Empty it must take no room and no gap in the grid it sits in, and it cannot
+   be display: none, which takes it out of the accessibility tree and makes it "arrive" after
+   all. Out of flow and a pixel square, the same way .sr-only is; with words in it, an ordinary
+   paragraph. !important because every line that uses this sets its own margin inline. */
+.said-line:empty {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px !important;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
   border: 0;
 }
 /* The Board's person name is a <button> so it can be reached by keyboard, but it has to read as
@@ -9008,9 +9078,21 @@ a.cz-msg-author:focus-visible {
    block list came to 713px of mostly-black canvas. A block whose height is decided by whatever
    happens to sit beside it cannot be laid out. */
 .profile-visual {
+  position: relative;
   padding: 0;
   overflow: hidden;
   height: 12rem;
+}
+/* what a silent visualiser is for — see VisualBlock; without it the card is a blank box */
+.profile-visual-idle {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0.5rem;
+  text-align: center;
+  font-size: 0.85rem;
+  pointer-events: none;
 }
 .profile-block.profile-visual.is-small {
   height: 8rem;
@@ -9831,9 +9913,42 @@ a.cz-msg-author:focus-visible {
   bottom: calc(var(--bottom-guard, 0px) + 0.6rem);
   z-index: 600;
   pointer-events: none;
+}
+.pet-corner-body {
   display: flex;
   align-items: flex-start;
   gap: 0.1rem;
+  transition:
+    transform 0.25s ease,
+    opacity 0.25s ease;
+}
+/* ⚠️ STEPPED ASIDE: something a person can press is under the corner (PetCompanion, cornerClear).
+   The BODY slides off the edge and the frame stays put, because the frame is what the pet is
+   measured by — moving it would change the answer and bring the pet straight back. */
+.pet-corner.is-aside .pet-corner-body {
+  transform: translateX(calc(100% + 1rem));
+  opacity: 0;
+}
+.pet-corner.is-aside .pet-corner-poke,
+.pet-corner.is-aside .pet-corner-away {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-corner-body {
+    transition: none;
+  }
+}
+/* ⚠️ ONE GAP ABOVE BACK TO TOP, while it is there. It appears on every page scrolled far enough,
+   in this same corner; without this the pet would sit on it, step aside, and so be gone from
+   every long page on a desktop, where the corner is otherwise empty margin. The numbers are
+   .back-to-top's own: 14px and 44px on a desktop, 84px and 48px below 820. */
+:root:has(.back-to-top) .pet-corner {
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px) + 44px + var(--pin-gap, 0.75rem));
+}
+@media (max-width: 819.98px) {
+  :root:has(.back-to-top) .pet-corner {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px) + 48px + var(--pin-gap, 0.75rem));
+  }
 }
 /* ⚠️ AND IN A CALL, ONE GAP ABOVE THE DOCK, which the guard leaves out. The dock is centred, 92%
    of a phone's width and at z-index 900000 over the pet's 600: at 375 in a call of two the pet sat
@@ -9844,6 +9959,13 @@ a.cz-msg-author:focus-visible {
   bottom: calc(
     var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
       var(--pin-gap, 0.75rem)
+  );
+}
+/* in a call Back to top stands one gap above the dock, so the pet stands one gap above that */
+:root[data-in-call='1']:has(.back-to-top) .pet-corner {
+  bottom: calc(
+    var(--bottom-guard, 0px) + var(--kb, 0px) + var(--pin-gap, 0.75rem) + var(--dock-h, 0px) +
+      var(--pin-gap, 0.75rem) + 48px + var(--pin-gap, 0.75rem)
   );
 }
 .pet-corner-poke {
@@ -13142,12 +13264,21 @@ a.cz-msg-author:focus-visible {
    The editor renders the real .profile-blocks-grid, so everything below is only
    the handles laid over it. Nothing here may change how a block SIZES, or the
    thing being composed would stop being the thing that gets published. */
+/* the editor's buttons: one wrapping row with a real gap — see the note in ProfileBlocks */
+.profile-editor-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
 /* the page's own shape, in the editor head — the one row there that is not about a block */
 .profile-pageshape {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
+  /* its own cluster: a label and six choices, set off from the buttons either side */
+  margin-inline: 0.4rem;
 }
 .profile-pageshape .btn {
   font-size: 0.78rem;
@@ -15460,7 +15591,10 @@ a.cz-msg-author:focus-visible {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-rows: 52% 1fr;
+  /* ⚠️ THE BANNER GIVES WAY TO THE BLOCKS. It had its 46% whatever they needed, and they are made of
+     text: at 130% they ran past the foot of the picture on every screen under 928 wide, and SCORE
+     was cut through (820 wide, 25 Dec 2026). At 100% this is the same picture as before. */
+  grid-template-rows: minmax(0, 46fr) minmax(min-content, 54fr);
   opacity: 0;
 }
 /* ⚠️ the FIRST one is visible with no animation running, so a reader who has asked for less
@@ -15479,15 +15613,20 @@ a.cz-msg-author:focus-visible {
   width: 2rem;
   height: 2rem;
   border-radius: 999px;
-  box-shadow: 0 0 0 2px var(--surface, #111);
+  /* --panel and not --surface, which is a gradient, and a gradient is not a colour a shadow can be */
+  box-shadow: 0 0 0 2px var(--panel, #111);
 }
 /* ⚠️ A NAME, NOT A GREY PILL. The pill stood in for a name and made the picture unreadable:
    a gradient with a dot and a rectangle under it is not recognisable as a person's page to anybody
-   who has not already seen one. */
+   who has not already seen one.
+   ⚠️ UNDER THE BANNER, NOT ACROSS ITS EDGE. The name is in the page's own text colour and it lay
+   half on the banner, whose colours are its owner's: in the light theme the tops of three of the
+   four were dark on dark (1.2 to 2.5:1), and in the dark one it was the fourth, white on a lime
+   stripe (1.3:1; measured in review, 25 Dec 2026). A name on a real page is clear of the banner. */
 .hag-mini-who {
   position: absolute;
   left: 3.1rem;
-  bottom: -1.15rem;
+  bottom: -1.75rem;
   display: flex;
   flex-direction: column;
   gap: 0.05rem;
@@ -15507,7 +15646,7 @@ a.cz-msg-author:focus-visible {
   display: grid;
   grid-template-columns: 1.4fr 1fr 0.9fr;
   gap: 0.45rem;
-  padding: 1.6rem 0.7rem 0.6rem;
+  padding: 2.05rem 0.7rem 0.55rem;
 }
 .hag-mini-block {
   display: flex;
@@ -15543,6 +15682,12 @@ a.cz-msg-author:focus-visible {
   border-top: 0.34rem solid transparent;
   border-bottom: 0.34rem solid transparent;
   border-left: 0.52rem solid currentColor;
+}
+/* ⚠️ THE ROW HAS TO HAVE A WIDTH FOR THE WAVEFORM TO BE A PART OF. The row was as wide as what was
+   in it, so 45% of it was 45% of nothing: the waveform was 0px wide in every browser and theme,
+   and a song was a small triangle on its own (measured in review, 25 Dec 2026). */
+.hag-mini-block:first-child .hag-mini-row {
+  width: 100%;
 }
 .hag-mini-wave {
   width: 45%;
@@ -15595,6 +15740,24 @@ a.cz-msg-author:focus-visible {
   .hag-mini:first-child {
     opacity: 0;
   }
+}
+/* ⚠️ AND THE SITE'S OWN SWITCH IS NOT THE SYSTEM'S SETTING. The block above is for a browser whose
+   system says nothing about motion — which is still true of somebody who turned motion off HERE,
+   in the cog. So it went on hiding these until their animation showed them, while the blanket
+   rule at the top of this file cut that animation to a millisecond: measured in the pane on
+   22 Dec 2026 with the switch on, all four looks at opacity 0 (an empty grey box, 799 by 236)
+   and all five rings at 0. They get the same still picture the system setting gets, and
+   landing.still.test.tsx asks it of anything a block like the one above ever hides. */
+:root[data-motion='reduce'] .hag-art-ring,
+:root[data-motion='reduce'] .hag-art-ping {
+  opacity: 0.4;
+  animation: none;
+}
+:root[data-motion='reduce'] .hag-mini {
+  animation: none;
+}
+:root[data-motion='reduce'] .hag-mini:first-child {
+  opacity: 1;
 }
 
 @keyframes hag-ring {
@@ -15679,7 +15842,10 @@ a.cz-msg-author:focus-visible {
 }
 /* ⚠️ An empty pad reads as a broken tile rather than an invitation — a bordered rectangle with
    nothing in it, beside seven tiles that are all doing something. Gone on the first mark, and it
-   does not come back. */
+   does not come back.
+   ⚠️ MUTED, AND NOT FADED AS WELL. It carried `opacity: 0.55` on top of the muted colour, which
+   measured 2.4:1 to 3.1:1 across the three themes: an instruction a good many people could not
+   read. Muted alone is quiet enough and is 5.6:1 or better on this pad. */
 .hag-pad-hint {
   position: absolute;
   inset: 0;
@@ -15688,7 +15854,6 @@ a.cz-msg-author:focus-visible {
   font-size: 0.82rem;
   letter-spacing: 0.08em;
   color: var(--muted);
-  opacity: 0.55;
   pointer-events: none;
 }
 
@@ -16121,6 +16286,12 @@ a.cz-msg-author:focus-visible {
   .home-end {
     padding-top: 2rem;
   }
+}
+/* ⚠️ A WIDTH QUERY IS NOT A POINTER. This was inside the block above, so a tablet held in the hand
+   — wide, and a finger all the same — got the mouse's button. The spacing above is about how
+   much room there is; this is about what is pressing. landing.320.test.tsx asks it of every
+   control on the front door. */
+@media (max-width: 40rem), (pointer: coarse) {
   .home-end-go {
     min-height: 44px;
     display: inline-flex;
@@ -16226,9 +16397,9 @@ a.cz-msg-author:focus-visible {
     transform: none;
   }
 }
-@media (max-width: 40rem) {
+@media (max-width: 40rem), (pointer: coarse) {
   /* the questions are the control here, so they get a finger-sized target rather than the
-     0.85rem chip they are on a mouse */
+     0.85rem chip they are on a mouse — on a narrow screen, and under a finger at any width */
   .about-q {
     min-height: 40px;
   }
@@ -16299,6 +16470,8 @@ a.cz-msg-author:focus-visible {
   gap: 0.4rem;
   margin: 0.55rem 0 0.15rem;
   font-size: 1rem;
+  /* it is a heading, and the words in it carry their own weight: see .demo-notes-head */
+  font-weight: inherit;
 }
 .demo-ic {
   font-size: 1.05rem;
@@ -16374,6 +16547,10 @@ a.cz-msg-author:focus-visible {
   font-weight: 600;
   color: var(--muted);
   padding: 0.2rem 0;
+  /* ⚠️ A FLOOR IN PIXELS, for the reason the skill chips have one: the type is in rem and the
+     root size is fluid. In Firefox at 820 wide with a mouse this line came out 23.6px tall, and
+     24 is what a pointer needs (24 Dec 2026). The finger's rule below is later and larger. */
+  min-height: 24px;
 }
 .demo-notes > summary:hover {
   color: var(--text);
@@ -16387,8 +16564,19 @@ a.cz-msg-author:focus-visible {
   font-size: 0.85rem;
   line-height: 1.55;
 }
+/* the line over a project's write-up: its name, whether it is live, and since when */
 .demo-notes-head {
   margin: 0 0 0.4rem;
+}
+/* ⚠️ THE NAME ALONE IS THE HEADING, AND THE LINE LOOKS AS IT DID WHEN ALL OF IT WAS TEXT. A browser
+   gives a heading a line to itself, a size, a weight and margins. The name is bold because the
+   words in it are. */
+.demo-notes-head > h2,
+.demo-notes-head > h4 {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
 }
 .demo-notes-body ul {
   margin: 0.3rem 0 0.6rem;
@@ -16409,11 +16597,18 @@ a.cz-msg-author:focus-visible {
   background: var(--b1, rgba(127, 127, 127, 0.1));
   border: 1px solid var(--border, rgba(127, 127, 127, 0.18));
 }
-@media (max-width: 40rem) {
+/* ⚠️ A FINGER, NOT A WIDTH, AND THE TRIANGLE STAYS. Two things were wrong with the rule this
+   replaces, both found 24 Dec 2026. Its gate was `(max-width: 40rem)` alone, so a tablet held in
+   the hand got the mouse's size: 24.2px measured at 820 wide, on the floor, where a phone's is 40
+   (and the sweep that catches a size behind a width alone did not count a summary as something
+   pressed). And it centred the words with `display: flex`, which takes a summary's triangle away:
+   the triangle is the marker of `display: list-item`. On a phone "What went into Multiplayer
+   Snake" was a muted line of small type with nothing to say it opens. So the height is padding
+   now, and the display is left alone. */
+@media (max-width: 40rem), (pointer: coarse) {
   .demo-notes > summary {
     min-height: 40px;
-    display: flex;
-    align-items: center;
+    padding-block: 12px;
   }
 }
 
@@ -16496,6 +16691,10 @@ a.cz-msg-author:focus-visible {
   font-size: 0.78rem;
   font-weight: 600;
   padding: 3px 10px;
+  /* ⚠️ A FLOOR IN PIXELS, because the type is in rem and the root size is fluid: at a tablet's
+     width with a mouse the chip came out 23px tall, one under the 24px a pointer target needs.
+     The finger-sized rule below is later and larger, so it still wins where it applies. */
+  min-height: 24px;
   border-radius: 8px;
   background: var(--b1, rgba(127, 127, 127, 0.1));
   border: 1px solid var(--border, rgba(127, 127, 127, 0.18));
@@ -17309,6 +17508,19 @@ a.cz-msg-author:focus-visible {
     min-height: 36px;
     min-width: 36px;
   }
+  /* ⚠️ AND A REVIEW'S TITLE, which is a button so that a keyboard can open it. As a span it was
+     whatever its words measured, and a short one is a small thing to press: "Heat" at 320 was
+     29×18. Measured there with the rule off and on: 29×18 → 36×36, its row 47 → 50px, a title
+     that wraps and its row unchanged (137×54 in 101), the table 272 wide both ways. */
+  #ratings .cz-review-title,
+  .cz-rater-name {
+    min-height: 36px;
+    min-width: 36px;
+  }
+  /* (.cz-rater-name is the same change one sheet in: a rater's name in a review's detail, a
+     button for the same reason and 82×20 before. The sheet is drawn outside #ratings, so it is
+     named by its own class. Measured at 320: 20 → 36 tall, each rater's row 32 → 36, the sheet
+     330 → 338 with two raters, nothing wider.) */
 }
 
 /**
@@ -17740,12 +17952,119 @@ a.cz-msg-author:focus-visible {
    it was correct, and the panel stayed on screen. Specificity has to MATCH the rules it is
    overruling, not merely exist. */
 .paint-wrap.is-mapping .paint-tools-panel,
-.paint-wrap.is-mapping .paint-shape-row {
+.paint-wrap.is-mapping .paint-shape-row,
+.paint-wrap.is-morphing .paint-tools-panel,
+.paint-wrap.is-morphing .paint-shape-row {
   display: none;
 }
 /* the way out, on its own line and where the eye already is — just above the map */
 .paint-map-close {
   justify-self: start;
+}
+
+/* ── the morph studio — see MorphStudio ──────────────────────────────────────
+   ⚠️ A FULL-WIDTH COLUMN IN EVERY LAYOUT. Above 64rem the wrap is a wrapping row with a rail in
+   it; this takes the whole line so it never lands as a thin column beside nothing. Every row in
+   it wraps, and every flexible thing in it has a floor in PIXELS (the root size is fluid), so at
+   320 the controls stack rather than squeeze. */
+.paint-morph {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+}
+/* ⚠️ AND IN FULLSCREEN IT SCROLLS. Fullscreen paint is `overflow: hidden` at a fixed height,
+   which is right for a board that fits; the studio is a stage plus six rows of controls, and a
+   phone held sideways is 360px tall — so ⤓ Save GIF sat below an edge nothing could scroll past.
+   A plain column, too, rather than the wide screen's two-column grid, which would have put the
+   studio in the first cell and left the rail's column empty beside it. (0,3,0) on purpose: the
+   rules it overrules are `.paint-wrap:fullscreen` and `.paint-wrap.is-full`, some inside media
+   queries, and a lower specificity would lose to them silently. */
+.paint-wrap.is-morphing:fullscreen,
+.paint-wrap.is-morphing.is-full {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.paint-morph-head,
+.paint-morph-play,
+.paint-morph-modes,
+.paint-morph-dials,
+.paint-morph-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.paint-morph-head {
+  justify-content: space-between;
+}
+.paint-morph-source {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 1 1 200px;
+  justify-content: flex-end;
+  min-width: 0;
+}
+/* ⚠️ a select's min-width is its longest option, so without this one long preset name decides
+   how wide the head is and pushes it past a 320 screen */
+.paint-morph-source select {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 22rem;
+}
+.paint-morph-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  max-width: 46rem;
+}
+/* ⚠️ SIZED BY THE SCREEN'S HEIGHT AS WELL AS ITS WIDTH, so a wide picture on a laptop leaves the
+   controls under it on the first screen — --morph-ar is the paper's width over height */
+.paint-morph-stage {
+  display: block;
+  align-self: center;
+  width: min(100%, 720px, calc(58vh * var(--morph-ar, 1.5)));
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.paint-morph-scrub {
+  flex: 1 1 140px;
+  min-width: 0;
+  min-height: 24px;
+}
+.paint-morph-at {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.paint-morph-dial {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.paint-morph-dial input[type='range'] {
+  width: 140px;
+  max-width: 100%;
+  min-height: 24px;
+}
+.paint-morph-ease {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 24px;
+  font-size: 0.85rem;
+}
+.paint-morph-says {
+  font-size: 0.85rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* ⚠️ EVERY STAMPED PLACE ON ONE CANVAS — see Scenery. It sits in the same slot the individual
@@ -21859,6 +22178,10 @@ button.chron-runnote-n {
 }
 .feed-sub {
   font-size: 0.82em;
+  /* a circuit_log row's detail is the names of the circuits you share, and a circuit's name has
+     no length limit, so this wraps like the two lines below it */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 /* a comment's preview: the server cut it to 80 characters on one line, so it may wrap but never
    needs cutting again -- and a long word must not push the row past its card */
@@ -23099,4 +23422,19 @@ button.chron-runnote-n {
   border-left: 3px solid #f59e0b;
   border-radius: 6px;
   background: color-mix(in oklab, #f59e0b, transparent 88%);
+}
+
+/* ── a shell piece that could not be fetched — see components/ShellPiece.tsx ─────────────────
+   Pinned over the page, because the dialog it stands in for would have been, and inside the
+   width of a 320px screen with the room the call dock publishes below it. */
+.shell-missed {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + var(--dock-h, 0px));
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: min(22rem, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
 }

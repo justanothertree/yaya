@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { onSignupFinished } from '../auth/finishSignup'
 import { previewMember, PREVIEW_ME } from '../dev/previewMember'
 import { getSessionUser, onAuthStateChange } from '../finance/auth'
 import { getSupabaseClient } from '../finance/client'
@@ -93,7 +94,20 @@ export function useMe(authed: boolean) {
       setFailed(false)
       setTries((n) => n + 1)
     })
-    return () => data.subscription.unsubscribe()
+    /* ⚠️ BUT THE SAME MEMBER'S PROFILE CAN APPEAR AFTER IT WAS READ, on their first sign-in: App
+       starts finishing the invite and does not wait, so the read above can answer "no profile"
+       a moment before `complete_member_signup` writes one, and every event after is the same
+       user. So a finished run for the user this was read for asks again. A read for nobody yet
+       (`undefined`) is still to go out, and will find the row; a different user's run is not
+       this session's. Re-asking ends the effect of a read still out, so its answer
+       cannot land after the one that has the profile (`live`). */
+    const off = onSignupFinished((id) => {
+      if (id === readFor.current) setTries((n) => n + 1)
+    })
+    return () => {
+      data.subscription.unsubscribe()
+      off()
+    }
   }, [])
 
   const retry = useCallback(() => setTries((n) => n + 1), [])

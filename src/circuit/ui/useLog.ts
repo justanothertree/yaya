@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { circuitStore, useCircuit } from '../store'
 import { peopleInGroup } from '../groupFilter'
 import { isImportedTotal } from '../scoring'
@@ -150,8 +150,27 @@ export function useLog({
     }
   }, [defaultPersonId, selPid, state.people, sessionAsk])
 
+  /**
+   * ⚠️ TYPED NUMBERS ARE SAVED TO THE DAY AND PERSON THEY WERE TYPED FOR. The autosave waits 600ms,
+   * and its timer read the day and the person when it was SET — so pressing ‹ or another name
+   * inside that window re-set it for the new day with the old numbers still on screen. With both
+   * days empty that wrote today's pushups onto yesterday; with a workout on the other day, loading
+   * it cleared `dirty` first and the number was saved nowhere, under "Saves automatically as you
+   * type".
+   *
+   * `pending` is the save the timer is holding, made on the render the numbers were typed on, so it
+   * names that day whatever is on screen by the time it runs. Leaving the day, the person or the
+   * log runs it then instead of waiting — in the cleanup, which React runs before the load below
+   * can replace the numbers.
+   */
+  const pending = useRef<(() => void) | null>(null)
+  const flush = useCallback(() => pending.current?.(), [])
+  useEffect(() => flush, [pid, date, flush])
+
   // load saved values when person/date (or underlying data) changes; this is not a user
   // edit, so clear the dirty flag so it doesn't trigger an autosave.
+  /* ⚠️ `pid` and `date` as well as `existing`: two days with no workout are both `undefined`, which
+     is no change at all, and the numbers typed for one stayed on screen as the other's */
   useEffect(() => {
     const next: Record<string, string> = {}
     if (existing && !isImportedTotal(existing)) {
@@ -159,13 +178,16 @@ export function useLog({
     }
     setVals(next)
     dirty.current = false
-  }, [existing])
+    pending.current = null
+  }, [existing, pid, date])
 
   // Autosave: after the user edits values, persist (debounced) — no Save button.
   // The dirty flag keeps load/realtime updates from re-triggering a write loop.
   useEffect(() => {
+    pending.current = null
     if (!dirty.current || !person || !canEdit) return
-    const t = setTimeout(() => {
+    const save = () => {
+      pending.current = null
       const entries = person.exercises
         .map((ex) => ({ eid: ex.id, val: parseFloat(vals[ex.id]) || 0 }))
         .filter((e) => e.val > 0)
@@ -184,7 +206,9 @@ export function useLog({
       }
       dirty.current = false
       setSavedPulse((n) => n + 1)
-    }, 600)
+    }
+    pending.current = save
+    const t = setTimeout(save, 600)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vals, pid, date])
