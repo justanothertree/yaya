@@ -153,8 +153,8 @@ export function LeniaDemo({ running, setRunning, onAdapter }: Props) {
     /* ⚠️ CLAIMED EVEN BEHIND THE VEIL, AND THEN NOTHING. The site walks its sections with the
        arrow keys unless a key was already answered (App.tsx), so a room that stopped claiming
        → when its stage broke would send somebody pressing Step off the page. But nothing is
-       live to act on: a Space would flip running and LabStage's pause would draw, and a P
-       would announce colours nobody can see. */
+       live to act on: a Space would flip Run behind a notice, and a P would announce colours
+       nobody can see. */
     e.preventDefault()
     if (live) action()
   }

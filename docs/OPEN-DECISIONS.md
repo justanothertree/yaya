@@ -5565,10 +5565,11 @@ call Soft "Glow".
 
 **80i.** With no WebGPU, or a stage that failed or was lost, the four switches stay on screen, off,
 and a sentence under the row of Easing and Filmstrip says why, worded by why there is no stage.
-Where the browser has no WebGPU, or has it and will not hand this machine a GPU, no stage is coming:
-"The looks are for the stage, which this browser cannot show; the filmstrip and the export draw
-plain ink." Where the stage failed or was lost, Try again can bring it back: "A look is how the
-stage draws, so it waits for the stage; the filmstrip and the export draw plain ink." Until a review
+Where the browser has no WebGPU, no stage is coming: "The looks are for the stage, which this browser
+cannot show; the filmstrip and the export draw plain ink." Where the stage failed or was lost, or the
+browser handed over no GPU (since 81, whose notice for that has a Try again too), it can come back: "A
+look is how the stage draws, so it waits for the stage; the filmstrip and the export draw plain ink."
+Until a review
 on 22 Dec 2026 the second was said in every case, so a browser without WebGPU was promised a stage
 beside a notice telling it to open the page somewhere else, and "one look of their own" never said
 which. Each sentence starts by naming the looks, because at 375 px the row wraps and it lands under
@@ -5648,8 +5649,8 @@ An audit of every toy in the Lab at `177d306c`: 133 toys, of which 68 draw on `L
 (WebGPU), 26 on `CanvasStage` (2D) and 39 on neither, plus `GpuLab` that hosts them. It asked what
 each toy does with a device it loses, a canvas that changes size or density, a room that is still,
 a tab that is hidden, a throw, a 320 px screen, and anything it starts and does not stop. The fixes
-are integrated on the local branch `claude/lab-gpu-audit`; nothing here is live, and the
-**product calls at the end (81a–81y) each took the conservative default** and wait for Evan.
+were built on `claude/lab-gpu-audit` (PR 591). The **product calls at the end (81a–81y) each took the
+conservative default** and wait for Evan.
 
 ### How it was audited
 
@@ -6038,7 +6039,8 @@ recovers it.
 **82d.** The field's size comes from the canvas when the toy starts: a cell every 3 CSS px, at
 most 65,536 cells. A resize (a phone turning) stretches the same cells over the new box instead
 of making a new field, which would throw away every creature somebody grew. The cost is
-oblong cells until the toy is reopened. Life makes a new board on resize; Growth stretches.
+oblong cells until the toy is reopened. Life makes a new board on resize. Growth carries its dish
+across a cell for a cell (81n), which Lenia could do too: that is the alternative here.
 
 **82e.** A field grown under one rule is only noise to another. It mostly dies within a second or
 bursts, and either way it says nothing about the species just picked. So choosing a species clears

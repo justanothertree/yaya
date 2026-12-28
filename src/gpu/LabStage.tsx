@@ -66,9 +66,10 @@ type Props = {
   /** every change of phase, for a demo with controls that work without a GPU and want to say so
    *  under the stage (the Morph's pads and filmstrip) */
   onPhase?: (phase: Phase) => void
-  /** the corner's frame rate, on unless a demo says otherwise. ⚠️ It counts this loop's ticks, which
-   *  is the drawing rate only for a demo that draws on every one; the Morph draws when its frame
-   *  changes, so on its stage it read "60 fps" beside a Speed control saying "12 fps". */
+  /** the corner's frame rate, on unless a demo says otherwise. ⚠️ It counts every tick of this loop
+   *  that the demo does not answer `false` to (`frame`, above). The Morph draws only when its frame
+   *  changes and answers nothing either way, so on its stage it read "60 fps" beside a Speed control
+   *  saying "12 fps". */
   showFps?: boolean
   onPointerDown?: PointerEventHandler<HTMLCanvasElement>
   onPointerMove?: PointerEventHandler<HTMLCanvasElement>
