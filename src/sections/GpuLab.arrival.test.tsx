@@ -25,7 +25,12 @@ vi.mock('./labDemos', () => ({
     ),
   })),
 }))
-vi.mock('../lab/feedback', async (orig) => ({ ...(await orig<object>()), labApi: () => null }))
+/** what the catalog says of the toys, or null for a Lab with none: the owner's flags */
+let catalog: (() => Promise<unknown>) | null = null
+vi.mock('../lab/feedback', async (orig) => ({
+  ...(await orig<object>()),
+  labApi: () => catalog && { catalog },
+}))
 vi.mock('../lab/LabFeedback', () => ({ LabFeedback: () => null }))
 vi.mock('../lab/matches/YourGames', () => ({ YourGames: () => null }))
 vi.mock('../lab/social/TourStrip', () => ({ TourStrip: () => null }))
@@ -48,6 +53,7 @@ const laidOut = () =>
   })
 /** the page changes size, as it does while it is still arriving */
 let resized: (() => void)[] = []
+let watched: Element[] = []
 /** every scroll the page asked for: what was put where */
 let brought: { on: string; to?: ScrollLogicalPosition }[] = []
 const scrolls = Element.prototype.scrollIntoView
@@ -73,6 +79,8 @@ beforeEach(() => {
   window.addEventListener('hashchange', onlyMeant)
   brought = []
   resized = []
+  watched = []
+  catalog = null
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -80,7 +88,8 @@ beforeEach(() => {
       constructor(said: () => void) {
         this.said = said
       }
-      observe() {
+      observe(el: Element) {
+        watched.push(el)
         resized.push(this.said)
       }
       unobserve() {}
@@ -124,6 +133,50 @@ describe('a link to a toy goes to the toy', () => {
     localStorage.setItem('lab_demo_v1', 'sand')
     await open('#lab')
     expect(shows()).toContain('the line of sand')
+    expect(brought).toEqual([])
+  })
+  /* a room slides up 10 px into its place, and that is no change of size: with nothing said of it,
+     the toy's first line came to rest cut through by the top bar */
+  it('to where it will be once the room has come in, not where it is', async () => {
+    const by = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+    history.replaceState(null, '', '#lab?demo=chess')
+    const { container } = render(
+      <section className="reveal" style={{ transform: 'matrix(1, 0, 0, 1, 0, 9)' }}>
+        <GpuLab />
+      </section>,
+    )
+    await frame()
+    expect(by.mock.calls).toEqual([[{ top: -9, behavior: 'instant' }]])
+    ;(container.firstChild as HTMLElement).style.transform = 'none'
+    by.mockClear()
+    act(() => resized.forEach((f) => f()))
+    expect(by).not.toHaveBeenCalled()
+    by.mockRestore()
+  })
+  it('and to one the address names already, which changes nothing in it', async () => {
+    await open('#lab?demo=chess&match=abc')
+    cleanup()
+    brought = []
+    await open()
+    expect(brought).toEqual([])
+    const link = document.body.appendChild(document.createElement('a'))
+    link.href = '#lab?demo=chess&match=abc'
+    fireEvent.click(link, { ctrlKey: true })
+    await frame()
+    expect(brought).toEqual([])
+    link.focus()
+    fireEvent.click(link)
+    await frame()
+    expect(brought).toHaveLength(1)
+    expect(document.activeElement?.className).toBe('lab-line')
+    // and Back from there goes back to it, as it does for the others
+    follow('#lab?demo=sand', { lab: true })
+    expect(document.activeElement).toBe(link)
+    // but a link to anything else is the browser's
+    brought = []
+    link.href = '#paint'
+    fireEvent.click(link)
+    await frame()
     expect(brought).toEqual([])
   })
   it('and where you stay when you pick a toy from them', async () => {
@@ -177,6 +230,53 @@ describe('a link to a toy goes to the toy', () => {
     await frame()
     expect(brought).toHaveLength(1)
   })
+  it('though not for a challenge that comes long after anything was pressed in it', async () => {
+    await open('#lab?demo=chess')
+    brought = []
+    fireEvent.click(document.querySelector('.lab-stage')!)
+    const later = performance.now() + 60_000
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(later)
+    follow('#lab?demo=chess&match=abc')
+    clock.mockRestore()
+    await frame()
+    expect(brought).toHaveLength(1)
+  })
+  /* another toy stands in for one the owner has hidden, and it is not the one the link was to */
+  describe('but not to the one that stands in for a toy the owner has hidden', () => {
+    const up = () => vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    it('and back up to the buttons if that is only known once the page has gone there', async () => {
+      let say: (rows: unknown) => void = () => {}
+      catalog = () => new Promise((r) => (say = r))
+      const to = up()
+      await open('#lab?demo=lander')
+      expect(brought).not.toEqual([])
+      expect(shows()).toContain('the line of lander')
+      brought = []
+      await act(async () => say([{ id: 'lander', hidden: true }]))
+      await frame()
+      expect(shows()).toContain('the line of chess')
+      expect(brought).toEqual([])
+      expect(to.mock.calls).toEqual([[{ top: 0, behavior: 'instant' }]])
+      // and a toy picked from them then is picked as any other: the link is over
+      fireEvent.click(document.querySelector('[data-toy="sand"]')!)
+      await frame()
+      expect(shows()).toContain('the line of sand')
+      expect(brought).toEqual([])
+      to.mockRestore()
+    })
+    it('unless somebody has scrolled on from there', async () => {
+      let say: (rows: unknown) => void = () => {}
+      catalog = () => new Promise((r) => (say = r))
+      const to = up()
+      await open('#lab?demo=lander')
+      fireEvent(window, new Event('wheel'))
+      await act(async () => say([{ id: 'lander', hidden: true }]))
+      await frame()
+      expect(shows()).toContain('the line of chess')
+      expect(to).not.toHaveBeenCalled()
+      to.mockRestore()
+    })
+  })
 })
 
 describe('and the focus goes where the page goes', () => {
@@ -202,6 +302,16 @@ describe('and the focus goes where the page goes', () => {
     await frame()
     expect(document.activeElement).toBe(mute)
   })
+  it('and from the page itself, which has it when you come from another room', async () => {
+    history.replaceState(null, '', '#lab?demo=chess')
+    render(
+      <main tabIndex={-1} ref={(el) => el?.focus()}>
+        <GpuLab />
+      </main>,
+    )
+    await frame()
+    expect(document.activeElement?.className).toBe('lab-line')
+  })
   it('never when nothing had it', async () => {
     await open('#lab?demo=chess')
     expect(brought).not.toEqual([])
@@ -213,6 +323,8 @@ describe('and the focus goes where the page goes', () => {
     follow('#lab?demo=chess')
     await frame()
     expect(document.activeElement?.className).toBe('lab-line')
+    // the whole page: the row itself never changes size
+    expect(watched.at(-1)).toBe(document.body)
     laidOut()
     act(() => resized.forEach((f) => f()))
     expect(brought.at(-1)?.on).toBe('scores')

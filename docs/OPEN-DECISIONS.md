@@ -5084,14 +5084,16 @@ each, no arrow left the page, and none was lost by a toy that could have used it
 or a challenge, opened with all 76 of the board's controls below the fold, and the lander with all
 17 of its own. The page is now brought to the toy: all of the board, table or stage is on screen for
 all 133 at 1280×800, 1366×768, 1920×1080, 820×1180 and 375×812. A phone held sideways is too short
-for most of them, and starts at the board.
+for about a third of them (41 of 133 at 667×375), and those start at the board.
 
 Defaults taken, each easy to change:
 
 - **85a. Once a toy is yours, ← and → never leave the page**, whether or not that toy uses them.
   Somebody stirring Fluid, or waiting for a friend's move, is not asking for the next room. A toy is
-  yours when you followed a link to it or pressed anything in the Lab, by hand or by key. You leave by
-  the nav. It is two lines in `useToyKeys`.
+  yours when you followed a link to it or pressed anything in the Lab, by hand or by key, and it still
+  is after a reload or Back. You leave by the nav. It is two lines in `useToyKeys`. One exception, and
+  not the Lab's: behind an open dialog the arrows walk the site, as they do in every other room. The
+  place to change that is `App.tsx`.
 - **85b. Until then they still walk**, so going from room to room by arrow passes the Lab as before.
   If you have scrolled until the toy fills enough of the screen to play, it is offered the key first.
 - **85c. ↑ and Space are taken early for the lander alone.** With nothing focused they scroll the page
@@ -5112,16 +5114,22 @@ Defaults taken, each easy to change:
   content" at the top of the site, taking the page up with it. Followed from inside the site, the
   focus goes to the row at the top of the screen, and Tab goes on into the toy.
 - **85g. A toy picked from the grid leaves you at the grid.** The playtest was about links, and
-  somebody trying toys one after another wants the buttons to stay put. PR 605 (its §51, not merged
+  somebody trying toys one after another wants the buttons to stay put. PR 605 (its §83, not merged
   yet) brings a picked toy on a phone.
-- **85h. A reloaded link still opens on the grid**, and so does Back to one from another room: the
-  site puts a room at its top as it opens, on `main` too. Should a reloaded challenge go to its board
-  again? It could, but PR 605 tried exactly that for phones and took it out: an address cannot say
-  whether it was a link or a toy you picked, and Back to an older link was then taken for one.
-- **85i. In canvas mode a link does not scroll, and only a press on the toy itself is the toy's.**
-  Scrolling to a toy moved the canvas under its windows and hid their title bars, and a key pressed
+- **85h. A reloaded link still opens on the grid**, because the site puts a room at its top as it
+  opens. Back to one from another room is as on `main` too: where you were, on a desktop with motion
+  on, and otherwise the grid. Should a reloaded challenge go to its board again? It could, but PR 605
+  tried exactly that for phones and took it out: an address cannot say whether it was a link or a toy
+  you picked, and Back to an older link was then taken for one. Pressing the challenge again, in "Your
+  games" at the top of the Lab, does go to it.
+- **85i. In canvas mode a link does not scroll, and only a key pressed with the focus somewhere in the
+  Lab is the toy's.** Scrolling to a toy moved the canvas under its windows and hid their title bars, and a key pressed
   on nothing may belong to a game in another window. So there the arrows still walk with nothing
   focused, as on `main`. Doing better means asking `App.tsx` which window is in use.
+- **85j. Five toys do not hear a shared link while they are already open**, as on `main`: a hole in
+  Putt, a wall in Bricks, a room in Level maker, a font in Type foundry and a tree in Bonsai. The page goes to the toy, which
+  still shows its own; opened from anywhere else, the same link is right. The lander had the same gap
+  with its terrain and is fixed here. The others are one small listener each, not written yet.
 
 **Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
 can run them.

@@ -151,6 +151,10 @@ function storedFilter(): Category | 'all' {
 
 const STAY_PUT: FocusOptions = { preventScroll: true }
 
+/** how long after a press in a toy a new match in the address is still that press's doing: Rematch
+ *  asks the server first */
+const OWN_MOVE_MS = 10_000
+
 export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
   const [demo, setDemo] = useState<DemoId>(storedDemo)
   /** one watcher round whichever toy is showing, keeping a keyboard player's place (focusRescue.ts) */
@@ -180,7 +184,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
      window, where scrolling to a thing scrolls the canvas round the window as well, and took every
      window's title bar off the top of it for good. */
   const line = useRef<HTMLParagraphElement>(null)
-  const settling = useRef<(() => void) | null>(null)
+  const settling = useRef<(() => boolean) | null>(null)
   /** what the focus was left on when a toy was brought, and what it was on before */
   const landed = useRef<Element | null>(null)
   const pressedFrom = useRef<Element | null>(null)
@@ -219,25 +223,29 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
       document.body,
     )
   }, [])
-  useEffect(() => () => settling.current?.(), [])
+  useEffect(() => () => void settling.current?.(), [])
   /* the links followed since the Lab opened, and the one it opened on if it named a toy, or 0 for a
      place you came back to. Read while first rendering, because an effect below writes the toy into a
      plain #lab, which would then look like a link that named one */
   const [link, setLink] = useState(() => (DEMOS.some((d) => d.id === askedFor()) ? 1 : 0))
-  /* once the toy it names has been drawn, and a frame later, because App puts a section it changes to
-     at the top of the page in its own effect, which runs after this one */
-  useEffect(() => {
-    if (!link) return
-    const f = requestAnimationFrame(bringToy)
-    return () => cancelAnimationFrame(f)
-  }, [link, bringToy])
   useEffect(shown, [])
-  // whether the last thing pressed was in the toy: the button that moved you on may have gone since
-  const inToy = useRef(false)
+  /** when something in the toy was last pressed: the button that moved you on may have gone since */
+  const inToy = useRef(-Infinity)
   // a link clicked while the Lab is already open changes only the hash
   useEffect(() => {
-    const onClick = (e: MouseEvent) =>
-      void (inToy.current = !!(e.target as Element).closest('.lab-toy'))
+    const onClick = (e: MouseEvent) => {
+      const at = e.target as Element
+      if (at.closest('.lab-toy')) return void (inToy.current = performance.now())
+      inToy.current = -Infinity
+      /* ⚠️ AND A LINK TO THE VERY ADDRESS YOU ARE AT CHANGES NOTHING AT ALL, so nothing says it was
+         pressed: a challenge reloaded, which leaves you at the buttons, could not be gone back to
+         from "Your games" just above them. It goes to its toy as any other does */
+      const a = at.closest('a')
+      if (!a || a.target || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      if (a.href !== location.href || !DEMOS.some((d) => d.id === hashParam('demo'))) return
+      pressedFrom.current = document.activeElement
+      setLink((n) => n + 1)
+    }
     const on = () => {
       /* whatever this is, the last bring is over. Back does not touch the page the way a finger
          does, so within two seconds of a link the page was still being kept at that link's toy */
@@ -257,11 +265,12 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
           setLink(0)
           if (had && had === landed.current && pressedFrom.current?.isConnected)
             (pressedFrom.current as HTMLElement).focus(STAY_PUT)
-        } else if (linked !== demo || !inToy.current) {
+        } else if (linked !== demo || performance.now() - inToy.current > OWN_MOVE_MS) {
           pressedFrom.current = had
           setLink((n) => n + 1)
         }
         // or it is the toy's own move from one match to the next, Rematch, and you are there already
+        inToy.current = -Infinity
       }
       shown()
     }
@@ -366,6 +375,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
       party tour's hop (useBus), which ends no follow because taking the bus already did */
   const show = useCallback((id: DemoId) => {
     setDemo(id)
+    setLink(0)
     try {
       localStorage.setItem(KEY, id)
     } catch {
@@ -405,6 +415,21 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
     shownDemos.findIndex((d) => d.id === demo),
   )
   const current = shownDemos[at] ?? DEMOS[0]
+  /* the toy a followed link names is brought to you once it has been drawn, and a frame later, because
+     App puts a section it changes to at the top of the page in its own effect, which runs after this
+     one. ⚠️ BUT NOT THE TOY THAT STANDS IN FOR ONE THE OWNER HAS HIDDEN, which may only be known once
+     the catalog has answered: then the page goes back to the buttons, unless somebody has taken it on
+     from there, where the one pressed says which toy this is */
+  const named = current.id === demo
+  useEffect(() => {
+    if (!link) return
+    if (!named) {
+      if (settling.current?.()) window.scrollTo({ top: 0, behavior: 'instant' })
+      return
+    }
+    const f = requestAnimationFrame(bringToy)
+    return () => cancelAnimationFrame(f)
+  }, [link, named, bringToy])
   const currentFlags = flags.get(current.id)
 
   /* friends in your call, by the toy they are on (src/lab/social/where.ts — friends only) */

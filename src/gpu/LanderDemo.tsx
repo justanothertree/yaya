@@ -67,16 +67,29 @@ const CRAFT: Record<Saved['craft'], { name: string; body: string; trim: string }
   teal: { name: 'Teal', body: '#3fd0c0', trim: '#11605a' },
 }
 const today = () => daySeed(new Date())
+/** the terrain a link names, or null */
+const linkedTerrain = () => {
+  const t = Number(hashParam('terrain'))
+  return Number.isInteger(t) && t > 0 ? t : null
+}
 type Phase = 'ready' | 'flying' | 'done'
 type Gauges = { alt: number; vx: number; vy: number; tilt: number; fuel: number }
 
 export function LanderDemo() {
   const [saved, setSaved] = useKept(LANDER_KEY, readSaved)
-  const linked = useMemo(() => {
-    const t = Number(hashParam('terrain'))
-    return Number.isInteger(t) && t > 0 ? t : null
-  }, [])
+  const [linked, setLinked] = useState(linkedTerrain)
   const [terrain, setTerrain] = useState<number>(() => linked ?? today())
+  // and a link to another followed with the lander already open, which changes only the address
+  useEffect(() => {
+    const on = () => {
+      const t = linkedTerrain()
+      if (t === null) return
+      setLinked(t)
+      setTerrain(t)
+    }
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
   const world = useMemo(() => makeWorld(terrain), [terrain])
   const [level, setLevel] = useState<Level>(saved.level)
   const toBeat = useMemo(() => autoland(world, level).done?.score ?? 0, [world, level])

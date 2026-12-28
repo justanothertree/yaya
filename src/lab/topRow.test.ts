@@ -185,6 +185,10 @@ describe('the rows of a toy as it is drawn', () => {
   })
   it('takes a toy that is only a stage as it is', () => {
     expect(page('<div class="lab-stage" data-at="53,540"></div>')).toBe('lab-line')
+    // and not what is drawn inside it, where all of it does not fit with the line
+    expect(
+      page('<div class="lab-stage" data-at="53,840"><canvas data-at="60,100"></canvas></div>'),
+    ).toBe('lab-stage')
   })
   it('goes to the line for a toy with neither, or one that has not been drawn', () => {
     expect(page('<div class="room"><button>Deal</button></div>')).toBe('lab-line')

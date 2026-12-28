@@ -1,7 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent as ReactKey, type RefObject } from 'react'
 import { isTypingTarget } from '../nav/typing'
 import { askedFor } from './arrival'
-import { hashParam } from './links'
 
 /**
  * Whose the arrow keys are in the Lab: the toy's, wherever the focus happens to be.
@@ -50,12 +49,43 @@ const asks = (el: Element, key: string) =>
     .split(/\s+/)
     .includes(key === ' ' ? 'space' : key.toLowerCase())
 
-/** whether enough of an element is on the screen to play it: half of it, or half the window */
+/** the canvas window the Lab is in, in canvas mode: it scrolls by itself and hides what runs past it */
+const windowOf = (el: Element) => el.closest('.cz-body')
+
+/** whether enough of an element can be seen to play it: half of it, or half of what it is seen in */
 function onScreen(el: Element): boolean {
   const r = el.getBoundingClientRect()
-  const seen = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0)
-  return seen > 0 && seen >= Math.min(r.height, window.innerHeight) / 2
+  const w = windowOf(el)?.getBoundingClientRect()
+  const top = Math.max(0, w?.top ?? 0)
+  const bottom = Math.min(window.innerHeight, w?.bottom ?? Infinity)
+  const seen = Math.min(r.bottom, bottom) - Math.max(r.top, top)
+  return seen > 0 && seen >= Math.min(r.height, bottom - top) / 2
 }
+
+/**
+ * Bring what the toy is played on into view.
+ *
+ * ⚠️ IN A CANVAS WINDOW, ONLY THAT WINDOW SCROLLS. Scrolling to a thing scrolls everything round it
+ * that can be, the canvas the windows lie on as well: one arrow in a window that ran past the bottom
+ * of the screen moved the canvas by 209 px, and every window's title bar was off the top of it, where
+ * neither Tile nor Fit all brought it back (measured 25 Dec 2026).
+ */
+function show(el: HTMLElement) {
+  const w = windowOf(el)
+  if (!w) return el.scrollIntoView({ block: 'nearest' })
+  /* put back rather than worked out, because a window may be drawn at nine tenths of its size and its
+     scroll is not. To the window's top, which is on the screen wherever the window has been put */
+  const round: [Element, number, number][] = []
+  for (let e = w.parentElement; e; e = e.parentElement) round.push([e, e.scrollTop, e.scrollLeft])
+  el.scrollIntoView({ block: 'start' })
+  for (const [e, top, left] of round) {
+    e.scrollTop = top
+    e.scrollLeft = left
+  }
+}
+
+/** a key that is only being offered to the toy, by `handOn`: nobody has pressed anything new */
+let offered: Event | null = null
 
 const STAY_PUT: FocusOptions = { preventScroll: true }
 
@@ -86,7 +116,9 @@ export function handOn(e: KeyboardEvent, toy: Element): boolean {
     bubbles: true,
     cancelable: true,
   })
+  offered = again
   on.dispatchEvent(again)
+  offered = null
   if (!again.defaultPrevented) {
     // no use to it: the focus goes back where it was
     if (document.activeElement === on && had !== on) {
@@ -96,10 +128,11 @@ export function handOn(e: KeyboardEvent, toy: Element): boolean {
     return false
   }
   e.preventDefault()
-  // and no further: Stackfall listens on the window too, and would have the one press twice
+  /* and no further. The copy has been past everything that listens on the window, and a toy that
+     listens there itself, as Stackfall does, would have the one press twice */
   e.stopImmediatePropagation()
   // a board moves the focus itself, to the next square, and that brings the square into view
-  if (document.activeElement === on && !onScreen(on)) on.scrollIntoView({ block: 'nearest' })
+  if (document.activeElement === on && !onScreen(on)) show(on)
   return true
 }
 
@@ -113,11 +146,29 @@ const open = (e: KeyboardEvent) =>
   !isTypingTarget(e.target as HTMLElement | null) &&
   !document.querySelector('[aria-modal="true"]')
 
+/**
+ * ⚠️ THAT THE TOY IS YOURS IS KEPT IN THE HISTORY ENTRY, for the reason arrival.ts keeps its mark
+ * there: the address cannot say. The Lab writes the toy into a plain #lab as it opens, so after a
+ * reload, or Back, a page nobody had touched read as a link, and the arrows were dead on it.
+ */
+const kept = () => !!(history.state as { yours?: unknown } | null)?.yours
+function keep() {
+  if (kept() || !/^#lab(\?|$)/.test(location.hash)) return
+  history.replaceState({ ...(history.state as object | null), yours: true }, '')
+}
+
 /** The rule above, for the Lab's root and the box round its toy. What it returns goes on the root. */
 export function useToyKeys(lab: RefObject<HTMLElement | null>, toy: RefObject<HTMLElement | null>) {
-  /* an address that names a toy as the Lab opens is a link, or a place you came back to: the Lab
-     writes the toy into a plain #lab only afterwards */
-  const yours = useRef(hashParam('demo') !== null)
+  /* read while first rendering, as GpuLab's `link` is: an effect marks the entry as seen, and
+     another writes the toy into it */
+  const yours = useRef(askedFor() !== null || kept())
+  const take = () => {
+    yours.current = true
+    keep()
+  }
+  useEffect(() => {
+    if (yours.current) keep()
+  }, [])
 
   /* ⚠️ IN THE CAPTURE PHASE, as Stackfall's own listener is: App's was on the window first, so in the
      bubble phase it has already walked. Only for a press on nothing, the page itself, since a
@@ -132,12 +183,14 @@ export function useToyKeys(lab: RefObject<HTMLElement | null>, toy: RefObject<HT
         const on = window.scrollY > 0 && surfaceOf(toy.current)
         if (!on || !onScreen(on)) return
       }
-      if (handOn(e, toy.current)) yours.current = true
+      if (handOn(e, toy.current)) take()
       // not past here, though the Lab's other listeners on the window are to hear it
       else if (yours.current && WALKS.has(e.key)) e.stopPropagation()
     }
     // a link followed while the Lab is open, which is not the Lab writing its own toy in
-    const onHash = () => void (yours.current ||= askedFor() !== null)
+    const onHash = () => {
+      if (askedFor() !== null) take()
+    }
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('hashchange', onHash)
     return () => {
@@ -147,9 +200,13 @@ export function useToyKeys(lab: RefObject<HTMLElement | null>, toy: RefObject<HT
   }, [lab, toy])
 
   return {
-    onPointerDownCapture: () => void (yours.current = true),
-    // Tab is on its way through, to the Lab or past it
-    onKeyDownCapture: (e: ReactKey) => void (yours.current ||= e.key !== 'Tab'),
+    onPointerDownCapture: take,
+    onKeyDownCapture: (e: ReactKey) => {
+      /* Tab is on its way through, to the Lab or past it. ⚠️ AND A KEY THE TOY IS ONLY OFFERED IS NOT
+         ONE PRESSED ON IT: it comes through here on its way down, and counting it left the arrows
+         dead on every toy you had scrolled to that has no use for them */
+      if (e.key !== 'Tab' && e.nativeEvent !== offered) take()
+    },
     onKeyDown: (e: ReactKey) => {
       const key = e.nativeEvent
       const at = key.target as Element

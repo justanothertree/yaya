@@ -1,14 +1,17 @@
 // @vitest-environment happy-dom
 /**
  * Whose the arrow keys are in the Lab (src/lab/toyKeys.ts), asked of the page itself with the real
- * Lunar lander, Stackfall, Mancala, Slide and Liar's dice in it, and a stand-in for what is outside:
+ * Lunar lander, Stackfall, Mancala, Slide, Liar's dice and Fireworks in it, and a stand-in for what
+ * is outside:
  * the site's own listener, which walks to the next room on any ← or → that nobody has answered.
  *
  * Found by a playtest on 25 Dec 2026: → in `#lab?demo=lander` opened the account page.
  */
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FireworksDemo } from '../gpu/FireworksDemo'
 import { LanderDemo } from '../gpu/LanderDemo'
 import { LiarsDemo } from '../gpu/LiarsDemo'
 import { MancalaDemo } from '../gpu/MancalaDemo'
@@ -64,6 +67,9 @@ vi.mock('./labDemos', () => ({
         </div>
       ),
     },
+    // one that is a show to be played through, with no stop for Tab in it but its buttons
+    { id: 'fireworks', name: 'Fireworks', line: 'light it', Demo: FireworksDemo },
+    { id: 'twice', name: 'Twice', line: 'hears twice', Demo: () => <Twice /> },
     // and a board on the other player's turn
     {
       id: 'waiting',
@@ -88,6 +94,36 @@ vi.mock('../lab/social/where', async (orig) => ({
   useLabMe: () => null,
 }))
 
+/** a toy that hears its keys on the window, as Stackfall does, and has something to focus as well */
+function Twice() {
+  const [heard, setHeard] = useState(0)
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowRight') return
+      e.preventDefault()
+      setHeard((n) => n + 1)
+    }
+    window.addEventListener('keydown', on, true)
+    return () => window.removeEventListener('keydown', on, true)
+  }, [])
+  return (
+    <>
+      <div
+        className="twice"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowLeft') return
+          e.preventDefault()
+          setHeard(0)
+        }}
+      >
+        {heard}
+      </div>
+      {createPortal(<div className="drawn-elsewhere" />, document.body)}
+    </>
+  )
+}
+
 const { GpuLab } = await import('./GpuLab')
 
 /** the rooms the site walked to: App's own test, in its own words, on the window before the Lab */
@@ -98,8 +134,9 @@ const site = (e: KeyboardEvent) => {
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(at)) return
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') walked.push(e.key)
 }
-/** half the page down and on the screen, which happy-dom, laying nothing out, says of no element */
-let seen = true
+/** where everything is on the screen: happy-dom, laying nothing out, says 0 of every element */
+let where = new DOMRect(0, 100, 600, 400)
+const below = new DOMRect(0, 2000, 600, 400)
 const boxes = Element.prototype.getBoundingClientRect
 const scrollY = Object.getOwnPropertyDescriptor(window, 'scrollY')
 const scrolledTo = (y: number) =>
@@ -107,13 +144,13 @@ const scrolledTo = (y: number) =>
 
 beforeEach(() => {
   walked = []
-  seen = true
+  where = new DOMRect(0, 100, 600, 400)
   localStorage.clear()
   history.replaceState(null, '', '#lab')
   window.addEventListener('keydown', site)
   scrolledTo(0)
   Element.prototype.scrollIntoView = () => {}
-  Element.prototype.getBoundingClientRect = () => new DOMRect(0, seen ? 100 : 2000, 600, 400)
+  Element.prototype.getBoundingClientRect = () => where
 })
 afterEach(() => {
   cleanup()
@@ -125,8 +162,8 @@ afterEach(() => {
 })
 
 /** a link to a toy, opened as its own page */
-const open = (id: string) => {
-  history.replaceState(null, '', `#lab?demo=${id}`)
+const open = (id: string, followed = true) => {
+  if (followed) history.replaceState(null, '', `#lab?demo=${id}`)
   render(
     <main tabIndex={-1}>
       <button>outside the Lab</button>
@@ -136,6 +173,8 @@ const open = (id: string) => {
 }
 const press = (key: string, on: Element = document.activeElement ?? document.body) =>
   fireEvent.keyDown(on, { key, code: key === ' ' ? 'Space' : key })
+/** focusRescue's look at where the focus went is a frame later */
+const soon = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())))
 const button = (name: RegExp | string) => screen.getByRole('button', { name })
 const stage = () => document.querySelector('.ld-wrap')
 const line = () => document.querySelector('.ld-room .mc-line')?.textContent
@@ -175,8 +214,7 @@ describe('Lunar lander, opened by a link', () => {
     const launch = button(/Launch/)
     launch.focus()
     fireEvent.click(launch)
-    // focusRescue's look at where the focus went is a frame later
-    await act(() => new Promise<void>((r) => requestAnimationFrame(() => r())))
+    await soon()
     expect(document.activeElement).toBe(stage())
     press('ArrowRight')
     press('ArrowLeft')
@@ -200,7 +238,7 @@ describe('Lunar lander, opened by a link', () => {
     expect(line()).toMatch(/^Land gently/)
   })
   it('and ↑ to the page when the stage cannot be seen', () => {
-    seen = false
+    where = below
     open('lander')
     expect(press('ArrowUp')).toBe(true)
     expect(line()).toMatch(/^Land gently/)
@@ -272,6 +310,16 @@ describe('Lunar lander, opened by a link', () => {
     expect(line()).toMatch(/^Land gently/)
     expect(document.activeElement).toBe(stage())
   })
+  it('is on the terrain of a link followed with it already open', () => {
+    open('lander')
+    press('ArrowRight')
+    history.replaceState(null, '', '#lab?demo=lander&terrain=77')
+    fireEvent(window, new Event('hashchange'))
+    expect(document.querySelector('.ld-room')!.textContent).toMatch(/terrain 77(?!\d)/)
+    expect(document.querySelector('.ld-room')!.textContent).toMatch(/A terrain someone sent you/)
+    // from the start of it, not halfway down
+    expect(line()).toMatch(/^Land gently/)
+  })
   it('flies on ↑, Space and W from the row a link inside the site leaves the focus on', () => {
     for (const key of ['ArrowUp', ' ', 'w']) {
       open('lander')
@@ -288,6 +336,38 @@ describe('the other toys', () => {
     open('stack')
     press('ArrowRight')
     expect(walked).toEqual([])
+  })
+  it('runs Fireworks’ clock from nothing, though Tab stops at none of its show', () => {
+    open('fireworks')
+    press('ArrowRight')
+    expect(document.activeElement).toBe(document.querySelector('.fw-room'))
+    expect(walked).toEqual([])
+  })
+  it('gives a toy that listens on the window as well each press once', () => {
+    open('swarm')
+    fireEvent.click(document.querySelector('[data-toy="twice"]')!)
+    const toy = document.querySelector<HTMLElement>('.twice')!
+    press('ArrowRight', document.body)
+    expect(toy.textContent).toBe('1')
+    // and none of a key pressed in something it has drawn elsewhere on the page
+    toy.blur()
+    press('ArrowLeft', document.querySelector('.drawn-elsewhere')!)
+    expect(toy.textContent).toBe('1')
+    expect(document.activeElement).toBe(document.body)
+    press('ArrowLeft', document.body)
+    expect(toy.textContent).toBe('0')
+  })
+  it('leaves a key that has been answered already, and one held down, where they are', () => {
+    open('lander')
+    const copy = button(/Copy a link/)
+    copy.focus()
+    const answers = (e: Event) => e.preventDefault()
+    copy.addEventListener('keydown', answers)
+    press('ArrowRight')
+    copy.removeEventListener('keydown', answers)
+    fireEvent.keyDown(document.body, { key: 'ArrowUp', repeat: true })
+    expect(line()).toMatch(/^Land gently/)
+    expect(document.activeElement).toBe(copy)
   })
   it('gives Stackfall, which listens for itself, each press once', () => {
     open('stack')
@@ -330,6 +410,26 @@ describe('the other toys', () => {
     press('Enter')
     expect(document.querySelector('.lr-bid')!.textContent).not.toMatch(/No bid/)
     expect(document.querySelector('.lr-bid strong')!.textContent).toMatch(/^3/)
+  })
+  it('and hands Enter on to the next round when one ends, and back to the bid after it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      open('liars')
+      // every die on the table, of one face: somebody calls it
+      for (let i = 0; i < 30; i++) press('ArrowRight')
+      press('Enter')
+      const go = () => document.querySelector<HTMLElement>('.lr-go')
+      for (let i = 0; i < 9 && !go(); i++) act(() => void vi.advanceTimersByTime(1000))
+      await soon()
+      expect(go()!.textContent).toMatch(/Next round/)
+      // not to "Easy", the first button in the toy, where Enter changed the computers' level
+      expect(document.activeElement).toBe(go())
+      fireEvent.click(go()!)
+      await soon()
+      expect(document.activeElement).toBe(document.querySelector('.lr-picker'))
+    } finally {
+      vi.useRealTimers()
+    }
   })
   it('and keeps the arrows on the page between its rounds, when there is nothing to bid', () => {
     open('liars')
@@ -394,12 +494,16 @@ describe('the arrows still walk from room to room', () => {
     expect(walked).toEqual(['ArrowRight'])
   })
   it('and past a page scrolled a little, with the toy still below the screen', () => {
-    seen = false
     const main = passing()
     scrolledTo(100)
-    press('ArrowRight', main)
-    expect(walked).toEqual(['ArrowRight'])
-    expect(document.activeElement).toBe(main)
+    // out of sight below, and then a third of it up over the bottom of the window
+    for (const at of [below, new DOMRect(0, window.innerHeight - 130, 600, 400)]) {
+      walked = []
+      where = at
+      press('ArrowRight', main)
+      expect(walked).toEqual(['ArrowRight'])
+      expect(document.activeElement).toBe(main)
+    }
   })
   it('until you have scrolled down to the toy', () => {
     const main = passing()
@@ -407,13 +511,43 @@ describe('the arrows still walk from room to room', () => {
     press('ArrowRight', main)
     expect(walked).toEqual([])
     expect(document.activeElement).toBe(stage())
+    // from when it is yours, and still so after a reload, which puts the page back at its top
+    cleanup()
+    scrolledTo(0)
+    press('ArrowRight', passing())
+    expect(walked).toEqual([])
   })
   it('unless that one has no use for them', () => {
     const main = passing('swarm')
     scrolledTo(600)
+    /* and the next one, and back at the top: a key that was only offered to it does not make it
+       yours, or the arrows were dead on the page from then on */
     press('ArrowRight', main)
-    expect(walked).toEqual(['ArrowRight'])
+    press('ArrowLeft', main)
+    scrolledTo(0)
+    press('ArrowLeft', main)
+    expect(walked).toEqual(['ArrowRight', 'ArrowLeft', 'ArrowLeft'])
     expect(document.activeElement).toBe(main)
+  })
+  it('and after a reload of a page nobody had touched, which the Lab had written its toy into', () => {
+    passing()
+    expect(location.hash).toBe('#lab?demo=lander')
+    cleanup()
+    press('ArrowRight', passing())
+    expect(walked).toEqual(['ArrowRight'])
+  })
+  it('but not after one of a link, or of a toy you had pressed something in', () => {
+    open('lander')
+    cleanup()
+    open('lander', false)
+    press('ArrowRight', document.body)
+    cleanup()
+    history.replaceState(null, '', '#lab')
+    passing()
+    fireEvent.pointerDown(document.querySelector('.lab-line')!)
+    cleanup()
+    press('ArrowRight', passing())
+    expect(walked).toEqual([])
   })
   it('or pressed something in the Lab', () => {
     const main = passing()
@@ -469,8 +603,10 @@ describe('the arrows still walk from room to room', () => {
     open('lander')
     const d = document.body.appendChild(document.createElement('div'))
     d.setAttribute('aria-modal', 'true')
-    press('ArrowUp', document.body)
-    press('ArrowRight', document.body)
+    expect(press('ArrowUp', document.body)).toBe(true)
+    // which is nobody's here, and so the site's, as it is in every other room (85a)
+    expect(press('ArrowRight', document.body)).toBe(true)
+    expect(walked).toEqual(['ArrowRight'])
     expect(line()).toMatch(/^Land gently/)
   })
   it('and a dropdown of the toy’s keeps its own', () => {
@@ -479,6 +615,64 @@ describe('the arrows still walk from room to room', () => {
     pick.focus()
     expect(press('ArrowRight')).toBe(true)
     expect(document.activeElement).toBe(pick)
+    expect(line()).toMatch(/^Land gently/)
+  })
+})
+
+/* the windows lie on a canvas that can scroll as well, and its own scroll takes every title bar off
+   the top of the screen */
+describe('in a canvas window', () => {
+  /** the Lab in a window over 200..400 of the screen, with the stage at `top` */
+  const inWindow = (top: number) => {
+    history.replaceState(null, '', '#lab?demo=lander')
+    render(
+      <div className="canvas-under">
+        <div className="cz-body">
+          <GpuLab />
+        </div>
+      </div>,
+    )
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      return this.matches('.cz-body')
+        ? new DOMRect(0, 200, 600, 200)
+        : new DOMRect(0, top, 600, 150)
+    }
+    under().scrollTop = 30
+    return button(/Launch/)
+  }
+  const under = () => document.querySelector('.canvas-under')!
+  const body = () => document.querySelector('.cz-body')!
+  beforeEach(() => {
+    // everything that can scroll does, as a browser has it
+    Element.prototype.scrollIntoView = function (this: Element, o) {
+      expect([this, o]).toEqual([stage(), { block: 'start' }])
+      body().scrollTop += 300
+      under().scrollTop += 209
+    }
+  })
+  it('an arrow brings the stage up by scrolling that window, and nothing round it', () => {
+    // under the window's bottom edge, though the browser's own window would show it; and over its top
+    for (const top of [500, 30]) {
+      press('ArrowRight', inWindow(top))
+      expect(line()).toMatch(/^Flying/)
+      expect(body().scrollTop).toBe(300)
+      expect(under().scrollTop).toBe(30)
+      cleanup()
+    }
+  })
+  it('and leaves it where it is when most of it can be seen', () => {
+    for (const top of [230, 300]) {
+      press('ArrowRight', inWindow(top))
+      expect(line()).toMatch(/^Flying/)
+      expect(body().scrollTop).toBe(0)
+      cleanup()
+    }
+  })
+  it('and ↑ scrolls it, as it does the page, while the stage is hidden below its edge', () => {
+    inWindow(500)
+    const said = document.querySelector<HTMLElement>('.lab-line')!
+    said.focus()
+    expect(press('ArrowUp', said)).toBe(true)
     expect(line()).toMatch(/^Land gently/)
   })
 })
