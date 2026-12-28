@@ -20,6 +20,8 @@ const sent: string[] = []
 let refuse: Refusal | null = null
 /** the rows a board read answers with, where that is not simply what is held */
 let boardOf: Record<string, Row[]> = {}
+/** while set, a board that is asked for is READ at once and answered when this lets go */
+let late: Promise<void> | null = null
 
 const policy = (table: string): Refusal => ({
   code: '42501',
@@ -44,10 +46,11 @@ function write(verb: 'insert' | 'upsert', table: string, row: Row): { error: Ref
 }
 const fake = {
   from: (table: string) => ({
-    select: async () => ({
-      data: boardOf[table] ?? [...(held[table]?.values() ?? [])],
-      error: null,
-    }),
+    select: async () => {
+      const data = boardOf[table] ?? [...(held[table]?.values() ?? [])]
+      await late
+      return { data, error: null }
+    },
     insert: async (row: Row) => write('insert', table, row),
     upsert: async (row: Row) => write('upsert', table, row),
     delete: () => ({
@@ -121,6 +124,7 @@ beforeEach(() => {
     ['p-old', { id: 'p-old', name: 'Sundays', audience: 'friends', owner_user_id: 'josh' }],
   ])
   boardOf = {}
+  late = null
   refuse = null
   sent.length = 0
   said.length = 0
@@ -228,5 +232,112 @@ describe('a refusal that is not a duplicate', () => {
     await expect(a.saveMovie(DUMPLINGS)).rejects.toThrow('Failed to fetch')
     await a.saveMovie(DUMPLINGS)
     expect(held.circuit_movies.get('m-dumplings')).toEqual(DUMPLINGS_ROW)
+  })
+})
+
+/**
+ * What is new is read off the last board, and a board is read at one moment and lands at another. An
+ * add or a delete made in between is not in it (`wroteAt` in supabaseAdapter.ts).
+ */
+describe('a board that is slow to land', () => {
+  /** from here a board asked for is read and not answered, until the function this gives is called */
+  function slowBoards() {
+    let land!: () => void
+    late = new Promise((r) => (land = r))
+    return land
+  }
+  const ids = (list: { id: string }[] | undefined) => (list ?? []).map((x) => x.id)
+
+  it('leaves the board this device kept to say what is there', async () => {
+    await createSupabaseAdapter().load()
+    slowBoards()
+    const a = createSupabaseAdapter()
+    const board = await a.load()
+    await a.saveMovie({ ...board.movies[0], kind: 'show' })
+    await a.savePool({ ...board.pools![0], name: 'Mondays' })
+    await a.saveMovie(DUMPLINGS)
+    await a.savePool(FRIDAY)
+    expect(sent).toEqual([
+      'upsert circuit_movies m-heat',
+      'upsert pools p-old',
+      'insert circuit_movies m-dumplings',
+      'insert pools p-friday',
+    ])
+  })
+
+  it('does not make a review or a pool added since it was asked for new again', async () => {
+    const a = createSupabaseAdapter()
+    await a.load()
+    const land = slowBoards()
+    const asked = a.reload!()
+    await a.saveMovie(DUMPLINGS)
+    await a.savePool(FRIDAY)
+    land()
+    const board = await asked
+    expect([ids(board.movies), ids(board.pools)]).toEqual([['m-heat'], ['p-old']])
+    sent.length = 0
+    await a.saveMovie({ ...DUMPLINGS, kind: 'drink' })
+    await a.savePool({ ...FRIDAY, name: 'Saturday' })
+    expect(sent).toEqual(['upsert circuit_movies m-dumplings', 'upsert pools p-friday'])
+  })
+
+  /* the way round that loses something: an edit of a row that is not there is refused to a member */
+  it('does not make one deleted since it was asked for there again, so it can be brought back', async () => {
+    const s = createCircuitStore()
+    await s.init(createSupabaseAdapter())
+    const land = slowBoards()
+    const asked = s.refresh()
+    await s.deleteMovie('m-heat')
+    await s.deletePool('p-old')
+    land()
+    await asked
+    sent.length = 0
+    await s.undo()
+    await s.undo()
+    expect(sent).toEqual(['insert pools p-old', 'insert circuit_movies m-heat'])
+    expect(said).toEqual([])
+    expect([...held.circuit_movies.keys(), ...held.pools.keys()]).toEqual(['m-heat', 'p-old'])
+  })
+
+  it('does not make one that was refused meanwhile known', async () => {
+    const a = createSupabaseAdapter()
+    await a.load()
+    const land = slowBoards()
+    const asked = a.reload!()
+    refuse = { code: '', message: 'TypeError: Failed to fetch' }
+    await expect(a.saveMovie(DUMPLINGS)).rejects.toThrow('Failed to fetch')
+    land()
+    await asked
+    await a.saveMovie(DUMPLINGS)
+    expect(held.circuit_movies.get('m-dumplings')).toEqual(DUMPLINGS_ROW)
+  })
+
+  it('changes nothing when it lands behind one that was asked for after it', async () => {
+    const a = createSupabaseAdapter()
+    await a.load()
+    const land = slowBoards()
+    const first = a.reload!()
+    await a.saveMovie(DUMPLINGS)
+    await a.deletePool('p-old')
+    late = null
+    await a.reload!()
+    land()
+    await first
+    sent.length = 0
+    await a.saveMovie({ ...DUMPLINGS, kind: 'drink' })
+    await a.savePool({ id: 'p-old', name: 'Sundays', audience: 'friends', ownerUserId: 'josh' })
+    expect(sent).toEqual(['upsert circuit_movies m-dumplings', 'insert pools p-old'])
+  })
+
+  it('is believed about one added here when it was asked for after the add', async () => {
+    const a = createSupabaseAdapter()
+    await a.load()
+    await a.saveMovie(DUMPLINGS)
+    /* deleted on another device */
+    held.circuit_movies.delete('m-dumplings')
+    await a.reload!()
+    sent.length = 0
+    await a.saveMovie(DUMPLINGS)
+    expect(sent).toEqual(['insert circuit_movies m-dumplings'])
   })
 })
