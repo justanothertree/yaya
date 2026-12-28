@@ -1,7 +1,7 @@
 import { library, saveToLibrary } from './audio/library'
 import { packSong, readSong } from './audio/songFile'
 import { gallery, saveArt } from './draw/gallery'
-import { packDrawing, readDrawing } from './draw/strokes'
+import { packKept, readDrawing } from './draw/strokes'
 import { readPresets, savePreset } from './audio/vizPresets'
 import { packPet, pets, readPet, savePet } from './pets/pets'
 import { mergeWins, packWins } from './park/records'
@@ -75,7 +75,8 @@ export function makeBackup(): Backup {
     v: VERSION,
     at: Date.now(),
     songs: library().map((i) => ({ kind: i.kind, song: packSong(i.song) })),
-    art: gallery().map((a) => packDrawing(a.art)),
+    /* your own copy, so with its guide layers: a restore that lost the sketch would lose work */
+    art: gallery().map((a) => packKept(a.art)),
     looks: readPresets().map((p) => ({ name: p.name, s: p.s })),
     minions: pets().map(packPet),
     wins: packWins(),
