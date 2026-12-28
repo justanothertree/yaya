@@ -5,9 +5,7 @@
  * ⚠️ ONE SCROLL IS NOT ENOUGH, BECAUSE THE PAGE IS NOT FINISHED WHEN IT IS ASKED. Measured on a
  * 360×800 phone opening `#lab?demo=sand` (24 Dec): the toy's line was 2,299 px down and the
  * scroll stopped at 2,190, the bottom of a page whose toy had not been drawn yet, leaving the line
- * 61 px lower than asked. A pick moves the page as well: under a filter, the toy you were on
- * leaves the picker once it is no longer the one on screen, and the line rises by a row after the
- * scroll has already been measured. So the element is put back each time the page changes size,
+ * 61 px lower than asked. So the element is put back each time the page changes size,
  * for a moment, and never once a finger, a wheel or a key has moved anything: a correction that
  * lands after somebody has started scrolling is the page fighting them.
  *
@@ -68,10 +66,9 @@ export function bring(
     stop()
     if (behavior === 'smooth') window.scrollTo({ top: window.scrollY, behavior: 'instant' })
   }
-  /* ⚠️ THE FIRST CALLBACK COUNTS TOO, though nothing has changed size since the observe. A pick
-     scrolls from its own press, before React has drawn what the press changed, so by the time the
-     observer first answers the picker may already be a row shorter: skipped as "only the
-     observe", that was the one correction a pick needed. Where nothing moved it asks for the
+  /* ⚠️ THE FIRST CALLBACK COUNTS TOO, though nothing has changed size since the observe: whatever moved
+     between the scroll and the observer's first answer is seen only there. It was the one correction a
+     pick needed while a pick scrolled before React had drawn it. Where nothing moved it asks for the
      same place again, which goes nowhere. */
   const ro =
     typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => void (done || to()))

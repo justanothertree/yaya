@@ -6148,8 +6148,9 @@ A review of the first version found that it broke things `main` did not, all fix
 - Reload and Back were thrown down to the toy. They leave the page where the browser puts it, as on
   `main`: only following a link moves it, so reloading one opens at the top.
 - A toy chosen by keyboard left the focus on its button, off the top of the screen, and Tab threw
-  the page back up. The focus goes to the toy's line now, and Tab goes on into the toy. Back
-  returns it to the link that was pressed.
+  the page back up. The focus goes to the row at the top of the screen now (the toy's line, or since
+  85 one of its own rows), and Tab goes on into the toy. Back returns it to the link that was
+  pressed.
 
 Defaults taken, each easy to change:
 
@@ -6159,9 +6160,10 @@ Defaults taken, each easy to change:
   hide those too, and give Go somewhere else to put the focus.
 - **83b. On a phone, choosing a toy scrolls to it, and so does opening a link that names one.** This
   was not asked for by name. It is what clears Sand's controls: hiding buttons does nothing for a
-  link, or for a pick under All. It happens only where the bottom nav is showing, never when a
-  follow or the bus moves you, not on Back or a reload, and stops the moment you touch, scroll or
-  type. To take it out, delete `bringToy` in GpuLab.tsx, and `arrival.ts` with it.
+  link, or for a pick under All. It never happens when a follow or the bus moves you, nor on Back or
+  a reload, and stops the moment you touch, scroll or type. A link goes to its toy on every screen
+  since 85; a pick does only where the bottom nav is showing. To take the pick out, leave `pick` in
+  GpuLab.tsx with its first two lines, `follows.set(null)` and `show(id)`, and delete `underTheBar`.
 - **83c. All still puts every button above the toy**, 2,299px of them at 360×800. Seeing every toy
   at once was the point of All (9 Nov), so it is left. Opening the Lab on the last kind used
   already works, since the choice is remembered.

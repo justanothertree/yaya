@@ -22,6 +22,7 @@ import {
   type Category,
   type Flags,
 } from '../lab/catalog'
+import { flushSync } from 'react-dom'
 import { rescueFocus } from '../gpu/focusRescue'
 import { DEMOS } from './labDemos'
 import { labApi, noLabYet } from '../lab/feedback'
@@ -423,9 +424,16 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
       then the move says the toy) */
   const pick = (id: DemoId) => {
     follows.set(null)
-    show(id)
-    if (underTheBar() && /^#lab(\?|$)/.test(location.hash))
-      bringToy(motionReduced() ? 'auto' : 'smooth')
+    if (!underTheBar() || !/^#lab(\?|$)/.test(location.hash)) return show(id)
+    /* where Back puts the focus: the link that brought you to this page, or this button without one */
+    const from = pressedFrom.current
+    if (!from?.isConnected || from === document.body) pressedFrom.current = document.activeElement
+    /* ⚠️ DRAWN FIRST, because the row that goes to the top can be one of the toy's own. Asked before,
+       it was a row of the toy you were leaving: the focus went to it and it was gone a moment later,
+       so the focus landed on the new toy's first button, where a held Enter pressed it, and Back
+       threw the page down to the toy (28 Dec 2026, 33 of 135 toys at 375×812) */
+    flushSync(() => show(id))
+    bringToy(motionReduced() ? 'auto' : 'smooth')
   }
   const patchFlags = (id: string, patch: Partial<Flags>) =>
     setFlags((was) => {

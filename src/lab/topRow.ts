@@ -1,7 +1,8 @@
 import { surfaceOf } from './toyKeys'
 
 /**
- * Which row of a toy to put at the top of the screen, when a link brings you to it.
+ * Which row of a toy to put at the top of the screen, when a link brings you to it, or on a phone a
+ * pick from the buttons.
  *
  * Its own first line, wherever what you play on then fits below. On a short window it does not
  * always: at 1280×800 Lander's stage was cut off by 66 px, and the bottom of it is the ground you
@@ -58,14 +59,19 @@ export function topRow(line: HTMLElement, toy: Element | null): HTMLElement {
   const end = all.findIndex((r) => r.matches(AFTER))
   const rows = (end < 0 ? all : all.slice(0, end)) as HTMLElement[]
   if (!rows.length) return line
-  /* what it is played on is its tallest row, the board or the table, and the row its keys go to
-     where that is another one: a hand of cards */
+  /* what it is played on is its stage. Without one, its tallest row, the board or the table, and the
+     row its keys go to where that is another one: a hand of cards. ⚠️ NOT THE TALLEST WHERE THERE IS
+     A STAGE: the Morph's pads are taller than its stage and four rows under it, so nothing could show
+     both, and a link passed over the toy's name for nothing (1280×800, 28 Dec 2026) */
   const boxes = rows.map((r) => r.getBoundingClientRect())
-  const keys = stage ?? surfaceOf(toy)
-  const played = [
-    boxes.reduce((a, b, i) => (b.height > boxes[a].height ? i : a), 0),
-    rows.findIndex((r) => r.contains(keys)),
-  ].filter((i) => i >= 0)
+  const staged = rows.findIndex((r) => r.contains(stage))
+  const played =
+    staged >= 0
+      ? [staged]
+      : [
+          boxes.reduce((a, b, i) => (b.height > boxes[a].height ? i : a), 0),
+          rows.findIndex((r) => r.contains(surfaceOf(toy))),
+        ].filter((i) => i >= 0)
   const last = Math.max(...played)
   const upTo = [line, ...rows.slice(0, Math.min(...played) + 1)]
   const holding = (s: string) => {

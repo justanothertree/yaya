@@ -142,6 +142,14 @@ describe('the rows of a toy as it is drawn', () => {
       'said',
     )
   })
+  it('and not what is under a stage and taller than it, as the Morph’s pads are', () => {
+    expect(
+      page(`<div class="room"><div class="go" data-at="53,89"><button>Play</button></div>
+        <div class="lab-stage" data-at="102,486"></div>
+        <div class="under" data-at="499,745"><button>Look</button></div>
+        <div class="pads" data-at="801,1200"><button>Clear</button></div></div>`),
+    ).toBe('lab-line')
+  })
   it('finds a board that is not a stage by the square Tab stops on', () => {
     expect(
       page(`<div class="room"><div class="scores" data-at="53,300"></div>
