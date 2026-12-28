@@ -138,14 +138,19 @@ export async function createStudio(
     },
     async shoot() {
       if (!groups) return null
+      /* ⚠️ THE PICTURE IS THE ONE COPIED, AT THE SIZE IT WAS COPIED AT. The read below waits, and
+         the canvas can change size meanwhile (a window narrowed, a phone turned), which gives
+         `w` and `h` their new values. Unpacking the old copy at the new size cut it off, read
+         it on the wrong stride so rows ran into their padding, or ended it in empty rows. */
+      const [sw, sh] = [w, h]
       const tex = device.createTexture({
-        size: [w, h],
+        size: [sw, sh],
         format: 'rgba8unorm',
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
       })
-      const row = Math.ceil((w * 4) / 256) * 256
+      const row = Math.ceil((sw * 4) / 256) * 256
       const out = device.createBuffer({
-        size: row * h,
+        size: row * sh,
         usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
       })
       const e = device.createCommandEncoder({ label: 'studio print' })
@@ -156,16 +161,16 @@ export async function createStudio(
       rp.setBindGroup(0, groups.print)
       rp.draw(3)
       rp.end()
-      e.copyTextureToBuffer({ texture: tex }, { buffer: out, bytesPerRow: row }, [w, h])
+      e.copyTextureToBuffer({ texture: tex }, { buffer: out, bytesPerRow: row }, [sw, sh])
       device.queue.submit([e.finish()])
       try {
         await out.mapAsync(GPUMapMode.READ)
         const src = new Uint8Array(out.getMappedRange())
-        const px = new Uint8ClampedArray(w * h * 4)
-        for (let y = 0; y < h; y++) px.set(src.subarray(y * row, y * row + w * 4), y * w * 4)
+        const px = new Uint8ClampedArray(sw * sh * 4)
+        for (let y = 0; y < sh; y++) px.set(src.subarray(y * row, y * row + sw * 4), y * sw * 4)
         out.unmap()
-        const c = new OffscreenCanvas(w, h)
-        c.getContext('2d')?.putImageData(new ImageData(px, w, h), 0, 0)
+        const c = new OffscreenCanvas(sw, sh)
+        c.getContext('2d')?.putImageData(new ImageData(px, sw, sh), 0, 0)
         return await c.convertToBlob({ type: 'image/png' })
       } catch {
         return null

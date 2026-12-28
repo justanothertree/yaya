@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { noteOff, noteOn } from '../audio/synth'
 import { touchOnly } from '../ui/pointerKind'
 import { LabStage } from './LabStage'
@@ -74,6 +74,9 @@ export function LoomDemo({ running, setRunning, onAdapter }: Props) {
   const woven = useRef(400)
   const scale = useRef(1)
   const redraw = useRef<() => void>(() => {})
+  /* ⚠️ A STILL LOOM REDRAWS ONCE THE CHOICE HAS RENDERED: the size and the floats reach the
+     picture through `now`, which a redraw in the same breath as the setState read a render early */
+  useEffect(() => redraw.current(), [zoom, floats])
   /** the last place a drag set, so a drag across the strip draws a line rather than a dot */
   const last = useRef<string | null>(null)
 
@@ -153,7 +156,6 @@ export function LoomDemo({ running, setRunning, onAdapter }: Props) {
       setZoom((z) => Math.max(5, Math.min(20, z + (k === '-' ? -1 : 1))))
     else if (k === 'm') setSound((v) => !v)
     else return
-    redraw.current()
     e.preventDefault()
   }
 
@@ -275,10 +277,7 @@ export function LoomDemo({ running, setRunning, onAdapter }: Props) {
               max={20}
               step={1}
               value={zoom}
-              onChange={(e) => {
-                setZoom(Number(e.target.value))
-                redraw.current()
-              }}
+              onChange={(e) => setZoom(Number(e.target.value))}
             />
             <span className="appearance-slider-val">
               {zoom < 9 ? 'fine' : zoom < 15 ? 'mid' : 'bold'}

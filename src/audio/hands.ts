@@ -127,7 +127,37 @@ const bareKey = (code: string | undefined): string | null => {
 export type Hands = ReturnType<typeof makeHands>
 
 export function makeHands(d: HandsDeps) {
-  const { book, pedal, arping, synth, report } = d
+  const { book, pedal, arping, synth } = d
+
+  /** how many of this room's voices are sounding each note */
+  const sounding = new Map<number, number>()
+  /**
+   * What a note starting or stopping is told as.
+   *
+   * ⚠️ A NOTE IS OVER WHEN THE LAST HAND OFF IT IS, NOT THE FIRST (22 Dec 2026). The synth keeps a
+   * voice for each press, so two holding one note are two voices and letting one go leaves the
+   * other ringing. The take and the jam know a note only by its pitch, so the first release ended
+   * it for both. Holding a C chord and tapping an E minor over it left you hearing the E and G you
+   * were still holding while the take had them cut short and a friend's browser had gone quiet.
+   *
+   * So a second start is told as the end of the first and a new beginning, which is what a listener
+   * hears, and only the last release is told as an end. One off for every on, either way.
+   */
+  function report(midi: number, on: boolean, at?: number) {
+    const n = sounding.get(midi) ?? 0
+    if (on) {
+      if (n > 0) d.report(midi, false, at)
+      sounding.set(midi, n + 1)
+      d.report(midi, true, at)
+      return
+    }
+    if (n > 1) {
+      sounding.set(midi, n - 1)
+      return
+    }
+    sounding.delete(midi)
+    d.report(midi, false, at)
+  }
 
   /** Shift's pedal, when Shift is what put it down — see `shift` */
   let shiftLatched = false
@@ -236,7 +266,8 @@ export function makeHands(d: HandsDeps) {
     pedalUp()
     for (const n of arping.stop()) {
       synth.noteOff(n.voice)
-      report(n.midi, false)
+      /* the runner tells its own notes on their way in, so its count is not in the one above */
+      d.report(n.midi, false)
     }
     if (mode === 'all') synth.allNotesOff()
     else synth.stopLive()

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { addPatternLayer, loadSong, loopState, type Layer, type LoopEvent } from './looper'
+import {
+  addPatternLayer,
+  BACKING_GAIN,
+  loadSong,
+  loopState,
+  type Layer,
+  type LoopEvent,
+} from './looper'
 
 /**
  * A swap in the backing panel — a new beat, a new progression, a new way of playing it — replaces
@@ -68,6 +75,50 @@ describe('swapping a row of the backing', () => {
     loadSong(120, 4, [])
     const id = addPatternLayer(hit(0), 2, 'rock')
     expect(loopState().layers.find((x) => x.id === id)!.muted).toBe(false)
+  })
+})
+
+describe('how loud a row of the backing arrives', () => {
+  const marks = ['-beat:', '-chords:', '-bass:', '-fill:'] as const
+
+  it('each at its own level, in one table', () => {
+    loadSong(120, 4, [])
+    for (const mark of marks) addPatternLayer(hit(0), 2, 'x', { mark })
+    expect(loopState().layers.map((l) => l.gain)).toEqual(marks.map((m) => BACKING_GAIN[m]))
+    expect(new Set(marks.map((m) => BACKING_GAIN[m])).size).toBe(4)
+    /* and no mark is a beat, as the beat picker calls it */
+    loadSong(120, 4, [])
+    addPatternLayer(hit(0), 2, 'x')
+    expect(loopState().layers[0].gain).toBe(BACKING_GAIN['-beat:'])
+  })
+
+  /**
+   * The levels each row used to arrive at, whose sum is what the limiter was squashing: measured
+   * with every Style (see BACKING_GAIN). A kick is in the beat AND the fill, so those two are one
+   * sound at the sum of both, and it is the loudest thing in the room.
+   */
+  it('and all of them together well under what used to be squashed', () => {
+    const g = BACKING_GAIN
+    expect(g['-beat:'] + g['-fill:']).toBeLessThan(0.65)
+    expect(marks.reduce((n, m) => n + g[m], 0)).toBeLessThan(1.3)
+    /* still something to play over: a row nobody can hear is not a fix */
+    for (const m of marks) expect(g[m]).toBeGreaterThanOrEqual(0.2)
+  })
+
+  it('on a step of the fader, so touching it does not jump', () => {
+    for (const m of marks)
+      expect(Math.abs(BACKING_GAIN[m] * 20 - Math.round(BACKING_GAIN[m] * 20))).toBeLessThan(1e-9)
+  })
+
+  it('and a row kept at an older level keeps it through a swap', () => {
+    const old = { '-beat:': 0.55, '-chords:': 0.42, '-bass:': 0.5, '-fill:': 0.55 }
+    loadSong(
+      120,
+      4,
+      marks.map((m, i) => row(`170000000000${i}${m}four`, { gain: old[m] })),
+    )
+    for (const mark of marks) addPatternLayer(hit(0.5), 2, 'y', { mark })
+    expect(loopState().layers.map((l) => l.gain)).toEqual(marks.map((m) => old[m]))
   })
 })
 
