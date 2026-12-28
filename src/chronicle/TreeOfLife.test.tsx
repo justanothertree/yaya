@@ -12,7 +12,7 @@ vi.mock('../dev/previewMember', () => ({ previewMember: true, PREVIEW_ME: { id: 
 
 const { pvReseed, pvGoals, pvDayNotes } = await import('../dev/chroniclePreview')
 const { pvBranchReset, pvBranchesMine, pvFile, pvFiledMine } = await import('../dev/branchPreview')
-const { TreeOfLife } = await import('./TreeOfLife')
+const { TreeOfLife, GLOW_MS } = await import('./TreeOfLife')
 
 const branch = (name: string) => pvBranchesMine().find((b) => b.name === name)!
 /**
@@ -230,6 +230,75 @@ describe('planting', () => {
       day(Date.now() + 2 * 86_400_000),
     ).find((n) => n.body === 'piano for twenty minutes')!
     expect(pvFiledMine()).toEqual([{ kind: 'note', id: note.id, branch: branch('Music').id }])
+  })
+})
+
+describe('a branch that has just taken something', () => {
+  const lit = () => {
+    const limbs = [...screen.getByRole('img').querySelectorAll('.tree-limb')]
+    const names = [
+      ...document.querySelectorAll('.tree-side [role="treeitem"] .tree-item-name'),
+    ].map((n) => n.textContent)
+    expect(names).toHaveLength(limbs.length)
+    return limbs.flatMap((l, i) => (l.querySelector('.tree-limb-glow') ? [names[i]] : []))
+  }
+  const plantIn = async (name: string, words: string) => {
+    fireEvent.change(screen.getByLabelText('A note on today'), { target: { value: words } })
+    fireEvent.change(screen.getByLabelText('Where it grows'), {
+      target: { value: name ? branch(name).id : '' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Plant' }))
+    await screen.findByText(name ? `Planted in ${name}.` : 'Planted in the Root Bed.')
+    await settle()
+  }
+
+  it('is lit in the picture for a moment, and only it', async () => {
+    await mount()
+    expect(lit()).toEqual([])
+    await plantIn('Music', 'piano for twenty minutes')
+    expect(lit()).toEqual(['Music'])
+    /* still lit most of the way through, and as it was once the moment is over */
+    await act(async () => void (await new Promise((r) => setTimeout(r, GLOW_MS - 400))))
+    expect(lit()).toEqual(['Music'])
+    await act(async () => void (await new Promise((r) => setTimeout(r, 500))))
+    expect(lit()).toEqual([])
+  })
+
+  it('the first load lights nothing, however full the tree already is', async () => {
+    for (const g of pvGoals().filter((x) => !x.done)) pvFile('goal', g.id, branch('Work').id, true)
+    await mount()
+    await settle()
+    expect(item('Work').textContent).toMatch(/^Work[1-9]\d* filed/)
+    expect(lit()).toEqual([])
+  })
+
+  it('the filter strip changes no total, so it lights nothing; nor does a thing left in the Root Bed', async () => {
+    const goal = pvGoals().find((g) => !g.done)!
+    pvFile('goal', goal.id, branch('Work').id, true)
+    await mount()
+    for (const name of ['Goals', 'Notes', 'All']) {
+      fireEvent.click(screen.getByRole('button', { name }))
+      expect(lit(), name).toEqual([])
+    }
+    await plantIn('', 'a quiet morning')
+    expect(lit()).toEqual([])
+  })
+
+  it('a second filing while the first is still lit lights its own branch, not both', async () => {
+    const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
+    await mount()
+    await plantIn('Music', 'piano for twenty minutes')
+    expect(lit()).toEqual(['Music'])
+    /* late in the first one's moment, so the two moments end at plainly different times */
+    await wait(GLOW_MS - 400)
+    expect(lit()).toEqual(['Music'])
+    await plantIn('Kids', 'school run in the rain')
+    expect(lit()).toEqual(['Kids'])
+    /* past the end of the first one's moment: the second has its own, not what was left of it */
+    await wait(800)
+    expect(lit()).toEqual(['Kids'])
+    await wait(GLOW_MS - 600)
+    expect(lit()).toEqual([])
   })
 })
 

@@ -16,7 +16,8 @@ import {
   whyNotMove,
   type ChronicleBranch,
 } from './branches'
-import { CANOPY, CANOPY_LEAVES, canopy, leavesOn } from './canopy'
+import { CANOPY, canopy } from './canopy'
+import { CANOPY_LEAVES, leavesOn } from './canopyArt'
 import {
   ancestorsRef,
   depthOfRef,
@@ -429,6 +430,6 @@ describe('the picture at the ceiling', () => {
   })
 
   it('a branch holding hundreds of things is still at most nine leaves', () => {
-    for (const l of shape.limbs) expect(leavesOn(l, 400).length).toBe(CANOPY_LEAVES)
+    for (const l of shape.limbs) expect(leavesOn(l, 400, 'summer').length).toBe(CANOPY_LEAVES)
   })
 })
