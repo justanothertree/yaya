@@ -150,6 +150,26 @@ export function stepBubbles(list: readonly Bubble[], dt: number, w: number, h: n
   return next.filter((b) => b.popping < 1)
 }
 
+/**
+ * The bubbles moved to a stage of a new size: each keeps its place in the picture, then comes in off
+ * the walls by its own radius. One too big for the stage sits in the middle of it.
+ */
+export function refit(
+  list: readonly Bubble[],
+  from: readonly [number, number],
+  to: readonly [number, number],
+): Bubble[] {
+  const inside = (at: number, r: number, side: number) => {
+    const m = Math.min(r, side / 2)
+    return Math.min(side - m, Math.max(m, at))
+  }
+  return list.map((b) => ({
+    ...b,
+    x: inside((b.x * to[0]) / from[0], b.r, to[0]),
+    y: inside((b.y * to[1]) / from[1], b.r, to[1]),
+  }))
+}
+
 /** the bubble a tap lands on — the smallest, as it sits in front — or -1 */
 export function hit(list: readonly Bubble[], x: number, y: number): number {
   let best = -1

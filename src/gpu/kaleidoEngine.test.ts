@@ -193,6 +193,19 @@ describe('Kaleido keeps its drawing when the stage changes size', () => {
   })
 })
 
+describe('Kaleido shows a frame unless told not to', () => {
+  it('a step that is not shown is painted, and leaves the screen alone', async () => {
+    const { kal, ops } = await painted(800, 500)
+    const passes = () =>
+      ops.flatMap((o) => (o.op === 'pass' && o.pipeline ? [o.pipeline] : [])).splice(0)
+    kal.frame(1 / 60, input())
+    expect(passes().slice(-2)).toEqual(['paint', 'show'])
+    ops.length = 0
+    kal.frame(1 / 60, input(), false)
+    expect(passes()).toEqual(['paint'])
+  })
+})
+
 describe('centredCopy', () => {
   it('puts the middle of one picture on the middle of the other, unscaled', () => {
     for (const [from, to] of [

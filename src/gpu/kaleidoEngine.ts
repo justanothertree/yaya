@@ -14,7 +14,8 @@ export type KaleidoInput = {
 }
 
 export type Kaleido = {
-  frame(dt: number, input: KaleidoInput): void
+  /** paint `dt` seconds on, and show it; not shown, the screen keeps the frame before */
+  frame(dt: number, input: KaleidoInput, shown?: boolean): void
   clear(): void
   resize(): void
   destroy(): void
@@ -130,7 +131,7 @@ export async function createKaleido(
       ],
     })
 
-  function frame(dt: number, input: KaleidoInput) {
+  function frame(dt: number, input: KaleidoInput, shown = true) {
     if (!read || !write || canvas.width === 0 || canvas.height === 0) return
     const stroke = input.stroke
     input.stroke = null
@@ -168,7 +169,7 @@ export async function createKaleido(
     }
     pass(paint, write.createView(), read)
     ;[read, write] = [write, read]
-    pass(show, context.getCurrentTexture().createView(), read)
+    if (shown) pass(show, context.getCurrentTexture().createView(), read)
     device.queue.submit([encoder.finish()])
   }
 

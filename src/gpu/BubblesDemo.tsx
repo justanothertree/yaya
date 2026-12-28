@@ -10,6 +10,7 @@ import {
   flingOf,
   hit,
   popNote,
+  refit,
   stepBubbles,
   type Bubble,
 } from './bubbles'
@@ -40,7 +41,6 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
   const seeds = useRef(1)
   const clock = useRef(0)
   const pops = useRef(0)
-  const redraw = useRef<() => void>(() => {})
 
   /** a burst sounds — small bubbles high, big ones low */
   const chime = (b: Bubble) => {
@@ -49,6 +49,9 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
     const at = sharedCtx().currentTime
     noteOn(id, 'kalimba', popNote(b.r), at)
     noteOff(id, at + 1.2)
+  }
+  const startRoom = () => {
+    if (!runningRef.current) setRunning(true)
   }
   /** a bubble bursts: the film tears */
   const pop = (i: number) => {
@@ -68,9 +71,15 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
       b.vy = -60 - Math.random() * 120
       list.current.push(b)
     }
-    if (wake && !runningRef.current) setRunning(true)
+    if (wake) startRoom()
   }
-  const popAll = () => list.current.forEach((_, i) => pop(i))
+  /* a pop is over in a quarter of a second of moving room, so asking for one starts a still room:
+     left still, the chime played and the bubble hung there whole */
+  const popAll = () => {
+    if (!list.current.length) return
+    list.current.forEach((_, i) => pop(i))
+    startRoom()
+  }
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
@@ -119,9 +128,6 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
              the toy before, and the bubbles lift it as they always have */
           if (!list.current.length) blowSome(!motionReduced())
           const draw = () => view.draw(list.current, clock.current)
-          redraw.current = () => {
-            if (!runningRef.current) draw()
-          }
           return {
             frame: (dt) => {
               size.current = [canvas.width, canvas.height]
@@ -140,12 +146,13 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
               draw()
             },
             resize: () => {
-              size.current = [canvas.width, canvas.height]
+              const to: [number, number] = [canvas.width, canvas.height]
+              /* ⚠️ ONLY A MOVING ROOM HAS WALLS (stepBubbles). A still one kept its bubbles where the
+                 old stage had them, so a phone turned to landscape showed an empty sky */
+              if (!runningRef.current) list.current = refit(list.current, size.current, to)
+              size.current = to
             },
-            destroy: () => {
-              view.destroy()
-              redraw.current = () => {}
-            },
+            destroy: () => view.destroy(),
           }
         }}
         onPointerDown={(e) => {
@@ -154,7 +161,7 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
           if (i >= 0) {
             /* a tap on a bubble pops it */
             pop(i)
-            redraw.current()
+            startRoom()
             return
           }
           if (list.current.length >= MAX_BUBBLES) return
