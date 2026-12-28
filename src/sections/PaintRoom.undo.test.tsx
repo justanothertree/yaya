@@ -190,7 +190,8 @@ describe('Ctrl+Z with Paint in one window and another room in the next', () => {
   it('still takes it back whatever another room did with the key, straight after drawing', () => {
     paintOnCanvas()
     windowOf('log')
-    /* the Instrument takes every Ctrl+Z it hears, and must not take Paint's own undo with it */
+    /* a room that takes every Ctrl+Z it hears, as the Instrument did until 24 Dec 2026, must not
+       take Paint's own undo with it */
     document.body.addEventListener('keydown', answered)
     drawALine()
 

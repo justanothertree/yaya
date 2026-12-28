@@ -1,6 +1,7 @@
 import {
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -102,6 +103,8 @@ import { leaveRoom } from '../audio/roomVisit'
 import { benchTroubleText, openWorkbench } from '../audio/workbench'
 import { useNoPullToRefresh } from '../hooks/useNoPullToRefresh'
 import { redo, startHistory, undo } from '../audio/history'
+import { InCanvasWindow } from '../circuit/ui/canvasContext'
+import { handsAreOn, watchHands } from '../instrument/keyOwner'
 import { familyOf } from '../audio/families'
 import { AudioHealthStrip } from '../instrument/AudioHealthStrip'
 import { Why } from '../instrument/rowParts'
@@ -853,6 +856,17 @@ export function InstrumentRoom({
   const hush = hands.hush
   useEffect(() => hands.listen(window, document), [hands])
   /**
+   * Which canvas window this room is in, for whose Ctrl+Z it is: see keyOwner.ts. In a ref because
+   * the key listener below is bound once.
+   *
+   * ⚠️ THE WATCHER RUNS OFF THE CANVAS TOO, where its answer is never read. A listener that only
+   * exists in a window is one the leak test in InstrumentRoom.keys never counts.
+   */
+  const { paneId } = useContext(InCanvasWindow)
+  const paneRef = useRef(paneId)
+  paneRef.current = paneId
+  useEffect(() => watchHands(), [])
+  /**
    * ⚠️ EVERY KEY IS A NAMED TAB STOP, AND UNTIL 22 Dec 2026 PRESSING ONE THAT WAY PLAYED NOTHING.
    * The keys answer pointerdown, and a click made by Enter, Space or a screen reader's press has
    * no pointerdown in front of it. So "C4, button" was announced and did not work. It goes
@@ -933,13 +947,19 @@ export function InstrumentRoom({
       /**
        * ⚠️ CTRL+Z AND ITS REDOS, BEFORE THE MODIFIER RETURN BELOW and allowed to repeat, as undo
        * does everywhere. Not while typing — a field has its own undo — and not while the note
-       * editor is open, whose own listener takes these keys for its notes (see PianoRoll).
+       * editor is open, whose own listener takes these keys for its notes (see PianoRoll). And on
+       * the canvas, not when the hands are in another room's window: that key is left for the room
+       * it belongs to (see keyOwner.ts).
        */
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !typing(e)) {
         const k = e.key.toLowerCase()
         const back = k === 'z' && !e.shiftKey
         const fwd = (k === 'z' && e.shiftKey) || k === 'y'
-        if ((back || fwd) && !document.querySelector('.inst-roll-host')) {
+        if (
+          (back || fwd) &&
+          !document.querySelector('.inst-roll-host') &&
+          handsAreOn(e, paneRef.current)
+        ) {
           e.preventDefault()
           if (back) undo()
           else redo()

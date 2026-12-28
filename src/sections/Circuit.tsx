@@ -248,10 +248,11 @@ export function Circuit({
    *
    * ⚠️ AND ON THE CIRCUIT'S OWN PAGE THE CANVAS CAN STILL HOLD SOMEBODY ELSE'S WINDOW. The
    * Instrument pinned beside the Log is two Ctrl+Z listeners on one window again, and
-   * `defaultPrevented` cannot settle it: the Instrument takes every Ctrl+Z it hears, and which
-   * of us runs first is only which was bound last — its listener once, when its window opens,
-   * and this one each time the Circuit becomes the page. (Paint took every Ctrl+Z as well, until
-   * it began asking this same question back: ownsKey in PaintRoom.) So the key is
+   * `defaultPrevented` cannot settle it: the Instrument takes a Ctrl+Z meant for its own window
+   * whoever answered first, and which of us runs first is only which was bound last — its
+   * listener once, when its window opens, and this one each time the Circuit becomes the page.
+   * (It and Paint both took every Ctrl+Z they heard, until each began asking this same question
+   * back: keyOwner.ts in src/instrument, and ownsKey in PaintRoom.) So the key is
    * judged by where the hands are, the way the profile editor does (ownsKeys in ProfileBlocks):
    * a key from inside another room's window, or from nowhere just after a press in one, is not
    * ours and is left untouched. One from inside a window of ours is ours whatever another room

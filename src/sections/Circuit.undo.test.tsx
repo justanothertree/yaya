@@ -116,8 +116,8 @@ describe('Ctrl+Z with another room’s window on the Circuit’s own canvas', ()
     return inside
   }
   /**
-   * another room that takes every Ctrl+Z it hears, as the Instrument does — and as Paint did,
-   * until PaintRoom.undo.test.tsx asked it whose hands were on the keyboard
+   * another room that takes every Ctrl+Z it hears, as the Instrument and Paint both did, until
+   * InstrumentRoom.undo.test.tsx and PaintRoom.undo.test.tsx asked whose hands were on the keyboard
    */
   const taken = (e: Event) => e.preventDefault()
   afterEach(() => {
