@@ -228,7 +228,10 @@ function rpc(name: string, args: Record<string, unknown>): Answer {
 const holdsAll = (a: Row[], b: Row[]) =>
   b.every((want) => a.some((has) => Object.entries(want).every(([k, v]) => has[k] === v)))
 
-/** a row, or nothing when its key is there already */
+/**
+ * A row, or nothing when its key is there already. A new review or pool comes this way too
+ * (supabaseAdapter's saveNew), and none is ever there already: upsert forgets them.
+ */
 function insert(table: string, row: Row): Answer {
   if (table === 'circuit_logs' && pvCircuitLogs().some((g) => g.id === row.id)) {
     return no('duplicate key value violates unique constraint "circuit_logs_pkey"', '23505')

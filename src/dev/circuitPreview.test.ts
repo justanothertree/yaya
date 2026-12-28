@@ -163,6 +163,28 @@ describe('the preview board with a server that takes time', () => {
     expect(holds()).toEqual({ 'pv-ex-quad': 12 })
   })
 
+  /* a review and a pool are added by an insert and edited by an upsert (saveNew), and either is a
+     write like a day's: answered when the lag says */
+  it('takes a new review and a new pool, and an edit of each, at the pace of any other write', async () => {
+    const a = createPreviewCircuitAdapter()
+    await a.load()
+    localStorage.setItem('circuit_preview_lag', '{"write":900}')
+    const film = { id: 'm-1', title: 'Heat', kind: 'movie', ratings: {} }
+    const pool = { id: 'p-1', name: 'Friday', audience: 'friends' as const, ownerUserId: 'me' }
+    const answered: string[] = []
+    const round = async () => {
+      answered.length = 0
+      void a.saveMovie(film).then(() => answered.push('review'))
+      void a.savePool(pool).then(() => answered.push('pool'))
+      await vi.advanceTimersByTimeAsync(899)
+      expect(answered).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(answered).toEqual(['review', 'pool'])
+    }
+    await round()
+    await round()
+  })
+
   it('answers a read with what was held when it was asked, not when it lands', async () => {
     const s = await open({ read: 1500 })
     const a = createPreviewCircuitAdapter()
