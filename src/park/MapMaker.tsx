@@ -53,6 +53,7 @@ import {
   saveMap,
   subscribeMaps,
 } from './maps'
+import { signSide } from './signSide'
 import { downBy, outBy } from './strike'
 import { PARK, type Spot } from './walk'
 import { blankZone, brushZone, packZone, readZone, ZONE, zoneIsEmpty } from './zone'
@@ -1005,13 +1006,24 @@ export function MapMaker() {
   }, [])
 
   /**
-   * The painted zone, drawn over everything.
+   * The painted zone, drawn over the scenery.
    *
-   * ⚠️ OVER, NOT UNDER, and only while you are painting it. It is a RULE rather than
-   * scenery — nothing in the park will ever draw it — so on the field it has to be visible
-   * through whatever it covers, which is the one job a translucent wash over the top does and
-   * a layer underneath cannot. Hidden in the other modes because a red film over the whole map
-   * is not what you want to look at while placing a tree.
+   * ⚠️ OVER, NOT UNDER. It is a RULE rather than scenery — nothing in the park will ever draw
+   * it — so on the field it has to be visible through whatever it covers, which is the one job a
+   * translucent wash over the top does and a layer underneath cannot.
+   *
+   * ⚠️ SHOWN WHILE YOU PAINT IT, AND WHILE YOU PLACE A DOOR OR THE START — see `fenced`. This
+   * said "only while you are painting it", and the reason it gave is still the reason it is
+   * hidden for Stamp and Draw: a red film over the whole map is not what you want to look at
+   * while placing a tree. But a door and the place you arrive are RULES too, and they have to
+   * agree with this one. With the zone hidden, the start went down inside it without anybody
+   * seeing, and a creature that starts in a no-walk zone cannot walk out — asked of zoneWalls and
+   * slideAround themselves, it is stuck in every direction from most of the boxes a painted zone
+   * becomes — which in the park reads as the movement keys being broken (live playtest on build
+   * 177d306, 22 Dec 2026).
+   *
+   * `mode` is a dependency because the canvas is not in the DOM in the other two modes: coming
+   * back to one that shows it mounts a blank canvas, and this is what paints it.
    */
   useEffect(() => {
     const c = fence.current
@@ -1572,6 +1584,8 @@ export function MapMaker() {
   }
 
   const drawing = mode === 'draw'
+  /** Whether the no-walk zone is drawn on the field — see the effect that paints it. */
+  const fenced = mode === 'block' || mode === 'door' || mode === 'spawn'
 
   /**
    * ⚠️ ONLY THE QUESTION UNTIL IT IS ANSWERED. While a draft is offered nothing new is kept — or
@@ -1699,8 +1713,10 @@ export function MapMaker() {
             ↷ Redo
           </button>
         </span>
+        {/* one string for the count, as Paint's stroke count is: written as three children it
+            was three text nodes, and a node-by-node reader got "3 thing s" */}
         <span className="muted map-count">
-          {pieces.length} thing{pieces.length === 1 ? '' : 's'}
+          {`${pieces.length} thing${pieces.length === 1 ? '' : 's'}`}
           {ground.length ? ` · ${ground.length} line${ground.length === 1 ? '' : 's'}` : ''}
           {doc ? ` · ${PARK.across}×${PARK.down} screens` : ''}
           {overEdge ? ' · something hangs over the edge' : ''}
@@ -1709,11 +1725,16 @@ export function MapMaker() {
 
       {/* ⚠️ THE TWO JOBS ARE THE FIRST THING ON THE PAGE, because they decide what every
           control under them means. Tabs rather than a toggle: a toggle says "on or off" about
-          one thing, and these are two different things you can be doing. */}
+          one thing, and these are two different things you can be doing.
+          ⚠️ FIVE JOBS NOW, AND EACH TAB ASKS FOR ITS OWN. Stamp said "not drawing", which meant
+          stamping while there were two — so with No-walk zones, Doors and Where you start added
+          as three more values of the same `mode`, it stayed filled beside whichever of them was
+          really on: two pressed tabs in three of the five modes, to the eye and to a screen
+          reader alike (live playtest on build 177d306, 22 Dec 2026). */}
       <div className="map-modes" role="group" aria-label="What you are doing">
         <button
-          className={'btn' + (drawing ? '' : ' is-on')}
-          aria-pressed={!drawing}
+          className={'btn' + (mode === 'stamp' ? ' is-on' : '')}
+          aria-pressed={mode === 'stamp'}
           onClick={() => setMode('stamp')}
         >
           🧷 Stamp things
@@ -1926,7 +1947,9 @@ export function MapMaker() {
           {/* ⚠️ THE PICTURES, NOT THEIR NAMES — the same reason the gallery menu shows thumbnails:
               a list of "rock" and "rock1" is a list you have to open twice to tell apart. */}
           {kept.length === 0 ? (
-            <p className="muted">
+            /* `map-hint` is only a name for the stylesheet: on a phone the tool rows are moved
+               under the field, and this line stands where the stamps would */
+            <p className="muted map-hint">
               Nothing drawn yet — make something in Paint and it turns up here. You can still draw
               the ground.
             </p>
@@ -2052,12 +2075,21 @@ export function MapMaker() {
               has"), which is why this is that guide rather than a second one: same lines, same
               creature-inside-a-place reference, derived from the same PARK numbers. */}
           <MapGuide />
-          {/* only while you are painting it — see the effect that draws this */}
-          {mode === 'block' && <canvas ref={fence} className="map-fence" aria-hidden />}
+          {/* ⚠️ WHILE PAINTING IT, AND WHILE PLACING WHAT MUST STAY OUT OF IT — see the effect
+              that draws this. On top of everything while it is the thing being painted; UNDER the
+              door signs and the start ring while those are (`is-under`), because there it is the
+              background to a decision and the thing being placed has to stay readable over it. */}
+          {fenced && (
+            <canvas
+              ref={fence}
+              className={'map-fence' + (mode === 'block' ? '' : ' is-under')}
+              aria-hidden
+            />
+          )}
           {doors.map((d, i) => (
             <span
               key={i}
-              className="map-door"
+              className={'map-door' + signSide(d.at)}
               style={{
                 left: `${d.at.x * 100}%`,
                 top: `${d.at.y * 100}%`,
@@ -2065,28 +2097,43 @@ export function MapMaker() {
               }}
               title={`To ${d.to}`}
             >
-              <b>{d.to}</b>
+              {/* ⚠️ A SIGN, NOT A CAPTION. The name was always here, as a 36x15 pill at 10.4px
+                  under a 16px ring (measured at 360 wide), which read as a plain green dot. The
+                  door glyph says what the ring IS before the name says where it goes. One string,
+                  so a reader that walks text nodes gets the sign and not its halves. */}
+              <b>{`🚪 ${d.to}`}</b>
             </span>
           ))}
           {/* ⚠️ ON TOP, because it is the one thing on this field that is not scenery — it
               answers "where do I come in", and a tree drawn over it would hide the answer. Not
               in the DOM at all until it has been set, so an unset map says so by showing
               nothing rather than by parking a marker in the middle. */}
+          {/* ⚠️ AND IT SAYS WHAT IT IS, in the doors' own words-under-a-ring. It was the one mark
+              on this field with no label at all: a ring and a dot, the same green as a door, which
+              is how "where you start" came to be read as one more door. Not aria-hidden any more,
+              for the reason a door never was: it carries a word now. */}
           {spawn && (
             <span
-              className="map-spawn"
+              className={'map-spawn' + signSide(spawn)}
               style={{ left: `${spawn.x * 100}%`, top: `${spawn.y * 100}%` }}
-              aria-hidden
-            />
+            >
+              <b>Start</b>
+            </span>
           )}
         </div>
       </div>
 
-      {said && (
-        <p className="muted" role="status">
-          {said}
-        </p>
-      )}
+      {/* ⚠️ ALWAYS ON THE PAGE, EMPTY UNTIL THERE IS SOMETHING TO SAY, and it used to be put in
+          and taken out with the message. That cost nothing while everything a press could land
+          on was above it. On a phone the tool rows and the bar now come AFTER it (see "ON A PHONE
+          THE FIELD COMES SECOND" in index.css), so "Clear the zones" put its own answer in above
+          itself and was pushed down by a line and both of that line's margins, and the next
+          stamp on the field, which takes the line away, pulled every row back up. The stylesheet
+          holds one line of room for it there, and above 700px hides it while it is empty, so
+          the wide layout is what it was. */}
+      <p className="muted" role="status">
+        {said}
+      </p>
       {/**
         ⚠️ THE ONES ALREADY KEPT, WITH A WAY OUT OF THEM. The store holds twelve and had no
         way to delete one or to fix one after keeping it — a cap with no door, and a typo in a

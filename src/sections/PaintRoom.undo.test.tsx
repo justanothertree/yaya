@@ -339,10 +339,11 @@ describe('the Try field’s keys', () => {
     vi.unstubAllGlobals()
   })
 
-  /** a stroke, the guide, and the field: the way a person gets to it */
+  /** a stroke, the guide built on it, and the field: the way a person gets to it */
   const walkItAround = () => {
     drawALine()
     fireEvent.click(screen.getByRole('button', { name: '🐾 Make a minion' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Keep drawing' }))
     fireEvent.click(screen.getByRole('button', { name: '▶ Walk it around' }))
     frames(2)
   }
