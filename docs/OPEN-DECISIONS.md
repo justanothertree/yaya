@@ -4486,3 +4486,38 @@ to make the layer yourself.
 It has been used in a browser at phone and desktop width, and with two pages drawing together on one
 machine. It has not been tried in Firefox or Safari, on a real phone, or in a real call between two
 members.
+
+---
+
+## 50. The weekly database backup, brought up to date (24 Dec 2026)
+
+On `chore/db-backup-weekly`, draft #439. It was 618 commits behind main and is merged up to it
+now. Nothing in it was changed then. It is still off, and still a draft.
+
+One thing was added on 27 Dec, before merging it: a restored account with an email now comes back
+confirmed, with its email identity and its dates, so its owner can get in once they have set a new
+password. The restore test checks it. No real Supabase project has been restored into yet.
+
+Checked this time: the workflow file parses; the dump job cannot run on a pull request; its
+first step was run here with made-up inputs and stopped the eight ways it says it does (nothing
+set, half set, off main, a private key where the public one goes, the wrong host, the owner's
+role, a pasted space, and all five correct). The repository has no `db-backup` environment and
+no backup secret today. The restore test runs in CI on the pull request, not on this machine.
+
+### 50a. Merging it does not turn it on — yours to decide when
+
+Merged with nothing else done, it runs every Sunday, finds no inputs, connects to nothing and
+ends green with a notice. It starts backing up only when you add the key, the database role,
+the environment and its five secrets. The walkthrough is in
+`docs/2026-11-21-database-backup-and-restore.md`, "Turning it on".
+
+### 50b. The database role is production SQL — needs your yes
+
+`scripts/db-backup/backup-role.sql` creates a read-only login for the backup. It has not been
+run. It is a new role and new grants, so it waits for you like any other.
+
+### 50c. One thing to get right on the day
+
+GitHub creates the `db-backup` environment by itself the first time the job runs, with no
+branch rule. Set "selected branches: main" on it before adding any secret. The walkthrough
+says so; this is the step that is easy to skip.
