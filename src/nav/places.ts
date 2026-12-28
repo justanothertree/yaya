@@ -573,6 +573,38 @@ function gameIn(hash: string): GameId | null {
 export const gameFromHash = (landedAt: string, nowAt: string): GameId | null =>
   gameIn(nowAt) ?? gameIn(landedAt)
 
+/**
+ * The way to the park's GATE with something already chosen there: who to take, which park, or
+ * both. A save's door is built from this — Save minion, and Keep the map (see pets/madeNote.ts
+ * and park/handoff.ts).
+ *
+ * ⚠️ BY NAME, NEVER BY POSITION. The park's "Who to take" is an index into a list that is newest
+ * first, so the same number is a different creature the moment another one is saved; a name is
+ * what both stores keep one of. `walk` and `map` are this file's words and nobody else's: `park`
+ * is already a HOST's username (an invite, see gameIn) and cannot also mean a map of your own.
+ *
+ * ⚠️ THROUGH URLSearchParams, BOTH WAYS. A name is anything forty characters long — a space, an
+ * `&`, a `#`, an emoji — and written into the hash raw, "Salt & Pepper" is a creature called
+ * "Salt " and a key called " Pepper". The base stays `games`, its own section, so App leaves the
+ * query alone (see MINIONS_AT).
+ */
+export function parkWith(chosen: { walk?: string; map?: string }): `#${string}` {
+  const q = new URLSearchParams({ play: 'park' })
+  if (chosen.walk) q.set('walk', chosen.walk)
+  if (chosen.map) q.set('map', chosen.map)
+  return `#games?${q.toString()}`
+}
+
+/**
+ * What a hash asks the park's gate to have chosen — parkWith, read back. Nothing for a hash that
+ * is not the park's, so a `?map=` some other room grows later is never taken for this one.
+ */
+export function parkAsked(hash: string): { walk: string | null; map: string | null } {
+  if (gameIn(hash) !== 'park') return { walk: null, map: null }
+  const q = new URLSearchParams(hash.replace(/^#/, '').split('?')[1] ?? '')
+  return { walk: q.get('walk')?.trim() || null, map: q.get('map')?.trim() || null }
+}
+
 /** The games room's way in, for one visit — see gamesEntrance. */
 export type GamesEntrance = {
   /** the game a mount opens with, given the hash now */

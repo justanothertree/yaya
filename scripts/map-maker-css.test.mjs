@@ -120,9 +120,10 @@ describe("a door's sign and the start's, in the maker", () => {
     })
   }
 
-  it("leaves the park's own door as it was", () => {
-    expect(winning('.park-door b', 'font-size')).toBe('0.65rem')
-    expect(winning('.park-door b', 'max-width')).toBeUndefined()
+  /* a signpost there, sized in letters and put in place by signpost.ts, not a label in the maker */
+  it("leaves the park's own door as it is in the park", () => {
+    expect(winning('.park-door b', 'font-size')).toBe('max(0.75rem, 12px)')
+    expect(winning('.park-door b', 'max-width')).toBe('26ch')
   })
 })
 
