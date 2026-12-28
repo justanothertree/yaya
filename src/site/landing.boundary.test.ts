@@ -565,7 +565,9 @@ describe('what the front door brings in by name', () => {
 
        98,731 bytes over 27 files on 25 Dec 2026, read out of this test by making its upper
        bound impossible once. Counted by folder the same tree is 87,836 over 23: the four it
-       missed are 10,895. The bound leaves about a sixth to grow into, so a new toy passes and a
+       missed are 10,895. The backdrop behind every page asks the motion hook now, so that one
+       arrives with the app and is one of the controls below: 98,946 over 26 (26 Dec 2026, read
+       the same way). The bound leaves about a sixth to grow into, so a new toy passes and a
        room's worth of code does not: five of the Lab's larger modules imported here by name take
        it past 115,000 (tried once). */
     const { files } = await closureOf(ENTRY)
@@ -575,7 +577,7 @@ describe('what the front door brings in by name', () => {
     expect(rest.has(ENTRY)).toBe(false)
     expect(rest.size).toBeGreaterThan(50)
     const added = [...files].filter((p) => !rest.has(p))
-    /* the page, a piece from its own folder, and the four a count by folder missed */
+    /* the page, a piece from its own folder, and three a count by folder missed */
     expect(added).toEqual(
       expect.arrayContaining([
         ENTRY,
@@ -583,11 +585,15 @@ describe('what the front door brings in by name', () => {
         '/src/sections/work.ts',
         '/src/gpu/bubbles.ts',
         '/src/ui/tabStrip.ts',
-        '/src/ui/useMotion.ts',
       ]),
     )
     /* and the control: what the app reaches anyway is on the page's walk and is not counted */
-    for (const path of ['/src/nav/places.ts', '/src/ui/motion.ts', '/src/lazyRetry.tsx']) {
+    for (const path of [
+      '/src/nav/places.ts',
+      '/src/ui/motion.ts',
+      '/src/ui/useMotion.ts',
+      '/src/lazyRetry.tsx',
+    ]) {
       expect(files.has(path), path).toBe(true)
       expect(added, path).not.toContain(path)
     }

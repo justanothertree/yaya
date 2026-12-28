@@ -981,6 +981,12 @@ describe('a label that names a state, decided one button at a time', () => {
       why: '"◉ Drawing together" said what was true; ◉ / ◎ is a hidden marker',
     },
     {
+      file: 'src/sections/PaintRoom.tsx',
+      name: 'Guide layer',
+      pressed: 'guides.includes(layer)',
+      why: 'it acts on the layer you are on and changes with it, so a name that followed the state would change under somebody who had only picked another layer; the word "guide" on the chip says which ones are',
+    },
+    {
       file: 'src/park/MapMaker.tsx',
       name: '✕ Take things off',
       pressed: 'erasing',
@@ -1095,7 +1101,9 @@ describe('a label that names a state, decided one button at a time', () => {
     {
       file: 'src/sections/PaintRoom.tsx',
       name: '🐾 Make a minion',
-      expanded: '!!petStep',
+      /* `guideUp` is the guide or the question it asks first over a drawing (22 Dec 2026): both
+         stand where the button opens them, and it was `!!petStep` while there was only the guide */
+      expanded: 'guideUp',
       why: 'it opens the minion guide and closes it again, leaving the drawing as it is',
     },
     {

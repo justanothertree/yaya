@@ -3,7 +3,7 @@
 Things that are blocked on Evan rather than on code. Each one names what is already built, what
 is actually being asked, and what happens if it keeps waiting.
 
-Last reviewed: 2026-12-24: §43e is answered and built (the small snake on the front door holds still under less motion), §43m records the one choice inside that fix, and the polish pass after it left §43n to §43z. Before that, 2026-12-23: §43 records twelve calls made on the signed-out front door, each with the default taken and the way back. Before that, 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
+Last reviewed: 2026-12-27: §69 to §72 record Part 4 of the Chronicle branches (the writers and the tree) and the defaults it took, the tree at its ceiling, the tree by keyboard and on a phone, and release day. They were 35 to 38 on their branches, then 43 to 46 on the release branch. §48 records the panel, the list and the outline beside the picture: what opens first, what is folded, and the calls still open, one of which (48j) needs SQL. §73 records the Tree of Life's v2 picture: the calls it took by default, what the sway costs, and what is parked; 73k, 73l and 73p are its second part (where a waiting thing would go, forced colours, and the keyboard's place after a press). Before that, 2026-12-24: §43e is answered and built (the small snake on the front door holds still under less motion), §43m records the one choice inside that fix, and the polish pass after it left §43n to §43z. Before that, 2026-12-23: §43 records twelve calls made on the signed-out front door, each with the default taken and the way back. Before that, 2026-12-18: §35 records what the 16 Dec queue left open: 35a and 35b parked by Evan, 35c decided. Before that, 2026-12-16: §34 records what the Chronicle readers must do about a private branch, two decisions of Evan's and one question. Before that, 2026-12-02: §29 records what the shared read helper finished and, from a row-by-row re-check (docs/2026-12-02-supabase-failure-status.md), what of the audit is still open, and §30 asks six design calls from a new member's walk-through. Before that, 2026-11-28 for the Lab: §26 and §27 answered by Evan that day, and built. Before that, 2026-11-27: §27 asks whether Back on a puzzle's link should keep the board counting, from batch 1's beat links. Before that, 2026-11-27: §26 names two party-tour calls the liveness bound left open. Before that, 2026-11-26: §25 parks four-player Spades by turns, on Evan's answer of that day. Before that, 2026-11-22 for Chronicle: §24 records Evan's answers of that day and what was applied. Before that, 2026-11-21: §22 brought up to date, and §23 lists everything still open there. Before that, 2026-11-09 (two ninth passes written in parallel, merged. ⚠️ **TWO SECTIONS ARE NUMBERED 14**: the Lab's votes and notes, which an applied migration cites, and Chronicle's first three calls, which Chronicle's code and docs cite as §14a–c. Each keeps its number, and Chronicle's run on to §20, all answered by 9 Nov. From the Lab's pass: the vote floor dropped on 8 Nov. From both: §11a DONE, §11b–c re-measured, §13 new; §12 untouched).
 
 ---
 
@@ -2757,10 +2757,31 @@ Defaults taken, each easy to change:
   Circuit is mounted on every page, and Ctrl+Z in Paint was also reverting the last workout
   logged. It now listens only while the Circuit is the page, and on its own canvas it leaves a
   key that comes from another room's window (or from nowhere just after a press in one).
-  **What is left:** Paint and the Instrument still take every Ctrl+Z they hear. After a press
-  inside a Circuit window with Paint pinned beside it, the Circuit undoes and Paint may undo a
-  stroke as well. Closing that needs their listeners to ask the same question; Paint's is one
-  small change and the Instrument was out of scope.
+  **Paint's side is done (23 Dec 2026, on `fix/paint-undo-ownership`).** In a canvas window
+  Paint now acts on a key only when it comes from inside its own window, or from nowhere in
+  particular while its window is the last one pressed or focused. That covers Paint's own keys
+  (Ctrl+Z, Ctrl+Shift+Z, Escape, Delete, Backspace, Ctrl+C/X/V/A), the Try field's keys (W A S D,
+  the arrows, F, G, 1 2 3) and the morph studio's Escape. As a page of its own nothing changed.
+  Driven in the pane with Paint beside the Log: Ctrl+Z after a press in the Log left the stroke;
+  after a press on Paint's title bar it took the stroke; after a press on the bare canvas it took
+  the stroke.
+  Defaults taken, each a small change:
+  - Dragging the bare canvas does not take the keys away from Paint. After a press like that,
+    Paint leaves a key another room already answered, so the two do not both undo.
+  - A key pressed with the focus on a control outside every window (Tile, Fit all, a nav link)
+    is not Paint's.
+  - Paint still acts on keys while its window is minimised, until a press in another window.
+
+  **What is left:**
+  - The Instrument still takes every Ctrl+Z it hears. It was out of scope both times.
+  - The Try field has no typing guard: with it open, W A S D, F, G and 1 2 3 typed into a field
+    inside Paint's own window, or into any field when Paint is a page of its own, do not arrive.
+  - After dragging the bare canvas on the Circuit's own page, which of Paint and the Circuit
+    takes the next Ctrl+Z depends on which listener runs first. Making it follow the last window
+    used needs the Circuit to remember that too.
+  - Not checked on a touch screen: a finger stroke may leave the focus on a button in another
+    window, and the next key then goes to that window.
+
 - **42f. Typing a number in the Log and changing day within 600ms saves it to the day it was
   typed on.** Before, it was saved to the new day, or dropped. The same save now also runs when
   you leave the Log within 600ms of typing.
@@ -3495,7 +3516,7 @@ except where one of them says so:
 
 ---
 
-## 44. The Instrument's warnings and console errors, from Gemini's pass (21 Dec 2026)
+## 76. The Instrument's warnings and console errors, from Gemini's pass (21 Dec 2026)
 
 Four things were reported. Three were ours and are fixed on `instrument/honest-warnings`:
 
@@ -3681,3 +3702,1158 @@ way. The draft is `docs/applied/2026-12-25-new-reviews-and-pools-can-be-saved.DR
 
 You asked about reviews. Making a new pool from the same page is refused in the same way, for the
 same reason, so both halves of this cover pools too. Say so if you want the pools half left out.
+
+---
+
+## 63. Numbers typed quickly into the Circuit log (25 Dec 2026)
+
+On `fix/circuit-rapid-entry`. Typing one number after another into your own day could answer "Not
+saved: that day changed while you were typing", with nobody else there. Each save was compared with
+this device's copy of the server, and that copy was out of date for about a second after the save
+before it. The same comparison, of a whole day where one number had been typed, was also behind
+wrong writes in undo, in Clear and on imported days. Now a save is only the numbers typed.
+
+**Nothing here changes the database, and nothing needs applying.** Each choice below has a default
+already built.
+
+### 63a. An imported total and typed numbers on the same day: decided 25 Dec, they add up
+
+Some old days hold one imported total and no exercises. For somebody with an account, typing a
+number on such a day used to say "Entering values below will replace it", and it never did: the
+server's function has no way to take the total off. The page now says what happens: "Numbers typed
+below are added to it." The total goes only when Clear leaves the day empty. Evan: keep adding to
+the imported total, with no change to the database. For a person nobody has claimed, typing still
+replaces it, as before.
+
+### 63b. Clear is refused when the day holds something you were not shown: default taken
+
+Clear deletes the day's row, and its photograph, comments and reactions go with it. It is now asked
+of the server in one step: the row goes only if it holds nothing but the numbers that were on your
+screen, and no photograph. Otherwise nothing is deleted, you are told the day changed, and you see
+what it holds. The other choice is to clear whatever is there, which is how another device's number
+could go with nothing said.
+
+### 63c. Undo moves one cell, not the day: default taken
+
+Undo and redo put back the cell that edit moved and leave the rest of the day alone. If somebody has
+changed that same cell since, nothing is written, the page says "Not undone — that day has changed
+since", and the step is dropped. The other choice is to write the old number over the new one.
+
+### 63d. Fifteen seconds without an answer is a failed save: default taken
+
+The day's next save waits for the one before it, so one that is never answered would hold up every
+number typed after it. After 15 seconds it fails with "Not saved — check your connection" and the
+next has its turn. Another day, or another person, never waits.
+
+### 63e. Numbers for an exercise taken off the sheet are kept: default taken
+
+Such a number has no box on the page, so nothing you type or Clear could have meant it. It used to
+make every later save on that day fail, or go with a Clear. It stays on the day, unseen.
+
+### 63f. What was not checked
+
+- **The conditional delete has not run against the live server.** How the filters are sent comes from
+  reading the client library. If the server refused them, Clear would fail with a message and delete
+  nothing. The first thing to try live: type two numbers half a second apart, clear the day, undo.
+- Two real devices, and an imported day, were not tried by hand. Both rest on tests with a stand-in
+  server. The preview has no imported day and no second device.
+- Two admins saving the same unclaimed person's day within a second of each other is still last write
+  wins. Those days are saved as whole rows.
+- The preview's own stand-in for the server (`pvCellSet` in `src/dev/chroniclePreview.ts`) subtracts
+  decimals less exactly than the server does, so the preview can refuse a decimal the live site
+  takes. That file is shared with Chronicle and was left alone.
+- Firefox, Safari and a real phone.
+
+---
+
+## 47. Snake: Space, the board, and what the page is told (24 Dec 2026)
+
+On `fix/snake-space-scroll`. From the 22 Dec playtest: pressing Space pushed the top of the board
+off the screen. Seen again in the Browser pane in a short window (1280×620), and gone after the
+fix. Not checked in Firefox, Safari, on a real phone, or in a live multiplayer round.
+
+It was not Space scrolling the page. When the board takes the keyboard, the browser scrolls it
+into view by its nearest edge and does not know the menu bar covers the top. The game decides the
+scroll itself now.
+
+The other report, "Debug refreshed" over the menu bar, was already fixed on main after the build
+that was tested. A test holds it in place now.
+
+### 47a. When the board does not fit, its bottom is cut — default taken
+
+The score row goes right under the menu bar and the bottom of the board is off the screen. The
+other choice is to shrink the board to the window. When it does fit, the page moves only as far as
+it has to, or not at all.
+
+### 47b. A click on the board can move the page once — default taken
+
+Only on the click that gives the board the keys, and by the same rule. Clicks after that never
+move the page. Before, that first click could hide the score row.
+
+### 47c. Left as they were
+
+- Space still scrolls the page when the board does not have the keys. That is what Space does on
+  any page.
+- Pressing Tab until the board is selected still uses the browser's own scroll, so in a short
+  window it can still hide the score row.
+
+---
+
+## 44. Paint, the minion guide and the map maker, from the 22 Dec playtest (23 Dec 2026)
+
+Part B of the 22 Dec list, on `fix/paint-minion-map`. Every item was seen in the Browser pane
+at 360×800 and at 1440; none on a real phone, and none in Firefox or Safari.
+
+What changed, in one line each:
+
+- **Make a minion over a drawing asks first.** "There is a drawing on this page." with
+  **Keep drawing** and **Start fresh**. An empty page is not asked.
+- **✕ Clear keeps you in the guide**, back at "Draw the body". One Undo brings back the whole
+  creature and the step you were on.
+- **Only the tab you are on is pressed** in the map maker. Stamp things used to stay lit.
+- **The red no-walk zone stays on the field** in Doors and Where you start, under the signs.
+- **A door says where it goes** ("🚪 Yard") and the start says "Start", at 12px. A sign near an
+  edge of the map leans back onto it, where it used to be cut off.
+- **"3 thing s" is "3 things".**
+- **The Save minion bar is only up for the minion.** It steps aside for the map maker, Walk it
+  around and the morph studio.
+- **On a phone the map is the second thing in the map maker, not the fifth.** It starts at y231
+  where it started at y657. The tabs are two rows.
+- **Found on the way and fixed here:** at 360 wide every tool row was wider than the card (297
+  to 331px in a 284px card), and with a long map name the Doors tab scrolled the page sideways.
+
+### 44a. "Start fresh" on a drawing that was never kept — default taken
+
+It clears the page the way ✕ Clear does, and the unsaved draft goes with it. Undo brings the
+drawing back until you leave Paint; after that it is gone. The line under the two buttons says
+exactly that for an unsaved drawing. It does not ask "are you sure" a second time. Say if you
+want a second question, or want the draft held until the new page has its first stroke.
+
+### 44b. Two buttons called "Start fresh" can be on screen together — default taken
+
+One is on the "Your unsaved drawing" card and one is in the minion question. Each sits in its
+own named box. The other choice is to rename the question's button ("Clear and start").
+
+### 44c. Coming from the Minions page's "Make a minion" is asked too — default taken
+
+If Paint still has a drawing on the page, the question is asked every time, including straight
+after saving a minion. The other choice is to open a clean page without asking when you came
+from Minions.
+
+### 44d. The phone order of the map maker is by eye only — default taken
+
+Tabs, map, what the last press did, this tab's tools, then name and Keep. The markup did not
+move, so a keyboard or a screen reader still meets name and Keep first. "Close the map maker"
+and the kept-maps list are where they were.
+
+### 44e. The red zone has no switch — default taken
+
+It is always shown in No-walk zones, Doors and Where you start, and never in Stamp things or
+Draw the ground. The 22 Dec note allowed either "visible" or "clearly toggled"; this is the
+first.
+
+### 44f. Left as they were
+
+- With the guide closed, ✕ Clear still leaves a creature's moves and poses behind, as before.
+- While drawing together, Start fresh clears the page for everybody, as Clear does, and the
+  line says so instead of promising Undo.
+- A status message long enough to wrap still moves the map maker's tool rows by one line.
+
+---
+
+## 45. The park you can play: chips, keys, walls, waves and a phone (23 Dec 2026)
+
+Part C of the 22 Dec list, on `fix/park-playable`. Seen in the Browser pane on `#dev-park` at
+320, 340 to 343, 360, 375 and 412 wide with touch, and at 1440 with a mouse. Not on a real
+phone, not in Firefox or Safari, and the production park needs an account, so the Games page's
+own copy was not walked.
+
+What changed, in one line each:
+
+- **A mouse can press the three cast chips.** A click on "2 swell" or "3 fissure" used to go
+  through the chip to the grass and throw slot one. Pressed at 1440 with a real click: each
+  threw its own move.
+- **WASD and the arrows walk from the first press.** The keys are heard before anything else on
+  the page, a tap shorter than a frame still takes a step, and a letter typed into a box is
+  left alone. Space jumps and the page stays where it is.
+- **A creature that starts inside a painted no-walk zone can walk out.** It used to be stuck
+  there, which read as dead keys on a drawn map.
+- **Call wave with a boss out says so.** "Wave 1 called: 10 on the way. The boss is still
+  here." It is also said when the wave is sent away.
+- **On a phone the field is the width of the card** while you walk, the map is a 48px
+  thumbnail (it was a quarter of the field) and a press makes it big, the pad is a cross for
+  one thumb and five named keys for the other, and Walk brings the pad up above the nav.
+- **Found on the way and fixed here:** the pad was not inside the stage, so fullscreen on a
+  phone had no controls at all.
+
+### 45a. A wave may be called while a boss is out — default taken
+
+The list asked for a clear message "instead of failing silently". Nothing was refusing the
+wave: it was called, with no word that it had been. So the wave still comes and the line says
+both things. The other choice is to refuse it ("Send the boss away first") and keep the two
+fights apart. Say if you want that.
+
+### 45b. The chips are buttons for a mouse too — default taken, and it overturns a note
+
+The stylesheet said a mouse "should not be poking at a readout". A mouse that could not press
+them threw the wrong move instead, so they take a left click at every width: 24px tall for a
+mouse, 44px for a thumb. A chip pressed with a mouse aims by the keys held, or the last aim,
+because the cursor is on the chip.
+
+### 45c. Walls can be walked out of, and a called boss stands beside a hedge — defaults taken
+
+Anything inside a wall may leave it; nothing outside may enter. Every start point, boss and
+friend joining is put down on open ground. A boss called beside a hedge can land on the far
+side of it from you. A one-cell painted line can still be rolled through at 30 frames a second
+(it holds at 60); that is the rule from before this part and it was left alone.
+
+### 45d. Space scrolling the page could not be made to happen — not changed
+
+Three real Space presses while walking: each was stopped and the page did not move. The cover
+it already had is kept and now sits in the earliest listener. If it still scrolls for you, the
+case I am missing is most likely Space pressed before Walk, with the focus on the page.
+
+### 45e. The phone layout — defaults taken, one of them not seen for real
+
+- **The map is 48px and opens to 132px when pressed.** It closes on a second press, not by
+  itself.
+- **The five action keys carry a word** (Swing, Heavy, Roll, Guard, Jump) at 10px under the
+  mark. The line of text that explained the marks is hidden while you walk.
+- **Walk scrolls the page** so the pad sits just above the nav. It does it once, and stops the
+  moment you touch the screen.
+- **Under 343px wide the pad's gaps tighten** so the keys stay 44px. At 320 it fits with a
+  pixel to spare.
+- **Fullscreen was only seen on a stand-in.** The pane cannot go fullscreen, so the fullscreen
+  rules were put on an ordinary box at 740×360 and 360×800. There the pad lies over the bottom
+  corners, and the chips move to the middle so the cross does not cover them. Worth one look
+  on a real phone turned on its side.
+
+### 45f. Left as they were
+
+- A status line still sits at the top of the stage, not the field, in fullscreen portrait.
+- The pad shows for a coarse pointer only, as before. The keys' own rule also takes
+  `hover: none`; the two were not brought into line.
+- A touch drag across the field leaves an aim behind that the pad's swings use.
+- The aimed swings (high and low) are still keyboard only.
+
+---
+
+## 46. One press from a save to the next thing, and signposts on park doors (23 Dec 2026)
+
+Part D of the 22 Dec list, on `feat/loop-handoffs`. Seen in the Browser pane at 360×800 with
+touch and at 1440 with a mouse. Not on a real phone, and not in Firefox or Safari.
+
+What changed, in one line each:
+
+- **Save minion offers "🌳 Walk them into the park".** It opens the park's gate with that minion
+  already chosen.
+- **⬇ Keep offers "🗺 Stamp it on a map".** It opens the map maker holding that picture.
+- **Keep the map offers "🌳 Explore it now".** It opens the park's gate with that map chosen.
+  With no minions yet it reads "🐾 Make a minion to explore it" and goes to Minions.
+- **A door in the park says where it goes**, on a signpost over it: "🚪 Yard", or "🚪 Yard —
+  gone" in red when that map is no longer here.
+
+### 46a. Every door stops at the gate — default taken
+
+The minion and the map are chosen for you and Walk is still yours to press. The other choice is
+to walk straight in. I stopped at the gate because the gate is where you pick what you throw.
+
+### 46b. "Stamp it on a map" is on screen for 8 seconds — decided 24 Dec 2026
+
+It was 4, the length of the "Kept" note before it had a button. Evan asked for 7 to 8 seconds;
+it is 8. A Keep that was refused, or kept only for this visit, still shows for 9. The minion's
+note is 9.
+
+### 46c. Where the stamp button is drawn — default taken
+
+A Keep opens the gallery menu, and on a phone that menu covers the note. So the button is at
+the top of the gallery menu while it is open, and in the note when it is shut. There is only
+ever one.
+
+### 46d. A save brings its button into view — default taken
+
+At 360×800 Keep the map is at the top of the maker and its answer is a screen below. The page
+now moves just far enough to show the button, with no animation, on every Keep that lands. The
+first cut did it for the first Keep only; the second was found in the pane and fixed. A refused
+Keep does not move the page.
+
+### 46e. How the park is told what was chosen — defaults taken
+
+- The name rides in the address (`walk=` and `map=` beside `play=park`), matched without regard
+  to capitals. "Salt & Pepper" arrives whole.
+- A name this browser does not have is ignored, with no error line.
+- `map=` finds maps from the map maker and maps drawn in Paint. Somebody else's open park is
+  never chosen by an address. You still pick that yourself.
+- On a new device your minions arrive a moment after the park opens. The address waits for them.
+  It waits only while there are none at all: if some are here and the named one is still on its
+  way, the name is ignored.
+- A door is taken once. Opening the gate again later does not choose again; pressing the door
+  again does.
+- A door that lands while you are already walking is dropped.
+
+### 46f. The signpost — defaults taken
+
+- 12px at least, cut at about 26 characters' width with an ellipsis, and it takes no presses.
+  In a canvas window drawn smaller than full size it keeps the same place and the same gap to
+  its ring. That is checked by tests, not by eye.
+- It sits over the door, under it when there is no room above, and is nudged sideways to stay
+  on the field.
+- Two doors close together have signs that overlap. Nothing moves them apart. In the test map
+  five doors on one screen were readable but crowded.
+
+### 46g. Left as they were
+
+- The errand path (sent to Paint to make a minion for something else) has no new button.
+- A partly kept save offers nothing: no button unless the minion or map really is in this
+  browser, which is the only place the park looks.
+- This branch is cut from main, so it does not have #599's or #600's phone layouts. All three
+  touch Paint, the map maker, the park and the stylesheet, and the later ones will need a merge.
+
+---
+
+## 49. Paint's paper in a canvas window (24 Dec 2026)
+
+On `fix/paint-paper-floor`. With Paint open as a window on the canvas, choosing any Shape other
+than Free left the paper 18px wide beside the tools. Seen in the Browser pane at 1280×800 in the
+default window, and gone after the fix. Not checked in Firefox or Safari.
+
+The cause: tools beside the paper is chosen by the screen's width, and a window can be much
+narrower than the screen. The paper is capped to leave the tools their column, and in a narrow
+window nothing was left. The window's own width chooses now.
+
+### 49a. Where a window switches layouts — default taken
+
+Under 44rem inside (775px at this screen's text size) the paper takes a whole line and the tools
+go under it. At 44rem and wider they sit side by side, as on the page. 44rem is where the paper
+beside the tools would be narrower than the tools. Say if you want the switch earlier or later.
+
+### 49b. Left as they were
+
+- A tall shape (Portrait, Phone) in a narrow window is as tall as the screen allows, so the
+  tools are a scroll away. The paper does not follow the window's height on a wide screen.
+- Paint as a normal page is unchanged: none of the new rules can match outside a window.
+- Widths between the default window and full size were set by script in the pane, not dragged.
+
+---
+
+## 55. Paint's Gallery menu, the bell, and the pet in the corner (25 Dec 2026)
+
+### 55a. Which side the Gallery menu opens on — default taken
+
+It opens above its button, as before, unless it would not fit there and there is more room below.
+Once open it stays on its side while the page scrolls, until that side has less than 180 pixels left,
+and it is never taller than the room it has. The other choice was to always open below the button,
+which on a desktop is off the bottom of the screen.
+
+### 55b. The bell leaves out the match you are looking at — default taken
+
+A match that is open on screen is not counted and not listed, because its board already says whose
+turn it is. When you leave it, it is counted again only after the list has been read afresh, so the
+bell does not light up about a move you have just made.
+
+What this does not cover: a match opened inside a canvas window rather than at the Lab's own address.
+The bell cannot see that one, so it still counts it.
+
+### 55c. The pet in the corner: checked again, nothing changed
+
+It already steps aside for anything you can press. It was asked again at 1280 and 360 wide, from the
+top to the bottom of Paint, Chat, Circuit and Profile (editing), and at 1280 on the Instrument: it was
+never over a control. It has not been made draggable. Say if you would still like that.
+
+---
+
+## 58. Playtest catches: the pen, Reduce motion, Snake, Appearance, Profile (25 Dec 2026)
+
+### 58a. A hand resting on the paper — default taken
+
+In Paint, while a pen is on the paper every touch is taken for the hand holding it and does nothing,
+until all of it has been lifted. A touch within half a second of the pen lifting is the hand as well.
+So with a pen in use you cannot pinch to zoom until the pen has been off the paper for half a second.
+A pen held over the paper without touching it does not count: fingers draw and pinch under it. If the
+hand lands before the pen it draws until the pen lands, and then the line it was drawing is taken
+back. Only a line still being drawn is: a bucket fill, a change of zoom, or a dot from a hand that
+lifted again before the pen landed stays, and Undo takes the marks away. That was already so for a
+pen that does not report being held over the paper. Fingers with no pen about draw and pinch as
+before.
+
+### 58b. A picture that draws itself on a profile — default taken
+
+It starts from its first stroke, which on Evan's page was often one that cannot be seen: three of the
+four pictures watched showed an empty card for 2 to 3 of their 7 seconds. The finished picture now
+shows faintly underneath while it draws. The other choice was to start with the finished picture and
+draw it again afterwards, which still leaves an empty card in the middle.
+
+### 58c. The footer on a page with almost nothing on it — decided 25 Dec: every page
+
+A profile with one sentence on it had the footer straight under the sentence, near the top of the
+window, and so did Ratings with nothing in it and every room that asks you to sign in. Evan: pin it
+to the bottom of the screen on short pages. It is there on every page now, and a page longer than
+the window is as it was. In a call it sits just above the call's bar.
+
+### 58d. Already right, so nothing changed
+
+"Surprise me" and "Page" do not overlap in the profile editor (measured at 1280 and 360 wide), and
+Snake's messages already sit below the nav. Both were fixed on main after the playtest.
+
+---
+
+## 54. Paint's minion guide: Body, Head, Arms and Legs at the top (25 Dec 2026)
+
+On the branch `feat/minion-rig-strip`. The guide now opens with a small box showing the minion as it
+stands, moving, and four buttons beside it. Each button makes its part the first time and takes you
+back to it after that. The moving minion used to be further down the guide, below the parts.
+
+It was measured in a browser at 320, 360 and 1440 wide. **Not checked:** a real phone, Firefox and
+Safari.
+
+### 54a. A faint ghost of the other parts while you draw one — default taken
+
+The plan asked for the body to show faintly under the part you are drawing, and it was not built
+because Paint already shows the body there at full strength, so a ghost would make it harder to see.
+The version that would mean something is the other way round, a switch that dims every layer except
+the one you are on, and that is a Paint feature of its own rather than part of this guide.
+
+### 54b. Arms and Legs are one layer each — default taken
+
+Both legs drawn on the Legs layer swing together, as one piece. The alternative is a layer for each
+arm and each leg so they take turns, but with a head that is five parts, and a new minion may only
+use four in the park. A second leg is still one press away in the row of parts below.
+
+### 54c. Head, leg and arm are still in the row of parts as well — default taken
+
+The new buttons take you back to a part, and the row is how you add a second one. Taking those three
+words out of the row would make it shorter, and would leave no way to add a second leg from the
+guide.
+
+### 54d. The four buttons are full finger size on a phone — default taken
+
+They are 44 pixels tall on a phone, and the strip is 92 in all. So on a small phone (360 by 800) the
+four main buttons and the moving minion are in view above Save minion, and the row with wing, tail
+and the rest is a short scroll further down. Before this, that row's first four buttons were the ones
+in view. Smaller buttons would only win back 16 pixels, which is not enough to change it. The
+alternative is to put the strip under that row again.
+
+### 54e. The minion in the box is small, and not to scale — default taken
+
+It is 64 pixels at every screen size, just big enough to see how it moves. The plan asked for 112 on
+a computer, but the guide is no wider there than on a phone. The big moves and Walk it around,
+further down, are still the ones that show its size in the park.
+
+### 54f. Pressing Body when no layer is a body — default taken
+
+Three ordinary things lead here: deleting the body layer to draw it again, renaming it to something
+else, like "wing", or setting it to act like another part. A new body layer is then added and the
+guide asks for the body again. The new layer goes on top, so it covers the parts under it until it
+is moved down in the layers list. Once it is drawn, if it is in front of a part that usually goes in
+front of a body, like the head, the guide says so and names the button that moves it.
+
+Adding it at the bottom would be better and is a bigger change: every other layer would move up by
+one, and what a layer has been told to act like would stay behind on the old number.
+
+### 54g. A tick means drawn, not used in the park — default taken
+
+A minion can have more parts than the park lets it use. The tick only says you have drawn that part,
+and the line further down still says which ones are asleep. Marking sleeping parts on the buttons is
+possible, and would be a third mark to learn.
+
+### 54h. The minion stops moving when you cannot see it — default taken
+
+It stops when the guide is scrolled past it, and starts again within half a second of coming back.
+It also stands still for anybody who has asked for less motion, which this guide used to ignore. Say
+if the half second is ever noticeable.
+
+---
+
+## 53. Stamped scenery that moves in the park (25 Dec 2026)
+
+On a map somebody made, the stamped pictures now lean a little while nothing is happening. When your
+swing or your cast reaches one, it squashes, leans and sheds a few bits of its own colour. A swing
+sends it the way you swung; a cast sends it outward from where it landed. Nothing about the fight
+changes. The park everybody shares looks the same as before, because its five places are not stamped
+pictures.
+
+It is on the branch `feat/park-stirred-stamps`. It was watched and measured in a browser at computer
+and phone size: which way a stamp goes, that a miss does nothing, that Reduce motion stops it at
+once, and that swaying adds about a third of a millisecond to each picture of a map with 2,000
+stamps. **Not checked:** a real phone, Firefox, Safari, and a boss fight over swaying scenery by eye.
+
+### 53a. Stamps sway on their own — default taken
+
+They lean slowly from side to side, a few pixels at most, each at its own moment. On a crowded
+screen only 120 to 160 or so of them move and the rest stay still. The alternative is no sway at all,
+only the reaction to a hit. An older note about the shared park's places argues for that: scenery
+that moves can make a boss's warnings harder to read.
+
+### 53b. Every kind of picture sways — default taken
+
+The park does not know a tree from a house, so a house leans like a tree does. The alternatives are
+to sway only the stamps set to "Walk over it", or only the small ones.
+
+### 53c. It keeps going during a fight — default taken
+
+Stamps sway and react while a boss or a wave is out, the same as at any other time. The alternative
+is to hold the scenery still until the fight is over.
+
+### 53d. With reduced motion on, stamps do not sway or react — default taken
+
+There is no sway, no squash and no bits, so a hit on a stamp shows nothing. The alternative is a
+quiet sign that does not move, such as the stamp going dim for a moment. A stamp drawn with several
+frames still plays them, as it did before.
+
+### 53e. With friends, you see only your own hits — default taken
+
+If a friend swings at a tree in a map you are both in, it moves on their screen and not on yours.
+Showing their hits too is possible later and needs no change to the server.
+
+### 53f. Stamps you can stand on stay still — default taken
+
+They shed bits when hit but do not lean or squash, because whoever is standing on top would not move
+with them. A stamp drawn with several frames does not sway either, since it already moves, but it
+does rock when hit.
+
+### 53g. How big, how many, how long — default taken
+
+A hit lasts 0.38 seconds, up to 12 stamps rock at once, and each one sheds 6 bits, with 96 in the air
+at most. Big stamps move by less than their size would suggest, so a huge one ripples and a small one
+bounces. All of these are single numbers and easy to change.
+
+What a blow has to reach is the circle that fits inside a stamp's square, not the square itself. At
+the size the map maker starts with you would not notice. Beside a very big solid stamp, near a
+corner, a short swing gets no reaction. The alternative is to use the whole square.
+
+### 53h. A long blow can shake a stamp more than once — default taken
+
+Nearly every swing rocks a stamp once. The heaviest spins last a little longer than a rock does and
+can rock it twice. The swell stays on the ground for almost a second, so what it is standing on is
+shaken about three times. The alternative is once for each blow, however long it lasts.
+
+### 53i. The map maker's own picture stays still — default taken
+
+Stamps sway in the park and not while you are placing them, because a moving thing is harder to line
+up. So a map looks slightly different when you make it and when you walk it.
+
+### 53j. The shape of a stamp in the park, left alone — default taken
+
+Found by reading the code, and not confirmed on a screen: the park seems to draw every stamp in a
+square, while the map maker keeps the picture's real shape. A tall tree would look squashed in the
+park, and the wall of a solid stamp would be shorter than its picture. Nothing was changed. It needs
+a look and a fix of its own.
+
+---
+
+## 61. Starter doodles on Paint's empty page (25 Dec 2026)
+
+On `feat/paint-starters`. While the page in Paint is empty, a small panel over the bottom of the
+paper says "Start from a doodle" and offers six: three minions (Star Sprite, Neon Bot, Sprout Frog)
+and three props (Crystal Tree, Glow Shroom, Park Lantern). One press puts one on the page as
+ordinary lines to draw on. The panel goes at the first line drawn, and nothing is saved anywhere
+until you press Keep or Save minion. One Undo puts the room back as it was before the press: the
+page, the layer you were on, the guide, and what a cleared minion acts like, its poses and its
+spells. Redo puts the doodle back the same way. Each choice below has a default already built.
+
+### 61a. A starter has no name when you save it — default taken
+
+Keep and Save minion ask for a name and suggest nothing. Both save over anything with the same name,
+so suggesting "Star Sprite" would let your second one replace your first. The other choice is to
+suggest the name, or the first free one ("Star Sprite 2").
+
+### 61b. A starter nobody has drawn on is not unsaved work — default taken
+
+Press one, change nothing, leave: no "Leave site?" question, and no "Your unsaved minion" next time.
+The first line you draw on it makes it yours, and both come back as usual. The other choice is to
+treat it like any drawing from the start.
+
+### 61c. What a visitor is told — default taken
+
+A visitor reads "Draw a minion. Save it. Play it in Games.", which they can do without an account. A
+member reads "Draw a minion. Draw it a park. Walk in together." A paused member cannot walk in, so
+they read the visitor's line. The other choice is to say the second to everybody and add that
+walking in needs an account.
+
+### 61d. No ready-made park, and no "walk one now" button — default taken
+
+A minion starter opens the minion guide, where "▶ Walk it around" is one more press and needs no
+account. A sample park would take one of the seven map places, which are the only copy of those maps,
+and a visitor could not walk in it. If you want a ten-second demo, a seventh button that opens the
+walking field straight away is a small addition.
+
+### 61e. The panel is open for everybody until they hide it — default taken
+
+Hide leaves a small "Starters" button in the corner, and that browser remembers. The other choice is
+to start hidden for somebody who already has drawings or minions.
+
+### 61f. No starters while drawing together — default taken
+
+A starter would land on your screen and nobody else's. Making it travel to the other people is
+possible and is its own piece of work.
+
+### 61g. Both legs move as one part, and both arms — default taken
+
+That makes three moving parts out of the four a new minion may use, so there is room for one more: a
+tail or a wing is the obvious first thing to add. The other choice is legs that take turns, which
+walks better and uses all four.
+
+### 61h. Only a minion opens the guide — default taken
+
+A prop opens nothing. If the guide is already open when you press a prop, the prop becomes the
+minion's body and the guide moves on to adding parts. Undo closes a guide the starter opened, so a
+prop picked after it is a prop. It never opens a guide you have closed.
+
+### 61i. Pip as a fourth minion — open
+
+The front page has a sample minion called Pip. Pip could join the six, but would need redrawing
+first: the body is drawn with a thicker line than a saved picture may have, and Pip has more parts
+than a new minion may use.
+
+### 61j. The next line on a minion goes on its head — default taken
+
+The head is the top layer, so a line drawn anywhere stays in front, and a hat or a face moves with
+the head. The note says so: "You are drawing on its head." On the body, a line drawn over the head
+or an arm would vanish behind it when you let go. The other choice is a new empty layer on top. It
+costs none of the moving parts until it is named, but a hat drawn on it would not move with the head.
+
+### 61k. On a short paper the panel gets smaller — default taken
+
+The paper is what is measured, not the screen, because Paint in a canvas window can be short on a
+tall screen. At 300px or less the line under the doodles goes. At 220px or less the panel is one row
+of names with Hide at the end, and no pictures. The other choice is to start hidden on a short paper.
+
+### 61l. After a pick from the keyboard, the focus is on the paper — default taken
+
+The button that was pressed has gone. From the paper, Undo and one Tab is meant to be the starters
+again. The other choice is the first button of the guide, which Undo closes.
+
+### 61m. What was checked in a browser, and what was not
+
+Seen in the Browser pane at 360×800 with touch, 800×360, 820 and 1440: the paper keeps its place and
+size with the panel open, hidden or gone; all six land whole; a line drawn over a head stays on top;
+Undo and Redo put the room back; Neon Bot walks with every limb attached; and on papers 320, 290, 210
+and 150px tall the panel stays inside the paper with Hide in reach. After a pick from the keyboard
+and an Undo, one Tab lands on Hide. Light and dark theme.
+
+Not checked:
+
+- Whether you like the six doodles. They are drawn to be drawn on, and any of them can be swapped.
+- A doodle stamped on a map, and a real canvas window made shorter by hand. The short papers above
+  were made by setting the height.
+- At the largest text size on a phone the panel may cover more than half the paper. Hide is there; if
+  it reads as too much, the line of text under the doodles is the part to drop.
+- Firefox, Safari, a real phone and a real tablet.
+
+---
+
+## 59. Paint's paper stays put, and zooming needs Ctrl (25 Dec 2026)
+
+Built on `feat/paint-steady-canvas`. The paper no longer changes size or place when you hide the
+tools, open Download, or draw the first line on a blank page. Scrolling over the paper now scrolls
+the page; hold Ctrl (or ⌘ on a Mac) and scroll to zoom, or use + and -, on the keyboard or beside
+the Zoom slider.
+
+**One place it is not true yet:** in a canvas window on a wide screen, the first line still makes the
+paper much narrower. It did before this work too, and `fix/paint-paper-floor` is what puts it right.
+Tried together in a browser, the paper there held still through every step.
+
+**Merge it after `fix/paint-paper-floor` and `fix/paint-undo-ownership`.** The piano uses + and - as
+well, for its octave. With both windows open on the canvas and the second branch missing, one press
+does both jobs whichever window you are in. With it, Paint only answers in its own window, but a +
+pressed in Paint still moves the piano's octave. Giving the piano the same check is a separate job,
+not done here.
+
+**Looked at in a browser on 25 Dec** at 360, 1280 and 1440 wide, in a canvas window, and in a stand-in
+for fullscreen at six sizes: the paper stayed within half a pixel through every panel and tool.
+
+**Not checked:** real fullscreen, Firefox, Safari, a real trackpad pinch, a real pen and a real phone.
+On a Mac, pinching in Safari did not zoom the paper before and still does not.
+
+### 59a. Hiding the tools does not make the paper bigger — default taken
+
+The tools disappear and the paper stays exactly where it is. On a wide screen that leaves an empty
+strip where the tools were. The alternative is what it did before: the paper grows into the space,
+and changes size every time you press the button.
+
+What that costs: fullscreen gives a bigger paper on a phone or a tablet, but not always on a wide
+screen. There a blank page gets wider and no taller, and a drawing already started on a Free page
+comes out the same size as before. Hiding the tools in fullscreen used to make that one bigger, and
+now nothing does except zooming in. These sizes are worked out from the stylesheet, not measured.
+
+### 59b. Download opens over the tools on a wide screen — default taken
+
+The picture stays in full view while you choose a size, and Done or Escape brings the tools back. It
+also closes by itself when the room has something to say, such as a full gallery turning Keep down,
+because that line is in the tools underneath. The alternative is to open it under the paper, but on
+most laptops that is below the bottom of the screen. On a phone it is under the paper, as it was. In
+fullscreen it opens in the top corner.
+
+### 59c. The line about Ctrl shows once a visit, for four seconds — default taken
+
+Somebody who scrolls over the paper without Ctrl sees "Hold Ctrl (or ⌘) and scroll to zoom. + and -
+work too." Once they have zoomed with Ctrl, or with + and - on the keyboard, that device never shows
+it again. The alternative is to show it on every such scroll, which teaches faster and gets in the way
+sooner.
+
+### 59d. A blank page in fullscreen is a little shorter — default taken
+
+By about 70 pixels on a laptop. Before, a blank page started taller and shrank when you drew the
+first line; now it starts at the size it will keep. The alternative is a blank page at full height
+that goes on shrinking at the first line.
+
+### 59e. On a tablet held upright, or a phone held sideways, fullscreen scrolls — default taken
+
+The tools and the paper share one column there, and together they can be taller than the screen. The
+paper now keeps its size and the screen scrolls, so nothing is squashed and the way out can always
+be reached. The alternative is a paper that shrinks to make room whenever a panel opens.
+
+A phone held sideways gets most of its short screen as paper, about 280 of 390 pixels, and you scroll
+from the edges, because a finger on the paper draws. The most it had before was about 300, with the
+tools hidden.
+
+---
+
+## 56. Paint: colours, its own questions, and a softer Neon (25 Dec 2026)
+
+On the branch feat/paint-colour-and-dialogs, not on the site yet.
+
+### 56a. Neon pictures people have already made — default taken
+
+They all get the new soft glow, everywhere they are shown. Nothing saved is changed, and pictures
+already downloaded keep the old look. One thing changes besides the glow: colour poured with the
+bucket beside a Neon line stops at the edge of the glow, as it did before, and that edge is fainter
+now, so more of the page shows in a thin ring round the line. The other choice is to leave old ones
+alone and add a second Neon brush, which means two brushes that look nearly the same.
+
+### 56b. How strong the glow is — default taken
+
+It is stronger close to the line and has faded out before the old edge, so a neon line looks a
+little slimmer and brighter. If it looks too thin on the site, one number makes it fuller.
+
+### 56c. Where the recent colours sit — default taken
+
+Recent, and the colours in this drawing, are inside Any colour and Paper, so the tools take no more
+room. The other choice is to show Recent all the time beside the twelve colours, which is one press
+quicker and makes the panel taller.
+
+### 56d. What counts as recent — default taken
+
+A colour is recent once you draw something with it, not when you only try it on the shade square.
+Counting every colour you touch would fill the list with near copies. The list is kept in this
+browser and does not follow your account.
+
+### 56e. Copy a colour on coloured paper — default taken
+
+It gives you the colour you see, the paper included. Before, bare coloured paper gave you
+Transparent, which rubs out. On a page with no paper colour nothing changes.
+
+### 56f. Where the keyboard starts — default taken
+
+When a question could lose something, the keyboard starts on the safe answer, so pressing Enter
+without reading keeps your work. Starting on the other button would be one key quicker for people
+who are sure.
+
+### 56g. Asking before Clear and before deleting a layer — default taken
+
+Both still ask first, although Undo can bring the drawing back. The other choice is not to ask, and
+to show an Undo button instead.
+
+The questions promise only what Undo does. After Clear it returns the drawing, but not its name, its
+speed or the hits chosen for a minion; the open branch fix/paint-minion-map adds those. While you
+are drawing with somebody neither question mentions Undo, because it does not give your friend back
+what they drew. Nor does deleting a layer that has a switched-off layer above it, because Undo then
+leaves the wrong layer switched off.
+
+### 56h. The I key — default taken
+
+I turns Copy a colour on and off, and Escape turns it off. With several rooms open on the canvas it
+stays off until the undo fix is live, because the same key plays a note in Instrument. On Paint's
+own page it works from the start.
+
+### 56i. The map maker, Putt and Wallpaper — default taken
+
+The map maker's questions change too, because it opens inside Paint. The same card asks the same
+question in the Putt and Wallpaper toys, so they change with it, with the same words. Each of those
+toys still asks one other question with the browser's own box, and so do Pets, Instrument, Chat,
+Chronicle and the windows menu. They can move over one at a time.
+
+### 56j. How it was checked
+
+In a browser at 360 and 1280 wide: every question, the colour code, the recent colours, the dropper,
+the I key, the glow at four sizes, and the glow in a downloaded picture and an animation. That found
+two faults, both fixed here. The glow made a fat Neon line about ten times slower to draw, and a
+mirrored one take a second for each frame; it now costs what the old one did. And on a phone the
+colours opened beside their button instead of under it.
+
+Not checked: whether an iPhone brings its keyboard up by itself when a name is asked for, Firefox
+and Safari, a real phone, and how an old picture with the bucket used beside a Neon line looks now.
+
+---
+
+## 60. Paint: frames, holds, guide layers, baking and shot files (25 Dec 2026)
+
+This is on the branch feat/paint-animation-tools and is not live. It adds + Blank frame and
+Duplicate frame, a Hold for each frame, an onion skin in two colours, a guide layer, "Bake to
+frames" in the morph studio, "+ Layer" in the gallery, and shot files. Each choice below has a
+default already built.
+
+### 60a. Where a new frame goes — default taken
+
+A new frame goes straight after the one you are on, and the later frames move along by one. The
+old button always put it at the end. The end is a small change if you prefer it.
+
+### 60b. Duplicate frame does not turn on Select — default taken
+
+Whatever you were holding stays in your hand: the brush, its size and its colour. If Select was
+already on, the copy is picked up and ready to move. The old "+ frame" always turned Select on, and
+"⧉ From last" still does.
+
+### 60c. A friend drawing with you sees your guide layer — default taken
+
+They see it as a guide, and it is left out of what they save too. The alternative is to keep it on
+your screen only, and then "follow my sketch" means nothing to them.
+
+### 60d. A backup file keeps your guide layers — default taken
+
+A backup is your own copy, so losing the sketch when you put it back would be losing work. Pictures,
+GIFs, minions, your profile and shot files never have it. The alternative is to leave it out of
+backups as well.
+
+### 60e. Baking a morph clears the holds — default taken
+
+The baked frames then play exactly like the preview you were watching. The alternative is to keep
+each hold on the frame you drew, and the result would not match the preview.
+
+### 60f. An animation brought in with "+ Layer" starts on the frame you are on — default taken
+
+Its first frame lands where you are and the rest follow. With Frames closed, only its first frame
+comes in, and it shows on every frame. The alternative is always starting at frame 1.
+
+### 60g. A shot file opens whole or not at all — default taken
+
+If any part of the file is wrong or unknown, nothing opens and you are told so. The alternative is
+to open what can be read, and you would have a drawing with pieces missing and no way to know which.
+
+### 60h. Baking and "+ Layer" are off while drawing together — default taken
+
+A friend's screen takes about twenty changes a second and drops the rest, so most of a bake would
+never reach them. Both buttons say why. Allowing it needs a slower way of sending first, which is a
+separate piece of work.
+
+### 60i. A blank frame at the end is not saved — default taken
+
+You can add one, step away and come back to it, but if you leave it empty it goes when you close
+Frames. Holding the last frame for longer gives the same pause and is saved. A frame with only a guide
+layer on it is saved in your own copies, along with its hold, and is not a frame of anything you
+share. The alternative is to save empty frames, which needs a change to how drawings are stored.
+
+### 60j. An old tab can drop the new parts — default taken
+
+If the site has been open in a tab since before this ships and a picture is kept in that tab, the
+holds and guide layers in that browser's gallery are dropped. The drawings are safe, and reloading
+the tab ends it. The alternative is to store the new parts apart from the picture, where the two
+could disagree.
+
+### 60k. Baking is the follow-up offered in 40a — default taken
+
+40a asked whether a morph should be able to become real frames, and "Bake to frames" is that. It
+refuses past 60 frames, past 4,000 lines or past what an account can keep, and one Undo takes all of
+it back. The alternative is to leave the morph as a preview and a GIF only.
+
+### 60l. A download has the drawing's name — default taken
+
+Pictures, GIFs and shot files saved from the Paint board are now named after the drawing once it has
+a name. They were always called "drawing" before, except from the gallery. The alternative is to
+name only shot files that way.
+
+### 60m. Duplicate frame stays on while drawing together — default taken
+
+On a frame with more than twenty lines, some of the copy can be missing on a friend's screen. The
+old "+ frame" does the same on the live site now, so it was left on. The alternative is to switch it
+off while drawing together, as baking is.
+
+### 60n. Undo takes back your own changes and leaves your friend's — default taken
+
+If a friend marks a guide layer, sets a hold, or adds, renames or moves a layer, your next Undo leaves
+that as it is. If you delete a layer and undo it, it goes back in the same place on both screens. The
+one thing that does not come back on their screen is their own lines on a layer you deleted, because a
+page can only send its own person's lines. The alternative is for Undo to put the whole page back as
+it was, which also takes back whatever they did in between.
+
+### 60o. Your lines on a layer a friend deletes come back with your Undo — default taken
+
+They delete a layer you had drawn on, and it goes from both screens. If you then press Undo, the layer
+comes back with your lines on it and without theirs. The alternative is that a layer a friend deletes
+is gone from your Undo as well.
+
+### 60p. How heavy a shot file may be — default taken
+
+A small file can ask for a lot of drawing: one line at twelve-fold symmetry with five echoes is
+seventy-two lines, and a Comet draws eleven pieces for every point. A shot is refused past 600,000
+pieces or 300 fills, and it says so, both when you save one and when you open one. An ordinary drawing
+is nowhere near it. About eighty lines of a hundred points, with symmetry and echo both at their
+highest, reaches it, and so do about five Comets. It was timed on a good desktop: the heaviest file
+let through paints in two to eight seconds, or about fifteen with the widest Ember, Fur or Vine. A
+phone will be slower. The alternative is a higher limit, and a slower page for whoever opens the file.
+
+### 60q. "Make a minion" on a page that is only a sketch — default taken
+
+It asks you to draw the body and puts you on an empty layer, or adds one called "body" if there is
+none. A guide layer is never the body, because it is not in the minion. The alternative is to ask you
+to make the layer yourself.
+
+### Known limits
+
+- The fill bucket and "Copy a colour" do not see a guide layer. A fill goes straight through a sketch,
+  and copying a colour from one gives the picture under it.
+- On a page that is already full (24 layers or 60 frames), an Undo while drawing together can leave a
+  friend's layers in a different order from yours.
+
+### Not checked
+
+It has been used in a browser at phone and desktop width, and with two pages drawing together on one
+machine. It has not been tried in Firefox or Safari, on a real phone, or in a real call between two
+members.
+
+---
+
+## 50. The weekly database backup, brought up to date (24 Dec 2026)
+
+On `chore/db-backup-weekly`, draft #439. It was 618 commits behind main and is merged up to it
+now. Nothing in it was changed then. It is still off, and still a draft.
+
+One thing was added on 27 Dec, before merging it: a restored account with an email now comes back
+confirmed, with its email identity and its dates, so its owner can get in once they have set a new
+password. The restore test checks it. No real Supabase project has been restored into yet.
+
+Checked this time: the workflow file parses; the dump job cannot run on a pull request; its
+first step was run here with made-up inputs and stopped the eight ways it says it does (nothing
+set, half set, off main, a private key where the public one goes, the wrong host, the owner's
+role, a pasted space, and all five correct). The repository has no `db-backup` environment and
+no backup secret today. The restore test runs in CI on the pull request, not on this machine.
+
+### 50a. Merging it does not turn it on — yours to decide when
+
+Merged with nothing else done, it runs every Sunday, finds no inputs, connects to nothing and
+ends green with a notice. It starts backing up only when you add the key, the database role,
+the environment and its five secrets. The walkthrough is in
+`docs/2026-11-21-database-backup-and-restore.md`, "Turning it on".
+
+### 50b. The database role is production SQL — needs your yes
+
+`scripts/db-backup/backup-role.sql` creates a read-only login for the backup. It has not been
+run. It is a new role and new grants, so it waits for you like any other.
+
+### 50c. One thing to get right on the day
+
+GitHub creates the `db-backup` environment by itself the first time the job runs, with no
+branch rule. Set "selected branches: main" on it before adding any secret. The walkthrough
+says so; this is the step that is easy to skip.
+
+## 69. Chronicle branches, Part 4: the writers and the tree (21 Dec 2026)
+
+This section and the three after it have had three sets of numbers, because `main` took the ones they
+were using twice while they waited, and the branch that arrives later takes the next free ones, as
+#561's did. Commit messages and pull requests are not rewritten, so:
+
+- 35 to 38 is what #564 to #592 call them: add 34.
+- 43 to 46 is what #598, #604 and #609 called them from 23 to 27 Dec 2026: add 26.
+
+Part 4 of §34: members get to build a tree and file things in it. Built as stacked drafts, one per
+part, and nothing is applied or merged. Each migration needs Evan's yes, and
+`chronicle_branch_set_private` (4B) ships last and on its own.
+
+**4A, the writers** (`docs/applied/2026-12-21-chronicle-branch-writers.DRAFT.sql`): read your tree,
+create, rename and describe, keywords, move, archive, drop, and file or unfile an activity, goal,
+routine or day note. Every branch stays private, so the only change anybody else can see is less:
+a shared activity filed in a branch stops reaching friends. Unfiling and dropping would make it
+reach them again, so both report how many things would start showing and change nothing until the
+app confirms. Every writer refuses a suspended member and another member's things, and takes a
+per-member lock. Without the lock, two moves at once can loop two branches into each other, and
+two creates at once can pass the 100 cap. db guards proves both with two real sessions, with and
+without the lock.
+
+It also takes EXECUTE away from members on `chronicle_terms_ok` and the two trigger functions,
+which closes §34's second finding.
+
+| #   | What                                                        | State                                                                                                                                                                                                                                                                             |
+| --- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 69a | Can something new go into an archived branch?               | **Default taken: no.** Nothing is filed into an archived branch, and no branch is created or moved under one or anything below one ("bring it back first"). Things already there stay, and can be taken out. Archiving still never touches privacy (§34a). Evan's call to loosen. |
+| 69b | What "would start showing" counts when unfiling or dropping | **Default taken: over-count.** Every activity and goal whose own level is wider than Only me, including archived activities, finished goals and browsing activities that the readers leave out anyway. Asking once too often is safe; under-counting would not be.                |
+| 69c | `narrowed` (filing something shared into a hidden branch)   | **Default taken:** it means it stops reaching people now. Moving between two private branches says nothing, because nothing changed for anybody else.                                                                                                                             |
+| 69d | Archiving a branch with branches inside                     | **Default taken:** it archives that one row. The room shows everything below it as put away too, and bringing it back restores each child's own state. Nothing below is changed in the database, so nothing is lost.                                                              |
+| 69e | A suspended member's own tree                               | **Default taken:** they can still read it (`chronicle_branches_mine`, `chronicle_filed_mine`), like `chronicle_activities_mine`. Every writer refuses them.                                                                                                                       |
+| 69f | What opening a branch asks about                            | **Default taken:** only what is filed directly in it. The branches inside stay private, because opening a branch never opens the ones inside it, so their things cannot start showing. Closing never asks.                                                                        |
+| 69g | Opening a branch under a private one                        | **Default taken:** nothing happens and nothing is asked. The answer is `{ ok: true, private: true, widens: 0 }`, so the app can explain that the branch above is private. It is not an error.                                                                                     |
+| 69h | Opening or closing an archived branch                       | **Default taken: allowed, like any other branch** (§34a: archiving is not about privacy). Opening still asks first when something would start showing.                                                                                                                            |
+
+**4B, the switch** (`docs/applied/2026-12-21-chronicle-branch-set-private.DRAFT.sql`):
+`chronicle_branch_set_private`, the only way a branch becomes open, in its own migration so it can
+ship after 4A is live and green. Closing is immediate and closes everything inside. Opening asks
+first with the count from 69f, never touches an item's own level, never opens the branches inside,
+and does nothing under a private branch (69g).
+
+**4C, the tree's pure modules** (`src/chronicle/branches.ts`, `branchSuggest.ts`, `canopy.ts`,
+`vitality.ts`, `treeLink.ts`, `branchCloud.ts`; preview double `src/dev/branchPreview.ts`). No
+server change. Each rule the writers keep is copied in the writers' own words and order, and
+branches.test.ts reads those sentences back out of the draft.
+
+| #   | What                                   | State                                                                                                                                                                                                                                                                           |
+| --- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 69i | The four seasons, and their thresholds | **Default taken, Evan's to tune:** summer is something in the last 7 days and on 3 of the last 28; spring is nothing yet, or fresh but not yet steady; autumn is 7 to 30 days quiet; winter is longer. A branch lives if any twig on it does. Owner's eyes only, never a score. |
+| 69j | Suggestions                            | **Default taken:** the approved weights, with a word scoring once per branch (not once per list it is in), archived branches never suggested, ties to the deeper branch. Runs only in the browser; nothing is filed without a tap.                                              |
+| 69k | The tree's address                     | **Default taken:** `#chronicle?view=tree` and nothing else. Which branch is open lives in memory only, so no branch name reaches history, a shared screen or a pasted link. The tree records no visit of its own.                                                               |
+
+**4D, the Tree of Life** (`src/chronicle/TreeOfLife.tsx`, `TreeCanopy.tsx`, `TreeInspector.tsx`,
+`TreeComposer.tsx`, `TreeTerms.tsx`). A fifth half of the Chronicle room, `Tree`, drawn from 4C.
+
+| #   | What                           | State                                                                                                                                                                                                                                                                                                                                  |
+| --- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 69l | Where the tree is offered      | **Default taken:** the development build only (`TREE_OPEN` in `treeLink.ts`), until 4A and 4B are applied. In production the half is not offered, `#chronicle?view=tree` opens the room as before, and none of the tree's components or its RPC names are in the bundle (grepped). Making it live is that one line, after the applies. |
+| 69m | What the composer's pills make | **Default taken, Evan's to rename:** Note is a note on today; Day is a goal for today; Goal is a goal with no date; Routine is a routine with no steps yet. All start Only me, so planting one in a branch never asks.                                                                                                                 |
+| 69n | What the Root Bed holds        | **Default taken:** everything live and unfiled: day notes from the last 400 days (the most the server reads at once), open goals, routines, and activities that are not archived. Activities the site writes for time on a page are left out.                                                                                          |
+| 69o | The picture and the keyboard   | **Default taken:** the canopy answers a click but takes no focus; the list of branches beside it is the control, with the same facts in words. Seasons are colour only, and said in words in the list for a screen reader.                                                                                                             |
+
+**4E, a copy carries the tree, and the Root Bed is sorted in a batch**
+(`docs/applied/2026-12-22-chronicle-branches-travel.DRAFT.sql`, applied 22 Dec 2026 after 4A). ⬇ Save a copy
+and ⬆ Put one back learn about branches; the Root Bed's triage is in the Tree room, which is still
+development-only.
+
+| #   | What                                 | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 69p | What a copy holds                    | **Default taken:** every branch (name, description, the three word lists, private, place, colour, archived) and where each activity, goal, routine and day note is filed. Names are in the owner's own file, which already holds every note they wrote. The file's `version` stays 1: fields were added, none changed meaning, and today's import ignores both (db guards proves it).                                                                                                                                                                                                                                                                                                                   |
+| 69q | A branch that cannot come back       | **Default taken, Evan's to change:** nothing is merged by name. If a branch is refused (its name already taken in that place, the 100 ceiling, nested over 4, a hand-edited file), what was filed in it comes back unfiled. A thing the FILE had hidden comes back Only me instead of at its own level, and the answer counts it as `held`, so a restore never starts showing something that had been hidden. The same when its branch is still here but has been opened since: opening it asked about what was filed then, not about what a restore adds later (it is still filed there, at Only me). The alternative is to file into the branch of the same name already there; say if you want that. |
+| 69r | Restoring inside an archived branch  | **Default taken:** put back as it was. The writer will not grow a branch inside an archived one, but a restore is not growing anything, and a child of an archived branch reads as archived anyway.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 69s | Sorting the Root Bed                 | **Default taken:** a suggestion sits beside each thing and fills nothing in until it is tapped; "Use the suggestions" is the same tap for every row on screen, and still files nothing until File. Twenty rows at a time. Filing is one call per thing, in order, so a refusal or a dropped connection says why, keeps that thing chosen, and files the rest.                                                                                                                                                                                                                                                                                                                                           |
+| 69t | A shared thing into a private branch | **Default taken:** held for a second yes. The server lets it through at once (hiding more never needs asking), but in a batch it is easy to miss that a goal on your profile stops showing. So the rest are filed first, then one question says how many and that filing hides them; Leave them puts them back to "Leave it here". Evan's to change if he would rather it went straight through, as the composer's single filing does.                                                                                                                                                                                                                                                                  |
+
+**4F, a second pair of eyes on 4A–4E** (22 Dec 2026). An independent read of the three SQL drafts
+and the Root Bed, fixed where it found something, with a test that was made to fail first.
+
+| #   | What                                               | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| --- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 69u | A move under a private branch                      | **Fixed, in its own migration** (`docs/applied/2026-12-22-chronicle-branch-move-closes-down.DRAFT.sql`, applied 22 Dec 2026). Moving an open branch under a private one made it private and left the open branches inside it open, because Part 2's downhill trigger fires on `UPDATE OF private` and a move names only `parent_id`. Moving one of those out again then showed what was filed in it, with nobody asked. The fix is one word in that trigger: it now fires on `parent_id` too. It went on first, before 4A.             |
+| 69v | The 4E census                                      | **Fixed:** it counted nothing, so losing the goals' copy of the hold, or the owner on one lookup of a branch, still passed. It now counts both holds, both tallies, both "opened since" questions and all six owner checks, and db guards shows it naming each loss.                                                                                                                                                                                                                                                                   |
+| 69w | A hand-edited copy                                 | **Default taken:** only the JSON value `false` opens a branch; the word "false" is private, as the app's double already read it (the server had said open). A word list longer than 50 refuses its branch before anything is tidied, because a copy writes at most 20 and tidying a hand-made million was work the file's size never counted. An upper-case id in a hand-edited file is left as it is: the thing comes back Only me and unfiled, which is the safe side, and only the filing is lost.                                  |
+| 69x | Another tab changing a level while this one counts | **Fixed (in the 4A and 4B drafts):** dropping a branch, unfiling a thing and opening a branch count what would start showing, and the level setters never take the branch lock. So another tab could make a thing friends between the count and the change: counted Only me, out at friends, nobody asked. Each now locks the rows it counts first, so that change is counted or waits. A two-session race in db guards shows each one failing without the locks. 4B's guard pins 4A's drop and file, so its two pins moved with them. |
+| 69y | A yes is a yes, not a number                       | **Default taken, Evan's to change:** `p_confirm` stays a yes. If a second tab files another shared thing into a branch between the question and the yes, dropping or opening it shows both where the person agreed to one. Making the yes carry the count it answered (and refusing when it no longer matches) changes the three calls the app makes, so it is parked rather than done overnight. Both things are the person's own, at levels they set.                                                                                |
+
+✅ **APPLIED to production, 22 Dec 2026, 5:27–5:31 AM EST**, with Evan's yes ("Apply all four"),
+in this order, each from the tip of #578, each with its read-only Check A before and Check B after:
+
+1. `chronicle_branch_move_closes_down` (20261222102728), 69u
+2. `chronicle_branch_writers` (20261222102935), 4A
+3. `chronicle_branch_set_private` (20261222103006), 4B
+4. `chronicle_branches_travel` (20261222103111), 4E
+
+Production's md5 of what it ran is each record file's body, byte for byte. Every function matched
+the text db guards built (run 50990633420), anon executes no chronicle function, and there are still
+no branches. What a member can see today: ⬇ Keep a copy now writes `branches` (empty) and a `branch`
+on each thing, and nothing else changes, because the tree is not offered (`TREE_OPEN`, 69l). Still
+Evan's: turning the tree on, merging the stack (#578 brings 4A–4F), and the defaults above marked
+his to change. If any of it is ever rolled back, 4E's and 4B's rollbacks go before 4A's; the move
+fix's stands alone.
+
+## 70. The Tree of Life at its ceiling (Wave 2, Part 1, 22 Dec 2026)
+
+A stress and speed pass on the tree as it is, built to the most a member can have: 100 branches
+(8 archived, 69 private) four deep, 20 keywords, 20 synonyms and 20 root words on every branch,
+3,250 things (1,250 filed, 2,000 in the Root Bed) and 1,500 sittings. Nothing about what a member
+sees or may do changed; every faster function is checked against a frozen copy of the slower one
+(`src/chronicle/treeStress.oracle.ts`), on the full tree and on 300 malformed ones.
+
+Measured in node, before → after:
+
+| Work                                    | Before     | After                               |
+| --------------------------------------- | ---------- | ----------------------------------- |
+| A Root Bed page of 20 suggestions       | 97–117 ms  | 5.5–9 ms (the tree read once, held) |
+| The seasons of 100 branches             | 24–28 ms   | 2.4–3 ms                            |
+| Where each of the 100 branches can move | 365–393 ms | 12–18 ms                            |
+| One branch's move list (a keystroke)    | 6.6–8.6 ms | 0.1–0.2 ms                          |
+
+And in Chrome (the Browser pane, the dev store filled to 100 branches and 507 filings, timings to
+the moment React has finished): picking a branch 8–43 ms, an inspector keystroke 2 ms, opening the
+Root Bed 41 ms, each Show more 25 ms, Use the suggestions 58 ms, a composer keystroke 2 ms.
+
+| #   | What                                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 70a | The Root Bed's pickers at 100 rows  | **Parked, a UX call.** Every row's "Where it grows" is a full `<select>` of every open branch, so 100 rows hold 9,500 options. It costs ~25 ms a page in Chrome, which is fine, but a picker with 95 names in it is long to scroll on a phone. A searchable picker is Part 2's quick filter's natural home; left alone here because it changes what the person sees.                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 70b | A whole Root Bed suggested at once  | **Measured, left:** suggestions are asked only for the rows on screen. Asking all 2,000 would take ~0.5 s in node even with the held matcher, and nothing asks for that.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 70c | One filter in Chrome took 145 ms    | **Measured, left:** the type filter that redraws the most leaves. It is a single click, not typing, and under the 200 ms a press can take before it reads as slow.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 70d | How the stress tests hold their bar | **Default taken:** speed is asserted as a ratio against the frozen old code (seasons faster than ×2, every move list faster than ×4) and, for the matcher, as a count of `String.prototype.normalize` calls (20 for a page, against at least 61 per open branch for the old code). A millisecond budget fails on a busy machine; a ratio and a count do not. The milliseconds themselves are in `src/chronicle/treeStress.bench.test.ts`, run with `TREE_BENCH=1`.                                                                                                                                                                                                                                                                                                                                                                               |
+| 70e | The database at 100 branches        | **Added to db guards** (`supabase/tests/chronicle-branch-stress.sql`): production's migrations replayed, the tree built through the real writers to the ceiling (100 branches, the 101st and a fifth level refused), 600 things filed, opened, archived and moved under a private branch, then every reader a friend or a stranger uses asked about it. The test is made to fail twice before it runs green: against a friends log that no longer asks the branch helper, and against the downhill trigger as it was before the move fix (69u).                                                                                                                                                                                                                                                                                                  |
+| 70f | No visit, no address, no storage    | **Held at the ceiling:** browsing the whole tree (every branch picked, every filter, the Root Bed paged to the end, the suggestions used) makes no Supabase call, no fetch, writes nothing to storage and changes neither the address nor the history. Archived private branches stay hidden in every reader and are never offered as a place to file or move.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 70g | The friend's reads at the ceiling   | **Measured, not judged.** The stress file ran green in db guards on 22 Dec 2026 (run 51135974167 on chronicle/tree-stress at 08220ee8, and again in run 51135969024), after failing as it must against a friends log blind to branches and against the trigger without the move fix. With 100 branches and 600 things, on CI's runner: the friend's card 703 to 844 ms, Feed 459 to 588 ms, friends log 476 to 556 ms; the owner's tree 10 to 11 ms, filings 3 ms, a whole copy 26 ms. Those three friend reads are the slow ones and I have no reading of the same 600 things with no branches, so how much of the half second is the branch walk is not known. Next step if it matters: time the same reads before anything is filed. Making them faster would mean changing the four readers, which is a production migration and Evan's yes. |
+
+## 71. The Tree of Life by keyboard, in words, and on a phone (Wave 2, Part 2, 22 Dec 2026)
+
+| #   | What                        | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 71a | Keyboard through the canopy | **Default taken:** the picture still takes no focus (TreeCanopy's own note: a second list announcing coordinates). The branch list is a WAI-ARIA tree with one tab stop: arrows, Home, End, type-ahead, Right and Left to open and close, Enter or Space to open in the inspector. The canopy rings the limb the keyboard is on, and the pot for the Root Bed. Evan's to change if he wants the picture itself to be a tab stop.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 71b | The outline view            | **Default taken:** a Picture / Outline switch. The outline drops the picture and says each branch's season and what is filed in words. It starts as the picture on every visit, because no tree module may keep anything in the browser (branchPrivacy.test.ts). Remembering the choice would need a site-wide setting outside the tree.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 71c | Find a branch               | **Default taken:** offered from 8 branches. It reads the name, keywords and synonyms; accents and case don't count. It shows the matches with the branches above them and dims the rest of the picture. Enter opens the best match (a name before a keyword) and puts the keyboard on it; Escape clears. The status line says a count, never a name. Kept in memory only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 71d | Seasons moving              | **Done:** leaves fade in and season colours ease over 0.8s. Reduce motion is the site's own `:root[data-motion='reduce']` rule, which motion.ts sets from the system setting and the site switch; treeMotion.test.ts keeps tree.css from outranking it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 71e | Touch at 320px              | **Done, and checked in the Browser pane at 320, 375, 820 and 1280** (`scripts/mobile-audit.js`, made to name an injected 16px button and a 600px child first). The sweep found one real fault: a 60-letter branch name three levels down made the list 568px wide in a 272px column, so the whole tree scrolled sideways. The boxes above the name now may shrink, and where a name's floor and the count cannot share a line the count goes under the name. Every button in the room is 44px on a phone or touch screen (Plant, Grow it and File were 34px), and each list row's open/close target is 32×42. The Root Bed's File bar is pinned above the site's bottom bar; pinned at `bottom: 0` it sat behind that bar, which only the screenshot showed. Screens are in `docs/2026-12-22-tree-keyboard-and-phone/`. Not reachable here: Firefox and Safari, and a real finger. |
+
+## 72. Release day and the way back (Wave 2, Part 3, 22 Dec 2026)
+
+The checklist is `docs/2026-12-22-chronicle-branches-release-and-rollback.md`. Nothing was applied,
+merged or deployed in writing it. Production was read (catalogue and four counts) at 11:33 AM EST on
+22 Dec 2026: all four migrations on, every Check B value as recorded, 0 branches made by anybody.
+
+| #   | What                                   | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 72a | How the six PRs merge                  | **Answered by Evan, 27 Dec 2026: all at once, through #598** (`chronicle/release-candidate`, which carries these six and Wave 2). As it was asked: #578's branch contains #564, #568, #571, #574 and #576 and merges into `main` cleanly, so merging #578 alone lands all six in one deploy and GitHub marks the rest merged. One at a time in the order #564, #568, #571, #574, #576, #578 is six deploys of the same end state. Neither changes what members see: `TREE_OPEN` keeps the tree out of the production bundle.                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 72b | Turning the tree on                    | **Parked, its own yes.** One line (`TREE_OPEN` in `treeLink.ts`), in its own PR after everything else is merged, so that turning it off again is one revert and needs no SQL. A signed-in walk in production is Evan's: the tree needs a session.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 72c | The two rollback orders no guard keeps | **Documented and measured, not enforced.** 4A's rollback refuses while 4B's switch exists. Nothing refuses 4A's rollback while 4E is on (a restore then fails for members), and nothing refuses the move fix's rollback while the writers are on, which is the one that can show a private branch's contents: the rehearsal measures 1 branch left open inside a private one that way and 0 with the fix. A guard in each of those two ROLLBACK files would enforce it (the move fix's would refuse while `chronicle_branch_move` exists). Not added here: the four files are the ones db guards already proves byte for byte, and changing them is a decision.                                                                                                                                                                                                                                                                                                   |
+| 72d | Putting a part back after a rollback   | **Default taken:** a new migration with a new timestamp carrying the same SQL, with its own line in `applied.md5`. The rollback files leave `schema_migrations` alone, so the old rows stay as the record of what ran. The rehearsal shows all four go back on over members' rows and come out byte for byte the same.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 72e | The data-changing halves               | **Never on a general yes.** 4B's PART 2 closes every open branch; 4A's PART 2 unfiles everything and deletes every branch, which widens what friends see and cannot be undone. Neither is rehearsed. Each needs its own yes with the file's counts read first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 72f | A newer copy restored after a rollback | **Known, not closed.** With 4E rolled back, a file saved while it was on restores its things unfiled at their own sharing levels. Nothing about rolling back makes it worse than before 4E, but it is the one way a rollback can show something a private branch was hiding. The checklist says to warn before a restore on a rolled-back site.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 72g | The rehearsal's first run              | **Green**, db guards run 51135969024 on chronicle/release-readiness at 0534781f (22 Dec 2026). It failed twice first, as the step requires: out of order, 4A's rollback said "roll back Part 4B (chronicle_branch_set_private) before this"; and with a rollback that closes branches, "after no4b the friend is shown something different". Then the four rollbacks and four migrations over 4 branches, with the friend shown the same seven sightings throughout and neither hidden thing at any step.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 72h | The section numbers met `main`'s       | **Settled on `chronicle/release-candidate`, twice.** These four sections were 35 to 38 on their branches. `main` reached its own 35 on 22 Dec 2026 (#561) and stood at 42 by 4:13 AM EST on 23 Dec, so every draft in the stack conflicts with it: in this file, and in `.github/workflows/db-guards.yml`, where both sides added steps in the same place. The later branch takes the next free numbers, which is what #561's did, so these became 43 to 46: 37 references in 27 files, every one a comment, and the four applied migrations changed in their header comments only (the md5 check passes). The other way round would renumber eight of `main`'s sections and whatever points at them. #564, #568, #571, #574, #576 and #578 were not touched. **Again on 27 Dec 2026:** `main` had reached 63, and the Instrument's drafts, next to merge and already level with it, hold 64 to 68. So these are 69 to 72, and nobody has to renumber after them. |
+
+## 73. The Tree of Life's picture, v2 (24 Dec 2026)
+
+The art direction is `VISUAL-SPEC-V2.md` in `G:\My Drive\AI Agents\Gemini\tree-of-life-v2-study\`
+(the request named `tree-of-life-v2\`, which does not exist; the study folder holds the file). The
+branch is `chronicle/tree-v2-art`, cut from `chronicle/release-candidate` (#598) at 1b36df48.
+Nothing was applied, merged or deployed, and `main` and the six older drafts were not touched. The
+tree is still development only: `TREE_OPEN` is unchanged and a production build has 0 chunks with
+the tree in it. Stills are in `docs/2026-12-24-tree-v2-art/`.
+
+| #   | What                                                  | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 73a | Summer is the theme's accent                          | **Default taken.** Every colour in the picture is mixed from the theme's own tokens, so it follows all of them, custom ones included. That makes summer whatever the accent is: on a red theme, summer leaves are red. A season is also said by how the limb bends, how many leaves it has and their shape, so it does not rest on colour. Evan's call if summer should be green on every theme; a fixed green would need its own contrast check against each.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 73b | Three hues the themes do not have                     | **Default taken.** Wood, autumn's amber and the pot's clay start from a fixed hue and are each mixed with a theme token (`TreeCanopy.test.tsx` refuses a bare hex and a mix of two hexes). The spec's separate dark and light ambers were not used: one amber mixed with `--text` reads on both.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 73c | Picking a branch steps the rest back                  | **Default taken, the spec's figure:** everything off the picked branch's line goes to 0.34. A search dims to 0.25 and is a separate thing. One line each in `tree.css` if Evan wants them stronger or weaker.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 73d | A bud on an empty branch                              | **Default taken, and not in the spec.** A branch with nothing filed, in spring or autumn, shows one bud at its tip. A new tree is nothing but such branches and was drawn as bare wood on the day it was planted, which read as winter. Summer already has its crown there and winter its own buds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 73e | A tap picks the nearest limb                          | **Fixed here; found by a real tap at 320px.** Each limb had a 30px touch band of its own, and on a phone a young tree's limbs are about 20px long and leave one point, so the limb drawn last took every touch: a tap on the third branch of six opened the sixth. The picture now listens once and asks which bend is nearest the press, within 15 screen pixels. Checked with a tap on each of six limbs in Chrome and WebKit and a click in Firefox. Left as it is: on a 100-branch tree on a phone, twigs are closer together than a finger. The nearest still wins, and the list is the control that reaches every branch by name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 73f | The sway, and what it costs                           | **Default taken: on, in steps.** Leaves stir (never the wood, never in winter, never a branch showing only buds), and reduce motion stops it. An eased sway is a new picture every frame, and wherever something else on the page is already asking for frames the browser lays out and paints the tree for each. Measured in Chrome on this machine on 24 Dec 2026, as milliseconds of main thread per second at a 1280 window, where the site runs a per-frame loop of its own (floor about 90): 100 branches eased 621, in steps 310; twelve branches eased 391, in steps 185. At a phone's width, where nothing else forces frames: 40 to 56 against a floor of 7. Each step moves the farthest leaf under half a pixel at the widest the picture is drawn. Those figures were taken at about 175 frames a second; a 60Hz screen pays about a third. **Evan's call** whether that is acceptable for an effect nobody asked for by name. The cheaper options, none built: no sway past 24 branches; pause it while the picture is off screen; or off, with the seasons still said by shape. Not judged by a person's eye: whether the stepped sway looks as smooth as the eased one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 73g | The leaf fade-in kept a layer per leaf                | **Fixed here; it came from §71d, not from this part.** The fade filled forwards, and Chrome kept every leaf on a compositor layer of its own for as long as the page stayed open: 174 layers on 100 branches against 49 without. The fade ends where a leaf rests, so it now holds nothing. `treeMotion.test.ts` refuses a forwards fill anywhere in `tree.css`. Still there: about 25 layers the browser makes because swaying leaves overlap the limbs drawn after them. Drawing all leaves above all wood would remove them and changes the picture's order, so it is not done.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 73h | A small tree fills a third of the frame               | **Parked.** The layout is `canopy.ts`'s and this part did not change it: the keyboard ring and the stress tests rest on it. Fitting the frame to a young tree, or zooming to the picked branch, is a layout change with tests of its own. Evan's call whether it is wanted before the tree opens.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 73i | A cue for private and open branches                   | **Parked: it needs Evan's wording and a decision.** The spec rings a private branch ("Private · Kept in your tree"). Branches are private unless opened, so that ring would be on nearly every limb and mark nothing. Nothing is drawn; the list says Private in words, as before. If a cue is wanted it should mark the open ones.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 73j | Archived branches in the picture                      | **Parked, not built.** The spec's ghost bough and "Restore to canopy". An archived branch is not in the picture at all, as in v1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 73k | Planting, and the hint toward a branch                | **Part built here, the rest parked.** Built: while a thing in the Root Bed is under the pointer or has the keyboard, the picture draws a dotted line from the pot to the limb it would be filed on (the branch chosen for it, or else its suggestion), lights that limb, and shows a leaf of the thing's kind where it would land. And a branch that has just taken something is lit for a moment: 1.6 seconds, fading, or a still light for the same time under reduce motion. The dots do not move, because marching them repaints the picture every frame, which is the cost 73f is about. **Not built:** the spec's leaf flying from the list row to the limb, the flock when several are filed at once, and a leaf unfurling as it lands. The first two need the row's place and the picture's at once, and a still equivalent. The third needs every leaf wrapped in a group of its own, because a leaf's turn is its `transform` attribute and a CSS scale replaces it. **Evan's call** whether the line and the light are enough or the flying leaf is wanted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 73l | High contrast and forced colours                      | **Built, and checked in two browsers' emulation; not in Windows' own contrast themes.** A browser in this mode replaces the page's colours and leaves an SVG's as written: with it on, 19 of the picture's 24 painted parts were still the theme's greens and browns, on whatever background the person had asked for. `tree.css` now ends with one `forced-colors` block that redraws the picture in the person's own colours: wood, leaves and soil in the text colour, and whatever is picked, ringed, pointed at or just lit in the highlight colour. The washes behind the boughs, the glow and the grain are left out, being tints. The seasons still read, since none was ever said by colour alone (73a). The same block fills the picked row of the branch list, the pressed filter and the chosen kind under "Plant something": each was said by a border's colour or a tint, the mode removes both, and the picked branch looked like every other row. Checked in Chrome (Playwright's switch) and Firefox (its own "use my colours" preference), light and dark: 0 parts of the picture outside the person's colours with the block, 23 without it (counted with a line drawn, which is why it is more than 19). `TreeCanopy.test.tsx` asks the block to answer every paint in the sheet, so a shape added later with a colour of its own fails until it has an answer. **Not checked:** Windows' contrast themes themselves. In some the highlight colour is close to the text colour, which is why a picked limb is also told by a band wider than the limb. **Known, outside the tree:** the rest of the site has no `forced-colors` rule, so a pressed button anywhere else has the fault the tree's filter strip had. That is the site's to decide, not this branch's. |
+| 73m | What was and was not reachable                        | **Checked in real browsers through Playwright:** installed Chrome, installed Firefox, and Playwright's WebKit build (not Safari). In each: the sway runs in steps, nothing animates under reduce motion and a leaf filed a moment ago is fully there at once, a 320px page does not scroll sideways, and a tap or click on each limb opens that branch. Firefox could not be given the system's reduce-motion setting by the harness, so it was given the site's own switch. The second part in the same three, each with and without reduce motion and Chrome again at 320px: the line appears on hover and on focus and goes when the pointer leaves, the light is on exactly the branches filed into and gone inside two seconds (a still light under reduce motion), and after every press in the Root Bed the keyboard's focus is on something. Forced colours in Chrome and Firefox only: Safari has no such mode. **Not reachable:** Safari itself, a real finger, Windows' contrast themes, and production with the tree on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 73n | The tree was hidden in a production build, not absent | **Fixed here; it came with the candidate branch.** Production had it only between #598's deploy and this one's, on 27 and 28 Dec 2026, and nothing there could open it. The room imported the tree outright and hid it behind `TREE_OPEN`. That folds the page out of a production build and keeps two things a bundler cannot drop: the picture's `memo(...)` components and `tree.css`. Every check so far had asked for the page's heading, "Your branches", which was in 0 chunks, while the Chronicle chunk held the picture's code and the Chronicle stylesheet was all of `tree.css`. The room now fetches the tree from inside the gate, so there is no path to it: the Chronicle chunk went from 131,396 to 122,129 bytes and the 6,971-byte stylesheet is gone. `treeGate.test.ts` refuses any import of a tree module from outside the tree, and the release checklist's check now asks for the page, the picture and the stylesheet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 73o | The tree's layout rules in the site's stylesheet      | **Known, left.** `index.css` holds about 5.6 kB of layout for the tree's room from Part 4D (36 class names), and `index.css` ships to everybody. Nothing uses them without the tree, and none is paint. Moving them into `tree.css` changes which sheet comes last, so it wants its own look at four widths. Evan's call whether that is worth doing before the tree opens.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 73p | Where the keyboard is after a press in the Root Bed   | **Fixed here; found by pressing File from the keyboard in a real browser. It came with the candidate branch (§71), not from this part.** Five presses in the Root Bed grey or remove the very button pressed, and the browser then puts the focus on the page itself, so a keyboard or screen-reader user was back at the top after each: File (which greys itself), "Maybe: a branch" and "Use the suggestions" (which remove themselves), and both answers to the question about a shared thing. Now "Maybe" hands the focus to its own row's list, "Use the suggestions" hands it to File, and File and both answers hand it to the panel's heading, with what is left to sort straight after it. Nobody who has already moved elsewhere while a filing was in flight is pulled back.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+
+## 48. The Tree of Life's panel, list and outline (24 and 25 Dec 2026)
+
+The branch is `chronicle/tree-polish` (#609), merged after #598 (69 to 72) and the picture's own part
+(#604, section 73). No SQL was applied, and `TREE_OPEN` is unchanged.
+
+| #   | What                                                       | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 48a | A branch's panel opened off the screen                     | **Fixed here.** With 100 branches, a tap on one left its panel 1,292px down a 700px phone screen, and 1,400px down a 900px laptop screen (Chrome, 24 Dec 2026), and nothing on the screen changed. Now every pick, from the list, the picture, the Root Bed or the search box, brings the panel into view (`treeReveal.ts`). **On one column** (under 900px) the page goes to it and a pinned "Back to the list" or "Back to the picture" goes back to where it was opened. **Beside the picture** a list longer than about half the screen scrolls in a box of its own, so list and panel are on the screen together. **Beside the outline** the panel was already pinned, but one taller than the screen could only be read to its end by scrolling past every branch, so it scrolls by itself. The keyboard stays on the branch if the branch is still on the screen and goes to the panel's name if it is not. A press on the branch that is open lets it go only when its panel can be seen; otherwise it asks for the panel. A bottom sheet was not used: it would cover the list, trap the keyboard and put a phone's own keyboard over the panel's fields.                                                                                                                                                                                                                                       |
+| 48b | Growing a branch inside another closed the panel           | **Fixed here; found while checking 48a.** The panel asked for the new branch before the tree had been read again, and the room lets go of a branch the tree does not have. The workbench never showed it, because its stand-in answers at once; with 20ms on every answer the panel closed each time.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 48c | What the panel shows first, and what is folded             | **Default taken.** Everything in a branch's panel used to be open, and a phone scrolled two screens of form to get past it. Open now, in this order: the branches above it (each a way there), its name, season and what it is for, what is filed on it, what grows inside it, and who sees it. **Folded to one line each until pressed:** "Name and words", "Where it grows" and "Put it away". A fold stays as it was left from one branch to the next. Two presses more to drop a branch than before. One word each in `TreeInspector.tsx` (`Fold`) if Evan wants any of them open.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 48d | The list is lines, not boxes                               | **Default taken.** A hundred bordered boxes read as a form. Now: a rule down each branch's own, a tint on the one that is open, the season drawn before the name, two lines of a long name before it is cut (one, and cut at "School and the l…", before), and 34px a line on a mouse, 44px on touch as before. Nearly every branch is Private and most hold nothing, so what is **Open** and what holds something are the words that stand out. From eight branches there is "Close all" and "Open all". **Evan's call:** whether a long tree should start closed. It starts open, as it did.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 48e | A season beside a name                                     | **Default taken.** Three leaves, one, one half gone, and an outline: four shapes, so none rests on colour (73a), and the word or its hidden twin is still there for a screen reader. The four colours are #604's recipes copied into `treePanel.css`, because its `tree.css` is on another branch. **When both are in one branch** the recipes should be said once. The kinds of thing filed stay words in the panel; #604 has a leaf shape for each, which could go beside them then.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 48f | Fields in the tree only                                    | **Default taken.** Text boxes, menus and the description box were the browser's own, the description in a typewriter face. They now have the site's type, rounded corners and an edge of at least 4.4 to 1 in light and dark, inside the tree's room only. The rest of Chronicle still has the browser's. Evan's call whether to carry it across; that is a change to live rooms and not this branch's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 48g | Where the keyboard is after a press in the panel           | **Fixed here; the same fault as 73p, in the panel.** Nearly every press there greys or removes the button pressed, and the browser then puts the keyboard at the top of the page. Each now lands on the question it raised, the button that raised it, or the heading of its part, and a refusal is said in the part it is about instead of at the top of the panel, which is off the screen from the bottom of it. Somebody who has moved to another part of the page is left there (`treeLand.ts`, now used by the list of what is filed as well).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 48h | What 100 branches cost                                     | **Measured, left.** In the development build in Chrome at 1280, 25 Dec 2026, before and after taken in turns: picking a branch 24ms and 27ms, closing one 14ms and 18ms, clearing a search 45ms and 50ms, moving by arrow key under 1ms both. The list has half as many elements again, the drawings.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 48i | What was and was not checked                               | **Checked in real browsers through Playwright:** installed Chrome at 320, 820 and 1280, installed Firefox and Playwright's WebKit build at 320 and 1280; dark, high contrast and reduce motion in Chrome only; and #604 merged with this in a throwaway copy (306 tests pass, no conflict in code, one in this file: keep both sections). **Not reachable:** Safari itself, a real finger, a real screen reader, Windows' contrast themes, and production, where the tree is off. Stills are in `docs/2026-12-25-tree-panel/`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 48j | A repeating goal can be missing from a branch's number     | **Open: it needs SQL, so it needs Evan's yes. Nothing was applied and no migration was written.** Before windows had ticks of their own (10 Nov 2026), ticking a goal that repeats set `done_at` on the goal itself, and nothing clears it (`chronicle_goal_marks_for` still reads it as that night's tick, so clearing it is not the fix). Such a goal is still going, and every other part of Chronicle treats it so. `chronicle_branches_mine` counts goals where `done_at is null`, so the number beside its branch leaves it out, and the Root Bed leaves it out as well when it is not filed. The panel lists it, unmarked: in the workbench "Floss" is one, and Kids says 7 over a list of 8. **The change:** in a new migration, `create or replace` that one function with `and (g.done_at is null or g.repeat_every is not null)` in its goals count, and the same revoke and grant under it; then the page's own rule for the Root Bed (`bed` in `TreeOfLife.tsx`) and the workbench's (`live.goal` in `branchPreview.ts`) take `repeats(g)` too, in the same release. No row changes and nobody else can read it. **The other way, with no SQL:** count on the page from the lists it already reads. Not recommended: the server would go on answering a wrong number to anything else that asks. Nobody meets this until the tree opens, so it can go in with the next Chronicle migration. |
+| 48k | The Root Bed's last "Show more" takes the keyboard with it | **Known, not fixed yet.** Pressing it a last time removes the button, and the keyboard goes to the top of the page. It is the one press in the Root Bed that 73p does not cover, and it was left because #604 was changing `TreeTriage.tsx` at the same time. Both are in now, so it can be fixed on its own.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 48l | A day note from more than 400 days ago                     | **Known, left.** The server hands out at most 400 days of notes at once. An older one that is filed is counted and listed, as "A day note" without its words, and can be moved or unfiled. An older one that is not filed is not in the Root Bed at all. Chronicle started in October 2026, so only a note written for a day long before then can be one. Reading further back is a second request, not SQL.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 48m | A cue for a private or an open branch                      | **Still 73i, still Evan's wording.** The list now makes "Open" stand out and leaves "Private" quiet (48d). The picture draws neither.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 48n | How the three drafts were merged                           | **Done, 27 and 28 Dec 2026, on Evan's yes:** #598, then #604, then this. The numbers moved on the way: `main` had reached 63 and the Instrument's drafts hold 64 to 68, so #598's 43 to 46 are 69 to 72 and #604's 47 is 73. This one kept 48, which `main` had left free.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
