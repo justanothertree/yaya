@@ -8,7 +8,8 @@
  * could not even be tested here). Drawn this way the export works with no WebGPU at all, every
  * frame is exactly a thumbnail of the filmstrip at a bigger size, and morphExport.test.ts can open
  * the bytes it makes. What differs from the stage is what differs from the filmstrip: Canvas 2D's
- * anti-aliasing, and no glow on Melt.
+ * anti-aliasing, and the stage's look — the files are plain ink whichever look it is in
+ * (morphLook.ts).
  *
  * The planning is pure — which frames, how long each is held, how the sheet is laid out — so the
  * tests can ask it for every size the controls allow; the two runners are the only part that

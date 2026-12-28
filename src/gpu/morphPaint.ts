@@ -6,8 +6,9 @@
  * ⚠️ IT IS NOT THE STAGE. The stage is drawn by morph.wgsl on the GPU — capsules with a max blend
  * for Glide, a texture-sampled field with a glow for Melt — and this is the same morph worked out
  * by the same sums (`frameAt`, `meltFrame`) and drawn by Canvas 2D: the shapes, the timing and the
- * tints agree, the anti-aliasing and the glow do not. It exists so the filmstrip and the export
- * work where there is no WebGPU at all, and so neither has to read pixels back from a GPU.
+ * tints agree, the anti-aliasing and the stage's look do not — this is plain ink whichever look
+ * the stage is in (morphLook.ts). It exists so the filmstrip and the export work where there is no
+ * WebGPU at all, and so neither has to read pixels back from a GPU.
  */
 import { SEGMENT_FLOATS, frameAt, meltFrame, meltLayers, type Pair, type Style } from './morph'
 

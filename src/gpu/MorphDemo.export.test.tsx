@@ -66,24 +66,43 @@ const plan = () =>
   [...document.querySelectorAll('.morph-export-plan li')].map((l) => l.textContent ?? '')
 const exports = () => [button('⬇ PNG sheet'), button('⬇ GIF')] as HTMLButtonElement[]
 
+/**
+ * ⚠️ EVERY TEST'S URLS ARE NAMED AFRESH, AND ONLY ITS OWN ARE COUNTED AS LET GO OF. A test that
+ * saves leaves its one-second let-go behind it, and that timer fires in whichever test is running
+ * a second later. While every test called its first URL blob:morph-1, the first test's leftover
+ * let-go was indistinguishable from the GIF test's own: it could satisfy "let go of afterwards" on
+ * the GIF's behalf, and on a loaded machine, arriving before the GIF's click, fail "not in the
+ * same tick" for something the GIF never did.
+ */
+let named = 0
+
 /** the browser's side of a download: object URLs made and let go of, and the links clicked */
 function downloads() {
   const made: Blob[] = []
+  const urls: string[] = []
   const freed: string[] = []
+  /* ⚠️ WHAT HAD BEEN LET GO OF WHEN THE CLICK'S OWN TICK ENDED, read there rather than later:
+     the real let-go is a one-second timer, and a check made after the status line has been
+     polled for lands an unknown time after the click — on a loaded machine, past that second.
+     A microtask runs after everything the click's tick does synchronously and before any timer,
+     so it sees a let-go in the same tick and never one that waited. */
+  const freedByTickEnd: string[][] = []
   const clicked: { href: string; download: string }[] = []
   vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => {
     made.push(b as Blob)
-    return `blob:morph-${made.length}`
+    urls.push(`blob:morph-${++named}`)
+    return urls[urls.length - 1]
   })
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation((u) => {
-    freed.push(u)
+    if (urls.includes(u)) freed.push(u)
   })
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
     this: HTMLAnchorElement,
   ) {
     clicked.push({ href: this.getAttribute('href') ?? '', download: this.download })
+    queueMicrotask(() => freedByTickEnd.push([...freed]))
   })
-  return { made, freed, clicked }
+  return { made, urls, freed, freedByTickEnd, clicked }
 }
 
 let view: ReturnType<typeof render>
@@ -192,7 +211,7 @@ describe('the export', () => {
 
   it('makes a real GIF, hands it to the browser by name, and lets go of it afterwards', async () => {
     runs.real = true
-    const { made, freed, clicked } = downloads()
+    const { made, urls, freed, freedByTickEnd, clicked } = downloads()
     /* the export's canvases are its own, never in the page: those get pixels; the pads keep
        happy-dom's (none) */
     const real = HTMLCanvasElement.prototype.getContext as (
@@ -217,10 +236,11 @@ describe('the export', () => {
     expect(made[0].type).toBe('image/gif')
     const head = new Uint8Array(await made[0].slice(0, 6).arrayBuffer())
     expect(String.fromCharCode(...head)).toBe('GIF89a')
-    expect(clicked).toEqual([{ href: 'blob:morph-1', download: 'morph-2keys-24f-glide.gif' }])
+    expect(urls).toHaveLength(1)
+    expect(clicked).toEqual([{ href: urls[0], download: 'morph-2keys-24f-glide.gif' }])
     /* ⚠️ let go of — but not in the same tick as the click, which can beat the download */
-    expect(freed).toEqual([])
-    await waitFor(() => expect(freed).toEqual(['blob:morph-1']), { timeout: 3000 })
+    expect(freedByTickEnd).toEqual([[]])
+    await waitFor(() => expect(freed).toEqual(urls), { timeout: 3000 })
   })
 
   it('says how far it has got in tens, turns both buttons off, and puts Cancel in reach', async () => {
@@ -332,6 +352,27 @@ describe('the export', () => {
       'morph-8keys-239f-glide.gif',
       'morph-8keys-834f-glide-sheet.png',
     ])
+  })
+
+  it('makes its files from the drawings alone, whatever onion skin or Mirror shows over the pads', async () => {
+    downloads()
+    fireEvent.click(button('⬇ PNG sheet'))
+    await act(async () => runs.all[0].finish(new Blob([new Uint8Array(4)], { type: 'image/png' })))
+    fireEvent.click(button('Onion skin'))
+    fireEvent.click(button('Mirror'))
+    fireEvent.click(button('⬇ PNG sheet'))
+    await act(async () => runs.all[1].finish(new Blob([new Uint8Array(4)], { type: 'image/png' })))
+    /* the very drawings and steps it had with both off: no ghost and no line in them */
+    expect(runs.all[1].morph.keys).toBe(runs.all[0].morph.keys)
+    expect(runs.all[1].morph.pairs).toBe(runs.all[0].morph.pairs)
+    /* and a stroke drawn with Mirror on is in the next file, both halves of it */
+    const b = screen.getByRole('img', { name: /^Shape B, / })
+    b.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect
+    fireEvent.pointerDown(b, { pointerId: 1, clientX: 15, clientY: 30 })
+    fireEvent.pointerMove(b, { pointerId: 1, clientX: 40, clientY: 70 })
+    fireEvent.pointerUp(b, { pointerId: 1, clientX: 40, clientY: 70 })
+    fireEvent.click(button('⬇ PNG sheet'))
+    expect(runs.all[2].morph.keys.map((k) => k.pad.strokes.length)).toEqual([1, 3])
   })
 
   it('makes the file from the morph as it was when asked, whatever changes meanwhile', async () => {

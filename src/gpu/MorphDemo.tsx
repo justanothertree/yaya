@@ -26,6 +26,7 @@ import {
   type Brush,
   type Drawing,
   type Easing,
+  type Look,
   type Pair,
   type Pt,
   type Stroke,
@@ -66,15 +67,19 @@ import {
   type Key,
   type Removed,
 } from './morphKeys'
+import { LOOKS } from './morphLook'
+import { GHOST, ghostDash, ghostsOf } from './morphOnion'
 import {
-  addStroke,
+  addStrokes,
   canUndo,
   clearPad,
-  isFull,
+  mirrorPoint,
   padLabel,
   penDown,
+  penInk,
+  penLift,
   penMove,
-  penUp,
+  roomIn,
   undo,
   type Pad,
   type Pens,
@@ -96,7 +101,7 @@ import {
   sizeLabel,
   type Morph,
 } from './morphExport'
-import { DARK, meltSource, paintFrame, stepFields, type Fields } from './morphPaint'
+import { meltSource, paintFrame, stepFields, type Fields } from './morphPaint'
 import { PALETTE, swatch, tintCss } from './morphTint'
 
 type Props = {
@@ -159,6 +164,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const ids = useRef(OPENING.shapes.length)
   const [brush, setBrush] = useState<Brush>('Medium')
   const [style, setStyle] = useState<Style>('glide')
+  /* how the stage draws: Soft, the stage as it always was, until another is chosen (80h) */
+  const [look, setLook] = useState<Look>('soft')
   const [easing, setEasing] = useState<Easing>('smooth')
   const [playback, setPlayback] = useState<Playback>(START)
   /* the playhead is changed in place by the loop (morphClock's Clock); `at` is its frame, for
@@ -166,9 +173,21 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const [clock] = useState(() => openingClock(running))
   const [at, setAt] = useState(clock.frame)
   const [strip, setStrip] = useState(false)
+  /* the pads' two drawing aids, both off: the room opens as it always has (80a, 80b) */
+  const [onion, setOnion] = useState(false)
+  const [mirror, setMirror] = useState(false)
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' })
   /* said aloud after a step by hand or a change to the keyframes; the slider says its own frame */
   const [said, setSaid] = useState('')
+  /**
+   * ⚠️ SAID AGAIN WHEN IT IS THE SAME. A live region speaks when its text changes, so the same
+   * sentence twice in a row — a second refused press on a pad — changed nothing and was heard
+   * once. A repeat carries a zero-width space, which changes the text and nothing anyone hears.
+   */
+  const say = useCallback(
+    (words: string) => setSaid((was) => (was === words ? `${words}\u200b` : words)),
+    [],
+  )
   const [note, setNote] = useState<string | null>(null)
 
   /* ⚠️ ONCE PER EDIT, AND ONLY THE STEPS AN EDIT TOUCHED: pairsOf keeps a step's Pair while both
@@ -182,8 +201,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const engine = useRef<MorphEngine | null>(null)
   /** the steps the engine was last handed, so a new frame — or a new tint — uploads nothing */
   const sent = useRef<readonly Pair[] | null>(null)
-  const now = useRef({ pairs, drawings, step, t, style, colour })
-  now.current = { pairs, drawings, step, t, style, colour }
+  const now = useRef({ pairs, drawings, step, t, style, colour, look })
+  now.current = { pairs, drawings, step, t, style, colour, look }
   const playbackRef = useRef(playback)
   playbackRef.current = playback
   const keysRef = useRef(keys)
@@ -207,8 +226,8 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   }, [])
 
   /**
-   * The stage follows the drawings, the frame, the style and the tint; the engine draws only if
-   * one moved.
+   * The stage follows the drawings, the frame, the style, the tint and the look; the engine draws
+   * only if one moved.
    *
    * ⚠️ ONLY WHILE THE STAGE IS RUNNING. This draws from React, outside LabStage's loop, and
    * LabStage keeps its "stop feeding a broken device" promise only in that loop — so when the
@@ -224,9 +243,9 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       e.setPairs(pairs, drawings)
       sent.current = pairs
     }
-    e.show(step, t, style, colour)
+    e.show(step, t, style, colour, look)
     e.frame()
-  }, [pairs, drawings, step, t, style, colour, live])
+  }, [pairs, drawings, step, t, style, colour, look, live])
 
   /**
    * ⚠️ THE PLAYHEAD HAS A LOOP OF ITS OWN, NOT THE STAGE'S. LabStage's loop runs only once a GPU
@@ -274,13 +293,13 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     setRunning(false)
     seek(clock, playback, k)
     setAt(clock.frame)
-    if (announce) setSaid(placeWords(clock.frame, playback))
+    if (announce) say(placeWords(clock.frame, playback))
   }
   const stepFrame = (delta: number) => {
     setRunning(false)
     stepBy(clock, playback, delta)
     setAt(clock.frame)
-    setSaid(placeWords(clock.frame, playback))
+    say(placeWords(clock.frame, playback))
   }
   /* stable, so the filmstrip's thumbnails are not handed a new function every frame */
   const pick = useCallback(
@@ -288,9 +307,9 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       setRunning(false)
       seek(clock, playbackRef.current, k)
       setAt(clock.frame)
-      setSaid(placeWords(clock.frame, playbackRef.current))
+      say(placeWords(clock.frame, playbackRef.current))
     },
-    [clock, setRunning],
+    [clock, setRunning, say],
   )
   /** frames, speed or mode: the playhead keeps its place in the morph, not its number */
   const retime = (change: Partial<Playback>) => {
@@ -324,7 +343,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     setAt(clock.frame)
     setKeys(next)
     setRemoved(waiting)
-    setSaid(words)
+    say(words)
     setNote(null)
     aim.current = focus
   }
@@ -413,7 +432,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     /* and anything waiting to be put back comes back into the turned order, not the old one */
     setRemoved(reverseRemoved(removed, keys.length))
     setNote(null)
-    setSaid(
+    say(
       keys.length === 2
         ? 'Shape A and Shape B swapped.'
         : `Order reversed: ${keyName(0)} is what ${keyName(keys.length - 1)} was.`,
@@ -425,21 +444,35 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
     const nameOf = (id: number) => keyName(keysRef.current.findIndex((k) => k.id === id))
     const change = (id: number, f: (pad: Pad) => Pad) =>
       setKeys((ks) => ks.map((k) => (k.id === id ? { ...k, pad: f(k.pad) } : k)))
-    const full = (id: number) =>
-      setNote(
-        `${nameOf(id)} is full — ${MAX_STROKES} strokes is as many as a morph can follow. Undo or Clear to draw more.`,
-      )
+    /**
+     * Why a pad will not take what is being drawn: it is full, or — Mirror on — it has room for
+     * one stroke and a mirrored stroke is two. ⚠️ EVERY REFUSAL IS SAID ALOUD, EACH TIME (80c).
+     * The second refuses a pad that is not full, which nothing on the pad explains; and a pad
+     * found full — by a press, or at a second finger's lift after the first filled it — said so
+     * only in its label, which nobody is told has changed.
+     */
+    const full = (id: number, need = 1) => {
+      const k = keysRef.current.find((x) => x.id === id)
+      const left = k ? roomIn(k.pad) : 0
+      const why =
+        left === 0 || need <= left
+          ? `${nameOf(id)} is full — ${MAX_STROKES} strokes is as many as a morph can follow. Undo or Clear to draw more.`
+          : `${nameOf(id)} has room for one more stroke, and a mirrored stroke is two — turn Mirror off to draw it there, or Undo or Clear to make room.`
+      setNote(why)
+      say(why)
+    }
     return {
       full,
-      /** whether the stroke was taken: a pad that filled while it was being drawn refuses it */
-      stroke: (id: number, s: Stroke) => {
+      /** whether the strokes were taken, as one change — a stroke, or a mirrored stroke's two
+       *  halves: a pad that filled while they were being drawn refuses them, all of them */
+      stroke: (id: number, strokes: Drawing) => {
         const k = keysRef.current.find((x) => x.id === id)
-        if (!k || isFull(k.pad)) {
-          full(id)
+        if (!k || roomIn(k.pad) < strokes.length) {
+          full(id, strokes.length)
           return false
         }
         setNote(null)
-        change(id, (p) => addStroke(p, s))
+        change(id, (p) => addStrokes(p, strokes))
         return true
       },
       undo: (id: number) => {
@@ -456,7 +489,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       move: (id: number, by: -1 | 1) => latest.current.moveOne(id, by),
       remove: (id: number) => latest.current.removeOne(id),
     }
-  }, [])
+  }, [say])
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
@@ -492,7 +525,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
           const n = now.current
           e.setPairs(n.pairs, n.drawings)
           sent.current = n.pairs
-          e.show(n.step, n.t, n.style, n.colour)
+          e.show(n.step, n.t, n.style, n.colour, n.look)
           engine.current = e
           return {
             /* the clock moves on its own loop; the stage's only asks for a drawing, if one is due
@@ -565,6 +598,25 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
             Melt
           </button>
         </div>
+        {/* ⚠️ OFF WITHOUT A STAGE, AND SAYS WHY: a look is only how the stage draws, and the
+            filmstrip and the export draw plain ink whichever it is (80i) */}
+        <div className="lab-group morph-looks" role="group" aria-labelledby="morph-look-word">
+          <span className="muted" id="morph-look-word">
+            Look
+          </span>
+          {LOOKS.map((l) => (
+            <button
+              key={l.id}
+              className="btn btn-ghost"
+              aria-pressed={look === l.id}
+              disabled={noGpu}
+              aria-describedby={noGpu ? 'morph-look-why' : undefined}
+              onClick={() => setLook(l.id)}
+            >
+              {l.name}
+            </button>
+          ))}
+        </div>
         <div className="lab-group" role="group" aria-label="At the end">
           <button
             className="btn btn-ghost"
@@ -594,6 +646,18 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         <button className="btn btn-ghost" aria-pressed={strip} onClick={() => setStrip((v) => !v)}>
           Filmstrip
         </button>
+        {/* at the row's end, so its controls stay together on a wide screen. ⚠️ WORDED BY WHY
+            THERE IS NO STAGE: a browser without WebGPU, or with no GPU to give it, will never
+            show one, and "waits for the stage" promised one beside a notice saying to open the
+            page somewhere else; a stage that failed or was lost can come back with Try again.
+            Each sentence names the looks first, since at 375 it wraps to under Filmstrip (80i) */}
+        {noGpu && (
+          <span className="muted morph-why" id="morph-look-why">
+            {phase.kind === 'no-webgpu' || phase.kind === 'no-adapter'
+              ? 'The looks are for the stage, which this browser cannot show; the filmstrip and the export draw plain ink.'
+              : 'A look is how the stage draws, so it waits for the stage; the filmstrip and the export draw plain ink.'}
+          </span>
+        )}
       </div>
 
       <div className="lab-controls">
@@ -666,25 +730,81 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         </div>
       </div>
 
+      <div className="lab-controls morph-aids">
+        <button className="btn btn-ghost" aria-pressed={onion} onClick={() => setOnion((v) => !v)}>
+          Onion skin
+        </button>
+        <button
+          className="btn btn-ghost"
+          aria-pressed={mirror}
+          onClick={() => {
+            setMirror((v) => !v)
+            /* ⚠️ A NOTE ANSWERS THE PRESS BEFORE IT, and this switch changes what a press does:
+               "turn Mirror off to draw it there" stayed up, on screen and in the live region,
+               once Mirror was off (80c) */
+            if (note) {
+              setNote(null)
+              setSaid('')
+            }
+          }}
+        >
+          Mirror
+        </button>
+      </div>
+      {/* ⚠️ SAID IN WORDS WHILE ON: a ghost's dash is a shape and its tint a colour, and neither is
+          a word — nor is the line down a mirrored pad */}
+      {(onion || mirror) && (
+        <p className="muted morph-aids-say">
+          {onion && (
+            <span>
+              Ghosts under each pad: <span className="morph-ghost-key" aria-hidden /> solid is the
+              drawing before it, <span className="morph-ghost-key is-after" aria-hidden /> dashed
+              the drawing after.
+            </span>
+          )}
+          {onion && mirror && ' '}
+          {mirror && (
+            <span>
+              Mirror draws every stroke again, reflected across the line down the middle of the pad,
+              and one Undo takes back both (a stroke on the line itself is kept once).
+            </span>
+          )}
+        </p>
+      )}
+
       <div className="morph-pads">
-        {keys.map((k, i) => (
-          <PadView
-            key={k.id}
-            id={k.id}
-            index={i}
-            count={count}
-            pad={k.pad}
-            tint={k.tint}
-            radius={BRUSHES[brush]}
-            onStroke={edit.stroke}
-            onFull={edit.full}
-            onUndo={edit.undo}
-            onClear={edit.clear}
-            onTint={edit.tint}
-            onMove={edit.move}
-            onRemove={edit.remove}
-          />
-        ))}
+        {keys.map((k, i) => {
+          /* ⚠️ NEIGHBOURS ONLY WHILE ON, AND AS THE DRAWINGS THEMSELVES: a pad is handed the very
+             strokes and tint of each keyframe it ghosts, which stay the same objects until that
+             drawing changes — so a stroke on C repaints B's ghosts and D's and nobody else's */
+          const g = onion ? ghostsOf(i, count) : null
+          const before = g?.before == null ? null : keys[g.before]
+          const after = g?.after == null ? null : keys[g.after]
+          return (
+            <PadView
+              key={k.id}
+              id={k.id}
+              index={i}
+              count={count}
+              pad={k.pad}
+              tint={k.tint}
+              radius={BRUSHES[brush]}
+              mirror={mirror}
+              onion={onion}
+              before={before?.pad.strokes ?? null}
+              beforeTint={before?.tint ?? 0}
+              after={after?.pad.strokes ?? null}
+              afterTint={after?.tint ?? 0}
+              onStroke={edit.stroke}
+              onFull={edit.full}
+              onUndo={edit.undo}
+              onClear={edit.clear}
+              onTint={edit.tint}
+              onMove={edit.move}
+              onRemove={edit.remove}
+            />
+          )
+        })}
       </div>
 
       <div className="lab-controls morph-keys">
@@ -722,7 +842,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
         {!touchOnly() &&
           ' Keys, once it has focus: Space plays and pauses, ← and → step a frame, L loops or ping-pongs, F opens the filmstrip, G glides, M melts.'}
       </p>
-      <p className="sr-only" aria-live="polite">
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
         {said}
       </p>
       {/* after the room's own announcer, which stays the toy's first live region */}
@@ -873,7 +993,7 @@ const ExportPanel = memo(function ExportPanel(m: Morph) {
         <p className="muted morph-export-about">
           A PNG sheet of every frame, or a GIF of the morph playing. Both are drawn on this device’s
           CPU, exactly as the filmstrip draws its frames — not captured from the stage, so they look
-          like the filmstrip, without the stage’s glow.
+          like the filmstrip, plain ink, whichever look the stage is in.
         </p>
         <ul className="muted morph-export-plan">
           <li>
@@ -990,13 +1110,18 @@ function paintStroke(
   ctx.stroke()
 }
 
-/** the whole pad: its drawing, and any stroke a finger is still drawing, in the pad's tint */
+/**
+ * The whole pad: its drawing, and any stroke a finger is still drawing (with its reflection, while
+ * it mirrors), in the pad's tint.
+ * ⚠️ ON A CLEAR CANVAS, NOT THE STAGE'S DARK: the dark is the sheet's, behind it (lab.css), so the
+ * layers under the pad — onion skin's ghosts and Mirror's line — show through wherever there is no
+ * ink, and the ink covers them where there is.
+ */
 function paintPad(c: HTMLCanvasElement, strokes: Drawing, pens: Pens, ink: string) {
   const ctx = c.getContext('2d')
   if (!ctx) return
   const { width: w, height: h } = c
-  ctx.fillStyle = DARK
-  ctx.fillRect(0, 0, w, h)
+  ctx.clearRect(0, 0, w, h)
   /* a faint cross through the middle, so a shape can be centred by eye — the stage centres the
      square, not the drawing */
   ctx.strokeStyle = 'rgba(160, 160, 192, 0.16)'
@@ -1008,8 +1133,108 @@ function paintPad(c: HTMLCanvasElement, strokes: Drawing, pens: Pens, ink: strin
   ctx.lineTo(w, h / 2)
   ctx.stroke()
   for (const s of strokes) paintStroke(ctx, s.points, s.radius, w, h, ink)
-  for (const pen of pens.values()) paintStroke(ctx, pen.points, pen.radius, w, h, ink)
+  for (const pen of pens.values())
+    for (const s of penInk(pen)) paintStroke(ctx, s.points, s.radius, w, h, ink)
 }
+
+/**
+ * One ghost stroke, faint, in its keyframe's tint: as drawn for the drawing before, dashed for the
+ * drawing after — and a tap, which has no line to dash, a dashed ring where the before is a disc.
+ */
+function paintGhostStroke(
+  ctx: CanvasRenderingContext2D,
+  s: Stroke,
+  w: number,
+  h: number,
+  ink: string,
+  after: boolean,
+) {
+  if (!after) {
+    paintStroke(ctx, s.points, s.radius, w, h, ink)
+    return
+  }
+  const r = (s.radius * w) / 2
+  ctx.strokeStyle = ink
+  const one = s.points.length === 1
+  const width = one ? Math.max(1, r / 2) : 2 * r
+  ctx.lineWidth = width
+  ctx.lineCap = 'butt'
+  ctx.lineJoin = 'round'
+  ctx.setLineDash(ghostDash(width))
+  ctx.beginPath()
+  if (one) {
+    const [x, y] = padPixel(s.points[0], w, h)
+    ctx.arc(x, y, Math.max(width / 2, r - width / 2), 0, Math.PI * 2)
+  } else
+    s.points.forEach((p, i) => {
+      const [x, y] = padPixel(p, w, h)
+      if (i) ctx.lineTo(x, y)
+      else ctx.moveTo(x, y)
+    })
+  ctx.stroke()
+  ctx.setLineDash([])
+}
+
+/** a pad's ghost layer: the drawing before it and the drawing after, each in its own tint, faint */
+function paintGhosts(
+  c: HTMLCanvasElement,
+  before: Drawing | null,
+  beforeTint: number,
+  after: Drawing | null,
+  afterTint: number,
+) {
+  const ctx = c.getContext('2d')
+  if (!ctx) return
+  const { width: w, height: h } = c
+  ctx.clearRect(0, 0, w, h)
+  for (const [drawing, tint, late] of [
+    [before, beforeTint, false],
+    [after, afterTint, true],
+  ] as const) {
+    if (!drawing) continue
+    const ink = tintCss(swatch(tint))
+    ctx.globalAlpha = late ? GHOST.after.alpha : GHOST.before.alpha
+    for (const s of drawing) paintGhostStroke(ctx, s, w, h, ink, late)
+  }
+  ctx.globalAlpha = 1
+}
+
+type GhostProps = {
+  /** the pad's own backing pixels a side, which this layer matches exactly */
+  px: number
+  before: Drawing | null
+  beforeTint: number
+  after: Drawing | null
+  afterTint: number
+}
+
+/**
+ * Onion skin's layer under a pad's canvas: aria-hidden, untouchable (lab.css), and never part of
+ * the drawing — the pad's strokes, its count, its Undo, the morph and the files know nothing of it.
+ * ⚠️ REPAINTED WHEN A GHOST CHANGES — either neighbour's drawing or tint, or which keyframes they
+ * are — or the pad's pixels do, NEVER PER FRAME, and after the browser hands it back blank, as the
+ * pad itself is (useRestored).
+ */
+const GhostLayer = memo(function GhostLayer({
+  px,
+  before,
+  beforeTint,
+  after,
+  afterTint,
+}: GhostProps) {
+  const ref = useRef<HTMLCanvasElement | null>(null)
+  const restored = useRestored(ref)
+  useEffect(() => {
+    const c = ref.current
+    if (!c || px < 1) return
+    if (c.width !== px || c.height !== px) {
+      c.width = px
+      c.height = px
+    }
+    paintGhosts(c, before, beforeTint, after, afterTint)
+  }, [px, before, beforeTint, after, afterTint, restored])
+  return <canvas ref={ref} className="morph-pad-ghosts" aria-hidden />
+})
 
 type PadProps = {
   id: number
@@ -1019,8 +1244,16 @@ type PadProps = {
   pad: Pad
   tint: number
   radius: number
-  onStroke: (id: number, stroke: Stroke) => boolean
-  onFull: (id: number) => void
+  /** Mirror on: each stroke begun here is drawn twice, as drawn and reflected */
+  mirror: boolean
+  /** Onion skin on: the ghost layer is drawn, of `before` and `after` (null past an end) */
+  onion: boolean
+  before: Drawing | null
+  beforeTint: number
+  after: Drawing | null
+  afterTint: number
+  onStroke: (id: number, strokes: Drawing) => boolean
+  onFull: (id: number, need: number) => void
   onUndo: (id: number) => void
   onClear: (id: number) => void
   onTint: (id: number, tint: number) => void
@@ -1035,6 +1268,12 @@ const PadView = memo(function PadView({
   pad,
   tint,
   radius,
+  mirror,
+  onion,
+  before,
+  beforeTint,
+  after,
+  afterTint,
   onStroke,
   onFull,
   onUndo,
@@ -1053,6 +1292,8 @@ const PadView = memo(function PadView({
   const inkNow = useRef(ink)
   inkNow.current = ink
   const restored = useRestored(ref)
+  /* the backing pixels a side, for the ghost layer to match exactly */
+  const [px, setPx] = useState(0)
 
   /**
    * The backing store follows the box, at the screen's own pixels (a 3× phone capped at 2×).
@@ -1068,6 +1309,8 @@ const PadView = memo(function PadView({
     const fit = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
       const px = Math.max(1, Math.round(c.clientWidth * dpr))
+      /* the ghost layer follows from here, on every path that sizes the pad: the box, the ratio */
+      setPx(px)
       if (c.width === px && c.height === px) return
       c.width = px
       c.height = px
@@ -1142,7 +1385,7 @@ const PadView = memo(function PadView({
    * gone already, and the capture's release finds nothing to do.
    */
   const lift = (pointer: number) => {
-    const s = penUp(pens.current, pointer)
+    const s = penLift(pens.current, pointer)
     if (s && !onStroke(id, s) && ref.current)
       paintPad(ref.current, strokes.current, pens.current, inkNow.current)
   }
@@ -1153,49 +1396,75 @@ const PadView = memo(function PadView({
         <span className="morph-pad-dot" style={{ background: ink }} aria-hidden />
         {name}
       </figcaption>
-      <canvas
-        ref={ref}
-        role="img"
-        aria-label={padLabel(name, n)}
-        onPointerDown={(e) => {
-          if (e.pointerType === 'mouse' && e.button !== 0) return
-          /* ⚠️ A FULL PAD SAYS SO AT THE TOUCH. Refused only at the lift, a stroke was painted
-             segment by segment, refused, and left on the pad as ink the morph did not have */
-          if (isFull(pad)) {
-            onFull(id)
-            return
-          }
-          const c = e.currentTarget
-          const p = at(e)
-          penDown(pens.current, e.pointerId, p, radius)
-          const ctx = c.getContext('2d')
-          if (ctx) paintStroke(ctx, [p], radius, c.width, c.height, ink)
-          /* the press is the point and capture is a nicety: it may refuse, and must not stop it */
-          try {
-            c.setPointerCapture(e.pointerId)
-          } catch {
-            /* a pointer the browser no longer tracks */
-          }
-        }}
-        onPointerMove={(e) => {
-          const pen = pens.current.get(e.pointerId)
-          if (!pen) return
-          const from = pen.points[pen.points.length - 1]
-          const p = at(e)
-          if (!penMove(pens.current, e.pointerId, p)) return
-          const c = e.currentTarget
-          const ctx = c.getContext('2d')
-          if (ctx) paintStroke(ctx, [from, p], pen.radius, c.width, c.height, ink)
-        }}
-        onPointerUp={(e) => lift(e.pointerId)}
-        onLostPointerCapture={(e) => lift(e.pointerId)}
-        onPointerCancel={(e) => {
-          /* the browser took the pointer away mid-stroke: that stroke was never finished, so it
-             goes, and the pad is redrawn without it */
-          if (!pens.current.delete(e.pointerId)) return
-          if (ref.current) paintPad(ref.current, strokes.current, pens.current, inkNow.current)
-        }}
-      />
+      <div className="morph-pad-sheet">
+        {onion && (
+          <GhostLayer
+            px={px}
+            before={before}
+            beforeTint={beforeTint}
+            after={after}
+            afterTint={afterTint}
+          />
+        )}
+        {mirror && <span className="morph-pad-axis" aria-hidden />}
+        <canvas
+          ref={ref}
+          role="img"
+          aria-label={padLabel(name, n)}
+          onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return
+            /* ⚠️ A FULL PAD SAYS SO AT THE TOUCH. Refused only at the lift, a stroke was painted
+               segment by segment, refused, and left on the pad as ink the morph did not have — and
+               a mirrored stroke is two strokes, so it needs room for two (80c) */
+            const need = mirror ? 2 : 1
+            if (roomIn(pad) < need) {
+              onFull(id, need)
+              return
+            }
+            const c = e.currentTarget
+            const p = at(e)
+            penDown(pens.current, e.pointerId, p, radius, mirror)
+            const ctx = c.getContext('2d')
+            if (ctx)
+              for (const s of penInk(pens.current.get(e.pointerId)!))
+                paintStroke(ctx, s.points, radius, c.width, c.height, ink)
+            /* the press is the point and capture is a nicety: it may refuse, and must not stop it */
+            try {
+              c.setPointerCapture(e.pointerId)
+            } catch {
+              /* a pointer the browser no longer tracks */
+            }
+          }}
+          onPointerMove={(e) => {
+            const pen = pens.current.get(e.pointerId)
+            if (!pen) return
+            const from = pen.points[pen.points.length - 1]
+            const p = at(e)
+            if (!penMove(pens.current, e.pointerId, p)) return
+            const c = e.currentTarget
+            const ctx = c.getContext('2d')
+            if (!ctx) return
+            paintStroke(ctx, [from, p], pen.radius, c.width, c.height, ink)
+            if (pen.mirror)
+              paintStroke(
+                ctx,
+                [mirrorPoint(from), mirrorPoint(p)],
+                pen.radius,
+                c.width,
+                c.height,
+                ink,
+              )
+          }}
+          onPointerUp={(e) => lift(e.pointerId)}
+          onLostPointerCapture={(e) => lift(e.pointerId)}
+          onPointerCancel={(e) => {
+            /* the browser took the pointer away mid-stroke: that stroke was never finished, so it
+               goes, and the pad is redrawn without it — its reflection with it */
+            if (!pens.current.delete(e.pointerId)) return
+            if (ref.current) paintPad(ref.current, strokes.current, pens.current, inkNow.current)
+          }}
+        />
+      </div>
       <div className="morph-pad-tools">
         <button
           className="btn btn-ghost"

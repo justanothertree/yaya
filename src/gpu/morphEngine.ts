@@ -10,11 +10,13 @@ import {
   packMorph,
   packPairs,
   type Drawing,
+  type Look,
   type MorphParams,
   type Pair,
   type Style,
 } from './morph'
 import { MAX_KEYS } from './morphClock'
+import { POOL, POOL_SPAN } from './morphLook'
 import type { Rgb } from './morphTint'
 
 /**
@@ -32,21 +34,29 @@ import type { Rgb } from './morphTint'
  * array, eight 256² r16float layers: 1 MB). Adding or taking away a keyframe makes and frees
  * nothing on the GPU — it changes what is written into those, and which step a frame reads — so
  * there is no way for a keyframe to leak a texture, and `destroy` frees the same three objects
- * whatever happened before it. The price is the memory of eight fields with two in use; a megabyte,
- * against a stage whose own canvas is several.
+ * (four, once Liquid's pool is made — below) whatever happened before it. The price is the memory
+ * of eight fields with two in use; a megabyte, against a stage whose own canvas is several.
  *
  * ⚠️ ONE TEXTURE ARRAY, NOT A TEXTURE PER DRAWING, so one bind group serves every step: the step
  * picks its two layers with two numbers in the uniform. A texture per drawing needs either eight
  * bindings (two of them read) or a bind group per step, rebuilt whenever the drawings change.
+ *
+ * ⚠️ THE ONE THING MADE LATER IS LIQUID'S POOL, AND IT TOO IS MADE ONCE. Glide in Liquid adds every
+ * segment's share into a 512² r16float texture (morphLook.ts), then inks where it reaches 1. That
+ * is half a megabyte nobody who never opens Liquid needs, so it is made the first time a Glide frame
+ * is drawn in Liquid, kept for the engine's life — switching away and back makes nothing — and
+ * freed by `destroy` with the rest. Its size is the drawing's square, not the stage's, so a resize
+ * makes nothing either. Its pipelines are built with the others, so an error in one surfaces as
+ * the others' do, as the stage's "Something went wrong".
  */
 export type MorphEngine = {
   /** the drawings changed: every step's points go up at once, and each layer whose drawing is not
    *  the one it holds has its field re-baked the next time melt is drawn. `drawings` are the ones
    *  `pairs` were made from (pairsOf), in order — drawing j is layer j */
   setPairs(pairs: readonly Pair[], drawings: readonly Drawing[]): void
-  /** the frame to show — a step, its t (eased), the style and the tint — and a change of any of
-   *  them is what makes the next frame draw */
-  show(step: number, t: number, style: Style, colour: Rgb): void
+  /** the frame to show — a step, its t (eased), the style, the tint and the look — and a change of
+   *  any of them is what makes the next frame draw */
+  show(step: number, t: number, style: Style, colour: Rgb, look: Look): void
   /** draw, if anything has changed since the last time */
   frame(): void
   /** the canvas changed size; its width and height are already the new ones */
@@ -63,6 +73,17 @@ const MAX_STEPS = MAX_KEYS - 1
 
 /** the stage's own dark (lab.css, `.lab-stage`'s 5,5,13), so a clear and the box behind agree */
 export const STAGE = { r: 5 / 255, g: 5 / 255, b: 13 / 255, a: 1 } as const
+
+/**
+ * ⚠️ A SUM, FOR LIQUID'S POOL ONLY: every segment adds its share, which is what makes two strokes
+ * near each other merge. r16float is blendable in core WebGPU — r32float is not without a
+ * feature — and holds the pool's values (up to a few tens where many strokes cross) to three
+ * figures, which puts its edge within a tenth of a pixel.
+ */
+const ADD: GPUBlendState = {
+  color: { operation: 'add', srcFactor: 'one', dstFactor: 'one' },
+  alpha: { operation: 'add', srcFactor: 'one', dstFactor: 'one' },
+}
 
 /**
  * ⚠️ MAX, NOT A SUM: where two capsules overlap — every joint of every stroke, and a stroke that
@@ -116,10 +137,23 @@ export async function createMorph(
       fragment: { module, entryPoint: fragment, targets: [target] },
       primitive: { topology: 'triangle-list' },
     })
-  const [bake, glide, melt] = await Promise.all([
+  /* glide in liquid reads the pool, which the other draws never bind */
+  const liquidLayout = device.createBindGroupLayout({
+    label: 'morph liquid',
+    entries: [
+      { binding: 0, visibility: both, buffer: { type: 'uniform' } },
+      { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+    ],
+  })
+  const [bake, glide, melt, splat, liquid] = await Promise.all([
     pipeline('morph bake', bakeLayout, 'field', 'bake', { format: FIELD_FORMAT }),
     pipeline('morph glide', drawLayout, 'segment', 'ink', { format, blend: MAX }),
     pipeline('morph melt', drawLayout, 'field', 'melt', { format, blend: MAX }),
+    /* the pool takes the bake's bindings: the points and the uniform, and not the texture it is
+       drawn into */
+    pipeline('morph splat', bakeLayout, 'splat', 'pool', { format: FIELD_FORMAT, blend: ADD }),
+    pipeline('morph liquid', liquidLayout, 'field', 'liquid', { format, blend: MAX }),
   ])
 
   const uniform = device.createBuffer({
@@ -193,6 +227,7 @@ export async function createMorph(
     step: 0,
     layerA: 0,
     layerB: 1,
+    look: 'soft',
   }
   const staging = new ArrayBuffer(MORPH.bytes)
   const pointStaging = new Float32Array(MAX_STEPS * TRANSITION_FLOATS)
@@ -210,10 +245,58 @@ export async function createMorph(
   let dirty = true
   let gone = false
 
+  /** Liquid's pool, made the first time a Glide frame is drawn in Liquid (see above) */
+  let pool: {
+    texture: GPUTexture
+    pass: GPURenderPassDescriptor
+    group: GPUBindGroup
+  } | null = null
+  function poolOf() {
+    if (pool) return pool
+    const texture = device.createTexture({
+      label: 'morph pool',
+      size: [POOL, POOL],
+      format: FIELD_FORMAT,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    })
+    const view = texture.createView()
+    pool = {
+      texture,
+      pass: {
+        label: 'morph pool',
+        colorAttachments: [{ view, clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: 'store' }],
+      },
+      group: device.createBindGroup({
+        layout: liquidLayout,
+        entries: [
+          { binding: 0, resource: { buffer: uniform } },
+          { binding: 2, resource: sampler },
+          { binding: 4, resource: view },
+        ],
+      }),
+    }
+    return pool
+  }
+
+  /**
+   * The pool's square on the stage, in the canvas's pixels: Liquid's pass over the screen is cut
+   * to it. ⚠️ THE ONE PASS THAT COVERS THE WHOLE STAGE IN GLIDE, where every other look's quads
+   * cover only the ink, and a wide stage is mostly sides: at 1440 the pool's square is under half
+   * of it, and past its edge the pool is empty (morph.test.ts holds the widest stroke inside), so
+   * a pixel there could only ever be the stage's own dark. Changed in place, on a resize.
+   */
+  const poolRect = { x: 0, y: 0, w: 0, h: 0 }
   function fit() {
     const f = fitSquare(canvas.width, canvas.height)
     params.scale = f.scale
     params.px = f.px
+    /* the square is ±POOL_SPAN, which is ±POOL_SPAN · scale of the clip space's ±1 */
+    const sx = POOL_SPAN * f.scale[0]
+    const sy = POOL_SPAN * f.scale[1]
+    poolRect.x = Math.max(0, Math.floor(((1 - sx) / 2) * canvas.width))
+    poolRect.y = Math.max(0, Math.floor(((1 - sy) / 2) * canvas.height))
+    poolRect.w = Math.min(canvas.width, Math.ceil(((1 + sx) / 2) * canvas.width)) - poolRect.x
+    poolRect.h = Math.min(canvas.height, Math.ceil(((1 + sy) / 2) * canvas.height)) - poolRect.y
   }
   fit()
 
@@ -250,9 +333,25 @@ export async function createMorph(
         stale[j] = 0
       }
     }
+    /* glide in liquid: every segment's share added into the pool first, then the screen inked
+       from it in one full-screen pass */
+    const pooled = params.n > 0 && params.style === 'glide' && params.look === 'liquid'
+    const p = pooled ? poolOf() : null
+    if (p) {
+      const pass = encoder.beginRenderPass(p.pass)
+      pass.setPipeline(splat)
+      pass.setBindGroup(0, bakeGroup)
+      pass.draw(6, params.n - 1)
+      pass.end()
+    }
     screen.view = context.getCurrentTexture().createView()
     const pass = encoder.beginRenderPass(screenPass)
-    if (params.n > 0) {
+    if (p) {
+      pass.setPipeline(liquid)
+      pass.setBindGroup(0, p.group)
+      pass.setScissorRect(poolRect.x, poolRect.y, poolRect.w, poolRect.h)
+      pass.draw(3)
+    } else if (params.n > 0) {
       pass.setBindGroup(0, drawGroup)
       if (params.style === 'melt') {
         pass.setPipeline(melt)
@@ -293,12 +392,13 @@ export async function createMorph(
       aim(params.step)
       dirty = true
     },
-    show(step, t, style, c) {
+    show(step, t, style, c, look) {
       const s = Math.max(0, Math.min(pairs.length - 1, step))
       if (
         s === params.step &&
         t === params.t &&
         style === params.style &&
+        look === params.look &&
         c[0] === colour[0] &&
         c[1] === colour[1] &&
         c[2] === colour[2]
@@ -306,6 +406,7 @@ export async function createMorph(
         return
       params.t = t
       params.style = style
+      params.look = look
       colour[0] = c[0]
       colour[1] = c[1]
       colour[2] = c[2]
@@ -314,8 +415,8 @@ export async function createMorph(
     },
     frame,
     resize() {
-      /* nothing on the GPU depends on the size — the fields are the square's, not the stage's —
-         so a new size is a new scale and a redraw, and nothing to rebuild */
+      /* nothing on the GPU depends on the size — the fields and the pool are the square's, not
+         the stage's — so a new size is a new scale and a redraw, and nothing to rebuild */
       fit()
       dirty = true
     },
@@ -324,6 +425,8 @@ export async function createMorph(
       uniform.destroy()
       points.destroy()
       fields.destroy()
+      pool?.texture.destroy()
+      pool = null
     },
   }
 }
