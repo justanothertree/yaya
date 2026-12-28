@@ -22,6 +22,7 @@ import {
 import type { Read } from '../lib/read'
 import { useAsk } from '../ui/ask'
 import { CouldNotLoad } from '../ui/CouldNotLoad'
+import { ExploreDoor } from './ExploreDoor'
 import { MapGuide } from './MapGuide'
 import {
   fetchMyMap,
@@ -54,6 +55,7 @@ import {
   saveMap,
   subscribeMaps,
 } from './maps'
+import { signSide } from './signSide'
 import { downBy, outBy } from './strike'
 import { PARK, type Spot } from './walk'
 import { blankZone, brushZone, packZone, readZone, ZONE, zoneIsEmpty } from './zone'
@@ -310,21 +312,61 @@ const copyOf = (rows: readonly PublishedMap[]) =>
     .sort()
     .join(',')
 
-export function MapMaker() {
+/**
+ * @param stamp a kept picture to open holding, by its id — Paint's "Stamp it on a map", the door
+ *   a clean Keep offers. Read ONCE, as the maker mounts; after that the palette is the person's.
+ */
+export function MapMaker({ stamp }: { stamp?: string | null }) {
   const kept = useSyncExternalStore(subscribeGallery, gallery, gallery)
   /** the maps already kept, live — so one saved here is in this list without a reload */
   const mine = useSyncExternalStore(subscribeMaps, parkMaps, parkMaps)
   const [name, setName] = useState('')
   const [palette, setPalette] = useState<Drawing[]>([])
   const [pieces, setPieces] = useState<Piece[]>([])
-  const [pick, setPick] = useState(0)
+  /* ⚠️ THE PICTURE `stamp` NAMES, OR THE NEWEST. By id and not "the first", though the picture
+     just kept usually IS the first: one kept in another window in between is newer. It is state
+     of the maker itself, so it holds through the kept-draft question below whichever way that is
+     answered — Bring it back puts a map on the board and leaves the hand alone. */
+  const [pick, setPick] = useState(() =>
+    Math.max(
+      0,
+      kept.findIndex((a) => a.id === stamp),
+    ),
+  )
   const [does, setDoes] = useState('past')
   const [high, setHigh] = useState(0.5)
   /** how wide a stamp is, IN CREATURES — the world-unit width is outBy of this */
   const [fat, setFat] = useState(FAT.start)
   const [erasing, setErasing] = useState(false)
   const [scatter, setScatter] = useState(true)
-  const [said, setSaid] = useState<string | null>(null)
+  const [said, setLine] = useState<string | null>(null)
+  /**
+   * The map the last Keep put in THIS BROWSER, by the name the store holds it under — the door
+   * beside "Kept …" leads to the park's gate with it chosen (see ExploreDoor, and handoff.ts).
+   *
+   * ⚠️ IT BELONGS TO ONE SENTENCE AND LEAVES WITH IT, which is why the two are set by one
+   * function. Everything this maker says goes through setSaid — a refused Keep, a door placed, a
+   * map deleted, the line clearing as the board changes — and each of those is a new sentence
+   * that says nothing about the park. A door left standing beside "Deleted …" would be offering
+   * the map that was just deleted. Only keep() hands a name over, and only for a Keep whose
+   * browser copy landed: the park lists a map of your own from this browser's store and nowhere
+   * else, so "kept on your account, too big for this browser" is a map it cannot walk.
+   */
+  const [keptHere, setKeptHere] = useState<string | null>(null)
+  /**
+   * Which Keep the door is for, counted.
+   *
+   * ⚠️ A SECOND KEEP IS A NEW ANSWER, AND THE DOOR WAS ALREADY THERE FOR IT. The door comes into
+   * view as it is drawn (ExploreDoor), and one Keep after another leaves it drawn: seen in the
+   * pane at 360x800 on 23 Dec 2026, Keep pressed at y120 with "Kept" and the door at y889 from
+   * the Keep before, and the page did not move. So each Keep that lands draws its own.
+   */
+  const [keptTimes, setKeptTimes] = useState(0)
+  const setSaid = useCallback((line: string | null, here: string | null = null) => {
+    setLine(line)
+    setKeptHere(here)
+    if (here) setKeptTimes((n) => n + 1)
+  }, [])
   /**
    * A Keep still out: the button stays down until it is answered, as the park's Share does with
    * parksBusy. ⚠️ A SECOND PRESS INSIDE THE FIRST ONE'S ROUND TRIPS READ THE SAME LIST, so it wrote
@@ -988,8 +1030,8 @@ export function MapMaker() {
       if (e.deltaY === 0) return
       e.preventDefault()
       /**
-       * ⚠️ PLAIN WHEEL RESIZES AND ctrl/⌘ ZOOMS, which is the opposite way round from the
-       * paint room next door — deliberately, and it is the one place the two rooms differ.
+       * ⚠️ PLAIN WHEEL RESIZES AND ctrl/⌘ ZOOMS. The paint room next door zooms the same way now;
+       * only the plain wheel differs, a brush size here and the page's own scroll there.
        * Resizing what you are about to put down was asked for on the bare wheel, and taking it
        * back to make room for zoom would be undoing the thing that was wanted. The modifier is
        * the browser's own zoom gesture, so it is the one people already reach for.
@@ -1017,13 +1059,24 @@ export function MapMaker() {
   }, [])
 
   /**
-   * The painted zone, drawn over everything.
+   * The painted zone, drawn over the scenery.
    *
-   * ⚠️ OVER, NOT UNDER, and only while you are painting it. It is a RULE rather than
-   * scenery — nothing in the park will ever draw it — so on the field it has to be visible
-   * through whatever it covers, which is the one job a translucent wash over the top does and
-   * a layer underneath cannot. Hidden in the other modes because a red film over the whole map
-   * is not what you want to look at while placing a tree.
+   * ⚠️ OVER, NOT UNDER. It is a RULE rather than scenery — nothing in the park will ever draw
+   * it — so on the field it has to be visible through whatever it covers, which is the one job a
+   * translucent wash over the top does and a layer underneath cannot.
+   *
+   * ⚠️ SHOWN WHILE YOU PAINT IT, AND WHILE YOU PLACE A DOOR OR THE START — see `fenced`. This
+   * said "only while you are painting it", and the reason it gave is still the reason it is
+   * hidden for Stamp and Draw: a red film over the whole map is not what you want to look at
+   * while placing a tree. But a door and the place you arrive are RULES too, and they have to
+   * agree with this one. With the zone hidden, the start went down inside it without anybody
+   * seeing, and a creature that starts in a no-walk zone cannot walk out — asked of zoneWalls and
+   * slideAround themselves, it is stuck in every direction from most of the boxes a painted zone
+   * becomes — which in the park reads as the movement keys being broken (live playtest on build
+   * 177d306, 22 Dec 2026).
+   *
+   * `mode` is a dependency because the canvas is not in the DOM in the other two modes: coming
+   * back to one that shows it mounts a blank canvas, and this is what paints it.
    */
   useEffect(() => {
     const c = fence.current
@@ -1539,8 +1592,11 @@ export function MapMaker() {
           : bytes > MAP_LIMIT.bytes
             ? 'It is too big for this browser, so it is not stored here.'
             : 'This browser is full, so it is not stored here.'
+        /* the door goes with the browser's copy, by the name the store kept it under — and so
+           not with "on your account" alone, a map the park cannot list (see keptHere) */
         setSaid(
           local ? `Kept "${saving.name}".` : `Kept "${saving.name}" on your account. ${notHere}`,
+          local?.name,
         )
         /* ⚠️ AND THE LIST IS TOLD, because it was read before this write and would otherwise
            say Keep for a name the account now holds — the browser-full case, where `mine` does
@@ -1564,7 +1620,10 @@ export function MapMaker() {
         return
       }
       if (local) {
-        setSaid(cloud ? `Kept "${saving.name}" here — ${cloud.why}` : `Kept "${saving.name}".`)
+        setSaid(
+          cloud ? `Kept "${saving.name}" here — ${cloud.why}` : `Kept "${saving.name}".`,
+          local.name,
+        )
         return
       }
       /* nowhere took it: say which wall was hit, and which part is heavy — see biggestPart */
@@ -1584,6 +1643,8 @@ export function MapMaker() {
   }
 
   const drawing = mode === 'draw'
+  /** Whether the no-walk zone is drawn on the field — see the effect that paints it. */
+  const fenced = mode === 'block' || mode === 'door' || mode === 'spawn'
 
   /**
    * ⚠️ ONLY THE QUESTION UNTIL IT IS ANSWERED. While a draft is offered nothing new is kept — or
@@ -1711,8 +1772,10 @@ export function MapMaker() {
             ↷ Redo
           </button>
         </span>
+        {/* one string for the count, as Paint's stroke count is: written as three children it
+            was three text nodes, and a node-by-node reader got "3 thing s" */}
         <span className="muted map-count">
-          {pieces.length} thing{pieces.length === 1 ? '' : 's'}
+          {`${pieces.length} thing${pieces.length === 1 ? '' : 's'}`}
           {ground.length ? ` · ${ground.length} line${ground.length === 1 ? '' : 's'}` : ''}
           {doc ? ` · ${PARK.across}×${PARK.down} screens` : ''}
           {overEdge ? ' · something hangs over the edge' : ''}
@@ -1721,11 +1784,16 @@ export function MapMaker() {
 
       {/* ⚠️ THE TWO JOBS ARE THE FIRST THING ON THE PAGE, because they decide what every
           control under them means. Tabs rather than a toggle: a toggle says "on or off" about
-          one thing, and these are two different things you can be doing. */}
+          one thing, and these are two different things you can be doing.
+          ⚠️ FIVE JOBS NOW, AND EACH TAB ASKS FOR ITS OWN. Stamp said "not drawing", which meant
+          stamping while there were two — so with No-walk zones, Doors and Where you start added
+          as three more values of the same `mode`, it stayed filled beside whichever of them was
+          really on: two pressed tabs in three of the five modes, to the eye and to a screen
+          reader alike (live playtest on build 177d306, 22 Dec 2026). */}
       <div className="map-modes" role="group" aria-label="What you are doing">
         <button
-          className={'btn' + (drawing ? '' : ' is-on')}
-          aria-pressed={!drawing}
+          className={'btn' + (mode === 'stamp' ? ' is-on' : '')}
+          aria-pressed={mode === 'stamp'}
           onClick={() => setMode('stamp')}
         >
           🧷 Stamp things
@@ -1938,7 +2006,9 @@ export function MapMaker() {
           {/* ⚠️ THE PICTURES, NOT THEIR NAMES — the same reason the gallery menu shows thumbnails:
               a list of "rock" and "rock1" is a list you have to open twice to tell apart. */}
           {kept.length === 0 ? (
-            <p className="muted">
+            /* `map-hint` is only a name for the stylesheet: on a phone the tool rows are moved
+               under the field, and this line stands where the stamps would */
+            <p className="muted map-hint">
               Nothing drawn yet — make something in Paint and it turns up here. You can still draw
               the ground.
             </p>
@@ -2064,12 +2134,21 @@ export function MapMaker() {
               has"), which is why this is that guide rather than a second one: same lines, same
               creature-inside-a-place reference, derived from the same PARK numbers. */}
           <MapGuide />
-          {/* only while you are painting it — see the effect that draws this */}
-          {mode === 'block' && <canvas ref={fence} className="map-fence" aria-hidden />}
+          {/* ⚠️ WHILE PAINTING IT, AND WHILE PLACING WHAT MUST STAY OUT OF IT — see the effect
+              that draws this. On top of everything while it is the thing being painted; UNDER the
+              door signs and the start ring while those are (`is-under`), because there it is the
+              background to a decision and the thing being placed has to stay readable over it. */}
+          {fenced && (
+            <canvas
+              ref={fence}
+              className={'map-fence' + (mode === 'block' ? '' : ' is-under')}
+              aria-hidden
+            />
+          )}
           {doors.map((d, i) => (
             <span
               key={i}
-              className="map-door"
+              className={'map-door' + signSide(d.at)}
               style={{
                 left: `${d.at.x * 100}%`,
                 top: `${d.at.y * 100}%`,
@@ -2077,28 +2156,46 @@ export function MapMaker() {
               }}
               title={`To ${d.to}`}
             >
-              <b>{d.to}</b>
+              {/* ⚠️ A SIGN, NOT A CAPTION. The name was always here, as a 36x15 pill at 10.4px
+                  under a 16px ring (measured at 360 wide), which read as a plain green dot. The
+                  door glyph says what the ring IS before the name says where it goes. One string,
+                  so a reader that walks text nodes gets the sign and not its halves. */}
+              <b>{`🚪 ${d.to}`}</b>
             </span>
           ))}
           {/* ⚠️ ON TOP, because it is the one thing on this field that is not scenery — it
               answers "where do I come in", and a tree drawn over it would hide the answer. Not
               in the DOM at all until it has been set, so an unset map says so by showing
               nothing rather than by parking a marker in the middle. */}
+          {/* ⚠️ AND IT SAYS WHAT IT IS, in the doors' own words-under-a-ring. It was the one mark
+              on this field with no label at all: a ring and a dot, the same green as a door, which
+              is how "where you start" came to be read as one more door. Not aria-hidden any more,
+              for the reason a door never was: it carries a word now. */}
           {spawn && (
             <span
-              className="map-spawn"
+              className={'map-spawn' + signSide(spawn)}
               style={{ left: `${spawn.x * 100}%`, top: `${spawn.y * 100}%` }}
-              aria-hidden
-            />
+            >
+              <b>Start</b>
+            </span>
           )}
         </div>
       </div>
 
-      {said && (
-        <p className="muted" role="status">
-          {said}
-        </p>
-      )}
+      {/* ⚠️ ALWAYS ON THE PAGE, EMPTY UNTIL THERE IS SOMETHING TO SAY, and it used to be put in
+          and taken out with the message. That cost nothing while everything a press could land
+          on was above it. On a phone the tool rows and the bar now come AFTER it (see "ON A PHONE
+          THE FIELD COMES SECOND" in index.css), so "Clear the zones" put its own answer in above
+          itself and was pushed down by a line and both of that line's margins, and the next
+          stamp on the field, which takes the line away, pulled every row back up. The stylesheet
+          holds one line of room for it there, and above 700px hides it while it is empty, so
+          the wide layout is what it was. */}
+      <p className="muted" role="status">
+        {said}
+      </p>
+      {/* ⚠️ BESIDE THE SENTENCE, NOT INSIDE IT. The line is a status, read out whole when it
+          changes, and it says what happened to the map; the door is what to do next. */}
+      {keptHere && <ExploreDoor key={keptTimes} map={keptHere} />}
       {/**
         ⚠️ THE ONES ALREADY KEPT, WITH A WAY OUT OF THEM. The store holds twelve and had no
         way to delete one or to fix one after keeping it — a cap with no door, and a typo in a
