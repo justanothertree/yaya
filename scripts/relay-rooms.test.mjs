@@ -63,6 +63,12 @@ const pairs = new Set()
 const pair = (a, b) => [a, b].sort().join('|')
 /** every round the relay sent to be saved: its room, its id, and who scored what */
 const saved = []
+/**
+ * While set, a save is answered only once this is called — so a case can stand in the gap where the
+ * relay is waiting on Supabase with a room nobody is in. `saving` counts the saves asked for.
+ */
+let holdSaves = null
+let saving = 0
 
 /**
  * What the relay asks Supabase, answered on loopback. `tok-<id>` is a session for the account
@@ -105,15 +111,20 @@ const standIn = createServer((req, res) => {
     if (path === '/rest/v1/rpc/run_due_scheduled_trades')
       return json(404, { code: 'PGRST202', message: 'stand-in: could not find the function' })
     if (path === '/rest/v1/rpc/finalize_round_rpc') {
-      saved.push({
-        room: body.p_room_id,
-        round: body.p_round_id,
-        scores: body.p_items.map((row) => ({ id: row.id, name: row.name, score: row.score })),
-      })
-      return json(
-        200,
-        body.p_items.map((row, i) => ({ ...row, place: i + 1, credited: true })),
-      )
+      saving++
+      const answer = () => {
+        saved.push({
+          room: body.p_room_id,
+          round: body.p_round_id,
+          scores: body.p_items.map((row) => ({ id: row.id, name: row.name, score: row.score })),
+        })
+        json(
+          200,
+          body.p_items.map((row, i) => ({ ...row, place: i + 1, credited: true })),
+        )
+      }
+      if (holdSaves) return void holdSaves.then(answer)
+      return answer()
     }
     json(404, { message: 'not in the stand-in' })
   })
@@ -170,6 +181,8 @@ afterEach(async () => {
   await reading(relayNow, (now) => now.open === 0 && same(now.rooms, NONE), 3000)
   pairs.clear()
   saved.length = 0
+  holdSaves = null
+  saving = 0
 })
 
 const name = (what) => `relay-rooms-${what}-${randomBytes(4).toString('hex')}`
@@ -530,6 +543,42 @@ describe('an empty room', () => {
     /* a round lives only in the room, so the room going is what would lose the score */
     expect(await until(() => saved.length > 0, 5000), 'the round was sent').toBe(true)
     expect(saved).toEqual([{ room, round, scores: [{ id: ann.id, name: 'Ann', score: 7 }] }])
+  })
+
+  /**
+   * ⚠️ WHILE ITS ROUND IS BEING SAVED (#536). The save is a round trip to Supabase, and #536 asked
+   * what happens to somebody who arrives in it. The answer on the real relay: there is no room to
+   * arrive in. The last player out starts the save and the room is removed AT ONCE, not when the
+   * save answers — so whoever comes next makes a new room, which the old round's answer neither
+   * removes nor reaches. server/lib/forgetRoom.mjs guards the one path that removes AFTER a save,
+   * which today never waits; this pins the gap the guard would matter in.
+   */
+  it('a newcomer while its round is being saved makes a new room, which the save leaves alone', async () => {
+    const room = name('saving')
+    const ann = await arrive(room, { create: true })
+    await say(
+      ann,
+      { type: 'name', name: 'Ann' },
+      { type: 'ready' },
+      { type: 'restart' },
+      { type: 'tick', score: 7 },
+    )
+    let free
+    holdSaves = new Promise((r) => (free = r))
+    await leave(ann)
+    expect(await until(() => saving === 1, 5000), 'the save is out').toBe(true)
+    /* inside the gap: gone already */
+    expect(await held()).toEqual(NONE)
+    expect(await knock(room)).toBe('room-not-found')
+    const bo = await arrive(room, { create: true })
+    expect(heard(bo, 'welcome').map((f) => f.visitor)).toEqual([0])
+    free()
+    expect(await until(() => saved.length === 1, 5000), 'the round was saved').toBe(true)
+    await caughtUp(bo)
+    expect(heard(bo, 'results')).toEqual([])
+    expect(await held()).toEqual({ ...NONE, snake: 1 })
+    const cy = await arrive(room)
+    expect(told(cy, 'presence')).toEqual([presence(2)])
   })
 
   /* no shipped client does this — NetClient opens a socket per room — but any socket may, and it

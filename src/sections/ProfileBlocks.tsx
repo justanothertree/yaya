@@ -57,6 +57,7 @@ import {
   type Tier,
 } from '../profile/look'
 import { SongBlock, VisualBlock } from '../profile/ProfileMusic'
+import { isBlockEmpty } from '../profile/blockEmpty'
 import {
   applyLookPreset,
   looksFromConfig,
@@ -1520,35 +1521,6 @@ function BannerPicker({
       </label>
     </div>
   )
-}
-
-/** A block with nothing in it yet, so the canvas can say so instead of drawing a blank card. */
-function isBlockEmpty(block: ProfileBlock): boolean {
-  const txt = typeof block.config.text === 'string' ? block.config.text.trim() : ''
-  /* ⚠️ A block kept on purpose is not unfinished, and telling its owner to "click to fill it
-     in" is the editor arguing with a decision they already made. */
-  if (blockKeepEmpty(block.config)) return false
-  if (block.block_type === 'bio' || block.block_type === 'free') return !txt
-  if (block.block_type === 'status') return !txt
-  /**
-   * ⚠️ songsFromConfig, NOT songFromConfig, AND THE DIFFERENCE EMPTIED A WHOLE PAGE. The
-   * singular reads `config.song` alone; the plural reads that AND the `songs` array a playlist
-   * is stored in. So every song block built as a playlist — which is what the picker makes now —
-   * answered "yes, empty" here.
-   *
-   * ⚠️ AND IT DOES NOT STOP AT ONE BLOCK. ProfileBlocksView filters to the blocks that will
-   * actually draw and then returns NULL when none are left, so on a page whose only visible
-   * block was a playlist the entire blocks area vanished — no grid, no tabs, no empty slot, just
-   * a profile with nothing on it. Found on the live site: a published page returning one public
-   * song block from the server and rendering none of it, reported as "not sure the profile is
-   * showing up right".
-   */
-  if (block.block_type === 'song') return !songsFromConfig(block.config).length
-  if (block.block_type === 'art')
-    return !(Array.isArray(block.config.art) && block.config.art.length)
-  if (block.block_type === 'pet')
-    return !(Array.isArray(block.config.pets) && block.config.pets.length)
-  return false
 }
 
 /**
@@ -3214,121 +3186,128 @@ export function ProfileBlocksEditor({
           </p>
         )}
         {/* ⚠️ Only worth offering once there is something to arrange. One block has no order. */}
-        {/* ⚠️ NAMED, not just arrows. "Undo" is a promise you have to take on trust; "Undo
+        {/**
+         * ⚠️ ONE ROW WITH A GAP, not inline buttons in a block. They used to sit straight after
+         * one another with no space at all, which a border hides between two buttons and nothing
+         * hides before the Page label: "Surprise me" ran into "Page" as if it were one control.
+         */}
+        <div className="profile-editor-tools">
+          {/* ⚠️ NAMED, not just arrows. "Undo" is a promise you have to take on trust; "Undo
             colour" is one you can check before you press it, which is the difference between
             being able to experiment and being willing to. */}
-        <button
-          className="btn btn-ghost"
-          onClick={stepBack}
-          disabled={!past.length}
-          title={past.length ? `Undo ${past[past.length - 1].label}` : 'Nothing to undo yet'}
-        >
-          ↶ Undo{past.length ? ` ${past[past.length - 1].label}` : ''}
-        </button>
-        {future.length > 0 && (
           <button
             className="btn btn-ghost"
-            onClick={stepForward}
-            title={`Redo ${future[future.length - 1].label}`}
+            onClick={stepBack}
+            disabled={!past.length}
+            title={past.length ? `Undo ${past[past.length - 1].label}` : 'Nothing to undo yet'}
           >
-            ↷ Redo
+            ↶ Undo{past.length ? ` ${past[past.length - 1].label}` : ''}
           </button>
-        )}
-        {!arranging && (
-          <button
-            className={'btn' + (starters ? ' is-on' : '')}
-            /* it opens the layouts, so expanded: an opener keeps its fill (see `.btn.is-on`) */
-            aria-expanded={starters}
-            onClick={() => setStarters((v) => !v)}
-            title={
-              blocks.length
-                ? 'Replace the page with a starting point — you can undo it'
-                : 'Fill the page with a starting point instead of building it up block by block'
-            }
-          >
-            ▦ {blocks.length ? 'Start over from a layout' : 'Start from a layout'}
-          </button>
-        )}
-        {/**
-         * ⚠️ WORTH OFFERING ONLY BECAUSE UNDO EXISTS. Seven shapes, five edges, thirteen tints,
-         * seven faces, eight patterns, five tilts and nine page shapes is a space nobody clicks
-         * their way through — and a button that changed all of it with no way back would be a
-         * button nobody dared press. It costs one keystroke to reject, which is what makes the
-         * space worth having at all.
-         */}
-        {!arranging && blocks.length > 0 && onPage && (
-          <button
-            className="btn"
-            title="Roll a whole look for the page — undo puts it back"
-            onClick={() => {
-              const rolled = surpriseMe(blocks.length)
-              /* ⚠️ One step for both halves: changePage records it, and setBlocks coalesces into
+          {future.length > 0 && (
+            <button
+              className="btn btn-ghost"
+              onClick={stepForward}
+              title={`Redo ${future[future.length - 1].label}`}
+            >
+              ↷ Redo
+            </button>
+          )}
+          {!arranging && (
+            <button
+              className={'btn' + (starters ? ' is-on' : '')}
+              /* it opens the layouts, so expanded: an opener keeps its fill (see `.btn.is-on`) */
+              aria-expanded={starters}
+              onClick={() => setStarters((v) => !v)}
+              title={
+                blocks.length
+                  ? 'Replace the page with a starting point — you can undo it'
+                  : 'Fill the page with a starting point instead of building it up block by block'
+              }
+            >
+              ▦ {blocks.length ? 'Start over from a layout' : 'Start from a layout'}
+            </button>
+          )}
+          {/**
+           * ⚠️ WORTH OFFERING ONLY BECAUSE UNDO EXISTS. Seven shapes, five edges, thirteen tints,
+           * seven faces, eight patterns, five tilts and nine page shapes is a space nobody clicks
+           * their way through — and a button that changed all of it with no way back would be a
+           * button nobody dared press. It costs one keystroke to reject, which is what makes the
+           * space worth having at all.
+           */}
+          {!arranging && blocks.length > 0 && onPage && (
+            <button
+              className="btn"
+              title="Roll a whole look for the page — undo puts it back"
+              onClick={() => {
+                const rolled = surpriseMe(blocks.length)
+                /* ⚠️ One step for both halves: changePage records it, and setBlocks coalesces into
                  that entry on the same label rather than filing a second. Two steps would mean
                  Undo had to be pressed twice to take back one press. */
-              changePage(rolled.page, 'the surprise')
-              setBlocks(
-                (all) =>
-                  all.map((b, i) => ({ ...b, config: { ...b.config, ...rolled.blocks[i] } })),
-                'the surprise',
-              )
-            }}
-          >
-            🎲 Surprise me
-          </button>
-        )}
-        {/**
-         * ⚠️ THE PAGE'S OWN SHAPE, and the only setting here that is not about one block. It
-         * lives in the head rather than in a block's inspector because there is no block it
-         * belongs to — putting it on whichever one happened to be selected would make it look
-         * like that block's setting and be found by nobody.
-         */}
-        {onPage && (
-          <span className="profile-pageshape">
-            <span className="muted">Page</span>
-            {PAGE_WIDTHS.map((w) => (
-              <button
-                key={w.id}
-                className={'btn' + (readPageStyle(page).width === w.id ? ' is-on' : '')}
-                aria-pressed={readPageStyle(page).width === w.id}
-                onClick={() =>
-                  changePage({ width: w.id, gap: readPageStyle(page).gap }, 'the page width')
-                }
-              >
-                {w.label}
-              </button>
-            ))}
-            {PAGE_GAPS.map((g) => (
-              <button
-                key={g.id}
-                className={'btn' + (readPageStyle(page).gap === g.id ? ' is-on' : '')}
-                aria-pressed={readPageStyle(page).gap === g.id}
-                onClick={() =>
-                  changePage({ width: readPageStyle(page).width, gap: g.id }, 'the spacing')
-                }
-              >
-                {g.label}
-              </button>
-            ))}
-          </span>
-        )}
-        {blocks.length > 1 && (
-          <button
-            className="btn"
-            /* "✓ Done arranging" / "⇅ Arrange" names what pressing does: an action, no pressed
+                changePage(rolled.page, 'the surprise')
+                setBlocks(
+                  (all) =>
+                    all.map((b, i) => ({ ...b, config: { ...b.config, ...rolled.blocks[i] } })),
+                  'the surprise',
+                )
+              }}
+            >
+              🎲 Surprise me
+            </button>
+          )}
+          {/**
+           * ⚠️ THE PAGE'S OWN SHAPE, and the only setting here that is not about one block. It
+           * lives in the head rather than in a block's inspector because there is no block it
+           * belongs to — putting it on whichever one happened to be selected would make it look
+           * like that block's setting and be found by nobody.
+           */}
+          {onPage && (
+            <span className="profile-pageshape">
+              <span className="muted">Page</span>
+              {PAGE_WIDTHS.map((w) => (
+                <button
+                  key={w.id}
+                  className={'btn' + (readPageStyle(page).width === w.id ? ' is-on' : '')}
+                  aria-pressed={readPageStyle(page).width === w.id}
+                  onClick={() =>
+                    changePage({ width: w.id, gap: readPageStyle(page).gap }, 'the page width')
+                  }
+                >
+                  {w.label}
+                </button>
+              ))}
+              {PAGE_GAPS.map((g) => (
+                <button
+                  key={g.id}
+                  className={'btn' + (readPageStyle(page).gap === g.id ? ' is-on' : '')}
+                  aria-pressed={readPageStyle(page).gap === g.id}
+                  onClick={() =>
+                    changePage({ width: readPageStyle(page).width, gap: g.id }, 'the spacing')
+                  }
+                >
+                  {g.label}
+                </button>
+              ))}
+            </span>
+          )}
+          {blocks.length > 1 && (
+            <button
+              className="btn"
+              /* "✓ Done arranging" / "⇅ Arrange" names what pressing does: an action, no pressed
                state and no `is-on` */
-            onClick={() => {
-              setArranging((v) => !v)
-              setLiftIdx(null)
-            }}
-            title={
-              arranging
-                ? 'Back to the real page, with everything in it'
-                : 'Shrink every block so the whole arrangement fits on one screen'
-            }
-          >
-            {arranging ? '✓ Done arranging' : '⇅ Arrange'}
-          </button>
-        )}
+              onClick={() => {
+                setArranging((v) => !v)
+                setLiftIdx(null)
+              }}
+              title={
+                arranging
+                  ? 'Back to the real page, with everything in it'
+                  : 'Shrink every block so the whole arrangement fits on one screen'
+              }
+            >
+              {arranging ? '✓ Done arranging' : '⇅ Arrange'}
+            </button>
+          )}
+        </div>
       </div>
 
       {/**

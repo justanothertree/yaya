@@ -1,7 +1,8 @@
-import { sharedCtx } from './context'
+import { resumeAudio, sharedCtx } from './context'
 import { hasLyrics } from './lyricLines'
 import {
   endPassAt,
+  fromElsewhere,
   loopLength,
   loopOrigin,
   loopState,
@@ -11,9 +12,11 @@ import {
   stopLoop,
   toggleMute,
 } from './looper'
+import { roomVisit } from './roomVisit'
 import { outputTap, wakeSynth } from './synth'
 import { takeBus } from './takeBus'
 import { toWav } from './wav'
+import { holdBench } from './workbench'
 
 /**
  * Every part of a song as its own file, the sung words among them. The whole mix as one file is
@@ -57,14 +60,30 @@ export function tapAll(ctx: AudioContext): GainNode {
   return sum
 }
 
+/** Let go of what `tapAll` made. ⚠️ From the sources: disconnecting `sum` frees only its own output,
+    and each bounce and export left one more node hanging off the takes' bus for the visit. */
+export function untap(sum: GainNode) {
+  for (const from of [outputTap(), takeBus()])
+    try {
+      from?.disconnect(sum)
+    } catch {
+      /* the synth was closed under it and is a new one now */
+    }
+}
+
 /**
- * Record whatever is sounding for `seconds`.
+ * Record whatever is sounding for `seconds`, or until `signal` says to stop.
  *
  * ScriptProcessorNode is deprecated and is still the right tool, for the reasons recordDebug
  * gives: three lines, supported everywhere, and its own latency does not matter because the
  * samples are being kept rather than played.
  */
-function capture(ctx: AudioContext, from: AudioNode, seconds: number): Promise<Float32Array> {
+function capture(
+  ctx: AudioContext,
+  from: AudioNode,
+  seconds: number,
+  signal?: AbortSignal,
+): Promise<Float32Array> {
   const node = ctx.createScriptProcessor(4096, 1, 1)
   const bits: Float32Array[] = []
   node.onaudioprocess = (e) => bits.push(new Float32Array(e.inputBuffer.getChannelData(0)))
@@ -75,29 +94,43 @@ function capture(ctx: AudioContext, from: AudioNode, seconds: number): Promise<F
   quiet.gain.value = 0
   node.connect(quiet).connect(ctx.destination)
 
+  /* ⚠️ BY THE AUDIO CLOCK, NOT THE WALL'S (22 Dec 2026). A phone call, Siri or a sleeping screen
+     stops the audio clock and the song with it, and a timer goes on counting: measured, one second
+     stopped inside a two-second part gave a file of 1.1 seconds with nothing to say it was short.
+     So it waits for the song to have been played, and asks for the clock back while it is stopped,
+     because nobody is pressing anything during a bounce that would. */
+  const until = ctx.currentTime + seconds + 0.12
   return new Promise((done) => {
-    window.setTimeout(
-      () => {
-        try {
-          from.disconnect(node)
-          node.disconnect()
-          quiet.disconnect()
-        } catch {
-          /* already torn down */
-        }
-        node.onaudioprocess = null
-        let n = 0
-        for (const b of bits) n += b.length
-        const all = new Float32Array(n)
-        let at = 0
-        for (const b of bits) {
-          all.set(b, at)
-          at += b.length
-        }
-        done(all)
-      },
-      seconds * 1000 + 120,
-    )
+    let timer = 0
+    const wait = () => {
+      const left = until - ctx.currentTime
+      if (left <= 0) return finish()
+      if (ctx.state !== 'running') resumeAudio()
+      timer = window.setTimeout(wait, Math.min(250, left * 1000 + 5))
+    }
+    const finish = () => {
+      window.clearTimeout(timer)
+      signal?.removeEventListener('abort', finish)
+      try {
+        from.disconnect(node)
+        node.disconnect()
+        quiet.disconnect()
+      } catch {
+        /* already torn down */
+      }
+      node.onaudioprocess = null
+      let n = 0
+      for (const b of bits) n += b.length
+      const all = new Float32Array(n)
+      let at = 0
+      for (const b of bits) {
+        all.set(b, at)
+        at += b.length
+      }
+      done(all)
+    }
+    signal?.addEventListener('abort', finish)
+    wait()
   })
 }
 
@@ -121,10 +154,14 @@ export type SingLap = (top: number) => (() => void) | null
  * ⚠️ AND EVERYTHING IS PUT BACK, including when it fails. What is muted is a thing the person
  * set up; a bounce that leaves their song soloed on the last part is a bounce that broke the
  * song to export it.
+ *
+ * ⚠️ LEAVING THE ROOM STOPS IT, through `signal`, and the song is not started again behind you —
+ * see roomVisit.ts. It used to go on through every remaining part over whatever page came next.
  */
 export async function bounceStems(
   say?: (p: StemProgress) => void,
   sing?: SingLap,
+  signal?: AbortSignal,
 ): Promise<Stem[]> {
   const st = loopState()
   const parts: { id: string; kind: 'layer' | 'take' | 'voice'; name: string }[] = [
@@ -160,15 +197,19 @@ export async function bounceStems(
         : (loopState().takes.find((t) => t.id === id)?.muted ?? false)
   const setMuted = (id: string, kind: 'layer' | 'take' | 'voice', want: boolean) => {
     if (kind === 'voice' || isMuted(id, kind) === want) return
-    if (kind === 'layer') toggleMute(id)
-    else muteTake(id)
+    /* ⚠️ NOT AN EDIT ANYBODY CAN UNDO. Each solo was a step, so after a bounce ↶ muted parts one by
+       one, and a long one pushed the real edits off the end of the history */
+    fromElsewhere(() => (kind === 'layer' ? toggleMute(id) : muteTake(id)))
   }
 
+  const visit = roomVisit()
+  const release = holdBench()
+  let sum: GainNode | null = null
   const out: Stem[] = []
   try {
     stopLoop()
     if (wasMetronome) setMetronome(false)
-    const sum = tapAll(ctx)
+    sum = tapAll(ctx)
 
     for (let i = 0; i < parts.length; i++) {
       const me = parts[i]
@@ -183,9 +224,10 @@ export async function bounceStems(
          beat used to be in it — see endPassAt */
       endPassAt(loopOrigin() + len)
       const hush = me.kind === 'voice' ? sing!(loopOrigin()) : null
-      const samples = await capture(ctx, sum, len)
+      const samples = await capture(ctx, sum, len, signal)
       hush?.()
       stopLoop()
+      if (signal?.aborted) return []
       out.push({
         name: `${safe(me.name)}.wav`,
         blob: toWav(samples, ctx.sampleRate),
@@ -196,9 +238,11 @@ export async function bounceStems(
   } finally {
     for (const p of parts)
       setMuted(p.id, p.kind, p.kind === 'layer' ? mutedLayers.has(p.id) : mutedTakes.has(p.id))
+    release()
+    if (sum) untap(sum)
     if (wasMetronome) setMetronome(true)
     stopLoop()
-    if (wasPlaying) startLoop()
+    if (wasPlaying && visit === roomVisit()) startLoop()
   }
   return out
 }

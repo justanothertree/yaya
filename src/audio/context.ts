@@ -95,8 +95,14 @@ export function broadcastBus(): GainNode {
   return bus
 }
 
-/** A gesture happened — unblock audio. Safe to call as often as you like. */
+/**
+ * A gesture happened — unblock audio. Safe to call as often as you like.
+ *
+ * ⚠️ NOT ONLY FROM `suspended`. Safari on an iPhone has a third resting state, `interrupted`, for a
+ * phone call, Siri or the screen locking, and a context left in it is just as silent. Asking for
+ * `suspended` alone meant no press could bring the sound back without a reload.
+ */
 export function resumeAudio() {
   const c = ctx
-  if (c && c.state === 'suspended') void c.resume().catch(() => {})
+  if (c && c.state !== 'running' && c.state !== 'closed') void c.resume().catch(() => {})
 }

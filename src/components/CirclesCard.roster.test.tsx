@@ -190,3 +190,35 @@ describe('a circle edited on Account', () => {
     ])
   })
 })
+
+/**
+ * A circle's name is any 40 characters, and none of them has to be a space.
+ *
+ * ⚠️ `minWidth: 0` WAS ALREADY ON THE NAME AND DID NOT HOLD IT: that lets the name shrink inside
+ * its row, while the row's own least width still came from the unbreakable name — and the page's
+ * one column is sized from that. `overflow-wrap: anywhere` is what lowers it. The confirm button
+ * repeats the name, so it needs the same. happy-dom lays nothing out: the rule is asked here, and
+ * the width is the Browser pane's question at 320px.
+ */
+describe('a circle with a long name and no spaces', () => {
+  const LONG = 'TheWholeExtendedFamilyAndTheNeighbours40'
+
+  it('lets the name break, rather than widen the page', async () => {
+    expect(LONG).toHaveLength(40)
+    answers.my_visibility_circles = [ok([{ ...NEAR, name: LONG }])]
+    render(<CirclesCard />)
+    await settle()
+    expect(screen.getByText(LONG).style.overflowWrap).toBe('anywhere')
+    /* and a floor in pixels: without one the name is what gives way to Rename and Delete */
+    expect(screen.getByText(LONG).style.minWidth).toBe('80px')
+  })
+
+  it('and the button that repeats it to confirm a delete', async () => {
+    answers.my_visibility_circles = [ok([{ ...NEAR, name: LONG }])]
+    render(<CirclesCard />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    const confirm = screen.getByRole('button', { name: `Delete “${LONG}”` })
+    expect(confirm.style.overflowWrap).toBe('anywhere')
+  })
+})

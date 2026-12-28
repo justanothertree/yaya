@@ -21,11 +21,12 @@ import {
   readWaveformAll,
   binCountAll,
   fftSizeAll,
-  countsAsPlaying,
   subscribeTaps,
   type TapId,
 } from '../audio/audioTap'
-import { localMicOn, monitorOn, setMonitor, startLocalMic, stopLocalMic } from '../audio/localMic'
+import { vizFloat } from '../audio/floatingViz'
+import { usePlayingTaps } from '../audio/usePlayingTaps'
+import { monitorOn, setMonitor, startLocalMic, stopLocalMic } from '../audio/localMic'
 import { stageDoors } from '../audio/stageDoors'
 import { playCallSound } from '../voice/ringtone'
 import {
@@ -39,6 +40,7 @@ import {
   type VisualId,
 } from '../audio/visualModes'
 import { makeFeatureReader } from '../audio/audioFeatures'
+import { CLEAN_MODES, EFFECTS_OFF, readKept, writeKept } from '../audio/cleanLook'
 import {
   PALETTES,
   morphLabel,
@@ -100,6 +102,19 @@ import { announceVizPrefs } from '../profile/audioBackdrop'
 
 const MODE_KEY = 'viz_mode_v1'
 const SRC_KEY = 'viz_src_v1'
+/**
+ * What is watched beside the keys: the Instrument room's own panel, and the window popped out of
+ * it. Its default is the Instrument, not All.
+ *
+ * ⚠️ A KEY OF ITS OWN, because one key for every Visualiser is how the panel came to open on
+ * Ringtone (Gemini's playtest, 22 Dec 2026). Pressing 🔔 Ringtone on the Visualiser's page once
+ * was a choice there and a flat picture here on every visit after, with the keys drawing nothing.
+ *
+ * ⚠️ AND ONLY A PRESS IN THE SOUND SOURCE ROW IS WRITTEN DOWN (`choose`), never the default. The
+ * page's key is written as it opens, so a stored All there cannot be told from a picked one, and
+ * a new default behind it would have reached nobody who had ever opened a Visualiser.
+ */
+const SRC_KEYS_KEY = 'viz_src_inst_v1'
 const GAIN_KEY = 'viz_gain_v1'
 const PANEL_KEY = 'viz_panel_v1'
 const MIRROR_KEY = 'viz_mirror_v1'
@@ -273,14 +288,36 @@ function VolumeRow({ c, label }: { c: Channel; label: string }) {
  * trying to work the picture itself. On its own page the gesture is what every video player has
  * trained people to try; in a panel beside a keyboard it is a surprise attached to an ordinary
  * click, and there is a ⛶ button an arm's length away either way.
+ *
+ * `besideKeys` — watching the Instrument unless told otherwise, and remembering that apart from
+ * the page's own choice. The room's panel, and the window popped out of it. Fixed for as long as
+ * this is mounted.
+ *
+ * `startOn` — what the panel was watching when that window was popped out of it, which may be a
+ * track or a shared tab nobody chose in the Sound source row and so nothing has written down.
  */
-export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {}) {
+export function AudioVisualizer({
+  embedded = false,
+  besideKeys = embedded,
+  startOn = null,
+}: { embedded?: boolean; besideKeys?: boolean; startOn?: string | null } = {}) {
   const host = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
 
   const [mode, setMode] = useState<VisualId>(() => readStored(MODE_KEY, VISUAL_IDS, 'bars'))
-  const [src, setSrc] = useState<SrcChoice>(() => readStored(SRC_KEY, TAP_IDS, ALL))
+  const [src, setSrc] = useState<SrcChoice>(() =>
+    besideKeys
+      ? (TAP_IDS.find((t) => t === startOn) ??
+        readStored<SrcChoice>(SRC_KEYS_KEY, TAP_IDS, 'instrument'))
+      : readStored(SRC_KEY, TAP_IDS, ALL),
+  )
+  /* the panel says what it is watching for as long as it is here, for a pop-out to open on */
+  useEffect(() => {
+    if (!embedded) return
+    vizFloat.panelWatches(src)
+    return () => vizFloat.panelWatches(null)
+  }, [embedded, src])
   const [gain, setGain] = useState(() => {
     const v = Number(localStorage.getItem(GAIN_KEY))
     return Number.isFinite(v) && v >= 0.5 && v <= 4 ? v : 1.5
@@ -293,12 +330,18 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
    * that never lands there is a setting the background can never follow. A stored value wins over
    * the mode's default, or picking a mode would silently undo a choice you had made by hand.
    */
+  /* while clean is on, your own mirror and trails wait here and the usual keys hold what is shown */
+  const [kept] = useState(() => readKept(MIRRORS.map(([n]) => n)))
+  const [clean, setClean] = useState(kept !== null)
   const [trail, setTrail] = useState(
     () =>
-      storedNumber(TRAIL_KEY, 0, 0.97) ?? defaultTrail(readStored(MODE_KEY, VISUAL_IDS, 'bars')),
+      kept?.trail ??
+      storedNumber(TRAIL_KEY, 0, 0.97) ??
+      defaultTrail(readStored(MODE_KEY, VISUAL_IDS, 'bars')),
   )
   const [palette, setPalette] = useState(() => readStored(PALETTE_KEY, PALETTE_IDS, 'theme'))
   const [mirror, setMirror] = useState(() => {
+    if (kept) return kept.mirror
     const v = Number(localStorage.getItem(MIRROR_KEY))
     return MIRRORS.some(([n]) => n === v) ? v : 1
   })
@@ -514,7 +557,10 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
      filter a list of twenty-seven every frame to find out where it is */
   const morphTour = useMemo(() => morphOrder(morphPick), [morphPick])
   /* the swatches change job while the tour runs — one flag, read in three places */
-  const touring = morph > 0
+  const touring = morph > 0 && !clean
+  /* what the picture is drawn with: your own two, or none of either while clean is on */
+  const mirrorShown = clean ? 1 : mirror
+  const trailShown = clean ? defaultTrail(mode) : trail
   const [tab, setTab] = useState<VizTab>(() => readStored(TAB_KEY, TAB_IDS, 'modes'))
   /* ⚠️ `useId`, not a written-in name: this component draws in three places — its own section, a
      pinned canvas window and a profile block — and two of those can be on screen at once, which
@@ -546,7 +592,9 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
   const readSettings = useCallback(
     () => ({
       mode,
-      src,
+      /* ⚠️ "the Instrument" beside the keys goes out as All, which has it in: whoever follows this
+         window, or loads the look on the Visualiser's page, may have no Instrument to watch */
+      src: besideKeys && src === 'instrument' ? ALL : src,
       gain,
       mirror,
       trail,
@@ -580,10 +628,13 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
        * window, their picture, which is exactly what the visualiser already does with audio.
        */
       artStyle,
+      clean,
     }),
     [
       mode,
+      clean,
       src,
+      besideKeys,
       gain,
       mirror,
       trail,
@@ -614,6 +665,8 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
     // peer cannot put this window into a state it has no controls for
     if (typeof v.mode === 'string' && VISUAL_IDS.includes(v.mode as VisualId))
       setMode(v.mode as VisualId)
+    /* a look saved before clean existed was never clean, so absent is off */
+    setClean(v.clean === true)
     if (v.artStyle === 'swarm' || v.artStyle === 'totem' || v.artStyle === 'bars')
       setArtStyle(v.artStyle)
     if (typeof v.src === 'string' && TAP_IDS.includes(v.src as SrcChoice))
@@ -688,13 +741,13 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
     stamp,
     stamp,
     artStyle,
+    clean,
     sharingViz,
     pushViz,
   ])
   // a canvas window sizes itself; see the note on the wrapper's class below
   const { inWindow } = useContext(InCanvasWindow)
   const [micBusy, setMicBusy] = useState(false)
-  const [micOn, setMicOn] = useState(localMicOn)
   const [micDenied, setMicDenied] = useState(false)
   // ⚠️ Never restored from storage: a playback-of-your-own-mic setting that came back on by
   // itself would greet somebody with feedback on load.
@@ -760,6 +813,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
     anchor,
     shake,
     split,
+    ...(clean ? EFFECTS_OFF : null),
   }
 
   const ptr = useRef({
@@ -786,17 +840,26 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
    * `countsAsPlaying`), so counting it made the stage full from the first click onwards. Every
    * "is anything on" in this room asks this list, the chosen source's included.
    *
-   * ⚠️ NOT A LEVEL, so two things it gets wrong are known. The instrument's tap stays from the
-   * first note played anywhere until the Instrument room unmounts, so after a note on the home
-   * page this stage reads as playing over silence (see `countsAsPlaying`). And a ring is never
-   * seen: with the ringtone chosen, the stage says nothing is playing on it even while it rings,
-   * as its chip in the tray does — and with All chosen, which mixes the ring bus in, the picture
-   * moves with a ring while the stage says nothing is playing and offers its ways out. That one is the price of the alternative, which was the stage
-   * changing its mind mid-press: on a cold load the press that registered the ring took Open a
-   * track away before its click arrived, with the ringtone chosen as much as with All.
+   * ⚠️ THE INSTRUMENT IS LISTENED TO, because its tap stays from the first note played anywhere
+   * until the Instrument room unmounts; see `usePlayingTaps`. In that room's own panel the first
+   * sound settles it for the visit, or the line and the controls would come and go in every rest.
+   *
+   * ⚠️ THE OTHERS ARE NOT A LEVEL, so a ring is never seen: with the ringtone chosen, the stage
+   * says nothing is playing on it even while it rings, as its chip in the tray does — and with All
+   * chosen, which mixes the ring bus in, the picture moves with a ring while the stage says
+   * nothing is playing and offers its ways out. That one is the price of the alternative, which
+   * was the stage changing its mind mid-press: on a cold load the press that registered the ring
+   * took Open a track away before its click arrived, with the ringtone chosen as much as with All.
    */
-  const playing = liveSet.filter(countsAsPlaying)
-  const micLive = liveSet.includes('mic') || liveSet.includes('local')
+  const playing = usePlayingTaps(embedded ? Infinity : undefined)
+  /**
+   * The microphone this page opened. ⚠️ ASKED OF THE TAPS, NEVER REMEMBERED. The panel and the window
+   * popped out of it swap in one go: the one arriving is drawn before the one leaving lets go of the
+   * microphone (the release below), so a copy taken as it arrived said On about one that was off, and
+   * My mic, which does nothing while it is on, was dead until somebody found ⏹ Stop mic.
+   */
+  const micOn = liveSet.includes('local')
+  const micLive = liveSet.includes('mic') || micOn
   /**
    * Is the chosen source silent? Read twice: once by the hint that says so, and once by the idle
    * watcher below, which must not tidy the controls away over a canvas with nothing on it. The
@@ -814,9 +877,9 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
   useEffect(() => {
     try {
       localStorage.setItem(MODE_KEY, mode)
-      localStorage.setItem(SRC_KEY, src)
+      if (!besideKeys) localStorage.setItem(SRC_KEY, src)
       localStorage.setItem(GAIN_KEY, String(gain))
-      localStorage.setItem(MIRROR_KEY, String(mirror))
+      localStorage.setItem(MIRROR_KEY, String(mirrorShown))
       localStorage.setItem(PALETTE_KEY, palette)
       localStorage.setItem(ZOOM_KEY, String(zoom))
       localStorage.setItem(DEPTH_KEY, String(depth))
@@ -840,7 +903,8 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
       localStorage.setItem(STAMP_KEY, String(stamp))
       localStorage.setItem(MORPH_KEY, String(morph))
       localStorage.setItem(MORPH_PICK_KEY, JSON.stringify(morphPick))
-      localStorage.setItem(TRAIL_KEY, String(trail))
+      localStorage.setItem(TRAIL_KEY, String(trailShown))
+      writeKept(clean ? { mirror, trail } : null)
       localStorage.setItem(PANEL_KEY, panel ? '1' : '0')
     } catch {
       /* private mode — the choices still hold for this visit */
@@ -850,9 +914,13 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
   }, [
     mode,
     src,
+    besideKeys,
     gain,
+    clean,
     mirror,
+    mirrorShown,
     trail,
+    trailShown,
     palette,
     sway,
     swayOn,
@@ -899,10 +967,17 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
    * ⚠️ Ignored while a control has focus, or pressing H after clicking a slider would toggle
    * the panel out from under the thing you were adjusting. Bare keys, no modifiers, for the
    * reason the instrument's layout documents.
+   *
+   * ⚠️ AND NOT WHILE THE INSTRUMENT IS ON THE PAGE, WHERE A LETTER IS A NOTE (22 Dec 2026). The room
+   * draws this panel beside its keys, and the pop-out floats over them. H is the G♯ in the lower
+   * row, so playing it folded the controls away and back; F sits between two black keys and plays
+   * nothing, so a slip between them threw the room into fullscreen in the middle of a phrase. Both
+   * are buttons here as well. Asked at the press, because the pop-out outlives the room.
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (document.querySelector('.inst-keys')) return
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
       if (e.key === 'h' || e.key === 'H') setPanel((v) => !v)
@@ -1421,7 +1496,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
        * look identical on a dark page and leave an opaque slab on a light one.
        */
       if (!owns) {
-        const fade = 1 - Math.max(0, Math.min(0.97, trail))
+        const fade = 1 - Math.max(0, Math.min(0.97, trailShown))
         ctx.globalCompositeOperation = 'destination-out'
         ctx.fillStyle = `rgba(0,0,0,${fade})`
         // ⚠️ vw/vh, not w/h. This runs under the zoom transform, so a rect of w would only
@@ -1610,8 +1685,8 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
        * that was there before. Making it truly seamless means "3" drawing six wedges, which is a
        * different picture and somebody's decision rather than a fix.
        */
-      if (mirror > 1) {
-        const wedge = (Math.PI * 2) / mirror
+      if (mirrorShown > 1) {
+        const wedge = (Math.PI * 2) / mirrorShown
         const rx = seen.x - vw / 2
         const ry = seen.y - vh / 2
         const k = Math.round(Math.atan2(ry, rx) / wedge)
@@ -1620,7 +1695,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
         /* ⚠️ the parity of the WEDGE the compositor will draw, not of the raw sector count. They
            differ once k wraps past the last wedge, and with an odd mirror count that disagreement
            is a whole-sector jump — caught by sweeping the angle and watching for one. */
-        const i = ((k % mirror) + mirror) % mirror
+        const i = ((k % mirrorShown) + mirrorShown) % mirrorShown
         const flip = i % 2 !== 0 ? -1 : 1
         const cx2 = seen.clickX - vw / 2
         const cy2 = seen.clickY - vh / 2
@@ -1729,7 +1804,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
        * With the mirror off this is `buf` and nothing extra happens at all.
        */
       const source = (() => {
-        if (mirror <= 1) return buf
+        if (mirrorShown <= 1) return buf
         if (mir.width !== buf.width || mir.height !== buf.height) {
           mir.width = buf.width
           mir.height = buf.height
@@ -1741,9 +1816,9 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
         mctx.scale(dpr, dpr)
         const cx = w / 2
         const cy = h / 2
-        const seg = (Math.PI * 2) / mirror
+        const seg = (Math.PI * 2) / mirrorShown
         const reach = Math.hypot(w, h)
-        for (let i = 0; i < mirror; i++) {
+        for (let i = 0; i < mirrorShown; i++) {
           mctx.save()
           mctx.translate(cx, cy)
           /* this wedge's angle, then the flip that makes it a MIRROR of its neighbour rather
@@ -2122,13 +2197,33 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
        `embedded` -- so this costs nothing today. What it buys is that the double-tap-to-
        fullscreen gesture cannot be left switched the wrong way by a prop change nobody
        expected, which is a thing no screen would show. */
-  }, [mode, src, gain, reduced, trail, mirror, palette, embedded])
+  }, [mode, src, gain, reduced, trailShown, mirrorShown, palette, embedded])
 
   const pickMode = (id: VisualId) => {
+    setClean(false)
     setMode(id)
     // each mode's own default, because the right amount of trail is a property of the drawing —
     // and it stays a dial, so this is a starting point rather than a decision
     setTrail(defaultTrail(id))
+  }
+
+  /** One of the clean looks. It leaves every slider where it is — see cleanLook.ts. */
+  const pickClean = (id: VisualId) => {
+    setClean(true)
+    setMode(id)
+  }
+
+  /**
+   * ⚠️ MOVING AN EFFECT IS ASKING FOR IT, so it ends clean — otherwise every slider on two tabs
+   * moves and nothing happens. Read from the press and not from the values, because a shared
+   * visualiser changes the values too, and being sent a clean look must not undo it. Rows marked
+   * `data-keeps-clean` are colour, brightness and zoom, which a clean picture obeys.
+   */
+  const onEffectTouched = (e: { target: EventTarget }) => {
+    if (!clean || (tab !== 'look' && tab !== 'motion')) return
+    const t = e.target
+    if (!(t instanceof Element) || t.closest('[data-keeps-clean]')) return
+    if (t.closest('button, input, select')) setClean(false)
   }
 
   // the key handler is bound once, so it reaches the current goFull through a ref
@@ -2190,10 +2285,26 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
   const askForMic = async () => {
     if (micBusy || micOn) return
     setMicBusy(true)
+    /* the last one's "Hear myself" went with it, whoever closed it */
+    setHearing(monitorOn())
     const ok = await startLocalMic()
     setMicBusy(false)
-    setMicOn(ok)
     setMicDenied(!ok)
+  }
+
+  /**
+   * A press in the Sound source row. Beside the keys it is the one thing that is remembered: a
+   * track opened there, the 🔔 test and a look loaded change what is watched until the panel is
+   * next closed. On the page every change is, by the effect above, as it always was.
+   */
+  const choose = (s: SrcChoice) => {
+    setSrc(s)
+    if (!besideKeys) return
+    try {
+      localStorage.setItem(SRC_KEYS_KEY, s)
+    } catch {
+      /* private mode: the choice still holds until this closes */
+    }
   }
 
   /**
@@ -2202,8 +2313,8 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
    * so the browser's permission prompt, "Asking…", the refusal and the file picker's one hidden
    * input are the same ones whichever of the two was pressed.
    */
-  const pickMic = () => {
-    setSrc('mic')
+  const pickMic = (watch: (s: SrcChoice) => void) => {
+    watch('mic')
     // picking the microphone is what turns the microphone on
     if (!micLive) void askForMic()
   }
@@ -2247,9 +2358,15 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
           : src === 'ring'
             ? ' Try the ringtone below.'
             : src === 'music'
-              ? ' Drop a track anywhere on this page.'
+              ? doors.length
+                ? null
+                : ' Drop a track anywhere on this page.'
               : src === 'instrument'
-                ? ' Open the Instrument page and play something.'
+                ? embedded
+                  ? ' Play a key.'
+                  : besideKeys
+                    ? ' Play something there.'
+                    : ' Open the Instrument page and play something.'
                 : ' Join a call and it will appear here.'}
     </>
   )
@@ -2301,7 +2418,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
            * cannot be used without a mouse — which on this particular one would be an odd thing
            * to ship, since the whole point is standing in for a pointer.
            */}
-          {anchor && showAnchor && (
+          {anchor && showAnchor && !clean && (
             <div
               className="viz-anchor"
               style={{ left: `${anchor.x * 100}%`, top: `${anchor.y * 100}%` }}
@@ -2330,11 +2447,36 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                 )
               }}
               onPointerDown={(e) => {
+                /**
+                 * ⚠️ THE SAME THREE RULES AS THE POP-OUT WINDOW (VizFloat), found the same way on
+                 * 22 Dec 2026: after a right-click, whose menu takes the pointerup with it, the
+                 * pin followed a mouse with no button down. Measured: from the middle of the
+                 * picture to wherever the mouse next crossed it. The main button only for a
+                 * mouse, one pointer, and a move with nothing held is a release that went
+                 * somewhere else.
+                 */
+                if (e.pointerType === 'mouse' && e.button !== 0) return
                 e.preventDefault()
                 e.stopPropagation()
                 const el = e.currentTarget
-                el.setPointerCapture(e.pointerId)
-                const move = (ev: PointerEvent) => {
+                const id = e.pointerId
+                /* allowed to fail: without it the pin still moves under the pointer, and a throw
+                   here used to stop the listeners below being added at all */
+                try {
+                  el.setPointerCapture(id)
+                } catch {
+                  /* not a pointer the browser will capture */
+                }
+                function up(ev: PointerEvent) {
+                  if (ev.pointerId !== id) return
+                  el.removeEventListener('pointermove', move)
+                  el.removeEventListener('pointerup', up)
+                  el.removeEventListener('pointercancel', up)
+                  el.removeEventListener('lostpointercapture', up)
+                }
+                function move(ev: PointerEvent) {
+                  if (ev.pointerId !== id) return
+                  if (ev.buttons === 0) return up(ev)
                   const box = host.current
                   if (!box) return
                   const r = box.getBoundingClientRect()
@@ -2344,14 +2486,10 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                     y: Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)),
                   })
                 }
-                const up = () => {
-                  el.removeEventListener('pointermove', move)
-                  el.removeEventListener('pointerup', up)
-                  el.removeEventListener('pointercancel', up)
-                }
                 el.addEventListener('pointermove', move)
                 el.addEventListener('pointerup', up)
                 el.addEventListener('pointercancel', up)
+                el.addEventListener('lostpointercapture', up)
               }}
             />
           )}
@@ -2379,7 +2517,9 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                  splits them exactly this way. Found by scripts/mobile-audit.js, which reported
                  both of these in every room the visualiser floats over. */
               aria-label={showPanel ? 'Hide the controls' : 'Show the controls'}
-              title={showPanel ? 'Hide the controls (H)' : 'Show the controls (H)'}
+              title={
+                (showPanel ? 'Hide the controls' : 'Show the controls') + (embedded ? '' : ' (H)')
+              }
             >
               {showPanel ? '▴' : '▾'}
             </button>
@@ -2387,7 +2527,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               className="btn viz-icon"
               onClick={goFull}
               aria-label={full ? 'Leave fullscreen' : 'Fullscreen'}
-              title={full ? 'Leave fullscreen (F)' : 'Fullscreen (F)'}
+              title={(full ? 'Leave fullscreen' : 'Fullscreen') + (embedded ? '' : ' (F)')}
             >
               {full ? '⤡' : '⛶'}
             </button>
@@ -2422,7 +2562,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                 <button className="btn" onClick={openTrack}>
                   🎵 Open a track
                 </button>
-                <button className="btn" disabled={micBusy} onClick={pickMic}>
+                <button className="btn" disabled={micBusy} onClick={() => pickMic(setSrc)}>
                   {micBusy ? 'Asking…' : '🎤 My mic'}
                 </button>
                 {/* a link, like every other door between rooms: it goes where its words say */}
@@ -2434,6 +2574,23 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               </div>
             </div>
           )}
+
+          {/* ⚠️ INSIDE THE SURFACE TOO (22 Dec 2026). Against the stage these sat on the last row of
+              modes in the tray wherever the tray is under the picture, which is always beside the
+              Instrument. */}
+          {reduced && (
+            <p className="viz-still muted">
+              Paused — animations are off. Turn Reduce motion off in the ⚙ menu to watch it move.
+              {stillErr && ` ${stillErr}`}
+            </p>
+          )}
+          {!reduced && nothingOn && doors.length === 0 && (
+            <p className="viz-still muted">
+              {stillSays}
+              {stillErr && ` ${stillErr}`}
+            </p>
+          )}
+          {!reduced && !nothingOn && stillErr && <p className="viz-still muted">{stillErr}</p>}
         </div>
 
         {/* ⚠️ OUT HERE, NOT IN THE 🔊 SOUND TAB WHERE ITS BUTTON IS. The picker is opened by
@@ -2451,20 +2608,6 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
             e.target.value = ''
           }}
         />
-
-        {reduced && (
-          <p className="viz-still muted">
-            Paused — animations are off. Turn Reduce motion off in the ⚙ menu to watch it move.
-            {stillErr && ` ${stillErr}`}
-          </p>
-        )}
-        {!reduced && nothingOn && doors.length === 0 && (
-          <p className="viz-still muted">
-            {stillSays}
-            {stillErr && ` ${stillErr}`}
-          </p>
-        )}
-        {!reduced && !nothingOn && stillErr && <p className="viz-still muted">{stillErr}</p>}
 
         {/* Floating over the picture rather than below it, so hiding the panel gives the visuals
             the whole pane instead of leaving a gap where the controls were. */}
@@ -2514,7 +2657,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                   setDucked(false)
                   setPanel(false)
                 }}
-                title="Hide the controls (H)"
+                title={'Hide the controls' + (embedded ? '' : ' (H)')}
                 aria-label="Hide the controls"
               >
                 ⬇
@@ -2561,7 +2704,12 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                   const hit = presets.find((x) => x.id === e.target.value)
                   setChosen(e.target.value)
                   if (hit) {
-                    applySettings(hit.s)
+                    /* ⚠️ A LOOK THAT SAYS ALL LEAVES THE KEYS WATCHED. It is what a look says when
+                       nobody chose a source, and what one kept beside the keys says for the
+                       Instrument (readSettings), so loading one for its colours took the panel off
+                       what it is here for */
+                    const stay = besideKeys && src === 'instrument' && hit.s.src === ALL
+                    applySettings(stay ? { ...hit.s, src } : hit.s)
                     /* so Save overwrites the one you just loaded rather than making a twin */
                     setPresetName(hit.name)
                   }
@@ -2632,14 +2780,40 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               id={panelId}
               role="tabpanel"
               aria-labelledby={`${tabsId}-${tabAt}`}
+              onChangeCapture={onEffectTouched}
+              onClickCapture={(e) => {
+                /* a button only: a press on a slider's label or track that moves nothing is not one */
+                if (e.target instanceof Element && e.target.closest('button')) onEffectTouched(e)
+              }}
             >
+              {clean && (tab === 'look' || tab === 'motion') && (
+                <p className="muted viz-note">
+                  Clean is on, so effects are off. Change one to use it.
+                </p>
+              )}
+              {tab === 'modes' && (
+                <div className="viz-row viz-row-wide viz-clean" role="group" aria-label="Clean">
+                  <span className="muted viz-tool-label">Clean</span>
+                  {VISUALS.filter(([id]) => CLEAN_MODES.includes(id)).map(([id, icon, label]) => (
+                    <button
+                      key={id}
+                      className={'btn' + (clean && mode === id ? ' is-on' : ' btn-ghost')}
+                      aria-pressed={clean && mode === id}
+                      onClick={() => pickClean(id)}
+                      title={`${label} with every effect off. Your settings are kept`}
+                    >
+                      <span aria-hidden>{icon}</span> {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               {tab === 'modes' && (
                 <div className="viz-modes" role="group" aria-label="Visual style">
                   {VISUALS.map(([id, icon, label]) => (
                     <button
                       key={id}
-                      className={'fx-style-btn' + (mode === id ? ' is-on' : '')}
-                      aria-pressed={mode === id}
+                      className={'fx-style-btn' + (mode === id && !clean ? ' is-on' : '')}
+                      aria-pressed={mode === id && !clean}
                       onClick={() => pickMode(id)}
                     >
                       <span aria-hidden>{icon}</span>
@@ -2692,13 +2866,13 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               )}
               {tab === 'sound' && (
                 <div className="viz-row" role="group" aria-label="Sound source">
-                  {/* Everything at once, and the default. Most of the time the honest answer to
-                    "what should this watch" is "whatever is making noise", and singling out one
-                    source is the special case rather than the norm. */}
+                  {/* Everything at once, and the default on the Visualiser's own page. Most of the
+                    time the honest answer to "what should this watch" is "whatever is making
+                    noise". Beside the keys the default is the Instrument: see SRC_KEYS_KEY. */}
                   <button
                     className={'fx-style-btn viz-src' + (src === ALL ? ' is-on' : '')}
                     aria-pressed={src === ALL}
-                    onClick={() => setSrc(ALL)}
+                    onClick={() => choose(ALL)}
                     /* `playing`, as the stage asks: with liveSet this read "Mixing 1 live
                        source" under a stage saying nothing was playing, after any first click */
                     title={
@@ -2724,7 +2898,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                         className={'fx-style-btn viz-src' + (chosen ? ' is-on' : '')}
                         aria-pressed={chosen}
                         disabled={mic && micBusy}
-                        onClick={() => (mic ? pickMic() : setSrc(t.id))}
+                        onClick={() => (mic ? pickMic(choose) : choose(t.id))}
                         title={
                           mic
                             ? on
@@ -2863,7 +3037,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                     meaning at a time — so the row has to say which, or it is a grid that silently
                     changed what it does. */}
                   <span className="muted viz-tool-label">{touring ? 'In the tour' : 'Colour'}</span>
-                  <div className={'viz-palettes' + (touring ? ' is-touring' : '')}>
+                  <div className={'viz-palettes' + (touring ? ' is-touring' : '')} data-keeps-clean>
                     {PALETTES.map((p) => {
                       /* Theme has no colours of its own, so it cannot be blended with anything — it
                        is simply not a stop on a tour. See MORPH_LIST. */
@@ -2921,7 +3095,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
               )}
               {tab === 'motion' && (
                 <div className="viz-row viz-row-wide">
-                  <label className="appearance-slider">
+                  <label className="appearance-slider" data-keeps-clean>
                     <span className="muted" title="Or spin the wheel over the picture">
                       Zoom
                     </span>
@@ -3220,7 +3394,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                   )}
                   {/* ⚠️ before Bloom deliberately: this is the one that costs nothing, so it
                     should be the one you try first when the picture looks dark */}
-                  <label className="appearance-slider">
+                  <label className="appearance-slider" data-keeps-clean>
                     <span
                       className="muted"
                       title="Lifts the dark end of the palette — costs nothing, unlike Bloom"
@@ -3371,7 +3545,6 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                       className="btn"
                       onClick={() => {
                         stopLocalMic()
-                        setMicOn(false)
                         setHearing(false)
                         setMicDenied(false)
                       }}
@@ -3409,7 +3582,7 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                   </button>
                 </div>
               )}
-              {hearing && (
+              {micOn && hearing && (
                 <p className="muted viz-note viz-warn">
                   ⚠️ Headphones — on speakers your mic will hear itself and start to howl.
                 </p>

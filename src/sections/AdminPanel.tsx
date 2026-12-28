@@ -11,6 +11,7 @@ import { ReconcilePanel } from '../components/ReconcilePanel'
 import { AgeBandNotice, type AgeBand } from '../components/AgeBandNotice'
 import { readWaitingClaims, type WaitingClaim } from '../circuit/claims'
 import { CircuitClaimsList } from '../circuit/ui/ClaimsAdmin'
+import { invitedAs, labelAddsSomething, labelFor } from './invitedAs'
 
 type Invite = {
   id: string
@@ -423,6 +424,9 @@ export function AdminPanel() {
   const pending = invites.filter((i) => !i.used_at && i.state !== 'expired')
   const expired = invites.filter((i) => !i.used_at && i.state === 'expired')
   const used = invites.filter((i) => i.used_at)
+  /* who each account was invited as — "Who's this for?" — keyed by the username that redeemed it */
+  const inviteLabels = invitedAs(invites)
+
   const tabBtn = (t: typeof tab, label: string) => (
     <button className="btn" onClick={() => setTab(t)} aria-pressed={tab === t}>
       {label}
@@ -967,6 +971,15 @@ export function AdminPanel() {
                         </span>
                         <span style={{ flex: 1, fontSize: '0.85rem' }}>
                           {m.display_name ?? <span className="muted">—</span>}
+                          {(() => {
+                            const label = labelFor(inviteLabels, m.username)
+                            return labelAddsSomething(label, m.display_name) ? (
+                              <span className="muted" style={{ fontSize: '0.78rem' }}>
+                                {' '}
+                                · for {label}
+                              </span>
+                            ) : null
+                          })()}
                         </span>
                         <span className="muted" style={{ fontSize: '0.75rem' }}>
                           {m.email ?? ''}
@@ -1011,6 +1024,17 @@ export function AdminPanel() {
                             <div
                               style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}
                             >
+                              {/* read-only: the invite's own label, not part of the profile */}
+                              <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>
+                                Who&apos;s this for?{' '}
+                                {labelFor(inviteLabels, m.username) ? (
+                                  <strong style={{ color: 'var(--text)' }}>
+                                    {labelFor(inviteLabels, m.username)}
+                                  </strong>
+                                ) : (
+                                  'No invite label on record.'
+                                )}
+                              </p>
                               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                                 <label
                                   style={{
