@@ -40,6 +40,8 @@ export function VizFloat() {
   const box = useRef<HTMLDivElement | null>(null)
   /** what kind of gesture is running, and where it started */
   const drag = useRef<{
+    /** the pointer that started it, and the only one that moves or ends it */
+    id: number
     mode: 'move' | 'size'
     px: number
     py: number
@@ -72,30 +74,62 @@ export function VizFloat() {
     return () => window.removeEventListener('resize', onResize)
   }, [st.open])
 
+  /**
+   * ⚠️ A DRAG IS ENDED BY WHATEVER ENDS THE PRESS, NOT ONLY BY A POINTERUP ON THE BAR (22 Dec
+   * 2026). A right-click started one, and its menu takes the pointerup with it; after that the
+   * window followed a mouse with no button down every time it crossed the bar. Measured: 200px
+   * left and 100px up from one pass. So: the main button only for a mouse, a move with no button
+   * down is a release that went somewhere else, and losing the capture is one too. The same three
+   * rules the piano keys keep, for the same reason.
+   *
+   * ⚠️ AND ONE POINTER, so a second finger on the grip cannot take a move over halfway.
+   */
   const start = useCallback(
     (mode: 'move' | 'size') => (e: React.PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      if (drag.current) return
       e.preventDefault()
       const s = vizFloat.get()
-      drag.current = { mode, px: e.clientX, py: e.clientY, x: s.x, y: s.y, w: s.w, h: s.h }
-      ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+      drag.current = {
+        id: e.pointerId,
+        mode,
+        px: e.clientX,
+        py: e.clientY,
+        x: s.x,
+        y: s.y,
+        w: s.w,
+        h: s.h,
+      }
+      /* allowed to fail: the capture keeps a fast drag from outrunning the bar, and is not what
+         moves the window */
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        /* not a pointer the browser will capture */
+      }
     },
     [],
   )
 
-  const move = useCallback((e: React.PointerEvent) => {
+  const end = useCallback((e: React.PointerEvent) => {
     const d = drag.current
-    if (!d) return
-    const dx = e.clientX - d.px
-    const dy = e.clientY - d.py
-    if (d.mode === 'move') vizFloat.place(clamp(d.x + dx, d.y + dy, d.w, d.h))
-    else vizFloat.place(clamp(d.x, d.y, Math.max(MIN_W, d.w + dx), Math.max(MIN_H, d.h + dy)))
-  }, [])
-
-  const end = useCallback(() => {
-    if (!drag.current) return
+    if (!d || d.id !== e.pointerId) return
     drag.current = null
     vizFloat.settle()
   }, [])
+
+  const move = useCallback(
+    (e: React.PointerEvent) => {
+      const d = drag.current
+      if (!d || d.id !== e.pointerId) return
+      if (e.buttons === 0) return end(e)
+      const dx = e.clientX - d.px
+      const dy = e.clientY - d.py
+      if (d.mode === 'move') vizFloat.place(clamp(d.x + dx, d.y + dy, d.w, d.h))
+      else vizFloat.place(clamp(d.x, d.y, Math.max(MIN_W, d.w + dx), Math.max(MIN_H, d.h + dy)))
+    },
+    [end],
+  )
 
   if (!st.open) return null
 
@@ -114,6 +148,7 @@ export function VizFloat() {
         onPointerMove={move}
         onPointerUp={end}
         onPointerCancel={end}
+        onLostPointerCapture={end}
       >
         <span className="vizwin-title">🌈 Visualiser</span>
         <button
@@ -138,6 +173,7 @@ export function VizFloat() {
         onPointerMove={move}
         onPointerUp={end}
         onPointerCancel={end}
+        onLostPointerCapture={end}
         aria-hidden
         title="Drag to resize"
       />

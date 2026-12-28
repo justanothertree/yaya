@@ -249,3 +249,70 @@ it('twenty quick visits leave no listener, no timer and no note behind', () => {
     undo.forEach((f) => f())
   }
 })
+
+describe('a key pressed with no pointer', () => {
+  const key = (name: string) => screen.getByRole('button', { name })
+
+  it('plays a short note for Enter, Space or a screen reader, and lets it go', () => {
+    vi.useFakeTimers()
+    try {
+      render(<InstrumentRoom />)
+      /* what the browser sends for all three: a click with no count and no pointerdown */
+      fireEvent.click(key('E4'), { detail: 0 })
+      expect([...ringing.values()]).toEqual([64])
+      expect(heldOnScreen()).toBe(1)
+      act(() => void vi.advanceTimersByTime(400))
+      expect(ringing.size).toBe(0)
+      expect(heldOnScreen()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('moves to the next key pressed, never holding two', () => {
+    vi.useFakeTimers()
+    try {
+      render(<InstrumentRoom />)
+      fireEvent.click(key('E4'), { detail: 0 })
+      act(() => void vi.advanceTimersByTime(100))
+      fireEvent.click(key('G4'), { detail: 0 })
+      expect([...ringing.values()]).toEqual([67])
+      /* the first press's timer must not cut the second short */
+      act(() => void vi.advanceTimersByTime(200))
+      expect([...ringing.values()]).toEqual([67])
+      act(() => void vi.advanceTimersByTime(200))
+      expect(ringing.size).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("is not played twice by a finger's own click", () => {
+    render(<InstrumentRoom />)
+    fireEvent.pointerDown(key('E4'), { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1 })
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    expect(ringing.size).toBe(0)
+    fireEvent.click(key('E4'), { detail: 1 })
+    expect(ringing.size).toBe(0)
+  })
+
+  it('does not repeat while Enter is held down', () => {
+    render(<InstrumentRoom />)
+    expect(fireEvent.keyDown(key('E4'), { key: 'Enter', code: 'Enter', repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(key('E4'), { key: 'Enter', code: 'Enter' })).toBe(true)
+  })
+
+  it('is ended by leaving the room, and its timer goes with it', () => {
+    vi.useFakeTimers()
+    try {
+      const room = render(<InstrumentRoom />)
+      fireEvent.click(key('E4'), { detail: 0 })
+      expect(ringing.size).toBe(1)
+      room.unmount()
+      expect(ringing.size).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

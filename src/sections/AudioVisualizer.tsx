@@ -2381,11 +2381,36 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                 )
               }}
               onPointerDown={(e) => {
+                /**
+                 * ⚠️ THE SAME THREE RULES AS THE POP-OUT WINDOW (VizFloat), found the same way on
+                 * 22 Dec 2026: after a right-click, whose menu takes the pointerup with it, the
+                 * pin followed a mouse with no button down. Measured: from the middle of the
+                 * picture to wherever the mouse next crossed it. The main button only for a
+                 * mouse, one pointer, and a move with nothing held is a release that went
+                 * somewhere else.
+                 */
+                if (e.pointerType === 'mouse' && e.button !== 0) return
                 e.preventDefault()
                 e.stopPropagation()
                 const el = e.currentTarget
-                el.setPointerCapture(e.pointerId)
-                const move = (ev: PointerEvent) => {
+                const id = e.pointerId
+                /* allowed to fail: without it the pin still moves under the pointer, and a throw
+                   here used to stop the listeners below being added at all */
+                try {
+                  el.setPointerCapture(id)
+                } catch {
+                  /* not a pointer the browser will capture */
+                }
+                function up(ev: PointerEvent) {
+                  if (ev.pointerId !== id) return
+                  el.removeEventListener('pointermove', move)
+                  el.removeEventListener('pointerup', up)
+                  el.removeEventListener('pointercancel', up)
+                  el.removeEventListener('lostpointercapture', up)
+                }
+                function move(ev: PointerEvent) {
+                  if (ev.pointerId !== id) return
+                  if (ev.buttons === 0) return up(ev)
                   const box = host.current
                   if (!box) return
                   const r = box.getBoundingClientRect()
@@ -2395,14 +2420,10 @@ export function AudioVisualizer({ embedded = false }: { embedded?: boolean } = {
                     y: Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)),
                   })
                 }
-                const up = () => {
-                  el.removeEventListener('pointermove', move)
-                  el.removeEventListener('pointerup', up)
-                  el.removeEventListener('pointercancel', up)
-                }
                 el.addEventListener('pointermove', move)
                 el.addEventListener('pointerup', up)
                 el.addEventListener('pointercancel', up)
+                el.addEventListener('lostpointercapture', up)
               }}
             />
           )}
