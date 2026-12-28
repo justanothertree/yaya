@@ -1609,8 +1609,13 @@ function applyKnobs() {
  * immutable as far as the graph is concerned, so generating 2.2 seconds of stereo noise once and
  * pointing every reverb at it costs one buffer rather than fourteen.
  */
-function makeBus(c: AudioContext): Bus {
+function makeBus(c: AudioContext, gain?: number): Bus {
   const input = c.createGain()
+  /* ⚠️ AT ITS OWN LEVEL FROM THE START, and not at 1 to be ramped down by the first note's `level`.
+     That ramp begins when the note is ASKED FOR, so one struck there and then, the first drawn in a
+     part that has not played yet, opened with most of a full-level strike and a hat was over before
+     it arrived. The looper asks ahead, so only a late tick let its first beat out like that. */
+  input.gain.value = busGain(gain)
   /* voices ─► poly ─► input ─► fx.  New buses start at whatever the current polyphony says,
      not at 1, or a layer joining a busy arrangement would jump in 3dB too loud. */
   const poly = c.createGain()
@@ -1812,12 +1817,14 @@ function busFor(c: AudioContext, part: string, fx: Fx, gain?: number): Bus {
   let b = buses.get(part)
   if (!b) {
     if (buses.size >= MAX_BUSES) evictBus(c)
-    b = makeBus(c)
+    b = makeBus(c, gain)
     buses.set(part, b)
   }
   b.used = c.currentTime
   b.set(fx)
-  if (gain !== undefined) b.level(gain)
+  /* ⚠️ NONE MEANS 1, HERE TOO, as it does on Layer.gain and every fader. Skipped, a recorded part
+     whose first volume change was undone read 100% and went on playing at the old level */
+  b.level(gain ?? 1)
   return b
 }
 
@@ -1872,7 +1879,12 @@ function impulse(c: AudioContext, seconds: number): AudioBuffer {
   return buf
 }
 
-type Voice = { stop(at: number, force?: boolean): void; ends: number }
+type Voice = {
+  stop(at: number, force?: boolean): void
+  ends: number
+  /** where a tap that started while the clock stood still is due — see `waking` */
+  tap?: number
+}
 const voices = new Map<string, Voice>()
 
 /** More than this many at once and the oldest is cut — see the note in noteOn. */
@@ -1908,6 +1920,7 @@ function ensure(): AudioContext {
   limiter.release.value = 0.12
   fxOut.connect(limiter)
   peak = limiter
+  limiterBuiltAt = ctx.currentTime
   /**
    * ⚠️ A SECOND ANALYSER, BEFORE THE LIMITER, because every level the strip showed was measured
    * AFTER it. A post-limiter peak of 0.219 is compatible with 3.0 going in — the limiter's whole
@@ -2407,8 +2420,13 @@ export function noteOn(
   /* ⚠️ a one-shot returns early from stop(), so nothing there would ever close its entry —
      bell rings for over two seconds and would have held the headroom down for ever. */
   if (sh.s <= 0) mine.until = ends
+  /* due at once, not later in a rolled chord: one of those let go of early is meant to be silent */
+  const tap = isHand(id) && (when ?? 0) <= c.currentTime + SAFE_START ? at : undefined
+  if (tap !== undefined && waking.clock !== c.currentTime)
+    waking = { clock: c.currentTime, since: performance.now() }
   const voice: Voice = {
     ends,
+    tap,
     stop(t: number, force = false) {
       /**
        * ⚠️ A STRUCK NOTE RINGS OUT. Lifting your finger off a marimba bar does not stop the bar,
@@ -2654,13 +2672,33 @@ export function resetNoteCounts() {
   noteCounts.off = 0
 }
 
+/**
+ * ⚠️ THE FIRST TAP OF A VISIT WAS SILENT (measured 22 Dec 2026). A browser keeps the audio clock
+ * stopped until you touch something, and starting it takes a moment: 17 to 21ms here, longer on a
+ * phone. A tap shorter than that starts and ends while the clock says one time, so it was let go of
+ * at the instant it began, and Keys came out at 0.002 where the same tap a second later is 0.38.
+ * It gets TAP_S of sound instead, once the clock moves.
+ *
+ * ⚠️ YOUR OWN HANDS ONLY, AND ONLY FOR THE FIRST WAKING_MS. Every note played against a stopped clock
+ * is due at the same instant, so one that stays stopped, through a phone call or before you have
+ * touched the page in a jam, would play everything since as one chord.
+ */
+const TAP_S = 0.08
+const WAKING_MS = 500
+/** the time the clock was last seen stopped at by a tap, and when that was first noticed */
+let waking = { clock: -1, since: 0 }
+const isHand = (id: string) => id.startsWith('k:') || id.startsWith('p:')
+
 export function noteOff(id: string, when?: number) {
   noteCounts.off++
   const c = ctx
   if (!c) return
   const v = voices.get(id)
   if (!v) return
-  v.stop(Math.max(when ?? 0, c.currentTime + SAFE_START))
+  let at = Math.max(when ?? 0, c.currentTime + SAFE_START)
+  if (v.tap !== undefined && at <= v.tap && performance.now() - waking.since < WAKING_MS)
+    at = v.tap + TAP_S
+  v.stop(at)
   voices.delete(id)
   applyPoly(c)
 }
@@ -2711,7 +2749,7 @@ export function stopLive() {
   const c = ctx
   if (!c) return
   for (const [id, v] of [...voices]) {
-    if (!id.startsWith('k:') && !id.startsWith('p:')) continue
+    if (!isHand(id)) continue
     v.stop(c.currentTime + SAFE_START, true)
     voices.delete(id)
   }
@@ -2729,6 +2767,21 @@ export function allNotesOff() {
   applyPoly(c)
 }
 
+/** when this limiter was made, on the audio clock */
+let limiterBuiltAt = 0
+/**
+ * How long a new compressor's `reduction` is about itself and not about the sound, in seconds.
+ *
+ * ⚠️ IT READS -15dB THE MOMENT IT IS CREATED AND UNWINDS OVER ABOUT A SECOND, whatever is playing.
+ * Measured 21 Dec 2026 on one soft key peaking at 0.39, under the 0.708 threshold: -15.5, -8.3,
+ * -4.3, -1.6, -0.8 over the first second, and a flat 0 for the same key struck again. The sound is
+ * not turned down; only the figure is wrong. This limiter is made by the FIRST NOTE, so every
+ * visit's first key told the room its mix was being squashed.
+ *
+ * On the audio clock and not the wall's: a suspended context does not unwind it.
+ */
+const LIMITER_WAKES = 1
+
 /**
  * How hard the limiter is working right now, in dB. 0 is not at all; -6 means it is pulling the
  * signal down by six decibels at this instant.
@@ -2744,6 +2797,7 @@ export function allNotesOff() {
  * useless) and "the limiter is flattening 6dB off everything you play" (the actual complaint).
  */
 export function limiterReduction(): number {
+  if (!ctx || ctx.currentTime - limiterBuiltAt < LIMITER_WAKES) return 0
   const l = peak as DynamicsCompressorNode | null
   return l && typeof (l as DynamicsCompressorNode).reduction === 'number'
     ? (l as DynamicsCompressorNode).reduction

@@ -323,7 +323,11 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
                     {sentItem ? sentItem.e : <span style={{ opacity: 0.25 }}>·</span>}
                   </span>
                   <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
-                    <span
+                    {/* a button, so a keyboard can open their stats too — it was a span with a
+                        click. `.cz-board-name` is the same unstyled button the board's names use */}
+                    <button
+                      type="button"
+                      className="cz-board-name cz-rater-name"
                       onClick={() => setPersonProfile(p)}
                       style={{
                         fontWeight: 700,
@@ -332,9 +336,10 @@ export function MovieDetail({ movie, onClose }: { movie: Movie; onClose: () => v
                         fontSize: '0.9rem',
                       }}
                       title={`${p.name}'s rating stats`}
+                      aria-label={`${p.name} — rating stats`}
                     >
                       {p.name}
-                    </span>
+                    </button>
                     {/* vibes + rec + rewatch, blown up; counts kept small as superscripts */}
                     {([...vibeCounts.entries()].length > 0 || recItem || rewItem) && (
                       <span
@@ -512,22 +517,34 @@ function RatingPhoto({
   if (!pic) return null
   /* the alt somebody typed, else whose rating it is — never an empty alt on a real photograph */
   const alt = pic.alt ?? (who ? `${who}'s photo` : 'photo on this rating')
+  /* ⚠️ THE PICTURE IS INSIDE A BUTTON, the way LogPhoto's is and for its reason: a bare <img> with
+     a click is out of the tab order, so the full-size photograph was mouse-only and a keyboard
+     got the 120px thumbnail and nothing more. This copy had been left behind when that one was
+     fixed. */
   return (
-    <img
-      src={pic.thumbUrl}
-      alt={alt}
+    <button
+      type="button"
+      aria-label={`Open the photo: ${alt}`}
       onClick={(e) => {
         e.stopPropagation()
         onPhoto(pic.url, pic.alt)
       }}
       style={{
         marginTop: 6,
-        maxHeight: 120,
+        padding: 0,
+        border: 'none',
+        background: 'none',
         maxWidth: '100%',
         borderRadius: 8,
         cursor: 'zoom-in',
         display: 'block',
       }}
-    />
+    >
+      <img
+        src={pic.thumbUrl}
+        alt={alt}
+        style={{ maxHeight: 120, maxWidth: '100%', borderRadius: 8, display: 'block' }}
+      />
+    </button>
   )
 }

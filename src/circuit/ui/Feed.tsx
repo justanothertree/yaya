@@ -125,7 +125,39 @@ function LogCard({
       )}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <strong style={{ color: p.color }}>{p.name}</strong>
+          <strong style={{ color: p.color }}>
+            {onOpen ? (
+              /* ⚠️ THE NAME IS THE CARD'S DOOR FOR A KEYBOARD. Opening this person's log was a
+                 click on the card's <div> and nothing else: no tab stop, no key, and a title a
+                 phone never shows. The card cannot be the button itself, because the photo and
+                 the kudos buttons sit inside it and a button may not hold a button. So the name
+                 is one, and it stops its own click so the card under it does not open twice.
+                 Drawn as the name always was; 24px is the WCAG 2.5.8 floor for a short name. */
+              <button
+                type="button"
+                aria-label={`Open ${p.name}'s log for ${fmtDate(log.date)}`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpen()
+                }}
+                style={{
+                  font: 'inherit',
+                  color: 'inherit',
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  minWidth: 24,
+                  minHeight: 24,
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                }}
+              >
+                {p.name}
+              </button>
+            ) : (
+              p.name
+            )}
+          </strong>
           {!compact && (
             <span className="muted" style={{ fontSize: '0.76rem' }}>
               {fmtDate(log.date)}
@@ -232,6 +264,8 @@ function LogPhoto({
 function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; me: AuthorName }) {
   const [open, setOpen] = useState(false)
   const [picker, setPicker] = useState(false)
+  /** the ＋ Kudos toggle, which takes focus back when its picker shuts */
+  const pickerToggle = useRef<HTMLButtonElement>(null)
   const [draft, setDraft] = useState('')
   const reactions = social.reactionsByLog[logId] ?? []
   const comments = social.commentsByLog[logId] ?? []
@@ -321,10 +355,33 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
             {info.emoji} {info.count}
           </button>
         ))}
-        <span style={{ position: 'relative' }}>
+        {/* ⚠️ THE PICKER SAYS IT IS OPEN, AND A KEYBOARD CAN SHUT IT. The toggle read "＋ Kudos,
+            button" open or shut, and only the toggle or an emoji closed the row of five — so it
+            stayed over the card above it. Escape closes it and puts focus back on the toggle,
+            and so does choosing one: the emoji that had focus is gone the moment it is pressed.
+            ⚠️ Focus LEAVING closes it only when it went to something else on the page. Safari
+            does not focus a button on a click, so a mouse press on an emoji blurs the toggle to
+            nothing (`relatedTarget` null) — closing then would take the emoji away before its
+            click landed. */}
+        <span
+          style={{ position: 'relative' }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !picker) return
+            /* this Escape is spent on the picker, not on whatever holds the feed */
+            e.stopPropagation()
+            setPicker(false)
+            pickerToggle.current?.focus()
+          }}
+          onBlur={(e) => {
+            const to = e.relatedTarget
+            if (to instanceof Node && !e.currentTarget.contains(to)) setPicker(false)
+          }}
+        >
           <button
+            ref={pickerToggle}
             className="cz-tap"
             onClick={() => setPicker((p) => !p)}
+            aria-expanded={picker}
             title="Add kudos"
             style={{ ...chip, border: '1px solid var(--b2, rgba(127,127,127,0.3))' }}
           >
@@ -354,6 +411,7 @@ function SocialBar({ logId, social, me }: { logId: string; social: FeedSocial; m
                   onClick={() => {
                     kudo(e)
                     setPicker(false)
+                    pickerToggle.current?.focus()
                   }}
                   style={{
                     background: 'transparent',

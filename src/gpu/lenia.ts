@@ -178,7 +178,7 @@ export type Species = {
   sigma: number
   /**
    * The radius, in cells, of the patch of noise Scatter plants — the size that hatches most often
-   * without bursting. Measured, not derived: see section 40 of docs/OPEN-DECISIONS.md.
+   * without bursting. Measured, not derived: see section 82 of docs/OPEN-DECISIONS.md.
    */
   seed: number
 }
@@ -361,11 +361,11 @@ export function torusGap(
  * another, so two patches hatch as two creatures rather than one tangle.
  *
  * ⚠️ NEVER FEWER THAN THREE WHERE THREE FIT. About half of all patches die (docs/OPEN-DECISIONS.md
- * §40c), and a phone's 90 × 131 field holds only two at arm's length: on the CPU, 1 in 16 of those
+ * §82c), and a phone's 90 × 131 field holds only two at arm's length: on the CPU, 1 in 16 of those
  * fields came out empty, and a review saw 1 in 6 on the GPU, with the hint promising creatures. So
  * a field that took fewer than three takes the rest closer, as near as rim to rim, which still
  * never lays one patch over another. Measured again with three, no field came out empty (16 of
- * Drifters, 12 of Cogs, 8 of Knots) and one Cogs field burst; §40c has the table. A field too
+ * Drifters, 12 of Cogs, 8 of Knots) and one Cogs field burst; §82c has the table. A field too
  * small for even that takes what fits.
  */
 export function scatterDabs(

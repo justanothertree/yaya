@@ -3,6 +3,7 @@ import {
   useMemo,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -20,7 +21,13 @@ import {
   type PaintDraft,
 } from '../draw/paintDraft'
 import { useNoPullToRefresh } from '../hooks/useNoPullToRefresh'
-import { ShadePad } from '../theme/ColorField'
+import { HexField, ShadePad } from '../theme/ColorField'
+import { useAsk } from '../ui/ask'
+import { PaintPicks } from '../draw/PaintPicks'
+import { coloursIn, loadRecent, pushRecent, saveRecent } from '../draw/swatches'
+import { pickedColour } from '../draw/pickedColour'
+import { dropperKey } from '../draw/dropperKey'
+import { layerMark, layerSelf } from '../draw/layerMark'
 import { loadLastKit, saveLastKit } from '../draw/paintKit'
 import {
   NONE,
@@ -38,13 +45,15 @@ import {
   frameCount,
   poseFrame,
   layerCount,
-  packDrawing,
   reshapeStrokes,
   readDrawing,
   strokeBox,
   floodFill,
   xformStroke,
+  MAX_FRAMES,
   MAX_LAYERS,
+  packKept,
+  reelTicks,
 } from '../draw/strokes'
 import { InCanvasWindow } from '../circuit/ui/canvasContext'
 import {
@@ -60,18 +69,52 @@ import { slotKey } from '../library/kept'
 import { notKept, notKeptLine, subscribeNotKept } from '../library/notKept'
 import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
+import { StarterStrip } from '../draw/StarterStrip'
+import { starterNote, starterOn, starterSteps, type Starter } from '../draw/starters'
+import { MorphStudio } from '../draw/MorphStudio'
+import { copyFits, frameLine } from '../draw/frameBar'
+import { HOLD_MOST, holdOf, onFrame, stampReel, type Reel } from '../draw/frames'
+import { joinGuides, splitGuides } from '../draw/guides'
+import { importLayer } from '../draw/importLayer'
+import { bakeMorph, type BakeHow } from '../draw/morphBake'
+import { GHOST_MOST, ghostTints, paintGhosts, paperOf } from '../draw/onion'
+import { onSheet, type Sheet } from '../draw/sheet'
+import { freeName, readShotFile } from '../draw/shot'
 import { paintNote, type PaintViewer } from '../draw/paintNote'
+import { penAndHand } from '../draw/penAndHand'
 import { together } from '../party/together'
 import { drawParty } from '../party/draw'
-import { applyLayerOp, type LayerOp, type Stack } from '../draw/layerOps'
+import {
+  applied,
+  boardOf,
+  endAfter,
+  followed,
+  freshIds,
+  nextId,
+  standsOn,
+  stepTo,
+  takenBack,
+  type Board,
+} from '../draw/history'
+import type { LayerOp } from '../draw/layerOps'
 import { paintSession } from '../draw/session'
-import { petsSaved, petsTrouble, savePet } from '../pets/pets'
+import {
+  WHEEL_HINT,
+  ZOOM,
+  pressScale,
+  wheelHintDue,
+  wheelScale,
+  wheelZooms,
+  zoomAbout,
+  zoomKey,
+} from '../draw/paperZoom'
+import { learnWheel, wheelLearned } from '../draw/wheelHint'
+import { PET_NAME_MAX, petsSaved, petsTrouble, savePet } from '../pets/pets'
 import { asleepLine, budgetFrom, fightRow, sleeping } from '../pets/budget'
-import { madeNote, type Note } from '../pets/madeNote'
-import { PaintNote } from '../pets/PaintNote'
+import { keptNoteMs, madeNote, stampNext, type Note } from '../pets/madeNote'
+import { PaintNote, StampDoor } from '../pets/PaintNote'
 import { subscribeWins, winsWith } from '../park/records'
 import { backIfSent, type Errand } from '../pets/errand'
-import { PetView } from '../pets/PetView'
 import {
   PART_DOES,
   PART_WORDS,
@@ -91,6 +134,8 @@ import { CastShow } from '../pets/CastShow'
 import { TryField } from '../pets/TryField'
 import { swapRanged, whyCasts } from '../park/temper'
 import { castShapeOf } from '../park/castShape'
+import { RigStrip } from '../pets/RigStrip'
+import { slotTarget, type SlotKind } from '../pets/rigSlots'
 
 /** how a footprint multiplier reads out loud — see petSpell */
 /**
@@ -109,6 +154,12 @@ const ACT_KINDS = Object.keys(PART_DOES) as PartKind[]
  * under "So far:" says which parts and what wakes one.
  */
 const ASLEEP_HERE = 'asleep in the park'
+
+/** the longest new name a picture can be given — what strokes.ts reads back of one. A minion keeps
+    less of its own: PET_NAME_MAX. */
+const NAME_MAX = 60
+/** and a layer, which layerOps cuts to the same length at a friend's end */
+const LAYER_NAME_MAX = 24
 
 const said = (v: number) =>
   v > 1.3
@@ -163,6 +214,7 @@ import { CAST } from '../park/cast'
 import { ALL_CASTS } from '../park/loadout'
 import { movesOf, reachRuler, stagesOf, type Attack } from '../pets/attack'
 import { AlsoTogether } from '../ui/AlsoTogether'
+import { useMenuRoom } from '../ui/menuRoom'
 import { useVoiceSession } from '../voice/useVoiceSession'
 import { MapMaker } from '../park/MapMaker'
 
@@ -266,6 +318,26 @@ const PAPER_SHAPES: Array<[string, string, number]> = [
   ['9/16', 'Phone 9:16', 9 / 16],
 ]
 
+/** How strongly a guide layer shows over the page: enough to trace, plainly not the drawing. */
+const GUIDE_SHOWS = 0.45
+
+/* one sentence for the two things that would send hundreds of strokes at once — a friend's copy
+   takes twenty a second and drops the rest */
+const NOT_TOGETHER = 'Not while drawing together. Stop sharing first.'
+
+/**
+ * Which canvas window is this node in? null for one that is in no window at all — the bare
+ * canvas, the bar above it, the site nav.
+ *
+ * A canvas window is the `[data-czid]` box CircuitCanvas draws round a room, title bar and resize
+ * handles included, and the id on it is the same pane id InCanvasWindow hands the room inside
+ * (CircuitCanvas.panes.test.tsx holds the two together). So the nearest one above a node says
+ * whose window a press or a key came from — the question the Circuit's own Ctrl+Z listener asks
+ * with `whose()`.
+ */
+const paneOf = (n: EventTarget | null) =>
+  n instanceof Element ? (n.closest('[data-czid]')?.getAttribute('data-czid') ?? null) : null
+
 /**
  * @param viewer App's own `viewer`, which says where a drawing you keep goes — see paintNote.
  *   REQUIRED, not defaulted: a default visitor is exactly the old bug, a member told the visitor's
@@ -283,9 +355,20 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const base = useRef<HTMLCanvasElement | null>(null)
   const size = useRef({ w: 0, h: 0, dpr: 1 })
 
+  /**
+   * What the room comes back to, with its guide layers put back among the strokes.
+   *
+   * ⚠️ JOINED BEFORE THE FIRST RENDER, NEVER IN AN EFFECT AFTER IT. The room writes itself into the
+   * session as soon as it is up, so one that opened on the drawing alone and fetched its guide a
+   * moment later would already have saved the page without it.
+   */
+  const [arrived] = useState(() => {
+    const s = paintSession.restore()
+    return s ? joinGuides({ strokes: s.strokes, layers: s.layerNames, guide: s.guide }) : null
+  })
   /* ⚠️ seeded from the session, so flipping canvas mode — which unmounts this room and mounts
      it somewhere else in the tree — no longer throws the picture away. See draw/session.ts. */
-  const [strokes, setStrokes] = useState<Stroke[]>(() => paintSession.restore()?.strokes ?? [])
+  const [strokes, setStrokes] = useState<Stroke[]>(arrived?.strokes ?? [])
   /**
    * What sits behind the paint. null is the checkerboard — a genuinely transparent picture.
    *
@@ -295,7 +378,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * takes away paint and reveals the backdrop, which is what erasing means everywhere else.
    */
   const [bg, setBg] = useState<string | null>(() => paintSession.restore()?.bg ?? null)
-  const { inWindow } = useContext(InCanvasWindow)
+  const { inWindow, paneId } = useContext(InCanvasWindow)
 
   /**
    * The view: how far in, and where.
@@ -307,6 +390,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * rather than blown up.
    */
   const [scale, setScale] = useState(1)
+  /* where the zoom has got to, for events that arrive faster than renders do: see zoomTo */
+  const scaleNow = useRef(scale)
+  scaleNow.current = scale
   const off = useRef({ x: 0, y: 0 })
   const pan = useRef<{ x: number; y: number } | null>(null)
   /**
@@ -334,7 +420,37 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * history only ever held the strokes and the names, so undoing a Clear brought the drawing back
    * onto a page whose colour had gone. Two halves of one picture, one of them undoable.
    */
-  type Step = { label: string; strokes: Stroke[]; names: string[]; bg: string | null }
+  /**
+   * ⚠️ AND WHAT CLEAR TAKES BESIDES THE PICTURE, on the one step that takes it. Clear also empties
+   * the picture's name, its frame rate and its hit shapes, and with the minion guide open the
+   * layers' "acts like", the poses and the spell choices — none of which a step held, so undoing a
+   * Clear gave back a creature with its drawing and without its rig. That was survivable while
+   * Clear closed the guide; it stays open now, and "Start fresh" in the guide's own question is a
+   * Clear one press from Undo (live playtest on build 177d306, 22 Dec 2026). Only Clear's step
+   * carries it: every other step leaves `rig` out and is restored exactly as before.
+   */
+  /**
+   * ⚠️ AND WHERE THE MINION GUIDE WAS, because Clear moves the guide as well as the picture. With
+   * the guide or its question up, Clear sends it to "Draw the body" — and that step is finished
+   * the moment its layer has a stroke on it (the watcher beside petStep). So one Undo after "Start
+   * fresh" brought the drawing back UNDER a guide still waiting for a body, and the guide took it:
+   * the layer named "body", the guide on its parts, Save offering the picture's own name, and the
+   * Redo list emptied by the naming. That is the takeover the question exists to prevent, one
+   * press after answering it, behind the very line that says Undo brings the drawing back (found
+   * reading the change, 23 Dec 2026). So the step also holds what the guide was doing with the
+   * picture it took, and restore puts the two back together — see there for the three cases.
+   */
+  type GuideAt = { step: PetStep | null; ask: boolean }
+  type Rig = {
+    name: string
+    fps: number
+    hits: Record<string, string>
+    acts: Record<string, string>
+    poses: Record<string, string>
+    spells: Record<string, string>
+    guide: GuideAt
+  }
+  type Step = { label: string; strokes: Stroke[]; names: string[]; bg: string | null; rig?: Rig }
   const [past, setPast] = useState<Step[]>([])
   const [future, setFuture] = useState<Step[]>([])
   /* read by mark() and by undo/redo, which run from handlers rather than from a render */
@@ -355,12 +471,35 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const namesNow = useRef<string[]>([])
   /* read by mark() and by undo/redo, which run from handlers rather than from a render */
   const bgNow = useRef<string | null>(null)
-  const markAs = useCallback((label: string, snap: Stroke[]) => {
+  /* read by Clear's mark and by undo/redo of it — see Rig. Written further down, beside petAsk,
+     once the last of the states it reads has been declared. It is also how wipe knows whether the
+     guide is up: wipe is one callback for the life of the room (the party's clear handler holds
+     the first render's copy), so it can read a ref and not a render's `petStep`. */
+  const rigNow = useRef<Rig>({
+    name: '',
+    fps: 8,
+    hits: {},
+    acts: {},
+    poses: {},
+    spells: {},
+    guide: { step: null, ask: false },
+  })
+  const markAs = useCallback((label: string, snap: Stroke[], rig?: Rig) => {
     setPast((p) => [
       ...p.slice(-(HISTORY - 1)),
-      { label, strokes: snap, names: namesNow.current, bg: bgNow.current },
+      {
+        label,
+        strokes: snap,
+        names: namesNow.current,
+        bg: bgNow.current,
+        ...(rig ? { rig } : null),
+      },
     ])
     setFuture([])
+    /* ⚠️ and the reel as it was — see stampReel. Read here and not inside the updater: that runs
+       later, and by then the ref can already hold the reel this step is changing it to */
+    const reel = reelNow.current
+    setPast((p) => stampReel(p as Kept[], reel))
   }, [])
   const mark = useCallback((label: string) => markAs(label, strokesNow.current), [markAs])
   /**
@@ -370,11 +509,40 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const [layer, setLayer] = useState(0)
   const [hidden, setHidden] = useState<number[]>(() => paintSession.restore()?.hidden ?? [])
-  const [layerNames, setLayerNames] = useState<string[]>(
-    () => paintSession.restore()?.layerNames ?? [],
-  )
+  const [layerNames, setLayerNames] = useState<string[]>(arrived?.names ?? [])
   namesNow.current = layerNames
   bgNow.current = bg
+  /**
+   * Which layers are guides, how long each frame stays up, and how far the reel runs.
+   *
+   * ⚠️ A GUIDE LAYER'S STROKES ARE IN `strokes` LIKE EVERY OTHER, and only here. Everything the room
+   * does to a stroke — select, move, undo, recolour — it does to a guide's without being told. What
+   * LEAVES the room is `split`, where the guide is held apart and nothing that draws a picture can
+   * reach it: see drawingRef, which is made from it, and guides.ts.
+   */
+  const [guides, setGuides] = useState<number[]>(arrived?.guides ?? [])
+  const [holds, setHolds] = useState<Record<string, number>>(
+    () => paintSession.restore()?.holds ?? {},
+  )
+  /**
+   * How many frames the reel ran to when a blank one was last put on the end of it.
+   *
+   * ⚠️ THE ONLY PLACE A BLANK LAST FRAME EXISTS. A frame is a number on a stroke, so one with no
+   * strokes is nothing at all — and without this, stepping back from it to look at the frame before
+   * made it disappear. It is not saved, and it goes when Frames closes.
+   */
+  const [reelEnd, setReelEnd] = useState(0)
+  /* which layer and which frame each number is, for undo to find them by — see history.ts. A page
+     that is replaced gets new ones, everywhere one is: nothing on it is anything a step knows. */
+  const [ids, setIds] = useState(freshIds)
+  /* a step with the reel stamped on it — see markAs and restore */
+  type Kept = Step & { reel?: Reel }
+  /* read by markAs and by undo/redo; written further down, once the poses it reads are declared */
+  const reelNow = useRef<Reel>({ holds, guides, poses: {} })
+  const split = useMemo(
+    () => splitGuides({ strokes, names: layerNames, guides }),
+    [strokes, layerNames, guides],
+  )
   /**
    * ⚠️ NULL MEANS "NOT ANIMATING", and that is the default so the room stays a paint
    * program until you ask for more. A stroke drawn while this is null gets no frame at all,
@@ -382,7 +550,11 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * already had becomes the background of the animation rather than being stranded on frame 0.
    */
   const [frame, setFrame] = useState<number | null>(null)
-  const [onion, setOnion] = useState(2)
+  /* how many frames show through each way — see onion.ts */
+  const [before, setBefore] = useState(2)
+  const [after, setAfter] = useState(1)
+  /* what the board looks like with no paper on it, so the ghosts can be coloured to stand out */
+  const [board, setBoard] = useState('#ffffff')
   const [playing, setPlaying] = useState(false)
   /* ⚠️ the picture's rate, not the room's — see PaintSession.fps */
   const [fps, setFps] = useState(() => paintSession.restore()?.fps ?? 8)
@@ -503,7 +675,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ⚠️ SO FREE MEANS "YOU HAVE NOT CHOSEN YET", NOT "IT FOLLOWS THE FURNITURE". The moment a
    * stroke lands, the shape the room had is the shape the picture has, and from then on the board
    * scales rather than stretches. Choosing a real shape still wins, and clearing hands the choice
-   * back.
+   * back. (The Tools button stopped moving the board on 25 Dec 2026: see PAPER THAT STAYS PUT in
+   * index.css. The window edge and the text size still do.)
    */
   const [freeAr, setFreeAr] = useState<number | null>(() => paintSession.restore()?.ratio ?? null)
   /**
@@ -565,7 +738,44 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * learned: two big fields stacked is a room asking which one you meant.
    */
   const [making, setMaking] = useState(false)
+  /**
+   * The kept picture the map maker should open holding, by id — "Stamp it on a map", the door a
+   * clean Keep offers (see stampNext, and the note on doors in handoff.ts).
+   *
+   * ⚠️ FOR ONE OPENING. The maker is mounted fresh each time and reads this once, so left set it
+   * would choose the same picture the next time somebody pressed 🗺 Make a map for a different
+   * reason. It is forgotten as soon as the maker is closed, here rather than in the close button,
+   * so every way of closing it — that button, an errand's way back — forgets it the same.
+   */
+  const [stampFirst, setStampFirst] = useState<string | null>(null)
+  if (!making && stampFirst) setStampFirst(null)
+  /**
+   * Pressing that door, wherever it is drawn — in the gallery menu the Keep opened, or in the
+   * note (see StampDoor).
+   *
+   * ⚠️ THE MAP MAKER TAKES THE ROOM, so the gallery is put away first — a menu left hanging over
+   * a room that has changed under it — and the note goes with the press: "Kept" has been read by
+   * whoever pressed its door. The picture is named by its id, never by "the newest": a picture
+   * kept in another window in between is newer, and is not the one this door was about.
+   */
+  const openStamp = (id: string) => {
+    setGalleryOpen(false)
+    setStampFirst(id)
+    setMaking(true)
+    setNote(null)
+  }
+  /**
+   * The picture the morph studio is showing, or null while it is closed.
+   *
+   * ⚠️ A COPY TAKEN WHEN IT OPENS, and the studio takes the room over like the map maker does —
+   * the board and the tools step aside, so nothing here can change under it. The studio still
+   * changes nothing itself: the one thing it can do to this drawing is ask the room for a bake,
+   * which is one press and one Undo (see `bake`, and OPEN-DECISIONS §40 and §60).
+   */
+  const [morphing, setMorphing] = useState<Drawing | null>(null)
+  const morphOpener = useRef<HTMLButtonElement>(null)
   const [galleryOpen, setGalleryOpen] = useState(false)
+  const galleryAnchor = useRef<HTMLSpanElement>(null)
   /**
    * The picture the download panel is pointed at — the board, or one out of the gallery.
    *
@@ -575,6 +785,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const [saving, setSaving] = useState<Drawing | null>(null)
   const saved = useSyncExternalStore(subscribeGallery, gallery, gallery)
+  useMenuRoom(galleryOpen, galleryAnchor, '.paint-gallery', saved.length, '.paint-savebar')
   /* which of them the account does not have — written by the sync, read here (library/notKept.ts) */
   const offAccount = useSyncExternalStore(subscribeNotKept, notKept, notKept)
   /**
@@ -615,7 +826,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * take back either — which is precisely why bg travels over drawParty as its own message.
    */
   const wipe = useCallback(() => {
-    mark('clearing the picture')
+    /* with the rig, so Undo brings back the creature and not only its drawing, and the guide to
+       where it was with that creature — see Rig and GuideAt */
+    const rig = rigNow.current
+    markAs('clearing the picture', strokesNow.current, rig)
     setSel([])
     setStrokes([])
     setBg(null)
@@ -628,17 +842,72 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
      */
     setLayerNames([])
     setHidden([])
+    /* and what was said about layers and frames that are gone: a guide mark left on layer 2 would
+       take the next thing drawn there out of the picture */
+    setGuides([])
+    setHolds({})
+    setReelEnd(0)
+    const blank = freshIds()
+    setIds(blank)
+    /* now rather than at the next render — see `landed`: what a friend says next is about this page */
+    const bare = { strokes: [], names: [], hidden: [], layer: 0, guides: [], holds: {}, ids: blank }
+    stackRef.current = { ...stackRef.current, ...bare }
     setLayer(0)
     /* an empty page has no proportions to protect — see freeAr — and is nothing's edit */
     setFreeAr(null)
     setDocName('')
     setHits({})
     setFps(8)
-    /* the guide was walking you through parts that no longer exist */
-    setPetStep(null)
+    /**
+     * ⚠️ THE GUIDE GOES BACK TO ITS FIRST STEP, AND IT USED TO CLOSE. The note here said "the
+     * guide was walking you through parts that no longer exist", which is right about the parts
+     * and was the wrong conclusion about the guide: somebody who clears the page in the middle of
+     * making a minion is starting the minion again, not leaving, and closing it took the pinned
+     * Save bar with it and left them looking for the button that opens it (live playtest on build
+     * 177d306, 22 Dec 2026). Layer 0 because the lines above have just made that the only layer.
+     *
+     * ⚠️ AND WHAT IT WAS HOLDING ABOUT THE OLD CREATURE GOES WITH THE PARTS. "Acts like" and the
+     * spell choice are keyed by layer NUMBER and a pose by frame, so left behind they would land on
+     * whatever the next creature draws in the same slots; the field it was walking in and the
+     * swing it was being shown belong to a creature that is gone. Undo puts the three maps back
+     * with the drawing (see Rig).
+     *
+     * ⚠️ THE QUESTION COUNTS AS THE GUIDE. Clearing while "Keep drawing / Start fresh" is up has
+     * answered it, and Start fresh is this function — so both land on step 1 here.
+     *
+     * ⚠️ AND THE ROOM IS MADE READY TO DRAW A BODY, the way openGuide makes it. "Draw the body" is
+     * an instruction, and it was being given to a room that could not follow it: still on frame 3
+     * of the creature that had just gone, so the body went onto one frame in three and the guide
+     * went on to play "your 3 frames"; or with ⬚ Select on, where a drag across the paper draws a
+     * box and no body; or holding Text or Fill, which cannot make one. Only "Start fresh" got this
+     * right, by calling openGuide afterwards, while the note on clearPage said the two were one
+     * path. They are now: it is done here, with setters only, because a friend's Clear arrives
+     * through this same function and has no render of its own to read `frame` or `tool` from.
+     * Nothing is sent to the room about the reel — a Clear that came off the wire must not go back
+     * out, and after a Clear there is no frame left for anybody to be shown.
+     *
+     * With the guide closed nothing in this block runs, so Clear is what it was. That includes
+     * leaving acts, poses and spells where they are, which is the owner's call and not this change.
+     */
+    if (rig.guide.step || rig.guide.ask) {
+      setActs({})
+      setPoses({})
+      setSpells({})
+      setShownSwing(null)
+      setTrying(false)
+      setSelecting(false)
+      /* as goFrame does before it moves the reel. Nothing reads `playing` while there is no frame,
+         so nothing on screen changes with this line and no test can pin it; it is here so the
+         flag is not left standing for the next way into Frames to find. */
+      setPlaying(false)
+      setFrame(null)
+      setTool((t) => (t === 'text' || t === 'fill' ? 'brush' : t))
+      setPetAsk(false)
+      setPetStep({ phase: 'body', layer: 0 })
+    }
     /* nothing to come back to — carrying the cleared picture forward would be the bug */
     paintSession.forget()
-  }, [mark])
+  }, [markAs])
 
   /**
    * ⚠️ Kept on CHANGE, not on unmount. A cleanup that saves runs after React has already decided
@@ -648,10 +917,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   useEffect(() => {
     paintSession.keep({
-      strokes,
+      strokes: split.strokes,
       bg,
       hidden,
-      layerNames,
+      layerNames: split.layers ?? [],
       ratio: shapeAr || undefined,
       name: docName || undefined,
       fps,
@@ -659,8 +928,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       acts: Object.keys(acts).length ? acts : undefined,
       poses: Object.keys(poses).length ? poses : undefined,
       spells: Object.keys(spells).length ? spells : undefined,
+      holds: Object.keys(holds).length ? holds : undefined,
+      guide: split.guide,
     })
-  }, [strokes, bg, hidden, layerNames, shapeAr, docName, fps, hits, acts, poses, spells])
+  }, [split, bg, hidden, shapeAr, docName, fps, hits, acts, poses, spells, holds])
 
   /**
    * ⚠️ PINNED ON THE FIRST STROKE, not on every render. Before there is anything on the page
@@ -676,11 +947,18 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
 
   useEffect(() => drawParty.start(), [])
   useEffect(() => {
-    drawParty.setHandler((s) => setStrokes((prev) => [...prev, s]))
+    drawParty.setHandler((s) => {
+      landed({ strokes: [...stackRef.current.strokes, s] })
+      setStrokes((prev) => [...prev, s])
+    })
     /* ⚠️ by name, not by position: their array is not ours and never was */
     drawParty.setUndoHandler((id) => {
       setSel([])
+      landed({ strokes: stackRef.current.strokes.filter((k) => k.id !== id) })
       setStrokes((prev) => prev.filter((k) => k.id !== id))
+      /* and out of your steps, or your own Undo would be what put it on again */
+      setPast((p) => p.map((s) => takenBack(s, id)))
+      setFuture((p) => p.map((s) => takenBack(s, id)))
     })
     drawParty.setPaperHandler((c) => setBg(c))
     drawParty.setClearHandler(() => wipe())
@@ -700,6 +978,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     drawParty.setReelHandler(({ frame: f, fps: n }) => {
       setPlaying(false)
       setFrame(f)
+      /* closed from their side is closed: the same as goFrame does for a press here */
+      if (f === null) setReelEnd(0)
       setFps(n)
     })
     drawParty.setPictureHandler(({ packed, ids, hidden: theirHidden }) => {
@@ -712,24 +992,44 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
          ⚠️ Read from the ref, not inside a setStrokes updater. An updater has to be pure:
          React is free to run it twice, and the four setters this needs alongside it would then
          fire twice for one message. drawingRef is written on every render, so it is the current
-         picture at the moment the message lands. */
-      if (drawingRef.current.strokes.length) return
+         picture at the moment the message lands.
+
+         ⚠️ AND IT ASKS THE PAGE, NOT THE PICTURE. A page with only a guide sketch on it is an
+         empty DRAWING, so asking drawingRef would call it blank and put a friend's picture over
+         the sketch somebody had just made to draw it from. */
+      if (pageRef.current.strokes.length) return
       setBg(d.bg)
       mark('opening that picture')
       setSel([])
-      if (d.layers?.length) setLayerNames(d.layers)
+      const page = joinGuides(d)
+      if (page.names.length) setLayerNames(page.names)
+      setGuides(page.guides)
+      setHolds(d.holds ?? {})
+      setReelEnd(0)
+      const fresh = freshIds()
+      setIds(fresh)
+      /* ⚠️ and at its beginning — see the same line in openArt */
+      setFrame((f) => (f === null ? null : 0))
       // which layers are switched off is part of the shared view, not of the saved picture
       setHidden(theirHidden)
       /* the names let a later "take back the one I called this" find the right stroke — see the
-         rename in draw.ts. A stroke with no name simply cannot be undone from afar. */
-      setStrokes(d.strokes.map((k, i) => (ids[i] ? { ...k, id: ids[i] } : k)))
+         rename in draw.ts. A stroke with no name simply cannot be undone from afar. They come in
+         the order joinGuides puts a page in, which is the order they were sent in below. */
+      const list = page.strokes.map((k, i) => (ids[i] ? { ...k, id: ids[i] } : k))
+      setStrokes(list)
+      const { names, guides } = page
+      landed({ strokes: list, guides, holds: d.holds ?? {}, hidden: theirHidden, ids: fresh })
+      if (names.length) landed({ names })
     })
     /* null while your own page is blank: "I have nothing" and "I have an empty page" are the
        same answer, and it keeps two blank arrivals from sending each other nothing at length */
     drawParty.setPictureSource(() => {
       const d = drawingRef.current
-      if (!d.strokes.length && !d.bg) return null
-      return { packed: packDrawing(d), ids: d.strokes.map((k) => k.id), hidden }
+      if (!pageRef.current.strokes.length && !d.bg) return null
+      /* ⚠️ with the guide layers, and marked as guides: a friend drawing with you sees your sketch,
+         and their copy leaves it out of what they save exactly as yours does */
+      const all = [...d.strokes, ...(d.guide?.strokes ?? [])]
+      return { packed: packKept(d), ids: all.map((k) => k.id), hidden }
     })
     return () => {
       drawParty.setHandler(null)
@@ -778,7 +1078,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     if (!paperOpen && !colourOpen && !fxOpen) return
     const away = (e: PointerEvent) => {
       const t = e.target
-      if (t instanceof Element && t.closest('.paint-fold')) return
+      /* and a question asked over the room is not somewhere else in it (ui/ask.tsx) */
+      if (t instanceof Element && t.closest('.paint-fold, .ask-scrim')) return
       setPaperOpen(false)
       setColourOpen(false)
       setFxOpen(false)
@@ -828,7 +1129,14 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     else void el.requestFullscreen?.().catch(() => {})
   }
 
-  /** the drawing, as it would be saved */
+  /**
+   * The drawing, as it would be saved.
+   *
+   * ⚠️ `strokes` HERE LEAVES THE GUIDE LAYERS OUT, and that is the whole safety of them. Every
+   * picture, GIF, minion and preview in the room is made from this, so a new one that never heard of
+   * guides cannot publish somebody's tracing lines. What the room itself counts and points at by
+   * position — a selection, the next layer's number, whether the page is blank — asks pageRef.
+   */
   const drawingRef = useRef<Drawing>({
     v: 1,
     name: 'Untitled',
@@ -841,14 +1149,25 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     name: docName || 'Untitled',
     ratio: size.current.h ? size.current.w / size.current.h : 1.5,
     bg,
-    layers: layerNames.length ? layerNames : undefined,
+    layers: split.layers,
     fps,
     hits: Object.keys(hits).length ? hits : undefined,
     acts: Object.keys(acts).length ? acts : undefined,
     poses: Object.keys(poses).length ? poses : undefined,
     spells: Object.keys(spells).length ? spells : undefined,
+    holds: Object.keys(holds).length ? holds : undefined,
+    guide: split.guide,
+    strokes: split.strokes,
+  }
+  /** the same page with every stroke on it, guide layers and all — see drawingRef */
+  const pageRef = useRef<Drawing>(drawingRef.current)
+  pageRef.current = {
+    ...drawingRef.current,
+    layers: layerNames.length ? layerNames : undefined,
+    guide: undefined,
     strokes,
   }
+  reelNow.current = { holds, guides, poses, ids }
 
   /**
    * The stack as it is right now.
@@ -858,8 +1177,18 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * Closing over state would hand a peer's change the layer list as it stood when the room
    * opened — which is a change applied to the wrong picture, silently.
    */
-  const stackRef = useRef<Stack>({ strokes, names: layerNames, hidden, layer })
-  stackRef.current = { strokes, names: layerNames, hidden, layer }
+  const stackRef = useRef<Board>({ strokes, names: layerNames, hidden, layer, ids })
+  stackRef.current = { strokes, names: layerNames, hidden, layer, guides, holds, poses, ids }
+  /**
+   * What a friend has just changed, before React has drawn it.
+   *
+   * ⚠️ MESSAGES DO NOT WAIT FOR A RENDER. One Undo at the other end can be a layer put back, a guide
+   * mark and a run of lines, and they land one behind the other. Read from the last render, the
+   * second was made to the page as it was before the first — and whatever the first did was gone.
+   */
+  const landed = (what: Partial<Board>) => {
+    stackRef.current = { ...stackRef.current, ...what }
+  }
 
   /**
    * Put `base` on screen, cropped to whatever the view is showing.
@@ -982,6 +1311,18 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     el.style.height = `${((b.y1 - b.y0) * scale * 100).toFixed(3)}%`
   }, [scale])
 
+  /**
+   * The onion skin and the guide layers, each on a canvas of its own beside `base`.
+   *
+   * ⚠️ NEITHER IS PAINTED INTO `base`, because base is what the dropper reads and the fill bucket
+   * floods. With the ghosts in it, which they were, the dropper came away with a colour off the
+   * last frame and a fill stopped at the edge of a pose that was not there. Null until something
+   * needs them, and the flags say whether they are on screen: neither is, while anything plays.
+   */
+  const ghostSheet = useRef<Sheet | null>(null)
+  const guideSheet = useRef<Sheet | null>(null)
+  const showing = useRef({ ghosts: false, guide: false })
+
   const blit = useCallback(() => {
     const b = base.current
     const v = view.current
@@ -992,20 +1333,24 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     vc.setTransform(1, 0, 0, 1, 0, 0)
     vc.clearRect(0, 0, v.width, v.height)
     vc.imageSmoothingEnabled = true
-    const sw = b.width / scale
-    const sh = b.height / scale
-    vc.drawImage(
-      b,
-      off.current.x * b.width,
-      off.current.y * b.height,
-      sw,
-      sh,
-      0,
-      0,
-      v.width,
-      v.height,
-    )
-    if (live.current && !bakeLive.current) {
+    /* every sheet through the same crop, or tracing over a zoomed page would miss its own lines */
+    const lay = (from: HTMLCanvasElement) => {
+      vc.setTransform(1, 0, 0, 1, 0, 0)
+      vc.drawImage(
+        from,
+        off.current.x * from.width,
+        off.current.y * from.height,
+        from.width / scale,
+        from.height / scale,
+        0,
+        0,
+        v.width,
+        v.height,
+      )
+    }
+    lay(b)
+    const inHand = () => {
+      if (!live.current || bakeLive.current) return
       // the stroke in progress is drawn straight onto the view, so it needs the same mapping
       vc.setTransform(
         dpr * scale,
@@ -1016,6 +1361,23 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         -off.current.y * h * dpr * scale,
       )
       paintStroke(vc, live.current, w, h)
+    }
+    /* a line being drawn on a guide layer goes over the guides, and any other one goes under */
+    const onGuide = !!live.current && reelNow.current.guides.includes(live.current.l ?? 0)
+    if (!onGuide) inHand()
+    if (showing.current.guide && guideSheet.current) {
+      vc.globalAlpha = GUIDE_SHOWS
+      lay(guideSheet.current.canvas)
+      vc.globalAlpha = 1
+    }
+    if (onGuide) inHand()
+    /* ⚠️ LAST, AND UNDERNEATH. Laid down first, an eraser in the hand rubbed a hole through the
+       ghosts as well as the page until it was let go; slid in behind everything afterwards, there
+       is nothing left to rub them out */
+    if (showing.current.ghosts && ghostSheet.current) {
+      vc.globalCompositeOperation = 'destination-over'
+      lay(ghostSheet.current.canvas)
+      vc.globalCompositeOperation = 'source-over'
     }
     /**
      * ⚠️ The selection is drawn ON THE VIEW, never into `base`. It is not part of the picture,
@@ -1077,6 +1439,14 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     vc.setTransform(dpr, 0, 0, dpr, 0, 0)
   }, [scale, gripPoints, placeCrop])
 
+  /* ⚠️ only while Frames is open, so changing the paper costs a repaint only when there is an
+     onion skin whose colours depend on it */
+  const paper = frame === null ? '' : (bg ?? board)
+  useEffect(() => {
+    if (frame === null || playing || bg || !host.current) return
+    setBoard(paperOf(getComputedStyle(host.current).backgroundColor))
+  }, [frame, playing, bg])
+
   /** Rebuild `base` from the committed strokes, then show it. */
   const repaint = useCallback(() => {
     const b = base.current
@@ -1103,31 +1473,56 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     const upTo = replayRef.current
     const g = grip.current
     const m = gripLive.current
-    const shown =
-      upTo !== null
-        ? { ...drawingRef.current, strokes: drawingRef.current.strokes.slice(0, Math.floor(upTo)) }
-        : g && m
-          ? {
-              ...drawingRef.current,
-              /* ⚠️ from the snapshot, through the same one function the committed edit and
-                 the peers' copy go through — so what you watch while you drag is what you get */
-              strokes: drawingRef.current.strokes.map((k, i) =>
-                selRef.current.includes(i) && g.from[i] ? xformStroke(g.from[i], m) : k,
-              ),
-            }
-          : drawingRef.current
-    /* ⚠️ the eraser in progress goes IN the picture, not on top of it — see bakeLive */
-    const withLive =
-      bakeLive.current && live.current
-        ? { ...shown, strokes: [...shown.strokes, live.current] }
-        : shown
-    paintDrawing(bc, withLive, w, h, {
-      frame: frame ?? undefined,
-      hidden,
-      onion: frame === null || playing ? 0 : onion,
-    })
+    const d = drawingRef.current
+    const moved =
+      upTo === null && g && m
+        ? splitGuides({
+            /* ⚠️ from the snapshot, through the same one function the committed edit and
+               the peers' copy go through — so what you watch while you drag is what you get.
+               ⚠️ And over the WHOLE page, split afterwards: a selection is positions in that
+               list, and in the drawing's own list the same positions are different strokes. */
+            strokes: pageRef.current.strokes.map((k, i) =>
+              selRef.current.includes(i) && g.from[i] ? xformStroke(g.from[i], m) : k,
+            ),
+            names: [],
+            guides: reelNow.current.guides,
+          })
+        : d
+    /* ⚠️ the eraser in progress goes IN the picture, not on top of it — see bakeLive — and into the
+       half of the page it is rubbing out: over a guide layer, that is the guide */
+    const rub = bakeLive.current ? live.current : null
+    const rubsGuide = !!rub && reelNow.current.guides.includes(rub.l ?? 0)
+    const ink = upTo !== null ? d.strokes.slice(0, Math.floor(upTo)) : moved.strokes
+    const lines = moved.guide?.strokes ?? []
+    const paint = (to: CanvasRenderingContext2D, list: Stroke[]) =>
+      /* ⚠️ the frame's own strokes, chosen here — see onFrame. Left to the painter, a blank last
+         frame shows the one before it. */
+      paintDrawing(to, { ...d, strokes: onFrame(list, frame) }, w, h, {
+        frame: frame ?? undefined,
+        hidden,
+      })
+    paint(bc, rub && !rubsGuide ? [...ink, rub] : ink)
+
+    const still = !playing && upTo === null
+    const sketch = rub && rubsGuide ? [...lines, rub] : lines
+    showing.current = {
+      ghosts: still && frame !== null && before + after > 0,
+      guide: still && sketch.length > 0,
+    }
+    if (showing.current.guide)
+      guideSheet.current = onSheet(guideSheet.current, size.current, [sketch, frame, hidden], (c) =>
+        paint(c, sketch),
+      )
+    if (showing.current.ghosts && frame !== null)
+      ghostSheet.current = onSheet(
+        ghostSheet.current,
+        size.current,
+        /* d.strokes, and not what is being dragged or rubbed out: ghosts are of the OTHER frames */
+        [d.strokes, frame, before, after, hidden, paper],
+        (c) => paintGhosts(c, d, w, h, { now: frame, before, after, hidden, paper }),
+      )
     blit()
-  }, [blit, frame, hidden, onion, playing])
+  }, [blit, frame, hidden, before, after, playing, paper])
 
   const preview = blit
 
@@ -1172,7 +1567,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
 
   useEffect(() => {
     repaint()
-  }, [strokes, repaint])
+  }, [strokes, guides, repaint])
   /* the outline lives on the view, so a change of selection needs a blit and not a repaint */
   useEffect(() => {
     blit()
@@ -1185,7 +1580,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   /**
    * ⚠️ UNLESS THE FRAME CHANGE WAS A COPY, which is the one case where the new frame holds the
-   * very strokes the selection is about. + frame moves you to a new frame AND puts the copies
+   * very strokes the selection is about. Duplicate frame moves you to a new frame AND puts the copies
    * there, so the clear above was undoing it a render later: the selection it set never survived
    * the press, and you were left in the select tool with nothing caught — which is why the next
    * drag started a rubber band instead of moving anything. ⧉ From last never hit this, because
@@ -1262,24 +1657,77 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   /**
-   * ⚠️ Zoom toward the POINTER, not the middle.
+   * Zoom to `next`, keeping one point of the screen on the same speck of paint. Everything that
+   * zooms except the two-finger pinch comes through here: the wheel, + and -, the two buttons and
+   * the slider. The sums are paperZoom.ts, which can be asked a question without a browser.
    *
-   * Zooming about the centre means the thing you are looking at slides away as you go in, and you
-   * spend the whole time chasing it. Keeping the point under the cursor fixed is what makes a
-   * wheel feel like a magnifying glass rather than a slider.
+   * ⚠️ FROM `scaleNow` AND NOT `scale`, because several of these can arrive before React renders
+   * once. A trackpad pinch is ten or twenty wheel events in a frame, and read from the state every
+   * one of them started from the same old scale, so all but the last were thrown away.
    */
-  const onWheel = (e: WheelEvent) => {
-    e.preventDefault()
-    const r = view.current!.getBoundingClientRect()
-    const fx = (e.clientX - r.left) / r.width
-    const fy = (e.clientY - r.top) / r.height
-    const before = at(e)
-    const next = Math.max(1, Math.min(12, scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15)))
-    off.current.x = before[0] - fx / next
-    off.current.y = before[1] - fy / next
-    clampOffset(next)
+  const zoomTo = (next: number, fx: number, fy: number) => {
+    const from = scaleNow.current
+    if (next === from) return
+    const v = zoomAbout({ scale: from, x: off.current.x, y: off.current.y }, fx, fy, next)
+    off.current = { x: v.x, y: v.y }
+    scaleNow.current = next
     setScale(next)
   }
+
+  /** a button, a key or the slider has no pointer, so it zooms about the middle of the view */
+  const zoomMiddle = (next: number) => zoomTo(next, 0.5, 0.5)
+
+  /**
+   * "Hold Ctrl and scroll to zoom", said on the paper the first time somebody scrolls over it.
+   *
+   * ⚠️ THE WHEEL USED TO ZOOM ON ITS OWN, so for anybody who knew that the paper has simply
+   * stopped answering. The only sentence about the wheel was a tooltip on the word Zoom, which a
+   * phone never shows and nobody hovers. Once a visit, and never again once it has been used.
+   */
+  const [hint, setHint] = useState(false)
+  const hintShown = useRef(false)
+  const hintTimer = useRef(0)
+  const sayHint = () => {
+    if (!wheelHintDue({ learned: wheelLearned(), shownThisVisit: hintShown.current })) return
+    hintShown.current = true
+    setHint(true)
+    hintTimer.current = window.setTimeout(() => setHint(false), 4000)
+  }
+  /** they have zoomed the new way, so the line has done its job on this device */
+  const knowsZoom = () => {
+    learnWheel()
+    window.clearTimeout(hintTimer.current)
+    setHint(false)
+  }
+  useEffect(() => () => window.clearTimeout(hintTimer.current), [])
+
+  /**
+   * ⚠️ A PLAIN WHEEL IS THE PAGE'S, and it leaves here untouched. Taking it meant the page could
+   * not be scrolled from over the biggest thing on it.
+   *
+   * ⚠️ AND A ZOOMING ONE IS TAKEN EVEN WHEN IT CHANGES NOTHING, at 1x and at 12x. Left alone at
+   * the ends, the last of a pinch would be the browser's and would zoom the whole site. It stops
+   * here as well: on the canvas the plane zooms on a wheel of its own (CircuitCanvas), and one
+   * gesture must not zoom both.
+   */
+  const onWheel = (e: WheelEvent) => {
+    if (!wheelZooms(e)) {
+      sayHint()
+      return
+    }
+    e.preventDefault()
+    e.stopPropagation()
+    knowsZoom()
+    const r = view.current!.getBoundingClientRect()
+    if (!r.width || !r.height) return
+    zoomTo(
+      wheelScale(scaleNow.current, e),
+      (e.clientX - r.left) / r.width,
+      (e.clientY - r.top) / r.height,
+    )
+  }
+  const wheelNow = useRef(onWheel)
+  wheelNow.current = onWheel
 
   /**
    * ⚠️ ATTACHED BY HAND, because React's onWheel is PASSIVE and a passive listener is forbidden
@@ -1290,34 +1738,46 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * up, which is exactly what it looked like. Nothing about the code said so: the call is there,
    * it just has no effect from a listener React added with { passive: true }.
    *
-   * Re-attached when `scale` changes because the handler closes over it; the alternative is a ref
-   * shadowing the state, and one listener swap per zoom step is cheaper than that confusion.
+   * ⚠️ ONCE, THROUGH A REF, as the map maker's is. This note used to choose re-attaching on every
+   * change of `scale` over a ref shadowing the state. What decided it is the burst described on
+   * zoomTo: the ref has to exist anyway, and a listener swapped after a render is a listener that
+   * was the wrong one for every event before it.
    */
   useEffect(() => {
     const el = view.current
     if (!el) return
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scale])
+    const turn = (e: WheelEvent) => wheelNow.current(e)
+    el.addEventListener('wheel', turn, { passive: false })
+    return () => el.removeEventListener('wheel', turn)
+  }, [])
 
   /**
    * ⚠️ PLAYBACK IS A TIMER, not an animation loop, because the frames are not moving pictures —
    * each one is a full repaint of committed strokes, and asking for a redraw sixty times a
    * second to show eight frames would do the work seven times for nothing. Onion skin is turned
    * off while playing above: ghosts are a drawing aid, and during playback they would just be
-   * every frame smeared over every other one.
+   * every frame smeared over every other one. So are the guide layers, for the same reason.
+   *
+   * ⚠️ ONE TICK IS ONE FRAME OF THE SPEED, AND A HELD FRAME TAKES SEVERAL. It walks the reel
+   * written out tick by tick (reelTicks), which is what a minion and the GIF walk, so what plays
+   * here is what plays everywhere. Setting the frame it is already on repaints nothing.
    */
   const animating = frame !== null
+  const frameNow = useRef(frame)
+  frameNow.current = frame
   useEffect(() => {
     if (!playing || !animating) return
+    /* from the first tick of the frame it is standing on. Nothing else moves the reel while it
+       plays: every other way of choosing a frame stops it first — see goFrame */
+    let tick = Math.max(0, reelTicks(drawingRef.current).indexOf(frameNow.current ?? 0))
     const id = window.setInterval(
       () => {
         // ⚠️ counted INSIDE the tick, not captured when the timer was made: add a frame while it
         // is playing and a captured total would loop over the old length and never show it
-        const total = frameCount(drawingRef.current)
-        if (total < 2) return
-        setFrame((f) => ((f ?? 0) + 1) % total)
+        if (frameCount(drawingRef.current) < 2) return
+        const ticks = reelTicks(drawingRef.current)
+        tick = (tick + 1) % ticks.length
+        setFrame(ticks[tick])
       },
       Math.round(1000 / Math.max(1, Math.min(24, fps))),
     )
@@ -1326,8 +1786,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     // would tear the timer down and build a new one sixty times a minute instead of running one
   }, [playing, animating, fps])
 
-  const layers = layerCount(drawingRef.current)
-  const frames = frameCount(drawingRef.current)
+  const layers = layerCount(pageRef.current)
+  const frames = frameCount(pageRef.current)
+  /** how many frames there are to step through, the blank ones you made included — see reelEnd */
+  const reel = Math.max(frames, reelEnd, (frame ?? 0) + 1)
 
   /**
    * Does this layer hold still across every frame?
@@ -1383,8 +1845,15 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ⚠️ Selected AND the select tool turned on, because "move it instead of redrawing it" is
    * the entire feature and leaving you to go and find the tool is leaving the job half done.
    * A selection you cannot drag is just an outline.
+   *
+   * ⚠️ UNLESS `grab` IS FALSE, which is Duplicate frame with a brush in the hand: the copy is there
+   * and nothing else about the room moves. Somebody who means to draw the next pose rather than drag
+   * it had their brush taken off them on every new frame.
+   *
+   * ⚠️ THE CALLER MARKS. Making a frame can open a gap in the reel first, and the two together are
+   * one press and so one undo.
    */
-  const carryFrame = (from: number, to: number) => {
+  const carryFrame = (from: number, to: number, grab: boolean) => {
     /* the sources, WITH where they were, so a selection can be carried across as well as the art */
     const source = strokes.map((k, i) => ({ k, i })).filter((x) => x.k.f === from)
     const made: Stroke[] = source.map((x) => ({
@@ -1394,16 +1863,16 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       id: drawParty.mark(),
     }))
     if (!made.length) return
-    mark('copying the frame')
     setStrokes((prev) => [...prev, ...made])
     for (const k of made) drawParty.send(k)
+    if (!grab) return
 
     /**
      * ⚠️ A SELECTION SURVIVES THE PRESS. This used to select the whole copied frame, which threw
      * away the one thing you had just done: selecting the arm. The walk cycle is select the arm,
-     * + frame, nudge, + frame, nudge — and re-finding the arm on every new frame is the work that
-     * makes anybody give up on animating. If the same strokes are still selected, the only thing
-     * left to do on the new frame is move them.
+     * Duplicate frame, nudge, Duplicate frame, nudge — and re-finding the arm on every new frame is
+     * the work that makes anybody give up on animating. If the same strokes are still selected, the
+     * only thing left to do on the new frame is move them.
      *
      * ⚠️ The originals do not move. A copy is new strokes on a new frame, so the pose you just
      * left keeps its arm exactly where it was.
@@ -1425,7 +1894,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const copyPrevFrame = () => {
     const at = frame ?? 0
     if (at <= 0) return
-    carryFrame(at - 1, at)
+    mark('copying the frame')
+    carryFrame(at - 1, at, true)
   }
   /**
    * Make a layer hold still across every frame, or put it back on the frame you are on.
@@ -1487,6 +1957,11 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setColour(c)
     restyle({ c })
   }
+  /* four controls change the paper, and everybody drawing on the page has to hear each of them */
+  const pickPaper = (c: string | null) => {
+    setBg(c)
+    drawParty.paper(c)
+  }
 
   /**
    * Armed to take the next colour off the picture instead of drawing with it.
@@ -1502,13 +1977,37 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const [dropper, setDropper] = useState(false)
 
+  /** The colours you last drew with, newest first — see commit, the only thing that adds to them. */
+  const [recent, setRecent] = useState(loadRecent)
+  const recentRef = useRef(recent)
+  /* ⚠️ only while one of the two popovers that show it is open: it walks every stroke there is, and
+     this component renders on every move of a drag */
+  const drawingColours = useMemo(
+    () => (colourOpen || paperOpen ? coloursIn(strokes, bg) : []),
+    [strokes, bg, colourOpen, paperOpen],
+  )
+
+  /**
+   * Every question this room asks. ⚠️ THE ROOM CARRIES ON WHILE ONE IS UP — a friend's strokes
+   * still land — so whatever a handler does after its await, it reads from a ref. See ui/ask.tsx.
+   */
+  const ask = useAsk()
+  /** One line under the tools for a while. Clears only itself — see the same line in finishPet. */
+  const say = (text: string) => {
+    const said = { text }
+    setNote(said)
+    window.setTimeout(() => setNote((now) => (now === said ? null : now)), 9000)
+  }
+
   /**
    * The colour actually on the paper at a point.
    *
    * ⚠️ READ OFF `base`, WHICH IS THE COMPOSITE. It is what the picture looks like with
-   * every visible layer stacked — so this answers "the colour I can see there", which is the
-   * only question somebody pointing at their own drawing is asking. Reading the current layer
-   * would hand back nothing wherever the colour they are pointing at came from another one.
+   * every visible layer stacked — so this answers "the colour of the picture there", which is
+   * nearly always the question somebody pointing at their own drawing is asking. Reading the
+   * current layer would hand back nothing wherever the colour they are pointing at came from
+   * another one. Not a guide layer's colour: that is on a sheet of its own over this one, so
+   * pointing at a sketch gives what is under it.
    *
    * ⚠️ DEVICE PIXELS, NOT CSS PIXELS, for the reason floodFill spells out one file over:
    * the context carries a dpr transform, and getImageData ignores transforms entirely and
@@ -1529,10 +2028,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     }
     /* ⚠️ BARE PAPER IS TRANSPARENT, WHICH IS A COLOUR HERE. The swatch row already carries
        it as something any tool can be loaded with, so pointing at a blank part of the page and
-       getting the rubber is a true answer rather than a failure to find one. */
-    if (d[3] < 8) return NONE
-    const hex = (n: number) => n.toString(16).padStart(2, '0')
-    return '#' + hex(d[0]) + hex(d[1]) + hex(d[2])
+       getting the rubber is a true answer rather than a failure to find one.
+
+       ⚠️ UNLESS THE PAGE HAS A PAPER COLOUR, which is behind the picture and not in it: `base` is
+       empty there too, and somebody pointing at blue was handed a brush that rubs out. Then the
+       paper is what is seen, and what thin paint over it is seen through — see pickedColour. */
+    return pickedColour(d, bg)
   }
 
   const nameOf = (i: number) => layerNames[i]?.trim() || `Layer ${i + 1}`
@@ -1545,13 +2046,33 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * also why none of them travelled: adding sharing would have meant four more messages and four
    * more chances to describe the change slightly differently at the other end. Now there is one
    * transform (applyLayerOp) and one message.
+   *
+   * ⚠️ AND ONE THAT IS NOT A STEP OF YOUR OWN IS MADE TO EVERY STEP AS WELL — a friend's, and the few
+   * of yours that leave nothing to undo. A step is the whole page, so one that has never heard of a
+   * change takes it back: you undid a line and your friend's sketch stopped being a guide, on both
+   * screens. See `followed`.
    */
-  const runLayerOp = useCallback((op: LayerOp, send: boolean) => {
-    const next = applyLayerOp(stackRef.current, op, layerCount(drawingRef.current))
+  const runLayerOp = useCallback((op: LayerOp, send: boolean, undoable = send) => {
+    const was = stackRef.current
+    const born = nextId()
+    const next = applied(was, op, born)
     setStrokes(next.strokes)
     setLayerNames(next.names)
     setHidden(next.hidden)
     setLayer(next.layer)
+    setGuides(next.guides ?? [])
+    setHolds(next.holds ?? {})
+    setPoses(next.poses ?? {})
+    setIds(next.ids)
+    if (next !== was) {
+      setReelEnd((n) => endAfter(n, op))
+      if (!undoable) {
+        const follow = (list: Step[]) => list.map((s) => followed(s as Kept, op, was, born))
+        setPast(follow)
+        setFuture(follow)
+      }
+    }
+    stackRef.current = next
     if (send) drawParty.layers(op)
   }, [])
 
@@ -1573,13 +2094,44 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    *
    * ⚠️ IT WATCHES RATHER THAN ASKING. There is no Next button: the step is done when the layer
    * it is waiting on has a stroke on it, which the room already knows. A wizard you have to
-   * confirm your way through is a form.
+   * confirm your way through is a form. (It asks once, on the way in, and only over a drawing
+   * that is already on the page — see petAsk.)
    */
   type PetStep =
     | { phase: 'body'; layer: number }
     | { phase: 'pick' }
     | { phase: 'draw'; part: string; layer: number }
   const [petStep, setPetStep] = useState<PetStep | null>(null)
+  /**
+   * The one question the guide does ask: there is a drawing on the page, so is it the minion?
+   *
+   * ⚠️ AN EXCEPTION TO "IT WATCHES RATHER THAN ASKING", and a deliberate one. Pressing Make a
+   * minion over a picture took the picture as the body without a word — the layer renamed, the
+   * guide already on its second step — and the Save at the end offers the picture's own name,
+   * which replaces it in the gallery. Reported as the guide silently taking over open art (live
+   * playtest on build 177d306, 22 Dec 2026). The steps still advance by watching; only the way in
+   * asks, and only when there is something to lose.
+   *
+   * ⚠️ ITS OWN STATE, NOT A FOURTH PHASE. Everything that reads `petStep` as "the guide is on" —
+   * the pinned Save bar, the hitbox frame over the paper, the reach ruler, the draft's "minion"
+   * label — would each have needed teaching that one phase is not really the guide. With petStep
+   * still null while this is up they are all off without being told, and nothing has been renamed.
+   */
+  const [petAsk, setPetAsk] = useState(false)
+  /* whether the question, as it opens, takes the keyboard — see the effect beside guideRef */
+  const askTakesFocus = useRef(false)
+  /** the guide or its question: what 🐾 Make a minion has open, and what pressing it again closes */
+  const guideUp = !!petStep || petAsk
+  /* everything Clear's step remembers besides the picture — see Rig, and GuideAt for the last */
+  rigNow.current = {
+    name: docName,
+    fps,
+    hits,
+    acts,
+    poses,
+    spells,
+    guide: { step: petStep, ask: petAsk },
+  }
 
   /**
    * Words being written onto the picture, before they are a stroke.
@@ -1596,20 +2148,56 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   } | null>(null)
   const typeBox = useRef<HTMLTextAreaElement>(null)
 
-  const startPetWizard = () => {
+  /** The guide opens on this step, with the room ready to draw. (A Clear that leaves the guide
+      open readies the room the same way, in wipe — keep the two in step.) */
+  const openGuide = (step: PetStep) => {
     setSelecting(false)
     if (frame !== null) goFrame(null)
     /* ⚠️ The room remembers the tool you left on (saveLastKit), so "draw the body" could arrive
        with Text selected — and the first drag would open a prompt instead of drawing. Only the two
        that cannot make a body are overridden; a marker or a crayon is a fine way to draw one. */
     if (tool === 'text' || tool === 'fill') setTool('brush')
-    /* whatever is already on the board is the body — starting over would throw away work */
+    setPetAsk(false)
+    setPetStep(step)
+  }
+
+  /* ⚠️ A DRAWING ON THE PAGE IS ASKED ABOUT, on any layer — see petAsk. An empty page has nothing
+     to ask about and goes straight to the body, as it always did, and so does one with only a guide
+     sketch on it: "Keep drawing" would build a minion on nothing. Nothing else happens until the
+     question is answered, so closing it leaves the room exactly as it was found. */
+  const startPetWizard = () => {
+    if (split.strokes.length) {
+      /* asked for by the person, so it takes the keyboard — see askTakesFocus */
+      askTakesFocus.current = true
+      setPetAsk(true)
+    } else openGuide({ phase: 'body', layer })
+  }
+
+  /* "Keep drawing": what the button used to do without asking. Whatever is already on the board
+     is the body — starting over would throw away work. */
+  const keepDrawing = () => {
     if (strokes.some((k) => (k.l ?? 0) === layer)) {
       nameLayerIfBlank(layer, 'body')
-      setPetStep({ phase: 'pick' })
+      openGuide({ phase: 'pick' })
     } else {
-      setPetStep({ phase: 'body', layer })
+      openGuide({ phase: 'body', layer })
     }
+  }
+
+  /**
+   * ✕ Clear, and "Start fresh" in the guide's question: one function, so they cannot drift.
+   *
+   * ⚠️ THE ROOM AS WELL AS THE PAGE. While drawing together a clear is everybody's — a page
+   * emptied here and left standing there is two pictures that the next Undo would try to merge.
+   *
+   * ⚠️ "START FRESH" IS THIS AND NOTHING ELSE. It used to call openGuide afterwards, which is how
+   * it came to leave Frames and Select and ✕ Clear did not. With the question up, wipe is what
+   * sends the guide to the body and readies the room to draw one (see the guide's block in wipe),
+   * so the button that asks for a fresh page and the button that clears one are the same press.
+   */
+  const clearPage = () => {
+    wipe()
+    drawParty.clear()
   }
 
   /**
@@ -1656,17 +2244,67 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * between you and every brush. Below the fold without this, pressing Make a minion would look
    * exactly like pressing nothing.
    */
+  /* ⚠️ AND SO DOES ITS QUESTION, which stands in the same place and is as easy to miss. One ref
+     for both, since only one of them is ever on the page; answering "Keep drawing" swaps the short
+     box for the tall one, so the guide is brought into view again when it replaces the question.
+     On a phone the pinned Save bar and the nav cover the bottom of the screen, and the stylesheet
+     gives both boxes a scroll margin so `nearest` stops above them — see .paint-pet-guide. */
   const guideRef = useRef<HTMLDivElement>(null)
   const wizardOn = !!petStep
   useEffect(() => {
-    if (!wizardOn) return
+    if (!wizardOn && !petAsk) return
     guideRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [wizardOn])
+  }, [wizardOn, petAsk])
+
+  /**
+   * ⚠️ THE QUESTION TAKES THE KEYBOARD, AND GIVES IT BACK. The guide never needed this, because
+   * it does not ask: it opens above the button that opened it and waits to be read. A question
+   * that opens BEHIND the focus is one a keyboard has to go looking for, and one a screen reader
+   * is told nothing about beyond "expanded" — and its two answers take themselves off the page
+   * when pressed, which drops the focus on <body> and starts the next Tab from the top.
+   *
+   * So opening it moves the focus to the box (its name and the two lines in it are what gets
+   * read), and when it goes the focus returns to 🐾 Make a minion — where it would have been had
+   * the guide opened without asking, and the button that closes the guide again. The morph
+   * studio hands the focus back to its own button the same way (see morphOpener).
+   *
+   * ⚠️ THE BOX, NOT "KEEP DRAWING". Enter on a button repeats while it is held, so putting the
+   * focus on an answer would let the press that opened the question also answer it — the takeover
+   * without asking that the question is there to stop.
+   *
+   * ⚠️ ONLY FOR SOMEBODY WHO ASKED FOR THE GUIDE — the button, or the address that stands for it
+   * (#paint?make=minion). Undo can bring the question back as well (see restore), and Undo is the
+   * button pressed again and again: taking the focus off it would turn the second press into
+   * nothing. `askTakesFocus` is set by startPetWizard, which both of the first two go through,
+   * and spent here.
+   *
+   * ⚠️ AND IT GOES BACK ONLY WHEN IT WENT WITH THE BOX. ✕ Clear answers the question too, and so
+   * can a friend's Clear; somebody who pressed Clear, or is typing a name somewhere else, keeps
+   * the focus they have. preventScroll both ways: the effect above is what brings the box into
+   * view, with the phone's scroll margin, and a focus that scrolled would fight it.
+   */
+  const minionOpener = useRef<HTMLButtonElement>(null)
+  /* names the question's two lines, so the box can say it is described by them */
+  const askId = useId()
+  const askWasUp = useRef(false)
+  useEffect(() => {
+    if (petAsk) {
+      askWasUp.current = true
+      if (askTakesFocus.current) guideRef.current?.focus({ preventScroll: true })
+      askTakesFocus.current = false
+      return
+    }
+    if (!askWasUp.current) return
+    askWasUp.current = false
+    const at = document.activeElement
+    if (!at || at === document.body || !at.isConnected)
+      minionOpener.current?.focus({ preventScroll: true })
+  }, [petAsk])
 
   /**
    * Back to the minions room, once, if that is where the errand started — see errand.ts.
    *
-   * ⚠️ ASKED FOR IN THE CLICK, TAKEN AFTER ITS COMMIT. The return tells App at once (goHere), and
+   * ⚠️ ASKED FOR WITH THE SAVE, TAKEN AFTER ITS COMMIT. The return tells App at once (goHere), and
    * App answers by moving `active`, which off the canvas deletes this room. Called straight from
    * Save minion, that move landed in the same render as the save's own `setDocName(name)`, so the
    * room went with the name still pending: the keep effect never wrote it into paintSession, and
@@ -1682,7 +2320,36 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }, [wayBack])
   const goBackIfSent = (from: Errand) => setWayBack({ from })
 
+  /**
+   * ⚠️ WHAT OPENS IN DOWNLOAD'S PLACE CLOSES IT, as 〰 Morph already did. On a wide screen the
+   * download panel lies over the tools, and the minion guide is IN the tools: opened underneath
+   * it, 🐾 Make a minion would look like a button that does nothing. So is the question it asks
+   * first about a drawing already on the page, which is petAsk and not yet wizardOn. The map maker
+   * takes the whole room, and the panel would sit on a corner of it.
+   */
+  useEffect(() => {
+    if (wizardOn || petAsk || making) setSaving(null)
+  }, [wizardOn, petAsk, making])
+  /**
+   * ⚠️ AND SO DOES A LINE THE ROOM HAS TO SAY, because it is said in the tools, underneath. With
+   * Download open and the gallery full, ⬇ Keep looked like a button that does nothing: the
+   * sentence saying why came and went behind the panel.
+   *
+   * ⚠️ ITS OWN EFFECT. In the one above, a line going away again while the guide is up would close
+   * a panel opened since.
+   */
+  useEffect(() => {
+    if (note) setSaving(null)
+  }, [note])
+
   const nameLayerIfBlank = (i: number, to: string) => {
+    /* ⚠️ NEVER A GUIDE. It is not in the creature, so "body" on one named the sketch as the body and
+       left whatever is really there with no name. The lowest layer in the picture is the body. */
+    if (guides.includes(i)) {
+      const lowest = Math.min(...split.strokes.map((k) => k.l ?? 0))
+      if (Number.isFinite(lowest)) nameLayerIfBlank(lowest, to)
+      return
+    }
     if ((layerNames[i] ?? '').trim()) return
     /* a name is in the snapshot, so writing one without marking leaves the history describing a
        picture that is not the one on the page — see markAs */
@@ -1697,21 +2364,101 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     /* ⚠️ ONE op, not an add and then a name — see the note on LayerOp.add */
     runLayerOp({ k: 'add', name: part }, true)
     setLayer(at)
-    setPetStep({ phase: 'draw', part, layer: at })
+    /* ⚠️ A BODY HAS A STEP OF ITS OWN. Only the Body slot can ask for one here (the row below has
+       no `body` in it), and it does when no layer is a body any more: deleted, renamed, or told
+       to act like something else. Sent to the draw step like a part, it read "this part breathes
+       on its own. Draw it where it belongs on the body".
+
+       ⚠️ AND IT GOES ON TOP, LIKE ANY NEW LAYER, though under the parts is where it belongs. That
+       would move every other layer up a number, and `acts` and `spells` are kept by layer number
+       and follow no layer op, so each of them would land on the wrong part. */
+    setPetStep(part === 'body' ? { phase: 'body', layer: at } : { phase: 'draw', part, layer: at })
   }
 
-  /* ⚠️ the step advances when the drawing says so, not when a button is pressed */
+  /**
+   * A press on Body, Head, Arms or Legs at the top of the guide.
+   *
+   * ⚠️ THE ROW BELOW ONLY EVER ADDS, so the guide could make a head and could not take you back
+   * to it: that was a walk to the layers rail, and pressing `head` again made a second one. A
+   * slot makes the layer the first time and returns to it after that. Which layer that is, is
+   * pets/rigSlots.ts, where it can be asked without a page; this only turns the answer into a
+   * step.
+   *
+   * ⚠️ A LAYER WITH INK ON IT GOES TO THE PARTS STEP, NEVER TO "DRAW THE…". The watcher below
+   * ends a body or draw step the moment its layer has a stroke, so asking for one on a drawn
+   * layer would show the instruction for one render and take it away again.
+   *
+   * ⚠️ NOT MARKED WHEN IT ONLY MOVES BETWEEN LAYERS. Which layer your hand is on is not part of
+   * the picture — the rail's own rows do not mark it either — and a step in the history that
+   * restores nothing is an Undo that appears to do nothing. petAddPart marks its own add.
+   */
+  const goSlot = (kind: SlotKind) => {
+    const to = slotTarget(drawingRef.current, kind, layer)
+    if ('add' in to) {
+      petAddPart(to.add)
+      return
+    }
+    setLayer(to.go)
+    setPetStep(
+      to.inked
+        ? { phase: 'pick' }
+        : kind === 'body'
+          ? { phase: 'body', layer: to.go }
+          : { phase: 'draw', part: to.name, layer: to.go },
+    )
+  }
+
+  /* ⚠️ the step advances when the drawing says so, not when a button is pressed. The DRAWING: a
+     line on a guide layer is not a body and not a part, so the step goes on waiting for one */
   useEffect(() => {
     if (!petStep) return
-    if (petStep.phase === 'body' && strokes.some((k) => (k.l ?? 0) === petStep.layer)) {
+    if (petStep.phase === 'body' && split.strokes.some((k) => (k.l ?? 0) === petStep.layer)) {
       nameLayerIfBlank(petStep.layer, 'body')
       setPetStep({ phase: 'pick' })
     }
-    if (petStep.phase === 'draw' && strokes.some((k) => (k.l ?? 0) === petStep.layer)) {
+    if (petStep.phase === 'draw' && split.strokes.some((k) => (k.l ?? 0) === petStep.layer)) {
       setPetStep({ phase: 'pick' })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [strokes, petStep])
+  }, [split, petStep])
+
+  /**
+   * The guide, on a page that has only been sketched on.
+   *
+   * ⚠️ IT WENT STRAIGHT PAST THE BODY. Anything on the layer you are on counts as the body, so a
+   * sketch did: the guide asked for a wing to go on nothing, the sketch layer was called "body",
+   * and Save made a minion with no drawing in it. So with nothing in the picture yet it is "Draw the
+   * body", and you are put on a layer the picture has — an empty one if there is one, or a new one
+   * over the sketch, which is where somebody tracing means to draw.
+   *
+   * ⚠️ ONLY WHEN THE STEP CHANGES. Making the layer you are on a guide partway through is somebody
+   * starting a sketch, and taking their brush to another layer for it would be a room that argues.
+   *
+   * ⚠️ AND ONLY WITH A GUIDE LAYER ON THE PAGE. On an empty one somebody may start with the head, and
+   * "Skip this one" there goes to the parts, not back to a body they have already walked past.
+   */
+  useEffect(() => {
+    if (!guides.length) return
+    if (!petStep || petStep.phase === 'draw') return
+    if (petStep.phase === 'body' && !guides.includes(petStep.layer)) return
+    if (split.strokes.length) {
+      /* a guide with nothing on it yet, over a drawing: the drawing is the body */
+      if (petStep.phase !== 'body') return
+      nameLayerIfBlank(petStep.layer, 'body')
+      setPetStep({ phase: 'pick' })
+      return
+    }
+    const free = Array.from({ length: layers }, (_, i) => i).find((i) => !guides.includes(i))
+    if (free === undefined && layers >= MAX_LAYERS) return
+    if (free === undefined) {
+      mark('a body layer')
+      runLayerOp({ k: 'add', name: 'body' }, true)
+    }
+    const on = free ?? layers
+    setLayer(on)
+    setPetStep({ phase: 'body', layer: on })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [petStep])
 
   /**
    * ── Unsaved work, and a reload ─────────────────────────────────────────────────────────────
@@ -1729,8 +2476,20 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * - on a phone, Save minion is pinned above the nav (the bar at the end of the room).
    */
   const sig = useMemo(
-    () => contentSig({ strokes, bg, layerNames, fps, hits, acts, poses, spells }),
-    [strokes, bg, layerNames, fps, hits, acts, poses, spells],
+    () =>
+      contentSig({
+        strokes: split.strokes,
+        bg,
+        layerNames: split.layers ?? [],
+        fps,
+        hits,
+        acts,
+        poses,
+        spells,
+        holds,
+        guide: split.guide,
+      }),
+    [split, bg, fps, hits, acts, poses, spells, holds],
   )
   /* the committed render's signature, for effects that must read the page AFTER it changed */
   const sigRef = useRef(sig)
@@ -1741,6 +2500,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * gallery, or a minion handed over from the Minions room. The baseline is then read from the
    * page AFTER it has landed, by the same contentSig, rather than recomputed from the source —
    * which spells some fields differently from the room and would read as unsaved on arrival.
+   *
+   * ⚠️ AND A STARTER DOODLE, WHICH IS KEPT NOWHERE. It is here for the other reason there is
+   * nothing to lose: nobody has made anything yet — see loadStarter.
    */
   const [cleanAsk, setCleanAsk] = useState(() => (paintSession.arrivedSaved() ? 1 : 0))
   useEffect(() => paintSession.arrivalSeen(), [])
@@ -1806,8 +2568,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
 
   /** Kept for real: what is on the page is the new baseline, and its draft goes now, not later. */
   const markSaved = () => {
-    setBaseline(sig)
-    paintSession.setBaseline(sig)
+    /* ⚠️ from the ref: the name is asked for between the press and this, and a stroke a friend sent
+       meanwhile is in what was just saved — `sig` from the press would call it unsaved at once */
+    setBaseline(sigRef.current)
+    paintSession.setBaseline(sigRef.current)
     autosave.change(null)
     void autosave.flush()
   }
@@ -1821,7 +2585,13 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setBg(s.bg)
     setHidden(s.hidden)
     setLayer(0)
-    setLayerNames(s.layerNames)
+    const page = joinGuides({ strokes: s.strokes, layers: s.layerNames, guide: s.guide })
+    setLayerNames(page.names)
+    setGuides(page.guides)
+    setHolds(s.holds ?? {})
+    setReelEnd(0)
+    setIds(freshIds())
+    if (frame !== null) setFrame(0)
     setFps(s.fps ?? 8)
     setHits(s.hits ?? {})
     setActs(s.acts ?? {})
@@ -1830,26 +2600,186 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setFreeAr(s.ratio ?? null)
     /* so keeping it again updates the picture it was an edit of, rather than making a second */
     setDocName(s.name ?? '')
-    setStrokes(s.strokes)
+    setStrokes(page.strokes)
     /* ⚠️ AND THE GUIDE, AT ITS LAST STEP. What was lost was a minion, and a picture without the
        guide leaves somebody looking for the button that makes it one — how they lost it */
-    if (minion) setPetStep({ phase: 'pick' })
+    if (minion) {
+      /* the question, if it was up, was about the page this has just replaced */
+      setPetAsk(false)
+      setPetStep({ phase: 'pick' })
+    }
     setOffer(null)
     autosave.resume()
   }
-  const startFresh = () => {
+  const startFresh = async () => {
     if (!offer) return
     const what = offer.body.minion ? 'minion' : 'drawing'
-    if (!window.confirm(`Throw away the unsaved ${what}? It cannot be brought back.`)) return
+    const sure = await ask.confirm({
+      title: `Throw away the unsaved ${what}?`,
+      body: 'It cannot be brought back.',
+      yes: 'Throw it away',
+      no: 'Keep it',
+    })
+    if (!sure) return
     setOffer(null)
     void drafts.drop('paint').then(() => autosave.resume())
   }
   const offerWhen = offer ? whenKept(offer.at) : ''
 
-  const finishPet = () => {
+  /**
+   * ── Starter doodles (draw/starters.ts, draw/StarterStrip.tsx) ──────────────────────────────
+   *
+   * ⚠️ ONLY ON AN EMPTY PAGE, so a starter never lands on top of somebody's drawing and nothing
+   * here ever has to ask "replace this?". Not while a draft is being offered back (that question
+   * owns the paper), not while words are being typed onto it, and not while drawing together: a
+   * stroke that was never given a name does not travel (see tellRoom), so a starter would be on
+   * one screen and missing from everybody else's.
+   */
+  const blank = !strokes.length && !offer && !typing && !party.on
+  /**
+   * What a pick changes besides the picture, which Undo has to give back as well.
+   *
+   * ⚠️ A STEP HOLDS THE STROKES, THE LAYER NAMES AND THE PAPER, and that was all one Undo undid.
+   * The page looked empty and was not as it had been: the next line still went on the starter's
+   * layer, over empty ones nobody had made; the guide a minion opened was still open, so a Crystal
+   * Tree picked next — Undo and pick again is the only way to look through the six — arrived as a
+   * creature's body; and Clear, pick, Undo, Undo gave a minion back without its "acts like", its
+   * poses and its spells, which the pick had emptied.
+   *
+   * ⚠️ KEPT BESIDE THE HISTORY, NOT IN IT, and found by the stroke list itself. Undo and Redo hand
+   * back the very array the step was made from, so "this list has just turned into that one" means
+   * the pick was undone, or redone, and nothing else: a stroke, a Clear and a friend's line each
+   * make a new list. The map holds its lists weakly, so an entry goes when the history lets go.
+   *
+   * ⚠️ THE GUIDE IS ONLY MOVED WHILE IT IS UP. Undo closes the one the pick opened, and sends the
+   * one that was waiting for a body back to waiting; it never opens a guide somebody has closed.
+   */
+  type Around = {
+    layer: number
+    hidden: number[]
+    name: string
+    hits: Record<string, string>
+    acts: Record<string, string>
+    poses: Record<string, string>
+    spells: Record<string, string>
+    guide: PetStep | null
+  }
+  type Picked = { from: Stroke[]; before: Around; after: Around; baseline: string; said: Note }
+  const picks = useRef(new WeakMap<Stroke[], Picked>())
+  const setAround = useCallback((a: Around) => {
+    setLayer(a.layer)
+    setHidden(a.hidden)
+    setDocName(a.name)
+    setHits(a.hits)
+    setActs(a.acts)
+    setPoses(a.poses)
+    setSpells(a.spells)
+  }, [])
+  const strokesWere = useRef(strokes)
+  useEffect(() => {
+    const was = strokesWere.current
+    strokesWere.current = strokes
+    const undone = picks.current.get(was)
+    if (undone && undone.from === strokes) {
+      setAround(undone.before)
+      setPetStep((now) => (now ? undone.before.guide : null))
+      /* or a kept picture, cleared and brought back past a pick, would read as unsaved work */
+      setBaseline(undone.baseline)
+      /* it says the doodle is on the page */
+      setNote((now) => (now === undone.said ? null : now))
+    }
+    const redone = picks.current.get(strokes)
+    if (redone && redone.from === was) {
+      setAround(redone.after)
+      if (redone.after.guide) setPetStep(redone.after.guide)
+      setCleanAsk((n) => n + 1)
+    }
+  }, [strokes, setAround])
+  /**
+   * Put a starter on the page — the gallery's Open, for a picture nobody has kept.
+   *
+   * ⚠️ IT WRITES TO NO STORE. The strokes go on the page and that is all; the gallery, the
+   * minions and the account hear of it only if somebody keeps it, under a name they type.
+   *
+   * ⚠️ NO NAME, DELIBERATELY. Both stores replace by name, so offering "Star Sprite" at Keep
+   * would make the second remix silently overwrite the first.
+   *
+   * ⚠️ AND AN UNTOUCHED STARTER IS NOT UNSAVED WORK. cleanAsk re-reads the baseline once the
+   * strokes have landed, so pressing one button and leaving asks nothing and leaves no draft to
+   * be offered back; the first mark drawn on it makes it unsaved in the ordinary way.
+   *
+   * ⚠️ THE PAPER'S COLOUR AND SHAPE ARE LEFT AS THEY ARE. They are choices somebody made about
+   * this page before picking, and starterOn fits the doodle to the page rather than the reverse.
+   */
+  const loadStarter = (s: Starter) => {
+    const on = starterOn(s, drawingRef.current.ratio, !!petStep)
+    const said: Note = { text: starterNote(s) }
+    const from = strokesNow.current
+    const before: Around = {
+      layer,
+      hidden,
+      name: docName,
+      hits,
+      acts,
+      poses,
+      spells,
+      guide: petStep,
+    }
+    const after: Around = {
+      layer: on.layer,
+      /* a layer hidden on the last picture would hide this one's head — see the gallery's Open */
+      hidden: [],
+      name: '',
+      /* leftovers of whatever was on the page before it was emptied */
+      hits: {},
+      acts: {},
+      poses: {},
+      spells: {},
+      /* straight at its parts step: the body is already drawn, so the preview is moving and
+         Walk it around works */
+      guide: on.guide ? { phase: 'pick' } : null,
+    }
+    /* one Undo gives the empty page back, and the starters with it — see Around for the rest */
+    mark(`starting from “${s.label}”`)
+    picks.current.set(on.strokes, { from, before, after, baseline, said })
+    /* all of `after` is set here, in the press; the effect above is for a Redo of it */
+    strokesWere.current = on.strokes
+    setSel([])
+    setLayerNames(on.layerNames)
+    /* as openArt does: a guide mark left on the empty page would take the doodle's own layer out of
+       the picture, and its frames and their holds belong to a reel that is not there */
+    setGuides([])
+    setHolds({})
+    setReelEnd(0)
+    setIds(freshIds())
+    if (frame !== null) setFrame(0)
+    setAround(after)
+    setStrokes(on.strokes)
+    setCleanAsk((n) => n + 1)
+    if (after.guide) {
+      /* the room made ready the way startPetWizard makes it */
+      setSelecting(false)
+      if (frame !== null) goFrame(null)
+      if (tool === 'text' || tool === 'fill') setTool('brush')
+      setPetStep(after.guide)
+    }
+    setNote(said)
+    /* clears only itself — see the same line in finishPet */
+    window.setTimeout(() => setNote((now) => (now === said ? null : now)), 9000)
+  }
+
+  const finishPet = async () => {
     /* ⚠️ offered back, so keeping an edited creature under its own name updates it */
-    const name = window.prompt('What is your minion called?', docName)?.trim() ?? ''
+    const name = await ask.text({
+      title: 'What is your minion called?',
+      label: 'Name',
+      value: docName,
+      max: PET_NAME_MAX,
+      yes: 'Save minion',
+    })
     if (!name) return
+    /* ⚠️ NOTHING BELOW MAY WAIT FOR ANYTHING. The name and the way back have to land in one render
+       — see goBackIfSent — and everything set after a single await still does */
     setDocName(name)
     const art = { ...drawingRef.current, name }
     /**
@@ -1899,7 +2829,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   /**
-   * The pet as it stands, for the live preview beside the guide.
+   * The pet as it stands, for the strip at the top of the guide and every readout under it.
    *
    * ⚠️ MEMOISED ON WHAT A PET IS MADE OF, and it matters: PetView reads the rig out of the
    * drawing, which walks every stroke twice, and this component re-renders on every pointermove
@@ -1909,7 +2839,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const petPreview = useMemo(
     () => ({ ...drawingRef.current }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [strokes, layerNames, bg, fps, hits, acts, poses, spells],
+    [strokes, layerNames, bg, fps, hits, acts, poses, spells, guides, holds],
   )
 
   /**
@@ -1921,7 +2851,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * about a creature with no budget at all. See budget.ts.
    *
    * ⚠️ THE NAME IS docName, which is what Save minion offers back — so it is the creature this
-   * drawing will be kept as unless somebody changes the name at the prompt.
+   * drawing will be kept as unless somebody changes the name when it asks.
    */
   const petWins = useSyncExternalStore(
     subscribeWins,
@@ -2059,7 +2989,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     ...new Map(
       layerNames
         .map((n, i) => ({ n: (n ?? '').trim(), i }))
-        .filter((x) => x.n && strokes.some((k) => (k.l ?? 0) === x.i))
+        /* ⚠️ and not a guide layer: one you had called "wing" is a sketch of a wing, and the
+           creature has none — see drawingRef, which is what it is made from */
+        .filter((x) => x.n && !guides.includes(x.i) && strokes.some((k) => (k.l ?? 0) === x.i))
         .map((x) => [
           kindOf(drawingRef.current, x.i),
           `${x.n.toLowerCase().slice(0, 18)} ${PART_DOES[kindOf(drawingRef.current, x.i)]}`,
@@ -2284,6 +3216,169 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     return { ...t, says: saysOf(t) }
   }, [petPreview])
 
+  /** One sentence in the room's own note, which clears only itself — see the same line in finishPet. */
+  const tell = (text: string) => {
+    const said: Note = { text }
+    setNote(said)
+    window.setTimeout(() => setNote((now) => (now === said ? null : now)), 9000)
+  }
+
+  /**
+   * Put a kept picture, or a shot file, on the board in place of what is there.
+   *
+   * ⚠️ ONE WAY TO OPEN A PICTURE. This was the body of the gallery's Open button, and a shot file
+   * needs every line of it. Two copies is how the names, then the moves, then the shape were each
+   * found missing from one of them.
+   */
+  const openArt = (art: Drawing, name: string) => {
+    /**
+     * ⚠️ OPENING A PICTURE BROUGHT BACK ITS STROKES AND NOTHING ELSE, and the
+     * missing part was the layer NAMES. They saved correctly the whole time —
+     * the gallery holds them, packDrawing writes them, readDrawing reads them
+     * — they simply were not put back on the board, so every creature you
+     * reopened had its parts again and no idea what any of them were. Reported
+     * as the names not saving, which is what it looks like from the outside
+     * and is the one thing that was never true.
+     *
+     * ⚠️ AND THE REST OF THE BOARD IS THE PICTURE'S TOO. Frames a second
+     * belongs to the drawing that was made at it. Which layers are switched
+     * off does NOT travel with a picture (see the party handler, same rule),
+     * but the ones you had hidden refer to a drawing that is no longer here —
+     * left alone, layer 2 of whatever you just opened comes back invisible and
+     * reads as content that failed to load. A selection and an active layer
+     * belonging to the old picture are stale in exactly the same way.
+     */
+    mark(name ? `opening “${name}”` : 'opening that picture')
+    /* its guide layers go back among the strokes, marked — see joinGuides */
+    const page = joinGuides(art)
+    setBg(art.bg)
+    setSel([])
+    setHidden([])
+    setLayer(0)
+    setLayerNames(page.names)
+    setGuides(page.guides)
+    setHolds(art.holds ?? {})
+    setReelEnd(0)
+    setIds(freshIds())
+    /* ⚠️ AND AT ITS FIRST FRAME. The one you were on belongs to the picture that has gone, exactly as
+       the layer and the selection do: on frame 6, a picture with two frames opened as a blank page
+       with "7 / 7" beside it, which looks like a picture that failed to load. */
+    if (frame !== null) setFrame(0)
+    if (art.fps) setFps(art.fps)
+    /* ⚠️ AND ITS MOVES. The shapes are part of what was made, the same way
+       the layer names are — opening a creature to find its slam had gone back
+       to a swipe is the "names not saving" bug in a second place. */
+    setHits(art.hits ?? {})
+    setActs(art.acts ?? {})
+    setPoses(art.poses ?? {})
+    setSpells(art.spells ?? {})
+    /* ⚠️ AND ITS SHAPE. A drawing's ratio is its proportions; opening it onto
+       whatever shape this window happens to be was the same stretch as
+       resizing — see freeAr. */
+    if (art.ratio > 0.05 && art.ratio < 20) setFreeAr(art.ratio)
+    /* so keeping it again updates this picture rather than making a second */
+    setDocName(name)
+    setStrokes(page.strokes)
+  }
+
+  /** what the gallery menu last said about bringing something in, under its list */
+  const [menuSays, setMenuSays] = useState('')
+  useEffect(() => {
+    if (!galleryOpen) setMenuSays('')
+  }, [galleryOpen])
+
+  /**
+   * A kept picture as a layer on top of this one — see importLayer, which decides and refuses.
+   *
+   * ⚠️ THE TOOL STAYS IN YOUR HAND. The layer you are on becomes the new one, because what arrives
+   * is what you are about to work on; nothing else about the room moves.
+   */
+  const bringIn = (item: Art) => {
+    if (party.on) return setMenuSays(NOT_TOGETHER)
+    const got = importLayer(
+      { page: { strokes, names: layerNames, guides }, ratio: drawingRef.current.ratio, frame },
+      { ...item.art, name: item.name },
+      drawParty.mark,
+    )
+    if ('why' in got) return setMenuSays(got.why)
+    mark(`adding “${item.name}”`)
+    setSel([])
+    setStrokes(got.page.strokes)
+    setLayerNames(got.page.names)
+    setLayer(got.layer)
+    const made = got.layer + 1 - Math.max(layers, 1)
+    setMenuSays(`“${item.name}” is on ${made > 1 ? `${made} new layers` : 'a new layer'}.`)
+  }
+
+  /**
+   * A shot file, opened like a kept picture.
+   *
+   * ⚠️ IT READS AS UNSAVED UNTIL IT IS KEPT, which is why this does not say so the way the gallery's
+   * Open does: nothing on this site holds it yet, and leaving would lose it.
+   *
+   * ⚠️ AND IT NEVER TAKES A NAME YOU ARE USING. Keep replaces by name, so a friend's shot called
+   * "walk" would take the place of your own the moment you pressed it — see freeName.
+   */
+  const openShot = async (file: File) => {
+    const d = await readShotFile(file)
+    if ('why' in d) return setMenuSays(d.why)
+    const name =
+      d.name === 'Untitled'
+        ? ''
+        : freeName(
+            d.name,
+            saved.map((a) => a.name),
+          )
+    openArt(d, name)
+    setMenuSays(`Opened ${name ? `“${name}”` : 'it'}. Press Keep to add it to your gallery.`)
+  }
+
+  /** Take the layer you are on out of the picture and trace over it, or put it back in. */
+  const toggleGuide = () => {
+    const on = !guides.includes(layer)
+    mark(on ? `making ${nameOf(layer)} a guide` : `putting ${nameOf(layer)} back into the picture`)
+    runLayerOp({ k: 'guide', i: layer, on }, true)
+  }
+
+  /** How many ticks the frame you are on stays up. One pick is one step to undo. */
+  const setHold = (n: number) => {
+    const f = frame ?? 0
+    mark(`how long frame ${f + 1} stays`)
+    runLayerOp({ k: 'ticks', f, n }, true)
+  }
+
+  /**
+   * The morph studio's Bake to frames: the pictures it was playing, as this drawing's reel.
+   *
+   * ⚠️ ONE UNDO, WITH THE SPEED IN IT. A bake changes the strokes, the holds, the poses and how fast
+   * it plays, and a step only ever held the first three — so undoing one would have brought the old
+   * frames back running at the studio's speed.
+   *
+   * @returns a sentence for the studio to say, or null when it is done and the studio has closed
+   */
+  const bake = (how: BakeHow): string | null => {
+    if (party.on) return NOT_TOGETHER
+    const made = bakeMorph(drawingRef.current, how, drawParty.mark)
+    if ('why' in made) return made.why
+    mark('baking the morph')
+    const was: Reel = { ...reelNow.current, fps }
+    setPast((p) => stampReel(p as Kept[], was))
+    const page = joinGuides(made)
+    setSel([])
+    setStrokes(page.strokes)
+    setLayerNames(page.names)
+    setGuides(page.guides)
+    setHolds(made.holds ?? {})
+    setPoses(made.poses ?? {})
+    setReelEnd(0)
+    setIds(freshIds())
+    goFrame(0, made.fps)
+    setMorphing(null)
+    /* back to the button that opened it, as ← Back to drawing does */
+    window.setTimeout(() => morphOpener.current?.focus(), 0)
+    return null
+  }
+
   const addLayer = () => {
     if (layers >= MAX_LAYERS) return
     /* ⚠️ the wizard's part button marks and this one did not, so the same action — adding a
@@ -2318,6 +3413,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const [dragLayer, setDragLayer] = useState<number | null>(null)
   const mergeLayer = (i: number, into: number) => {
     if (i === into) return
+    /* ⚠️ SAID, BECAUSE THE OP ONLY REFUSES. One way round publishes the sketch and the other takes
+       what you drew out of the picture; neither is what a pour looks like it does */
+    if (guides.includes(i) !== guides.includes(into)) {
+      tell('A guide layer cannot be poured into a drawing layer.')
+      return
+    }
     /**
      * ⚠️ MARKED, LIKE EVERY OTHER MUTATION. The history is a snapshot of the strokes and the
      * layer names, and mark() is the only thing that pushes one — so without this a merge was not
@@ -2349,7 +3450,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ⚠️ Everything above it shifts DOWN a number, or the strokes on those layers would be
    * pointing at a layer that is no longer there and would all collapse onto the bottom.
    */
-  const removeLayer = (i: number) => {
+  const removeLayer = async (i: number) => {
     if (layers <= 1) return
     const count = strokes.filter((st) => (st.l ?? 0) === i).length
     /**
@@ -2369,11 +3470,71 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
      * The question is asked HERE and not at the other end: the peer is being told what happened,
      * and asking them to approve a decision somebody already made is how you get two different
      * pictures, which is the thing this travels to prevent.
+     *
+     * ⚠️ AND A FRIEND CAN CHANGE THE STACK WHILE IT IS UP. Layer 2 when it was asked can be a
+     * different layer when it is answered, or have forty more strokes on it than the question
+     * said, so the layer is looked at again — see layerMark. The count above came from the press.
      */
-    if (count && !window.confirm(`Delete ${nameOf(i)} and the ${count} strokes on it?`)) return
+    if (count) {
+      const which = () => layerMark(strokesNow.current, namesNow.current, i)
+      const asked = which()
+      const sure = await ask.confirm({
+        title: `Delete ${nameOf(i)} and the ${count} ${count === 1 ? 'stroke' : 'strokes'} on it?`,
+        /* ⚠️ said only when it is true for everybody looking. Undo puts the whole layer back here,
+           and gives a friend back only the strokes on it that were yours — see tellRoom. And not
+           under a layer that is switched off: that one moves down a number, Undo moves it back up
+           without its switch, and the wrong layer is left off — the one it brought back, if they
+           were neighbours. */
+        body: party.on || hidden.some((h) => h > i) ? undefined : 'Undo brings it back.',
+        yes: 'Delete layer',
+        no: 'Keep it',
+        /* the top layer's ✕ goes with its row, and then the keyboard goes to the layer you are
+           left on; any other's stays, and is the one that slid down into its place */
+        backTo: () =>
+          wrap.current?.querySelector<HTMLElement>('.paint-layer-pick[aria-pressed="true"]') ??
+          null,
+      })
+      if (!sure) return
+      if (which() !== asked || layerCount(pageRef.current) <= 1) {
+        say('The layers changed, so nothing was deleted.')
+        return
+      }
+    }
     mark(`removing ${nameOf(i)}`)
     setSel([])
     runLayerOp({ k: 'remove', i }, true)
+  }
+
+  /**
+   * Call a layer something, or nothing.
+   *
+   * ⚠️ BOTH VOCABULARIES IN THE HINT, because a layer name decides two different things and this
+   * text only knew about one of them. mapOf shipped the day `pond` started meaning somewhere you
+   * can walk, and the only place the words are ever offered still listed parts of a creature. The
+   * map half of that vocabulary is now the stamp maker's pickers, where a kind is chosen rather
+   * than typed.
+   *
+   * ⚠️ AN EMPTY NAME IS AN ANSWER AND CANCEL IS NOT ONE: cleared, it is "Layer 2" again.
+   */
+  const renameLayer = async (i: number) => {
+    const which = () => layerSelf(strokesNow.current, namesNow.current, i)
+    const asked = which()
+    const to = await ask.text({
+      title: 'Name this layer',
+      label: 'Name',
+      value: layerNames[i] ?? '',
+      max: LAYER_NAME_MAX,
+      mayBeEmpty: true,
+      hint: 'Wing, head, leg, tail, ear, eye, arm or antenna makes it move in Minions. Pond, trees, rocks, hedge or clearing makes it a place on a map, and a number after it is how high you stand on it. Leave it empty for no name.',
+      yes: 'Rename',
+    })
+    if (to === null) return
+    if (which() !== asked) {
+      say('The layers changed, so nothing was renamed.')
+      return
+    }
+    mark(`renaming ${nameOf(i)}`)
+    runLayerOp({ k: 'name', i, name: to.slice(0, LAYER_NAME_MAX) }, true)
   }
 
   /**
@@ -2395,6 +3556,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const goFrame = (next: number | null, nextFps = fps) => {
     setPlaying(false)
     setFrame(next)
+    /* a blank last frame is only there while you are working on the reel — see reelEnd */
+    if (next === null) setReelEnd(0)
     if (nextFps !== fps) setFps(nextFps)
     drawParty.reel(next, nextFps)
   }
@@ -2416,10 +3579,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const dropFrame = () => {
     const at = frame ?? 0
-    mark(`frame ${at + 1}`)
+    /* a blank one past the last drawn frame is not in the drawing, so there is nothing to undo */
+    const drawn = at < frames
+    if (drawn) mark(`frame ${at + 1}`)
     setSel([])
-    runLayerOp({ k: 'unframe', f: at }, true)
-    const left = frames - 1
+    runLayerOp({ k: 'unframe', f: at }, true, drawn)
+    const left = reel - 1
     if (left <= 0) goFrame(null)
     else goFrame(Math.max(0, Math.min(left - 1, at)))
   }
@@ -2446,14 +3611,60 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * Now the press that makes a frame also fills it, selects it and puts you in the select tool,
    * so the next pose is one drag away. A frame with nothing on it still gives a blank one, and
    * ⌘ From last still exists for a frame you already made and left empty.
+   *
+   * ⚠️ AND THEN IT TOOK THE BRUSH OUT OF THE HAND OF EVERYBODY WHO MEANT TO DRAW. One button was
+   * doing two people's jobs: whoever nudges the last pose wants the copy, selected; whoever draws
+   * each pose fresh wants a clean page and the marker they were holding. So it is two buttons, and
+   * what each of the reports above asked for is still here:
+   *
+   *   Duplicate frame    the copy. With ⬚ Select on it is the walk cycle exactly as it was, down to
+   *                      which strokes are caught. With a brush in the hand it stays there.
+   *   + Blank frame      the clean page. What used to make that a trap is said beside the buttons
+   *                      for as long as the frame is empty — see frameLine.
+   *
+   * ⚠️ RIGHT AFTER THE FRAME YOU ARE ON, not at the end of the reel. At the end they are the same
+   * place. In the middle, the pose between two poses is the one you are looking for, and the frames
+   * after it move along with their holds and their names.
+   *
+   * ⚠️ ONE GAP, THEN THE COPY. The op reads the stack as it was before the press and the copy is
+   * added to whatever it leaves behind, so the two compose; two OPS here would not — see `gap`.
    */
-  const addFrame = () => {
-    const at = Math.max(frames, (frame ?? 0) + 1)
-    if (at >= 60) return
+  const addFrameAfter = (copy: boolean) => {
+    if (reel >= MAX_FRAMES) return
     const here = frame ?? 0
+    const at = here + 1
+    if (copy && (!ownLines || !copyFits(strokes.length, ownLines))) return
+    const held = copy ? holdOf(holds, here) : 1
+    const undoable = at < frames || copy
+    if (undoable) mark(copy ? `duplicating frame ${here + 1}` : `a blank frame after ${here + 1}`)
+    /* ⚠️ a blank last frame can be held and then go, and its hold stays behind on a number nothing
+       is on. Left there, the next frame with that number comes up held by nobody. */
+    const stale = holdOf(holds, at) > 1
+    if (at < reel || held > 1)
+      runLayerOp({ k: 'gap', f: at, ...(held > 1 ? { n: held } : {}) }, true, undoable)
+    else if (stale) runLayerOp({ k: 'ticks', f: at, n: 1 }, true, undoable)
+    /* ⚠️ only for a blank one put on the end, which nothing else has heard of. One put in before the
+       end moves it along by itself, and moves it back when that is undone — see endAfter */
+    if (!copy && at >= reel) setReelEnd(reel + 1)
     goFrame(at)
-    carryFrame(here, at)
+    if (copy) carryFrame(here, at, selecting)
   }
+
+  /** what is on the frame you are on, and on the one before it, for the buttons and the line */
+  const ownLines = frame === null ? 0 : strokes.filter((k) => k.f === frame).length
+  const lastLines = !frame ? 0 : strokes.filter((k) => k.f === frame - 1).length
+  const frameSays =
+    frame === null || playing
+      ? null
+      : frameLine({
+          at: frame,
+          reel,
+          lines: strokes.length,
+          own: ownLines,
+          last: lastLines,
+          selecting,
+          behind: strokes.some((k) => k.f === undefined && !hidden.includes(k.l ?? 0)),
+        })
 
   /**
    * Which strokes a rectangle catches.
@@ -2594,7 +3805,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   useEffect(() => {
     if (replayAt === null) return
-    const total = strokes.length
+    /* ⚠️ the drawing's, not the page's: a guide layer is not in the replay, and counting it in
+       would leave forty beats of nothing at the end of one with forty guide lines */
+    const total = split.strokes.length
     if (!total) {
       setReplayAt(null)
       return
@@ -2612,7 +3825,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     // ⚠️ deliberately NOT depending on replayAt: this effect owns the count while it runs, and
     // re-arming the interval on every tick would restart the clock thirty times a second.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [replayAt === null, replaySpeed, strokes.length])
+  }, [replayAt === null, replaySpeed, split.strokes.length])
 
   useEffect(() => {
     repaint()
@@ -2742,6 +3955,16 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     mark('that stroke')
     s.id = drawParty.mark()
     setStrokes((prev) => [...prev, s])
+    /* ⚠️ RECENT IS WHAT YOU DREW WITH, so it is remembered here: every mark of your own passes
+       through this function and nobody else's does. On the pad instead, one drag across the shades
+       would push out everything worth keeping. The eraser says NONE because its stroke carries
+       whatever colour was loaded, and none of it lands on the page. */
+    const next = pushRecent(recentRef.current, s.t === 'eraser' ? NONE : s.c)
+    if (next !== recentRef.current) {
+      recentRef.current = next
+      setRecent(next)
+      saveRecent(next)
+    }
     // ⚠️ sent on COMPLETION, never while dragging — see party/draw.ts for why a half-drawn
     // stroke is not something the room should be shown
     drawParty.send(s)
@@ -2768,6 +3991,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const fingers = useRef(new Map<number, { x: number; y: number }>())
   const pinch = useRef<{ gap: number; scale: number; ax: number; ay: number } | null>(null)
+  /** which touches are the hand holding a pen — see draw/penAndHand.ts */
+  const palms = useRef<ReturnType<typeof penAndHand>>(undefined)
+  palms.current ??= penAndHand()
 
   const twoOf = () => {
     const it = fingers.current.values()
@@ -2792,6 +4018,17 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   const onDown = (e: React.PointerEvent) => {
+    const hand = palms.current!
+    /* a pen the paper no longer holds has gone, whether or not it said so */
+    if (hand.pen !== null && !e.currentTarget.hasPointerCapture(hand.pen)) hand.lost(e.timeStamp)
+    const landing = hand.down(e.pointerId, e.pointerType, e.timeStamp)
+    if (landing === 'ignore') return
+    if (landing === 'takeover') {
+      dropGesture()
+      fingers.current.clear()
+      pinch.current = null
+      repaint()
+    }
     /**
      * ⚠️ A PRIMARY PRESS IS THE START OF A GESTURE, so nothing may still be down — and saying
      * so here is what stops a finger that left the glass without a pointerup from haunting the
@@ -2925,6 +4162,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
        * actually covered, here, at the one moment the boundary is known, gives the replay
        * somewhere to stop.
        *
+       * ⚠️ THE PICTURE, AND NOT A GUIDE LAYER, which is on a sheet of its own. A fill goes straight
+       * through a sketch, here and wherever it is replayed, because the sketch is not there to be
+       * stopped by in anything the drawing is made into.
+       *
        * ⚠️ `measure` leaves base alone; this reads the canvas and writes nothing.
        */
       const bc = base.current?.getContext('2d')
@@ -2995,6 +4236,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   const onMove = (e: React.PointerEvent) => {
+    if (palms.current!.move(e.pointerId, e.pointerType, e.timeStamp)) return
     if (fingers.current.has(e.pointerId))
       fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const held = pinch.current
@@ -3116,6 +4358,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   const onUp = (e?: React.PointerEvent) => {
+    /* the hand lifting ends nothing: the line is the pen's */
+    if (e && palms.current!.up(e.pointerId, e.timeStamp)) return
     if (e) fingers.current.delete(e.pointerId)
     /* the gesture ends when it stops being two fingers, and the one still down must not go on
        to draw — dropGesture already emptied everything onUp below looks at */
@@ -3194,39 +4438,6 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     commit(s)
   }
 
-  /** yours, or from a file — a stroke that has never had a name has never left this machine */
-  const isMine = (k: Stroke) => !k.id || k.id.startsWith('me:')
-
-  /**
-   * Tell the room what a step back or forward did to YOUR strokes.
-   *
-   * ⚠️ BY ID, AND ONLY EVER ABOUT YOUR OWN. The two messages that already exist are "take back
-   * the one called this" and "here is a stroke"; between them they express everything a snapshot
-   * swap can do to a stroke of yours — gone, new, or changed, where changed is the two in a row.
-   * Nothing here can name a peer's stroke, so nothing here can reach one.
-   *
-   * ⚠️ A stroke with no name cannot travel, which is the same limitation drawing together has
-   * always had: an id is what the room calls a stroke, and one loaded from a gallery file has
-   * never had one.
-   */
-  const tellRoom = (from: Stroke[], to: Stroke[]) => {
-    const was = new Map<string, Stroke>()
-    for (const k of from) if (k.id?.startsWith('me:')) was.set(k.id, k)
-    const now = new Map<string, Stroke>()
-    for (const k of to) if (k.id?.startsWith('me:')) now.set(k.id, k)
-    for (const id of was.keys()) if (!now.has(id)) drawParty.undo(id)
-    for (const [id, k] of now) {
-      const before = was.get(id)
-      if (!before) drawParty.send(k)
-      else if (before !== k) {
-        /* changed: taken back and re-stated under the same name, so both ends agree on what it
-           is called and an undo and a redo stay exactly each other */
-        drawParty.undo(id)
-        drawParty.send(k)
-      }
-    }
-  }
-
   /**
    * Put a remembered picture back.
    *
@@ -3235,23 +4446,97 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * before somebody else's stroke does not contain it. Assigning it would delete their work with
    * your undo key — the same trap the old per-stroke undo documented and stepped around.
    *
-   * ⚠️ Matched on the NAME rather than on object identity, because one of the snapshots is a
-   * deep copy taken for a drag preview. Identity would find nothing in common with it and append
-   * every peer stroke a second time.
+   * ⚠️ AND SO IS WHAT THEY HAVE SAID ABOUT THE LAYERS AND THE FRAMES, which is in the step already —
+   * see runLayerOp. What goes back, where their drawing lands, and what to tell them and in which
+   * order are all worked out in one place: see stepTo.
    */
   const restore = (step: Step) => {
-    const snap = step.strokes
-    const cur = strokesNow.current
-    const known = new Set(snap.map((k) => k.id).filter(Boolean))
-    const since = cur.filter((k) => !isMine(k) && k.id && !known.has(k.id))
-    const next = since.length ? [...snap, ...since] : snap
+    const { page, turn, news, swap } = stepTo(stackRef.current, boardOf(step))
+    const next = page.strokes
+    /* ⚠️ THE HOLDS, THE GUIDES AND THE POSES, AS THEY WERE. A frame taken out and undone came back
+       without its name, because a step was only ever strokes, names and paper — see stampReel */
+    setGuides(page.guides ?? [])
+    setHolds(page.holds ?? {})
+    setPoses(page.poses ?? {})
+    const speed = (step as Kept).reel?.fps
+    if (speed !== undefined) setFps(speed)
+    setIds(page.ids)
+    setHidden(page.hidden)
+    setLayer(page.layer)
+    /* and a blank last frame stays on the end, wherever the end has moved to */
+    setReelEnd((n) => turn.reduce(endAfter, n))
+    /* undoing "opening" is opening the one before, which may not run as far as the frame you are on */
+    const runs = frameCount({ ...drawingRef.current, strokes: next })
+    if (swap) setFrame((f) => (f === null || f < runs ? f : 0))
     setSel([])
     setStrokes(next)
-    setLayerNames(step.names)
+    setLayerNames(page.names)
     setBg(step.bg)
+    /* only Clear's step carries one — see Rig */
+    if (step.rig) {
+      setDocName(step.rig.name)
+      setFps(step.rig.fps)
+      setHits(step.rig.hits)
+      setActs(step.rig.acts)
+      setPoses(step.rig.poses)
+      setSpells(step.rig.spells)
+      /**
+       * ⚠️ AND THE GUIDE GOES WITH THE PICTURE IT WAS GUIDING — see GuideAt for what went wrong
+       * while it stayed where Clear had left it. Three cases, and in none of them does a drawing
+       * arrive under a guide that is waiting for a body:
+       *
+       *   it was on a step for this picture   back to that step, and onto the layer it waits on —
+       *                                       Clear in the middle of a creature, then Undo, is
+       *                                       the creature and the guide as they were
+       *   it was asking, or was not open      a drawing that comes back is asked about, exactly
+       *                                       as one found on the page is: Undo after "Start
+       *                                       fresh" is the question again, nothing named
+       *   and the page comes back empty,      nothing to ask about, so the body step, as an
+       *   or with only a guide sketch on it   empty page always gets
+       *
+       * ⚠️ ONLY WHILE THE GUIDE IS UP. Whether it is open belongs to the person: Undo does not
+       * open a guide they closed, and does not close one they opened. It only moves it.
+       *
+       * Redo is the same function with the step Undo left behind, which holds where the guide was
+       * at that moment — so redoing "Start fresh" is the body step on the empty page again.
+       */
+      const now = rigNow.current.guide
+      if (now.step || now.ask) {
+        const was = step.rig.guide.step
+        if (was) {
+          setPetAsk(false)
+          setPetStep(was)
+          if (was.phase !== 'pick') setLayer(was.layer)
+        } else if (next.some((k) => !page.guides?.includes(k.l ?? 0))) {
+          setPetStep(null)
+          setPetAsk(true)
+        } else {
+          setPetAsk(false)
+          setPetStep({ phase: 'body', layer: 0 })
+          setLayer(0)
+        }
+      }
+    }
     // ⚠️ outside the updater: React may run an updater twice, and this one leaves the machine
-    tellRoom(cur, next)
+    for (const n of news)
+      if ('lay' in n) drawParty.layers(n.lay)
+      else if ('undo' in n) drawParty.undo(n.undo)
+      else drawParty.send(n.send)
+    /* after the frames themselves, or a friend is sent to one that is not there yet. Not while it is
+       playing: the player is choosing the frame then */
+    if (swap || frame === null || playing) return
+    const stands = standsOn(frame, turn)
+    if (stands !== frame) goFrame(stands, speed)
   }
+
+  /**
+   * The reel as it is, for the step on the other side of an undo or a redo.
+   *
+   * ⚠️ WITH THE SPEED WHEN THE STEP BEING PUT BACK HAS ONE, or redoing a bake would bring its frames
+   * back at the speed the drawing had before it.
+   */
+  const reelFor = (step: Step): Reel =>
+    (step as Kept).reel?.fps === undefined ? reelNow.current : { ...reelNow.current, fps }
 
   const undo = () => {
     const step = past[past.length - 1]
@@ -3264,8 +4549,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         strokes: strokesNow.current,
         names: namesNow.current,
         bg: bgNow.current,
+        /* a step that put a rig back leaves the one it replaced, so the other direction is exact */
+        ...(step.rig ? { rig: rigNow.current } : null),
       },
     ])
+    const reelIs = reelFor(step)
+    setFuture((f) => stampReel(f as Kept[], reelIs))
     restore(step)
   }
 
@@ -3280,8 +4569,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         strokes: strokesNow.current,
         names: namesNow.current,
         bg: bgNow.current,
+        /* a step that put a rig back leaves the one it replaced, so the other direction is exact */
+        ...(step.rig ? { rig: rigNow.current } : null),
       },
     ])
+    const reelIs = reelFor(step)
+    setPast((p) => stampReel(p as Kept[], reelIs))
     restore(step)
   }
 
@@ -3297,11 +4590,14 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ⚠️ A PRESS INSIDE THE MENU IS NOT OUTSIDE IT, which is what the closest() checks are for:
    * choosing a tool, opening a picture or deleting one all happen inside and must not be treated
    * as dismissals. Each of those closes the menu itself where that is the right thing to do.
+   * Nor is a press on the question a menu asked: "Delete “fox”?" is drawn over the whole room, and
+   * answering it closed the gallery the picture was being deleted from.
    */
   useEffect(() => {
     if (!galleryOpen && !toolsOpen) return
     const away = (e: PointerEvent) => {
       const t = e.target as Element | null
+      if (t?.closest?.('.ask-scrim')) return
       if (galleryOpen && !t?.closest?.('.paint-gallery-anchor')) setGalleryOpen(false)
       if (toolsOpen && !t?.closest?.('.paint-bar')) setToolsOpen(false)
     }
@@ -3309,22 +4605,151 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     return () => document.removeEventListener('pointerdown', away, true)
   }, [galleryOpen, toolsOpen])
 
+  /**
+   * ⚠️ ON THE CANVAS THE KEYS BELONG TO THE WINDOW THE HANDS ARE IN. The room's key listeners
+   * are on `window` — the one below, the Try field's and the morph studio's — and as a page of
+   * its own that is right: Paint is the only room there. In a canvas window it is one room of
+   * several, and it took every key it heard — Ctrl+Z pressed in the Log beside it took back a
+   * workout there AND a stroke here, and Backspace next door rubbed out whatever was selected on
+   * the paper. The Circuit already stands aside for a key that is Paint's (see the Ctrl+Z
+   * listener in Circuit.tsx); this is Paint asking the same question back, which the client
+   * audit of 22 Dec 2026 wrote down as what was left (OPEN-DECISIONS, "Ctrl+Z belongs to the
+   * Circuit only where the hands are").
+   *
+   * So a key is Paint's when it comes from inside Paint's own window, or from nowhere in
+   * particular — the page body, where a key arrives from when nothing is focused, as after a
+   * press on the paper — while this is the window the hands were last in. Anything else is
+   * somebody else's and is left exactly as it was pressed, with no preventDefault, because the
+   * Circuit and the profile editor both read that as "already answered" and would stand down
+   * for a key Paint never used.
+   *
+   * ⚠️ A PRESS THAT LANDS IN NO WINDOW DOES NOT SEND THE HANDS NEXT DOOR, IT ONLY MAKES PAINT
+   * LESS SURE — which is `aside`. This was written first as the profile editor's rule (ownsKeys
+   * in ProfileBlocks): any press or focus that is not in here takes the keys away. On the canvas
+   * that made Ctrl+Z go dead after the commonest thing anybody does there — drag the bare canvas
+   * to look at another part of it — until the next press inside this window; and the handiest
+   * thing to press is the paper, which paints a dot for the undo to take in place of the stroke.
+   * So the hands stay, and what changes is that Paint then stands down for a key somebody has
+   * already answered.
+   *
+   * ⚠️ THAT LAST HALF IS NOT POLITENESS, IT IS WHAT STOPS TWO ROOMS UNDOING AT ONCE. On its own
+   * page the Circuit answers a key from nowhere when the last press was in no window, unless it
+   * has been answered already (Circuit.tsx). So after such a press both rooms think the key may
+   * be theirs, each defers to the one that ran first, and exactly one takes it. Remembering
+   * without deferring would bring back the double undo this whole effect is here to stop.
+   *
+   * ⚠️ AND A KEY FROM INSIDE ANOTHER WINDOW IS NEVER PAINT'S, HOWEVER RECENT THE PRESS IN HERE,
+   * for the same reason from the other side: the Circuit takes a key from inside a window of its
+   * own whatever anybody else did with it, so answering that one as well is both rooms again.
+   * Nor is one from a focused control that is in no window — the bar's Tile, a link in the nav.
+   * That is somewhere in particular, and only the body is nowhere. (NOT MEASURED: a finger that
+   * draws here without taking the focus off a button next door would leave the key arriving
+   * from that button. If it does, the cure has to change the Circuit's rule along with this
+   * one, for the reason just given.)
+   *
+   * ⚠️ CAPTURE, AND ITS OWN EFFECT. Capture because a window's resize handles stop their press
+   * from travelling (onResizeStart in CircuitCanvas), and a press Paint never heard about would
+   * leave it believing the hands were still here. Its own effect only so that two window
+   * listeners are not taken off and put back on every render, as the key listener below is —
+   * the remembering is the ref's, and would survive either way.
+   *
+   * ⚠️ OFF THE CANVAS NONE OF THIS IS ASKED — no window, no pane, and `pane` is null.
+   */
+  const pane = inWindow ? paneId : null
+  /** `here`: this window. `away`: another room's. `aside`: here, then somewhere that is no window */
+  const hands = useRef<'here' | 'aside' | 'away'>('away')
+  useEffect(() => {
+    if (pane === null) return
+    const mark = (e: Event) => {
+      const at = paneOf(e.target)
+      if (at !== null) hands.current = at === pane ? 'here' : 'away'
+      else if (hands.current === 'here') hands.current = 'aside'
+    }
+    window.addEventListener('pointerdown', mark, true)
+    window.addEventListener('focusin', mark, true)
+    return () => {
+      window.removeEventListener('pointerdown', mark, true)
+      window.removeEventListener('focusin', mark, true)
+    }
+  }, [pane])
+  /**
+   * Is this key Paint's to act on? One answer for every key listener the room owns: the one
+   * below, the Try field's and the morph studio's, which are handed this rather than each
+   * keeping an opinion of its own.
+   *
+   * ⚠️ NOT THE MAP MAKER'S SPACE, which asks nobody. It takes nothing from another window — no
+   * preventDefault — and changes nothing until something is dragged on the map itself.
+   */
+  const ownsKey = useCallback(
+    (e: KeyboardEvent) => {
+      if (pane === null) return true
+      const t = e.target
+      if (paneOf(t) === pane) return true
+      const fromNowhere = !t || t === document.body || t === document.documentElement
+      if (!fromNowhere || hands.current === 'away') return false
+      return hands.current === 'here' || !e.defaultPrevented
+    },
+    [pane],
+  )
+
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      /* ⚠️ THE MORPH STUDIO HAS THE ROOM, so the drawing's keys stand down with its board — Ctrl+Z
+         undoing a picture nobody can see is a change made behind somebody's back */
+      if (morphing) return
+      /* and so has a question, which stops these keys inside its own box; this is for a press that
+         lands anywhere else while it is up */
+      if (ask.open) return
+      /**
+       * ⚠️ I IS READ ABOVE THE LINE THAT IGNORES INPUTS, ON PURPOSE. A slider is an input, and
+       * focus stays on it after Size has been moved — which is just when somebody wants a colour
+       * off the picture, and just when a key read below that line does nothing. dropperKey asks the
+       * narrower question, whether a letter would have been typed there.
+       *
+       * ⚠️ OFF IN A CANVAS WINDOW, because every room there hears the window's keys and the
+       * instrument beside this one plays a note on I.
+       */
+      const arm = dropperKey(e, e.target as HTMLElement | null, {
+        armed: dropper,
+        menuOpen: galleryOpen || toolsOpen,
+        busy: making || trying || !!saving || !!typing,
+        mine: !inWindow,
+      })
+      if (arm) {
+        e.preventDefault()
+        setDropper(arm === 'toggle' ? (v) => !v : false)
+        return
+      }
       const t = e.target as HTMLElement | null
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
+      /* ⚠️ BEFORE EVERY KEY THIS LISTENER TAKES, NOT ONLY CTRL+Z. Escape, Delete, Backspace and
+         the clipboard keys all change the picture or the room, and each of them leaked the same
+         way — see ownsKey */
+      if (!ownsKey(e)) return
       /* ⚠️ A MENU GETS ESCAPE FIRST, before the selection ladder below. What is on top of the
          screen is what a person means to dismiss, and Escape falling through to "drop the
          selection" while a menu covers half the room is a keypress that appears to do nothing. */
-      if (e.key === 'Escape' && (galleryOpen || toolsOpen)) {
+      if (e.key === 'Escape' && (galleryOpen || toolsOpen || saving)) {
+        /* the download panel is one of these now: it lies over the tools on a wide screen. From
+           inside it, SaveArt hears Escape for itself */
         setGalleryOpen(false)
         setToolsOpen(false)
+        setSaving(null)
         return
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
         else undo()
+        return
+      }
+      /* + and - zoom. Not while the map maker or the Try field has the room: the paper is put away
+         then, and a zoom nobody can see is found later as a picture that has moved */
+      const dir = zoomKey(e)
+      if (dir && !making && !trying) {
+        e.preventDefault()
+        knowsZoom()
+        zoomMiddle(pressScale(scaleNow.current, dir))
         return
       }
       const mod = e.ctrlKey || e.metaKey
@@ -3357,6 +4782,26 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     return () => window.removeEventListener('keydown', key)
   })
 
+  /** The map maker, the field a minion is walked in, or the morph studio has the room. */
+  const boardAway = making || trying || !!morphing
+  /**
+   * Whether the pinned ✓ Save minion bar is on the page — see the bar itself, at the end.
+   *
+   * ⚠️ ONLY WHILE THE MINION'S OWN BOARD IS ON SCREEN. It asked `petStep` and nothing else, and it
+   * is portalled to <body>, so the rule that hides the tools while the map maker is open never
+   * reached it: measured at 360x800, "✓ Save minion · Draft kept on this device" stayed pinned
+   * over the map, with its 88px of room still held open under the maker (live playtest on build
+   * 177d306, 22 Dec 2026). The try-out field and the morph studio put the board away the same way,
+   * so they are treated the same — a Save over a thing that is not the minion is the wrong button
+   * in the place a thumb lands. `petStep` is left alone, so closing whichever it was brings the
+   * guide and the bar back together.
+   *
+   * ⚠️ ONE CONSTANT FOR THE BAR AND FOR THE ROOM IT NEEDS. `has-savebar` is the padding that lets
+   * the last row scroll out from under the bar; two copies of this condition is how the padding
+   * would outlive the bar again.
+   */
+  const saveBarOn = !!petStep && !inWindow && !boardAway
+
   return (
     /* ⚠️ In a canvas window the board takes the height it is GIVEN. Outside one it has to pick
        a height, and vh is the only sensible guess — but inside a window that guess ignored the
@@ -3365,14 +4810,15 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       className={
         'paint-wrap' +
         (inWindow ? ' is-inwindow' : '') +
-        (toolsHidden ? ' tools-hidden' : '') +
+        (toolsHidden ? ' tools-away' : '') +
         /* ⚠️ ON THE WRAP, NOT ON THE PANEL. Hiding the panel is already a decision this
-           section makes — `tools-hidden` — and it makes it from here because the rules that
+           section makes — `tools-away` — and it makes it from here because the rules that
            lay the panel out are all `.paint-wrap X .paint-tools-panel`. A class on the panel
            alone loses to every one of them on specificity and reads as doing nothing. */
         (making ? ' is-mapping' : '') +
+        (morphing ? ' is-morphing' : '') +
         (isFull ? ' is-full' : '') +
-        (petStep && !inWindow ? ' has-savebar' : '')
+        (saveBarOn ? ' has-savebar' : '')
       }
       ref={wrap}
     >
@@ -3526,6 +4972,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                 title={`Draw on ${nameOf(i)}`}
               >
                 {nameOf(i)}
+                {/* the word, on every guide layer's own chip, because which of these is not in the
+                    picture is the one thing a list of names cannot say */}
+                {guides.includes(i) && <span className="paint-layer-tag"> guide</span>}
               </button>
               {/**
                * ⚠️ THE NAME IS THE RIG NOW, which is why this is a control of its own rather
@@ -3534,7 +4983,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                * bobs and a bird that flaps — and a gesture with no button cannot be found by
                * somebody who has not been told, and does not exist at all on a phone.
                *
-               * ⚠️ THE PROMPT SAYS WHICH WORDS DO SOMETHING. It is the only moment where that
+               * ⚠️ THE QUESTION SAYS WHICH WORDS DO SOMETHING. It is the only moment where that
                * fact is useful, and the alternative is a page of documentation nobody opens.
                */}
               <button
@@ -3604,23 +5053,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                 <>
                   <button
                     className="paint-layer-eye"
-                    onClick={() => {
-                      /* ⚠️ BOTH VOCABULARIES, because a layer name now decides two different
-                         things and this text only knew about one of them. mapOf shipped the day
-                         `pond` started meaning somewhere you can walk, and the only place the
-                         words are ever offered still listed parts of a creature. The map half
-                         of that vocabulary is now the stamp maker's pickers, where a kind is
-                         chosen rather than typed. */
-                      const to = window
-                        .prompt(
-                          'Name this layer. wing, head, leg, tail, ear, eye, arm and antenna give it movement in the Minions room — pond, trees, rocks, hedge or clearing make it a place on a map, and a number after it is how high you stand on it.',
-                          layerNames[i] ?? '',
-                        )
-                        ?.trim()
-                      if (to === undefined) return
-                      mark(`renaming ${nameOf(i)}`)
-                      runLayerOp({ k: 'name', i, name: to.slice(0, 24) }, true)
-                    }}
+                    onClick={() => renameLayer(i)}
                     title={`Rename ${nameOf(i)}`}
                     aria-label={`Rename ${nameOf(i)}`}
                   >
@@ -3679,6 +5112,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
               )}
             </span>
           ))}
+          {/* ⚠️ THE TWO BUTTONS START A LINE OF THEIR OWN. Pressing "Guide layer" puts a word on the
+              chip, and with one layer that pushed "+ layer" onto the next line, exactly where the
+              press had just been: changing your mind added a layer. */}
+          <span className="paint-line-break" aria-hidden />
           <button
             className="btn"
             onClick={addLayer}
@@ -3687,6 +5124,35 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           >
             + layer
           </button>
+          {/* ⚠️ HERE AND NOT ON THE CHIP. The chip of the layer you are on already carries six
+              controls and is the widest thing in the strip on a phone; this acts on that layer and
+              one of them is enough. The name never changes — pressed is what says whether. */}
+          <button
+            className={'btn' + (guides.includes(layer) ? ' is-on' : '')}
+            aria-pressed={guides.includes(layer)}
+            onClick={toggleGuide}
+            title="Trace over this layer. No picture you save or share shows it"
+          >
+            Guide layer
+          </button>
+          {/* ⚠️ IN THE ROW, AFTER THE BUTTON, like the armed dropper's line and for the reason
+              written there: beside the panel's rows it is ordered against them, so in the rail it
+              came out above the button and pushed it down a line as it was pressed — and full
+              screen, which hides the room's prose, hid the one sentence that says what a guide
+              layer is left out of. scripts/paint-dropper-line.test.mjs holds both lines to it. */}
+          {guides.includes(layer) && (
+            <p className="muted paint-note" role="status">
+              You see a guide layer while you draw. It is left out of pictures, GIFs, minions and
+              anything you share.
+              {/* ⚠️ the one place somebody else does see it, and the line above says nobody does */}
+              {party.on && ' Anybody drawing with you sees it too.'}
+              {/* drawn with Frames open it is on one frame, which is not what a sketch to trace is */}
+              {frame !== null &&
+                strokes.some((k) => (k.l ?? 0) === layer) &&
+                !layerHolds(layer) &&
+                ' Press ↻ on the layer to keep it on every frame.'}
+            </p>
+          )}
         </div>
 
         {/* ⚠️ WHERE THE OLD MAP PANEL WAS. That one read a DRAWING as a map — one named
@@ -3728,6 +5194,28 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           >
             🎬 Frames
           </button>
+          {/* ⚠️ BESIDE 🎬 FRAMES AND ALWAYS THERE, because the frames are what it morphs and the
+              examples inside it are how somebody with no frames yet finds out what it is for.
+              An action, like 🗺 Make a map: it opens the studio and the studio's own ← Back is
+              the way out, so it carries no pressed state. */}
+          <button
+            ref={morphOpener}
+            className="btn"
+            onClick={() => {
+              /* the studio takes the room over, so whatever else was open steps aside: a replay
+                 ticking behind it, a creature walking (whose keys would eat the sliders'
+                 arrows), and the Download panel with its own GIF */
+              setPlaying(false)
+              setReplayAt(null)
+              setTrying(false)
+              setSaving(null)
+              setSel([])
+              setMorphing({ ...drawingRef.current })
+            }}
+            title="Make the pictures between your frames, and save it as a GIF"
+          >
+            〰 Morph
+          </button>
           {frame !== null && (
             <>
               <button
@@ -3739,36 +5227,44 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                 ◀
               </button>
               <span className="muted paint-frame-at">
-                {(frame ?? 0) + 1} / {Math.max(frames, (frame ?? 0) + 1)}
+                {(frame ?? 0) + 1} / {reel}
               </span>
               <button
                 className="btn"
-                onClick={() => goFrame(Math.min(frames - 1, (frame ?? 0) + 1))}
-                disabled={(frame ?? 0) >= frames - 1}
+                onClick={() => goFrame(Math.min(reel - 1, (frame ?? 0) + 1))}
+                disabled={(frame ?? 0) >= reel - 1}
                 title="Next frame"
               >
                 ▶
               </button>
+              {/* ⚠️ TWO BUTTONS WHERE THERE WAS ONE, and neither touches the tool, its size or its
+                  colour — see addFrameAfter. When one of them is grey, the line at the end of this
+                  row is on screen and says why. */}
               <button
                 className="btn"
-                onClick={addFrame}
-                title={
-                  strokes.some((k) => k.f === (frame ?? 0))
-                    ? 'Add a frame that starts as a copy of this one, ready to move'
-                    : 'Add a frame after this one'
-                }
+                onClick={() => addFrameAfter(false)}
+                disabled={reel >= MAX_FRAMES}
+                title="An empty frame after this one"
               >
-                + frame
+                + Blank frame
               </button>
-              {/* ⚠️ Next to + frame, because the pair is the point — anything you can add and not
-                  remove is a press you have to be careful with, and this one could not be undone
-                  even by hand: there was no way to take a frame out at all. */}
+              <button
+                className="btn"
+                onClick={() => addFrameAfter(true)}
+                disabled={reel >= MAX_FRAMES || !ownLines || !copyFits(strokes.length, ownLines)}
+                title="A copy of this frame after it, ready to change"
+              >
+                Duplicate frame
+              </button>
+              {/* ⚠️ Next to the two that add, because the pair is the point — anything you can add
+                  and not remove is a press you have to be careful with, and this one could not be
+                  undone even by hand: there was no way to take a frame out at all. */}
               <button
                 className="btn"
                 onClick={dropFrame}
-                disabled={frames < 1}
+                disabled={frames < 1 && reel <= 1}
                 title={
-                  frames <= 1
+                  reel <= 1
                     ? 'Remove this frame — it is the last one, so the animation ends too'
                     : `Remove frame ${(frame ?? 0) + 1} and close the gap`
                 }
@@ -3782,35 +5278,77 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
               <button
                 className="btn"
                 onClick={copyPrevFrame}
-                disabled={
-                  (frame ?? 0) <= 0 ||
-                  strokes.some((k) => k.f === frame) ||
-                  !strokes.some((k) => k.f === (frame ?? 0) - 1)
-                }
+                disabled={!!ownLines || !lastLines || !copyFits(strokes.length, lastLines)}
                 title={
-                  strokes.some((k) => k.f === frame)
+                  ownLines
                     ? 'There is already something on this frame'
                     : 'Copy the frame before this one, so you can move it instead of redrawing it'
                 }
               >
                 ⧉ From last
               </button>
-              <label className="paint-onion" title="How many earlier frames show through behind">
-                <span className="muted">Onion</span>
+              {/* ⚠️ A LIST, NOT A SLIDER. Twenty-four steps in a track this wide is three pixels a
+                  step under a thumb, and every one it passed on the way would have been a step to
+                  undo. One pick is one step. */}
+              <label className="paint-onion paint-hold" title="How long this frame stays up">
+                <span className="sr-only">How long frame {(frame ?? 0) + 1} stays up</span>
+                {/* the frame it is about changes under the hand while it plays */}
+                <select
+                  className="viz-select"
+                  disabled={playing}
+                  value={holdOf(holds, frame ?? 0)}
+                  onChange={(e) => setHold(Number(e.target.value))}
+                >
+                  {Array.from({ length: HOLD_MOST }, (_, i) => i + 1).map((n) => (
+                    <option key={n} value={n}>
+                      {`Hold ×${n}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {/* ⚠️ THE WORD SAYS WHICH IS WHICH AND THE COLOUR ONLY REPEATS IT, for anybody who
+                  cannot tell the two apart. The dots are the colours actually painted. */}
+              <label className="paint-onion" title="How many earlier frames show through">
+                <span
+                  className="paint-onion-dot"
+                  style={{ background: ghostTints(paper).before }}
+                  aria-hidden
+                />
+                <span className="muted">
+                  Onion before<span className="sr-only">, frames showing through</span>
+                </span>
                 <input
                   type="range"
                   min={0}
-                  max={4}
+                  max={GHOST_MOST}
                   step={1}
-                  value={onion}
-                  onChange={(e) => setOnion(Number(e.target.value))}
+                  value={before}
+                  onChange={(e) => setBefore(Number(e.target.value))}
+                />
+              </label>
+              <label className="paint-onion" title="How many later frames show through">
+                <span
+                  className="paint-onion-dot"
+                  style={{ background: ghostTints(paper).after }}
+                  aria-hidden
+                />
+                <span className="muted">
+                  Onion after<span className="sr-only">, frames showing through</span>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={GHOST_MOST}
+                  step={1}
+                  value={after}
+                  onChange={(e) => setAfter(Number(e.target.value))}
                 />
               </label>
               <button
                 className="btn"
                 /* ⏸ / ▶️ names what pressing does: an action, no pressed state and no `is-on` */
                 onClick={() => setPlaying((v) => !v)}
-                disabled={frames < 2}
+                disabled={frameCount(drawingRef.current) < 2}
                 title={playing ? 'Stop' : 'Play the animation'}
               >
                 {playing ? '⏸' : '▶️'}
@@ -3869,6 +5407,13 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                   }}
                 />
               </label>
+              {/* ⚠️ LAST IN THE ROW, so it takes a line under the controls and coming or going never
+                  moves the button somebody is pressing — see frameLine for what it says and why */}
+              {frameSays && (
+                <p className="muted paint-note" role="status">
+                  {frameSays}
+                </p>
+              )}
             </>
           )}
         </div>
@@ -3955,6 +5500,17 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                   value={colour === NONE || colour === RAINBOW ? '#22c55e' : colour}
                   onChange={pickColour}
                 />
+                <HexField
+                  label="Colour code"
+                  value={colour === NONE || colour === RAINBOW ? '' : colour}
+                  onChange={pickColour}
+                />
+                <PaintPicks
+                  recent={recent}
+                  drawing={drawingColours}
+                  value={colour}
+                  onPick={pickColour}
+                />
               </span>
             )}
           </span>
@@ -3977,12 +5533,20 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                pressing it disarms — and with a fixed `aria-label` over it, what you read and what
                it was called were different words, so a voice-control user saying the ones on
                screen found nothing (WCAG 2.5.3). It reads "Copy a colour" either way, pressed
-               while armed; the instruction moved to a line at the end of this row. */
+               while armed; the instruction moved to a line at the end of this row.
+
+               ⚠️ AND THE I AFTER THEM IS THE KEY, NOT PART OF THE NAME: hidden from a reader, who
+               is told it by aria-keyshortcuts, and from a finger, which has no key to press. The
+               stylesheet takes it off for that, and in a canvas window, where the key is off. */
             aria-pressed={dropper}
+            aria-keyshortcuts={inWindow ? undefined : 'I'}
             title="Take a colour that is already in the picture"
             onClick={() => setDropper((v) => !v)}
           >
             <span aria-hidden>💧</span> Copy a colour
+            <span className="paint-key" aria-hidden>
+              I
+            </span>
           </button>
           {/**
            * ⚠️ PAPER IS FOLDED AWAY, and the reason is how often each one is wanted rather than
@@ -4010,21 +5574,18 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
             </button>
             {paperOpen && (
               <span className="paint-fold-pop">
-                <ShadePad
-                  label="Paper"
-                  value={bg ?? '#111111'}
-                  onChange={(c) => {
-                    setBg(c)
-                    drawParty.paper(c)
-                  }}
+                <ShadePad label="Paper" value={bg ?? '#111111'} onChange={pickPaper} />
+                <HexField label="Paper code" value={bg ?? ''} onChange={pickPaper} />
+                <PaintPicks
+                  recent={recent}
+                  drawing={drawingColours}
+                  value={bg}
+                  onPick={pickPaper}
                 />
                 <button
                   className={'btn' + (bg === null ? ' is-on' : '')}
                   aria-pressed={bg === null}
-                  onClick={() => {
-                    setBg(null)
-                    drawParty.paper(null)
-                  }}
+                  onClick={() => pickPaper(null)}
                   title="No paper — the picture stays transparent"
                 >
                   None
@@ -4296,38 +5857,65 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
              it and nothing drawn is still a page with something to clear — gating on strokes
              alone left the one case the fix was reported for unreachable. */
             disabled={!strokes.length && !bg}
-            onClick={() => {
+            onClick={async () => {
               /* ⚠️ the question names the audience, because the answer changes what it does: while
-               drawing together this clears everybody's page, not just yours */
-              const q = party.on
-                ? 'Clear the whole picture for everyone drawing?'
-                : 'Clear the whole picture?'
-              if (window.confirm(q)) {
-                wipe()
-                drawParty.clear()
-              }
+               drawing together this clears everybody's page, not just yours. ⚠️ AND IT IS ASKED
+               AGAIN IF THE AUDIENCE CHANGED WHILE IT WAS UP: a yes to clearing your own page is
+               not a yes to clearing the one a friend has just started drawing on. */
+              let all: boolean
+              do {
+                all = drawParty.getState().on
+                const sure = await ask.confirm({
+                  title: all
+                    ? 'Clear the whole picture for everyone drawing?'
+                    : 'Clear the whole picture?',
+                  /* here, and not for a friend: see removeLayer. Undo gives the rest back with it: the
+                     name, the speed and a minion's rig travel on a Clear's own step (see Rig) */
+                  body: all ? undefined : 'Undo brings the drawing back.',
+                  yes: 'Clear it',
+                  no: 'Keep it',
+                })
+                if (!sure) return
+              } while (all !== drawParty.getState().on)
+              clearPage()
             }}
           >
             ✕ Clear
           </button>
-          <label className="appearance-slider">
-            <span className="muted" title="Or spin the wheel over the picture">
-              Zoom
-            </span>
-            <input
-              type="range"
-              min={1}
-              max={12}
-              step={0.1}
-              value={scale}
-              onChange={(e) => {
-                const next = Number(e.target.value)
-                clampOffset(next)
-                setScale(next)
-              }}
-            />
-            <span className="appearance-slider-val">{scale.toFixed(1)}×</span>
-          </label>
+          {/* ⚠️ THE BUTTONS ARE OUTSIDE THE LABEL, or pressing one would also put the focus on the
+              slider, and the room ignores its keys, + and - among them, while an input has it. The
+              slider zooms about the middle as they do; it used to hold the top-left corner still, so
+              what you were looking at slid away as you dragged. */}
+          <span className="paint-zoom" role="group" aria-label="Zoom">
+            <button
+              className="btn"
+              aria-label="Zoom out"
+              disabled={scale <= ZOOM.min}
+              onClick={() => zoomMiddle(pressScale(scaleNow.current, -1))}
+            >
+              −
+            </button>
+            <label className="appearance-slider">
+              <span className="muted">Zoom</span>
+              <input
+                type="range"
+                min={ZOOM.min}
+                max={ZOOM.max}
+                step={0.1}
+                value={scale}
+                onChange={(e) => zoomMiddle(Number(e.target.value))}
+              />
+              <span className="appearance-slider-val">{scale.toFixed(1)}×</span>
+            </label>
+            <button
+              className="btn"
+              aria-label="Zoom in"
+              disabled={scale >= ZOOM.max}
+              onClick={() => zoomMiddle(pressScale(scaleNow.current, 1))}
+            >
+              +
+            </button>
+          </span>
           <button
             className="btn"
             disabled={scale === 1 && !off.current.x && !off.current.y}
@@ -4344,7 +5932,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         {/* ⚠️ The board is transparent, not white. A drawing has no background of its own, which is
           what lets the same picture sit on a light profile and a dark one — so the checkerboard
           behind it is the page telling you where the paint ends and the page begins. */}
-        {note && <PaintNote note={note} />}
+        {/* ⚠️ the stamp door is drawn here only while the gallery menu is shut — open, the menu
+            hangs over this line on a phone, and draws the door itself (see StampDoor) */}
+        {note && <PaintNote note={note} onStamp={galleryOpen ? undefined : openStamp} />}
 
         {/* ⚠️ The paper is a BACKDROP, not paint. See `bg` above — this is the same colour a
           profile block will put behind the strokes, so what you draw against is what other
@@ -4372,8 +5962,74 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
          * the paper now. Fourteen part buttons are four short rows in a column instead of one very
          * wide line, which is the shape they wanted all along.
          */}
+        {/**
+         * ⚠️ THE QUESTION, IN THE PAGE AND WHERE THE GUIDE WILL BE — see petAsk. Not
+         * window.confirm: OK and Cancel cannot say which of them keeps the drawing, a phone's
+         * dialog covers the drawing it is asking about, and this is a choice between two ways of
+         * going on, not a warning to wave past.
+         *
+         * ⚠️ "KEEP DRAWING" FIRST AND FILLED, because it is the one that loses nothing and the one
+         * the button did before it asked. "Start fresh" is ✕ Clear by another door (clearPage), so
+         * what it takes is one Undo away, and the line under them says so — except while drawing
+         * together, where the thing worth one line is that the page goes for everybody, the same
+         * way ✕ Clear's own question changes its wording there.
+         *
+         * ⚠️ AND AN UNSAVED DRAWING IS TOLD WHAT UNDO IS WORTH. ✕ Clear asks "are you sure" first;
+         * this is one press, and Undo is the whole of its net. That net is the room's history,
+         * which is this visit's and no longer: the cleared page is no longer unsaved work, so its
+         * draft on this device is dropped with it, and walking to another room and back returns an
+         * empty page with nothing to undo. For a drawing that is kept somewhere that costs
+         * nothing. For one that is not, "Undo brings the drawing back" was true and a good deal
+         * less than it sounded, on the button a new minion is started from — so that case says
+         * that the drawing is not saved, and how long Undo lasts.
+         *
+         * ⚠️ FOCUSABLE, AND DESCRIBED BY ITS TWO LINES — see the effect beside guideRef, which
+         * puts the keyboard here when it opens. The name is what the button that opened it says.
+         */}
+        {petAsk && (
+          <div
+            className="paint-row paint-pet-guide paint-pet-ask"
+            role="group"
+            aria-label="Make a minion"
+            aria-describedby={`${askId}-says ${askId}-undo`}
+            tabIndex={-1}
+            ref={guideRef}
+          >
+            <strong id={`${askId}-says`}>There is a drawing on this page.</strong>
+            <span className="paint-pet-parts">
+              <button className="btn" onClick={keepDrawing}>
+                Keep drawing
+              </button>
+              <button className="btn btn-ghost" onClick={clearPage}>
+                Start fresh
+              </button>
+            </span>
+            <span className="muted" id={`${askId}-undo`}>
+              {party.on
+                ? 'Start fresh clears the page for everyone drawing.'
+                : unsaved
+                  ? 'This drawing is not saved. Undo brings it back until you leave Paint.'
+                  : 'Undo brings the drawing back.'}
+            </span>
+          </div>
+        )}
         {petStep && (
           <div className="paint-row paint-pet-guide" ref={guideRef}>
+            {/**
+             * ⚠️ FIRST, AND OUTSIDE EVERY STEP, so the creature and its four main parts are in
+             * the same place whichever step is showing. First in the markup rather than by a
+             * CSS `order`, so a keyboard and a screen reader meet it where the eye does.
+             *
+             * ⚠️ `petPreview` ITSELF, the object the moves and the casts below are handed — see
+             * RigStrip's note on `art`.
+             */}
+            <RigStrip
+              art={petPreview}
+              layer={layer}
+              full={layers >= MAX_LAYERS}
+              clip={guideRef}
+              onSlot={goSlot}
+            />
             {petStep.phase === 'body' && (
               <>
                 <strong>1 · Draw the body.</strong>
@@ -4536,10 +6192,11 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                 </span>
                 {/* ⚠️ "SAVE", BECAUSE THAT IS THE WORD SOMEBODY LOOKS FOR. It said "✓ That is
                     everything", and the minion that was lost was lost while looking for Save.
-                    On a phone this one is hidden and the pinned bar stands in for it. */}
+                    On a phone this one is hidden while the pinned bar stands in for it, and is
+                    back whenever the bar is not there — `.has-savebar`, see saveBarOn. */}
                 <button
                   className="btn paint-pet-done"
-                  disabled={!strokes.length}
+                  disabled={!split.strokes.length}
                   onClick={finishPet}
                 >
                   ✓ Save minion
@@ -4550,16 +6207,18 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
             {/**
              * ⚠️ THE ANSWER TO "RATHER THAN GUESSING WHAT IT WILL MOVE LIKE". Naming a layer and
              * hoping was the whole problem: the rig is invisible, so the only way to find out was to
-             * keep it, adopt it, and go and look. This is the real renderer at the real speed on the
-             * real drawing, updating every time you finish a stroke or name a part.
+             * keep it, adopt it, and go and look. The creature itself — the real renderer at the
+             * real speed on the real drawing — is in RigStrip at the top of the guide now, where it
+             * can be seen while you draw. This block is what it has UNDERSTOOD, in words, and what
+             * it can do with it; both update every time you finish a stroke or name a part.
              *
-             * ⚠️ AND IT SHOWS FRAMES WHEN THERE ARE FRAMES, because paintPet already prefers a
-             * drawn animation over the rig — so this doubles as a way to watch a frame animation
-             * without leaving the room, and answers which of the two a given drawing is getting.
+             * ⚠️ AND THE STRIP SHOWS FRAMES WHEN THERE ARE FRAMES, because paintPet already
+             * prefers a drawn animation over the rig — so it doubles as a way to watch a frame
+             * animation without leaving the room, and the line below says which of the two a
+             * given drawing is getting.
              */}
-            {!!strokes.length && (
+            {!!split.strokes.length && (
               <div className="paint-pet-preview">
-                <PetView art={petPreview} size={96} label="your minion, moving" />
                 <span className="muted">
                   {frameCount(petPreview) > 1
                     ? `Playing your ${frameCount(petPreview)} frames — a drawing with frames is animated by them rather than by its layer names.`
@@ -4850,10 +6509,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
          * be, so it cannot be a thing the rail makes room for.
          *
          * Anchored to the button that opens it, it costs the layout nothing whether it is up or
-         * down — the same bargain the tool grid makes, and it opens UPWARDS because this row sits
-         * at the bottom of the screen.
+         * down — the same bargain the tool grid makes. It opens UPWARDS while this row sits at the
+         * bottom of the screen, and below the row once the page has scrolled it up: see useMenuRoom.
          */}
-        <span className="paint-gallery-anchor">
+        <span className="paint-gallery-anchor" ref={galleryAnchor}>
           <button
             className={'btn' + (galleryOpen ? ' is-on' : '')}
             aria-expanded={galleryOpen}
@@ -4864,6 +6523,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           </button>
           {galleryOpen && (
             <div className="paint-gallery">
+              {/* ⚠️ "Stamp it on a map", ABOVE THE PICTURE JUST KEPT. A Keep opens this menu,
+                  and the menu covers the note the door would otherwise be in — see StampDoor.
+                  It draws nothing unless the note is a clean Keep's. */}
+              <StampDoor note={note} onStamp={openStamp} intoView />
               {!saved.length ? (
                 <span className="muted">
                   Nothing kept yet. Draw something, then press <strong>Keep</strong>.
@@ -4891,44 +6554,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                         <button
                           className="btn"
                           onClick={() => {
-                            /**
-                             * ⚠️ OPENING A PICTURE BROUGHT BACK ITS STROKES AND NOTHING ELSE, and the
-                             * missing part was the layer NAMES. They saved correctly the whole time —
-                             * the gallery holds them, packDrawing writes them, readDrawing reads them
-                             * — they simply were not put back on the board, so every creature you
-                             * reopened had its parts again and no idea what any of them were. Reported
-                             * as the names not saving, which is what it looks like from the outside
-                             * and is the one thing that was never true.
-                             *
-                             * ⚠️ AND THE REST OF THE BOARD IS THE PICTURE'S TOO. Frames a second
-                             * belongs to the drawing that was made at it. Which layers are switched
-                             * off does NOT travel with a picture (see the party handler, same rule),
-                             * but the ones you had hidden refer to a drawing that is no longer here —
-                             * left alone, layer 2 of whatever you just opened comes back invisible and
-                             * reads as content that failed to load. A selection and an active layer
-                             * belonging to the old picture are stale in exactly the same way.
-                             */
-                            mark(`opening “${a.name}”`)
-                            setBg(a.art.bg)
-                            setSel([])
-                            setHidden([])
-                            setLayer(0)
-                            setLayerNames(a.art.layers ?? [])
-                            if (a.art.fps) setFps(a.art.fps)
-                            /* ⚠️ AND ITS MOVES. The shapes are part of what was made, the same way
-                           the layer names are — opening a creature to find its slam had gone back
-                           to a swipe is the "names not saving" bug in a second place. */
-                            setHits(a.art.hits ?? {})
-                            setActs(a.art.acts ?? {})
-                            setPoses(a.art.poses ?? {})
-                            setSpells(a.art.spells ?? {})
-                            /* ⚠️ AND ITS SHAPE. A drawing's ratio is its proportions; opening it onto
-                             whatever shape this window happens to be was the same stretch as
-                             resizing — see freeAr. */
-                            if (a.art.ratio > 0.05 && a.art.ratio < 20) setFreeAr(a.art.ratio)
-                            /* so keeping it again updates this picture rather than making a second */
-                            setDocName(a.name)
-                            setStrokes(a.art.strokes)
+                            openArt(a.art, a.name)
+                            setMenuSays('')
                             /* a kept picture, so not unsaved — read once it has landed */
                             setCleanAsk((n) => n + 1)
                           }}
@@ -4938,15 +6565,32 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                         </button>
                         <button
                           className="btn"
+                          onClick={() => bringIn(a)}
+                          title={`Put “${a.name}” on top of this picture, as a layer`}
+                        >
+                          + Layer
+                        </button>
+                        <button
+                          className="btn"
                           onClick={() => setSaving(a.art)}
-                          title={`Save “${a.name}” as a picture or an animation`}
+                          title={`Save “${a.name}” as a picture, an animation or a shot file`}
                         >
                           ⤓
                         </button>
                         <button
                           className="btn"
-                          onClick={() => {
-                            if (window.confirm(`Delete “${a.name}”?`)) removeArt(a.id)
+                          aria-label={`Delete “${a.name}”`}
+                          onClick={async (e) => {
+                            /* read before the question: by the time it is answered the event is
+                               over, and after a yes this button has gone with its row */
+                            const menu = e.currentTarget.closest('.paint-gallery-anchor')
+                            const sure = await ask.confirm({
+                              title: `Delete “${a.name}”?`,
+                              yes: 'Delete',
+                              no: 'Keep it',
+                              backTo: () => menu?.querySelector('button') ?? null,
+                            })
+                            if (sure) removeArt(a.id)
                           }}
                         >
                           ✕
@@ -4956,6 +6600,27 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                   </ul>
                 </>
               )}
+              {/* ⚠️ AFTER THE LIST AND NOT INSIDE IT, so somebody with nothing kept can still open
+                  the shot a friend sent them. The line beside it answers this and + Layer both. */}
+              <div className="paint-shot-open">
+                <label className="btn">
+                  Open a shot file
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      /* or choosing the same file again, once it has been fixed, does nothing */
+                      e.target.value = ''
+                      if (file) void openShot(file)
+                    }}
+                  />
+                </label>
+                <span className="muted" role="status">
+                  {menuSays}
+                </span>
+              </div>
             </div>
           )}
         </span>
@@ -4966,8 +6631,14 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         <button
           className="btn paint-keep"
           disabled={!strokes.length}
-          onClick={() => {
-            const name = window.prompt('Name this picture', docName)?.trim() ?? ''
+          onClick={async () => {
+            const name = await ask.text({
+              title: 'Name this picture',
+              label: 'Name',
+              value: docName,
+              max: NAME_MAX,
+              yes: 'Keep it',
+            })
             if (!name) return
             setDocName(name)
             const item = saveArt({ ...drawingRef.current, name })
@@ -4997,12 +6668,14 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                 : gallerySaved()
                   ? `Kept “${item!.name}”`
                   : `“${item!.name}” is here for now, but this browser is out of room — delete a picture to keep it for good.`,
+              /* a clean Keep offers the map maker, holding this picture — see stampNext */
+              next: stampNext(item, gallerySaved()),
             }
             setNote(said)
-            /* clears only itself — see the same line in finishPet */
+            /* clears only itself — see the same line in finishPet. How long: see keptNoteMs */
             window.setTimeout(
               () => setNote((now) => (now === said ? null : now)),
-              item && gallerySaved() ? 4000 : 9000,
+              keptNoteMs(said.next),
             )
             if (item) setGalleryOpen(true)
           }}
@@ -5012,16 +6685,24 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         {/* ⚠️ Beside Keep because it ENDS in a keep — it is the same job with the steps said out
             loud, and the minion falls out at the end. */}
         <button
-          className={'btn' + (petStep ? ' is-on' : '')}
+          /* where the focus goes back to when the guide's question is answered — see askWasUp */
+          ref={minionOpener}
+          className={'btn' + (guideUp ? ' is-on' : '')}
           /* ⚠️ AN OPENER, SO EXPANDED, NOT PRESSED. It opens the minion guide (`.paint-pet-guide`,
              which scrolls itself into view) and pressing it again closes the guide and leaves the
              drawing exactly as it is. On `aria-pressed` the shared look drew it hollow at rest —
              "off" — between a filled Keep and a filled Download, on the button the Games room's
-             Minions page sends people here to press. Download and the pets' Adopt are the same. */
-          aria-expanded={!!petStep}
-          onClick={() => (petStep ? setPetStep(null) : startPetWizard())}
+             Minions page sends people here to press. Download and the pets' Adopt are the same.
+             ⚠️ THE QUESTION BEFORE THE GUIDE IS OPEN TOO (see petAsk): it stands where the guide
+             does, and pressing this again is the third answer to it — neither, leave it all. */
+          aria-expanded={guideUp}
+          onClick={() => {
+            if (!guideUp) return startPetWizard()
+            setPetAsk(false)
+            setPetStep(null)
+          }}
           title={
-            petStep
+            guideUp
               ? 'Stop the guide — your drawing stays exactly as it is'
               : 'Walk me through making a creature that moves'
           }
@@ -5039,9 +6720,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           /* it opens the save panel below, so expanded, not pressed: pressed drew it hollow at
              rest, and hollow AND faded on a blank canvas, beside a Keep that was only faded */
           aria-expanded={!!saving}
-          disabled={!strokes.length}
-          onClick={() => setSaving((v) => (v ? null : { ...drawingRef.current, name: '' }))}
-          title="Save this as a picture or an animation you can send"
+          /* ⚠️ the drawing's strokes: a page with only a guide on it would download as blank */
+          disabled={!split.strokes.length}
+          /* ⚠️ under its own name, or none. A shot file is opened by somebody else, who sees the
+             name it was saved with and nothing else to tell two of them apart by. */
+          onClick={() => setSaving((v) => (v ? null : { ...drawingRef.current, name: docName }))}
+          title="Save this as a picture, an animation or a shot file you can send"
         >
           ⤓ Download
         </button>
@@ -5076,8 +6760,11 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         {/**
          * ⚠️ THE TOOLS FOLD AWAY, the way the visualiser's panel does — asked for because
          * fullscreen still had a wall of controls above the paper. It is most useful there, and
-         * it costs nothing on the ordinary page, so it is not hidden behind a media query: the
-         * moment you want the whole room to be picture, one press does it.
+         * it costs nothing on the ordinary page, so it is not hidden behind a media query.
+         *
+         * ⚠️ IT NO LONGER RESIZES THE PAPER, which is why the class it sets is `tools-away`. The
+         * tools go and their place stays, so the picture is where you left it whichever way you
+         * press this.
          *
          * ⚠️ This row stays, whatever happens, because the way back is in it. A control that can
          * hide the control that un-hides it is a trap.
@@ -5102,7 +6789,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
          * Offered only once there is something to watch, because a replay of one stroke is a
          * button that appears to do nothing.
          */}
-        {strokes.length > 1 && (
+        {split.strokes.length > 1 && (
           <button
             className="btn"
             /* ⏹ / ▶ Replay names what pressing does: an action, no pressed state */
@@ -5172,6 +6859,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         />
       )}
       {saving && <SaveArt art={saving} onClose={() => setSaving(null)} />}
+      {ask.dialog}
       {making && (
         <>
           {/* ⚠️ CLOSING IS FINISHING, so an errand that started in the minions room ends back
@@ -5186,20 +6874,40 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           >
             {errand.current === 'map' ? '✓ Done — back to Minions' : '✕ Close the map maker'}
           </button>
-          <MapMaker />
+          <MapMaker stamp={stampFirst} />
         </>
       )}
       {/* ⚠️ AT THE ROOM'S WIDTH, LIKE THE MAP MAKER, AND FOR THE SAME REASON. Inside the rail
           this was 300px across, which puts a creature at seventeen pixels — the one number the
           field exists to show, shown too small to see. A thing you drive takes the room over and
           gives the board back when you are done. */}
-      {trying && <TryField art={petPreview} allowed={petAllowed} onDone={() => setTrying(false)} />}
+      {trying && (
+        <TryField
+          art={petPreview}
+          allowed={petAllowed}
+          ownsKey={ownsKey}
+          onDone={() => setTrying(false)}
+        />
+      )}
+      {morphing && (
+        <MorphStudio
+          art={morphing}
+          ownsKey={ownsKey}
+          onClose={() => {
+            setMorphing(null)
+            /* back to the button that opened it, so a keyboard is where it left off */
+            window.setTimeout(() => morphOpener.current?.focus(), 0)
+          }}
+          onBake={bake}
+          bakeOff={party.on ? NOT_TOGETHER : undefined}
+        />
+      )}
       <div
         className={
           'paint-board' +
           (bg ? ' has-paper' : '') +
           (shapeAr ? ' has-shape' : '') +
-          (making || trying ? ' is-away' : '')
+          (boardAway ? ' is-away' : '')
         }
         ref={host}
         /* ⚠️ Asked for, and the cost is honest: a double-click here also leaves two dots, because
@@ -5241,7 +6949,11 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                 ratio: offer.body.session.ratio ?? 1,
                 bg: offer.body.session.bg,
                 layers: offer.body.session.layerNames,
-                strokes: offer.body.session.strokes,
+                /* ⚠️ the sketch when the sketch is all there is, or the question is asked beside
+                   an empty picture and Start fresh throws away work nobody was shown */
+                strokes: offer.body.session.strokes.length
+                  ? offer.body.session.strokes
+                  : (offer.body.session.guide?.strokes ?? []),
               }}
               w={96}
               h={72}
@@ -5258,6 +6970,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
             </span>
           </div>
         )}
+        <StarterStrip
+          show={blank}
+          board={host}
+          steps={starterSteps(viewer.authed && !viewer.suspended)}
+          onPick={loadStarter}
+        />
         {hitGuide && (
           <span className="paint-reach" aria-hidden>
             <i className="paint-reach-mid" style={{ left: `${hitGuide.cx * 100}%` }} />
@@ -5298,6 +7016,11 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
             <i>your minion · hitbox</i>
           </span>
         )}
+        {/* ⚠️ ALWAYS HERE, AND EMPTY UNTIL THERE IS SOMETHING TO SAY. A status line added to the
+            page together with its words is often not read out at all. */}
+        <span className="paint-wheel-hint" role="status">
+          {hint ? WHEEL_HINT : ''}
+        </span>
       </div>
 
       {/* ⚠️ BELOW THE PICTURE. It is a standing note rather than a control, and thirty-five
@@ -5326,16 +7049,19 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
        * at the bottom of a box that scrolls inside the page, so on a phone it was under the fold of
        * a scroller under the fold — and the drag that goes looking for it is the same drag that,
        * at the top of the page, refreshes it. CSS shows this bar only below the 700px rail, and
-       * hides the guide's button there so there is one Save, not two.
+       * hides the guide's button while this bar is on the page, so there is one Save, not two —
+       * and not none: the guide's own comes back whenever this one steps aside (`.has-savebar`).
        *
        * ⚠️ PORTALLED TO <body>, because a fixed box inside a transformed ancestor is fixed to the
        * ancestor: rooms reveal with a transform, which would carry this bar off its anchor.
+       *
+       * ⚠️ WHICH IS ALSO WHY NO RULE ABOUT THE ROOM HIDES IT. Out here it is not inside
+       * `.paint-wrap`, so it is on the page exactly when `saveBarOn` says so and at no other time.
        */}
-      {petStep &&
-        !inWindow &&
+      {saveBarOn &&
         createPortal(
           <div className="paint-savebar" role="region" aria-label="Save your minion">
-            <button className="btn" disabled={!strokes.length} onClick={finishPet}>
+            <button className="btn" disabled={!split.strokes.length} onClick={finishPet}>
               ✓ Save minion
             </button>
             {unsaved && (

@@ -79,6 +79,35 @@ export function SudokuDemo() {
   }
 
   const given = (i: number) => p.puzzle[i] !== 0
+  /** the grid is the answer: stop the clock, keep the time and say it. ⚠️ ASKED BY A HINT TOO —
+     it lived in write() alone, so a hint that filled the last cell left a full, right grid with
+     the clock running, nothing kept and Hint still live. `penalties` is the seconds the hints
+     have cost, including the one being given now, which `extra` has not caught up with yet */
+  const solve = (t0: number, penalties: number) => {
+    const end = performance.now()
+    setTo(end)
+    const secs = Math.floor((end - t0) / 1000) + penalties
+    const level = mode === 'today' ? 'steady' : saved.level
+    const prev = saved.best[level]
+    const day = daySeed(new Date())
+    setSaved((s) => ({
+      ...s,
+      solved: s.solved + 1,
+      best: { ...s.best, [level]: Math.min(s.best[level] ?? Infinity, secs) },
+      today:
+        mode === 'today'
+          ? {
+              day,
+              seconds: s.today && s.today.day === day ? Math.min(s.today.seconds, secs) : secs,
+            }
+          : s.today,
+    }))
+    setLine(
+      `🏆 Solved in ${fmt(secs)}${prev === undefined || secs < prev ? ' — your best at this level!' : `. Your best is ${fmt(prev)}.`}`,
+    )
+    if (mode === 'today')
+      setShare(`I solved today's Sudoku in ${fmt(secs)}. Your go:\n${here()}#lab?demo=sudoku`)
+  }
   const remember = () => setHistory((h) => [...h.slice(-200), { cells, notes }])
   const done = to !== null
   const write = (d: number, asNote = pencil) => {
@@ -107,31 +136,8 @@ export function SudokuDemo() {
       n.delete(sel)
       return n
     })
-    if (next.every((x, i) => x === p.answer[i])) {
-      const end = performance.now()
-      setTo(end)
-      const secs = Math.floor((end - t0) / 1000) + extra
-      const level = mode === 'today' ? 'steady' : saved.level
-      const prev = saved.best[level]
-      const day = daySeed(new Date())
-      setSaved((s) => ({
-        ...s,
-        solved: s.solved + 1,
-        best: { ...s.best, [level]: Math.min(s.best[level] ?? Infinity, secs) },
-        today:
-          mode === 'today'
-            ? {
-                day,
-                seconds: s.today && s.today.day === day ? Math.min(s.today.seconds, secs) : secs,
-              }
-            : s.today,
-      }))
-      setLine(
-        `🏆 Solved in ${fmt(secs)}${prev === undefined || secs < prev ? ' — your best at this level!' : `. Your best is ${fmt(prev)}.`}`,
-      )
-      if (mode === 'today')
-        setShare(`I solved today's Sudoku in ${fmt(secs)}. Your go:\n${here()}#lab?demo=sudoku`)
-    } else if (next.every(Boolean)) setLine('Every cell is full, but something is not right yet.')
+    if (next.every((x, i) => x === p.answer[i])) solve(t0, extra)
+    else if (next.every(Boolean)) setLine('Every cell is full, but something is not right yet.')
   }
   const undo = () => {
     const last = history[history.length - 1]
@@ -155,8 +161,11 @@ export function SudokuDemo() {
     const h = hint(cells)
     if (!h) return
     remember()
-    setCells((c) => c.map((x, i) => (i === h.cell ? h.digit : x)))
+    const next = cells.map((x, i) => (i === h.cell ? h.digit : x))
+    setCells(next)
     setSel(h.cell)
+    if (next.every((x, i) => x === p.answer[i]))
+      return solve(from ?? performance.now(), extra + PENALTY)
     setLine(`${h.digit} here: ${h.why}. (+${PENALTY} s)`)
   }
 

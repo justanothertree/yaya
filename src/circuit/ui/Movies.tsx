@@ -365,14 +365,30 @@ export function Movies({
                 <th style={stickyTh}>{titleCol}</th>
                 {raters.map((p) => (
                   <th key={p.id} style={{ ...stickyTh, textAlign: 'center', color: p.color }}>
-                    <span
+                    {/* a button like the sorts above the table, and for the same reason as the
+                        title below: as a span it could only be pressed with a pointer. On a
+                        touch screen it takes the 36px index.css gives every button in this
+                        table's head, so the head is 18px taller there (67 → 85 at 375). */}
+                    <button
+                      type="button"
+                      className="cz-board-name"
                       onClick={() => setSortKey('p:' + p.id)}
-                      style={{ cursor: 'pointer' }}
+                      aria-pressed={sort === 'p:' + p.id}
+                      style={{
+                        color: 'inherit',
+                        cursor: 'pointer',
+                        textAlign: 'center',
+                        overflow: 'visible',
+                        /* .cz-board-name is nowrap, for the board's own name column. Here a
+                           two-word name has to break the way the span did, or the column is as
+                           wide as the whole name and the title column pays for it on a phone */
+                        whiteSpace: 'normal',
+                      }}
                       title={`Sort by ${p.name}'s ratings`}
                     >
                       {p.name}
                       {arrow('p:' + p.id)}
-                    </span>
+                    </button>
                     <button
                       onClick={() => setProfile(p)}
                       title={`${p.name}'s rating stats`}
@@ -405,10 +421,38 @@ export function Movies({
                     {i + 1}
                   </td>
                   <td style={{ padding: '6px 8px', fontWeight: 600 }}>
-                    <span
+                    {/**
+                     * ⚠️ A REAL BUTTON, NOT A CLICKABLE SPAN — the same fix Board.tsx records for
+                     * its names. This is the only way into a review's detail, and the detail holds
+                     * everybody's ratings and the Rate button; as a span it took no focus and no
+                     * Enter, so none of that could be reached from a keyboard. `.cz-board-name`
+                     * takes the button chrome back off.
+                     *
+                     * ⚠️ `whiteSpace` AND `overflow` ARE PUT BACK BECAUSE THAT CLASS IS FOR ONE-LINE
+                     * NAMES. It sets nowrap, an ellipsis and a clip, and a title has always
+                     * wrapped in this column: on a phone a long one would push the score columns
+                     * off to the right instead.
+                     *
+                     * ⚠️ ONE THING A BUTTON CANNOT KEEP: it is one box in its line, where the span
+                     * broke across lines like text. So a title that wraps takes the full width,
+                     * and a date that used to share its last line drops to the next, beside the
+                     * ✕. Measured at 375 with three raters, 22 Dec 2026, old markup beside new
+                     * under the real stylesheet: one wrapped row of three went 136 → 154px; the
+                     * other two, and every one-line row, measured the same. At 768 and 1024
+                     * nothing moved at all.
+                     */}
+                    <button
+                      type="button"
+                      className="cz-board-name cz-review-title"
                       onClick={() => setDetail(m)}
-                      style={{ cursor: 'pointer' }}
+                      style={{
+                        color: 'inherit',
+                        cursor: 'pointer',
+                        whiteSpace: 'normal',
+                        overflow: 'visible',
+                      }}
                       title="See all ratings"
+                      aria-label={`${m.title} — see all ratings`}
                     >
                       {multiKind && (
                         <span aria-hidden style={{ marginRight: 5 }}>
@@ -416,7 +460,7 @@ export function Movies({
                         </span>
                       )}
                       {m.title}
-                    </span>
+                    </button>
                     {m.date && (
                       <span className="muted" style={{ marginLeft: 6, fontSize: '0.72rem' }}>
                         {m.date.slice(0, 7)}
@@ -442,18 +486,49 @@ export function Movies({
                     const mine = canRateAs(p.id)
                     // Vibes/reactions live in the detail modal (click the title), so the list
                     // stays a tight grid of score chips — no per-row emoji band bloating height.
+                    /**
+                     * ⚠️ THE CELL KEEPS THE PRESS AND THE BUTTON IS HOW A KEYBOARD GETS TO IT.
+                     * Your own score was a bare <td onClick>, so rating from the board was
+                     * pointer-only. The button inside carries no handler of its own on purpose:
+                     * Enter or Space on it is a click, a click bubbles to the cell, and so there
+                     * is one handler and the whole cell is still the target under a finger — a
+                     * row made tall by a wrapped title included. The cell's padding moved onto
+                     * the button so its own box is the size the cell's used to be, and it is
+                     * centred by its margins rather than a width: `.cz-board-name` is forced to
+                     * `width: auto` on a phone, for the Circuit board's sake. Its name says the
+                     * score too, because a label replaces the number drawn inside it.
+                     */
                     return (
                       <td
                         key={p.id}
                         onClick={mine ? () => setRate({ movie: m, person: p }) : undefined}
                         title={mine ? `Rate as ${p.name}` : `${p.name}'s rating`}
                         style={{
-                          padding: '4px 8px',
+                          padding: mine ? 0 : '4px 8px',
                           textAlign: 'center',
                           cursor: mine ? 'pointer' : 'default',
                         }}
                       >
-                        {chip(r?.score ?? null)}
+                        {mine ? (
+                          <button
+                            type="button"
+                            className="cz-board-name"
+                            aria-label={
+                              `Rate ${m.title} as ${p.name}` +
+                              (r?.score != null ? `, ${Math.round(r.score)} now` : '')
+                            }
+                            style={{
+                              display: 'block',
+                              margin: '0 auto',
+                              padding: '4px 8px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {chip(r?.score ?? null)}
+                          </button>
+                        ) : (
+                          chip(r?.score ?? null)
+                        )}
                       </td>
                     )
                   })}

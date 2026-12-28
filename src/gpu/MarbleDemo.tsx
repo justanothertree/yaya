@@ -11,7 +11,7 @@ import {
   type InkSet,
   type MarbleOp,
 } from './marble'
-import { createMarbling, type Marbling } from './marbleEngine'
+import { OPS_PER_FRAME, createMarbling, type Marbling } from './marbleEngine'
 
 type Props = {
   running: boolean
@@ -99,7 +99,18 @@ export function MarbleDemo({ running, setRunning, onAdapter }: Props) {
         make={async ({ device, context, format, canvas }) => {
           const mb = await createMarbling(device, context, format, canvas)
           mbRef.current = mb
-          marble()
+          /* ⚠️ STILL UNTIL ASKED (GpuLab): playing the recipe meant starting the room, and the
+             room's `running` is every toy's — opened under reduced motion, this tray set it, and
+             each toy after it moved too. In a still room the recipe is laid down at once instead,
+             so the still tray is the finished sheet; ✨ Marble is somebody asking, and plays it */
+          if (runningRef.current) marble()
+          else {
+            const aspect =
+              (canvas.clientWidth || canvas.width) /
+              Math.max(1, canvas.clientHeight || canvas.height)
+            const ops = recipe(aspect, INKS[inksRef.current].inks).map((step) => step.o)
+            while (ops.length) mb.frame(ops.splice(0, OPS_PER_FRAME))
+          }
           return {
             frame: (dt) => {
               /* a held drop keeps spreading: more ink at the same spot, pushing the rest aside */
@@ -114,7 +125,11 @@ export function MarbleDemo({ running, setRunning, onAdapter }: Props) {
               }
               mb.frame(pending.current.splice(0))
             },
-            resize: () => mb.resize(),
+            /* the sheet is carried into the new size, so a box folded away to nothing would keep
+               a pixel of it: that is no shape to fit, and the tray waits for a real one */
+            resize: () => {
+              if (canvas.clientWidth && canvas.clientHeight) mb.resize()
+            },
             destroy: () => {
               mb.destroy()
               mbRef.current = null
@@ -192,8 +207,11 @@ export function MarbleDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <p className="muted lab-hint">
+          {/* a held drop grows a frame at a time, so a still tray only takes the tap */}
           {tool === 'drop'
-            ? 'Tap to float a drop of ink — hold, and it keeps spreading, pushing the rest aside.'
+            ? running
+              ? 'Tap to float a drop of ink — hold, and it keeps spreading, pushing the rest aside.'
+              : 'Tap to float a drop of ink: it pushes the rest aside.'
             : tool === 'stylus'
               ? 'Drag a stylus through the ink to pull it along.'
               : 'Drag the comb across the tray — its tines reach right across, as a real one does.'}{' '}

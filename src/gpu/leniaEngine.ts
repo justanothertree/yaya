@@ -58,7 +58,7 @@ export type LeniaEngine = {
  * ⚠️ THE FIELD'S SIZE IS FIXED FOR THE ENGINE'S LIFE: a resize stretches the same cells over the new
  * box rather than making a new field. A new field would throw away every creature somebody grew,
  * and a phone resizes its stage whenever it turns. (LeniaDemo makes the field from the canvas the
- * engine was built for; docs/OPEN-DECISIONS.md §40 records the choice.)
+ * engine was built for; docs/OPEN-DECISIONS.md §82 records the choice.)
  */
 export async function createLenia(
   device: GPUDevice,

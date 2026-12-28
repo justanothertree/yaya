@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { sharedCtx } from '../audio/context'
 import { noteOff, noteOn } from '../audio/synth'
+import { motionReduced } from '../ui/motion'
 import { touchOnly } from '../ui/pointerKind'
 import {
   MAX_BUBBLES,
@@ -57,7 +58,7 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
     b.held = false
     chime(b)
   }
-  const blowSome = () => {
+  const blowSome = (wake = true) => {
     const [w, h] = size.current
     for (let k = 0; k < 6 && list.current.length < MAX_BUBBLES; k++) {
       const b = blow(w * (0.15 + 0.7 * Math.random()), h * 0.85, seeds.current++)
@@ -67,7 +68,7 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
       b.vy = -60 - Math.random() * 120
       list.current.push(b)
     }
-    if (!runningRef.current) setRunning(true)
+    if (wake && !runningRef.current) setRunning(true)
   }
   const popAll = () => list.current.forEach((_, i) => pop(i))
 
@@ -112,8 +113,11 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
         make={async ({ device, context, format, canvas }) => {
           const view = await createBubbles(device, context, format, canvas)
           size.current = [canvas.width, canvas.height]
-          /* it opens with a few bubbles already in the air, so it is never an empty dusk */
-          if (!list.current.length) blowSome()
+          /* it opens with a few bubbles already in the air, so it is never an empty dusk —
+             hanging there, under reduced motion, until Run: the room is still until somebody
+             asks (GpuLab). With motion allowed, a still room here is a pause carried over from
+             the toy before, and the bubbles lift it as they always have */
+          if (!list.current.length) blowSome(!motionReduced())
           const draw = () => view.draw(list.current, clock.current)
           redraw.current = () => {
             if (!runningRef.current) draw()
@@ -179,7 +183,7 @@ export function BubblesDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
-          <button className="btn btn-ghost" onClick={blowSome}>
+          <button className="btn btn-ghost" onClick={() => blowSome()}>
             ✨ Blow some
           </button>
           <button className="btn btn-ghost" onClick={popAll}>

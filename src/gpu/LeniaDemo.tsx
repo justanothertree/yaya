@@ -31,7 +31,7 @@ const BRUSH_IDS = Object.keys(BRUSHES) as BrushKind[]
  *
  * ⚠️ CHOOSING A SPECIES SCATTERS FRESH SEEDS FOR IT. A field grown under one rule is noise to
  * another: it mostly dies within a second or bursts into a lattice, and either way says nothing
- * about the species just picked. docs/OPEN-DECISIONS.md §40 records the call. So the wipe is
+ * about the species just picked. docs/OPEN-DECISIONS.md §82 records the call. So the wipe is
  * said aloud and in the hint, and pressing the species already chosen does nothing: Scatter is
  * the one way to re-seed on purpose.
  */

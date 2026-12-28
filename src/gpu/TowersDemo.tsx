@@ -117,9 +117,11 @@ export function TowersDemo() {
   const finish = (g: Game) => {
     const waves = held(g)
     const id = g.map.id.startsWith('day-') ? 'today' : g.map.id
+    // today's field is kept under its own day, which its id carries — not under the day it ends on
+    const fieldDay = id === 'today' ? Number(g.map.id.slice(4)) : day
     const prev =
       id === 'today'
-        ? saved.today && saved.today.day === day
+        ? saved.today && saved.today.day === fieldDay
           ? saved.today.waves
           : 0
         : (saved.best[id] ?? 0)
@@ -128,7 +130,10 @@ export function TowersDemo() {
       best: id === 'today' ? s.best : { ...s.best, [id]: Math.max(s.best[id] ?? 0, waves) },
       today:
         id === 'today'
-          ? { day, waves: Math.max(s.today && s.today.day === day ? s.today.waves : 0, waves) }
+          ? {
+              day: fieldDay,
+              waves: Math.max(s.today && s.today.day === fieldDay ? s.today.waves : 0, waves),
+            }
           : s.today,
     }))
     setPlaying(false)
@@ -153,6 +158,12 @@ export function TowersDemo() {
     }
     if (g.over) finish(g)
   }
+  /* ⚠️ THE FRAME BELOW IS MADE ONCE — CanvasStage calls `make` on mount and never again — so it
+     reaches this through a ref to the latest render's, never the one it closed over. Called
+     directly, the game over of every game after the first was measured against the record as it
+     stood when the page opened ("— a new best here!" about a tie) and kept under that day. */
+  const onEventsRef = useRef(onEvents)
+  onEventsRef.current = onEvents
 
   const fresh = (id: string = saved.map) => {
     game.current = newGame(mapOf(id))
@@ -336,7 +347,7 @@ export function TowersDemo() {
                 if (playingRef.current && dt > 0 && !gm.over) {
                   const { game: next, events } = step(gm, dt * (s.fast ? 2 : 1))
                   game.current = gm = next
-                  if (events.length) onEvents(gm, events)
+                  if (events.length) onEventsRef.current(gm, events)
                   const hk = `${gm.coins}|${gm.lives}|${gm.wave}|${gm.over}|${Math.ceil(gm.rest)}|${gm.queue.length + gm.foes.length > 0}`
                   if (hk !== hudKey) {
                     hudKey = hk

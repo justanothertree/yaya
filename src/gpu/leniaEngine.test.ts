@@ -3,7 +3,7 @@
  * and how big it was, every clear, and every dispatch and draw with the bind group it used. Nothing
  * is computed — the question is what the engine ASKS a GPU for, which is where a leak, a
  * per-frame upload, a lost step or a draw of the wrong field would show. Whether the GPU's
- * arithmetic agrees with lenia.ts is asked in a real browser (docs/OPEN-DECISIONS.md §40).
+ * arithmetic agrees with lenia.ts is asked in a real browser (docs/OPEN-DECISIONS.md §82).
  */
 import { beforeAll, describe, expect, it } from 'vitest'
 import stepCode from './lenia-step.wgsl?raw'

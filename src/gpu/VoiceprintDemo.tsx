@@ -37,8 +37,17 @@ export function VoiceprintDemo({ running, setRunning, onAdapter }: Props) {
   const playback = useRef<{ source: AudioBufferSourceNode; start: number } | null>(null)
   const redraw = useRef<() => void>(() => {})
 
-  /** false once the toy has unmounted, so a prompt that resolves late cannot leave the mic on */
+  /** false once the toy has unmounted, so a prompt that resolves late cannot leave the mic on, nor
+   *  a sound made late start playing. ⚠️ Set back to true in the effect's own body: StrictMode
+   *  mounts, cleans up and mounts again in development, and a flag left false by that dropped
+   *  every sound the moment it was made and let go of every yes */
   const here = useRef(true)
+  /** which press of ▶ Play is the current one. Making the sound takes the GPU a moment — seconds
+   *  on a slow one — and the button says ▶ Play until it is made, so a double click or a held
+   *  Space started a sound per press and kept only the last to be stopped: ⏹ Stop silenced one,
+   *  and the rest played on to the end, after leaving the toy too. A stop, or a newer press,
+   *  takes a ticket, and a sound made for an old ticket is never started */
+  const ticket = useRef(0)
   const releaseSound = () => {
     const source = playback.current?.source
     playback.current = null
@@ -50,14 +59,14 @@ export function VoiceprintDemo({ running, setRunning, onAdapter }: Props) {
     }
   }
   /* leaving the toy turns the microphone off and stops the sound */
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    here.current = true
+    return () => {
       here.current = false
       stopLocalMic()
       releaseSound()
-    },
-    [],
-  )
+    }
+  }, [])
 
   const toggleMic = async () => {
     if (localMicOn()) {
@@ -78,6 +87,7 @@ export function VoiceprintDemo({ running, setRunning, onAdapter }: Props) {
   }
 
   const stop = () => {
+    ticket.current++
     releaseSound()
     setPlaying(false)
   }
@@ -86,10 +96,18 @@ export function VoiceprintDemo({ running, setRunning, onAdapter }: Props) {
     const v = engine.current
     if (!v) return
     stop()
+    const mine = ticket.current
     const ctx = sharedCtx()
     void ctx.resume()
-    const samples = await v.render(ctx.sampleRate)
-    if (!here.current) return
+    let samples: Float32Array
+    try {
+      samples = await v.render(ctx.sampleRate)
+    } catch {
+      /* the GPU was taken away while it made the sound — LabStage's veil says so — or the toy was
+         left and its device destroyed: either way there is no sound to play, and nobody to tell */
+      return
+    }
+    if (mine !== ticket.current || !here.current) return
     /* as loud as it can go without clipping, and no louder than the site's instrument volume */
     let peak = 0
     for (const s of samples) peak = Math.max(peak, Math.abs(s))

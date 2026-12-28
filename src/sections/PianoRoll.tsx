@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { gridStep, pitchRange, rollSize, toEvents, toNotes, type Note } from '../audio/noteEdit'
 import {
   loopState,
@@ -24,6 +32,8 @@ import {
   takePending,
   type PasteAt,
 } from '../audio/noteClip'
+import { InCanvasWindow } from '../circuit/ui/canvasContext'
+import { handsAreOn } from '../instrument/keyOwner'
 
 /**
  * Editing what you played, instead of playing it again.
@@ -487,15 +497,20 @@ export function PianoRoll({
    *
    * ⚠️ Through the layer's OWN part and effects, not the live knobs — otherwise a note auditioned
    * while editing a reverbed bassline would come back dry, and you would be judging the edit
-   * against a sound the take does not have.
+   * against a sound the take does not have. Its volume as well: a part that has not been played
+   * yet has never been given one, so its notes came back at full.
    */
   const audition = useCallback(
     (midi: number) => {
       const id = `roll:${layer.id}`
-      noteOn(id, layer.instrument, midi, undefined, { key: `L${layer.id}`, fx: layer.fx })
+      noteOn(id, layer.instrument, midi, undefined, {
+        key: `L${layer.id}`,
+        fx: layer.fx,
+        gain: layer.gain,
+      })
       window.setTimeout(() => noteOff(id), 220)
     },
-    [layer.id, layer.instrument, layer.fx],
+    [layer.id, layer.instrument, layer.fx, layer.gain],
   )
 
   /**
@@ -907,6 +922,8 @@ export function PianoRoll({
     if (n) removeNote(n)
   }, [sel, notes, removeNote])
 
+  /** the canvas window this is in, through the panel it is drawn in: see keyOwner.ts */
+  const { paneId } = useContext(InCanvasWindow)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
@@ -915,15 +932,16 @@ export function PianoRoll({
       const k = e.key.toLowerCase()
       /* ⚠️ before everything else, and NOT gated on a selection — undo is the one shortcut you
          reach for when the last thing you did was wrong, which is exactly when nothing is
-         usefully selected. Shift+Z and Y both redo, because both are muscle memory somewhere. */
-      if (mod && k === 'z' && !e.shiftKey) {
+         usefully selected. Shift+Z and Y both redo, because both are muscle memory somewhere.
+         ⚠️ On the canvas, only when the hands are here: the side panel stays open while you draw
+         in the window beside it, and that window's Ctrl+Z is its own (see keyOwner.ts). */
+      const back = mod && k === 'z' && !e.shiftKey
+      const fwd = mod && ((k === 'z' && e.shiftKey) || k === 'y')
+      if (back || fwd) {
+        if (!handsAreOn(e, paneId)) return
         e.preventDefault()
-        undo()
-        return
-      }
-      if (mod && ((k === 'z' && e.shiftKey) || k === 'y')) {
-        e.preventDefault()
-        redo()
+        if (back) undo()
+        else redo()
         return
       }
       if (mod && k === 'c' && picks.length) {

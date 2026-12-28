@@ -218,7 +218,14 @@ function HandleRow({
         Cancel
       </button>
       {(err || localProblem) && (
-        <span className="muted" style={{ fontSize: '0.75rem', color: 'var(--danger, #e5484d)' }}>
+        /* ⚠️ SAID ALOUD, NOT ONLY DRAWN: the server's refusal arrives after Save and interrupts
+           (alert); a rule broken mid-word is said when the typing pauses (status), or every
+           keystroke under two characters would cut the screen reader off */
+        <span
+          className="muted"
+          role={err ? 'alert' : 'status'}
+          style={{ fontSize: '0.75rem', color: 'var(--danger, #e5484d)' }}
+        >
           {err ?? localProblem}
         </span>
       )}
@@ -488,12 +495,16 @@ export function MemberProfileCard({
         </>
       )}
 
-      {notice && (
-        <p className="muted" style={{ margin: 0 }}>
-          {notice}
+      {/* live regions, so a save's answer is heard as well as drawn. The status line is here
+          before it has anything to say and the alert is not — see the password form for why */}
+      <p className="muted said-line" role="status" style={{ margin: 0 }}>
+        {notice || null}
+      </p>
+      {error && (
+        <p role="alert" style={{ margin: 0, color: 'var(--accent-2)', fontSize: '0.85rem' }}>
+          {error}
         </p>
       )}
-      {error && <p style={{ margin: 0, color: 'var(--accent-2)', fontSize: '0.85rem' }}>{error}</p>}
       <button
         className="btn"
         type="submit"
@@ -835,7 +846,11 @@ function NicknamesCard() {
       <SnakeVisibility />
       <ClaimSnakeName />
       {err && (
-        <p className="muted" style={{ margin: 0, color: 'var(--accent-2)', fontSize: '0.85rem' }}>
+        <p
+          className="muted"
+          role="alert"
+          style={{ margin: 0, color: 'var(--accent-2)', fontSize: '0.85rem' }}
+        >
           {err}
         </p>
       )}
@@ -987,7 +1002,13 @@ export function CircuitsCard() {
                 borderRadius: 8,
               }}
             >
-              <strong>{c.name}</strong>
+              {/* ⚠️ A CIRCUIT'S NAME HAS NO LENGTH LIMIT AND NEEDS NO SPACE, and its owner picks it
+                  for everybody in it. Unbreakable, it set the least width of this row, so of the
+                  page's one `1fr` column — every card on Account ran past a phone's right edge
+                  and was cut off there. `anywhere`, not `break-word`: only `anywhere` lowers the
+                  least width a column is sized from. It breaks a word only when nothing else
+                  fits, so an ordinary name wraps as before. */}
+              <strong style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{c.name}</strong>
               <span className="muted" style={{ fontSize: '0.78rem' }}>
                 {c.member_count} member{c.member_count === 1 ? '' : 's'} ·{' '}
                 {c.is_owner ? 'owner' : c.role}
@@ -1445,6 +1466,19 @@ export function AccountSettings({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /**
+   * What the password form last answered, drawn INSIDE that form.
+   *
+   * ⚠️ IT WAS THE PAGE'S SHARED NOTICE, WHICH IS DRAWN ONCE, UNDER THE SIGN-IN EMAIL FORM. That is
+   * beside the password form in the ordinary layout and ten cards below it on a reset arrival,
+   * where the form is moved to the top: "Passwords do not match." landed off screen with the
+   * button back to Update password and nothing changed near it — in the one flow where giving up
+   * leaves the forgotten password in force. Its own state, so the email form's answer is not
+   * dragged to the top with it; and a live region, so it is heard as well.
+   */
+  const [pwSaid, setPwSaid] = useState<{ ok: boolean; text: string; n: number } | null>(null)
+  /** one number per answer, so the same refusal twice is two alerts and not one unchanged line */
+  const pwTries = useRef(0)
 
   const [currentEmail, setCurrentEmail] = useState<string>('')
   const [newEmail, setNewEmail] = useState<string>('')
@@ -1546,6 +1580,7 @@ export function AccountSettings({
     e.preventDefault()
     setError(null)
     setNotice(null)
+    setPwSaid(null)
     const email = newEmail.trim()
     if (!email.includes('@')) {
       setError('Please enter a valid email address.')
@@ -1566,26 +1601,20 @@ export function AccountSettings({
     e.preventDefault()
     setError(null)
     setNotice(null)
-    if (!newPassword || !confirmPassword) {
-      setError('Enter your new password twice.')
-      return
-    }
-    if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters.')
-      return
-    }
-    if (newPassword !== confirmPassword) {
-      setError('Passwords do not match.')
-      return
-    }
+    setPwSaid(null)
+    const say = (ok: boolean, text: string) => setPwSaid({ ok, text, n: ++pwTries.current })
+    const refuse = (text: string) => say(false, text)
+    if (!newPassword || !confirmPassword) return refuse('Enter your new password twice.')
+    if (newPassword.length < 8) return refuse('Password must be at least 8 characters.')
+    if (newPassword !== confirmPassword) return refuse('Passwords do not match.')
     setSaving(true)
     try {
       await updateUserPassword(newPassword)
       setNewPassword('')
       setConfirmPassword('')
-      setNotice('Password updated.')
+      say(true, 'Password updated.')
     } catch (err) {
-      setError(normalizeError(err))
+      refuse(normalizeError(err))
     } finally {
       setSaving(false)
     }
@@ -1594,6 +1623,7 @@ export function AccountSettings({
   async function handleSignOut() {
     setError(null)
     setNotice(null)
+    setPwSaid(null)
     setSaving(true)
     try {
       await signOut()
@@ -1637,6 +1667,27 @@ export function AccountSettings({
         placeholder="••••••••"
         disabled={saving}
       />
+      {/* ⚠️ TWO ELEMENTS, AND THEY ARRIVE DIFFERENTLY ON PURPOSE. An alert is read out when it
+          is added to the page, so the refusal is drawn only when there is one — and keyed on the
+          try, because the checks above answer in the same event that cleared the last answer:
+          the same mismatch twice was the same node with the same words, and the second press
+          said nothing. A status is the other way round: a polite region that arrives already
+          holding its words is often missed entirely (Toast.tsx keeps its region mounted for
+          this), so this line is on the page from the start and only its words change. Empty, it
+          takes no room: see .said-line in index.css. */}
+      <p className="muted said-line" role="status" style={{ margin: 0 }}>
+        {pwSaid?.ok === true ? pwSaid.text : null}
+      </p>
+      {pwSaid?.ok === false && (
+        <p
+          key={pwSaid.n}
+          className="muted"
+          role="alert"
+          style={{ margin: 0, color: 'var(--accent-2)' }}
+        >
+          {pwSaid.text}
+        </p>
+      )}
       <button className="btn" type="submit" disabled={saving || !canSubmitPassword}>
         {saving ? 'Saving…' : 'Update password'}
       </button>
@@ -1731,15 +1782,17 @@ export function AccountSettings({
 
           {!resetting && passwordCard}
 
+          {/* the sign-in email form's answer, and a failed sign-out's — the password form
+              draws its own (see pwSaid) */}
           {(notice || error) && (
             <article className="card" style={{ display: 'grid', gap: 8 }}>
               {notice && (
-                <p className="muted" style={{ margin: 0 }}>
+                <p className="muted" role="status" style={{ margin: 0 }}>
                   {notice}
                 </p>
               )}
               {error && (
-                <p className="muted" style={{ margin: 0, color: 'var(--accent-2)' }}>
+                <p className="muted" role="alert" style={{ margin: 0, color: 'var(--accent-2)' }}>
                   {error}
                 </p>
               )}
@@ -1750,8 +1803,14 @@ export function AccountSettings({
             className="card"
             style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}
           >
-            <span style={{ fontSize: '0.9rem' }}>
-              Signed in as <strong>{currentEmail || 'Unknown'}</strong>
+            {/* ⚠️ AN EMAIL ADDRESS IS ONE UNBREAKABLE RUN: neither '.' nor '@' is a place a line
+                may break. A long one set this card's least width, and so the width of the page's
+                one `1fr` column — at 320px every card on Account ran past the right edge and
+                was cut off there, Sign out included. `anywhere` and not `break-word`, for the
+                reason on the circuit's name above. */}
+            <span style={{ fontSize: '0.9rem', minWidth: 0 }}>
+              Signed in as{' '}
+              <strong style={{ overflowWrap: 'anywhere' }}>{currentEmail || 'Unknown'}</strong>
             </span>
             <button
               className="btn"

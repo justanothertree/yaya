@@ -235,8 +235,11 @@ export class GifEncoder {
     /* an identical frame is not a frame, it is the previous one held for longer — which is a
        two-byte change instead of another image block */
     const last = this.frames[this.frames.length - 1]
-    if (last && same(last, keys)) {
-      this.delays[this.delays.length - 1] += delay
+    /* ⚠️ AND TWO BYTES IS ALL THERE IS. A delay past 65535 wraps round, so eleven minutes of
+       somebody standing still came out as sixteen seconds. Past that it is a frame of its own. */
+    const held = this.delays[this.delays.length - 1] + delay
+    if (last && held <= 0xffff && same(last, keys)) {
+      this.delays[this.delays.length - 1] = held
       return
     }
     this.frames.push(keys)

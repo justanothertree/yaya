@@ -359,7 +359,7 @@ describe('Scatter', () => {
   })
 
   it('plants three patches on a phone’s field, closer than on a big one but never overlapping', () => {
-    // about half of all patches die (§40c), so two at arm's length left a phone's field empty
+    // about half of all patches die (§82c), so two at arm's length left a phone's field empty
     // now and then; three fit if they may come as close as rim to rim
     const s = SPECIES.drifters
     for (let k = 1; k <= 20; k++) {
@@ -428,7 +428,7 @@ function measure(f: Float32Array, cols: number, rows: number) {
 
 /**
  * Hatch one seed in the middle of an 80 × 64 field and step it 300 times, measuring at 100, 250
- * and 300. The seeds are pinned: about half of all patches hatch (section 40 of
+ * and 300. The seeds are pinned: about half of all patches hatch (section 82 of
  * docs/OPEN-DECISIONS.md has the yields), so each test plants one known to — the claim under
  * test is what a hatched creature then DOES, which no choice of seed can make up.
  */

@@ -2,7 +2,7 @@
 /**
  * The Lenia room, with the REAL LabStage over a fake GPU and the engine stood in by a recorder:
  * what a visitor presses, and what the engine is asked for because of it. The engine's own
- * behaviour is leniaEngine.test.ts; the GPU's arithmetic is checked in a browser (§40).
+ * behaviour is leniaEngine.test.ts; the GPU's arithmetic is checked in a browser (§82).
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
@@ -358,7 +358,7 @@ describe('the Lenia room', () => {
   it('takes keys from the room, and never a key meant for a control inside it', async () => {
     const e = await open(true)
     const room = document.querySelector('.lab-keys')!
-    // Step is for a paused field: running, N and → do nothing (§40f)
+    // Step is for a paused field: running, N and → do nothing (§82f)
     fireEvent.keyDown(room, { key: 'n' })
     fireEvent.keyDown(room, { key: 'ArrowRight' })
     expect(e.steps).toBe(0)
@@ -394,7 +394,12 @@ describe('the Lenia room', () => {
     expect(hint()).toMatch(/Keys, once it has focus/)
     cleanup()
     vi.spyOn(window, 'matchMedia').mockImplementation(
-      (q: string) => ({ matches: /pointer: coarse/.test(q), media: q }) as MediaQueryList,
+      (q: string) =>
+        // a list that can be listened to, since the stage watches the screen's density with one
+        Object.assign(new EventTarget(), {
+          matches: /pointer: coarse/.test(q),
+          media: q,
+        }) as MediaQueryList,
     )
     await open()
     expect(hint()).not.toMatch(/Keys/)
@@ -430,7 +435,7 @@ describe('the Lenia room', () => {
 /**
  * ⚠️ HAPPY-DOM LAYS NOTHING OUT (fit320.test.tsx says why at length), so this asks what the layout
  * is made FROM, against a 320 px phone's shape: 272 px of room and a 24 px fingertip. The boxes
- * themselves were measured in a browser at 320 and 375 (docs/OPEN-DECISIONS.md §40).
+ * themselves were measured in a browser at 320 and 375 (docs/OPEN-DECISIONS.md §82).
  */
 describe('the Lenia room on a 320 px phone', () => {
   const ROOM = 272
