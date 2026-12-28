@@ -339,14 +339,22 @@ describe('Download, lying over the tools', () => {
     expect(screen.queryByText('2 picked')).toBeNull()
   })
 
-  it('gives way to the minion guide, which opens underneath it', () => {
+  it('gives way to the minion guide and to the question it asks first, which open underneath it', () => {
     twoStrokes()
     const { q } = open()
+    const asked = () => screen.queryByRole('button', { name: 'Keep drawing' })
     fireEvent.click(screen.getByRole('button', { name: /Download/ }))
     fireEvent.click(screen.getByRole('button', { name: /Make a minion/ }))
+    expect(asked()).toBeTruthy()
+    expect(q('.paint-save')).toBeNull()
+    /* and it can still be opened while the question is up, until the answer opens the guide */
+    fireEvent.click(screen.getByRole('button', { name: /Download/ }))
+    expect(q('.paint-save')).toBeTruthy()
+    expect(asked()).toBeTruthy()
+    fireEvent.click(asked()!)
     expect(q('.paint-pet-guide')).toBeTruthy()
     expect(q('.paint-save')).toBeNull()
-    /* and it can still be opened while the guide is up */
+    /* or while the guide is */
     fireEvent.click(screen.getByRole('button', { name: /Download/ }))
     expect(q('.paint-save')).toBeTruthy()
     expect(q('.paint-pet-guide')).toBeTruthy()
@@ -367,7 +375,7 @@ describe('Download, lying over the tools', () => {
     twoStrokes()
     const { q } = open()
     fireEvent.click(screen.getByRole('button', { name: /Download/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Keep/ }))
+    fireEvent.click(screen.getByRole('button', { name: '⬇ Keep' }))
     /* the line is in the tools, which is what the panel lies over */
     expect(q('.paint-tools-panel').textContent).toContain(FULL)
     expect(q('.paint-save')).toBeNull()
@@ -380,7 +388,7 @@ describe('Download, lying over the tools', () => {
     const { q } = open()
     /* with the guide up, which is one of the things that closes it */
     fireEvent.click(screen.getByRole('button', { name: /Make a minion/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Keep/ }))
+    fireEvent.click(screen.getByRole('button', { name: '⬇ Keep' }))
     fireEvent.click(screen.getByRole('button', { name: /Download/ }))
     expect(q('.paint-tools-panel').textContent).toContain(FULL)
     expect(q('.paint-save')).toBeTruthy()

@@ -2453,9 +2453,9 @@ fails on a null player. Measured read-only in production on 21 Dec: under `searc
 `'Abc'::extensions.citext = 'abc'::extensions.citext` is false. The client then fell through to
 its copy on this device and told the run as saved.
 
-### 36a. Apply the name-in-any-case draft — ⏸ needs Evan's yes
+### 36a. Apply the name-in-any-case draft — ✅ applied 27 Dec 2026
 
-`docs/2026-12-21-a-name-in-any-case.DRAFT.sql` names the operator's schema in `submit_score`'s two
+`docs/applied/2026-12-21-a-name-in-any-case.DRAFT.sql` names the operator's schema in `submit_score`'s two
 lookups, refuses cleanly if a run still has no player, and fixes `rename_my_handle` the same way.
 **That one is worse than Snake: it casts to `citext` under `search_path = public, pg_temp`, where
 the type cannot be found, so every handle rename raises `type "citext" does not exist`.** Measured
@@ -2464,10 +2464,13 @@ functions (red), the draft (green), three wrong versions of the draft (each red 
 reason) and the rollback (both functions back byte for byte), in its throwaway database.
 
 The draft edits the live text and refuses if the text is not what it expects, so it cannot
-half-apply over a function that has moved on. Until it is applied, the game now says "Score not
+half-apply over a function that has moved on. Until it was applied, the game said "Score not
 saved — the board refused it." for this case instead of "Score saved!".
 
-**The ask:** apply it (recommended).
+✅ **APPLIED to production, 27 Dec 2026 at 6:37 PM EST**, as `a_name_in_any_case` (version
+20261227233733), with Evan's yes that day. Both functions came out as computed beforehand, with the
+same owner, grants and search path, and no player or score moved. A name in another case now posts
+to the same player, and a handle can be renamed again.
 
 ### 36b. Other functions with the same shape — none found
 
@@ -2727,6 +2730,8 @@ Defaults taken, each easy to change:
   `chronicle_activities_colour_check`) would close it at the source and protect any other client.
   That is a migration, so it waits for a yes. Before writing one, count the rows that would fail
   it: `select count(*) from circuit_people where color !~* '^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$'`.
+  **Later on 22 Dec: the CHECK is drafted and the count is 0 of 11. See §62; it was applied on 27
+  Dec, after a yes.**
 - **42b. There is no Content-Security-Policy.** Neither index.html nor `public/` sets one, which
   is why a stored `url()` could reach another origin at all. An `img-src` and `style-src` policy
   would be a second lock on this whole class. It can break things that work today (picture hosts,
@@ -2744,10 +2749,31 @@ Defaults taken, each easy to change:
   Circuit is mounted on every page, and Ctrl+Z in Paint was also reverting the last workout
   logged. It now listens only while the Circuit is the page, and on its own canvas it leaves a
   key that comes from another room's window (or from nowhere just after a press in one).
-  **What is left:** Paint and the Instrument still take every Ctrl+Z they hear. After a press
-  inside a Circuit window with Paint pinned beside it, the Circuit undoes and Paint may undo a
-  stroke as well. Closing that needs their listeners to ask the same question; Paint's is one
-  small change and the Instrument was out of scope.
+  **Paint's side is done (23 Dec 2026, on `fix/paint-undo-ownership`).** In a canvas window
+  Paint now acts on a key only when it comes from inside its own window, or from nowhere in
+  particular while its window is the last one pressed or focused. That covers Paint's own keys
+  (Ctrl+Z, Ctrl+Shift+Z, Escape, Delete, Backspace, Ctrl+C/X/V/A), the Try field's keys (W A S D,
+  the arrows, F, G, 1 2 3) and the morph studio's Escape. As a page of its own nothing changed.
+  Driven in the pane with Paint beside the Log: Ctrl+Z after a press in the Log left the stroke;
+  after a press on Paint's title bar it took the stroke; after a press on the bare canvas it took
+  the stroke.
+  Defaults taken, each a small change:
+  - Dragging the bare canvas does not take the keys away from Paint. After a press like that,
+    Paint leaves a key another room already answered, so the two do not both undo.
+  - A key pressed with the focus on a control outside every window (Tile, Fit all, a nav link)
+    is not Paint's.
+  - Paint still acts on keys while its window is minimised, until a press in another window.
+
+  **What is left:**
+  - The Instrument still takes every Ctrl+Z it hears. It was out of scope both times.
+  - The Try field has no typing guard: with it open, W A S D, F, G and 1 2 3 typed into a field
+    inside Paint's own window, or into any field when Paint is a page of its own, do not arrive.
+  - After dragging the bare canvas on the Circuit's own page, which of Paint and the Circuit
+    takes the next Ctrl+Z depends on which listener runs first. Making it follow the last window
+    used needs the Circuit to remember that too.
+  - Not checked on a touch screen: a finger stroke may leave the focus on a button in another
+    window, and the next key then goes to that window.
+
 - **42f. Typing a number in the Log and changing day within 600ms saves it to the day it was
   typed on.** Before, it was saved to the new day, or dropped. The same save now also runs when
   you leave the Log within 600ms of typing.
@@ -3479,6 +3505,716 @@ except where one of them says so:
   with the rules above, because the pill was never in the bar there.
 - On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
   Close button with it (320 by 454).
+
+---
+
+## 62. A person's colour, checked by the table: applied (22 to 27 Dec 2026)
+
+This is the CHECK that 42a said was missing. **It was applied to production on 27 Dec 2026** as
+`a_colour_is_a_hex_colour` (version 20261227235711). The draft is
+`docs/applied/2026-12-22-a-colour-is-a-hex-colour.DRAFT.sql`; the way back is
+`docs/2026-12-22-a-colour-is-a-hex-colour.ROLLBACK.sql`.
+
+- **The rule.** `circuit_people.color` is either empty or `#` followed by 3, 4, 6 or 8 hex
+  digits. That is exactly what the client's `safeColor` lets through.
+- **Nothing stored today breaks it.** Counted on production on 22 Dec with a SELECT: there are
+  11 people, every one has a colour, and all 11 are `#rrggbb`. It was the same on 27 Dec, just
+  before the rule went on.
+- **One list, two askers.** `supabase/tests/hex-colour-cases.json` holds 29 strings, each marked
+  kept or refused. The `db guards` job puts every one to the table, as the owner's own update;
+  vitest puts the same file to `safeColor`. If the two rules ever part, one of them goes red.
+  The job also runs the test against today's table (it must fail), against four wrong rules (each
+  must fail), and checks that the way back leaves the table's rules as they were.
+- **The signed-out Circuit board had the same hole, and that is fixed in this PR.** #594 checked
+  the colour where a member's board loads. The board a signed-out visitor sees comes from a
+  different call and drew the colour unchecked. It now goes through `safeColor` as well. That
+  part is client code and goes live when the PR merges; it needs no migration.
+
+### 62a. Apply the draft — ✅ applied 27 Dec 2026 at 6:57 PM EST
+
+One `alter table … add constraint` on a table of 11 rows, with Evan's yes that day. The two client
+checks are no longer the only lock: a value that is not a hex colour is refused whoever sends it.
+
+### 62b. Three, four, six or eight digits, not six only — default taken
+
+`chronicle_activities_colour_check` allows six digits only. The Circuit cannot use that rule: a
+person with no colour is drawn in `#888`, and the client sends that grey back as their colour on
+every edit of their grid, so a six-digit rule would refuse those saves. The other way to get to
+six digits is to change the client's grey to `#888888` first and tighten the CHECK afterwards.
+
+### 62c. Two old pairs of section numbers in this file — left alone
+
+There are two sections numbered 9 and two numbered 14, both from before November. Everything
+from 35 on is in order with no repeats. Renumbering the old ones would move every later number,
+and code comments and PRs cite those numbers. Say if you want the second of each pair renamed
+(9b, 14b), which moves nothing else.
+
+---
+
+## 57. A new review or a new pool, saved by somebody who is not an admin (25 Dec 2026)
+
+Josh could not add a review: it appeared and vanished. The database was refusing it, for everybody
+except you. It happened once before, in September. That fix was undone on 3 November by a change to
+the same rule for another reason, and it kept working for you, so nothing showed.
+
+Both halves are done: the app's in #612, and the database's on 27 Dec 2026.
+
+### 57a. The app stops asking the question that was refused — default taken
+
+A new review is now sent as "add this" and no longer as "add this, or change it if it is there". The
+database only refused the second kind. That half was enough to fix it for Josh by itself, with no
+change to the database.
+
+### 57b. The rule in the database — ✅ applied 27 Dec 2026 at 6:57 PM EST
+
+The rule itself was still written in the way that refuses. The corrected one was tested in a
+throwaway database, with a way back, and is on production as `new_reviews_and_pools_can_be_saved`
+(version 20261227235735), with Evan's yes that day. Nobody sees anything they could not see before:
+three people were asked about every review, before and after, in the throwaway database. It covers
+anybody whose tab is still running the old version, and anything built later that saves the other
+way. The draft is `docs/applied/2026-12-25-new-reviews-and-pools-can-be-saved.DRAFT.sql`.
+
+### 57c. Pools had the same fault — default taken
+
+You asked about reviews. Making a new pool from the same page is refused in the same way, for the
+same reason, so both halves of this cover pools too. Say so if you want the pools half left out.
+
+---
+
+## 63. Numbers typed quickly into the Circuit log (25 Dec 2026)
+
+On `fix/circuit-rapid-entry`. Typing one number after another into your own day could answer "Not
+saved: that day changed while you were typing", with nobody else there. Each save was compared with
+this device's copy of the server, and that copy was out of date for about a second after the save
+before it. The same comparison, of a whole day where one number had been typed, was also behind
+wrong writes in undo, in Clear and on imported days. Now a save is only the numbers typed.
+
+**Nothing here changes the database, and nothing needs applying.** Each choice below has a default
+already built.
+
+### 63a. An imported total and typed numbers on the same day: decided 25 Dec, they add up
+
+Some old days hold one imported total and no exercises. For somebody with an account, typing a
+number on such a day used to say "Entering values below will replace it", and it never did: the
+server's function has no way to take the total off. The page now says what happens: "Numbers typed
+below are added to it." The total goes only when Clear leaves the day empty. Evan: keep adding to
+the imported total, with no change to the database. For a person nobody has claimed, typing still
+replaces it, as before.
+
+### 63b. Clear is refused when the day holds something you were not shown: default taken
+
+Clear deletes the day's row, and its photograph, comments and reactions go with it. It is now asked
+of the server in one step: the row goes only if it holds nothing but the numbers that were on your
+screen, and no photograph. Otherwise nothing is deleted, you are told the day changed, and you see
+what it holds. The other choice is to clear whatever is there, which is how another device's number
+could go with nothing said.
+
+### 63c. Undo moves one cell, not the day: default taken
+
+Undo and redo put back the cell that edit moved and leave the rest of the day alone. If somebody has
+changed that same cell since, nothing is written, the page says "Not undone — that day has changed
+since", and the step is dropped. The other choice is to write the old number over the new one.
+
+### 63d. Fifteen seconds without an answer is a failed save: default taken
+
+The day's next save waits for the one before it, so one that is never answered would hold up every
+number typed after it. After 15 seconds it fails with "Not saved — check your connection" and the
+next has its turn. Another day, or another person, never waits.
+
+### 63e. Numbers for an exercise taken off the sheet are kept: default taken
+
+Such a number has no box on the page, so nothing you type or Clear could have meant it. It used to
+make every later save on that day fail, or go with a Clear. It stays on the day, unseen.
+
+### 63f. What was not checked
+
+- **The conditional delete has not run against the live server.** How the filters are sent comes from
+  reading the client library. If the server refused them, Clear would fail with a message and delete
+  nothing. The first thing to try live: type two numbers half a second apart, clear the day, undo.
+- Two real devices, and an imported day, were not tried by hand. Both rest on tests with a stand-in
+  server. The preview has no imported day and no second device.
+- Two admins saving the same unclaimed person's day within a second of each other is still last write
+  wins. Those days are saved as whole rows.
+- The preview's own stand-in for the server (`pvCellSet` in `src/dev/chroniclePreview.ts`) subtracts
+  decimals less exactly than the server does, so the preview can refuse a decimal the live site
+  takes. That file is shared with Chronicle and was left alone.
+- Firefox, Safari and a real phone.
+
+---
+
+## 47. Snake: Space, the board, and what the page is told (24 Dec 2026)
+
+On `fix/snake-space-scroll`. From the 22 Dec playtest: pressing Space pushed the top of the board
+off the screen. Seen again in the Browser pane in a short window (1280×620), and gone after the
+fix. Not checked in Firefox, Safari, on a real phone, or in a live multiplayer round.
+
+It was not Space scrolling the page. When the board takes the keyboard, the browser scrolls it
+into view by its nearest edge and does not know the menu bar covers the top. The game decides the
+scroll itself now.
+
+The other report, "Debug refreshed" over the menu bar, was already fixed on main after the build
+that was tested. A test holds it in place now.
+
+### 47a. When the board does not fit, its bottom is cut — default taken
+
+The score row goes right under the menu bar and the bottom of the board is off the screen. The
+other choice is to shrink the board to the window. When it does fit, the page moves only as far as
+it has to, or not at all.
+
+### 47b. A click on the board can move the page once — default taken
+
+Only on the click that gives the board the keys, and by the same rule. Clicks after that never
+move the page. Before, that first click could hide the score row.
+
+### 47c. Left as they were
+
+- Space still scrolls the page when the board does not have the keys. That is what Space does on
+  any page.
+- Pressing Tab until the board is selected still uses the browser's own scroll, so in a short
+  window it can still hide the score row.
+
+---
+
+## 44. Paint, the minion guide and the map maker, from the 22 Dec playtest (23 Dec 2026)
+
+Part B of the 22 Dec list, on `fix/paint-minion-map`. Every item was seen in the Browser pane
+at 360×800 and at 1440; none on a real phone, and none in Firefox or Safari.
+
+What changed, in one line each:
+
+- **Make a minion over a drawing asks first.** "There is a drawing on this page." with
+  **Keep drawing** and **Start fresh**. An empty page is not asked.
+- **✕ Clear keeps you in the guide**, back at "Draw the body". One Undo brings back the whole
+  creature and the step you were on.
+- **Only the tab you are on is pressed** in the map maker. Stamp things used to stay lit.
+- **The red no-walk zone stays on the field** in Doors and Where you start, under the signs.
+- **A door says where it goes** ("🚪 Yard") and the start says "Start", at 12px. A sign near an
+  edge of the map leans back onto it, where it used to be cut off.
+- **"3 thing s" is "3 things".**
+- **The Save minion bar is only up for the minion.** It steps aside for the map maker, Walk it
+  around and the morph studio.
+- **On a phone the map is the second thing in the map maker, not the fifth.** It starts at y231
+  where it started at y657. The tabs are two rows.
+- **Found on the way and fixed here:** at 360 wide every tool row was wider than the card (297
+  to 331px in a 284px card), and with a long map name the Doors tab scrolled the page sideways.
+
+### 44a. "Start fresh" on a drawing that was never kept — default taken
+
+It clears the page the way ✕ Clear does, and the unsaved draft goes with it. Undo brings the
+drawing back until you leave Paint; after that it is gone. The line under the two buttons says
+exactly that for an unsaved drawing. It does not ask "are you sure" a second time. Say if you
+want a second question, or want the draft held until the new page has its first stroke.
+
+### 44b. Two buttons called "Start fresh" can be on screen together — default taken
+
+One is on the "Your unsaved drawing" card and one is in the minion question. Each sits in its
+own named box. The other choice is to rename the question's button ("Clear and start").
+
+### 44c. Coming from the Minions page's "Make a minion" is asked too — default taken
+
+If Paint still has a drawing on the page, the question is asked every time, including straight
+after saving a minion. The other choice is to open a clean page without asking when you came
+from Minions.
+
+### 44d. The phone order of the map maker is by eye only — default taken
+
+Tabs, map, what the last press did, this tab's tools, then name and Keep. The markup did not
+move, so a keyboard or a screen reader still meets name and Keep first. "Close the map maker"
+and the kept-maps list are where they were.
+
+### 44e. The red zone has no switch — default taken
+
+It is always shown in No-walk zones, Doors and Where you start, and never in Stamp things or
+Draw the ground. The 22 Dec note allowed either "visible" or "clearly toggled"; this is the
+first.
+
+### 44f. Left as they were
+
+- With the guide closed, ✕ Clear still leaves a creature's moves and poses behind, as before.
+- While drawing together, Start fresh clears the page for everybody, as Clear does, and the
+  line says so instead of promising Undo.
+- A status message long enough to wrap still moves the map maker's tool rows by one line.
+
+---
+
+## 45. The park you can play: chips, keys, walls, waves and a phone (23 Dec 2026)
+
+Part C of the 22 Dec list, on `fix/park-playable`. Seen in the Browser pane on `#dev-park` at
+320, 340 to 343, 360, 375 and 412 wide with touch, and at 1440 with a mouse. Not on a real
+phone, not in Firefox or Safari, and the production park needs an account, so the Games page's
+own copy was not walked.
+
+What changed, in one line each:
+
+- **A mouse can press the three cast chips.** A click on "2 swell" or "3 fissure" used to go
+  through the chip to the grass and throw slot one. Pressed at 1440 with a real click: each
+  threw its own move.
+- **WASD and the arrows walk from the first press.** The keys are heard before anything else on
+  the page, a tap shorter than a frame still takes a step, and a letter typed into a box is
+  left alone. Space jumps and the page stays where it is.
+- **A creature that starts inside a painted no-walk zone can walk out.** It used to be stuck
+  there, which read as dead keys on a drawn map.
+- **Call wave with a boss out says so.** "Wave 1 called: 10 on the way. The boss is still
+  here." It is also said when the wave is sent away.
+- **On a phone the field is the width of the card** while you walk, the map is a 48px
+  thumbnail (it was a quarter of the field) and a press makes it big, the pad is a cross for
+  one thumb and five named keys for the other, and Walk brings the pad up above the nav.
+- **Found on the way and fixed here:** the pad was not inside the stage, so fullscreen on a
+  phone had no controls at all.
+
+### 45a. A wave may be called while a boss is out — default taken
+
+The list asked for a clear message "instead of failing silently". Nothing was refusing the
+wave: it was called, with no word that it had been. So the wave still comes and the line says
+both things. The other choice is to refuse it ("Send the boss away first") and keep the two
+fights apart. Say if you want that.
+
+### 45b. The chips are buttons for a mouse too — default taken, and it overturns a note
+
+The stylesheet said a mouse "should not be poking at a readout". A mouse that could not press
+them threw the wrong move instead, so they take a left click at every width: 24px tall for a
+mouse, 44px for a thumb. A chip pressed with a mouse aims by the keys held, or the last aim,
+because the cursor is on the chip.
+
+### 45c. Walls can be walked out of, and a called boss stands beside a hedge — defaults taken
+
+Anything inside a wall may leave it; nothing outside may enter. Every start point, boss and
+friend joining is put down on open ground. A boss called beside a hedge can land on the far
+side of it from you. A one-cell painted line can still be rolled through at 30 frames a second
+(it holds at 60); that is the rule from before this part and it was left alone.
+
+### 45d. Space scrolling the page could not be made to happen — not changed
+
+Three real Space presses while walking: each was stopped and the page did not move. The cover
+it already had is kept and now sits in the earliest listener. If it still scrolls for you, the
+case I am missing is most likely Space pressed before Walk, with the focus on the page.
+
+### 45e. The phone layout — defaults taken, one of them not seen for real
+
+- **The map is 48px and opens to 132px when pressed.** It closes on a second press, not by
+  itself.
+- **The five action keys carry a word** (Swing, Heavy, Roll, Guard, Jump) at 10px under the
+  mark. The line of text that explained the marks is hidden while you walk.
+- **Walk scrolls the page** so the pad sits just above the nav. It does it once, and stops the
+  moment you touch the screen.
+- **Under 343px wide the pad's gaps tighten** so the keys stay 44px. At 320 it fits with a
+  pixel to spare.
+- **Fullscreen was only seen on a stand-in.** The pane cannot go fullscreen, so the fullscreen
+  rules were put on an ordinary box at 740×360 and 360×800. There the pad lies over the bottom
+  corners, and the chips move to the middle so the cross does not cover them. Worth one look
+  on a real phone turned on its side.
+
+### 45f. Left as they were
+
+- A status line still sits at the top of the stage, not the field, in fullscreen portrait.
+- The pad shows for a coarse pointer only, as before. The keys' own rule also takes
+  `hover: none`; the two were not brought into line.
+- A touch drag across the field leaves an aim behind that the pad's swings use.
+- The aimed swings (high and low) are still keyboard only.
+
+---
+
+## 46. One press from a save to the next thing, and signposts on park doors (23 Dec 2026)
+
+Part D of the 22 Dec list, on `feat/loop-handoffs`. Seen in the Browser pane at 360×800 with
+touch and at 1440 with a mouse. Not on a real phone, and not in Firefox or Safari.
+
+What changed, in one line each:
+
+- **Save minion offers "🌳 Walk them into the park".** It opens the park's gate with that minion
+  already chosen.
+- **⬇ Keep offers "🗺 Stamp it on a map".** It opens the map maker holding that picture.
+- **Keep the map offers "🌳 Explore it now".** It opens the park's gate with that map chosen.
+  With no minions yet it reads "🐾 Make a minion to explore it" and goes to Minions.
+- **A door in the park says where it goes**, on a signpost over it: "🚪 Yard", or "🚪 Yard —
+  gone" in red when that map is no longer here.
+
+### 46a. Every door stops at the gate — default taken
+
+The minion and the map are chosen for you and Walk is still yours to press. The other choice is
+to walk straight in. I stopped at the gate because the gate is where you pick what you throw.
+
+### 46b. "Stamp it on a map" is on screen for 8 seconds — decided 24 Dec 2026
+
+It was 4, the length of the "Kept" note before it had a button. Evan asked for 7 to 8 seconds;
+it is 8. A Keep that was refused, or kept only for this visit, still shows for 9. The minion's
+note is 9.
+
+### 46c. Where the stamp button is drawn — default taken
+
+A Keep opens the gallery menu, and on a phone that menu covers the note. So the button is at
+the top of the gallery menu while it is open, and in the note when it is shut. There is only
+ever one.
+
+### 46d. A save brings its button into view — default taken
+
+At 360×800 Keep the map is at the top of the maker and its answer is a screen below. The page
+now moves just far enough to show the button, with no animation, on every Keep that lands. The
+first cut did it for the first Keep only; the second was found in the pane and fixed. A refused
+Keep does not move the page.
+
+### 46e. How the park is told what was chosen — defaults taken
+
+- The name rides in the address (`walk=` and `map=` beside `play=park`), matched without regard
+  to capitals. "Salt & Pepper" arrives whole.
+- A name this browser does not have is ignored, with no error line.
+- `map=` finds maps from the map maker and maps drawn in Paint. Somebody else's open park is
+  never chosen by an address. You still pick that yourself.
+- On a new device your minions arrive a moment after the park opens. The address waits for them.
+  It waits only while there are none at all: if some are here and the named one is still on its
+  way, the name is ignored.
+- A door is taken once. Opening the gate again later does not choose again; pressing the door
+  again does.
+- A door that lands while you are already walking is dropped.
+
+### 46f. The signpost — defaults taken
+
+- 12px at least, cut at about 26 characters' width with an ellipsis, and it takes no presses.
+  In a canvas window drawn smaller than full size it keeps the same place and the same gap to
+  its ring. That is checked by tests, not by eye.
+- It sits over the door, under it when there is no room above, and is nudged sideways to stay
+  on the field.
+- Two doors close together have signs that overlap. Nothing moves them apart. In the test map
+  five doors on one screen were readable but crowded.
+
+### 46g. Left as they were
+
+- The errand path (sent to Paint to make a minion for something else) has no new button.
+- A partly kept save offers nothing: no button unless the minion or map really is in this
+  browser, which is the only place the park looks.
+- This branch is cut from main, so it does not have #599's or #600's phone layouts. All three
+  touch Paint, the map maker, the park and the stylesheet, and the later ones will need a merge.
+
+---
+
+## 49. Paint's paper in a canvas window (24 Dec 2026)
+
+On `fix/paint-paper-floor`. With Paint open as a window on the canvas, choosing any Shape other
+than Free left the paper 18px wide beside the tools. Seen in the Browser pane at 1280×800 in the
+default window, and gone after the fix. Not checked in Firefox or Safari.
+
+The cause: tools beside the paper is chosen by the screen's width, and a window can be much
+narrower than the screen. The paper is capped to leave the tools their column, and in a narrow
+window nothing was left. The window's own width chooses now.
+
+### 49a. Where a window switches layouts — default taken
+
+Under 44rem inside (775px at this screen's text size) the paper takes a whole line and the tools
+go under it. At 44rem and wider they sit side by side, as on the page. 44rem is where the paper
+beside the tools would be narrower than the tools. Say if you want the switch earlier or later.
+
+### 49b. Left as they were
+
+- A tall shape (Portrait, Phone) in a narrow window is as tall as the screen allows, so the
+  tools are a scroll away. The paper does not follow the window's height on a wide screen.
+- Paint as a normal page is unchanged: none of the new rules can match outside a window.
+- Widths between the default window and full size were set by script in the pane, not dragged.
+
+---
+
+## 55. Paint's Gallery menu, the bell, and the pet in the corner (25 Dec 2026)
+
+### 55a. Which side the Gallery menu opens on — default taken
+
+It opens above its button, as before, unless it would not fit there and there is more room below.
+Once open it stays on its side while the page scrolls, until that side has less than 180 pixels left,
+and it is never taller than the room it has. The other choice was to always open below the button,
+which on a desktop is off the bottom of the screen.
+
+### 55b. The bell leaves out the match you are looking at — default taken
+
+A match that is open on screen is not counted and not listed, because its board already says whose
+turn it is. When you leave it, it is counted again only after the list has been read afresh, so the
+bell does not light up about a move you have just made.
+
+What this does not cover: a match opened inside a canvas window rather than at the Lab's own address.
+The bell cannot see that one, so it still counts it.
+
+### 55c. The pet in the corner: checked again, nothing changed
+
+It already steps aside for anything you can press. It was asked again at 1280 and 360 wide, from the
+top to the bottom of Paint, Chat, Circuit and Profile (editing), and at 1280 on the Instrument: it was
+never over a control. It has not been made draggable. Say if you would still like that.
+
+---
+
+## 58. Playtest catches: the pen, Reduce motion, Snake, Appearance, Profile (25 Dec 2026)
+
+### 58a. A hand resting on the paper — default taken
+
+In Paint, while a pen is on the paper every touch is taken for the hand holding it and does nothing,
+until all of it has been lifted. A touch within half a second of the pen lifting is the hand as well.
+So with a pen in use you cannot pinch to zoom until the pen has been off the paper for half a second.
+A pen held over the paper without touching it does not count: fingers draw and pinch under it. If the
+hand lands before the pen it draws until the pen lands, and then the line it was drawing is taken
+back. Only a line still being drawn is: a bucket fill, a change of zoom, or a dot from a hand that
+lifted again before the pen landed stays, and Undo takes the marks away. That was already so for a
+pen that does not report being held over the paper. Fingers with no pen about draw and pinch as
+before.
+
+### 58b. A picture that draws itself on a profile — default taken
+
+It starts from its first stroke, which on Evan's page was often one that cannot be seen: three of the
+four pictures watched showed an empty card for 2 to 3 of their 7 seconds. The finished picture now
+shows faintly underneath while it draws. The other choice was to start with the finished picture and
+draw it again afterwards, which still leaves an empty card in the middle.
+
+### 58c. The footer on a page with almost nothing on it — decided 25 Dec: every page
+
+A profile with one sentence on it had the footer straight under the sentence, near the top of the
+window, and so did Ratings with nothing in it and every room that asks you to sign in. Evan: pin it
+to the bottom of the screen on short pages. It is there on every page now, and a page longer than
+the window is as it was. In a call it sits just above the call's bar.
+
+### 58d. Already right, so nothing changed
+
+"Surprise me" and "Page" do not overlap in the profile editor (measured at 1280 and 360 wide), and
+Snake's messages already sit below the nav. Both were fixed on main after the playtest.
+
+---
+
+## 54. Paint's minion guide: Body, Head, Arms and Legs at the top (25 Dec 2026)
+
+On the branch `feat/minion-rig-strip`. The guide now opens with a small box showing the minion as it
+stands, moving, and four buttons beside it. Each button makes its part the first time and takes you
+back to it after that. The moving minion used to be further down the guide, below the parts.
+
+It was measured in a browser at 320, 360 and 1440 wide. **Not checked:** a real phone, Firefox and
+Safari.
+
+### 54a. A faint ghost of the other parts while you draw one — default taken
+
+The plan asked for the body to show faintly under the part you are drawing, and it was not built
+because Paint already shows the body there at full strength, so a ghost would make it harder to see.
+The version that would mean something is the other way round, a switch that dims every layer except
+the one you are on, and that is a Paint feature of its own rather than part of this guide.
+
+### 54b. Arms and Legs are one layer each — default taken
+
+Both legs drawn on the Legs layer swing together, as one piece. The alternative is a layer for each
+arm and each leg so they take turns, but with a head that is five parts, and a new minion may only
+use four in the park. A second leg is still one press away in the row of parts below.
+
+### 54c. Head, leg and arm are still in the row of parts as well — default taken
+
+The new buttons take you back to a part, and the row is how you add a second one. Taking those three
+words out of the row would make it shorter, and would leave no way to add a second leg from the
+guide.
+
+### 54d. The four buttons are full finger size on a phone — default taken
+
+They are 44 pixels tall on a phone, and the strip is 92 in all. So on a small phone (360 by 800) the
+four main buttons and the moving minion are in view above Save minion, and the row with wing, tail
+and the rest is a short scroll further down. Before this, that row's first four buttons were the ones
+in view. Smaller buttons would only win back 16 pixels, which is not enough to change it. The
+alternative is to put the strip under that row again.
+
+### 54e. The minion in the box is small, and not to scale — default taken
+
+It is 64 pixels at every screen size, just big enough to see how it moves. The plan asked for 112 on
+a computer, but the guide is no wider there than on a phone. The big moves and Walk it around,
+further down, are still the ones that show its size in the park.
+
+### 54f. Pressing Body when no layer is a body — default taken
+
+Three ordinary things lead here: deleting the body layer to draw it again, renaming it to something
+else, like "wing", or setting it to act like another part. A new body layer is then added and the
+guide asks for the body again. The new layer goes on top, so it covers the parts under it until it
+is moved down in the layers list. Once it is drawn, if it is in front of a part that usually goes in
+front of a body, like the head, the guide says so and names the button that moves it.
+
+Adding it at the bottom would be better and is a bigger change: every other layer would move up by
+one, and what a layer has been told to act like would stay behind on the old number.
+
+### 54g. A tick means drawn, not used in the park — default taken
+
+A minion can have more parts than the park lets it use. The tick only says you have drawn that part,
+and the line further down still says which ones are asleep. Marking sleeping parts on the buttons is
+possible, and would be a third mark to learn.
+
+### 54h. The minion stops moving when you cannot see it — default taken
+
+It stops when the guide is scrolled past it, and starts again within half a second of coming back.
+It also stands still for anybody who has asked for less motion, which this guide used to ignore. Say
+if the half second is ever noticeable.
+
+---
+
+## 53. Stamped scenery that moves in the park (25 Dec 2026)
+
+On a map somebody made, the stamped pictures now lean a little while nothing is happening. When your
+swing or your cast reaches one, it squashes, leans and sheds a few bits of its own colour. A swing
+sends it the way you swung; a cast sends it outward from where it landed. Nothing about the fight
+changes. The park everybody shares looks the same as before, because its five places are not stamped
+pictures.
+
+It is on the branch `feat/park-stirred-stamps`. It was watched and measured in a browser at computer
+and phone size: which way a stamp goes, that a miss does nothing, that Reduce motion stops it at
+once, and that swaying adds about a third of a millisecond to each picture of a map with 2,000
+stamps. **Not checked:** a real phone, Firefox, Safari, and a boss fight over swaying scenery by eye.
+
+### 53a. Stamps sway on their own — default taken
+
+They lean slowly from side to side, a few pixels at most, each at its own moment. On a crowded
+screen only 120 to 160 or so of them move and the rest stay still. The alternative is no sway at all,
+only the reaction to a hit. An older note about the shared park's places argues for that: scenery
+that moves can make a boss's warnings harder to read.
+
+### 53b. Every kind of picture sways — default taken
+
+The park does not know a tree from a house, so a house leans like a tree does. The alternatives are
+to sway only the stamps set to "Walk over it", or only the small ones.
+
+### 53c. It keeps going during a fight — default taken
+
+Stamps sway and react while a boss or a wave is out, the same as at any other time. The alternative
+is to hold the scenery still until the fight is over.
+
+### 53d. With reduced motion on, stamps do not sway or react — default taken
+
+There is no sway, no squash and no bits, so a hit on a stamp shows nothing. The alternative is a
+quiet sign that does not move, such as the stamp going dim for a moment. A stamp drawn with several
+frames still plays them, as it did before.
+
+### 53e. With friends, you see only your own hits — default taken
+
+If a friend swings at a tree in a map you are both in, it moves on their screen and not on yours.
+Showing their hits too is possible later and needs no change to the server.
+
+### 53f. Stamps you can stand on stay still — default taken
+
+They shed bits when hit but do not lean or squash, because whoever is standing on top would not move
+with them. A stamp drawn with several frames does not sway either, since it already moves, but it
+does rock when hit.
+
+### 53g. How big, how many, how long — default taken
+
+A hit lasts 0.38 seconds, up to 12 stamps rock at once, and each one sheds 6 bits, with 96 in the air
+at most. Big stamps move by less than their size would suggest, so a huge one ripples and a small one
+bounces. All of these are single numbers and easy to change.
+
+What a blow has to reach is the circle that fits inside a stamp's square, not the square itself. At
+the size the map maker starts with you would not notice. Beside a very big solid stamp, near a
+corner, a short swing gets no reaction. The alternative is to use the whole square.
+
+### 53h. A long blow can shake a stamp more than once — default taken
+
+Nearly every swing rocks a stamp once. The heaviest spins last a little longer than a rock does and
+can rock it twice. The swell stays on the ground for almost a second, so what it is standing on is
+shaken about three times. The alternative is once for each blow, however long it lasts.
+
+### 53i. The map maker's own picture stays still — default taken
+
+Stamps sway in the park and not while you are placing them, because a moving thing is harder to line
+up. So a map looks slightly different when you make it and when you walk it.
+
+### 53j. The shape of a stamp in the park, left alone — default taken
+
+Found by reading the code, and not confirmed on a screen: the park seems to draw every stamp in a
+square, while the map maker keeps the picture's real shape. A tall tree would look squashed in the
+park, and the wall of a solid stamp would be shorter than its picture. Nothing was changed. It needs
+a look and a fix of its own.
+
+---
+
+## 61. Starter doodles on Paint's empty page (25 Dec 2026)
+
+On `feat/paint-starters`. While the page in Paint is empty, a small panel over the bottom of the
+paper says "Start from a doodle" and offers six: three minions (Star Sprite, Neon Bot, Sprout Frog)
+and three props (Crystal Tree, Glow Shroom, Park Lantern). One press puts one on the page as
+ordinary lines to draw on. The panel goes at the first line drawn, and nothing is saved anywhere
+until you press Keep or Save minion. One Undo puts the room back as it was before the press: the
+page, the layer you were on, the guide, and what a cleared minion acts like, its poses and its
+spells. Redo puts the doodle back the same way. Each choice below has a default already built.
+
+### 61a. A starter has no name when you save it — default taken
+
+Keep and Save minion ask for a name and suggest nothing. Both save over anything with the same name,
+so suggesting "Star Sprite" would let your second one replace your first. The other choice is to
+suggest the name, or the first free one ("Star Sprite 2").
+
+### 61b. A starter nobody has drawn on is not unsaved work — default taken
+
+Press one, change nothing, leave: no "Leave site?" question, and no "Your unsaved minion" next time.
+The first line you draw on it makes it yours, and both come back as usual. The other choice is to
+treat it like any drawing from the start.
+
+### 61c. What a visitor is told — default taken
+
+A visitor reads "Draw a minion. Save it. Play it in Games.", which they can do without an account. A
+member reads "Draw a minion. Draw it a park. Walk in together." A paused member cannot walk in, so
+they read the visitor's line. The other choice is to say the second to everybody and add that
+walking in needs an account.
+
+### 61d. No ready-made park, and no "walk one now" button — default taken
+
+A minion starter opens the minion guide, where "▶ Walk it around" is one more press and needs no
+account. A sample park would take one of the seven map places, which are the only copy of those maps,
+and a visitor could not walk in it. If you want a ten-second demo, a seventh button that opens the
+walking field straight away is a small addition.
+
+### 61e. The panel is open for everybody until they hide it — default taken
+
+Hide leaves a small "Starters" button in the corner, and that browser remembers. The other choice is
+to start hidden for somebody who already has drawings or minions.
+
+### 61f. No starters while drawing together — default taken
+
+A starter would land on your screen and nobody else's. Making it travel to the other people is
+possible and is its own piece of work.
+
+### 61g. Both legs move as one part, and both arms — default taken
+
+That makes three moving parts out of the four a new minion may use, so there is room for one more: a
+tail or a wing is the obvious first thing to add. The other choice is legs that take turns, which
+walks better and uses all four.
+
+### 61h. Only a minion opens the guide — default taken
+
+A prop opens nothing. If the guide is already open when you press a prop, the prop becomes the
+minion's body and the guide moves on to adding parts. Undo closes a guide the starter opened, so a
+prop picked after it is a prop. It never opens a guide you have closed.
+
+### 61i. Pip as a fourth minion — open
+
+The front page has a sample minion called Pip. Pip could join the six, but would need redrawing
+first: the body is drawn with a thicker line than a saved picture may have, and Pip has more parts
+than a new minion may use.
+
+### 61j. The next line on a minion goes on its head — default taken
+
+The head is the top layer, so a line drawn anywhere stays in front, and a hat or a face moves with
+the head. The note says so: "You are drawing on its head." On the body, a line drawn over the head
+or an arm would vanish behind it when you let go. The other choice is a new empty layer on top. It
+costs none of the moving parts until it is named, but a hat drawn on it would not move with the head.
+
+### 61k. On a short paper the panel gets smaller — default taken
+
+The paper is what is measured, not the screen, because Paint in a canvas window can be short on a
+tall screen. At 300px or less the line under the doodles goes. At 220px or less the panel is one row
+of names with Hide at the end, and no pictures. The other choice is to start hidden on a short paper.
+
+### 61l. After a pick from the keyboard, the focus is on the paper — default taken
+
+The button that was pressed has gone. From the paper, Undo and one Tab is meant to be the starters
+again. The other choice is the first button of the guide, which Undo closes.
+
+### 61m. What was checked in a browser, and what was not
+
+Seen in the Browser pane at 360×800 with touch, 800×360, 820 and 1440: the paper keeps its place and
+size with the panel open, hidden or gone; all six land whole; a line drawn over a head stays on top;
+Undo and Redo put the room back; Neon Bot walks with every limb attached; and on papers 320, 290, 210
+and 150px tall the panel stays inside the paper with Hide in reach. After a pick from the keyboard
+and an Undo, one Tab lands on Hide. Light and dark theme.
+
+Not checked:
+
+- Whether you like the six doodles. They are drawn to be drawn on, and any of them can be swapped.
+- A doodle stamped on a map, and a real canvas window made shorter by hand. The short papers above
+  were made by setting the height.
+- At the largest text size on a phone the panel may cover more than half the paper. Hide is there; if
+  it reads as too much, the line of text under the doodles is the part to drop.
+- Firefox, Safari, a real phone and a real tablet.
 
 ---
 

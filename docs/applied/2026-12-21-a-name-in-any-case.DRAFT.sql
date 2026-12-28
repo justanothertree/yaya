@@ -1,6 +1,9 @@
--- ⏸ DRAFT, NOT APPLIED. 21 Dec 2026. Applying it to production needs Evan's yes
--- (OPEN-DECISIONS §36a). CI loads it into its throwaway database and asks it there
--- (supabase/tests/a-name-in-any-case.sql, run by db-guards.yml), with its rollback.
+-- ✅ APPLIED to production 27 Dec 2026 as migration `a_name_in_any_case`, version 20261227233733:
+-- md5(statements[1]) = 300fe29dd31c15afc62b5c434daf250c, this file's body. The record is
+-- supabase/migrations/20261227233733_a_name_in_any_case.sql, and db guards runs that
+-- one, with the rollback, against supabase/tests/a-name-in-any-case.sql.
+--
+-- (as drafted, 21 Dec 2026, OPEN-DECISIONS §36a)
 --
 -- ⚠️ `citext` DOES NOTHING UNDER `search_path = public`. The extension lives in the `extensions`
 -- schema, and so does its `=` operator. Operators are found through the search path like anything
