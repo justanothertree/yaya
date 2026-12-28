@@ -10,8 +10,8 @@
  *   - what is pressed in a still room is seen: a Clear shows, a new floor shows
  *   - and the room still moves when somebody asks it to
  *
- * ⚠️ NOT EVERY TOY IN THE LAB. Marbling also starts the room itself under reduced motion, and has no
- * Run button to wait for: it needs its finished sheet laid as well, which PR 591 does (its row 39j).
+ * ⚠️ NOT EVERY TOY IN THE LAB. Marbling opens still too, on its finished sheet, since it has no Run
+ * button to wait for: it is asked in toyStage.test.tsx (docs/OPEN-DECISIONS.md 81j).
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentType } from 'react'
