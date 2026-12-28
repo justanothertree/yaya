@@ -1,6 +1,6 @@
 /**
  * Every Lab toy's name, by id — for places outside the Lab that name a toy (the call dock saying
- * which toy a friend is on) without loading the Lab: labDemos.tsx imports all 133 toys.
+ * which toy a friend is on) without loading the Lab: labDemos.tsx imports every toy there is.
  *
  * ⚠️ A SECOND COPY OF THE NAMES IN labDemos.tsx, KEPT EQUAL BY names.test.ts. Loaded with a
  * dynamic import, only when somebody in a call is on a toy — and by the Feed, which names the toy
@@ -141,4 +141,5 @@ export const TOY_NAMES: Readonly<Record<string, string>> = {
   tents: 'Tents',
   rocks: 'Rocks',
   shut: 'Shut the box',
+  morph: 'Morph',
 }

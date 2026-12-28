@@ -16,6 +16,7 @@ import { GrowthDemo } from '../gpu/GrowthDemo'
 import { HarmonographDemo } from '../gpu/HarmonographDemo'
 import { HarpDemo } from '../gpu/HarpDemo'
 import { KaleidoDemo } from '../gpu/KaleidoDemo'
+import { MorphDemo } from '../gpu/MorphDemo'
 import { LavaDemo } from '../gpu/LavaDemo'
 import { LifeDemo } from '../gpu/LifeDemo'
 import { LightDemo } from '../gpu/LightDemo'
@@ -966,5 +967,11 @@ export const DEMOS: readonly {
     name: 'Shut the box',
     line: 'Shut the box — roll the dice and shut tiles that add up to the roll, until a roll cannot be made; lowest total left wins. Against a computer that has worked out every position, or alone for a best score.',
     Demo: ShutDemo,
+  },
+  {
+    id: 'morph',
+    name: 'Morph',
+    line: 'Morph — draw two shapes and watch one become the other, frame by frame, on the GPU.',
+    Demo: MorphDemo,
   },
 ]

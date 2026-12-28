@@ -8134,3 +8134,143 @@ html:has(.lab-chat.is-floating) .match-send {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
+
+/* ── morph (MorphDemo.tsx) ─────────────────────────────────────────────────────────────────────
+   Px, not rem, for every length measured against the room: the root size is fluid (CLAUDE.md §6).
+   ⚠️ CHOSEN FOR 320 px, where the Lab gives a toy 272 px of room: every row below either wraps
+   or is narrower than that, and src/gpu/MorphDemo.test.tsx adds the lengths up. */
+/* ⚠️ minmax(0, 1fr): the filmstrip is every frame laid end to end, up to 120 of them, and an auto
+   column would let that width into the room rather than scroll inside the strip */
+.morph {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* a little shorter than the Lab's stage, so the pads are not a long scroll away on a laptop */
+.morph .lab-stage {
+  height: min(48vh, 440px);
+  min-height: 220px;
+}
+/* ⚠️ THE STAGE IS ONLY WATCHED HERE. `.lab-canvas` takes every touch, for toys drawn on, and on a
+   phone that made the stage — a third of the screen — a place the page could not be scrolled
+   from. The pads are where the drawing happens, and they keep `none`. */
+.morph .lab-canvas {
+  touch-action: auto;
+  cursor: default;
+}
+.morph-fallback {
+  margin: 0;
+  font-size: 0.85rem;
+}
+/* the playhead: where it is in words, then the slider. ⚠️ 112 + 8 + 120 = 240 at 320, with the
+   words held at the width "frame 120 of 120" needs so the track does not twitch as they change */
+.morph-scrub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.morph-scrub-at {
+  min-width: 112px;
+  white-space: nowrap;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.morph-scrub input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 120px;
+  min-height: 28px;
+  accent-color: var(--accent);
+}
+.morph-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+.morph-pick select {
+  min-height: 36px;
+}
+/* every frame in a row that scrolls inside itself; the page never scrolls sideways for it */
+.morph-strip {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 2px 2px 6px;
+}
+.morph-thumb {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 56px;
+  min-height: 56px;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.morph-thumb canvas {
+  display: block;
+  width: 56px;
+  height: 56px;
+  border-radius: 4px;
+  background: #05050d;
+}
+.morph-thumb[aria-current='true'] {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent), transparent 85%);
+}
+.morph-thumb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* ⚠️ TWO PADS SIDE BY SIDE EVEN AT 320 px: two of 124 px and a 12 px gap are 260 of the 272.
+   They stop growing at 260 px each, a comfortable drawing size on a desktop. */
+.morph-pads {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(124px, 260px));
+  justify-content: center;
+  gap: 12px;
+}
+.morph-pad {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+.morph-pad figcaption {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.morph-pad canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #05050d;
+  /* a drag on a pad draws; it must not scroll or zoom the page underneath */
+  touch-action: none;
+  cursor: crosshair;
+}
+/* ⚠️ HALF A 124 px PAD EACH: "Undo" and "Clear" share the row, with the padding of a Lab button
+   trimmed so neither word is squeezed at 320 */
+.morph-pad-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.morph-pad-tools .btn {
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 4px;
+}
