@@ -1,6 +1,9 @@
--- ⏸ DRAFT, NOT APPLIED. 22 Dec 2026. Applying it to production needs Evan's yes
--- (OPEN-DECISIONS §42a). CI loads it into its throwaway database and asks it there
--- (supabase/tests/a-colour-is-a-hex-colour.sql, run by db-guards.yml), with its rollback.
+-- ✅ APPLIED to production 27 Dec 2026 as migration `a_colour_is_a_hex_colour`, version 20261227235711:
+-- md5(statements[1]) = 9999b35c9205bedb14cba2f80ed4f1a7, this file's body. The record is
+-- supabase/migrations/20261227235711_a_colour_is_a_hex_colour.sql, and db guards runs that
+-- one, with the rollback, against supabase/tests/a-colour-is-a-hex-colour.sql.
+--
+-- (as drafted, 22 Dec 2026, OPEN-DECISIONS §62)
 --
 -- `circuit_people.color` is plain text with no rule, and the owner of a person can write any
 -- string into it: `authenticated` holds INSERT and UPDATE on the table, and the policies ask only
