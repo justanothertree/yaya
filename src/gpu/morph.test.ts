@@ -11,7 +11,8 @@ import {
   POINTS,
   POINT_FLOATS,
   PRESETS,
-  PRESET_PAIRS,
+  PRESET_RUNS,
+  TRANSITION_FLOATS,
   SEGMENT_FLOATS,
   correspond,
   ease,
@@ -24,10 +25,13 @@ import {
   melt,
   meltFrame,
   packMorph,
-  packPoints,
+  keySource,
+  meltLayers,
+  packPairs,
   padPixel,
   padPoint,
   pairUp,
+  pairsOf,
   sample,
   travel,
   type Drawing,
@@ -138,16 +142,18 @@ describe('the presets', () => {
     for (let i = 1; i < sp.length; i++) expect(sp[i]).toBeGreaterThan(sp[i - 1])
   })
 
-  it('pair up shapes that exist, the first pair being the one the toy opens with', () => {
-    expect(PRESET_PAIRS[0]).toMatchObject({ a: 'square', b: 'star', name: 'Square → Star' })
-    expect(PRESET_PAIRS.map((p) => p.name)).toEqual([
-      'Square → Star',
-      'Circle → Heart',
-      'Triangle → Spiral',
+  it('come in runs of shapes that exist, the three pairs first and as they were', () => {
+    expect(PRESET_RUNS[0]).toMatchObject({ shapes: ['square', 'star'], name: 'Square → Star' })
+    expect(PRESET_RUNS.slice(0, 3).map((p) => [p.name, p.shapes])).toEqual([
+      ['Square → Star', ['square', 'star']],
+      ['Circle → Heart', ['circle', 'heart']],
+      ['Triangle → Spiral', ['triangle', 'spiral']],
     ])
-    for (const p of PRESET_PAIRS) {
-      expect(PRESETS[p.a]).toBeDefined()
-      expect(PRESETS[p.b]).toBeDefined()
+    /* at least one run of three, and every run's name its shapes in order */
+    expect(PRESET_RUNS.some((p) => p.shapes.length === 3)).toBe(true)
+    for (const p of PRESET_RUNS) {
+      for (const id of p.shapes) expect(PRESETS[id]).toBeDefined()
+      expect(p.name.toLowerCase()).toBe(p.shapes.join(' → '))
     }
   })
 })
@@ -448,7 +454,105 @@ describe('a glide frame', () => {
     const p = pairUp([], [])
     expect(p.n).toBe(0)
     expect(frameAt(p, 0.5)).toHaveLength(0)
-    expect(packPoints(p).every((v) => v === 0)).toBe(true)
+    expect(packPairs([p]).every((v) => v === 0)).toBe(true)
+  })
+})
+
+describe('a morph through several drawings', () => {
+  /** every order of `s`'s points that leaves its drawing as it is: each start, either way round
+   *  for a loop, and both ways for a line — written out here, not borrowed from `bestOrder` */
+  const orders = (s: Sampled): Float32Array[] => {
+    const n = s.pts.length / POINT_FLOATS
+    const out: Float32Array[] = []
+    const take = (index: (i: number) => number) => {
+      const pts = new Float32Array(s.pts.length)
+      for (let i = 0; i < n; i++) {
+        pts.set(
+          s.pts.subarray(index(i) * POINT_FLOATS, index(i) * POINT_FLOATS + 3),
+          i * POINT_FLOATS,
+        )
+        pts[i * POINT_FLOATS + 3] = i < n - 1 ? 1 : 0
+      }
+      out.push(pts)
+    }
+    if (!s.loop) {
+      take((i) => i)
+      take((i) => n - 1 - i)
+      return out
+    }
+    const m = n - 1
+    for (const dir of [1, -1])
+      for (let k = 0; k < m; k++) take((i) => (((k + dir * i) % m) + m) % m)
+    return out
+  }
+  const least = (fixed: Float32Array, moving: Sampled) =>
+    Math.min(...orders(moving).map((o) => travel(fixed, o)))
+
+  it('pairs each drawing with the next, one pair per step, each the least travel there is', () => {
+    /* a square, a circle and an open spiral: the circle is a loop between a loop and a line, so
+       the order it is turned to meet the square is not the order it is turned to meet the spiral */
+    const ds = [PRESETS.square, PRESETS.circle, PRESETS.spiral]
+    const pairs = pairsOf(ds)
+    expect(pairs).toHaveLength(2)
+    for (const [s, p] of pairs.entries()) {
+      expect([p.inkA, p.inkB, p.n]).toEqual([1, 1, POINTS])
+      /* no order of the side that can be turned travels less than the one each step has: B to
+         meet A, unless only A is a loop (a line has two ends and cannot start anywhere else).
+         ⚠️ ONE SIDE, NOT BOTH: a closed loop's last point is its first again, so turning both
+         only chooses which pair sits on the seam and is counted twice — measured, it "beat" the
+         step by 0.16 of 20.5 with exactly the same morph */
+      const [a, b] = [sample(ds[s]), sample(ds[s + 1])]
+      const best = a.loop && !b.loop ? least(b.pts, a) : least(a.pts, b)
+      expect(travel(p.a, p.b), `step ${s}`).toBeLessThanOrEqual(best + 1e-6)
+    }
+    /* ⚠️ ONE CORRESPONDENCE PER STEP, NOT ONE FOR THE MORPH: the circle as it was turned to meet
+       the square, kept for the step to the spiral, travels further than the circle turned again */
+    const spiral = sample(PRESETS.spiral)
+    const kept = Math.min(...orders(spiral).map((o) => travel(pairs[0].b, o)))
+    expect(travel(pairs[1].a, pairs[1].b)).toBeLessThan(kept - 1)
+  })
+
+  it('works each pair out once per edit: an unchanged step is the same pair as before', () => {
+    const a = PRESETS.square
+    const b = PRESETS.star
+    const before = pairsOf([a, b, PRESETS.circle])
+    const edited: Drawing = [line([-0.5, 0], [0.5, 0])]
+    const after = pairsOf([a, b, edited])
+    expect(after[0]).toBe(before[0])
+    expect(after[1]).not.toBe(before[1])
+    expect(pairsOf([a])).toEqual([])
+  })
+
+  it('fades out into an empty pad and fades in out of it, each where it stands', () => {
+    const [into, out] = pairsOf([PRESETS.square, [], PRESETS.heart])
+    /* into the empty pad: the square, ink going; out of it: the heart, ink coming */
+    expect([into.inkA, into.inkB, out.inkA, out.inkB]).toEqual([1, 0, 0, 1])
+    expect(travel(into.a, into.b)).toBe(0)
+    expect(travel(out.a, out.b)).toBe(0)
+    expect(into.a).toEqual(sample(PRESETS.square).pts)
+    expect(out.b).toEqual(sample(PRESETS.heart).pts)
+  })
+
+  it('melts each step between its own two fields, an empty end borrowing the other’s', () => {
+    const [into, out, both] = pairsOf([PRESETS.square, [], PRESETS.heart, PRESETS.heart])
+    /* step 0 is the square fading in place: its field at both ends */
+    expect(meltLayers(into, 0)).toEqual([0, 0])
+    /* step 1 is the heart fading in where it stands: the heart's field (keyframe 2) at both ends */
+    expect(meltLayers(out, 1)).toEqual([2, 2])
+    expect(meltLayers(both, 2)).toEqual([2, 3])
+  })
+
+  it('finds each drawing’s own points in the packed buffer, and none for an empty pad', () => {
+    const ds = [PRESETS.square, [], PRESETS.heart]
+    const pairs = pairsOf(ds)
+    const packed = packPairs(pairs)
+    const own = (j: number) => {
+      const at = keySource(pairs, j)
+      return at < 0 ? null : packed.subarray(at * POINT_FLOATS, (at + POINTS) * POINT_FLOATS)
+    }
+    expect(own(0)).toEqual(sample(PRESETS.square).pts)
+    expect(own(1)).toBeNull()
+    expect(own(2)).toEqual(sample(PRESETS.heart).pts)
   })
 })
 
@@ -540,6 +644,29 @@ describe('melt', () => {
     const f = inkField(s, 16)
     expect(f[5 * 16 + 9]).toBe(Math.fround(fieldAt(s, -1 + (9.5 * 2) / 16, -1 + (5.5 * 2) / 16)))
   })
+
+  it('fills only the rows it is asked for, so a field worked out in slices is the whole field', () => {
+    const s = sample(PRESETS.spiral).pts
+    const size = 20
+    const whole = inkField(s, size)
+    /* one slice: rows 8 to 15, and nothing either side of them touched */
+    const NOT = 99
+    const part = inkField(s, size, new Float32Array(size * size).fill(NOT), 8, 16)
+    for (let j = 0; j < size; j++) {
+      const row = Array.from(part.subarray(j * size, (j + 1) * size))
+      if (j >= 8 && j < 16)
+        expect(row, `row ${j}`).toEqual(Array.from(whole.subarray(j * size, (j + 1) * size)))
+      else
+        expect(
+          row.every((v) => v === NOT),
+          `row ${j}`,
+        ).toBe(true)
+    }
+    /* slices of 3 rows, the last one short, add up to the whole field exactly */
+    const sliced = new Float32Array(size * size)
+    for (let row = 0; row < size; row += 3) inkField(s, size, sliced, row, Math.min(size, row + 3))
+    expect(sliced).toEqual(whole)
+  })
 })
 
 describe('easing', () => {
@@ -598,32 +725,35 @@ describe('what the GPU is handed', () => {
     expect(w.bytes).toBe(bytes)
   })
 
-  it('puts B straight after A, every field of every point where the shader reads it', () => {
-    const pair = pairUp(
+  it('puts each step’s A then its B, step after step, every field where the shader reads it', () => {
+    const pairs = pairsOf([
       [line([-0.5, -0.25], [0.75, 0.5], 0.0625)],
       [line([0.125, 0.375], [-0.875, -0.625], 0.03125)],
-    )
-    const v = new DataView(packPoints(pair).buffer)
-    const at = (side: 0 | 1, i: number, field: 'p' | 'radius' | 'down', k = 0) =>
-      v.getFloat32((side * pair.n + i) * MORPH_POINT.bytes + MORPH_POINT[field] + 4 * k, true)
-    const a = pointsOf(pair.a)
-    const b = pointsOf(pair.b)
-    for (const i of [0, 1, 128, POINTS - 1]) {
-      expect([at(0, i, 'p'), at(0, i, 'p', 1), at(0, i, 'radius'), at(0, i, 'down')]).toEqual([
-        a[i].x,
-        a[i].y,
-        a[i].r,
-        a[i].down,
-      ])
-      expect([at(1, i, 'p'), at(1, i, 'p', 1), at(1, i, 'radius'), at(1, i, 'down')]).toEqual([
-        b[i].x,
-        b[i].y,
-        b[i].r,
-        b[i].down,
-      ])
-    }
-    expect(at(0, POINTS - 1, 'down')).toBe(0)
-    expect(at(1, 0, 'radius')).toBe(Math.fround(0.03125))
+      [line([0.25, -0.75], [0.5, 0.625], 0.046875)],
+    ])
+    const v = new DataView(packPairs(pairs).buffer)
+    /* the shader's index: step s's A at s · 2 · POINTS, its B POINTS further on */
+    const at = (s: number, side: 0 | 1, i: number, field: 'p' | 'radius' | 'down', k = 0) =>
+      v.getFloat32(
+        ((s * 2 + side) * POINTS + i) * MORPH_POINT.bytes + MORPH_POINT[field] + 4 * k,
+        true,
+      )
+    expect(TRANSITION_FLOATS * 4).toBe(2 * POINTS * MORPH_POINT.bytes)
+    for (const [s, pair] of pairs.entries())
+      for (const [side, pts] of [
+        [0, pointsOf(pair.a)],
+        [1, pointsOf(pair.b)],
+      ] as const)
+        for (const i of [0, 1, 128, POINTS - 1])
+          expect([
+            at(s, side, i, 'p'),
+            at(s, side, i, 'p', 1),
+            at(s, side, i, 'radius'),
+            at(s, side, i, 'down'),
+          ]).toEqual([pts[i].x, pts[i].y, pts[i].r, pts[i].down])
+    expect(at(0, 0, POINTS - 1, 'down')).toBe(0)
+    expect(at(0, 1, 0, 'radius')).toBe(Math.fround(0.03125))
+    expect(at(1, 1, 0, 'radius')).toBe(Math.fround(0.046875))
   })
 
   it('agrees with the shader about where every field of the uniform lives', () => {
@@ -634,6 +764,7 @@ describe('what the GPU is handed', () => {
   })
 
   it('writes every field of the uniform where the shader will look for it', () => {
+    /* every field something other than its default, so a field written nowhere cannot pass */
     const p: MorphParams = {
       colour: [0.75, 0.5, 0.25],
       scale: [0.625, 0.875],
@@ -644,6 +775,9 @@ describe('what the GPU is handed', () => {
       px: 0.0078125,
       style: 'melt',
       n: 256,
+      step: 5,
+      layerA: 3,
+      layerB: 7,
     }
     const v = new DataView(packMorph(p))
     const f = (name: keyof typeof MORPH, k = 0) => v.getFloat32(MORPH[name] + 4 * k, true)
@@ -653,7 +787,7 @@ describe('what the GPU is handed', () => {
     expect([f('t'), f('bulge'), f('inkA'), f('inkB'), f('px')]).toEqual([
       -0.0625, 0.1875, 0.5, 0.25, 0.0078125,
     ])
-    expect([u('style'), u('n')]).toEqual([1, 256])
+    expect([u('style'), u('n'), u('step'), u('layerA'), u('layerB')]).toEqual([1, 256, 5, 3, 7])
     expect(new DataView(packMorph({ ...p, style: 'glide' })).getUint32(MORPH.style, true)).toBe(0)
   })
 
@@ -668,6 +802,9 @@ describe('what the GPU is handed', () => {
       px: 0.0078125,
       style: 'glide',
       n: 256,
+      step: 0,
+      layerA: 0,
+      layerB: 1,
     }
     const into = new ArrayBuffer(MORPH.bytes)
     packMorph(p, into)
@@ -684,6 +821,35 @@ describe('what the GPU is handed', () => {
 
   it('bakes with the same FAR as the field on the CPU, so an empty drawing reads the same', () => {
     expect(Number(/const FAR = ([\d.]+);/.exec(shader)?.[1])).toBe(FAR)
+  })
+
+  it('steps through the buffer by the same POINTS a side as the CPU packs', () => {
+    expect(Number(/const POINTS = (\d+)u;/.exec(shader)?.[1])).toBe(POINTS)
+  })
+
+  /**
+   * ⚠️ AND READS THE STEP IT IS TOLD, IN THE PLACES packPairs AND keySource PUT IT. The engine's
+   * tests read the uniform and the draws it asks for; nothing there runs this file, so a shader
+   * that took step 1's A from step 0's B, melted from its two layers the wrong way round, or baked
+   * every drawing from the uniform's step would pass all of them and draw the wrong drawing on the
+   * stage. Each line here is one of those reads, as the CPU side lays the buffer out: step s's A
+   * at 2·s·POINTS and its B the POINTS after (packPairs), layerA the end the step starts from
+   * (meltLayers), and a bake's drawing where its first instance says (keySource). What the stage
+   * then looks like is a browser's question, read back from an unpresented texture.
+   */
+  it('reads each step at 2·step·POINTS, melts layerA into layerB, and bakes from the instance', () => {
+    const src = shader.replace(/\s+/g, ' ')
+    for (const line of [
+      'let a0 = 2u * M.step * POINTS;',
+      'let b0 = a0 + POINTS;',
+      'let pa = points[a0 + i];',
+      'let pb = points[b0 + i];',
+      'mix(points[a0 + j].p, points[b0 + j].p, M.t)',
+      'mix(fieldAt(M.layerA, p), fieldAt(M.layerB, p), M.t)',
+      'let base = v.firstPoint;',
+      'let a = points[base + k];',
+    ])
+      expect(src, line).toContain(line)
   })
 
   it('fits the square on any stage, centred, a unit across as many pixels as a unit down', () => {

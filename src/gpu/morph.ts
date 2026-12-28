@@ -1,7 +1,7 @@
 /**
- * The arithmetic of the Lab's morph: two drawings, and every frame between them. Pure, so
- * morph.test.ts can ask it questions without a GPU — and so the filmstrip, which draws on a plain
- * canvas, draws exactly what the stage draws, from the same numbers.
+ * The arithmetic of the Lab's morph: two drawings or more, and every frame between each and the
+ * next. Pure, so morph.test.ts can ask it questions without a GPU — and so the filmstrip, which
+ * draws on a plain canvas, draws exactly what the stage draws, from the same numbers.
  *
  * ⚠️ ONE SPACE FOR EVERYTHING: a square from -1 to 1 on both axes, (0, 0) its middle, x to the
  * right and **y DOWN**, as on the screen. A pad's pixel goes straight across (`padPoint`), and
@@ -106,11 +106,20 @@ export const PRESETS = {
 } satisfies Record<string, Drawing>
 export type PresetId = keyof typeof PRESETS
 
-/** the pairs on offer, the first of them the one the toy opens with */
-export const PRESET_PAIRS: readonly { id: string; name: string; a: PresetId; b: PresetId }[] = [
-  { id: 'square-star', name: 'Square → Star', a: 'square', b: 'star' },
-  { id: 'circle-heart', name: 'Circle → Heart', a: 'circle', b: 'heart' },
-  { id: 'triangle-spiral', name: 'Triangle → Spiral', a: 'triangle', b: 'spiral' },
+/**
+ * The runs on offer, the first of them the one the toy opens with. A run sets the drawings from
+ * the first keyframe on, one per shape — the three pairs were all there was before a morph could
+ * have more than two drawings, and they come first and as they were.
+ */
+export const PRESET_RUNS: readonly { id: string; name: string; shapes: readonly PresetId[] }[] = [
+  { id: 'square-star', name: 'Square → Star', shapes: ['square', 'star'] },
+  { id: 'circle-heart', name: 'Circle → Heart', shapes: ['circle', 'heart'] },
+  { id: 'triangle-spiral', name: 'Triangle → Spiral', shapes: ['triangle', 'spiral'] },
+  {
+    id: 'circle-square-star',
+    name: 'Circle → Square → Star',
+    shapes: ['circle', 'square', 'star'],
+  },
 ]
 
 /* ------------------------------------------------------------------------- resampling -- */
@@ -350,9 +359,19 @@ export function fieldAt(s: Float32Array, x: number, y: number): number {
 }
 
 /** the field across a `size` × `size` grid, row by row from the top; texel (i, j)'s centre is at
- *  -1 + (i + ½)·2/size across and the same down — the GPU's texel centres, so the two agree */
-export function inkField(s: Float32Array, size: number, out = new Float32Array(size * size)) {
-  for (let j = 0; j < size; j++)
+ *  -1 + (i + ½)·2/size across and the same down — the GPU's texel centres, so the two agree.
+ *  `from` and `to` fill only those rows of `out`, so a big field can be worked out a slice at a
+ *  time: at 240² one drawing's field is a single block of 110 to 127 ms (five pairs of 256
+ *  segments, headless Chromium, 22 Dec 2026; 130 to 148 at 256²), which the export
+ *  (morphExport.ts) hands back to the page in pieces */
+export function inkField(
+  s: Float32Array,
+  size: number,
+  out = new Float32Array(size * size),
+  from = 0,
+  to = size,
+) {
+  for (let j = from; j < to; j++)
     for (let i = 0; i < size; i++)
       out[j * size + i] = fieldAt(s, -1 + ((i + 0.5) * 2) / size, -1 + ((j + 0.5) * 2) / size)
   return out
@@ -456,6 +475,60 @@ const stand = (pts: Float32Array<ArrayBuffer>, inkA: number, inkB: number): Pair
   bulge: meltBulge(pts, pts),
 })
 
+/* --------------------------------------------------------------------------- keyframes -- */
+
+/** pairs already worked out, by the two drawings they are of — a drawing is never changed once
+ *  made (morphPad.ts), so the same two drawings are the same pair */
+const paired = new WeakMap<Drawing, WeakMap<Drawing, Pair>>()
+
+/**
+ * A morph through several drawings, as one pair per step: drawing s with drawing s + 1.
+ *
+ * ⚠️ ONE CORRESPONDENCE PER STEP, NOT ONE FOR THE WHOLE MORPH. `correspond` turns a loop to meet
+ * the drawing on the other side, so the order a circle's points take to meet a square before it is
+ * not the order they take to meet a spiral after it — kept from the first step, the second would
+ * send every point further than it needs to go. Each step is its own `pairUp`.
+ *
+ * ⚠️ AND ONCE PER EDIT: a step whose two drawings have not changed is the pair it was (pairing is
+ * O(n²), milliseconds), so drawing in one pad works out the two steps either side of it and no
+ * more.
+ */
+export function pairsOf(drawings: readonly Drawing[]): Pair[] {
+  const out: Pair[] = []
+  for (let s = 0; s + 1 < drawings.length; s++) {
+    const a = drawings[s]
+    const b = drawings[s + 1]
+    let row = paired.get(a)
+    if (!row) paired.set(a, (row = new WeakMap()))
+    let pair = row.get(b)
+    if (!pair) row.set(b, (pair = pairUp(a, b)))
+    out.push(pair)
+  }
+  return out
+}
+
+/**
+ * Which drawing's field each end of step s melts from: its own — or, for an empty pad, the other
+ * end's, the same way `pairUp`'s stand-in borrows the other end's points. So a melt into an empty
+ * pad fades the drawing out where it stands, as a glide does, rather than eroding it towards an
+ * empty field. Both ends empty draw nothing (n is 0), so what this says then does not matter.
+ */
+export const meltLayers = (pair: Pair, s: number): [number, number] => [
+  pair.inkA ? s : s + 1,
+  pair.inkB ? s + 1 : s,
+]
+
+/**
+ * Where keyframe j's own points start in `packPairs`' buffer, counted in points — the A side of
+ * the step it starts, or the B side of the last step for the last drawing — or -1 for an empty pad,
+ * whose side of a step is the other drawing's stand-in and is never melted from (`meltLayers`).
+ */
+export function keySource(pairs: readonly Pair[], j: number): number {
+  const last = pairs.length
+  if (j < last) return pairs[j].inkA ? j * 2 * POINTS : -1
+  return pairs[last - 1]?.inkB ? (last - 1) * 2 * POINTS + POINTS : -1
+}
+
 /* ------------------------------------------------------------------------------ glide -- */
 
 /** floats per segment `frameAt` writes: x0, y0, x1, y1, radius, ink (0..1) */
@@ -547,23 +620,33 @@ export type Style = 'glide' | 'melt'
 export const STYLE_CODE: Record<Style, number> = { glide: 0, melt: 1 }
 
 /**
- * Where a point's fields live in the storage buffer, in bytes. The buffer is A's `n` points then
- * B's, `MORPH_POINT.bytes` each — so point i of A is at i × 16 and point i of B at (n + i) × 16:
+ * Where a point's fields live in the storage buffer, in bytes. The buffer is every step's A side
+ * then its B side, `POINTS` points each and `MORPH_POINT.bytes` a point — so point i of step s's A
+ * is at (2s·POINTS + i) × 16, and of its B at ((2s + 1)·POINTS + i) × 16:
  *
  *   struct Point { p: vec2f, radius: f32, down: f32 }   // 16 bytes, no padding
- *   @group(0) @binding(1) var<storage, read> points: array<Point>;   // 2n of them
+ *   @group(0) @binding(1) var<storage, read> points: array<Point>;
  *
  * It is written once per edit and never per frame.
  */
 export const MORPH_POINT = { p: 0, radius: 8, down: 12, bytes: POINT_FLOATS * 4 } as const
 
-/** both sides of a pair in one array, ready for `writeBuffer`: A's points, then B's */
-export function packPoints(
-  pair: Pair,
-  into: Float32Array<ArrayBuffer> = new Float32Array(pair.a.length + pair.b.length),
+/** floats one step takes in the buffer: both its sides, POINTS points each */
+export const TRANSITION_FLOATS = 2 * POINTS * POINT_FLOATS
+
+/**
+ * Every step of a morph in one array, ready for one `writeBuffer`: step 0's A and B, then step 1's,
+ * each side a whole `POINTS` long whatever was drawn — so the shader finds step s by multiplying,
+ * and a step of two empty pads (n = 0) keeps its place with zeros.
+ */
+export function packPairs(
+  pairs: readonly Pair[],
+  into: Float32Array<ArrayBuffer> = new Float32Array(pairs.length * TRANSITION_FLOATS),
 ): Float32Array<ArrayBuffer> {
-  into.set(pair.a, 0)
-  into.set(pair.b, pair.a.length)
+  pairs.forEach((p, s) => {
+    into.set(p.a, s * TRANSITION_FLOATS)
+    into.set(p.b, s * TRANSITION_FLOATS + POINTS * POINT_FLOATS)
+  })
   return into
 }
 
@@ -579,7 +662,10 @@ export function packPoints(
  *     inkB: f32,
  *     px: f32,        // one backing pixel, in drawing units, for anti-aliasing
  *     style: u32,     // STYLE_CODE
- *     n: u32,         // points per side: where B starts in the storage buffer
+ *     n: u32,         // points per side this step: POINTS, or 0 when both its pads are empty
+ *     step: u32,      // which step is showing: its points start at step · 2 · POINTS
+ *     layerA: u32,    // melt: the field layer this step starts from (meltLayers)
+ *     layerB: u32,    // and the one it ends on
  *   }
  *
  * — morph.test.ts reads that struct out of morph.wgsl and lays it out by WGSL's own rules, as
@@ -595,6 +681,9 @@ export const MORPH = {
   px: 40,
   style: 44,
   n: 48,
+  step: 52,
+  layerA: 56,
+  layerB: 60,
   bytes: 64,
 } as const
 
@@ -608,6 +697,9 @@ export type MorphParams = {
   px: number
   style: Style
   n: number
+  step: number
+  layerA: number
+  layerB: number
 }
 
 /**
@@ -638,6 +730,9 @@ export function packMorph(p: MorphParams, into = new ArrayBuffer(MORPH.bytes)): 
   f[MORPH.px / 4] = p.px
   u[MORPH.style / 4] = STYLE_CODE[p.style]
   u[MORPH.n / 4] = p.n
+  u[MORPH.step / 4] = p.step
+  u[MORPH.layerA / 4] = p.layerA
+  u[MORPH.layerB / 4] = p.layerB
   return into
 }
 
