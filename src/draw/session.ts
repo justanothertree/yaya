@@ -24,7 +24,7 @@
  * ⚠️ Held whole rather than diffed, because a stroke list is already the smallest form of itself:
  * points in 0–1 space, no pixels. Copying the array reference costs nothing.
  */
-import type { Drawing, Stroke } from './strokes'
+import { packDrawing, type Drawing, type Guide, type Stroke } from './strokes'
 
 export type PaintSession = {
   strokes: Stroke[]
@@ -74,6 +74,17 @@ export type PaintSession = {
   poses?: Record<string, string>
   /* ⚠️ and which cast each spell layer is for, for the same reason — see Drawing.spells */
   spells?: Record<string, string>
+  /* ⚠️ and how long each frame stays up — see Drawing.holds */
+  holds?: Record<string, number>
+  /**
+   * The guide layers, held apart from `strokes` exactly as a drawing holds them.
+   *
+   * ⚠️ THE SAME SPLIT AS Drawing.guide, NOT THE ROOM'S ONE LIST. The room keeps every stroke
+   * together and a set of layer numbers beside them; a session is what a drawing becomes on the
+   * way in and out of it, and the test beside this file holds the two to the same list of fields.
+   * PaintRoom joins them when it opens (guides.ts).
+   */
+  guide?: Guide
 }
 
 /**
@@ -84,8 +95,18 @@ export type PaintSession = {
  * so Paint opened a creature without them: a layer acted as a hit read as body, its budget
  * readouts counted different parts from the park's, and Save minion, which replaces by name,
  * erased all four from the minion and from the account. Lifted here so it can be asked.
+ *
+ * ⚠️ `kept` IS THE GALLERY'S PICTURE OF THE SAME NAME, AND ONLY ITS GUIDE IS WANTED. A minion never
+ * carries a guide layer: it is drawn on other people's screens. But Save minion writes the
+ * gallery's picture too, under the same name — so opening the creature without the sketch and
+ * saving it again would have wiped the sketch out of the one place it was kept. It is borrowed
+ * only when the two are the same drawing: a guide drawn for a different version of the picture
+ * would land on layers that have moved since. (The name is left out of that question. "Rex" and
+ * "rex" are one creature to both stores.)
  */
-export function sessionOf(name: string, art: Drawing): PaintSession {
+export function sessionOf(name: string, art: Drawing, kept?: Drawing): PaintSession {
+  const packed = (d: Drawing) => JSON.stringify(packDrawing({ ...d, name }))
+  const sketched = !art.guide && kept?.guide && packed(kept) === packed(art) ? kept : undefined
   return {
     strokes: art.strokes,
     bg: art.bg,
@@ -102,6 +123,10 @@ export function sessionOf(name: string, art: Drawing): PaintSession {
     acts: art.acts,
     poses: art.poses,
     spells: art.spells,
+    /* ⚠️ THE HOLDS COME WITH THE SKETCH. One on a frame that is only sketched so far is on the
+       gallery's copy and not on the minion, and the two agree about every other */
+    holds: (sketched ?? art).holds,
+    guide: (sketched ?? art).guide,
   }
 }
 
