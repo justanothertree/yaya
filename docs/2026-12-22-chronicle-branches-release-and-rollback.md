@@ -88,6 +88,8 @@ select jsonb_pretty(jsonb_build_object(
 **Expect**, and stop if anything differs:
 
 - `migrations`: `20261220065946 chronicle_branches_and_readers`, then the four in the table above.
+  Since 27 Dec 2026 three more come after them (`20261227233733`, `20261227235711`,
+  `20261227235735`: Snake names, colours, new reviews). None of them touches a branch.
 - `functions`, md5 then who may call it. `anon=false` on all twenty.
 
   | Function                        | md5                                | member |
