@@ -6256,7 +6256,8 @@ each, no arrow left the page, and none was lost by a toy that could have used it
 or a challenge, opened with all 76 of the board's controls below the fold, and the lander with all
 17 of its own. The page is now brought to the toy: all of the board, table or stage is on screen for
 all 133 at 1280×800, 1366×768, 1920×1080, 820×1180 and 375×812. A phone held sideways is too short
-for about a third of them (41 of 133 at 667×375), and those start at the board.
+for about a third of them (41 of 133 at 667×375), and those start at the board. With Morph and Lenia
+merged in, all 135 at 1280×800, 1366×768 and 360×800 (28 Dec 2026).
 
 Defaults taken, each easy to change:
 
@@ -6287,7 +6288,8 @@ Defaults taken, each easy to change:
   focus goes to the row at the top of the screen, and Tab goes on into the toy.
 - **85g. A toy picked from the grid leaves you at the grid, except on a phone.** The playtest was about
   links, and somebody trying toys one after another wants the buttons to stay put. On a phone the toy
-  starts two screens below them, so there a picked one is brought too (83b).
+  starts two screens below them, so there a picked one is brought too (83b), to the same row a link
+  would go to.
 - **85h. A reloaded link still opens on the grid**, because the site puts a room at its top as it
   opens. Back to one from another room is as on `main` too: where you were, on a desktop with motion
   on, and otherwise the grid. Should a reloaded challenge go to its board again? It could, but PR 605
