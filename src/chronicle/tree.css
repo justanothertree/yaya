@@ -117,7 +117,7 @@
  * the theme's accent, spring a quieter mix of it, and autumn an amber pulled toward the text
  * colour, which lightens it on a dark page and deepens it on a light one.
  *
- * ⚠️ SO SUMMER IS WHATEVER THE THEME'S ACCENT IS, red included (OPEN-DECISIONS §47a). That is why
+ * ⚠️ SO SUMMER IS WHATEVER THE THEME'S ACCENT IS, red included (OPEN-DECISIONS §73a). That is why
  * a season is never said by colour alone: canopyArt.ts bends the limb, thins its leaves and
  * changes their shape as well.
  *
@@ -408,7 +408,7 @@
  * on every frame, and whenever anything else on the page is asking for frames (a desktop always
  * is) the browser lays the tree out and paints it for each one. Cut into steps, a hundred
  * branches cost the main thread about half of what they cost eased. The figures, and the window
- * and frame rate they were taken at, are in docs/OPEN-DECISIONS.md §47f and nowhere else, so
+ * and frame rate they were taken at, are in docs/OPEN-DECISIONS.md §73f and nowhere else, so
  * that there is one copy to go stale. The same swing cut into eight steps between each of eight
  * points on a sine moves the farthest leaf of the longest limb under half a pixel a step at the
  * widest the picture is ever drawn, and changes the picture seven to eleven times a second in

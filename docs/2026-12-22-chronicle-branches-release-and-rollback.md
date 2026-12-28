@@ -236,8 +236,9 @@ be 1 or more both times, or the read itself is broken. Read on 24 Dec 2026 again
 One string is not enough, and for two days this asked for one. It looked for the page's heading in
 the scripts, and a build that hides the tree instead of leaving it out answers 0 to that while the
 picture's code and all of `tree.css` ship: which is what every build of the candidate branch did
-until 24 Dec 2026 (OPEN-DECISIONS §47n). Production never had it, because the candidate is not
-merged. The same three strings against a local `npm run build` are the check before merging.
+until 24 Dec 2026 (OPEN-DECISIONS §73n). Production had it only between #598's deploy and #604's,
+on 27 and 28 Dec 2026, and nothing there could open it. The same three strings against a local
+`npm run build` are the check before merging.
 
 ## Rollback
 
