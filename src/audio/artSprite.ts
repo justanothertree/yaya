@@ -1,3 +1,4 @@
+import { spread } from '../draw/frames'
 import { frameCount, paintDrawing, type Drawing } from '../draw/strokes'
 
 /**
@@ -54,5 +55,7 @@ export function bakeSprite(d: Drawing, px: number): Sprite | null {
     paintDrawing(ctx, d, w, h, { frame: i })
     cells.push(c)
   }
-  return { cells, ratio, px: w }
+  /* a frame held for three ticks is the same cell three times: the modes step through the strip
+     and never know, and nothing is painted twice */
+  return { cells: spread(cells, [...cells.keys()], d.holds), ratio, px: w }
 }

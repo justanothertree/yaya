@@ -1,5 +1,6 @@
 import {
   loopFrames,
+  loopTicks,
   paintDrawing,
   paintStroke,
   plainFrames,
@@ -158,9 +159,13 @@ export function paintPet(
   const plain = plainFrames(art)
   if (loop.length > 1) {
     const fps = Math.max(1, Math.min(24, art.fps ?? 8))
-    const f = energy > 0 ? Math.floor(rt * fps) % loop.length : 0
+    /* ⚠️ the question above is how many FRAMES there are and this is how long each is up. Asked the
+       other way round, a creature with one drawn frame held for three ticks would come off its rig
+       and stand still (see ticksOf). */
+    const ticks = loopTicks(art)
+    const at = energy > 0 ? Math.floor(rt * fps) % ticks.length : 0
     crop()
-    paintDrawing(ctx, art, w, h, { frame: loop[f] ?? loop[0] })
+    paintDrawing(ctx, art, w, h, { frame: ticks[at] ?? loop[0] })
     ctx.restore()
     return
   }
