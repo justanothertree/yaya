@@ -9,15 +9,21 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="manifest" href="/site.webmanifest" />
-    <link rel="robots" href="/robots.txt" />
     <!-- ⚠️ mirrored by site.title in src/config/site.ts, which is what the app restores when
-         you navigate back to home. Change both together. -->
+         you navigate back to home. Change both together — src/site/landing.meta.test.ts fails
+         if they differ. -->
     <title>Evan Cook — tools and toys my friends and family use every day</title>
+    <!-- ⚠️ ONE SENTENCE, THREE TIMES. A search engine reads `description`, a chat app unfurling
+         the link reads `og:description`, and X reads `twitter:description` and only sometimes
+         falls back. It is the same words in all three, and in site.description, so that what
+         somebody is promised before they click is one thing rather than three near misses. -->
     <meta
       name="description"
-      content="One React app with a workout board, film and game ratings, a synth, a paint studio, a visualiser, profiles and Snake. Everything is live, and most of it works without an account."
+      content="Tools and toys I build for my friends and family: a workout league, film ratings, a paint studio, a synth, minions you draw, and a lab of toys. Most of it works without an account."
     />
+    <meta name="author" content="Evan Cook" />
     <link rel="canonical" href="https://evancook.dev/" />
+    <meta property="og:site_name" content="Evan Cook" />
     <meta property="og:url" content="https://evancook.dev/" />
     <meta
       property="og:title"
@@ -25,7 +31,7 @@
     />
     <meta
       property="og:description"
-      content="A workout board, ratings, a synth, a paint studio, a visualiser, profiles and Snake — all live in one app."
+      content="Tools and toys I build for my friends and family: a workout league, film ratings, a paint studio, a synth, minions you draw, and a lab of toys. Most of it works without an account."
     />
     <meta property="og:type" content="website" />
     <!--
@@ -45,10 +51,172 @@
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Evan Cook — IT, systems and web development" />
+    <!-- ⚠️ `summary_large_image` IS THE ONE TAG WITH NO FALLBACK. X reads og:title, og:description
+         and og:image when its own are missing, but with no `twitter:card` it shows the small
+         square card — a 1200×630 picture cropped to a thumbnail. The rest are spelled out so the
+         preview does not depend on which scraper is reading. -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Evan Cook — tools and toys my friends and family use every day"
+    />
+    <meta
+      name="twitter:description"
+      content="Tools and toys I build for my friends and family: a workout league, film ratings, a paint studio, a synth, minions you draw, and a lab of toys. Most of it works without an account."
+    />
+    <meta name="twitter:image" content="https://evancook.dev/og-image.png" />
+    <meta name="twitter:image:alt" content="Evan Cook — IT, systems and web development" />
     <meta name="theme-color" content="#0b0f19" />
+    <!--
+      ⚠️ THE THEME, NAMED BEFORE THE FIRST PAINT. The stylesheet arrives before the app does, and
+      with no theme named it draws the dark one. Measured on the built page with the app's own
+      script held back (24 Dec 2026): a device set to light got rgb(8, 8, 15) and nothing on it,
+      and turned white only once the app had started. This names the theme by the rule the app
+      uses when it starts (the `theme` state in src/App.tsx), so the page is already the right
+      colour while the rest is on its way, and the app then sets the same word again.
+
+      ⚠️ NOT FOR SOMEBODY WITH A PALETTE OF THEIR OWN. The app paints that one itself, onto the
+      dark ground it has always started from; a white page in between would be a new flash.
+
+      ⚠️ AND THE BAR A PHONE DRAWS ROUND THE PAGE FOLLOWS, FOR LIGHT ONLY. `theme-color` above is
+      the dark one, and the app corrects it once it is up; #ffffff is the light theme's own
+      ground in src/index.css. src/site/landing.meta.test.ts runs this script against the app's
+      rule, read out of App.tsx, and holds that colour to the stylesheet's.
+
+      ⚠️ AND THE TEXT SIZE SOMEBODY CHOSE, FOR THE SAME REASON. The app sets it after it has drawn:
+      at 130% on a phone the heading came up at 29.6px and then jumped to 38.5, and the page under
+      it moved, on nearly every visit (found in review, 25 Dec 2026). Last, so that nothing it does
+      can cost the page its theme, and not where the app is about to open its windows (canvas
+      mode), which it draws at the normal size.
+    -->
+    <script>
+      try {
+        if (localStorage.getItem('theme.custom.on') !== '1') {
+          var theme =
+            localStorage.getItem('theme') ||
+            (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+              ? 'light'
+              : 'dark')
+          document.documentElement.setAttribute('data-theme', theme)
+          if (theme === 'light')
+            document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+        var size = parseFloat(localStorage.getItem('ui_scale') || '1')
+        var windows = window.innerWidth >= 820 && localStorage.getItem('canvas_mode_v1') === '1'
+        if (isFinite(size) && !windows)
+          document.documentElement.style.setProperty(
+            '--ui-scale',
+            String(Math.min(1.3, Math.max(0.85, size))),
+          )
+      } catch (e) {
+        /* storage refused. The app reads the same setting as it starts and cannot get past
+           that either (24 Dec 2026), so the page is left exactly as it was. */
+      }
+    </script>
+    <!-- ⚠️ WHO THIS IS, FOR A MACHINE, AND NOTHING THE PAGE DOES NOT ALREADY SAY. A name, this
+         address, and the two profiles the hero links to. No job title and no skills list: those
+         would be claims made where no visitor can see them, which is the opposite of what the
+         rest of this site does with its claims. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://evancook.dev/#website",
+            "url": "https://evancook.dev/",
+            "name": "Evan Cook",
+            "description": "Tools and toys I build for my friends and family: a workout league, film ratings, a paint studio, a synth, minions you draw, and a lab of toys. Most of it works without an account.",
+            "inLanguage": "en",
+            "author": { "@id": "https://evancook.dev/#evan" }
+          },
+          {
+            "@type": "Person",
+            "@id": "https://evancook.dev/#evan",
+            "name": "Evan Cook",
+            "url": "https://evancook.dev/",
+            "sameAs": [
+              "https://github.com/justanothertree",
+              "https://www.linkedin.com/in/evan-cook-72686a2ab"
+            ]
+          }
+        ]
+      }
+    </script>
+    <!-- for a browser with scripts off: see the <noscript> in the body -->
+    <noscript>
+      <style>
+        .nojs {
+          max-width: 40rem;
+          margin: 0 auto;
+          padding: 2.5rem 1.25rem;
+          font:
+            1rem/1.6 system-ui,
+            -apple-system,
+            'Segoe UI',
+            sans-serif;
+          color: #eeeef8;
+          background: #08080f;
+        }
+        .nojs h1 {
+          font-size: 2rem;
+          line-height: 1.1;
+          margin: 0.4rem 0 0.8rem;
+        }
+        .nojs a {
+          color: #4ade80;
+        }
+        .nojs-name {
+          margin: 0;
+          font-weight: 700;
+          letter-spacing: 0.16em;
+          text-transform: uppercase;
+          font-size: 0.75rem;
+          color: #a3a3c2;
+        }
+      </style>
+    </noscript>
   </head>
   <body>
     <div id="root"></div>
+    <!--
+      ⚠️ THE FRONT DOOR WITH SCRIPTS OFF. Everything on this site is one live app, so without
+      JavaScript `#root` stays empty and a visitor — or a preview bot that does not run scripts —
+      got a blank dark page with a title on the tab and nothing else. This says who it is, what is
+      here and why it is blank, in the page's own words, and gives the two links that work
+      anywhere.
+
+      ⚠️ ITS OWN <main>, WHICH IS SAFE: a browser that runs scripts never renders a <noscript>, so
+      the app's `<main id="content">` and this one cannot be on the page together.
+
+      ⚠️ THE HEADING AND THE LIST ARE CHECKED AGAINST THE APP'S — src/site/landing.meta.test.ts
+      reads this file and fails if the heading here stops being HOME.hero.heading.
+    -->
+    <noscript>
+      <div class="nojs">
+        <header>
+          <p class="nojs-name">Evan Cook</p>
+        </header>
+        <main>
+          <h1>Creating fun tools that anyone can use, together.</h1>
+          <p>
+            Tools and toys my friends and family use every day: a workout league, film and game
+            ratings, a paint studio, an instrument to play, minions you draw and a park to walk them
+            in, and a lab full of toys.
+          </p>
+          <p>
+            All of it is one live app, so it needs JavaScript to run. Turn it on and reload this
+            page, or find me here instead:
+          </p>
+          <ul>
+            <li><a href="https://github.com/justanothertree">Evan Cook on GitHub</a></li>
+            <li>
+              <a href="https://www.linkedin.com/in/evan-cook-72686a2ab">Evan Cook on LinkedIn</a>
+            </li>
+          </ul>
+        </main>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
     <!-- deploy: supabase env wired -->
     <!--

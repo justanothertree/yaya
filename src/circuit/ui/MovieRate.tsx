@@ -43,10 +43,14 @@ function Chip({
   children: React.ReactNode
   color?: string
 }) {
+  /* ⚠️ `aria-pressed` IS THE ONLY PLACE ON/OFF IS SAID IN WORDS. The fill is colour alone, and
+     every group in the sheet is made of these — so a screen reader heard five plain buttons under
+     "Gut reaction" with nothing to say which one was chosen, or that pressing it again clears it. */
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={on}
       style={{
         border: `1px solid ${on ? color || 'var(--accent, #7c6af7)' : 'var(--b2, rgba(127,127,127,0.35))'}`,
         background: on ? color || 'var(--accent, #7c6af7)' : 'transparent',
@@ -234,7 +238,8 @@ function RateForm({
     >
       {/* why Save is off, said where Save is — the room's own notice is behind this sheet */}
       <BoardLoad what="the ratings" />
-      {/* score */}
+      {/* score — the caption above is a <div>, not a <label>, so each control is named itself:
+          unnamed, the slider was read as "slider, 0" and the box by its placeholder, "–" */}
       <div style={sectionLabel}>Score</div>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
         <input
@@ -242,6 +247,7 @@ function RateForm({
           min={0}
           max={100}
           value={score ?? 0}
+          aria-label="Score out of 100"
           onChange={(e) => setScore(Number(e.target.value))}
           style={{ flex: 1, accentColor: scoreColor(score) }}
         />
@@ -251,6 +257,7 @@ function RateForm({
           max={100}
           value={score ?? ''}
           placeholder="–"
+          aria-label="Score out of 100"
           onChange={(e) => setScore(e.target.value === '' ? null : Number(e.target.value))}
           style={{
             width: 64,

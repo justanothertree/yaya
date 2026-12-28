@@ -57,6 +57,13 @@ type Props = {
   onAdapter?: (adapter: GPUAdapter, format: GPUTextureFormat) => void
   /** whether a demo is up and drawing — its controls have nothing to control until it is */
   onLive?: (live: boolean) => void
+  /** every change of phase, for a demo with controls that work without a GPU and want to say so
+   *  under the stage (the Morph's pads and filmstrip) */
+  onPhase?: (phase: Phase) => void
+  /** the corner's frame rate, on unless a demo says otherwise. ⚠️ It counts this loop's ticks, which
+   *  is the drawing rate only for a demo that draws on every one; the Morph draws when its frame
+   *  changes, so on its stage it read "60 fps" beside a Speed control saying "12 fps". */
+  showFps?: boolean
   onPointerDown?: PointerEventHandler<HTMLCanvasElement>
   onPointerMove?: PointerEventHandler<HTMLCanvasElement>
   onPointerUp?: PointerEventHandler<HTMLCanvasElement>
@@ -73,6 +80,8 @@ export function LabStage({
   label,
   onAdapter,
   onLive,
+  onPhase,
+  showFps = true,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -96,6 +105,9 @@ export function LabStage({
   onLiveRef.current = onLive
   const live = phase.kind === 'running'
   useEffect(() => onLiveRef.current?.(live), [live])
+  const onPhaseRef = useRef(onPhase)
+  onPhaseRef.current = onPhase
+  useEffect(() => onPhaseRef.current?.(phase), [phase])
 
   /* ⚠️ A PAUSED TOY STILL CHANGES, AND NOTHING ELSE DRAWS IT. The loop draws only while running,
      and a paused toy's controls still change what its frame shows — a level, a colour, a part
@@ -327,7 +339,7 @@ export function LabStage({
           <Explain phase={phase} onRetry={() => setBoot((b) => b + 1)} />
         </div>
       )}
-      {live && running && fps !== null && (
+      {showFps && live && running && fps !== null && (
         <span className="lab-fps" aria-hidden>
           {fps} fps
         </span>

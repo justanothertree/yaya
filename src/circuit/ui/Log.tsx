@@ -5,7 +5,7 @@
 // signed in), so there's no Save button and every change gets undo/redo + sync for free.
 // The state is useLog.ts; the sheet and its exercise editor are LogSheet.tsx.
 import { useEffect, useState } from 'react'
-import { logPoints } from '../scoring'
+import { TOTAL, totalIn } from '../sessions'
 import { GoalBar } from './GoalBar'
 import { todayISO } from '../dates'
 import type { DayLog } from '../types'
@@ -66,7 +66,7 @@ export function Log({
 
   return (
     <div>
-      {/* person chips */}
+      {/* person chips — ⚠️ aria-pressed says whose day this is: the fill colour was the only sign */}
       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
         {people.map((p) => {
           const on = p.id === pid
@@ -74,6 +74,7 @@ export function Log({
             <button
               key={p.id}
               className="btn"
+              aria-pressed={on}
               onClick={() => setSelPid(p.id)}
               style={{
                 borderColor: p.color,
@@ -130,8 +131,10 @@ export function Log({
         <button className="btn" aria-label="Previous day" onClick={() => shiftDay(-1)}>
           ‹
         </button>
+        {/* named like the ‹ and › beside it, which had the only names in this row */}
         <input
           type="date"
+          aria-label="Day"
           value={date}
           onChange={(e) => setDate(e.target.value)}
           style={{ padding: '0.4rem 0.6rem' }}
@@ -185,8 +188,12 @@ export function Log({
 
       {imported && (
         <p className="muted" style={{ marginTop: 0 }}>
-          📊 Imported total: <strong>{Math.round(logPoints(person, existing!))} pts</strong> — no
-          per-exercise breakdown. Entering values below will replace it.
+          {/* the total's own figure: a linked person's day can have cells beside it, see useLog */}
+          📊 Imported total: <strong>{Math.round(totalIn(existing, TOTAL))} pts</strong> — no
+          per-exercise breakdown.{' '}
+          {person.ownerUserId
+            ? 'Numbers typed below are added to it.'
+            : 'Entering values below will replace it.'}
         </p>
       )}
 

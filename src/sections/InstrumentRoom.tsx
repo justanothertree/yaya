@@ -1,6 +1,7 @@
 import {
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -44,7 +45,7 @@ import { remember } from '../audio/capture'
 import { sharedCtx } from '../audio/context'
 import { InstrumentScope } from '../audio/InstrumentScope'
 import { lazyRetry } from '../lazyRetry'
-import { useVizFloating, vizFloat } from '../audio/floatingViz'
+import { useVizFloating, useVizFromKeys, vizFloat } from '../audio/floatingViz'
 
 /**
  * ⚠️ THE REAL VISUALISER, not a second one.
@@ -60,8 +61,9 @@ import { useVizFloating, vizFloat } from '../audio/floatingViz'
  * because they ARE the same controls: it reads and writes the same localStorage keys, so a look
  * tuned in either place is the look in both.
  *
- * ⚠️ Its source already defaults to "all", which mixes every live tap — so what you play
- * reaches it with no wiring, and a call or a backing track you had going still does too.
+ * ⚠️ EXCEPT WHAT IT WATCHES, which here is the Instrument unless you pick something else in 🔊
+ * Sound, and is remembered apart from the page's choice (SRC_KEYS_KEY in AudioVisualizer). It
+ * was All, shared with the page, so a source picked there was the one watched here.
  *
  * ⚠️ LAZY, and the toggle is remembered. It is a real chunk, and somebody who came to play
  * the keys on a phone should not download a kaleidoscope to do it.
@@ -71,6 +73,14 @@ const EmbeddedVisualizer = lazyRetry(
   (m) => m.AudioVisualizer,
 )
 const SHOW_VIZ_KEY = 'inst_show_viz_v1'
+/**
+ * A key pressed with no pointer: Enter or Space on a focused key, or a screen reader's press.
+ * -1 is the id the browser itself gives a click that no pointing device made, so no finger, pen
+ * or mouse can own the same note. The length is a short played note, since nothing says when
+ * such a press ends.
+ */
+const TAP_POINTER = -1
+const TAP_MS = 280
 import { Toast } from '../circuit/ui/Toast'
 import { AlsoTogether } from '../ui/AlsoTogether'
 import { together } from '../party/together'
@@ -90,9 +100,12 @@ import {
   subscribeLoop,
   hushScheduled,
 } from '../audio/looper'
+import { leaveRoom } from '../audio/roomVisit'
 import { benchTroubleText, openWorkbench } from '../audio/workbench'
 import { useNoPullToRefresh } from '../hooks/useNoPullToRefresh'
 import { redo, startHistory, undo } from '../audio/history'
+import { InCanvasWindow } from '../circuit/ui/canvasContext'
+import { handsAreOn, watchHands } from '../instrument/keyOwner'
 import { familyOf } from '../audio/families'
 import { AudioHealthStrip } from '../instrument/AudioHealthStrip'
 import { Why } from '../instrument/rowParts'
@@ -101,6 +114,7 @@ import { useBacking } from '../instrument/useBacking'
 import { BackingPanel } from '../instrument/BackingPanel'
 import { SongControls } from '../instrument/SongControls'
 import { SongTools, type Tool } from '../instrument/SongTools'
+import { KeysHelp } from '../instrument/KeysHelp'
 import { SoundPanel } from '../instrument/SoundPanel'
 import { openEditor } from '../instrument/openEditor'
 import { PartPanel, type PartTab } from '../instrument/PartPanel'
@@ -169,6 +183,8 @@ export function InstrumentRoom({
   /* ⚙ Sound — a sheet since 14 Nov 2026, so it starts shut rather than remembered open; see
      SoundPanel */
   const [moreSound, setMoreSound] = useState(false)
+  /** the ⌨ sheet: every key the room answers */
+  const [keysHelp, setKeysHelp] = useState(false)
   const [octave, setOctave] = useState(() => {
     const v = Number(localStorage.getItem(OCT_KEY))
     return Number.isFinite(v) && v >= 1 && v <= 6 ? v : 4
@@ -376,6 +392,7 @@ export function InstrumentRoom({
   /* if it is floating over the page, that IS the visualiser — a second one in here would be two
      pipelines drawing the same sound, and the floating one is the one they asked for */
   const vizFloating = useVizFloating()
+  const vizFromHere = useVizFromKeys()
   const [showViz, setShowViz] = useState(() => {
     const phone = window.matchMedia(PHONE_KEYBOARD).matches
     try {
@@ -514,7 +531,7 @@ export function InstrumentRoom({
    * song with one layer — which is what lets a drum pattern you kept last week be dropped under
    * a bassline you are writing now.
    */
-  const askName = (question: string, offered = '') => {
+  const askName = (question: string) => {
     /**
      * ⚠️ BEFORE THE PROMPT, NOT AFTER IT. window.prompt blocks this thread while the audio clock
      * runs on, so the loop's scheduler stops extending its look-ahead and every note still
@@ -527,7 +544,7 @@ export function InstrumentRoom({
      */
     hushScheduled()
     hush()
-    return window.prompt(question, offered)?.trim() ?? ''
+    return window.prompt(question)?.trim() ?? ''
   }
   /** a yes-or-no, asked the same way, for the same reasons */
   const confirmIt = (question: string) => {
@@ -535,10 +552,19 @@ export function InstrumentRoom({
     hush()
     return window.confirm(question)
   }
-  const keep = (kind: 'song' | 'loop', layerId?: string) => {
-    /* the prompt lets go of everything sounding first — see askName */
-    const name = askName(kind === 'loop' ? 'Name this loop' : 'Name this song')
+  const keepLoop = (layerId: string) => {
+    /* the prompt lets go of everything sounding first — see askName. A song is named in the page
+       instead (NameRow), where nothing has to be let go of */
+    const name = askName('Name this loop')
     if (!name) return
+    const why = keep('loop', name, layerId)
+    if (why === true) return
+    setCapMsg(why)
+    window.setTimeout(() => setCapMsg(null), 9000)
+  }
+  /** true once it is kept, and said at the top of the room. Otherwise why not, for whoever asked to
+      say: a song's is said under the box its name was typed in, which is still open */
+  const keep = (kind: 'song' | 'loop', name: string, layerId?: string): true | string => {
     /**
      * ⚠️ WHICH OF THE THREE, because "Nothing to keep — record something first" was the
      * answer to all of them and is only true for one. A keep can also be refused because the
@@ -547,22 +573,23 @@ export function InstrumentRoom({
      * storage. Same three answers the paint room gives, for the same reason.
      */
     const item = saveToLibrary(kind, toSong(name, loop.bpm, loop.bars, loop.layers, layerId))
+    if (!item)
+      return libraryTrouble() === 'full'
+        ? 'Your library is full — delete something to make room for this.'
+        : libraryTrouble() === 'too-big'
+          ? 'That is too long to keep — try keeping one layer rather than the whole song.'
+          : 'Nothing to keep — record something first.'
     /* a song kept is a song named; one part kept as a loop names nothing about the rest */
-    if (item && kind === 'song') setSongName(item.name)
+    if (kind === 'song') setSongName(item.name)
     setCapMsg(
-      item
-        ? librarySaved()
-          ? `Kept “${item.name}”`
-          : `“${item.name}” is here for now, but this browser is out of room — delete something to keep it for good.`
-        : libraryTrouble() === 'full'
-          ? 'Your library is full — delete something to make room for this.'
-          : libraryTrouble() === 'too-big'
-            ? 'That is too long to keep — try keeping one layer rather than the whole song.'
-            : 'Nothing to keep — record something first.',
+      librarySaved()
+        ? `Kept “${item.name}”`
+        : `“${item.name}” is here for now, but this browser is out of room — delete something to keep it for good.`,
     )
-    window.setTimeout(() => setCapMsg(null), item && librarySaved() ? 4000 : 9000)
+    window.setTimeout(() => setCapMsg(null), librarySaved() ? 4000 : 9000)
     /* the kept song is in 📁 Songs now, beside the list it joined */
-    if (item) setTool('songs')
+    setTool('songs')
+    return true
   }
 
   /**
@@ -840,6 +867,35 @@ export function InstrumentRoom({
   }))
   const hush = hands.hush
   useEffect(() => hands.listen(window, document), [hands])
+  /**
+   * Which canvas window this room is in, for whose Ctrl+Z it is: see keyOwner.ts. In a ref because
+   * the key listener below is bound once.
+   *
+   * ⚠️ THE WATCHER RUNS OFF THE CANVAS TOO, where its answer is never read. A listener that only
+   * exists in a window is one the leak test in InstrumentRoom.keys never counts.
+   */
+  const { paneId } = useContext(InCanvasWindow)
+  const paneRef = useRef(paneId)
+  paneRef.current = paneId
+  useEffect(() => watchHands(), [])
+  /**
+   * ⚠️ EVERY KEY IS A NAMED TAB STOP, AND UNTIL 22 Dec 2026 PRESSING ONE THAT WAY PLAYED NOTHING.
+   * The keys answer pointerdown, and a click made by Enter, Space or a screen reader's press has
+   * no pointerdown in front of it. So "C4, button" was announced and did not work. It goes
+   * through `hands.pointer` like a finger, so chords, Hold and recording treat it as one; leaving
+   * the room or the window losing focus ends it early, as they end any press.
+   */
+  const tapTimer = useRef(0)
+  const tapKey = useCallback(
+    (midi: number) => {
+      window.clearTimeout(tapTimer.current)
+      hands.pointer(TAP_POINTER, null)
+      hands.pointer(TAP_POINTER, midi)
+      tapTimer.current = window.setTimeout(() => hands.pointer(TAP_POINTER, null), TAP_MS)
+    },
+    [hands],
+  )
+  useEffect(() => () => window.clearTimeout(tapTimer.current), [])
 
   /**
    * Computer keyboard.
@@ -903,13 +959,19 @@ export function InstrumentRoom({
       /**
        * ⚠️ CTRL+Z AND ITS REDOS, BEFORE THE MODIFIER RETURN BELOW and allowed to repeat, as undo
        * does everywhere. Not while typing — a field has its own undo — and not while the note
-       * editor is open, whose own listener takes these keys for its notes (see PianoRoll).
+       * editor is open, whose own listener takes these keys for its notes (see PianoRoll). And on
+       * the canvas, not when the hands are in another room's window: that key is left for the room
+       * it belongs to (see keyOwner.ts).
        */
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !typing(e)) {
         const k = e.key.toLowerCase()
         const back = k === 'z' && !e.shiftKey
         const fwd = (k === 'z' && e.shiftKey) || k === 'y'
-        if ((back || fwd) && !document.querySelector('.inst-roll-host')) {
+        if (
+          (back || fwd) &&
+          !document.querySelector('.inst-roll-host') &&
+          handsAreOn(e, paneRef.current)
+        ) {
           e.preventDefault()
           if (back) undo()
           else redo()
@@ -990,6 +1052,8 @@ export function InstrumentRoom({
          committing notes to a context that has gone — the one leak this feature could have,
          and the reason the runner owns a `stop` at all. */
       hands.dispose()
+      /* before the loop stops: a bounce or an export still running must not start it again */
+      leaveRoom()
       stopLoop()
       closeSynth()
     },
@@ -1018,7 +1082,6 @@ export function InstrumentRoom({
         'inst-wrap' + (inCanvas ? ' is-incanvas' : '') + (visualsShown ? ' has-visuals' : '')
       }
     >
-      <AudioHealthStrip />
       {/**
        * ⚠️ THE KEYBOARD IS THE FIRST THING IN THE ROOM, because it is what the room is.
        *
@@ -1161,6 +1224,16 @@ export function InstrumentRoom({
               }
             }}
             onPointerUp={(e) => hands.pointer(e.pointerId, null)}
+            /* a click no pointer made: see tapKey. A finger's or a mouse's click has a count
+               and has already played on the way down. */
+            onClick={(e) => {
+              if (e.detail === 0) tapKey(midi)
+            }}
+            /* a held Enter repeats the click, which would re-strike the note thirty times a
+               second */
+            onKeyDown={(e) => {
+              if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault()
+            }}
             onPointerEnter={(e) => {
               if (e.buttons > 0) hands.pointer(e.pointerId, midi)
             }}
@@ -1304,17 +1377,32 @@ export function InstrumentRoom({
 
           {/* ⚠️ says what is true rather than what to do: the light is the explanation for why
               typing sometimes plays and sometimes does not */}
-          <span
+          {/* ⚠️ AND PRESSING IT SAYS WHICH KEYS — the sheet is about the thing the light is about */}
+          <button
+            type="button"
             className={'inst-keylight' + (keysLive ? ' is-live' : '')}
+            aria-haspopup="dialog"
+            aria-expanded={keysHelp}
+            onClick={(e) => {
+              /* ⚠️ A CLICK GIVES FOCUS BACK TO THE PAGE FIRST, so closing the sheet does not leave it
+                 here, where Space opens the sheet again instead of playing the song. Opened from the
+                 keyboard (no detail on the click), focus comes back as it should. */
+              if (e.detail > 0) e.currentTarget.blur()
+              setKeysHelp((v) => !v)
+            }}
             title={
               keysLive
-                ? 'Your computer keyboard plays notes'
+                ? 'Your computer keyboard plays notes. Press to see every key'
                 : 'Typing is going into a control — click the page to play with the keys again'
             }
           >
             <span aria-hidden>⌨</span>
             <span className="muted">{keysLive ? 'keys play' : 'keys off'}</span>
-          </span>
+            <span className="inst-keylight-ask" aria-hidden>
+              ?
+            </span>
+            <span className="sr-only">, show the keyboard shortcuts</span>
+          </button>
 
           {/**
            * ⚠️ THE REST OF THE SOUND, ONE PRESS AWAY — Evan, 10 Nov 2026: "keep common ones up
@@ -1505,6 +1593,13 @@ export function InstrumentRoom({
           hush,
         }}
       />
+      {keysHelp && (
+        <KeysHelp
+          says={(i) => (inst === 'drums' ? drumName(noteAt(i)) : noteLabel(noteAt(i), spell))}
+          lit={(i) => held.includes(noteAt(i))}
+          onClose={() => setKeysHelp(false)}
+        />
+      )}
       {call.inCall ? (
         <div className="inst-row inst-jam">
           <button
@@ -1577,9 +1672,8 @@ export function InstrumentRoom({
           setTool={setTool}
           loop={loop}
           setEditing={setEditing}
-          keep={keep}
+          keepSong={(name) => keep('song', name)}
           username={username}
-          askName={askName}
           confirmIt={confirmIt}
           beats={
             <BackingPanel
@@ -1593,6 +1687,12 @@ export function InstrumentRoom({
           showLyrics={() => showLyrics()}
         />
       </div>
+      {/* ⚠️ UNDER THE SONG, WHERE 🎚 MIX IS, AND NEVER OVER THE KEYS (22 Dec 2026). It was the first
+          thing in the room and it comes and goes with the sound, so a loud bar slid the whole
+          keyboard down under the hands playing it. */}
+      <AudioHealthStrip
+        parts={loop.playing && loop.layers.some((l) => !l.muted && (l.gain ?? 1) > 0)}
+      />
       {/* what is new, until it is closed: under the keys, never above the keyboard, which is the
           first thing in the room on purpose (see the note on .inst-keys) — and under the song
           too since OPEN-DECISIONS §30e (Evan, 4 Dec 2026). Between the play bar and the song it
@@ -1664,8 +1764,10 @@ export function InstrumentRoom({
       </p>
       {/* ⚠️ ONLY WHEN THE ROOM'S OWN VISUALS ARE NOT SHOWING. This predates the theatre below,
           and told everybody to go to another tab for what was already on the screen; it still
-          helps whoever hid them, popped them out or is on the canvas. */}
-      {!visualsShown && (
+          helps whoever hid them or is on the canvas. Not whoever popped them out of here: that
+          window opens on what the panel was watching, its own Sound tab is where to change it, and
+          the Visualiser's page has nothing to pick while it is out. */}
+      {!visualsShown && !vizFromHere && (
         <p className="muted inst-note">
           Open the <strong>🌈 Visualiser</strong> and pick <strong>Instrument</strong> to watch
           yourself play.
@@ -1708,7 +1810,7 @@ export function InstrumentRoom({
             <button
               type="button"
               className="btn btn-ghost inst-theatre-toggle"
-              onClick={() => vizFloat.open()}
+              onClick={() => vizFloat.open(true)}
               title="Float it over the page, so it follows you off this one"
             >
               ⧉ Pop out
@@ -1799,7 +1901,7 @@ export function InstrumentRoom({
               close={() => setPart(null)}
               held={held}
               theirs={l.from ? (jamNames[l.from] ?? '') : null}
-              onKeep={(id) => keep('loop', id)}
+              onKeep={keepLoop}
               words={(id) => showLyrics(undefined, id)}
             />
           )

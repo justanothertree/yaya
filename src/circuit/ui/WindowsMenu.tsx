@@ -92,12 +92,18 @@ export function WindowsMenu({
        * single button opens a single list: every window you could add, with a switch for on/off,
        * and — for whichever are already open — whether it's front, behind, or minimized, click
        * to jump to it.
+       *
+       * ⚠️ IT SAYS WHAT IT OPENS: A DIALOG. The button said `aria-haspopup="menu"` while the panel
+       * is `role="dialog"` with a filter box in it, and its rows said `menuitem` with no menu
+       * round them — so a screen reader was promised arrow keys that nothing here answers. The
+       * rows are plain buttons now, read by what they show. The switch was a `menuitemcheckbox`
+       * whose name already says what pressing does (Add / Remove), so it is a button too.
        */}
       <button
         ref={winMenuBtnRef}
         className="btn"
         aria-expanded={winMenuOpen}
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         onClick={() => setWinMenuOpen((v) => !v)}
         title="Add, remove, or switch between windows"
       >
@@ -138,7 +144,6 @@ export function WindowsMenu({
                       <div key={w.id} className="winlauncher-row">
                         <button
                           className="winlauncher-row-main"
-                          role="menuitem"
                           disabled={!!w.disabled}
                           onClick={() => (isOpen ? onTab(w.id) : onToggleWindow?.(w.id))}
                           title={
@@ -172,8 +177,6 @@ export function WindowsMenu({
                         {!w.disabled && onToggleWindow && (
                           <button
                             className="winlauncher-row-switch"
-                            role="menuitemcheckbox"
-                            aria-checked={pinned}
                             aria-label={pinned ? `Remove ${w.title}` : `Add ${w.title}`}
                             title={pinned ? `Remove ${w.title}` : `Add ${w.title}`}
                             onClick={() => onToggleWindow(w.id)}

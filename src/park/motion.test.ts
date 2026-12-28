@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   aloft,
+  ASPECT,
   DODGE,
+  driven,
   HOP,
   overHead,
   PARK_TALL,
@@ -10,9 +12,10 @@ import {
   stepDodge,
   type Striker,
 } from './strike'
-import { restingWalker } from './walk'
-import type { Attack } from '../pets/attack'
-import { canSee, inWall, slideAround, SOLID, wallOf } from './solid'
+import { PARK, restingWalker, type Spot } from './walk'
+import { POUNCE, shaped, type Attack } from '../pets/attack'
+import { canSee, carried, clearOf, inWall, slideAround, SOLID, wallOf, type Wall } from './solid'
+import { blankZone, brushZone, ZONE, zoneWalls } from './zone'
 
 /**
  * Jumping, dodging and bumping into things.
@@ -322,6 +325,424 @@ describe('walking into a wall', () => {
     ]
     const got = slideAround({ x: 0.2, y: 0.2 }, { x: 0.55, y: 0.5 }, pile)
     expect(inWall(got, pile)).toBeNull()
+  })
+})
+
+/**
+ * A no-walk zone somebody painted, as the park is handed it.
+ *
+ * ⚠️ BUILT THE WAY A MAP IS, NOT FROM BOXES TYPED IN HERE. Every wall test above uses one slab
+ * or three that overlap, and none of them is the shape that broke: zoneWalls turns paint into
+ * boxes that TOUCH, and it was the touching that trapped a creature (live playtest on build
+ * 177d306, 22 Dec 2026). So the paint goes on with the brush and the boxes come out of zoneWalls.
+ */
+const paintedMap = () => {
+  const cells = blankZone()
+  /* a pond, a second dab run into the side of it, and a hedge dragged across the corner */
+  brushZone(cells, 0.5, 0.5, 0.05, true)
+  brushZone(cells, 0.56, 0.54, 0.04, true)
+  for (let i = 0; i <= 24; i++) brushZone(cells, 0.3 + i * 0.006, 0.32 + i * 0.003, 0.012, true)
+  return { cells, walls: zoneWalls(cells) }
+}
+
+/**
+ * Is there paint all round this spot?
+ *
+ * ⚠️ ASKED OF THE GRID, NEVER OF THE BOXES. The boxes are what slideAround and clearOf work
+ * from, so asking them whether a creature got out is asking the code whether it agrees with
+ * itself. The cells are what somebody painted. A spot on the line between two cells is in the
+ * paint only if both are painted, which is why it looks a hair to either side.
+ */
+const inPaint = (cells: Uint8Array, s: Spot) => {
+  const cell = (gx: number, gy: number) =>
+    gx >= 0 && gx < ZONE.w && gy >= 0 && gy < ZONE.h && cells[gy * ZONE.w + gx] === 1
+  const sides = (v: number) => [Math.floor(v - 1e-6), Math.floor(v + 1e-6)]
+  return sides(s.x * ZONE.w).every((gx) => sides(s.y * ZONE.h).every((gy) => cell(gx, gy)))
+}
+
+/** a small step, far smaller than a cell, so nothing can be stepped over */
+const STEP = 0.0006
+const WAYS: Array<[number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+]
+/** hold one direction for a while, and say where each step ended */
+const hold = (
+  from: Spot,
+  [dx, dy]: [number, number],
+  walls: Wall[],
+  each?: (at: Spot, to: Spot, got: Spot) => void,
+  steps = 600,
+) => {
+  let at = from
+  for (let i = 0; i < steps; i++) {
+    const to = { x: at.x + dx * STEP, y: at.y + dy * STEP }
+    const got = slideAround(at, to, walls)
+    each?.(at, to, got)
+    at = got
+  }
+  return at
+}
+
+describe('a painted no-walk zone', () => {
+  const { cells, walls } = paintedMap()
+
+  /* the fixture has to be the shape that broke: many boxes, and paint under the middle of each */
+  it('is many boxes that touch', () => {
+    expect(walls.length).toBeGreaterThan(10)
+    for (const w of walls)
+      expect(inPaint(cells, { x: (w.x0 + w.x1) / 2, y: (w.y0 + w.y1) / 2 })).toBe(true)
+  })
+
+  /**
+   * ⚠️ THE ONE THAT WAS REPORTED AS THE MOVEMENT KEYS BEING BROKEN. A start point inside a zone
+   * left a creature that could jump and swing and not walk, because the nearest way out of each
+   * box was into the box beside it. Whichever box and whichever key, a few hundred steps is
+   * further than the whole zone is wide, so it has to end on open ground.
+   */
+  it('can be walked out of, from the middle of any part of it, whichever way you go', () => {
+    for (const w of walls) {
+      const mid = { x: (w.x0 + w.x1) / 2, y: (w.y0 + w.y1) / 2 }
+      for (const way of WAYS) {
+        const end = hold(mid, way, walls)
+        expect(inPaint(cells, end), `${w.name} going ${way}`).toBe(false)
+        expect(inWall(end, walls), `${w.name} going ${way}`).toBeNull()
+      }
+    }
+  })
+
+  /**
+   * ⚠️ AND FROM THE CORNERS OF THE CELLS, WHICH IS WHERE THE BOXES MEET. A spot exactly on the
+   * join of two boxes is strictly inside neither, so a rule that only asks "which box am I in"
+   * calls it open ground and goes back to stopping it at the next box along. Zone edges fall on
+   * the grid and so does 0.5, so this is where a creature in the middle of a map starts.
+   */
+  it('and from a spot exactly on the grid inside it', () => {
+    let asked = 0
+    for (let gy = 0; gy < ZONE.h; gy += 2)
+      for (let gx = 0; gx < ZONE.w; gx += 2) {
+        const from = { x: gx / ZONE.w, y: gy / ZONE.h }
+        if (!inPaint(cells, from)) continue
+        asked++
+        for (const way of WAYS)
+          expect(inPaint(cells, hold(from, way, walls)), `${gx},${gy} going ${way}`).toBe(false)
+      }
+    expect(asked).toBeGreaterThan(50)
+  })
+
+  /**
+   * ⚠️ AND WALKED, NOT THROWN. The rule being kept is that nobody is moved somewhere they did
+   * not ask to go, so while there is paint under you each step lands exactly where it was aimed.
+   */
+  it('and every step of the way out is the step that was asked for', () => {
+    for (const w of walls) {
+      const mid = { x: (w.x0 + w.x1) / 2, y: (w.y0 + w.y1) / 2 }
+      for (const way of WAYS)
+        hold(mid, way, walls, (at, to, got) => {
+          if (inPaint(cells, at)) expect(got).toEqual(to)
+        })
+    }
+  })
+
+  /**
+   * ⚠️ FROM OUTSIDE IT IS STILL A WALL, ON EVERY LINE YOU CAN COME IN ON. Letting a buried
+   * creature walk must not open the zone to one that is not. Both kinds of line are walked: down
+   * the middle of each column and row of cells, and exactly along the lines between them. The
+   * second kind is where the boxes meet, and a spot exactly on a join is inside neither box.
+   */
+  it('still stops you from outside, along every line across it', () => {
+    let lines = 0
+    let reached = 0
+    const walk = (from: Spot, way: [number, number]) => {
+      lines++
+      let met = false
+      hold(from, way, walls, (_at, to, got) => {
+        expect(inPaint(cells, got), `from ${from.x},${from.y} going ${way}`).toBe(false)
+        if (inPaint(cells, to)) met = true
+      })
+      if (met) reached++
+    }
+    for (const half of [0, 0.5]) {
+      /* the zone lies between 0.27 and 0.62 both ways, so each walk starts on open ground */
+      for (let gx = 52; gx <= 120; gx++) {
+        walk({ x: (gx + half) / ZONE.w, y: 0.2603 }, [0, 1])
+        walk({ x: (gx + half) / ZONE.w, y: 0.6203 }, [0, -1])
+      }
+      for (let gy = 34; gy <= 74; gy++) {
+        walk({ x: 0.2703, y: (gy + half) / ZONE.h }, [1, 0])
+        walk({ x: 0.6303, y: (gy + half) / ZONE.h }, [-1, 0])
+      }
+    }
+    /* and most of those lines do run into paint, or this walked past the zone and proved nothing */
+    expect(reached).toBeGreaterThan(lines / 2)
+  })
+
+  it('and walking at the pond ends up against it, not short of it and not in it', () => {
+    /* the pond is a dab 0.05 wide at 0.5, so its near edge is at 0.45, give or take a cell */
+    const end = hold({ x: 0.2703, y: 60.5 / ZONE.h }, [1, 0], walls)
+    expect(end.x).toBeGreaterThan(0.45 - 2 / ZONE.w)
+    expect(end.x).toBeLessThan(0.45 + 1 / ZONE.w)
+  })
+})
+
+describe('putting somebody down beside a zone rather than in it', () => {
+  /* one unit across the world is this many times one unit down it, as drawn — see zone.test.ts */
+  const across = (PARK.across * ASPECT) / PARK.down
+  /** how far apart two spots LOOK, in cells — which are square on screen, so this is a distance */
+  const cellsApart = (a: Spot, b: Spot) => Math.hypot((a.x - b.x) * ZONE.w, (a.y - b.y) * ZONE.h)
+
+  it('leaves a spot on open ground exactly where it was', () => {
+    const { walls } = paintedMap()
+    const open = { x: 0.2, y: 0.8 }
+    expect(clearOf(open, walls, across)).toEqual(open)
+    expect(clearOf(open, [], across)).toEqual(open)
+  })
+
+  it('finds open ground from the middle of any part of a painted zone', () => {
+    const { cells, walls } = paintedMap()
+    for (const w of walls) {
+      const got = clearOf({ x: (w.x0 + w.x1) / 2, y: (w.y0 + w.y1) / 2 }, walls, across)
+      expect(inPaint(cells, got), w.name).toBe(false)
+      expect(inWall(got, walls), w.name).toBeNull()
+    }
+  })
+
+  /**
+   * ⚠️ NEAREST IS MEASURED AGAINST WALKING, WHICH SHARES NOTHING WITH HOW IT IS FOUND. From any
+   * spot in the paint, march straight out each of the four ways and count how far it is to open
+   * ground. Whatever clearOf answers cannot be further than the shortest of those, apart from
+   * the skin it leaves between you and the edge.
+   */
+  it('and no straight walk out of the paint is shorter than where it puts you', () => {
+    const { cells, walls } = paintedMap()
+    for (const w of walls) {
+      const from = { x: (w.x0 + w.x1) / 2, y: (w.y0 + w.y1) / 2 }
+      let shortest = Infinity
+      for (const [dx, dy] of WAYS) {
+        let at = from
+        while (inPaint(cells, at)) at = { x: at.x + dx * STEP, y: at.y + dy * STEP }
+        shortest = Math.min(shortest, cellsApart(from, at))
+      }
+      const got = clearOf(from, walls, across)
+      expect(cellsApart(from, got), w.name).toBeLessThan(shortest + 0.5)
+    }
+  })
+
+  /**
+   * ⚠️ A ROUND DAB, BECAUSE ITS EDGE IS KNOWN WITHOUT ASKING ANYTHING. The brush paints a circle
+   * 9.6 cells in radius, so from a spot `off` cells from its middle open ground is that much
+   * nearer in one direction, and the answer has to be about that far away: not across the dab.
+   */
+  it('goes out by the near side of a round dab', () => {
+    const cells = blankZone()
+    brushZone(cells, 0.5, 0.5, 0.05, true)
+    const walls = zoneWalls(cells)
+    const radius = 0.05 * ZONE.w
+    for (const off of [0, 3, 6]) {
+      for (let turn = 0; turn < 8; turn++) {
+        const a = (turn / 8) * Math.PI * 2
+        const from = {
+          x: 0.5 + (Math.cos(a) * off) / ZONE.w,
+          y: 0.5 + (Math.sin(a) * off) / ZONE.h,
+        }
+        const got = clearOf(from, walls, across)
+        expect(inPaint(cells, got)).toBe(false)
+        expect(cellsApart(from, got)).toBeLessThan(radius - off + 1.5)
+      }
+    }
+  })
+
+  /**
+   * ⚠️ THE WORLD IS NOT SQUARE, SO NEAREST HAS TO BE NEAREST TO LOOK AT. A block of paint twenty
+   * cells each way is square on screen. From a spot three and a half cells under its top and
+   * four and a half in from its left side, the top is nearer. In plain world units it is the
+   * other way round, because a unit down is a shorter distance than a unit across.
+   */
+  it('and by the side that is nearer to look at, not nearer in world units', () => {
+    const cells = blankZone()
+    for (let gy = 50; gy < 70; gy++) for (let gx = 80; gx < 100; gx++) cells[gy * ZONE.w + gx] = 1
+    const walls = zoneWalls(cells)
+    const from = { x: 84.5 / ZONE.w, y: 53.5 / ZONE.h }
+    const got = clearOf(from, walls, across)
+    expect(inPaint(cells, got)).toBe(false)
+    expect(got.y).toBeLessThan(50 / ZONE.h)
+    expect(got.x).toBeCloseTo(from.x, 10)
+  })
+
+  it('stays inside the room it is given, even when the near way out is past its edge', () => {
+    const cells = blankZone()
+    for (let gy = 40; gy <= 60; gy++) for (let gx = 8; gx <= 30; gx++) cells[gy * ZONE.w + gx] = 1
+    const walls = zoneWalls(cells)
+    const room = { x0: 0.06, y0: 0.06, x1: 0.94, y1: 0.94 }
+    /* four and a half cells from the left edge of the paint, which is outside the room */
+    const from = { x: 12.5 / ZONE.w, y: 50.5 / ZONE.h }
+    const free = clearOf(from, walls, across)
+    expect(free.x).toBeLessThan(room.x0)
+    const got = clearOf(from, walls, across, room)
+    expect(inPaint(cells, got)).toBe(false)
+    expect(got.x).toBeGreaterThanOrEqual(room.x0)
+    expect(got.x).toBeLessThanOrEqual(room.x1)
+    expect(got.y).toBeGreaterThanOrEqual(room.y0)
+    expect(got.y).toBeLessThanOrEqual(room.y1)
+  })
+
+  /* nowhere to go is an answer too: the spot comes back, and slideAround lets it walk */
+  it('and gives the spot back when the whole map is paint', () => {
+    const cells = blankZone().fill(1)
+    const walls = zoneWalls(cells)
+    const from = { x: 0.5, y: 0.5 }
+    expect(clearOf(from, walls, across, { x0: 0.06, y0: 0.06, x1: 0.94, y1: 0.94 })).toEqual(from)
+  })
+})
+
+/**
+ * The two things that move a creature without walking it, put against a wall.
+ *
+ * ⚠️ BECAUSE "A WALL STOPS YOU" WAS ONLY EVER ASKED ABOUT A WALK. A roll and a swing that carries
+ * its owner both shift a creature a little each frame, through nothing but the edge of the park.
+ * What kept them out of a hedge was the next frame's walk pushing the creature back, and that push
+ * is exactly what slideAround stopped doing so that a creature buried in a painted zone could walk
+ * out. One roll at any wall then went into it and the walk carried it out of the far side.
+ *
+ * ⚠️ THE REAL ROLL AND THE REAL LUNGE, taken a frame at a time the way the room takes them: the
+ * mover says where it would like you, `carried` says where you got. ParkRoom.play.test.tsx asks
+ * the same thing of the room itself, with the keys.
+ */
+describe('a roll or a lunge at a wall', () => {
+  /** a hedge somebody stamped: one box, its near face at FACE for anybody coming from the left */
+  const FACE = 0.55
+  const hedge = [wallOf(FACE, 0.3, 0.75, 0.7, 'hedge', 1)]
+  const RIGHT = { x: 1, y: 0 }
+  const FRAMES = [1 / 60, 1 / 120, 1 / 20]
+  /* from a hair off the face, from where a walk leaves you resting, and from further back */
+  const GAPS = [0.00001, 0.0015, 0.004, 0.01, 0.02]
+
+  /** a roll, one frame at a time, and every frame of it */
+  const roll = (from: Spot, walls: Wall[], aim = RIGHT, dt = 1 / 60) => {
+    let s = stepDodge(standing(from), true, aim, dt).s
+    const seen: Striker[] = []
+    for (let i = 0; i < 400 && s.dodge > 0; i++) {
+      s = carried(s, stepDodge(s, false, aim, dt).s, walls)
+      seen.push(s)
+    }
+    return seen
+  }
+  const last = <T>(all: T[]) => all[all.length - 1]
+
+  /* the control: this roll is long enough to reach the hedge from every one of those gaps */
+  it('would reach the wall, with nothing in the way', () => {
+    for (const dt of FRAMES)
+      for (const gap of GAPS)
+        expect(last(roll({ x: FACE - gap, y: 0.5 }, [], RIGHT, dt)).x).toBeGreaterThan(FACE + 0.001)
+  })
+
+  it('never ends a frame inside a hedge, or past its face', () => {
+    for (const dt of FRAMES)
+      for (const gap of GAPS)
+        for (const s of roll({ x: FACE - gap, y: 0.5 }, hedge, RIGHT, dt)) {
+          expect(inWall(s, hedge), `gap ${gap} at ${dt}`).toBeNull()
+          expect(s.x, `gap ${gap} at ${dt}`).toBeLessThanOrEqual(FACE)
+        }
+  })
+
+  /**
+   * ⚠️ STOPPED IS NOT FROZEN. The wall takes the roll's ground away and nothing else: it lasts
+   * as long as a roll lasts and then it has to be paid for, like any other. A roll that the wall
+   * held open would be a creature nothing can hit for as long as it leans on a hedge.
+   */
+  it('and is still a roll: it lasts as long, and is over when a roll is over', () => {
+    for (const dt of FRAMES) {
+      const open = roll({ x: 0.2, y: 0.5 }, hedge, RIGHT, dt)
+      const stopped = roll({ x: FACE - 0.0015, y: 0.5 }, hedge, RIGHT, dt)
+      expect(stopped.length).toBe(open.length)
+      expect(stopped.length * dt).toBeLessThan(DODGE.time + dt)
+      expect(last(stopped).dodge).toBe(0)
+      expect(last(stopped).dodgeRest).toBe(DODGE.rest)
+    }
+  })
+
+  /* one axis at a time, the same as a walk: what the wall does not block still goes */
+  it('and slides along the hedge it cannot go through', () => {
+    const aim = { x: Math.SQRT1_2, y: Math.SQRT1_2 }
+    const from = { x: FACE - 0.0015, y: 0.4 }
+    const free = last(roll(from, [], aim))
+    const held = last(roll(from, hedge, aim))
+    expect(held.x).toBeLessThanOrEqual(FACE)
+    expect(free.y - from.y).toBeGreaterThan(0.01)
+    expect(held.y).toBeCloseTo(free.y, 10)
+  })
+
+  it('and well away from any wall it is the roll it always was', () => {
+    for (const dt of FRAMES)
+      expect(roll({ x: 0.2, y: 0.5 }, hedge, RIGHT, dt)).toEqual(
+        roll({ x: 0.2, y: 0.5 }, [], RIGHT, dt),
+      )
+  })
+
+  /**
+   * ⚠️ AND AT PAINT, WHICH IS MANY BOXES AND NOT ONE. Along the middle of every row of cells the
+   * pond lies across and along every line between two rows, from two cells short of where the
+   * pond starts on that line, found by walking the cells rather than by asking the boxes.
+   */
+  it('never ends a frame on a painted zone', () => {
+    const { cells, walls } = paintedMap()
+    let rolls = 0
+    let reached = 0
+    for (const half of [0, 0.5])
+      for (let gy = 52; gy <= 68; gy++) {
+        const y = (gy + half) / ZONE.h
+        let x = 0.36
+        while (!inPaint(cells, { x: x + 2 / ZONE.w, y }) && x < 0.5) x += 0.25 / ZONE.w
+        const from = { x, y }
+        expect(inPaint(cells, from)).toBe(false)
+        rolls++
+        if (inPaint(cells, last(roll(from, [], RIGHT)))) reached++
+        for (const s of roll(from, walls, RIGHT)) expect(inPaint(cells, s), `row ${gy}`).toBe(false)
+      }
+    /* and most of those rolls would have ended on the paint, or this proved nothing */
+    expect(reached).toBeGreaterThan(rolls / 2)
+  })
+
+  /**
+   * ⚠️ FROM INSIDE, THE ROLL IS THE ROLL THAT WAS ASKED FOR. The half of the rule that frees a
+   * buried creature holds for these two as it does for a walk: nothing pops it to an edge, and
+   * nothing refuses it.
+   */
+  it('and from inside one it goes exactly where it was aimed', () => {
+    const { walls } = paintedMap()
+    for (const w of walls) {
+      const mid = { x: (w.x0 + w.x1) / 2, y: (w.y0 + w.y1) / 2 }
+      expect(roll(mid, walls), w.name).toEqual(roll(mid, [], RIGHT))
+    }
+  })
+
+  /** a creature whose swing carries it, thrown to the right, and every frame of that swing */
+  const lunge = (from: Spot, walls: Wall[], dt = 1 / 60) => {
+    const move = shaped(POUNCE, 'lunge')
+    let s = standing({ ...from, aim: RIGHT, swing: move.span })
+    const seen: Striker[] = []
+    for (let left = move.span; left > 0; left -= dt) {
+      const now = { ...s, swing: left }
+      s = carried(now, driven(now, move, dt), walls)
+      seen.push(s)
+    }
+    return seen
+  }
+
+  it('a lunge carries you, with nothing in the way', () => {
+    for (const dt of FRAMES)
+      expect(last(lunge({ x: FACE - 0.0015, y: 0.5 }, [], dt)).x).toBeGreaterThan(FACE + 0.005)
+  })
+
+  it('and never into a hedge, or past its face', () => {
+    for (const dt of FRAMES)
+      for (const gap of [0.00001, 0.0015, 0.004])
+        for (const s of lunge({ x: FACE - gap, y: 0.5 }, hedge, dt)) {
+          expect(inWall(s, hedge), `gap ${gap} at ${dt}`).toBeNull()
+          expect(s.x, `gap ${gap} at ${dt}`).toBeLessThanOrEqual(FACE)
+        }
   })
 })
 

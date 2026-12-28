@@ -16,7 +16,7 @@
  * headless Chromium, the recheck's probe): Music, Kaleido, Rain and Strut draw into the other of
  * two textures each time, and Ferro's noise counter ticks in a uniform no still pass reads. The
  * sixth is Light, whose engine gathers 24 more samples of the same converging picture on every
- * still frame: known, kept, and in OPEN-DECISIONS 39. A device-level test would need a rule for
+ * still frame: known, kept, and in OPEN-DECISIONS 81. A device-level test would need a rule for
  * each of those, and the same rules would let a real drift through.
  *
  * Neither the clock nor Math.random is held still: a toy that hands its engine the time of day

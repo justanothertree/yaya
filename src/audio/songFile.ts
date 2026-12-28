@@ -38,7 +38,7 @@ import { tidyLyrics } from './lyricLines'
 const MAX_LAYERS = 12
 const MAX_EVENTS_PER_LAYER = 2000
 const MAX_EVENTS_TOTAL = 6000
-const MAX_NAME = 60
+export const MAX_NAME = 60
 /**
  * As long a song as the looper will play, and as loud as its fader will go.
  *
