@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   healthOn,
   labOn,
   readHealth,
   resetHealth,
   scanCoverage,
+  SQUASH_FOR_MS,
   startHealth,
   stopHealth,
   type AudioHealth,
@@ -29,8 +30,10 @@ import { noteOff, noteOn, outputTap } from '../audio/synth'
  * with peak pinned near 1; dropouts show as `late` rising with peak nowhere near it. Both were
  * zero on the machine this was written on while the fault was audible on a phone, which is
  * precisely why it has to run on the phone.
+ *
+ * `parts`: the song is playing something with a fader, so there is a part to pull down.
  */
-export function AudioHealthStrip() {
+export function AudioHealthStrip({ parts = false }: { parts?: boolean } = {}) {
   const [rec, setRec] = useState(false)
   const [ticks, setTicks] = useState('')
   const lab = labOn()
@@ -43,6 +46,9 @@ export function AudioHealthStrip() {
     }
   })()
   const [h, setH] = useState<AudioHealth | null>(null)
+  /* the sentence outlives the squash by SQUASH_FOR_MS, so what it is about has to as well */
+  const partsUntil = useRef(-Infinity)
+  if (parts) partsUntil.current = performance.now() + SQUASH_FOR_MS
   useEffect(() => {
     if (!healthOn()) return
     let alive = true
@@ -97,6 +103,11 @@ export function AudioHealthStrip() {
   /* ⚠️ `squashed` AND NOT `worst`, which is latched: this is advice about the mix, so it goes once
      the mix has been turned down, or has stopped */
   if (onlyLoud && !h.squashed) return null
+  /* ⚠️ AND ONLY WHILE THERE IS A PART TO PULL DOWN (22 Dec 2026). Four notes struck together on Keys
+     is enough for the limiter to take 5dB, so an ordinary chord over an empty song was told to pull
+     down a part it did not have. "Your keys" in Mix is no answer to it either: that volume comes
+     after the limiter, so it makes the squashed sound quieter and leaves it squashed. */
+  if (onlyLoud && performance.now() >= partsUntil.current) return null
   if (onlyLoud)
     return (
       <p className="muted inst-health-soft">

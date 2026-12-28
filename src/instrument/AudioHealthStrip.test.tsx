@@ -21,6 +21,7 @@ const clean: AudioHealth = {
   voices: 0,
   droppedTotal: 0,
   clippedTotal: 0,
+  clippedHeard: 0,
   peakMax: 0.6,
   driftMs: 0,
   preMax: 0.6,
@@ -33,9 +34,11 @@ let now: AudioHealth = clean
 vi.mock('../audio/audioHealth', () => ({
   healthOn: () => true,
   labOn: () => false,
-  readHealth: () => now,
+  /* a new reading each time, as the meter gives */
+  readHealth: () => ({ ...now }),
   resetHealth: () => {},
   scanCoverage: () => 0.85,
+  SQUASH_FOR_MS: 8000,
   startHealth: async () => true,
   stopHealth: () => {},
 }))
@@ -52,12 +55,28 @@ afterEach(() => {
 
 it('says the mix is squashed while it is, and stops saying so once it is not', async () => {
   now = { ...clean, worst: 'LIMITING', reductionWorst: -6, squashed: true }
-  render(<AudioHealthStrip />)
+  render(<AudioHealthStrip parts />)
   await second()
   expect(document.body.textContent).toContain('pull a part down')
   /* turned down: the total still remembers, and the room has nothing left to say */
   now = { ...now, squashed: false }
   await second()
+  expect(document.body.textContent).toBe('')
+})
+
+it('does not send somebody playing on their own to a part they have not got', async () => {
+  now = { ...clean, worst: 'LIMITING', reductionWorst: -4, squashed: true }
+  const { rerender } = render(<AudioHealthStrip />)
+  await second()
+  expect(document.body.textContent).toBe('')
+  /* the song starts, and then it is a part that can come down */
+  rerender(<AudioHealthStrip parts />)
+  expect(document.body.textContent).toContain('pull a part down')
+  /* stopped: what is on screen is still about the song, for as long as the sentence outlives it */
+  rerender(<AudioHealthStrip />)
+  await second()
+  expect(document.body.textContent).toContain('pull a part down')
+  await act(async () => void (await vi.advanceTimersByTimeAsync(8000)))
   expect(document.body.textContent).toBe('')
 })
 

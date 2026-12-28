@@ -102,6 +102,7 @@ import { useBacking } from '../instrument/useBacking'
 import { BackingPanel } from '../instrument/BackingPanel'
 import { SongControls } from '../instrument/SongControls'
 import { SongTools, type Tool } from '../instrument/SongTools'
+import { KeysHelp } from '../instrument/KeysHelp'
 import { SoundPanel } from '../instrument/SoundPanel'
 import { openEditor } from '../instrument/openEditor'
 import { PartPanel, type PartTab } from '../instrument/PartPanel'
@@ -170,6 +171,8 @@ export function InstrumentRoom({
   /* ⚙ Sound — a sheet since 14 Nov 2026, so it starts shut rather than remembered open; see
      SoundPanel */
   const [moreSound, setMoreSound] = useState(false)
+  /** the ⌨ sheet: every key the room answers */
+  const [keysHelp, setKeysHelp] = useState(false)
   const [octave, setOctave] = useState(() => {
     const v = Number(localStorage.getItem(OCT_KEY))
     return Number.isFinite(v) && v >= 1 && v <= 6 ? v : 4
@@ -1021,7 +1024,6 @@ export function InstrumentRoom({
         'inst-wrap' + (inCanvas ? ' is-incanvas' : '') + (visualsShown ? ' has-visuals' : '')
       }
     >
-      <AudioHealthStrip />
       {/**
        * ⚠️ THE KEYBOARD IS THE FIRST THING IN THE ROOM, because it is what the room is.
        *
@@ -1307,17 +1309,32 @@ export function InstrumentRoom({
 
           {/* ⚠️ says what is true rather than what to do: the light is the explanation for why
               typing sometimes plays and sometimes does not */}
-          <span
+          {/* ⚠️ AND PRESSING IT SAYS WHICH KEYS — the sheet is about the thing the light is about */}
+          <button
+            type="button"
             className={'inst-keylight' + (keysLive ? ' is-live' : '')}
+            aria-haspopup="dialog"
+            aria-expanded={keysHelp}
+            onClick={(e) => {
+              /* ⚠️ A CLICK GIVES FOCUS BACK TO THE PAGE FIRST, so closing the sheet does not leave it
+                 here, where Space opens the sheet again instead of playing the song. Opened from the
+                 keyboard (no detail on the click), focus comes back as it should. */
+              if (e.detail > 0) e.currentTarget.blur()
+              setKeysHelp((v) => !v)
+            }}
             title={
               keysLive
-                ? 'Your computer keyboard plays notes'
+                ? 'Your computer keyboard plays notes. Press to see every key'
                 : 'Typing is going into a control — click the page to play with the keys again'
             }
           >
             <span aria-hidden>⌨</span>
             <span className="muted">{keysLive ? 'keys play' : 'keys off'}</span>
-          </span>
+            <span className="inst-keylight-ask" aria-hidden>
+              ?
+            </span>
+            <span className="sr-only">, show the keyboard shortcuts</span>
+          </button>
 
           {/**
            * ⚠️ THE REST OF THE SOUND, ONE PRESS AWAY — Evan, 10 Nov 2026: "keep common ones up
@@ -1508,6 +1525,13 @@ export function InstrumentRoom({
           hush,
         }}
       />
+      {keysHelp && (
+        <KeysHelp
+          says={(i) => (inst === 'drums' ? drumName(noteAt(i)) : noteLabel(noteAt(i), spell))}
+          lit={(i) => held.includes(noteAt(i))}
+          onClose={() => setKeysHelp(false)}
+        />
+      )}
       {call.inCall ? (
         <div className="inst-row inst-jam">
           <button
@@ -1596,6 +1620,12 @@ export function InstrumentRoom({
           showLyrics={() => showLyrics()}
         />
       </div>
+      {/* ⚠️ UNDER THE SONG, WHERE 🎚 MIX IS, AND NEVER OVER THE KEYS (22 Dec 2026). It was the first
+          thing in the room and it comes and goes with the sound, so a loud bar slid the whole
+          keyboard down under the hands playing it. */}
+      <AudioHealthStrip
+        parts={loop.playing && loop.layers.some((l) => !l.muted && (l.gain ?? 1) > 0)}
+      />
       {/* what is new, until it is closed: under the keys, never above the keyboard, which is the
           first thing in the room on purpose (see the note on .inst-keys) — and under the song
           too since OPEN-DECISIONS §30e (Evan, 4 Dec 2026). Between the play bar and the song it
