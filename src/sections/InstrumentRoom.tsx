@@ -45,7 +45,7 @@ import { remember } from '../audio/capture'
 import { sharedCtx } from '../audio/context'
 import { InstrumentScope } from '../audio/InstrumentScope'
 import { lazyRetry } from '../lazyRetry'
-import { useVizFloating, vizFloat } from '../audio/floatingViz'
+import { useVizFloating, useVizFromKeys, vizFloat } from '../audio/floatingViz'
 
 /**
  * ⚠️ THE REAL VISUALISER, not a second one.
@@ -61,8 +61,9 @@ import { useVizFloating, vizFloat } from '../audio/floatingViz'
  * because they ARE the same controls: it reads and writes the same localStorage keys, so a look
  * tuned in either place is the look in both.
  *
- * ⚠️ Its source already defaults to "all", which mixes every live tap — so what you play
- * reaches it with no wiring, and a call or a backing track you had going still does too.
+ * ⚠️ EXCEPT WHAT IT WATCHES, which here is the Instrument unless you pick something else in 🔊
+ * Sound, and is remembered apart from the page's choice (SRC_KEYS_KEY in AudioVisualizer). It
+ * was All, shared with the page, so a source picked there was the one watched here.
  *
  * ⚠️ LAZY, and the toggle is remembered. It is a real chunk, and somebody who came to play
  * the keys on a phone should not download a kaleidoscope to do it.
@@ -391,6 +392,7 @@ export function InstrumentRoom({
   /* if it is floating over the page, that IS the visualiser — a second one in here would be two
      pipelines drawing the same sound, and the floating one is the one they asked for */
   const vizFloating = useVizFloating()
+  const vizFromHere = useVizFromKeys()
   const [showViz, setShowViz] = useState(() => {
     const phone = window.matchMedia(PHONE_KEYBOARD).matches
     try {
@@ -529,7 +531,7 @@ export function InstrumentRoom({
    * song with one layer — which is what lets a drum pattern you kept last week be dropped under
    * a bassline you are writing now.
    */
-  const askName = (question: string, offered = '') => {
+  const askName = (question: string) => {
     /**
      * ⚠️ BEFORE THE PROMPT, NOT AFTER IT. window.prompt blocks this thread while the audio clock
      * runs on, so the loop's scheduler stops extending its look-ahead and every note still
@@ -542,7 +544,7 @@ export function InstrumentRoom({
      */
     hushScheduled()
     hush()
-    return window.prompt(question, offered)?.trim() ?? ''
+    return window.prompt(question)?.trim() ?? ''
   }
   /** a yes-or-no, asked the same way, for the same reasons */
   const confirmIt = (question: string) => {
@@ -550,10 +552,19 @@ export function InstrumentRoom({
     hush()
     return window.confirm(question)
   }
-  const keep = (kind: 'song' | 'loop', layerId?: string) => {
-    /* the prompt lets go of everything sounding first — see askName */
-    const name = askName(kind === 'loop' ? 'Name this loop' : 'Name this song')
+  const keepLoop = (layerId: string) => {
+    /* the prompt lets go of everything sounding first — see askName. A song is named in the page
+       instead (NameRow), where nothing has to be let go of */
+    const name = askName('Name this loop')
     if (!name) return
+    const why = keep('loop', name, layerId)
+    if (why === true) return
+    setCapMsg(why)
+    window.setTimeout(() => setCapMsg(null), 9000)
+  }
+  /** true once it is kept, and said at the top of the room. Otherwise why not, for whoever asked to
+      say: a song's is said under the box its name was typed in, which is still open */
+  const keep = (kind: 'song' | 'loop', name: string, layerId?: string): true | string => {
     /**
      * ⚠️ WHICH OF THE THREE, because "Nothing to keep — record something first" was the
      * answer to all of them and is only true for one. A keep can also be refused because the
@@ -562,22 +573,23 @@ export function InstrumentRoom({
      * storage. Same three answers the paint room gives, for the same reason.
      */
     const item = saveToLibrary(kind, toSong(name, loop.bpm, loop.bars, loop.layers, layerId))
+    if (!item)
+      return libraryTrouble() === 'full'
+        ? 'Your library is full — delete something to make room for this.'
+        : libraryTrouble() === 'too-big'
+          ? 'That is too long to keep — try keeping one layer rather than the whole song.'
+          : 'Nothing to keep — record something first.'
     /* a song kept is a song named; one part kept as a loop names nothing about the rest */
-    if (item && kind === 'song') setSongName(item.name)
+    if (kind === 'song') setSongName(item.name)
     setCapMsg(
-      item
-        ? librarySaved()
-          ? `Kept “${item.name}”`
-          : `“${item.name}” is here for now, but this browser is out of room — delete something to keep it for good.`
-        : libraryTrouble() === 'full'
-          ? 'Your library is full — delete something to make room for this.'
-          : libraryTrouble() === 'too-big'
-            ? 'That is too long to keep — try keeping one layer rather than the whole song.'
-            : 'Nothing to keep — record something first.',
+      librarySaved()
+        ? `Kept “${item.name}”`
+        : `“${item.name}” is here for now, but this browser is out of room — delete something to keep it for good.`,
     )
-    window.setTimeout(() => setCapMsg(null), item && librarySaved() ? 4000 : 9000)
+    window.setTimeout(() => setCapMsg(null), librarySaved() ? 4000 : 9000)
     /* the kept song is in 📁 Songs now, beside the list it joined */
-    if (item) setTool('songs')
+    setTool('songs')
+    return true
   }
 
   /**
@@ -1660,9 +1672,8 @@ export function InstrumentRoom({
           setTool={setTool}
           loop={loop}
           setEditing={setEditing}
-          keep={keep}
+          keepSong={(name) => keep('song', name)}
           username={username}
-          askName={askName}
           confirmIt={confirmIt}
           beats={
             <BackingPanel
@@ -1753,8 +1764,10 @@ export function InstrumentRoom({
       </p>
       {/* ⚠️ ONLY WHEN THE ROOM'S OWN VISUALS ARE NOT SHOWING. This predates the theatre below,
           and told everybody to go to another tab for what was already on the screen; it still
-          helps whoever hid them, popped them out or is on the canvas. */}
-      {!visualsShown && (
+          helps whoever hid them or is on the canvas. Not whoever popped them out of here: that
+          window opens on what the panel was watching, its own Sound tab is where to change it, and
+          the Visualiser's page has nothing to pick while it is out. */}
+      {!visualsShown && !vizFromHere && (
         <p className="muted inst-note">
           Open the <strong>🌈 Visualiser</strong> and pick <strong>Instrument</strong> to watch
           yourself play.
@@ -1797,7 +1810,7 @@ export function InstrumentRoom({
             <button
               type="button"
               className="btn btn-ghost inst-theatre-toggle"
-              onClick={() => vizFloat.open()}
+              onClick={() => vizFloat.open(true)}
               title="Float it over the page, so it follows you off this one"
             >
               ⧉ Pop out
@@ -1888,7 +1901,7 @@ export function InstrumentRoom({
               close={() => setPart(null)}
               held={held}
               theirs={l.from ? (jamNames[l.from] ?? '') : null}
-              onKeep={(id) => keep('loop', id)}
+              onKeep={keepLoop}
               words={(id) => showLyrics(undefined, id)}
             />
           )

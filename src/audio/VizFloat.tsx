@@ -164,7 +164,7 @@ export function VizFloat() {
       </div>
       <div className="vizwin-body">
         <Suspense fallback={<div className="muted vizwin-wait">Loading…</div>}>
-          <Visualizer />
+          <Visualizer besideKeys={st.besideKeys} startOn={st.startOn} />
         </Suspense>
       </div>
       <div

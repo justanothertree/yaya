@@ -497,15 +497,20 @@ export function PianoRoll({
    *
    * ⚠️ Through the layer's OWN part and effects, not the live knobs — otherwise a note auditioned
    * while editing a reverbed bassline would come back dry, and you would be judging the edit
-   * against a sound the take does not have.
+   * against a sound the take does not have. Its volume as well: a part that has not been played
+   * yet has never been given one, so its notes came back at full.
    */
   const audition = useCallback(
     (midi: number) => {
       const id = `roll:${layer.id}`
-      noteOn(id, layer.instrument, midi, undefined, { key: `L${layer.id}`, fx: layer.fx })
+      noteOn(id, layer.instrument, midi, undefined, {
+        key: `L${layer.id}`,
+        fx: layer.fx,
+        gain: layer.gain,
+      })
       window.setTimeout(() => noteOff(id), 220)
     },
-    [layer.id, layer.instrument, layer.fx],
+    [layer.id, layer.instrument, layer.fx, layer.gain],
   )
 
   /**

@@ -92,11 +92,11 @@ export function AudioHealthStrip({ parts = false }: { parts?: boolean } = {}) {
    * visible precisely because a limiter leaning on the mix is what produced a year of "it
    * crackles" while the strip said everything was fine. So it still shows — in words, quietly.
    *
-   * ⚠️ AND IT IS NOT A FAULT. Measured: one plain drum beat alone latches about -14dB of
-   * reduction, because a kick transient is exactly what a fast limiter grabs. Painting that red
-   * next to numbers nobody can act on would teach everybody to ignore the strip, which costs more
-   * than showing it ever bought. Clipping and dropouts keep the red technical readout; being
-   * leant on gets one sentence saying what to do about it.
+   * ⚠️ AND IT IS NOT A FAULT. Four notes struck together over a backing are enough for it.
+   * Painting that red next to numbers nobody can act on would teach everybody to ignore the strip,
+   * which costs more than showing it ever bought. Clipping and dropouts keep the red technical
+   * readout; being leant on gets one sentence saying what to do about it. (The -14dB this used to
+   * quote for one plain drum beat was the limiter starting up: see LIMITER_WAKES in synth.ts.)
    */
   if (!bad && !lab) return null
   const onlyLoud = !lab && h.worst === 'LIMITING'
