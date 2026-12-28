@@ -8,6 +8,8 @@ import {
   MAX_LAYERS,
   NONE,
   packDrawing,
+  packForAccount,
+  packKept,
   poseFrame,
   RAINBOW,
   readDrawing,
@@ -20,6 +22,8 @@ import {
   type Stroke,
   type Tool,
 } from './strokes'
+import { readAsBefore } from './__fixtures__/olderReader'
+import { SHARED, WALK } from './__fixtures__/walk'
 
 /**
  * The format every picture anybody has ever made is saved in.
@@ -505,5 +509,219 @@ describe('a frame can be given to a state', () => {
   it('and junk does not get in', () => {
     const back = readDrawing({ ...walk, poses: { '0': 123, bad: null, '1': 'hurt' } })!
     expect(back.poses).toEqual({ '1': 'hurt' })
+  })
+})
+
+/**
+ * Holds and guide layers: two new things in a format people already have pictures in.
+ *
+ * ⚠️ FOUR QUESTIONS, AND EACH IS SOMEBODY'S PICTURE. Your own copy keeps everything. The copy
+ * other people read has no sketch in it. A copy of the site from last week reads the same picture
+ * it always would have. And a picture with neither is written down exactly as it was before.
+ */
+const wire = (v: unknown) => JSON.parse(JSON.stringify(v)) as unknown
+
+describe('a picture with holds and guide layers, kept', () => {
+  const forms: Array<[string, (d: Drawing) => unknown]> = [
+    ['in your gallery', packKept],
+    ['on your account', packForAccount],
+    ['as an unsaved draft', (d) => d],
+  ]
+
+  it('comes back with everything it had', () => {
+    for (const [where, pack] of forms) expect(readDrawing(wire(pack(WALK))), where).toEqual(WALK)
+  })
+
+  /**
+   * ⚠️ THE TEST ABOVE IS ONLY WORTH THE FIELDS ITS FIXTURE FILLS, so this takes each one away and
+   * asks for it back. A field nobody would miss is a field nobody is checking.
+   */
+  it('and every field of it would be missed', () => {
+    for (const field of Object.keys(WALK) as Array<keyof Drawing>) {
+      if (field === 'v') continue
+      const without = { ...WALK, [field]: undefined } as unknown as Drawing
+      if (field === 'strokes') without.strokes = WALK.strokes.slice(1)
+      if (field === 'name') without.name = 'run'
+      if (field === 'ratio') without.ratio = 1.5
+      if (field === 'bg') without.bg = null
+      for (const [where, pack] of forms)
+        expect(readDrawing(wire(pack(without))), `${field} ${where}`).not.toEqual(WALK)
+    }
+  })
+
+  it('and packs the same way twice, so keeping it again changes nothing', () => {
+    const once = JSON.stringify(packKept(WALK))
+    expect(JSON.stringify(packKept(readDrawing(JSON.parse(once))!))).toBe(once)
+  })
+})
+
+describe('the copy other people read', () => {
+  it('has no trace of a guide layer in it: not its words, its ink or its name', () => {
+    const sent = JSON.stringify(packDrawing(WALK))
+    for (const secret of ['secret plan', '00ffcc', 'sketch', 'horizon'])
+      expect(sent, secret).not.toContain(secret)
+    /* the control: the same words are in your own copy, so they were there to be left out */
+    for (const secret of ['secret plan', '00ffcc', 'sketch', 'horizon'])
+      expect(JSON.stringify(packKept(WALK)), secret).toContain(secret)
+  })
+
+  it('and still says how long each frame stays up, with every layer on its own number', () => {
+    const got = readDrawing(wire(packDrawing(WALK)))!
+    expect(got.holds).toEqual({ '0': 3, '2': 2 })
+    expect(got).toEqual(SHARED)
+    /* and it never says there was a frame 5, which has only the sketch on it */
+    expect(packDrawing(WALK).ho).toEqual(got.holds)
+    expect((packKept(WALK) as { ho?: unknown }).ho).toEqual(WALK.holds)
+  })
+})
+
+/**
+ * ⚠️ A FROZEN COPY OF THE READER, NOT A CLAIM ABOUT ONE. Somebody always has last week's site open,
+ * and what it does with a new picture is not something this repository can fix afterwards.
+ */
+describe('a copy of the site from before any of this', () => {
+  it('opens the same picture, stroke for stroke, without the sketch and one tick a frame', () => {
+    const expected = { ...WALK, guide: undefined, holds: undefined }
+    for (const [where, body] of [
+      ['a gallery', packKept(WALK)],
+      ['the account', packForAccount(WALK)],
+      ['a profile', packDrawing(WALK)],
+      ['a draft', WALK],
+    ] as const) {
+      const old = readAsBefore(wire(body))
+      expect(old, where).toEqual(expected)
+      expect(old!.strokes, where).toHaveLength(6)
+    }
+  })
+})
+
+describe('a picture with neither', () => {
+  /** What the packers wrote for these three on 25 Dec 2026, before holds or guides existed. */
+  const flat: Drawing = {
+    v: 1,
+    name: 'pond',
+    ratio: 1.5,
+    bg: null,
+    strokes: [
+      { t: 'brush', c: '#4a7c3f', a: 0.8, w: 0.05, p: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6] },
+      { t: 'text', c: '#112233', a: 1, w: 0.02, x: 'hi there', p: [0.1, 0.9, 0.6, 0.9] },
+    ],
+  }
+  const named: Drawing = {
+    v: 1,
+    name: 'one layer',
+    ratio: 0.75,
+    bg: '#203040',
+    layers: ['body'],
+    strokes: [{ t: 'fill', c: 'rainbow', a: 1, w: 0.01, k: 6, e: 2, p: [0.25, 0.5] }],
+  }
+  const reel: Drawing = {
+    v: 1,
+    name: 'walk',
+    ratio: 1.33,
+    bg: '#ffffff',
+    layers: ['body', '', 'arm'],
+    fps: 12,
+    hits: { arm: 'slam' },
+    acts: { 2: 'wing' },
+    poses: { 2: 'down' },
+    spells: { 1: 'bolt' },
+    strokes: [
+      { t: 'brush', c: '#aa0000', a: 1, w: 0.03, k: 0, e: 0, l: 0, p: [0.5, 0.5, 0.6, 0.6] },
+      { t: 'nib', c: 'none', a: 0.5, w: 0.01, k: 0, e: 0, l: 2, f: 0, p: [0.1, 0.1, 0.2, 0.2] },
+      { t: 'nib', c: '#00aa00', a: 0.5, w: 0.01, k: 0, e: 0, l: 2, f: 2, p: [0.3, 0.1, 0.4, 0.2] },
+    ],
+  }
+  const recorded: Array<[Drawing, string, string]> = [
+    [
+      flat,
+      '{"v":4,"n":"pond","r":1.5,"b":0,"s":[[0,"4a7c3f",80,50,0,0,100,200,300,400,500,600],[18,"112233",100,20,0,0,100,900,600,900,"hi there"]]}',
+      '{"v":6,"n":"pond","r":1.5,"b":0,"c":["4a7c3f","112233"],"x":["hi there"],"z":"AAJQMgAAAAAMyAGQA5ADkAOQA5ADEgNkFAAAAAAJyAGIDugHAA=="}',
+    ],
+    [
+      named,
+      '{"v":5,"n":"one layer","r":0.75,"b":"203040","l":["body"],"s":[[5,1,100,10,6,2,0,-1,250,500]]}',
+      '{"v":6,"n":"one layer","r":0.75,"b":"203040","l":["body"],"z":"BQFkCgYCAAAE9APoBw=="}',
+    ],
+    [
+      reel,
+      '{"v":5,"n":"walk","r":1.33,"b":"ffffff","l":["body","","arm"],"fp":12,"h":{"arm":"slam"},"ac":{"2":"wing"},"po":{"2":"down"},"sp":{"1":"bolt"},"s":[[0,"aa0000",100,30,0,0,0,-1,500,500,600,600],[11,0,50,10,0,0,2,0,100,100,200,200],[11,"00aa00",50,10,0,0,2,2,300,100,400,200]]}',
+      '{"v":6,"n":"walk","r":1.33,"b":"ffffff","l":["body","","arm"],"fp":12,"h":{"arm":"slam"},"ac":{"2":"wing"},"po":{"2":"down"},"sp":{"1":"bolt"},"c":["aa0000","00aa00"],"z":"AAJkHgAAAAAI6AfoB8gByAELADIKAAACAQjIAcgByAHIAQsDMgoAAAIDCNgEyAHIAcgB"}',
+    ],
+  ]
+
+  it('is written down exactly as it was before, byte for byte', () => {
+    for (const [d, packed, account] of recorded) {
+      expect(JSON.stringify(packDrawing(d)), d.name).toBe(packed)
+      expect(JSON.stringify(packKept(d)), d.name).toBe(packed)
+      expect(JSON.stringify(packForAccount(d)), d.name).toBe(account)
+      /* and nothing held is the same as nothing said */
+      expect(JSON.stringify(packKept({ ...d, holds: {} })), d.name).toBe(packed)
+      expect(JSON.stringify(packKept({ ...d, holds: { '40': 9 } })), d.name).toBe(packed)
+    }
+  })
+
+  it('and one already kept reads back as it always did', () => {
+    for (const [d, packed, account] of recorded)
+      for (const body of [packed, account])
+        expect(readDrawing(JSON.parse(body)), d.name).toEqual(readAsBefore(JSON.parse(body)))
+  })
+})
+
+describe('a guide somebody else wrote', () => {
+  const claim = (guide: unknown) => readDrawing({ ...wire(SHARED)!, guide })!
+
+  /**
+   * ⚠️ OR A FILE COULD HIDE YOUR INK. Layer 2 has the arm on it; believing this would fade the arm
+   * in the room and drop it from the next picture made, with nothing on screen to say why.
+   */
+  it('cannot take a layer that has the picture on it', () => {
+    const got = claim({
+      layers: [2, 1],
+      names: ['mine now', 'sketch'],
+      strokes: [
+        { ...WALK.strokes[1], c: '#123456' },
+        { ...WALK.guide.strokes[0], l: 1 },
+      ],
+    })
+    expect(got.strokes).toEqual(WALK.strokes)
+    expect(got.guide!.layers).toEqual([1])
+    expect(got.guide!.names).toEqual(['sketch'])
+    expect(got.guide!.strokes.map((k) => k.c)).toEqual(['#00ffcc'])
+  })
+
+  it('and junk in it is dropped', () => {
+    for (const junk of [null, 3, 'x', [], {}, { layers: 'x' }, { layers: [] }, { layers: [2] }])
+      expect(claim(junk).guide, JSON.stringify(junk)).toBeUndefined()
+    const got = claim({
+      layers: [1, 1, 24, -1, 1.5, 'x', 5],
+      names: [
+        7,
+        'twice',
+        'far',
+        'below',
+        'half',
+        'word',
+        'a name much longer than any name may be',
+      ],
+      strokes: ['x', { t: 'nope', p: [0, 0] }, { ...WALK.guide.strokes[0], l: 9 }],
+    })
+    expect(got.guide).toEqual({
+      layers: [1, 5],
+      names: ['', 'a name much longer than '],
+      strokes: [],
+    })
+  })
+
+  it('and shares the drawing’s limit rather than doubling it', () => {
+    const line = (l: number) => ({ t: 'line', c: '#000000', a: 1, w: 0.01, l, p: [0, 0, 1, 1] })
+    const got = readDrawing({
+      name: 'crowd',
+      ratio: 1,
+      strokes: Array.from({ length: 3998 }, () => line(0)),
+      guide: { layers: [1], names: [''], strokes: Array.from({ length: 4000 }, () => line(1)) },
+    })!
+    expect(got.strokes).toHaveLength(3998)
+    expect(got.guide!.strokes).toHaveLength(2)
   })
 })

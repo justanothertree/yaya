@@ -56,10 +56,12 @@ function surface(pet: Pet, width: number, opaque: boolean) {
  * white.
  */
 function paper(ctx: CanvasRenderingContext2D, pet: Pet, w: number, h: number, fallback: string) {
-  ctx.clearRect(0, 0, w, h)
   const fill = pet.art.bg ?? fallback
   if (!fill) return
   ctx.save()
+  /* ⚠️ UNDERNEATH, AFTER THE CREATURE — paintPet clears the canvas first, so paper laid before it
+     was wiped and every pet GIF came out on black. See paper() in draw/export.ts. */
+  ctx.globalCompositeOperation = 'destination-over'
   ctx.fillStyle = fill
   ctx.fillRect(0, 0, w, h)
   ctx.restore()
@@ -69,8 +71,8 @@ function paper(ctx: CanvasRenderingContext2D, pet: Pet, w: number, h: number, fa
 export async function petStill(pet: Pet, width: number): Promise<Blob | null> {
   const s = surface(pet, width, false)
   if (!s) return null
-  paper(s.ctx, pet, s.w, s.h, '')
   paintPet(s.ctx, pet.art, rigOf(pet.art), s.w, s.h, { t: 0, energy: 1 })
+  paper(s.ctx, pet, s.w, s.h, '')
   return new Promise((done) => s.c.toBlob((b) => done(b), 'image/png'))
 }
 
@@ -83,8 +85,8 @@ export async function petGif(pet: Pet, width: number, onStep?: Progress): Promis
   const enc = new GifEncoder(w, h)
 
   for (let i = 0; i < STEPS; i++) {
-    paper(ctx, pet, w, h, '#ffffff')
     paintPet(ctx, pet.art, parts, w, h, { t: (i / STEPS) * SECONDS, energy: 1 })
+    paper(ctx, pet, w, h, '#ffffff')
     enc.add(ctx.getImageData(0, 0, w, h).data, DELAY)
     onStep?.(i + 1, STEPS)
     /* ⚠️ yields, for the same reason the drawing exporter does: a tab that stops answering is
