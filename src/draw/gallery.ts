@@ -1,5 +1,5 @@
 import { ACCOUNT_ITEM_BYTES, bodyBytes, keptAt } from '../library/kept'
-import { packDrawing, packForAccount, readDrawing, type Drawing } from './strokes'
+import { packForAccount, packKept, readDrawing, type Drawing } from './strokes'
 
 /**
  * The pictures you have kept.
@@ -121,8 +121,11 @@ export function gallery(): Art[] {
  * ⚠️ AND THE NAME IS NOT STORED, because it never was read. gallery() takes the name off
  * the DRAWING; the copy beside it was a second answer to the same question, free to disagree
  * and never consulted.
+ *
+ * ⚠️ packKept, NOT packDrawing: this is your own copy, so it keeps your guide layers. Everything
+ * that hands one of these on to somebody else packs it again, with the one that leaves them out.
  */
-const onDisk = (a: Art) => ({ id: a.id, at: a.at, art: packDrawing(a.art) })
+const onDisk = (a: Art) => ({ id: a.id, at: a.at, art: packKept(a.art) })
 
 /**
  * Whether the last write actually reached the disk.
@@ -200,7 +203,7 @@ export function saveArt(art: Drawing): Art | null {
    *
    * ⚠️ WHICH MATTERS MOST WHERE BOTH ARE WRITTEN AT ONCE. Finishing a minion saves to both, so
    * editing a creature three times left one creature and three copies of its drawing — and the
-   * name prompt now offers the existing name back, which makes pressing OK the normal thing to do.
+   * name prompt now offers the existing name back, which makes keeping it the normal thing to do.
    *
    * ⚠️ CASE-INSENSITIVE, because "Flappy" and "flappy" are one picture to everybody except a
    * string comparison.

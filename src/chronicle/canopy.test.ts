@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CANOPY, CANOPY_LEAVES, canopy, growthOf, leavesOn, type Limb } from './canopy'
+import { CANOPY, canopy, growthOf, type Limb } from './canopy'
 import { branchTree, type ChronicleBranch } from './branches'
 
 const b = (id: string, parent: string | null, filed = 0, sort = 0): ChronicleBranch => ({
@@ -145,11 +145,6 @@ describe('the layout', () => {
         expect(l.y2).toBeGreaterThan(0)
         expect(l.y2).toBeLessThan(l.y1)
         expect(Math.abs(l.angle)).toBeLessThanOrEqual(CANOPY.spread / 2)
-        for (const p of leavesOn(l, 50)) {
-          expect(p.x).toBeGreaterThan(0)
-          expect(p.x).toBeLessThan(CANOPY.width)
-          expect(p.y).toBeGreaterThan(0)
-        }
         checked++
       }
     }
@@ -169,38 +164,5 @@ describe('the layout', () => {
   it('is the same picture every time', () => {
     const rows = randomRows(80, 3)
     expect(canopy(branchTree(rows))).toEqual(canopy(branchTree(rows)))
-  })
-})
-
-describe('leaves', () => {
-  const limb: Limb = {
-    id: 'a',
-    parent: null,
-    depth: 1,
-    x1: 500,
-    y1: 440,
-    x2: 500,
-    y2: 290,
-    angle: 0,
-    growth: 1,
-    width: 10,
-  }
-
-  it('no more than CANOPY_LEAVES, and none for nothing', () => {
-    expect(leavesOn(limb, 0)).toEqual([])
-    expect(leavesOn(limb, 3)).toHaveLength(3)
-    expect(leavesOn(limb, 500)).toHaveLength(CANOPY_LEAVES)
-  })
-
-  it('sit beside the branch, alternating sides, along its outer two thirds', () => {
-    const ps = leavesOn(limb, 6)
-    ps.forEach((p, i) => {
-      expect(Math.abs(p.x - limb.x1)).toBeCloseTo(limb.width, 5)
-      expect(p.side).toBe(i % 2 === 0 ? 1 : -1)
-      const t = (limb.y1 - p.y) / (limb.y1 - limb.y2)
-      expect(t).toBeGreaterThan(1 / 3)
-      expect(t).toBeLessThan(1)
-    })
-    expect(Math.sign(ps[0].x - limb.x1)).not.toBe(Math.sign(ps[1].x - limb.x1))
   })
 })
