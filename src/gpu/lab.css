@@ -8223,7 +8223,7 @@ html:has(.lab-chat.is-floating) .match-send {
 }
 /* a little shorter than the Lab's stage, so the pads are not a long scroll away on a laptop */
 .morph .lab-stage {
-  height: min(48vh, 440px);
+  height: min(48 * var(--lab-vh, 1vh), 440px);
   min-height: 220px;
 }
 /* ⚠️ THE STAGE IS ONLY WATCHED HERE. `.lab-canvas` takes every touch, for toys drawn on, and on a
