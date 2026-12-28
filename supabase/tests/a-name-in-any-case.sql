@@ -1,4 +1,4 @@
--- A Snake name in any case (docs/2026-12-21-a-name-in-any-case.DRAFT.sql), asked of submit_score
+-- A Snake name in any case (docs/applied/2026-12-21-a-name-in-any-case.DRAFT.sql), asked of submit_score
 -- and rename_my_handle under real roles with real claims.
 --
 -- HOW TO RUN: db-guards.yml opens a transaction, and this file rolls the lot back. It raises,

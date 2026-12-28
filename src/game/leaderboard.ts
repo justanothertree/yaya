@@ -162,10 +162,11 @@ export function modeKeyFor(settings?: { race?: boolean; tron?: boolean }): Board
  *
  * ⚠️ `refused` IS THE BOARD SAYING NO, AND IT USED TO BE TOLD AS A SAVE. The function answered
  * HTTP 400 (a name differing only in case from a registered one, `null value in column
- * "player_id"`; docs/2026-12-21-a-name-in-any-case.DRAFT.sql), the REST retry got the same 400,
- * and the run fell through to the local copy, which came back as `local`. The game read anything
- * that was not a refusal by name as "Score saved!" and looked up where the score WOULD rank: a toast and
- * a rank for a run the board never held, with Today and My runs empty underneath. An answer from
+ * "player_id"`; docs/applied/2026-12-21-a-name-in-any-case.DRAFT.sql), the REST retry got the
+ * same 400, and the run fell through to the local copy, which came back as `local`. The game read
+ * anything that was not a refusal by name as "Score saved!" and looked up where the score WOULD
+ * rank: a toast and a rank for a run the board never held, with Today and My runs empty underneath.
+ * Production has compared names properly since 27 Dec 2026; the rule stands. An answer from
  * the server is not a lost connection, so it is not retried and nothing is kept on this device.
  * `local` is only what it says: the board could not be reached.
  */
