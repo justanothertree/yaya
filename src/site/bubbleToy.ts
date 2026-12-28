@@ -183,8 +183,8 @@ export function popOne(list: readonly Bubble[]): Bubble[] {
 }
 
 /**
- * With motion reduced nothing is animated, so there is no burst to watch: a bubble that was
- * popped is simply gone, and nothing is left on a finger.
+ * With motion reduced, or the sky scrolled off the screen, nothing is animated, so there is no burst
+ * to watch: a bubble that was popped is simply gone, and nothing is left on a finger.
  */
 export function settle(list: readonly Bubble[]): Bubble[] {
   return list.filter((b) => !b.popping).map((b) => (b.held ? { ...b, held: false } : b))

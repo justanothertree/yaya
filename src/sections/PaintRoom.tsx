@@ -3,6 +3,7 @@ import {
   useMemo,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -62,14 +63,15 @@ import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
 import { MorphStudio } from '../draw/MorphStudio'
 import { paintNote, type PaintViewer } from '../draw/paintNote'
+import { penAndHand } from '../draw/penAndHand'
 import { together } from '../party/together'
 import { drawParty } from '../party/draw'
 import { applyLayerOp, type LayerOp, type Stack } from '../draw/layerOps'
 import { paintSession } from '../draw/session'
 import { petsSaved, petsTrouble, savePet } from '../pets/pets'
 import { asleepLine, budgetFrom, fightRow, sleeping } from '../pets/budget'
-import { madeNote, type Note } from '../pets/madeNote'
-import { PaintNote } from '../pets/PaintNote'
+import { keptNoteMs, madeNote, stampNext, type Note } from '../pets/madeNote'
+import { PaintNote, StampDoor } from '../pets/PaintNote'
 import { subscribeWins, winsWith } from '../park/records'
 import { backIfSent, type Errand } from '../pets/errand'
 import {
@@ -165,6 +167,7 @@ import { CAST } from '../park/cast'
 import { ALL_CASTS } from '../park/loadout'
 import { movesOf, reachRuler, stagesOf, type Attack } from '../pets/attack'
 import { AlsoTogether } from '../ui/AlsoTogether'
+import { useMenuRoom } from '../ui/menuRoom'
 import { useVoiceSession } from '../voice/useVoiceSession'
 import { MapMaker } from '../park/MapMaker'
 
@@ -269,6 +272,19 @@ const PAPER_SHAPES: Array<[string, string, number]> = [
 ]
 
 /**
+ * Which canvas window is this node in? null for one that is in no window at all — the bare
+ * canvas, the bar above it, the site nav.
+ *
+ * A canvas window is the `[data-czid]` box CircuitCanvas draws round a room, title bar and resize
+ * handles included, and the id on it is the same pane id InCanvasWindow hands the room inside
+ * (CircuitCanvas.panes.test.tsx holds the two together). So the nearest one above a node says
+ * whose window a press or a key came from — the question the Circuit's own Ctrl+Z listener asks
+ * with `whose()`.
+ */
+const paneOf = (n: EventTarget | null) =>
+  n instanceof Element ? (n.closest('[data-czid]')?.getAttribute('data-czid') ?? null) : null
+
+/**
  * @param viewer App's own `viewer`, which says where a drawing you keep goes — see paintNote.
  *   REQUIRED, not defaulted: a default visitor is exactly the old bug, a member told the visitor's
  *   line, and a mount that forgot the prop would bring it back with nothing failing. And the whole
@@ -297,7 +313,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * takes away paint and reveals the backdrop, which is what erasing means everywhere else.
    */
   const [bg, setBg] = useState<string | null>(() => paintSession.restore()?.bg ?? null)
-  const { inWindow } = useContext(InCanvasWindow)
+  const { inWindow, paneId } = useContext(InCanvasWindow)
 
   /**
    * The view: how far in, and where.
@@ -336,7 +352,37 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * history only ever held the strokes and the names, so undoing a Clear brought the drawing back
    * onto a page whose colour had gone. Two halves of one picture, one of them undoable.
    */
-  type Step = { label: string; strokes: Stroke[]; names: string[]; bg: string | null }
+  /**
+   * ⚠️ AND WHAT CLEAR TAKES BESIDES THE PICTURE, on the one step that takes it. Clear also empties
+   * the picture's name, its frame rate and its hit shapes, and with the minion guide open the
+   * layers' "acts like", the poses and the spell choices — none of which a step held, so undoing a
+   * Clear gave back a creature with its drawing and without its rig. That was survivable while
+   * Clear closed the guide; it stays open now, and "Start fresh" in the guide's own question is a
+   * Clear one press from Undo (live playtest on build 177d306, 22 Dec 2026). Only Clear's step
+   * carries it: every other step leaves `rig` out and is restored exactly as before.
+   */
+  /**
+   * ⚠️ AND WHERE THE MINION GUIDE WAS, because Clear moves the guide as well as the picture. With
+   * the guide or its question up, Clear sends it to "Draw the body" — and that step is finished
+   * the moment its layer has a stroke on it (the watcher beside petStep). So one Undo after "Start
+   * fresh" brought the drawing back UNDER a guide still waiting for a body, and the guide took it:
+   * the layer named "body", the guide on its parts, Save offering the picture's own name, and the
+   * Redo list emptied by the naming. That is the takeover the question exists to prevent, one
+   * press after answering it, behind the very line that says Undo brings the drawing back (found
+   * reading the change, 23 Dec 2026). So the step also holds what the guide was doing with the
+   * picture it took, and restore puts the two back together — see there for the three cases.
+   */
+  type GuideAt = { step: PetStep | null; ask: boolean }
+  type Rig = {
+    name: string
+    fps: number
+    hits: Record<string, string>
+    acts: Record<string, string>
+    poses: Record<string, string>
+    spells: Record<string, string>
+    guide: GuideAt
+  }
+  type Step = { label: string; strokes: Stroke[]; names: string[]; bg: string | null; rig?: Rig }
   const [past, setPast] = useState<Step[]>([])
   const [future, setFuture] = useState<Step[]>([])
   /* read by mark() and by undo/redo, which run from handlers rather than from a render */
@@ -357,10 +403,29 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const namesNow = useRef<string[]>([])
   /* read by mark() and by undo/redo, which run from handlers rather than from a render */
   const bgNow = useRef<string | null>(null)
-  const markAs = useCallback((label: string, snap: Stroke[]) => {
+  /* read by Clear's mark and by undo/redo of it — see Rig. Written further down, beside petAsk,
+     once the last of the states it reads has been declared. It is also how wipe knows whether the
+     guide is up: wipe is one callback for the life of the room (the party's clear handler holds
+     the first render's copy), so it can read a ref and not a render's `petStep`. */
+  const rigNow = useRef<Rig>({
+    name: '',
+    fps: 8,
+    hits: {},
+    acts: {},
+    poses: {},
+    spells: {},
+    guide: { step: null, ask: false },
+  })
+  const markAs = useCallback((label: string, snap: Stroke[], rig?: Rig) => {
     setPast((p) => [
       ...p.slice(-(HISTORY - 1)),
-      { label, strokes: snap, names: namesNow.current, bg: bgNow.current },
+      {
+        label,
+        strokes: snap,
+        names: namesNow.current,
+        bg: bgNow.current,
+        ...(rig ? { rig } : null),
+      },
     ])
     setFuture([])
   }, [])
@@ -568,6 +633,32 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const [making, setMaking] = useState(false)
   /**
+   * The kept picture the map maker should open holding, by id — "Stamp it on a map", the door a
+   * clean Keep offers (see stampNext, and the note on doors in handoff.ts).
+   *
+   * ⚠️ FOR ONE OPENING. The maker is mounted fresh each time and reads this once, so left set it
+   * would choose the same picture the next time somebody pressed 🗺 Make a map for a different
+   * reason. It is forgotten as soon as the maker is closed, here rather than in the close button,
+   * so every way of closing it — that button, an errand's way back — forgets it the same.
+   */
+  const [stampFirst, setStampFirst] = useState<string | null>(null)
+  if (!making && stampFirst) setStampFirst(null)
+  /**
+   * Pressing that door, wherever it is drawn — in the gallery menu the Keep opened, or in the
+   * note (see StampDoor).
+   *
+   * ⚠️ THE MAP MAKER TAKES THE ROOM, so the gallery is put away first — a menu left hanging over
+   * a room that has changed under it — and the note goes with the press: "Kept" has been read by
+   * whoever pressed its door. The picture is named by its id, never by "the newest": a picture
+   * kept in another window in between is newer, and is not the one this door was about.
+   */
+  const openStamp = (id: string) => {
+    setGalleryOpen(false)
+    setStampFirst(id)
+    setMaking(true)
+    setNote(null)
+  }
+  /**
    * The picture the morph studio is showing, or null while it is closed.
    *
    * ⚠️ A COPY TAKEN WHEN IT OPENS, and the studio takes the room over like the map maker does —
@@ -577,6 +668,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   const [morphing, setMorphing] = useState<Drawing | null>(null)
   const morphOpener = useRef<HTMLButtonElement>(null)
   const [galleryOpen, setGalleryOpen] = useState(false)
+  const galleryAnchor = useRef<HTMLSpanElement>(null)
   /**
    * The picture the download panel is pointed at — the board, or one out of the gallery.
    *
@@ -586,6 +678,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const [saving, setSaving] = useState<Drawing | null>(null)
   const saved = useSyncExternalStore(subscribeGallery, gallery, gallery)
+  useMenuRoom(galleryOpen, galleryAnchor, '.paint-gallery', saved.length, '.paint-savebar')
   /* which of them the account does not have — written by the sync, read here (library/notKept.ts) */
   const offAccount = useSyncExternalStore(subscribeNotKept, notKept, notKept)
   /**
@@ -626,7 +719,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * take back either — which is precisely why bg travels over drawParty as its own message.
    */
   const wipe = useCallback(() => {
-    mark('clearing the picture')
+    /* with the rig, so Undo brings back the creature and not only its drawing, and the guide to
+       where it was with that creature — see Rig and GuideAt */
+    const rig = rigNow.current
+    markAs('clearing the picture', strokesNow.current, rig)
     setSel([])
     setStrokes([])
     setBg(null)
@@ -645,11 +741,56 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setDocName('')
     setHits({})
     setFps(8)
-    /* the guide was walking you through parts that no longer exist */
-    setPetStep(null)
+    /**
+     * ⚠️ THE GUIDE GOES BACK TO ITS FIRST STEP, AND IT USED TO CLOSE. The note here said "the
+     * guide was walking you through parts that no longer exist", which is right about the parts
+     * and was the wrong conclusion about the guide: somebody who clears the page in the middle of
+     * making a minion is starting the minion again, not leaving, and closing it took the pinned
+     * Save bar with it and left them looking for the button that opens it (live playtest on build
+     * 177d306, 22 Dec 2026). Layer 0 because the lines above have just made that the only layer.
+     *
+     * ⚠️ AND WHAT IT WAS HOLDING ABOUT THE OLD CREATURE GOES WITH THE PARTS. "Acts like" and the
+     * spell choice are keyed by layer NUMBER and a pose by frame, so left behind they would land on
+     * whatever the next creature draws in the same slots; the field it was walking in and the
+     * swing it was being shown belong to a creature that is gone. Undo puts the three maps back
+     * with the drawing (see Rig).
+     *
+     * ⚠️ THE QUESTION COUNTS AS THE GUIDE. Clearing while "Keep drawing / Start fresh" is up has
+     * answered it, and Start fresh is this function — so both land on step 1 here.
+     *
+     * ⚠️ AND THE ROOM IS MADE READY TO DRAW A BODY, the way openGuide makes it. "Draw the body" is
+     * an instruction, and it was being given to a room that could not follow it: still on frame 3
+     * of the creature that had just gone, so the body went onto one frame in three and the guide
+     * went on to play "your 3 frames"; or with ⬚ Select on, where a drag across the paper draws a
+     * box and no body; or holding Text or Fill, which cannot make one. Only "Start fresh" got this
+     * right, by calling openGuide afterwards, while the note on clearPage said the two were one
+     * path. They are now: it is done here, with setters only, because a friend's Clear arrives
+     * through this same function and has no render of its own to read `frame` or `tool` from.
+     * Nothing is sent to the room about the reel — a Clear that came off the wire must not go back
+     * out, and after a Clear there is no frame left for anybody to be shown.
+     *
+     * With the guide closed nothing in this block runs, so Clear is what it was. That includes
+     * leaving acts, poses and spells where they are, which is the owner's call and not this change.
+     */
+    if (rig.guide.step || rig.guide.ask) {
+      setActs({})
+      setPoses({})
+      setSpells({})
+      setShownSwing(null)
+      setTrying(false)
+      setSelecting(false)
+      /* as goFrame does before it moves the reel. Nothing reads `playing` while there is no frame,
+         so nothing on screen changes with this line and no test can pin it; it is here so the
+         flag is not left standing for the next way into Frames to find. */
+      setPlaying(false)
+      setFrame(null)
+      setTool((t) => (t === 'text' || t === 'fill' ? 'brush' : t))
+      setPetAsk(false)
+      setPetStep({ phase: 'body', layer: 0 })
+    }
     /* nothing to come back to — carrying the cleared picture forward would be the bug */
     paintSession.forget()
-  }, [mark])
+  }, [markAs])
 
   /**
    * ⚠️ Kept on CHANGE, not on unmount. A cleanup that saves runs after React has already decided
@@ -1584,13 +1725,44 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    *
    * ⚠️ IT WATCHES RATHER THAN ASKING. There is no Next button: the step is done when the layer
    * it is waiting on has a stroke on it, which the room already knows. A wizard you have to
-   * confirm your way through is a form.
+   * confirm your way through is a form. (It asks once, on the way in, and only over a drawing
+   * that is already on the page — see petAsk.)
    */
   type PetStep =
     | { phase: 'body'; layer: number }
     | { phase: 'pick' }
     | { phase: 'draw'; part: string; layer: number }
   const [petStep, setPetStep] = useState<PetStep | null>(null)
+  /**
+   * The one question the guide does ask: there is a drawing on the page, so is it the minion?
+   *
+   * ⚠️ AN EXCEPTION TO "IT WATCHES RATHER THAN ASKING", and a deliberate one. Pressing Make a
+   * minion over a picture took the picture as the body without a word — the layer renamed, the
+   * guide already on its second step — and the Save at the end offers the picture's own name,
+   * which replaces it in the gallery. Reported as the guide silently taking over open art (live
+   * playtest on build 177d306, 22 Dec 2026). The steps still advance by watching; only the way in
+   * asks, and only when there is something to lose.
+   *
+   * ⚠️ ITS OWN STATE, NOT A FOURTH PHASE. Everything that reads `petStep` as "the guide is on" —
+   * the pinned Save bar, the hitbox frame over the paper, the reach ruler, the draft's "minion"
+   * label — would each have needed teaching that one phase is not really the guide. With petStep
+   * still null while this is up they are all off without being told, and nothing has been renamed.
+   */
+  const [petAsk, setPetAsk] = useState(false)
+  /* whether the question, as it opens, takes the keyboard — see the effect beside guideRef */
+  const askTakesFocus = useRef(false)
+  /** the guide or its question: what 🐾 Make a minion has open, and what pressing it again closes */
+  const guideUp = !!petStep || petAsk
+  /* everything Clear's step remembers besides the picture — see Rig, and GuideAt for the last */
+  rigNow.current = {
+    name: docName,
+    fps,
+    hits,
+    acts,
+    poses,
+    spells,
+    guide: { step: petStep, ask: petAsk },
+  }
 
   /**
    * Words being written onto the picture, before they are a stroke.
@@ -1607,20 +1779,55 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   } | null>(null)
   const typeBox = useRef<HTMLTextAreaElement>(null)
 
-  const startPetWizard = () => {
+  /** The guide opens on this step, with the room ready to draw. (A Clear that leaves the guide
+      open readies the room the same way, in wipe — keep the two in step.) */
+  const openGuide = (step: PetStep) => {
     setSelecting(false)
     if (frame !== null) goFrame(null)
     /* ⚠️ The room remembers the tool you left on (saveLastKit), so "draw the body" could arrive
        with Text selected — and the first drag would open a prompt instead of drawing. Only the two
        that cannot make a body are overridden; a marker or a crayon is a fine way to draw one. */
     if (tool === 'text' || tool === 'fill') setTool('brush')
-    /* whatever is already on the board is the body — starting over would throw away work */
+    setPetAsk(false)
+    setPetStep(step)
+  }
+
+  /* ⚠️ A DRAWING ON THE PAGE IS ASKED ABOUT, on any layer — see petAsk. An empty page has nothing
+     to ask about and goes straight to the body, as it always did. Nothing else happens until the
+     question is answered, so closing it leaves the room exactly as it was found. */
+  const startPetWizard = () => {
+    if (strokes.length) {
+      /* asked for by the person, so it takes the keyboard — see askTakesFocus */
+      askTakesFocus.current = true
+      setPetAsk(true)
+    } else openGuide({ phase: 'body', layer })
+  }
+
+  /* "Keep drawing": what the button used to do without asking. Whatever is already on the board
+     is the body — starting over would throw away work. */
+  const keepDrawing = () => {
     if (strokes.some((k) => (k.l ?? 0) === layer)) {
       nameLayerIfBlank(layer, 'body')
-      setPetStep({ phase: 'pick' })
+      openGuide({ phase: 'pick' })
     } else {
-      setPetStep({ phase: 'body', layer })
+      openGuide({ phase: 'body', layer })
     }
+  }
+
+  /**
+   * ✕ Clear, and "Start fresh" in the guide's question: one function, so they cannot drift.
+   *
+   * ⚠️ THE ROOM AS WELL AS THE PAGE. While drawing together a clear is everybody's — a page
+   * emptied here and left standing there is two pictures that the next Undo would try to merge.
+   *
+   * ⚠️ "START FRESH" IS THIS AND NOTHING ELSE. It used to call openGuide afterwards, which is how
+   * it came to leave Frames and Select and ✕ Clear did not. With the question up, wipe is what
+   * sends the guide to the body and readies the room to draw one (see the guide's block in wipe),
+   * so the button that asks for a fresh page and the button that clears one are the same press.
+   */
+  const clearPage = () => {
+    wipe()
+    drawParty.clear()
   }
 
   /**
@@ -1667,12 +1874,62 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * between you and every brush. Below the fold without this, pressing Make a minion would look
    * exactly like pressing nothing.
    */
+  /* ⚠️ AND SO DOES ITS QUESTION, which stands in the same place and is as easy to miss. One ref
+     for both, since only one of them is ever on the page; answering "Keep drawing" swaps the short
+     box for the tall one, so the guide is brought into view again when it replaces the question.
+     On a phone the pinned Save bar and the nav cover the bottom of the screen, and the stylesheet
+     gives both boxes a scroll margin so `nearest` stops above them — see .paint-pet-guide. */
   const guideRef = useRef<HTMLDivElement>(null)
   const wizardOn = !!petStep
   useEffect(() => {
-    if (!wizardOn) return
+    if (!wizardOn && !petAsk) return
     guideRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [wizardOn])
+  }, [wizardOn, petAsk])
+
+  /**
+   * ⚠️ THE QUESTION TAKES THE KEYBOARD, AND GIVES IT BACK. The guide never needed this, because
+   * it does not ask: it opens above the button that opened it and waits to be read. A question
+   * that opens BEHIND the focus is one a keyboard has to go looking for, and one a screen reader
+   * is told nothing about beyond "expanded" — and its two answers take themselves off the page
+   * when pressed, which drops the focus on <body> and starts the next Tab from the top.
+   *
+   * So opening it moves the focus to the box (its name and the two lines in it are what gets
+   * read), and when it goes the focus returns to 🐾 Make a minion — where it would have been had
+   * the guide opened without asking, and the button that closes the guide again. The morph
+   * studio hands the focus back to its own button the same way (see morphOpener).
+   *
+   * ⚠️ THE BOX, NOT "KEEP DRAWING". Enter on a button repeats while it is held, so putting the
+   * focus on an answer would let the press that opened the question also answer it — the takeover
+   * without asking that the question is there to stop.
+   *
+   * ⚠️ ONLY FOR SOMEBODY WHO ASKED FOR THE GUIDE — the button, or the address that stands for it
+   * (#paint?make=minion). Undo can bring the question back as well (see restore), and Undo is the
+   * button pressed again and again: taking the focus off it would turn the second press into
+   * nothing. `askTakesFocus` is set by startPetWizard, which both of the first two go through,
+   * and spent here.
+   *
+   * ⚠️ AND IT GOES BACK ONLY WHEN IT WENT WITH THE BOX. ✕ Clear answers the question too, and so
+   * can a friend's Clear; somebody who pressed Clear, or is typing a name somewhere else, keeps
+   * the focus they have. preventScroll both ways: the effect above is what brings the box into
+   * view, with the phone's scroll margin, and a focus that scrolled would fight it.
+   */
+  const minionOpener = useRef<HTMLButtonElement>(null)
+  /* names the question's two lines, so the box can say it is described by them */
+  const askId = useId()
+  const askWasUp = useRef(false)
+  useEffect(() => {
+    if (petAsk) {
+      askWasUp.current = true
+      if (askTakesFocus.current) guideRef.current?.focus({ preventScroll: true })
+      askTakesFocus.current = false
+      return
+    }
+    if (!askWasUp.current) return
+    askWasUp.current = false
+    const at = document.activeElement
+    if (!at || at === document.body || !at.isConnected)
+      minionOpener.current?.focus({ preventScroll: true })
+  }, [petAsk])
 
   /**
    * Back to the minions room, once, if that is where the errand started — see errand.ts.
@@ -1885,7 +2142,11 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setStrokes(s.strokes)
     /* ⚠️ AND THE GUIDE, AT ITS LAST STEP. What was lost was a minion, and a picture without the
        guide leaves somebody looking for the button that makes it one — how they lost it */
-    if (minion) setPetStep({ phase: 'pick' })
+    if (minion) {
+      /* the question, if it was up, was about the page this has just replaced */
+      setPetAsk(false)
+      setPetStep({ phase: 'pick' })
+    }
     setOffer(null)
     autosave.resume()
   }
@@ -2820,6 +3081,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   const fingers = useRef(new Map<number, { x: number; y: number }>())
   const pinch = useRef<{ gap: number; scale: number; ax: number; ay: number } | null>(null)
+  /** which touches are the hand holding a pen — see draw/penAndHand.ts */
+  const palms = useRef<ReturnType<typeof penAndHand>>(undefined)
+  palms.current ??= penAndHand()
 
   const twoOf = () => {
     const it = fingers.current.values()
@@ -2844,6 +3108,17 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   const onDown = (e: React.PointerEvent) => {
+    const hand = palms.current!
+    /* a pen the paper no longer holds has gone, whether or not it said so */
+    if (hand.pen !== null && !e.currentTarget.hasPointerCapture(hand.pen)) hand.lost(e.timeStamp)
+    const landing = hand.down(e.pointerId, e.pointerType, e.timeStamp)
+    if (landing === 'ignore') return
+    if (landing === 'takeover') {
+      dropGesture()
+      fingers.current.clear()
+      pinch.current = null
+      repaint()
+    }
     /**
      * ⚠️ A PRIMARY PRESS IS THE START OF A GESTURE, so nothing may still be down — and saying
      * so here is what stops a finger that left the glass without a pointerup from haunting the
@@ -3047,6 +3322,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   const onMove = (e: React.PointerEvent) => {
+    if (palms.current!.move(e.pointerId, e.pointerType, e.timeStamp)) return
     if (fingers.current.has(e.pointerId))
       fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const held = pinch.current
@@ -3168,6 +3444,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
   }
 
   const onUp = (e?: React.PointerEvent) => {
+    /* the hand lifting ends nothing: the line is the pen's */
+    if (e && palms.current!.up(e.pointerId, e.timeStamp)) return
     if (e) fingers.current.delete(e.pointerId)
     /* the gesture ends when it stops being two fingers, and the one still down must not go on
        to draw — dropGesture already emptied everything onUp below looks at */
@@ -3301,6 +3579,51 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setStrokes(next)
     setLayerNames(step.names)
     setBg(step.bg)
+    /* only Clear's step carries one — see Rig */
+    if (step.rig) {
+      setDocName(step.rig.name)
+      setFps(step.rig.fps)
+      setHits(step.rig.hits)
+      setActs(step.rig.acts)
+      setPoses(step.rig.poses)
+      setSpells(step.rig.spells)
+      /**
+       * ⚠️ AND THE GUIDE GOES WITH THE PICTURE IT WAS GUIDING — see GuideAt for what went wrong
+       * while it stayed where Clear had left it. Three cases, and in none of them does a drawing
+       * arrive under a guide that is waiting for a body:
+       *
+       *   it was on a step for this picture   back to that step, and onto the layer it waits on —
+       *                                       Clear in the middle of a creature, then Undo, is
+       *                                       the creature and the guide as they were
+       *   it was asking, or was not open      a drawing that comes back is asked about, exactly
+       *                                       as one found on the page is: Undo after "Start
+       *                                       fresh" is the question again, nothing named
+       *   and the page comes back empty       nothing to ask about, so the body step, as an
+       *                                       empty page always gets
+       *
+       * ⚠️ ONLY WHILE THE GUIDE IS UP. Whether it is open belongs to the person: Undo does not
+       * open a guide they closed, and does not close one they opened. It only moves it.
+       *
+       * Redo is the same function with the step Undo left behind, which holds where the guide was
+       * at that moment — so redoing "Start fresh" is the body step on the empty page again.
+       */
+      const now = rigNow.current.guide
+      if (now.step || now.ask) {
+        const was = step.rig.guide.step
+        if (was) {
+          setPetAsk(false)
+          setPetStep(was)
+          if (was.phase !== 'pick') setLayer(was.layer)
+        } else if (next.length) {
+          setPetStep(null)
+          setPetAsk(true)
+        } else {
+          setPetAsk(false)
+          setPetStep({ phase: 'body', layer: 0 })
+          setLayer(0)
+        }
+      }
+    }
     // ⚠️ outside the updater: React may run an updater twice, and this one leaves the machine
     tellRoom(cur, next)
   }
@@ -3316,6 +3639,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         strokes: strokesNow.current,
         names: namesNow.current,
         bg: bgNow.current,
+        /* a step that put a rig back leaves the one it replaced, so the other direction is exact */
+        ...(step.rig ? { rig: rigNow.current } : null),
       },
     ])
     restore(step)
@@ -3332,6 +3657,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         strokes: strokesNow.current,
         names: namesNow.current,
         bg: bgNow.current,
+        /* a step that put a rig back leaves the one it replaced, so the other direction is exact */
+        ...(step.rig ? { rig: rigNow.current } : null),
       },
     ])
     restore(step)
@@ -3361,6 +3688,93 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     return () => document.removeEventListener('pointerdown', away, true)
   }, [galleryOpen, toolsOpen])
 
+  /**
+   * ⚠️ ON THE CANVAS THE KEYS BELONG TO THE WINDOW THE HANDS ARE IN. The room's key listeners
+   * are on `window` — the one below, the Try field's and the morph studio's — and as a page of
+   * its own that is right: Paint is the only room there. In a canvas window it is one room of
+   * several, and it took every key it heard — Ctrl+Z pressed in the Log beside it took back a
+   * workout there AND a stroke here, and Backspace next door rubbed out whatever was selected on
+   * the paper. The Circuit already stands aside for a key that is Paint's (see the Ctrl+Z
+   * listener in Circuit.tsx); this is Paint asking the same question back, which the client
+   * audit of 22 Dec 2026 wrote down as what was left (OPEN-DECISIONS, "Ctrl+Z belongs to the
+   * Circuit only where the hands are").
+   *
+   * So a key is Paint's when it comes from inside Paint's own window, or from nowhere in
+   * particular — the page body, where a key arrives from when nothing is focused, as after a
+   * press on the paper — while this is the window the hands were last in. Anything else is
+   * somebody else's and is left exactly as it was pressed, with no preventDefault, because the
+   * Circuit and the profile editor both read that as "already answered" and would stand down
+   * for a key Paint never used.
+   *
+   * ⚠️ A PRESS THAT LANDS IN NO WINDOW DOES NOT SEND THE HANDS NEXT DOOR, IT ONLY MAKES PAINT
+   * LESS SURE — which is `aside`. This was written first as the profile editor's rule (ownsKeys
+   * in ProfileBlocks): any press or focus that is not in here takes the keys away. On the canvas
+   * that made Ctrl+Z go dead after the commonest thing anybody does there — drag the bare canvas
+   * to look at another part of it — until the next press inside this window; and the handiest
+   * thing to press is the paper, which paints a dot for the undo to take in place of the stroke.
+   * So the hands stay, and what changes is that Paint then stands down for a key somebody has
+   * already answered.
+   *
+   * ⚠️ THAT LAST HALF IS NOT POLITENESS, IT IS WHAT STOPS TWO ROOMS UNDOING AT ONCE. On its own
+   * page the Circuit answers a key from nowhere when the last press was in no window, unless it
+   * has been answered already (Circuit.tsx). So after such a press both rooms think the key may
+   * be theirs, each defers to the one that ran first, and exactly one takes it. Remembering
+   * without deferring would bring back the double undo this whole effect is here to stop.
+   *
+   * ⚠️ AND A KEY FROM INSIDE ANOTHER WINDOW IS NEVER PAINT'S, HOWEVER RECENT THE PRESS IN HERE,
+   * for the same reason from the other side: the Circuit takes a key from inside a window of its
+   * own whatever anybody else did with it, so answering that one as well is both rooms again.
+   * Nor is one from a focused control that is in no window — the bar's Tile, a link in the nav.
+   * That is somewhere in particular, and only the body is nowhere. (NOT MEASURED: a finger that
+   * draws here without taking the focus off a button next door would leave the key arriving
+   * from that button. If it does, the cure has to change the Circuit's rule along with this
+   * one, for the reason just given.)
+   *
+   * ⚠️ CAPTURE, AND ITS OWN EFFECT. Capture because a window's resize handles stop their press
+   * from travelling (onResizeStart in CircuitCanvas), and a press Paint never heard about would
+   * leave it believing the hands were still here. Its own effect only so that two window
+   * listeners are not taken off and put back on every render, as the key listener below is —
+   * the remembering is the ref's, and would survive either way.
+   *
+   * ⚠️ OFF THE CANVAS NONE OF THIS IS ASKED — no window, no pane, and `pane` is null.
+   */
+  const pane = inWindow ? paneId : null
+  /** `here`: this window. `away`: another room's. `aside`: here, then somewhere that is no window */
+  const hands = useRef<'here' | 'aside' | 'away'>('away')
+  useEffect(() => {
+    if (pane === null) return
+    const mark = (e: Event) => {
+      const at = paneOf(e.target)
+      if (at !== null) hands.current = at === pane ? 'here' : 'away'
+      else if (hands.current === 'here') hands.current = 'aside'
+    }
+    window.addEventListener('pointerdown', mark, true)
+    window.addEventListener('focusin', mark, true)
+    return () => {
+      window.removeEventListener('pointerdown', mark, true)
+      window.removeEventListener('focusin', mark, true)
+    }
+  }, [pane])
+  /**
+   * Is this key Paint's to act on? One answer for every key listener the room owns: the one
+   * below, the Try field's and the morph studio's, which are handed this rather than each
+   * keeping an opinion of its own.
+   *
+   * ⚠️ NOT THE MAP MAKER'S SPACE, which asks nobody. It takes nothing from another window — no
+   * preventDefault — and changes nothing until something is dragged on the map itself.
+   */
+  const ownsKey = useCallback(
+    (e: KeyboardEvent) => {
+      if (pane === null) return true
+      const t = e.target
+      if (paneOf(t) === pane) return true
+      const fromNowhere = !t || t === document.body || t === document.documentElement
+      if (!fromNowhere || hands.current === 'away') return false
+      return hands.current === 'here' || !e.defaultPrevented
+    },
+    [pane],
+  )
+
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       /* ⚠️ THE MORPH STUDIO HAS THE ROOM, so the drawing's keys stand down with its board — Ctrl+Z
@@ -3368,6 +3782,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       if (morphing) return
       const t = e.target as HTMLElement | null
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
+      /* ⚠️ BEFORE EVERY KEY THIS LISTENER TAKES, NOT ONLY CTRL+Z. Escape, Delete, Backspace and
+         the clipboard keys all change the picture or the room, and each of them leaked the same
+         way — see ownsKey */
+      if (!ownsKey(e)) return
       /* ⚠️ A MENU GETS ESCAPE FIRST, before the selection ladder below. What is on top of the
          screen is what a person means to dismiss, and Escape falling through to "drop the
          selection" while a menu covers half the room is a keypress that appears to do nothing. */
@@ -3412,6 +3830,26 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     return () => window.removeEventListener('keydown', key)
   })
 
+  /** The map maker, the field a minion is walked in, or the morph studio has the room. */
+  const boardAway = making || trying || !!morphing
+  /**
+   * Whether the pinned ✓ Save minion bar is on the page — see the bar itself, at the end.
+   *
+   * ⚠️ ONLY WHILE THE MINION'S OWN BOARD IS ON SCREEN. It asked `petStep` and nothing else, and it
+   * is portalled to <body>, so the rule that hides the tools while the map maker is open never
+   * reached it: measured at 360x800, "✓ Save minion · Draft kept on this device" stayed pinned
+   * over the map, with its 88px of room still held open under the maker (live playtest on build
+   * 177d306, 22 Dec 2026). The try-out field and the morph studio put the board away the same way,
+   * so they are treated the same — a Save over a thing that is not the minion is the wrong button
+   * in the place a thumb lands. `petStep` is left alone, so closing whichever it was brings the
+   * guide and the bar back together.
+   *
+   * ⚠️ ONE CONSTANT FOR THE BAR AND FOR THE ROOM IT NEEDS. `has-savebar` is the padding that lets
+   * the last row scroll out from under the bar; two copies of this condition is how the padding
+   * would outlive the bar again.
+   */
+  const saveBarOn = !!petStep && !inWindow && !boardAway
+
   return (
     /* ⚠️ In a canvas window the board takes the height it is GIVEN. Outside one it has to pick
        a height, and vh is the only sensible guess — but inside a window that guess ignored the
@@ -3428,7 +3866,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         (making ? ' is-mapping' : '') +
         (morphing ? ' is-morphing' : '') +
         (isFull ? ' is-full' : '') +
-        (petStep && !inWindow ? ' has-savebar' : '')
+        (saveBarOn ? ' has-savebar' : '')
       }
       ref={wrap}
     >
@@ -4380,10 +4818,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
               const q = party.on
                 ? 'Clear the whole picture for everyone drawing?'
                 : 'Clear the whole picture?'
-              if (window.confirm(q)) {
-                wipe()
-                drawParty.clear()
-              }
+              if (window.confirm(q)) clearPage()
             }}
           >
             ✕ Clear
@@ -4422,7 +4857,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         {/* ⚠️ The board is transparent, not white. A drawing has no background of its own, which is
           what lets the same picture sit on a light profile and a dark one — so the checkerboard
           behind it is the page telling you where the paint ends and the page begins. */}
-        {note && <PaintNote note={note} />}
+        {/* ⚠️ the stamp door is drawn here only while the gallery menu is shut — open, the menu
+            hangs over this line on a phone, and draws the door itself (see StampDoor) */}
+        {note && <PaintNote note={note} onStamp={galleryOpen ? undefined : openStamp} />}
 
         {/* ⚠️ The paper is a BACKDROP, not paint. See `bg` above — this is the same colour a
           profile block will put behind the strokes, so what you draw against is what other
@@ -4450,6 +4887,57 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
          * the paper now. Fourteen part buttons are four short rows in a column instead of one very
          * wide line, which is the shape they wanted all along.
          */}
+        {/**
+         * ⚠️ THE QUESTION, IN THE PAGE AND WHERE THE GUIDE WILL BE — see petAsk. Not
+         * window.confirm: OK and Cancel cannot say which of them keeps the drawing, a phone's
+         * dialog covers the drawing it is asking about, and this is a choice between two ways of
+         * going on, not a warning to wave past.
+         *
+         * ⚠️ "KEEP DRAWING" FIRST AND FILLED, because it is the one that loses nothing and the one
+         * the button did before it asked. "Start fresh" is ✕ Clear by another door (clearPage), so
+         * what it takes is one Undo away, and the line under them says so — except while drawing
+         * together, where the thing worth one line is that the page goes for everybody, the same
+         * way ✕ Clear's own question changes its wording there.
+         *
+         * ⚠️ AND AN UNSAVED DRAWING IS TOLD WHAT UNDO IS WORTH. ✕ Clear asks "are you sure" first;
+         * this is one press, and Undo is the whole of its net. That net is the room's history,
+         * which is this visit's and no longer: the cleared page is no longer unsaved work, so its
+         * draft on this device is dropped with it, and walking to another room and back returns an
+         * empty page with nothing to undo. For a drawing that is kept somewhere that costs
+         * nothing. For one that is not, "Undo brings the drawing back" was true and a good deal
+         * less than it sounded, on the button a new minion is started from — so that case says
+         * that the drawing is not saved, and how long Undo lasts.
+         *
+         * ⚠️ FOCUSABLE, AND DESCRIBED BY ITS TWO LINES — see the effect beside guideRef, which
+         * puts the keyboard here when it opens. The name is what the button that opened it says.
+         */}
+        {petAsk && (
+          <div
+            className="paint-row paint-pet-guide paint-pet-ask"
+            role="group"
+            aria-label="Make a minion"
+            aria-describedby={`${askId}-says ${askId}-undo`}
+            tabIndex={-1}
+            ref={guideRef}
+          >
+            <strong id={`${askId}-says`}>There is a drawing on this page.</strong>
+            <span className="paint-pet-parts">
+              <button className="btn" onClick={keepDrawing}>
+                Keep drawing
+              </button>
+              <button className="btn btn-ghost" onClick={clearPage}>
+                Start fresh
+              </button>
+            </span>
+            <span className="muted" id={`${askId}-undo`}>
+              {party.on
+                ? 'Start fresh clears the page for everyone drawing.'
+                : unsaved
+                  ? 'This drawing is not saved. Undo brings it back until you leave Paint.'
+                  : 'Undo brings the drawing back.'}
+            </span>
+          </div>
+        )}
         {petStep && (
           <div className="paint-row paint-pet-guide" ref={guideRef}>
             {/**
@@ -4629,7 +5117,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                 </span>
                 {/* ⚠️ "SAVE", BECAUSE THAT IS THE WORD SOMEBODY LOOKS FOR. It said "✓ That is
                     everything", and the minion that was lost was lost while looking for Save.
-                    On a phone this one is hidden and the pinned bar stands in for it. */}
+                    On a phone this one is hidden while the pinned bar stands in for it, and is
+                    back whenever the bar is not there — `.has-savebar`, see saveBarOn. */}
                 <button
                   className="btn paint-pet-done"
                   disabled={!strokes.length}
@@ -4945,10 +5434,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
          * be, so it cannot be a thing the rail makes room for.
          *
          * Anchored to the button that opens it, it costs the layout nothing whether it is up or
-         * down — the same bargain the tool grid makes, and it opens UPWARDS because this row sits
-         * at the bottom of the screen.
+         * down — the same bargain the tool grid makes. It opens UPWARDS while this row sits at the
+         * bottom of the screen, and below the row once the page has scrolled it up: see useMenuRoom.
          */}
-        <span className="paint-gallery-anchor">
+        <span className="paint-gallery-anchor" ref={galleryAnchor}>
           <button
             className={'btn' + (galleryOpen ? ' is-on' : '')}
             aria-expanded={galleryOpen}
@@ -4959,6 +5448,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           </button>
           {galleryOpen && (
             <div className="paint-gallery">
+              {/* ⚠️ "Stamp it on a map", ABOVE THE PICTURE JUST KEPT. A Keep opens this menu,
+                  and the menu covers the note the door would otherwise be in — see StampDoor.
+                  It draws nothing unless the note is a clean Keep's. */}
+              <StampDoor note={note} onStamp={openStamp} intoView />
               {!saved.length ? (
                 <span className="muted">
                   Nothing kept yet. Draw something, then press <strong>Keep</strong>.
@@ -5092,12 +5585,14 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
                 : gallerySaved()
                   ? `Kept “${item!.name}”`
                   : `“${item!.name}” is here for now, but this browser is out of room — delete a picture to keep it for good.`,
+              /* a clean Keep offers the map maker, holding this picture — see stampNext */
+              next: stampNext(item, gallerySaved()),
             }
             setNote(said)
-            /* clears only itself — see the same line in finishPet */
+            /* clears only itself — see the same line in finishPet. How long: see keptNoteMs */
             window.setTimeout(
               () => setNote((now) => (now === said ? null : now)),
-              item && gallerySaved() ? 4000 : 9000,
+              keptNoteMs(said.next),
             )
             if (item) setGalleryOpen(true)
           }}
@@ -5107,16 +5602,24 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
         {/* ⚠️ Beside Keep because it ENDS in a keep — it is the same job with the steps said out
             loud, and the minion falls out at the end. */}
         <button
-          className={'btn' + (petStep ? ' is-on' : '')}
+          /* where the focus goes back to when the guide's question is answered — see askWasUp */
+          ref={minionOpener}
+          className={'btn' + (guideUp ? ' is-on' : '')}
           /* ⚠️ AN OPENER, SO EXPANDED, NOT PRESSED. It opens the minion guide (`.paint-pet-guide`,
              which scrolls itself into view) and pressing it again closes the guide and leaves the
              drawing exactly as it is. On `aria-pressed` the shared look drew it hollow at rest —
              "off" — between a filled Keep and a filled Download, on the button the Games room's
-             Minions page sends people here to press. Download and the pets' Adopt are the same. */
-          aria-expanded={!!petStep}
-          onClick={() => (petStep ? setPetStep(null) : startPetWizard())}
+             Minions page sends people here to press. Download and the pets' Adopt are the same.
+             ⚠️ THE QUESTION BEFORE THE GUIDE IS OPEN TOO (see petAsk): it stands where the guide
+             does, and pressing this again is the third answer to it — neither, leave it all. */
+          aria-expanded={guideUp}
+          onClick={() => {
+            if (!guideUp) return startPetWizard()
+            setPetAsk(false)
+            setPetStep(null)
+          }}
           title={
-            petStep
+            guideUp
               ? 'Stop the guide — your drawing stays exactly as it is'
               : 'Walk me through making a creature that moves'
           }
@@ -5281,17 +5784,25 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           >
             {errand.current === 'map' ? '✓ Done — back to Minions' : '✕ Close the map maker'}
           </button>
-          <MapMaker />
+          <MapMaker stamp={stampFirst} />
         </>
       )}
       {/* ⚠️ AT THE ROOM'S WIDTH, LIKE THE MAP MAKER, AND FOR THE SAME REASON. Inside the rail
           this was 300px across, which puts a creature at seventeen pixels — the one number the
           field exists to show, shown too small to see. A thing you drive takes the room over and
           gives the board back when you are done. */}
-      {trying && <TryField art={petPreview} allowed={petAllowed} onDone={() => setTrying(false)} />}
+      {trying && (
+        <TryField
+          art={petPreview}
+          allowed={petAllowed}
+          ownsKey={ownsKey}
+          onDone={() => setTrying(false)}
+        />
+      )}
       {morphing && (
         <MorphStudio
           art={morphing}
+          ownsKey={ownsKey}
           onClose={() => {
             setMorphing(null)
             /* back to the button that opened it, so a keyboard is where it left off */
@@ -5304,7 +5815,7 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
           'paint-board' +
           (bg ? ' has-paper' : '') +
           (shapeAr ? ' has-shape' : '') +
-          (making || trying || morphing ? ' is-away' : '')
+          (boardAway ? ' is-away' : '')
         }
         ref={host}
         /* ⚠️ Asked for, and the cost is honest: a double-click here also leaves two dots, because
@@ -5431,13 +5942,16 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
        * at the bottom of a box that scrolls inside the page, so on a phone it was under the fold of
        * a scroller under the fold — and the drag that goes looking for it is the same drag that,
        * at the top of the page, refreshes it. CSS shows this bar only below the 700px rail, and
-       * hides the guide's button there so there is one Save, not two.
+       * hides the guide's button while this bar is on the page, so there is one Save, not two —
+       * and not none: the guide's own comes back whenever this one steps aside (`.has-savebar`).
        *
        * ⚠️ PORTALLED TO <body>, because a fixed box inside a transformed ancestor is fixed to the
        * ancestor: rooms reveal with a transform, which would carry this bar off its anchor.
+       *
+       * ⚠️ WHICH IS ALSO WHY NO RULE ABOUT THE ROOM HIDES IT. Out here it is not inside
+       * `.paint-wrap`, so it is on the page exactly when `saveBarOn` says so and at no other time.
        */}
-      {petStep &&
-        !inWindow &&
+      {saveBarOn &&
         createPortal(
           <div className="paint-savebar" role="region" aria-label="Save your minion">
             <button className="btn" disabled={!strokes.length} onClick={finishPet}>
