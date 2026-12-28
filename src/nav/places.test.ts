@@ -8,6 +8,8 @@ import {
   menuFor,
   NAV_GROUPS,
   navFor,
+  parkAsked,
+  parkWith,
   PLACES,
   SECTION_ALIASES,
   SECTION_TITLES,
@@ -435,6 +437,66 @@ describe('the way into the Minions room', () => {
 })
 
 /**
+ * The way to the park's gate with a minion or a map already chosen — what a save's door is built
+ * from (Save minion, Keep the map).
+ *
+ * ⚠️ A NAME IS WHATEVER SOMEBODY TYPED, forty characters of it, and it travels in a hash that
+ * three readers split on `?`, `&` and `=`. So what is asked is the round trip: the name that went
+ * in is the name that comes out, and the hash is still the park's to every one of those readers.
+ */
+describe('the way to the park’s gate, with something chosen', () => {
+  /* a space, the three characters a query is cut on, the one a hash starts with, a percent sign
+     that is not an escape, a plus that is not a space, and letters outside ASCII */
+  const NAMES = ['Rex', 'Salt & Pepper', 'a=b?c', '#1 dog', '50% wolf', 'one+one', 'Señor 🐙']
+
+  it('opens the park from any tab, whatever it carries', () => {
+    for (const name of NAMES)
+      for (const to of [parkWith({ walk: name }), parkWith({ map: name }), parkWith({})])
+        for (const landed of ['', '#home', '#paint', '#games', MINIONS_AT, '#snake?room=abc'])
+          expect([name, landed, gameFromHash(landed, to)]).toEqual([name, landed, 'park'])
+  })
+
+  it('is a hash App leaves alone, so what it carries survives', () => {
+    for (const name of NAMES) {
+      const to = parkWith({ walk: name, map: name })
+      expect([name, to.replace(/^#/, '').split('?')[0]]).toEqual([name, sectionOf(to)])
+    }
+  })
+
+  it('hands back the names it was given, exactly', () => {
+    for (const name of NAMES) {
+      expect(parkAsked(parkWith({ walk: name }))).toEqual({ walk: name, map: null })
+      expect(parkAsked(parkWith({ map: name }))).toEqual({ walk: null, map: name })
+    }
+    expect(parkAsked(parkWith({ walk: 'Rex', map: 'Meadow' }))).toEqual({
+      walk: 'Rex',
+      map: 'Meadow',
+    })
+  })
+
+  /* ⚠️ `park=` is a HOST's username — an invite, read off the raw hash by mapsCloud — so a name
+     must never be able to spell one, and an invite must never be read as a choice of your own */
+  it('is never an invite to somebody else’s park, and an invite is never a choice', () => {
+    const sly = parkWith({ walk: 'x&park=mallory', map: 'park=mallory' })
+    expect(sly).not.toMatch(/[?&]park=/)
+    expect(parkAsked(sly)).toEqual({ walk: 'x&park=mallory', map: 'park=mallory' })
+    expect(parkAsked('#games?play=park&park=host')).toEqual({ walk: null, map: null })
+  })
+
+  it('asks for nothing from a hash that is not the park’s', () => {
+    for (const hash of [
+      '',
+      '#games',
+      '#games?play=park',
+      '#games?play=minions&walk=Rex&map=Meadow',
+      '#chat?play=park&walk=Rex',
+      '#paint?make=map&map=Meadow',
+    ])
+      expect([hash, parkAsked(hash)]).toEqual([hash, { walk: null, map: null }])
+  })
+})
+
+/**
  * The desktop strip's groups (OPEN-DECISIONS §30b). Thirteen links did not fit at 1440px, so the
  * rooms that are one activity each sit under Trackers ▾ and Play ▾, and Account, Admin and Contact
  * moved to the ⚙ menu. Every assertion is over every viewer there can be, because a group is a
@@ -542,8 +604,8 @@ describe('a suspended account is sent home from the members rooms', () => {
   /**
    * ⚠️ EXCEPT THE CIRCUIT AND INVESTMENTS, which a visitor may read (the Circuit's public face,
    * Investments' demo) and a suspended member may not. Both redirects are older than the public
-   * versions, and whether to keep them is an open call (OPEN-DECISIONS §34c), so they are named
-   * here rather than quietly assumed either way.
+   * versions, and Evan decided on 18 Dec 2026 to keep them (OPEN-DECISIONS §35c): a paused account
+   * sees nothing that looks like membership. Named here so that changing it is a decision too.
    */
   it('leaves the public rooms open to it, but for the two older ones', () => {
     const open = PLACES.filter((p) => p.nav(visitor)).map((p) => p.id)

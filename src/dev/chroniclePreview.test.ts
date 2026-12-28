@@ -399,6 +399,25 @@ describe('the preview store keeps the contracts the server keeps', () => {
     expect(pvActivities().find((x) => x.id === gym)?.shared).toBe(false)
   })
 
+  /**
+   * ⚠️ AND THE TIER GOES WITH THE FLAG, as chronicle_tier_sync moves it on the server: a changed
+   * `shared` with no `visibility` named makes it friends or Only me. The double set the flag alone,
+   * so an activity shared from its editor read Only me here and friends on the live site.
+   */
+  it('and sharing it from its editor moves its level the way the server does', () => {
+    const a = pvActivities().find((x) => x.id === gym)!
+    const tier = () => pvActivities().find((x) => x.id === gym)!.visibility
+    pvSaveActivity(a.name, a.cat, null, gym, a.metric, a.session, false)
+    expect(tier()).toBe('private')
+    pvSaveActivity(a.name, a.cat, null, gym, a.metric, a.session, true)
+    expect(tier()).toBe('friends')
+    /* saying nothing about it leaves the level alone */
+    pvSaveActivity(a.name, a.cat, null, gym, a.metric, a.session)
+    expect(tier()).toBe('friends')
+    pvSaveActivity(a.name, a.cat, null, gym, a.metric, a.session, false)
+    expect(tier()).toBe('private')
+  })
+
   /** the control, so this is a correction and not simply switching the feature off */
   it('and leaves it alone when the activity really does count something', () => {
     const onGym = goalOn({ target: 10, activity: gym, counts: 'amount' })
@@ -1330,6 +1349,8 @@ describe('putting a file back', () => {
       notes: 0,
       sets: 0,
       links: 0,
+      branches: 0,
+      held: 0,
       skipped: rows(file),
     })
     expect(JSON.stringify({ ...pvExport(), at: '' })).toBe(JSON.stringify({ ...file, at: '' }))
@@ -1550,6 +1571,8 @@ describe('putting a file back', () => {
       notes: 1,
       sets: 1,
       links: 1,
+      branches: 0,
+      held: 0,
       skipped: 0,
     })
     expect(JSON.stringify({ ...pvExport(), at: '' })).toBe(JSON.stringify(file))

@@ -5,8 +5,8 @@
  * so they hear a Ctrl+Z meant for whichever room is beside it. Until 24 Dec 2026 they took every
  * one: undoing a stroke in Paint also took back the last change to the song, and in a profile
  * editor, which stands aside for a key somebody else has prevented, Ctrl+Z did nothing there at
- * all and undid the song instead. The Circuit stopped doing this first (42e in OPEN-DECISIONS on
- * main), and this asks the same thing: which window are the hands in?
+ * all and undid the song instead. The Circuit stopped doing this first and then Paint (42e in
+ * OPEN-DECISIONS), and this asks the same thing: which window are the hands in?
  *
  *   · the one last pressed or focused in;
  *   · and if that was in no window (the empty canvas, the site's header), the one the focus is
@@ -19,8 +19,8 @@
  *
  * ⚠️ A KEY THAT IS NOT OURS IS LEFT EXACTLY AS PRESSED, never prevented, or the room it belongs to
  * may stand aside for it. And one that IS ours is taken even if another room has prevented it: that
- * room either takes every key it hears (Paint) or asked the focus first (the profile editor, the
- * Circuit), and standing aside for it would leave our own change where it was. So
+ * room asked the focus first and the last press second (Paint, the profile editor, the Circuit),
+ * and standing aside for it would leave our own change where it was. So
  * `defaultPrevented` is not read here, and nothing depends on which room was opened first.
  *
  * ⚠️ OFF THE CANVAS NOTHING IS ASKED. The room is the page, there is nobody to take a key from,
