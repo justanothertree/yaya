@@ -347,6 +347,14 @@ export function RocksDemo() {
                     ctx.stroke()
                   })
                 }
+                /* an outline is kept while its rock is on the field. Kept for good, every rock of
+                   a visit stayed — each piece a rock broke into and each rock of every game started
+                   again — for as long as the toy was open. More kept than rocks drawn is the cue:
+                   a rock broken or a field left, never a frame of play */
+                if (shapes.size > w.rocks.length) {
+                  const on = new Set(w.rocks.map((r) => r.shape))
+                  for (const k of shapes.keys()) if (!on.has(k)) shapes.delete(k)
+                }
                 ctx.fillStyle = L.shot
                 ctx.shadowColor = L.shot
                 for (const b of w.bullets) {

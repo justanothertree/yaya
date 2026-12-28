@@ -46,6 +46,9 @@ export function MirrorDemo({ running, setRunning, onAdapter }: Props) {
   const fingers = useRef(new Map<number, readonly [number, number]>())
   const frameNo = useRef(0)
   const redraw = useRef<() => void>(() => {})
+  /* ⚠️ A STILL MIRROR REDRAWS ONCE THE TINT HAS RENDERED: a redraw in the click itself reads `now`
+     before the render that refreshes it, and showed time when it had just been hidden */
+  useEffect(() => redraw.current(), [tint])
   /** false once the toy has unmounted, so a prompt that resolves late cannot turn the camera back on */
   const here = useRef(true)
 
@@ -163,17 +166,27 @@ export function MirrorDemo({ running, setRunning, onAdapter }: Props) {
           viewRef.current = view
           const c = document.createElement('canvas')
           frameCanvas.current = c
-          const fit = () => {
-            const s = historyFor(canvas.width / Math.max(1, canvas.height))
+          /** a past begun afresh at the history's shape: the chosen map, every frame the stand-in */
+          const begin = (s: readonly [number, number]) => {
             c.width = s[0]
             c.height = s[1]
-            if (view.size[0] !== s[0] || view.size[1] !== s[1]) view.resize(s)
             view.setDelay(delayMap(mapRef.current, s[0], s[1]))
             const g = c.getContext('2d')
             if (g) drawStandIn(g, s[0], s[1], frameNo.current)
             view.fill(c)
           }
-          fit()
+          begin(size)
+          /* ⚠️ ONLY A NEW SHAPE BEGINS THE PAST AGAIN — BUT NEARLY EVERY RESIZE IS ONE. The history
+             is cut from the box's aspect a texel at a time, so most drags do change it, and those
+             still put the chosen map back over the time somebody painted: keeping it would mean
+             resampling the delay map, which is not done. What this keeps is a resize that leaves
+             the shape alone, where begin() used to repaint every past frame and the map anyway */
+          const fit = () => {
+            const s = historyFor(canvas.width / Math.max(1, canvas.height))
+            if (view.size[0] === s[0] && view.size[1] === s[1]) return
+            view.resize(s)
+            begin(s)
+          }
           const draw = (move: boolean) => {
             const n = now.current
             const r = Math.min(view.size[0], view.size[1]) * 0.12
@@ -248,14 +261,7 @@ export function MirrorDemo({ running, setRunning, onAdapter }: Props) {
               </button>
             ))}
           </div>
-          <button
-            className="btn btn-ghost"
-            aria-pressed={tint}
-            onClick={() => {
-              setTint((t) => !t)
-              redraw.current()
-            }}
-          >
+          <button className="btn btn-ghost" aria-pressed={tint} onClick={() => setTint((t) => !t)}>
             🎨 Show time
           </button>
         </div>

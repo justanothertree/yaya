@@ -308,63 +308,74 @@ export function LevelsDemo() {
           if (Math.hypot(dx, dy) < 24) return
           step(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0)
         }}
-        make={(ctx, canvas) => ({
-          frame: () => {
-            const n = now.current
-            const W = canvas.width
-            const H = canvas.height
-            ctx.fillStyle = '#0c0c14'
-            ctx.fillRect(0, 0, W, H)
-            const size = Math.floor(Math.min(W / COLS, H / ROWS))
-            const ox = Math.floor((W - size * COLS) / 2)
-            const oy = Math.floor((H - size * ROWS) / 2)
-            const grid: Square[] =
-              n.mode === 'build' ? n.level.grid : (n.state?.grid ?? n.level.grid)
-            const moves = n.mode === 'build' ? 0 : (n.state?.moves ?? 0)
-            const coinsLeft = n.mode === 'build' ? 1 : (n.state?.coinsLeft ?? 1)
-            const gateOpen =
-              n.mode === 'play' &&
-              !!n.state &&
-              platesOf(n.level).some((i) => i === n.state!.p || n.state!.grid[i] === 'crateOnPlate')
-            for (let i = 0; i < COLS * ROWS; i++)
-              tile(
-                ctx,
-                grid[i],
-                n.level.theme,
-                ox + (i % COLS) * size,
-                oy + Math.floor(i / COLS) * size,
-                size,
-                {
-                  spikesUp: spikesUp(moves),
-                  exitOpen: coinsLeft === 0,
-                  gateOpen,
-                },
-              )
-            if (n.mode === 'play' && n.state) {
-              const p = n.state.p
-              hero(
-                ctx,
-                ox + (p % COLS) * size,
-                oy + Math.floor(p / COLS) * size,
-                size,
-                n.hero.colour,
-                n.hero.hat,
-                n.state.over === 'spiked',
-              )
-            }
-            if (n.mode === 'build') {
-              const c = n.cursor
-              ctx.strokeStyle = '#ffd34d'
-              ctx.lineWidth = Math.max(2, size / 14)
-              ctx.strokeRect(
-                ox + (c % COLS) * size + 1,
-                oy + Math.floor(c / COLS) * size + 1,
-                size - 2,
-                size - 2,
-              )
-            }
-          },
-        })}
+        make={(ctx, canvas) => {
+          let drawn: typeof now.current | null = null
+          let drawnAt = ''
+          return {
+            frame: () => {
+              const n = now.current
+              const W = canvas.width
+              const H = canvas.height
+              /* nothing in a room moves by itself: all of it is drawn from `now`, which each
+                 render replaces, so the same `now` at the same size is already on screen */
+              if (n === drawn && `${W}x${H}` === drawnAt) return
+              drawn = n
+              drawnAt = `${W}x${H}`
+              ctx.fillStyle = '#0c0c14'
+              ctx.fillRect(0, 0, W, H)
+              const size = Math.floor(Math.min(W / COLS, H / ROWS))
+              const ox = Math.floor((W - size * COLS) / 2)
+              const oy = Math.floor((H - size * ROWS) / 2)
+              const grid: Square[] =
+                n.mode === 'build' ? n.level.grid : (n.state?.grid ?? n.level.grid)
+              const moves = n.mode === 'build' ? 0 : (n.state?.moves ?? 0)
+              const coinsLeft = n.mode === 'build' ? 1 : (n.state?.coinsLeft ?? 1)
+              const gateOpen =
+                n.mode === 'play' &&
+                !!n.state &&
+                platesOf(n.level).some(
+                  (i) => i === n.state!.p || n.state!.grid[i] === 'crateOnPlate',
+                )
+              for (let i = 0; i < COLS * ROWS; i++)
+                tile(
+                  ctx,
+                  grid[i],
+                  n.level.theme,
+                  ox + (i % COLS) * size,
+                  oy + Math.floor(i / COLS) * size,
+                  size,
+                  {
+                    spikesUp: spikesUp(moves),
+                    exitOpen: coinsLeft === 0,
+                    gateOpen,
+                  },
+                )
+              if (n.mode === 'play' && n.state) {
+                const p = n.state.p
+                hero(
+                  ctx,
+                  ox + (p % COLS) * size,
+                  oy + Math.floor(p / COLS) * size,
+                  size,
+                  n.hero.colour,
+                  n.hero.hat,
+                  n.state.over === 'spiked',
+                )
+              }
+              if (n.mode === 'build') {
+                const c = n.cursor
+                ctx.strokeStyle = '#ffd34d'
+                ctx.lineWidth = Math.max(2, size / 14)
+                ctx.strokeRect(
+                  ox + (c % COLS) * size + 1,
+                  oy + Math.floor(c / COLS) * size + 1,
+                  size - 2,
+                  size - 2,
+                )
+              }
+            },
+          }
+        }}
       />
 
       {mode === 'play' && state && (

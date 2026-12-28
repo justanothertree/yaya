@@ -119,6 +119,23 @@ describe('the watcher, alone and in a match', () => {
     expect(at()).toBe('Resign…')
   })
 
+  /* Element.checkVisibility is Safari 17.4 and later; before it, every focus move inside a toy
+     threw, and the rescue never moved anything (the Canvas and DOM toys play in those browsers) */
+  it('in a browser without checkVisibility, still hands on', async () => {
+    const proto = Element.prototype as { checkVisibility?: unknown }
+    const had = Object.getOwnPropertyDescriptor(proto, 'checkVisibility')
+    delete proto.checkVisibility
+    try {
+      toy('<button>A</button><button>B</button><button>C</button>')
+      await pressed('B', ['B'])
+      expect(at()).toBe('C')
+      await pressed('C', [], ['C'])
+      expect(at()).toBe('A')
+    } finally {
+      if (had) Object.defineProperty(proto, 'checkVisibility', had)
+    }
+  })
+
   /**
    * The turn coming back (Evan, 11 Dec): MatchBar marks its line `data-focus-back` while the board
    * is the viewer's to play. A rest the rescue made goes to the board's first usable control then;

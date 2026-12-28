@@ -5,14 +5,13 @@
  * ⚠️ ONE SCROLL IS NOT ENOUGH, BECAUSE THE PAGE IS NOT FINISHED WHEN IT IS ASKED. Measured on a
  * 360×800 phone opening `#lab?demo=sand` (24 Dec): the toy's line was 2,299 px down and the
  * scroll stopped at 2,190, the bottom of a page whose toy had not been drawn yet, leaving the line
- * 61 px lower than asked. A pick moves the page as well, once a filter hides the other kinds (PR
- * 605): the toy you were on leaves the picker when it is no longer the one on screen, and the line
- * rises by a row after the scroll has already been measured. So the element is put back each time the page changes size,
+ * 61 px lower than asked. A pick moves the page as well: under a filter, the toy you were on
+ * leaves the picker once it is no longer the one on screen, and the line rises by a row after the
+ * scroll has already been measured. So the element is put back each time the page changes size,
  * for a moment, and never once a finger, a wheel or a key has moved anything: a correction that
  * lands after somebody has started scrolling is the page fighting them.
  *
- * A link is brought at once ('auto'). The smooth scroll, and what is said of a pick below, are for a
- * toy picked from the buttons on a phone, which the Lab does not bring yet (OPEN-DECISIONS 85g).
+ * A link is brought at once ('auto'), and a toy picked from the buttons on a phone by a smooth scroll.
  */
 
 /** how long the page is watched after a bring: past the toy's own first draw on a slow phone */

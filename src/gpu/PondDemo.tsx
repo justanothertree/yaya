@@ -1,4 +1,5 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { motionReduced } from '../ui/motion'
 import { touchOnly } from '../ui/pointerKind'
 import { LabStage } from './LabStage'
 import { FLOORS, FLOOR_IDS, raindrop, type Drop, type Floor } from './pond'
@@ -13,6 +14,10 @@ type Props = {
 /** a cell of water is this many CSS pixels */
 const CELL = 4
 const STEPS = 2
+/** how far the rings of a pond that opens still have spread: about half a second of water */
+const SPREAD = STEPS * 30
+/** how many drops a splash is */
+const SPLASH = 6
 const DEPTHS = { shallow: ['Shallow', 6], deep: ['Deep', 14] } as const
 type Depth = keyof typeof DEPTHS
 
@@ -33,21 +38,32 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
   const fingers = useRef(new Map<number, readonly [number, number]>())
   const clock = useRef(0)
   const redraw = useRef<() => void>(() => {})
+  /* a still pond is drawn again when its floor or its depth changes. ⚠️ FROM AN EFFECT, once the
+     render has written `now`: the redraw used to run in the click itself, which reads `now` before
+     React has, so a paused pond showed every floor one press late — and the keys and the depth
+     not at all, since they never asked */
+  useEffect(() => redraw.current(), [floor, depth])
 
-  const drop = (d: Drop) => {
+  const drop = (d: Drop, wake = true) => {
     pending.current.push(d)
-    if (!runningRef.current) setRunning(true)
+    if (wake && !runningRef.current) setRunning(true)
   }
-  const splash = () => {
+  const splash = (wake = true) => {
     const [w, h] = grid.current
-    for (let k = 0; k < 6; k++) drop(raindrop(w, h, Math.random))
+    for (let k = 0; k < SPLASH; k++) drop(raindrop(w, h, Math.random), wake)
+  }
+
+  /* switching the rain on asks for water that moves, as a splash does; switching it off does not */
+  const toggleRain = () => {
+    if (!rain && !runningRef.current) setRunning(true)
+    setRain(!rain)
   }
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target !== e.currentTarget) return
     const k = e.key.toLowerCase()
     if (k === ' ') setRunning((r) => !r)
-    else if (k === 'r') setRain((r) => !r)
+    else if (k === 'r') toggleRain()
     else if (k === 'd') setDepth((d) => (d === 'shallow' ? 'deep' : 'shallow'))
     else if (k === 'x') splash()
     else if (/^[1-3]$/.test(k)) setFloor(FLOOR_IDS[Number(k) - 1])
@@ -78,8 +94,6 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
             pond.fill(w, h)
           }
           fit()
-          /* it opens with a few drops already spreading, so it is never a still blue card */
-          splash()
           const draw = (steps: number) => {
             const n = now.current
             pond.frame({
@@ -95,6 +109,23 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
           redraw.current = () => {
             if (!runningRef.current) draw(0)
           }
+          /* ⚠️ UNDER REDUCED MOTION THE DROPS HAVE ALREADY SPREAD, and are held there until Run: left
+             to wait for a room that is still, they were not in the picture at all, and it opened on
+             exactly the blue card the splash is for. Each has a place in the picture rather than a
+             cell, so a resize lays the same rings again: new ones jumped about at every step of a
+             window's edge being dragged */
+          const still = () => motionReduced() && !runningRef.current
+          const places = Array.from({ length: SPLASH }, () => raindrop(1, 1, Math.random))
+          const rest = () => {
+            const [w, h] = grid.current
+            for (const d of places) drop({ ...d, x: d.x * w, y: d.y * h }, false)
+            draw(SPREAD)
+          }
+          /* it opens with a few drops already spreading, so it is never a still blue card. With
+             motion allowed, a still room here is a pause carried over from the toy before, and the
+             splash lifts it as it always has; under reduced motion it starts nothing (GpuLab) */
+          if (still()) rest()
+          else splash(!motionReduced())
           return {
             frame: (dt) => {
               if (dt > 0) {
@@ -107,7 +138,10 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
               }
               draw(dt > 0 ? STEPS : 0)
             },
-            resize: fit,
+            resize: () => {
+              fit()
+              if (still()) rest()
+            },
             destroy: () => {
               pond.destroy()
               pondRef.current = null
@@ -149,10 +183,10 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn" onClick={() => setRunning((r) => !r)}>
             {running ? '⏸ Pause' : '▶ Run'}
           </button>
-          <button className="btn btn-ghost" aria-pressed={rain} onClick={() => setRain((r) => !r)}>
+          <button className="btn btn-ghost" aria-pressed={rain} onClick={toggleRain}>
             🌧 Rain
           </button>
-          <button className="btn btn-ghost" onClick={splash}>
+          <button className="btn btn-ghost" onClick={() => splash()}>
             💦 Splash
           </button>
           <div className="lab-group" role="group" aria-label="Floor">
@@ -161,10 +195,7 @@ export function PondDemo({ running, setRunning, onAdapter }: Props) {
                 key={f}
                 className="btn btn-ghost"
                 aria-pressed={floor === f}
-                onClick={() => {
-                  setFloor(f)
-                  redraw.current()
-                }}
+                onClick={() => setFloor(f)}
               >
                 {FLOORS[f]}
               </button>

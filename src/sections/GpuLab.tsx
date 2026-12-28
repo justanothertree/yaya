@@ -15,6 +15,7 @@ import {
   FILTER_KEY,
   META,
   entries,
+  inPicker,
   listed,
   readFilter,
   readFlags,
@@ -91,11 +92,14 @@ const bytes = (n: number) =>
 const shownLimit = (name: string, n: number) => (/Size$/.test(name) ? bytes(n) : n.toLocaleString())
 
 function reportOf(adapter: GPUAdapter, format: string): Report {
-  const info = adapter.info
+  /* ⚠️ `info` IS CHROME 127 AND LATER, and WebGPU is 113 (121 on Android), whatever lib.dom's type
+     says: read bare, an adapter without it failed every toy over this report (LabStage's start
+     calls onAdapter), with "Cannot read properties of undefined (reading 'vendor')" */
+  const info: Partial<GPUAdapterInfo> = adapter.info ?? {}
   return {
     vendor: info.vendor || 'not said',
     architecture: info.architecture || 'not said',
-    description: info.description,
+    description: info.description ?? '',
     software: info.isFallbackAdapter ?? false,
     format,
     features: [...adapter.features].sort(),
@@ -149,6 +153,21 @@ function storedFilter(): Category | 'all' {
   }
 }
 
+/** a phone's bottom nav is up: MobileNav publishes its height, and 0 wherever the bar is hidden */
+const underTheBar = () =>
+  parseFloat(document.documentElement.style.getPropertyValue('--mnav-h')) > 0
+
+/** a ref that keeps a keyboard player's place in whatever region it is put on (focusRescue.ts) */
+function useRescue(how?: FocusOptions) {
+  const stop = useRef<(() => void) | null>(null)
+  return useCallback(
+    (el: HTMLDivElement | null) => {
+      stop.current?.()
+      stop.current = el ? rescueFocus(el, how) : null
+    },
+    [how],
+  )
+}
 const STAY_PUT: FocusOptions = { preventScroll: true }
 
 /** how long after a press in a toy a new match in the address is still that press's doing: Rematch
@@ -157,14 +176,20 @@ const OWN_MOVE_MS = 10_000
 
 export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
   const [demo, setDemo] = useState<DemoId>(storedDemo)
-  /** one watcher round whichever toy is showing, keeping a keyboard player's place (focusRescue.ts) */
-  const stopRescue = useRef<(() => void) | null>(null)
+  /** one watcher round whichever toy is showing */
   const toy = useRef<HTMLDivElement | null>(null)
-  const watchToy = useCallback((el: HTMLDivElement | null) => {
-    toy.current = el
-    stopRescue.current?.()
-    stopRescue.current = el ? rescueFocus(el) : null
-  }, [])
+  const keepPlace = useRescue()
+  const watchToy = useCallback(
+    (el: HTMLDivElement | null) => {
+      toy.current = el
+      keepPlace(el)
+    },
+    [keepPlace],
+  )
+  /* and one round the picker: under a filter, another kind's button is there only while a friend is
+     on it or it is the toy on screen, so it can go while it has the focus. The page stays put: a
+     friend leaving a toy is no reason to be taken up to the buttons from a toy you are playing */
+  const watchPicker = useRescue(STAY_PUT)
   /** the arrows are the toy's rather than the site's (src/lab/toyKeys.ts) */
   const lab = useRef<HTMLDivElement>(null)
   const keys = useToyKeys(lab, toy)
@@ -180,15 +205,17 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
      challenge, opened on 133 buttons with the whole board below the fold. The page goes past them
      and does not fold them away: Back and Forward between two toys put the page back by how far down
      it was, and a page of another height would be put back somewhere else.
-     Only for a link: a toy picked from the buttons leaves you at the buttons. And not in a canvas
-     window, where scrolling to a thing scrolls the canvas round the window as well, and took every
-     window's title bar off the top of it for good. */
+     For a link, and on a phone for a toy picked from the buttons too (`pick`): there it starts two
+     screens below them, and stopping by hand leaves its last controls under the bottom nav. Picked on
+     a wider screen it leaves you at the buttons. And never in a canvas window, where scrolling to a
+     thing scrolls the canvas round the window as well, and took every window's title bar off the top
+     of it for good. */
   const line = useRef<HTMLParagraphElement>(null)
   const settling = useRef<(() => boolean) | null>(null)
   /** what the focus was left on when a toy was brought, and what it was on before */
   const landed = useRef<Element | null>(null)
   const pressedFrom = useRef<Element | null>(null)
-  const bringToy = useCallback(() => {
+  const bringToy = useCallback((behavior: ScrollBehavior) => {
     const to = line.current
     if (!to || to.closest('.cz-body')) return
     settling.current?.()
@@ -219,7 +246,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
         }
         return row
       },
-      'auto',
+      behavior,
       document.body,
     )
   }, [])
@@ -308,11 +335,12 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
   const [flags, setFlags] = useState<Map<string, Flags>>(() => new Map())
   /** the ids the database's catalog lists — null until it has answered, and if it never does */
   const [inCatalog, setInCatalog] = useState<Set<string> | null>(null)
-  /* ⚠️ EVERY TOY SHOWN, AND THE FILTER ONLY FADES (Evan, 9 Nov). A dropdown and a separate catalog
-     with search, Recent, New and Highly rated replaced the row of names on 8 Nov; played with,
-     the row was missed — seeing everything at once is the point of a lab. So all of them are
-     buttons again, and choosing a kind fades the rest rather than hiding them: still one press
-     away, just quieter. All is the default, and the choice is kept in this browser. */
+  /* ⚠️ EVERY TOY SHOWN UNDER ALL, AND A KIND SHOWS ITS OWN (Evan, 9 Nov, then 24 Dec). A dropdown and
+     a separate catalog with search, Recent, New and Highly rated replaced the row of names on 8
+     Nov; played with, the row was missed — seeing everything at once is the point of a lab. So
+     all of them are buttons, and All is the default. Choosing a kind used to fade the rest; on a
+     phone that left every one of them above the toy whichever kind was chosen, so now the rest
+     go (catalog.ts's inPicker, which says the two it keeps). The choice is kept in this browser. */
   const [filter, setFilter] = useState<Category | 'all'>(storedFilter)
   const chooseFilter = (f: Category | 'all') => {
     setFilter(f)
@@ -396,6 +424,8 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
   const pick = (id: DemoId) => {
     follows.set(null)
     show(id)
+    if (underTheBar() && /^#lab(\?|$)/.test(location.hash))
+      bringToy(motionReduced() ? 'auto' : 'smooth')
   }
   const patchFlags = (id: string, patch: Partial<Flags>) =>
     setFlags((was) => {
@@ -427,7 +457,7 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
       if (settling.current?.()) window.scrollTo({ top: 0, behavior: 'instant' })
       return
     }
-    const f = requestAnimationFrame(bringToy)
+    const f = requestAnimationFrame(() => bringToy('auto'))
     return () => cancelAnimationFrame(f)
   }, [link, named, bringToy])
   const currentFlags = flags.get(current.id)
@@ -501,8 +531,8 @@ export function GpuLab({ viewer = GUEST }: { viewer?: Viewer }) {
           </button>
         ))}
       </div>
-      <div className="lab-picker" role="group" aria-label="Which experiment">
-        {shownDemos.map((d) => {
+      <div className="lab-picker" role="group" aria-label="Which experiment" ref={watchPicker}>
+        {inPicker(shownDemos, filter, kindOf, current.id, (id) => friendsOn(id).length).map((d) => {
           const other = filter !== 'all' && META[d.id]?.category !== filter
           const friends = friendsOn(d.id)
           const mine = me && current.id === d.id ? me : null

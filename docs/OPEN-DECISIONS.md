@@ -5067,6 +5067,1165 @@ The branch is `chronicle/tree-polish` (#609), merged after #598 (69 to 72) and t
 
 ---
 
+## 77. Live tables: what the fixes for the two catches leave open (22 Dec 2026)
+
+**What is built.** Both catches from Evan's audit of step 6 are fixed on
+`claude/lab-live-catches-fix`, as the plan's subsection "Two catches from Evan's audit" (#563)
+describes. Every new test of a changed behaviour was red on the unfixed code first; the others pin
+what must not change, and passed before and after. The plan's step 6 defaults 33 to 37 say what
+changed.
+
+- Catch 1: before a tab starts a round, it keeps a claim to that round only from a socket of the
+  claimant's own account. Claims are kept per claimant, and the winner among the starters is
+  chosen at the start.
+- Catch 2: a game moving between one account's tabs after the countdown, with no snapshot heard,
+  loses the round instead of starting again from nothing. With nobody else's account in the room
+  nothing moves, and each tab runs a copy of its own as before. A runner that hides with no other
+  tab of its account able to take over goes on in place when shown again.
+
+None of it is reachable yet: `LIVE_TOYS` is empty, and only the DEV probe mounts the hook. So
+nothing below costs anybody anything until the step that turns live tables on. Each item is a
+call to make before that step, or to leave as the default says.
+
+| #   | What                                                                 | State                                                                            |
+| --- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| 77a | Refuse a third party's honest relay of a claim before the start?     | **Default 33: yes.** The refinement that would keep it is untested.              |
+| 77b | Close the same forged frames after the start                         | **Open.** A design change: claims that can be checked.                           |
+| 77c | Keep an early `go`, or carry its remaining time on the wire          | **Open.** Keeping it narrows one case; carrying it closes three (a wire change). |
+| 77d | A slow tab starting under its own account's claim, with no snapshot  | **Open, measured, predates the fix.** No test: it would pin a loss.              |
+| 77e | Two runners in one account after a hidden older tab is shown again   | **Open, measured, predates the fix.**                                            |
+| 77f | One person alone: handing the game to a tab it cannot know is hidden | **Open, measured.** Lost now; before the fix the toy restarted from 0.           |
+| 77g | A start claiming at once, its link back in and its call slow         | **Open, measured, predates the fix.** Restarts the game, with nothing said.      |
+
+**77a. The uid rule's cost.** Before the start a tab cannot tell a forged `tell` or `back` from an
+honest one, so it keeps neither. Measured in the hook test's harness: with the relay dropping
+Dee's handover claim {2, Dee} to a slow Cy, the only frame that carried it to Cy was Eve's honest
+`tell`. Under the fix Cy refuses it, claims {2, Cy} herself with no snapshot, and every tab
+reports the round lost. Before the fix that round played on. Without Eve the round was lost
+either way.
+
+A second honest path is refused the same way, measured too, and it ends worse. Ann, the lowest
+starter, has her link out of the room as Cy starts round 1, and her call is slow. Cy claims
+{1, Cy} and two steps are played. Ann's link comes back before her start does, and Dee's link
+blips, so Dee's labin tells the room {1, Cy}. If Ann's start lands within one beat of her link
+coming back (`BEAT_MS`, 10 s), before Cy's own re-told claim reaches her, Dee's is the only frame
+that carries Cy's claim to Ann before her start. Under the fix Ann refuses it. Her start then claims {1, Ann} at once, wins the equal
+epoch on her lower id, and has no snapshot, so it is a first run: `onClaim(1, null)`, a second
+`go` (delivered three more times), every tab follows Ann, and Cy's game is thrown away with
+`stopped` null everywhere. Nothing is reported: it is the silent restart catch 2 is about. Before
+the fix every tab kept {1, Cy} and Ann followed. Without Dee's tell it restarts the same way on
+main and with the fix, so the hole is 77g's and predates this; the gate removes a repair that
+happened to cover it.
+
+The refinement in the plan would let a third party's relay choose whom the tab follows, but never
+what it holds as its own claim, and so would keep both repairs. It is untested, it would leave a
+forged tell from a watcher to a seated player blinding her until the beat, and `r.heard` would no
+longer be bounded by the uid rule. **If it waits:** a round is lost when the relay drops a
+handover claim to a tab whose start is still on its way and a third party's tell was its only
+carrier; and a round starts again from nothing when 77g's start, landing inside its beat, would
+have been repaired by a third party's tell.
+
+**77b. After the start.** `believeRef` has to accept a third party's `tell`, because that is how
+a dropped claim is repaired. So the forged tell the pre-start gate now refuses still works a moment
+later: it blinds a tab until the referee's beat, and one naming the receiver before the first
+snapshot ends the round as lost (measured for #563). Closing it needs claims that can be checked,
+which is a design change. Honest clients send none of these frames. **If it waits:** a friend's
+modified client can spoil a round. It cannot read or change anybody's data.
+
+**77c. The `go` a tab never believed.** A tab believes a `go` only after its own start, and the
+`go` crosses the relay while the start crosses the call. So a tab whose call lags misses it, and
+the fix for catch 2 counts the game as begun once the tab has followed another tab of its own
+account this round, whether or not that tab had started the game. Three cases, measured:
+
+- **A sibling that missed the `go` takes over during the countdown** (2.8 s of it left). The
+  round is reported lost. Before the fix it sent a second `go`, every tab counted down again, and
+  the round played.
+- **An older sibling whose call lags is followed before its own start, and hides in that
+  window.** The newer tab reports the round lost, though no `go` was ever sent. Before the fix it
+  sent the `go` and the round played.
+- **A tab opened after the runner hid, with nobody able to take over.** It never saw the game
+  anywhere, so it starts it again from nothing with a second `go`, the same as before the fix.
+
+Keeping an early `go`, the way `r.heard` keeps an early claim, narrows the first. It cannot help
+the second, where no `go` was ever sent and rule (b) still fires, nor the third, whose tab did not
+exist when the `go` went. It also gives a friend whose call lags the countdown they miss today.
+Carrying the `go`'s remaining time in `tell` and `back` closes all three, at the price of a wire
+change. **If it waits:** each is a
+lag or a hide landing inside a few seconds' window, and the first two are said as a lost round
+rather than played wrong.
+
+**77d. The account's own claim before the start.** The plan reasoned this one; it is now measured,
+and it behaves the same on main as with both fixes. Ann has two tabs, both hidden as the round
+starts, so Cy is its first referee. One of Ann's tabs has a slow call. Both are shown, and Cy
+hides, so Ann claims {2, Ann}.
+
+- **The older tab is the slow one.** The newer holds the claim and follows the older, whose
+  round has not started, so nobody runs. When the older tab's start lands, it starts holding
+  {2, Ann} with no snapshot (snapshots heard before a tab's start are not kept), and every tab
+  reports the round lost.
+- **The newer tab is the slow one.** The older resumes from Cy's last snapshot and the round
+  plays on.
+
+No test is committed for it: one would be red with no fix, or it would pin the loss. Keeping the
+snapshots heard before a tab's start, the way its claims are kept, is the likely fix. **If it
+waits:** a round is lost when the referee hides while the account's older tab is still waiting
+for its start.
+
+**77e. Two runners in one account.** Measured with the third case of 77c: once the late tab is
+running, the first tab shown again runs as well, because nothing makes a running tab give the
+round back to an older sibling that returns. Both run on main too. With the fix, the older one
+goes on with its own game where it was only while no snapshot from the newer one has reached it;
+once one has, which is the usual case for a toy that snapshots from its first step, it resumes
+from that snapshot (a hook test pins this). The newer one goes on with the game it started again.
+**If it waits:** the room hears two games from one person until one of the tabs hides or closes.
+
+**77f. One person alone, then somebody let in.** While nobody else's account is in the room, the
+relay carries nothing between one person's tabs, so a tab cannot know its sibling is hidden. Once
+a watcher is let in, the newer tab stops for the older one, which is hidden, and takes the game
+back a moment later with no snapshot heard. Measured: with the fix the round is reported lost;
+before it, the toy started again from nothing. With a snapshot heard it resumes either way. The
+likely fix, untested: keep the newer tab's own game paused when it stops, and go on with it if it
+runs again before any snapshot is heard. **If it waits:** it needs one person on two tabs, the
+older one hidden, and a watcher let in after the countdown, before the first snapshot.
+
+**77g. A round's own start, claiming at once after its link came back.** Found while measuring 77a,
+and identical on main and with both fixes. Ann, the lowest starter, has her link out of the room
+as Cy starts round 1, and her call is slow. Cy claims {1, Cy} and the game plays. Ann's link comes
+back before her start does, so her labin tells the room nothing (her own round is not on yet) and
+nobody answers it with a back. When her start lands it claims {1, Ann} at once, as a round's own
+start always does (the 1 s wait after a labin is for handovers only). Her lower id wins the equal
+epoch and she has no snapshot, so it is a first run: a second `go`, every tab counts down again,
+and Cy's game is thrown away, with nothing reported. Measured: every tab follows Ann, her toy is
+handed `onClaim(1, null)`, the `go` is delivered three more times, and `stopped` is null
+everywhere. The test that does not hold her call back, "the lowest starter, out of the room when
+the round was told", stays green because her start lands while her link is still out. No test is
+committed: it would pin a restart. The window is bounded by the referee's beat: Cy re-tells his
+claim every `BEAT_MS` (10 s), and his own `tell` passes the uid gate, so a start that lands more
+than one beat after Ann's link came back finds {1, Cy} already heard and follows it (measured:
+green with the start held 10.5 s, red at 1.5 s). Likely fixes, untested: a start whose link came
+into the room during the round waits a back's round trip, as a handover does; or a labin asks
+who holds the role even when its own round is not on yet. **If it waits:** it needs the lowest
+starter's link out as the round starts, and back less than one beat before her call delivers the
+start, which one bad network can do to both.
+
+---
+
+## 78. The Morph toy: how much Melt may swell in the middle (22 Dec 2026)
+
+**What is built.** Morph, a standalone Lab toy (`#lab?demo=morph`, `src/gpu/Morph*`), on
+`claude/lab-morph`. It has two styles. Glide, the default, slides the ink from one drawing to the
+other. Melt mixes the two drawings' distance fields and subtracts a bulge that peaks halfway.
+Mixing two fields is a fine morph for two solid shapes and nothing at all for two thin lines: the
+mix is positive everywhere between them, so with no bulge the middle frames are blank. `meltBulge`
+picks, per pair, enough bulge that the way from each point of one drawing to the other's nearest
+line is inked at every frame, plus a hair, capped at `BULGE_MAX` = 0.3; past the cap, drawings far
+apart melt through a gap instead. A test holds that the middle between two thin lines is not empty.
+
+**The cost, measured twice by separate paths (the stage's GPU readback, and the pure `meltFrame`
+on a 256² CPU grid).** At 24 frames with Smooth easing, Melt's middle frame carries about **5.6×**
+the ink of either end for Square → Star (bulge 0.182) and **4.3×** for Circle → Heart (0.134).
+For **Triangle → Spiral** (0.172) the middle is a solid blob: a disc of radius 0.3 at the centre
+is 10% inked at frame 1, **94% at frame 12, 100% at frames 13 to 15**, and 36% at frame 24. Neither
+outline can be seen for about four frames.
+
+| #   | What                                         | State                                                     |
+| --- | -------------------------------------------- | --------------------------------------------------------- |
+| 78a | Melt's middle-frame swell, worst on a spiral | **Default: keep the no-vanish guarantee as built.** Open. |
+
+**78a.** The levers:
+
+- **A lower `BULGE_MAX`.** It thins the middle, and gives up the guarantee for pairs that need more.
+- **A small fixed bulge.** A thin line may thin out briefly mid-morph.
+- **A different third preset** for Melt in place of Triangle → Spiral.
+
+Whatever is chosen, measure the middle frame of all three presets, not only the opening one.
+**If it waits:** Glide is what the toy opens on, so Melt is one press away, and only the third
+preset looks like a blob rather than a morph.
+
+---
+
+## 79. The Morph toy v2: keyframes and tints (22 Dec 2026)
+
+**What is built.** On `claude/lab-morph-v2`, stacked on PR 577: Morph holds two to eight drawings
+(Shape A to Shape H), morphs through them in order, and gives each its own tint. The stage opens
+as it did, Square → Star in one ink, until somebody presses + Add keyframe; the room around it is
+new in places (the ← → ✕ row and the swatches under each pad, + Add keyframe, a fourth preset,
+"Frames per step" and the Export fold). The calls below were ambiguous in the brief; each has a
+default that is built, and each can be changed without touching the others.
+
+| #   | What                                         | State                                                    |
+| --- | -------------------------------------------- | -------------------------------------------------------- |
+| 79a | Shape B's default tint                       | **Default: Sky, the same as A.** Open.                   |
+| 79b | Swap, once there are more than two           | **Default: it becomes ⇄ Reverse.** Open.                 |
+| 79c | How long "Put it back" is offered            | **Default: until it is put back.** Open.                 |
+| 79d | What a preset may change                     | **Default: drawings only, and it only ever adds.** Open. |
+| 79e | The colour of a step to or from an empty pad | **Default: the inked side's tint, all the way.** Open.   |
+| 79f | Whether choosing a tint is undoable          | **Default: no, it is not in a pad's Undo.** Open.        |
+| 79g | The melt fields on the GPU                   | **Built: one texture array sized for eight.**            |
+| 79h | The filmstrip at 834 frames                  | **Built: lazy painting. Opening it still costs.** Open.  |
+| 79i | The GIF's size and its frame ceiling         | **Default: 240 px, at most 240 pictures.** Open.         |
+| 79j | Which frames a thinned GIF keeps             | **Default: every drawing, the rest evenly.** Open.       |
+| 79k | A GIF of a morph faster than 50 fps          | **Default: it plays at 50, and says so.** Open.          |
+| 79l | The sheet's cell size and frame order        | **Default: 128 px, every frame once.** Open.             |
+| 79m | What the files are called                    | **Default: keys, frames, style, mode.** Open.            |
+| 79n | Drawn on the CPU, not read from the stage    | **Default: the filmstrip's look, no glow.** Open.        |
+| 79o | On the main thread, not in a worker          | **Built: sliced; finish() still blocks.** Open.          |
+| 79p | A still stretch past 655 s in a GIF          | **Built: cut to 655 s, said after.** Open.               |
+| 79q | Drawing on while an export runs              | **Default: the file is the morph at the press.** Open.   |
+| 79r | When a GIF's speed is worth a sentence       | **Default: more than 5% from the stage's.** Open.        |
+| 79s | Where the pads' ← → ✕ are explained          | **Default: once, in the hint, at every count.** Open.    |
+
+**79a.** B opens in Sky so the stage opens in v1's single ink. Every new keyframe takes the swatch
+after the last pad's (C Coral, D Gold, …), so the blend shows the moment there are three. The
+alternative is B in Coral from the start, which shows the blend at once and changes the opening.
+
+**79b.** ⇄ Swap at two drawings, ⇄ Reverse at more, and it is the same operation: the order turns
+round, each drawing taking its tint, and each pad keeping its Undo, which takes the swap back (the
+arrows under a pad differ there: they carry the drawing's Undo with it, 79s). "Swap" for eight
+drawings would not say which.
+
+**79c.** Removing a keyframe offers "Shape C removed — Put it back" after the pads, which restores
+the drawing, its Undo, its tint and its place. Every keyframe removed waits, newest first ("Shape C
+removed (2 waiting) — Put it back"), until it is put back or the room is left; nothing else ends
+the offer. Its place is clamped to the end if the list has shrunk, ⇄ Reverse turns the waiting
+places round with the pads, and the line is hidden while the morph holds eight, returning when one
+is removed. A pad nobody drew in, with nothing to undo, is not kept: it has nothing to lose, and
+kept, it would stand in front of a drawing waiting behind a full morph. Focus moves to Put it back
+after a removal (+ Add keyframe if nothing is waiting), to the pad's ✕ after putting back, to the
+same arrow after a move (the other once it hits the end), and to the new pad's ✕ when + Add
+keyframe switches itself off at eight. **This replaced** an offer that ended at the next add, move,
+remove or preset, on the reasoning that a place among other keyframes is a guess: the review
+measured a drawing of two strokes removed and then + Add keyframe pressed, which left no way back
+to it and said nothing. A drawing put back in a changed place is one arrow from where it belongs;
+a drawing lost is gone. **Alternatives:** a list naming each removed drawing to choose from; or a
+cap on how many wait (none is set: a removed pad is its strokes and its Undo, which is small).
+
+**79d.** A preset sets the drawings from A on and adds keyframes when it needs more. It never
+removes one and never changes a tint: a tint is the person's choice, a preset is a drawing.
+
+**79e.** A step from an inked drawing to an empty pad keeps the inked one's tint at every frame,
+because the morph fades there rather than changing shape, and a fade that also changes colour reads
+as the ink becoming something nobody drew.
+
+**79f.** A pad's Undo takes back strokes, Clear and a preset's drawing. A tint is one press to
+change back, so it stays out of the history rather than mixing two kinds of step in one Undo.
+
+**79g.** A fixed allocation for eight: an `r16float` 256² texture array of eight layers (1 MB), a
+57,344-byte points buffer and a 64-byte uniform, with one bind group. Adding or removing a keyframe
+makes and frees no GPU object; a layer is baked only when its drawing changed, and an empty pad is
+never baked. Measured in headless Chromium: three live objects from opening, through eight drawings,
+back to two; a three-shape preset baked three layers. **K separate textures** would hold 256 KB
+at two drawings rather than 1 MB, but would allocate and free a texture on every add and remove and
+rebuild bind groups with them. That alternative was reasoned, not measured.
+
+**79h.** 8 drawings × 120 frames a step is 834 thumbnails. A thumbnail paints only within 640 px of
+the strip's view (an IntersectionObserver rooted at the strip), with every thumbnail painted at
+once where there is no observer, and after 1.5 s where the observer never answers. HomeSnake.tsx
+records an embedded view where it does not, and happy-dom's `observe` is a stub that never calls
+back. Measured headless (SwiftShader, so the absolute numbers are that machine's): frame pacing
+while playing is the same as the default (median 16.7 ms, p95 16.8 ms). The cost is at opening: a
+174 ms task building 834 buttons, then 121 ms painting the 49 near ones, against 76 ms in all for
+the default's 24. **If it matters:** render only the thumbnails near the view (virtualise), which
+must keep the strip's one roving tab stop and its "frame k of N" names.
+
+**The export (79i to 79q).** An Export fold under the stage makes a PNG sheet of every frame, or a
+GIF of the morph playing, drawn on the CPU by the filmstrip's own painter (`morphPaint.ts`) and
+handed to the browser as a download. Nothing is uploaded or stored, and the encoder is the paint
+room's GifEncoder, imported unchanged and fetched only when a GIF is asked for.
+
+**79i.** GifEncoder keeps two bytes a pixel for every picture until `finish()`, and `finish()` is
+one call nothing can interrupt. Measured at the largest morph in headless Chromium on 22 Dec 2026:
+at 240 px, 239 pictures held 25.9 MB and `finish()` took 228 ms; 834 pictures held 91.7 MB and took
+708 ms; at 256 px a Melt of 834 held 104 MB and took 1,038 ms. So 240 px and at most 240 pictures,
+about 26 MB here. A ping-pong of the largest morph would otherwise be 1,666 pictures, about 192 MB.
+**Alternatives:** a bigger GIF (320 px costs 1.8 times the memory and time a picture), a higher
+ceiling, or a size the person chooses.
+
+**79j.** When a morph has more frames than the ceiling, each step keeps the same number of frames,
+spread evenly with both ends always kept, so every drawing is in the file. Each kept frame is held
+until the next would show, so thinning takes nothing off the lap: the file runs as long as the
+GIF's own frame time allows, which is whole hundredths of a second (79k). The room says so before
+anything is made, and a sweep of every K, F and mode checks all of it. For a ping-pong the room
+counts the pictures there and back, which is what the ceiling is about: 123 frames there and back
+is 244 pictures. (This said "runs exactly as long as the stage at that speed" until the review
+showed it is true only where 100/fps is whole, and the room's sentence called a ping-pong of 123
+frames "more than a GIF here holds (240)". Both corrected 22 Dec 2026.) The
+alternative, every n-th frame, misses a drawing wherever n does not divide a step: at the largest
+morph the stride would be 4, and frames 0, 119, 238 … 833 are 0, 3, 2, 1, 0, 3, 2, 1 mod 4, so
+only A and E would be in the file. (The commit that built this, 38bc6abb, says "every drawing but
+A"; the arithmetic here is the right one.)
+
+**79k.** A GIF's delay is whole hundredths and browsers play 0 or 1 as 10, so a GIF plays at 50 fps
+at most. Above that the file is made at 50 and the room says it runs slower than the stage. Below
+it the delay is rounded: 12 fps holds each frame 8 hundredths, which plays at 12.5, and only 1, 2,
+4, 5, 10, 20, 25 and 50 fps are the stage's speed exactly. Where the rounding puts the GIF's lap
+more than 5% from the stage's, the room says what it plays at and which way (79r). **Alternative:**
+keep the stage's speed above 50 by showing fewer frames, which drops frames the person asked for.
+
+**79l.** The sheet is 128 px cells, `ceil(sqrt(n))` columns and as many rows as that needs, every
+frame once in reading order whatever Loop or Ping-pong says: a sheet is the frames, not a
+performance of them. 128 because the largest morph's 834 frames make 29 × 29 cells, 3,712 px a
+side, 13.8 million pixels, under the 16.7 million iOS Safari allows one canvas; 160 px would be
+21.5 million. Measured at that size in headless Chromium: 3.7 to 4.8 MB, made in 1.1 to 1.7 s with
+no main-thread task over 73 ms. **Alternative:** a cell that grows for a short morph.
+
+**79m.** Names say what is in the file: `morph-<K>keys-<frames>f-<style>.gif`, with `-pingpong`
+before the extension when it goes both ways, and `-sheet.png` for a sheet. The frame count is what
+the file shows: the kept count for a thinned GIF, every frame for a sheet.
+
+**79n.** Both files are drawn on the CPU as the filmstrip draws its thumbnails, so they match the
+filmstrip and work with no WebGPU at all: with it removed, the GIFs came out the same bytes. They do
+not carry the stage's glow, and Canvas 2D anti-aliases its own way; the panel says so.
+**Alternative:** read each frame back from the stage, which would match it, but needs WebGPU and a
+GPU round trip a frame, and a room without WebGPU could not export at all.
+
+**79o.** The work runs on the main thread in 12 ms slices with a turn for the page between, and
+Melt's fields are worked out eight rows at a time (one at 240² is a block of 110 to 127 ms,
+measured over five pairs; commit 38bc6abb's "up to 141 ms" was the 256² figure). What cannot be
+sliced is GifEncoder's `finish()`: at the ceiling it is the page's one long task, measured 271 to
+332 ms in headless Chromium, and likely around a second on a phone several times slower; the room
+says "finishing" first. **Alternative:** a worker with an OffscreenCanvas, which frees the page
+during `finish()` at the cost of running the painter and the encoder in a second bundle.
+
+**79p.** A GIF can hold one picture 655.35 s at most (16 bits of hundredths). A still stretch longer
+than that is reachable only at the slowest speeds with several identical or empty drawings in a
+row, for example one drawing and seven empty pads at 1 fps and 120 frames a step. It is cut to the
+limit, and the room says after making the file how much shorter it runs, because only the pixels
+say whether two pictures are the same. Before this was handled, the stretch wrapped round silently:
+725 s of dark played as 69.6 s. **Alternatives:** warn before making, by predicting still
+stretches from empty pads and repeated drawings (exact for those, not for a melt that stops
+changing); or teach the encoder to write a long hold as two pictures, which is gif.ts's to decide.
+
+**79q.** A file is made from the morph as it stood when the button was pressed. Drawing, changing
+the speed or adding a keyframe while it is being made changes the next export, not this one. The
+alternative, restarting on every change, would never finish while somebody draws.
+
+**79r.** A frame held a whole number of hundredths plays at 100/delay fps, which is the stage's speed
+only where 100/fps is whole. The room says so when the GIF's lap is more than 5% from the stage's
+(`gifOff`, `GIF_OFF_MOST`): "A GIF times its frames in whole hundredths of a second, so at 40 fps it
+plays at 33.3 fps and runs slower than the stage." Within the Speed slider that is 18, 22, 23, 27 to
+31 and 36 to 47 fps (and above 50, where the 50 fps ceiling is the reason and says so); the default
+12 fps is 4% off and says nothing. The review measured the gap unspoken at 40 fps (20% slower) and
+29 (13% faster) while 51 fps, 2% off, carried a note. **Alternatives:** say it at any gap, or at 2%,
+which would add 8, 12, 13, 15, 16, 19, 21, 24, 26, 32, 35 and 48 fps — the default 12 among them;
+or make the GIF keep time by varying each frame's hundredths so the lap adds up, which paces the
+frames unevenly.
+
+**79s.** The ← → ✕ under each pad are glyphs with names only for a screen reader, in columns too
+narrow for a word at 320 px, and the room's own hint uses ← and → for stepping a frame. So the hint
+says it once, on screen. From three keyframes on, it says that the ← and → under a pad move its
+drawing earlier or later and its ✕ takes it out, with Put it back to bring it back. At two it says
+that ← and → move that drawing, with its tint and its Undo, to the other place, and leaves the ✕
+out because it is off there. **Corrected the same night:** this first said the row "first does
+something" at three and left the two-pad hint as v1's. That was wrong: the row is drawn at two, its
+arrows act there, and v1 had no row at all, so the opening room showed bare arrows with no word on
+screen. ⇄ Swap does the same reorder at two, but differently: it leaves each pad its own Undo,
+where an arrow carries the drawing's Undo and tint with it. **Alternatives:** hide the row at two,
+since ⇄ Swap already reorders two drawings and ✕ is off there, which takes the bare arrows and their
+sentence out of the opening (the swatches, + Add keyframe, the fourth preset and the Export fold
+would still be new); a word on each button where the pad is wide enough ("✕ Remove" at 160 px and
+up); or a visible caption over the row. The last two cost room on the 38 px columns of a phone at
+eight drawings.
+
+---
+
+## 80. The Morph toy v3: onion skin, mirror and looks (22 Dec 2026)
+
+**What is built.** On `claude/lab-morph-v3`, stacked on PR 579: two switches above the pads,
+Onion skin and Mirror, both off. Onion skin lays a faint layer under each pad showing the drawing
+before it and the drawing after it. Mirror draws every stroke again, reflected across the line
+down the middle of the pad. Neither reaches the stage, the filmstrip or a file; only the strokes
+Mirror adds do, because they are strokes. The calls below were ambiguous in the brief; each has a
+default that is built, and each can be changed without touching the others.
+
+**And the looks (80h onward).** A row of four switches under the stage, beside Glide and Melt,
+chooses how the stage draws the ink: Soft, Clean, Neon or Liquid. Only the stage changes; the
+drawings, the timing and the tints are the same in every look, Soft, Clean and Neon draw the same
+shape, and Liquid runs close strokes together and rounds corners (80l). The filmstrip and both
+files keep the plain ink they have always had (79n). The room opens on Soft, which is the stage as
+it was.
+
+| #   | What                                         | State                                                   |
+| --- | -------------------------------------------- | ------------------------------------------------------- |
+| 80a | Onion skin when the room opens               | **Default: off.** Open.                                 |
+| 80b | Mirror at first, and a stroke on its line    | **Default: off; a stroke on the line kept once.** Open. |
+| 80c | A mirrored stroke where only one fits        | **Default: refused at the touch, said aloud.** Open.    |
+| 80d | What a pad's label counts                    | **Default: both halves, as two strokes.** Open.         |
+| 80e | How a ghost looks                            | **Default: before solid, after dashed, faint.** Open.   |
+| 80f | Where the switches are explained             | **Default: a line of words while either is on.** Open.  |
+| 80g | Turning Mirror off in the middle of a stroke | **Default: that stroke stays mirrored.** Open.          |
+| 80h | Which looks, their names, the first          | **Default: four; opens on Soft, not kept.** Open.       |
+| 80i | The looks where there is no stage            | **Default: shown, off, with a reason.** Open.           |
+| 80j | Melt in Liquid                               | **Default: Melt's shape, lit; no merging.** Open.       |
+| 80k | A drawing fading in Liquid                   | **Default: it dims; a lifting pen thins.** Open.        |
+| 80l | How near strokes must be to merge            | **Default: under about 1.4 pens of gap.** Open.         |
+| 80m | What Liquid may cost                         | **Default: about Soft's; 3× Clean at 1440.** Open.      |
+
+**80a.** Onion skin opens off, so the room opens as v2 did. At two drawings each pad would ghost the
+other, which on the opening Square → Star is a star under the square and a square under the star:
+a busy first look at a toy whose first job is to show one shape becoming another. One switch
+covers every pad. There is no ghost past either end, because the morph has no step from the last
+drawing back to the first (two drawings make one step, eight make seven). **Alternatives:** open
+on; a switch per pad; ghost the neighbour round the end, which would show a step the stage never
+plays.
+
+**80b.** Mirror opens off for the same reason, and reflects left to right only (x becomes −x),
+across the faint cross's vertical line, which is where the stage centres the square. A stroke
+whose every point lies within half the pen's resolution of that line (`onAxis`, under
+`MIN_STEP / 2`) is kept once, because its reflection is the same ink. Measured before deciding,
+with a Medium vertical line on the axis against three presets: in Melt the copy changes nothing
+(the field differs by 0.00000 and the bulge and the middle frame are identical), while in Glide
+it adds a second stroke, so the line's points travel 11 to 36 percent further to the other drawing
+(spiral 140.94 to 156.16, square 143.06 to 187.29, circle 134.77 to 182.90, as morph.ts's `travel`
+counts), and fading to an empty pad, every one of the copy's 127 segments lies on the original at
+half ink, so the CPU-painted filmstrip and files show it twice as dark. A stroke one pen step off
+the line, or crossing it, is mirrored as usual. **Alternatives:** keep the duplicate, which is
+honest about what was pressed but spends a stroke of the 128 on nothing; mirror top to bottom, or
+both ways (four strokes per stroke, which halves the room again).
+
+**80c.** A pad holds 128 strokes, and a mirrored stroke is two. Where a pad has room for one, the
+press is refused and the note says why ("Shape C has room for one more stroke, and a mirrored stroke
+is two — turn Mirror off to draw it there, or Undo or Clear to make room."), aloud as well, because
+a pad that is not full has nothing on it to explain the refusal. Refused at the touch rather than at
+the lift, so no ink is painted that the drawing will not keep. A second finger whose stroke was
+begun while the first was still drawing, and finds at its lift that the pad cannot hold both halves,
+has both taken back from the pad and is told why aloud: the same sentence if one place is left, or
+the pad's own "Shape C is full — 128 strokes is as many as a morph can follow" if the first finger
+took the last two. Never half of it: a stroke kept without its reflection would look exactly like
+Mirror failing. Every refusal is said aloud, the full pad's included, and said again when it happens
+again: a live region speaks only when its text changes, so a second identical refusal was silent
+until a repeat started carrying a zero-width space (found by a review on 22 Dec 2026, a
+MutationObserver counting no change). Switching Mirror takes the note down, on screen and in the
+live region, since it answered a press made the other way. The sentence says "a mirrored stroke is
+two" to a press on the centre line as well, which would have been kept once (80b) and would have
+fitted: `onAxis` cannot be known at the press, and the press is refused all the same, so the
+sentence is left to describe the rule. **Alternatives:** draw the stroke unmirrored with a note
+saying so (the brief allowed it; it keeps the press, and makes a drawing that is not symmetric while
+the switch says Mirror); or refuse every mirrored stroke from 127 on with no exception for a stroke
+on the line, which `onAxis` cannot know until the lift.
+
+**80d.** The pad's label counts both halves ("Shape A, 2 strokes" after one press), because both
+are strokes the morph follows, both count toward the 128, and Undo takes back both. Nothing else is
+said at the lift, since the live line already says what a stroke did. **Alternatives:** "Shape A,
+1 stroke, mirrored"; or count presses rather than strokes, which would make 64 presses read as a
+full pad of 64.
+
+**80e.** The drawing before is drawn as it was, at 40 percent; the drawing after is dashed, at 50
+percent (a dash is less ink than a line, so it is given more to read as equal), each in its own
+keyframe's tint. They were 30 and 42 until a review on 22 Dec 2026 measured the drawing before under
+2:1 against the pad for Coral (1.65), Rose and Lilac, too faint to line a shape up with on a phone
+in daylight; now every tint's ghost is 2.1:1 to 4.7:1 against the pad's dark, and under half its own
+ink's 8.3:1 to 17.3:1, which `morphOnion.test.ts` asks of each tint. A tap after is a dashed ring
+where a tap before is a disc. The difference is a shape so it survives two neighbours in the same
+tint and a reader who cannot tell the tints apart. Ghosts sit UNDER the pad's own ink, which covers
+them; the mirror's line sits under it too. Both are canvases or spans of their own, aria-hidden and
+untouchable, and the pad canvas paints on a clear background now, with the dark on the sheet behind.
+**Alternatives:** the after ghost in a lighter alpha only (colour alone, which is what the brief
+ruled out); ghosts over the ink, which read better on a busy pad and hide the stroke being drawn;
+the line over the ink; the first 30 and 42 percent, further from the ink and lost in daylight for
+the warm tints.
+
+**80f.** While either switch is on, a line of words under them says what each does: "Ghosts under
+each pad: [a line] solid is the drawing before it, [a dashed line] dashed the drawing after." and
+"Mirror draws every stroke again, reflected across the line down the middle of the pad, and one Undo
+takes back both (a stroke on the line itself is kept once)." The bracket is there because the
+sentence was untrue without it for a stroke on the line (80b). The hint is unchanged, because it
+already runs long at 320 px and is about what a pad does, which neither switch changes. The two
+samples are drawn in CSS and hidden from a screen reader, which reads "solid" and "dashed".
+**Alternatives:** the hint carries it; a title on the switch, which does not exist on a phone;
+nothing, since each switch's name says what it does.
+
+**80g.** Whether a stroke is mirrored is decided at the press and kept to the lift. Turning Mirror
+off while a finger is down leaves that stroke mirrored and the next one not; the reverse is the
+same. Each finger decides for itself, so two fingers can draw one mirrored and one not if the
+switch is pressed between them. **Alternative:** the switch acts at once, which reflects the rest
+of a stroke and not its start, giving a drawing nobody drew.
+
+**80h.** Four looks: **Soft**, **Clean**, **Neon** and **Liquid**. Soft is the stage as it was
+before there was a choice, ink with a faint glow, and the room opens on it. Its branch in
+`morph.wgsl` is the code the stage always ran, bracketed the same way, and the stage opens on the
+same bytes: read back on 22 Dec 2026 at 1440 × 1000 and at 375 × 800 at 2×, thirty frames (the
+opening, Glide and Melt at four places on the scrub, and three drawings in three tints at two
+frames in each style), every one identical to the stage before the looks existed. The readback is
+the proof, not the brackets: a review the same day re-bracketed Soft as (colour · shade) · ink and
+66 frames at both sizes still read back identical on this machine's SwiftShader, because at the
+opening the ink is exactly 1 and a last-bit difference mid-step is lost in the 8-bit canvas. The
+brackets stay, as cheap insurance for a GPU that rounds differently.
+`scripts/morph-looks-readback.mjs` prints Soft's opening md5s in Glide and Melt, and checks every
+look against what this section says of it; run it before and after any change to the shader.
+It is called Soft for what it looks like; "Default" or "Classic" says nothing to someone who has not
+seen the others. Clean is the ink alone, anti-aliased, nothing past its edge, which is also how the
+filmstrip and the files draw it. Neon is a core gone most of the way to white inside a halo in the
+tint, twice as bright as Soft's glow at the ink's edge and reaching nearly three times as far.
+Liquid adds every stroke's share into a texture and inks where the sum reaches 1, so strokes close
+together run into one (80l), lit from the top left with one highlight. Four, not three, because
+Clean is the one that shows the stage as the files will be. The choice is not kept: every visit
+opens on Soft. **Alternatives:** three looks, Clean dropped; remember the choice in the browser;
+call Soft "Glow".
+
+**80i.** With no WebGPU, or a stage that failed or was lost, the four switches stay on screen, off,
+and a sentence under the row of Easing and Filmstrip says why, worded by why there is no stage.
+Where the browser has no WebGPU, or has it and will not hand this machine a GPU, no stage is coming:
+"The looks are for the stage, which this browser cannot show; the filmstrip and the export draw
+plain ink." Where the stage failed or was lost, Try again can bring it back: "A look is how the
+stage draws, so it waits for the stage; the filmstrip and the export draw plain ink." Until a review
+on 22 Dec 2026 the second was said in every case, so a browser without WebGPU was promised a stage
+beside a notice telling it to open the page somewhere else, and "one look of their own" never said
+which. Each sentence starts by naming the looks, because at 375 px the row wraps and it lands under
+Filmstrip, where it read as being about the filmstrip; it stays at the row's end rather than moving,
+so on a wide screen the row's controls stay together. Each switch points at that sentence
+(`aria-describedby`), and none has a tooltip, which a phone never shows. Shown rather than hidden,
+so someone who has read about the looks finds them and is told why they are off; the pads, onion
+skin, Mirror, the filmstrip and both exports go on working, and a test and a browser run with WebGPU
+removed both hold that. The Export fold's note now says the files are "plain ink, whichever look the
+stage is in", since "without the stage's glow" stopped being the whole truth. **Alternatives:** hide
+the row; leave the switches on, choosing a look for a stage that may come back after Try again; move
+the sentence to just after the Look group on a narrow screen.
+
+**80j.** Melt in Liquid is Melt's own shape, lit as a liquid: the light's slope is the melt field's,
+read three field texels either side. One texel drew every crease of the mixed field, where its
+nearest stroke changes, as a hard fold in the light; three soften the folds but do not remove them,
+and in the middle of Square → Star they show as faint ridges running from each notch of the star
+towards the hole. It does not merge. A field is a distance to the nearest stroke, and the nearest is
+all a distance knows, so two strokes side by side stay two. **Alternative:** a pool for Melt as
+well, splatting the melt's points as Glide does, which would make Melt in Liquid no longer Melt's
+shape.
+
+**80k.** A drawing fading to or from an empty pad dims, as it does in every other look; only a
+stroke whose pen lifts in the other drawing fades by sharing less, so a bridge between two strokes
+thins and parts as a liquid does. Measured before the change, with Shape B cleared: at the middle of
+the step Soft, Clean, Neon and Melt in Liquid all showed the drawing at about half its brightness,
+and Glide in Liquid showed nothing. A pool scaled by the fade sinks below 1 everywhere once the fade
+is under about 0.75 (a lone line's peaks at 1.34), so it was gone from a quarter of the way. After
+it, Glide in Liquid's brightest pixel at the middle is 182 against Melt in Liquid's 184.
+**Alternative:** let the whole drawing dry up, which is liquid-like and leaves the stage blank for
+most of a step to an empty pad.
+
+**80l.** A stroke's share reaches three pens from its line (`LIQUID_SPREAD`), so two parallel
+strokes run together when the gap between their ink is under about 1.43 pens, and stay apart at 2;
+the same holds at every brush. Away from other strokes a Liquid stroke is exactly as wide as its
+ink, ends a pen past its last point and a tap is a round dot of the pen's own size, all held by
+`morphLook.test.ts` against a CPU copy of the pool. Nothing in vitest runs the shader itself, so
+`morph.test.ts` pins its lines as text and `scripts/morph-looks-readback.mjs` reads the stage back
+to ask the same of the GPU: a lone Liquid stroke as wide as Clean's and starting where it does, a
+merge at a pen apart and none at two, and no lump at a loop's join. It is the check to run before
+touching any of it. The pool is one 512² `r16float` texture over
+±1.5 drawing units (a Bold stroke at a pad's edge carried past it by Overshoot fits), made the first
+time a Glide frame is drawn in Liquid, kept for the engine's life and freed with it; a resize makes
+nothing. `r16float` is renderable and blendable in core WebGPU, so no optional feature is needed and
+there is no fallback for its absence: an adapter that refused it would fail the stage's setup like
+any other pipeline, behind the stage's "Something went wrong". **Alternatives:** a wider reach,
+which merges from further apart and rounds every corner more; a pool the stage's size, sharper on a
+big screen and remade on every resize.
+
+**80m.** Liquid is not kept within twice Clean's frame on a wide stage, and the reason is Clean
+rather than Liquid. Measured on 22 Dec 2026 in this machine's SwiftShader, with eight drawings,
+paused, one frame at a time with the queue drained before each (median of nine; a software GPU on a
+shared machine at a load average near 30, so only the ratios mean anything): at 1440 Glide in Clean
+took 37 ms, Soft 102, Liquid 111 and Neon 213; at 375, Clean 31, Soft 44, Liquid 52 and Neon 84.
+Melt in Liquid took 123 ms against Melt in Clean's 116 at 1440, and 35 against 29 at 375, though
+Melt's figures swing by more than the gaps between its looks (Melt in Neon read faster than Melt in
+Clean). Playing, Glide in Liquid finished 11.2 frames a second at 1440 and 10.7 at 375, against the
+12 a second the playback asks for. So Liquid costs about what Soft, the look the room opens on,
+already costs; it is three times Clean at 1440 because Clean is the cheapest pass the stage has,
+lighting only the ink's own pixels and one more, a few percent of a wide stage. Liquid has to fill
+its pool with every stroke's three-pen reach and then read the pool over the pool's square, work
+that follows the stage's size rather than the ink's. Two changes made it so, both read back as the
+same bytes over thirty Liquid frames at two sizes: the pass over the screen is cut to the pool's
+square (outside it nothing can be ink), and a pixel where the pool is 0, or a melt pixel past the
+anti-aliased edge, stops after one read instead of five. In an earlier run of the same measure,
+before them, Glide in Liquid was 5.8 times Clean at 1440 and Melt in Liquid 2.5 times. Neon, which
+the brief did not bound, is the dearest look: its halo reaches out from every segment nearly three
+times as far as Soft's, and every pixel of that is asked. **Alternatives:** cut the pass further, to
+each step's own bounds worked out on the CPU per edit; a 256² pool, a quarter of the splatting and
+visibly softer edges on a Fine pen.
+
+---
+
+## 81. The Lab's WebGPU audit (22 Dec 2026)
+
+An audit of every toy in the Lab at `177d306c`: 133 toys, of which 68 draw on `LabStage`
+(WebGPU), 26 on `CanvasStage` (2D) and 39 on neither, plus `GpuLab` that hosts them. It asked what
+each toy does with a device it loses, a canvas that changes size or density, a room that is still,
+a tab that is hidden, a throw, a 320 px screen, and anything it starts and does not stop. The fixes
+are integrated on the local branch `claude/lab-gpu-audit`; nothing here is live, and the
+**product calls at the end (81a–81y) each took the conservative default** and wait for Evan.
+
+### How it was audited
+
+1. **A map first.** A static pass with the TypeScript compiler API (symbols resolved by the
+   checker, not by name) listed every GPU object, loop, timer, listener, observer and sound in
+   `src/gpu/` and `GpuLab.tsx`: 208 entries. Beside it, a written contract of `LabStage` with line
+   numbers, ending in nine leads it does not handle. Both were reasoned, and treated as leads.
+2. **Seven static batches**, each one auditor over 1,300–13,500 lines: the stages and host, three
+   WebGPU batches of 22–23 toys and three games batches of 21–22. Every finding carried
+   `file:line` evidence and a proposed fix.
+3. **An adversarial verifier for every finding**, told to prove it wrong: happy-dom with the real
+   components and doubles at the edges, or headless Chromium with WebGPU on SwiftShader. **50
+   findings were verified: 49 confirmed, 1 refuted**, and several confirmed only in a narrower form
+   than the auditor wrote (below).
+4. **Three browser sweeps**, each cut off before the end: a lifecycle sweep (open, resize churn,
+   every button) that reached 34 of the 68 WebGPU toys; a device-loss sweep that reached the same
+   34; and a 320 px sweep that loaded all 68 WebGPU toys, drove one action in 23 of them and
+   measured every score line it could reach. The 320 px sweep found **two more**, measured in the
+   browser, so **51 in all**.
+5. **Eight fix groups**, each in its own worktree: stage, canvas, sound, resize, motion, two games
+   groups and the 320 px sweep. Each fix: the verifier's reproduction written as a test and seen
+   red, the smallest change that removes the cause, green, the bug put back to watch the test go
+   red again, and the file restored by md5. **47 of the 51 are fixed** (some only in the part that
+   was confirmed); 4 are product calls with no code change (81a, 81s, 81u, 81v).
+6. **Integration** merged the eight branches with no textual conflict and then asked what each
+   branch could not: what the fixes do together (the next part).
+
+### What the integration measured
+
+On `957efd95`, before the recheck; what was measured after its fixes is under After the recheck.
+
+- `npm run typecheck` (`tsc -b`) clean; `eslint --max-warnings 0` on the 82 TypeScript files the
+  audit touched, clean; `prettier --check` on all 84 touched files, this one included, clean.
+- Vitest on 83 files: every test the branches added or changed, every test that mounts a toy on
+  either stage, `fit320`, `catalog`, `names`, and the module tests of every toy touched. **1,057
+  passed, 1 skipped.** The full suite and `npm run build` were not run here.
+- **Headless Chromium on the merged tree, all 68 WebGPU toys under emulated reduced motion:** each
+  came up live, drew **0 frames in 2 idle seconds**, showed no fps badge and raised no page error.
+  On the stage branch alone six still started moving (Fluid, Kaleido, Marble, Pond, Bubbles,
+  Harmonograph); the motion and resize groups' fixes are what stopped them.
+- **All 26 canvas toys** opened with a painted board (every pixel opaque on 24; Pool 95.7%, Putt
+  99.8%), no page error and the page boundary never shown. 23 paint nothing at rest; Fireworks,
+  Keepy and Stackfall paint every frame, about 60 a second, which no finding covered.
+- **320 px, the nine toys whose score line turns into a sentence:** every longest line inside the
+  room, canvas 270 px, nothing sideways. Only Strut's sequencer reaches past, and it scrolls inside
+  its own box by design.
+
+Three things only the merge could show (two more were missed here, and are under After the
+recheck):
+
+- **Level maker, Peg drop, Lander and Time trial now depend on the canvas group's rebuild.** The
+  second games group taught them to skip a frame that has not changed; before that they painted
+  every frame, so a lost 2D context could not leave them blank. They come back only because the
+  stage builds a game again on `contextrestored`. A test of the pair was added to
+  `CanvasStage.test.tsx` (`ded6f0ee`): red for all four with the listener removed, green with it.
+- **A paused edit in Slime, Clay, Mirror, Loom, Black hole, Pond and Snowflake is drawn twice**,
+  once by the toy itself and once on the stage's next frame. Measured on Pond with the real
+  `LabStage`: 0 frames idle, then two after a floor press, both of the new floor. Both are kept:
+  each draws the state on screen, the toy's effect is the house pattern, and the stage's covers
+  every toy without one.
+- **Topple, reasoned and not run:** a paint or erase while paused, with a finished run still on the
+  table, now replays that run's bells once, because the stage's still frame reaches Topple's
+  `dirty` path, which resets `rangSeen` (`ToppleDemo.tsx`, the `frame` in `make`). In a running
+  room the same replay already happened at base, on the next frame.
+
+### The fixes, one line each
+
+| Finding                                            | What changed                                                                                                            | Commit                             |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `stage-make-overwrites-veil`                       | A fault reported while a toy is being built keeps its veil                                                              | `375983a0`                         |
+| `stage-throw-from-frame-no-veil`                   | A throw from a frame, a still frame or a resize raises the failed veil; on a 2D stage it is logged and the loop goes on | `375983a0`, `8721b533`             |
+| `stage-drives-demo-behind-veil`                    | Nothing more is asked of a toy behind a veil                                                                            | `375983a0`                         |
+| `B2`, `webgpu-c-1`, `paused-controls-draw-nothing` | Every render of a paused toy marks it unseen and the next frame draws it once, inside `flushSync`                       | `375983a0`                         |
+| `stage-resize-while-running-not-redrawn`           | A resize is drawn before the paint, running or not                                                                      | `375983a0`                         |
+| `stage-dpr-only-change-ignored`                    | Both stages watch `(resolution: Ndppx)` and refit on a change                                                           | `375983a0`, `585810db`             |
+| `B6`                                               | A changed `maxDpr` re-fits the canvas instead of building a second device                                               | `375983a0`                         |
+| `stage-fps-badge-zero-after-hidden`                | The fps count starts again after a gap of more than a second                                                            | `375983a0`                         |
+| `stage-no-adapter-dead-end-after-retry`            | The no-adapter veil has Try again                                                                                       | `375983a0`                         |
+| `gpulab-adapter-info-fails-every-toy`              | An adapter with no `info` is reported as saying nothing, and the report can no longer fail a toy                        | `756b2a19`, `375983a0`             |
+| `focusrescue-checkvisibility-unguarded`            | Focus rescue falls back to `getClientRects()` without `checkVisibility`                                                 | `70756a0d`                         |
+| `swarm-galaxy-dot-size-uses-window-dpr`            | Swarm's and Galaxy's dots are sized by the canvas's own ratio                                                           | `50ab09be`                         |
+| `veil-long-error-clipped-small-stage`              | A long error wraps and scrolls on a small stage; the ghost Try again is legible on the veil                             | `7dd0bd5e`                         |
+| `games-a-1`, `canvasstage-ignores-2d-context-loss` | A 2D game is built again when its context comes back (Putt needs one more line, deferred)                               | `f62cd1c6`                         |
+| `games-a-2`                                        | A 2D stage refits on a density change                                                                                   | `585810db`                         |
+| `music-mic-outlives-toy`                           | A microphone yes that arrives after Music has gone is let go                                                            | `60de2785`                         |
+| `webgpu-c-4`                                       | Voiceprint plays one sound per press and destroys its readback buffer on every path                                     | `5c92b4d2`                         |
+| `B1`                                               | Colour sight shows the chosen picture again after Try again                                                             | `235158d0`                         |
+| `orbit-key-burn-survives-blur`                     | A stage-key burn is let go when focus leaves the stage                                                                  | `87088c29`                         |
+| `palette-paint-unhandled-rejection`                | A failed paint is caught and puts the menu and the stage back                                                           | `0c8eefb4`                         |
+| `studio-shoot-size-after-await`                    | Save picture pins the size it copied at                                                                                 | `a29c4ee2`                         |
+| `sand-resize-reloads-first-room`                   | Sand reloads the room chosen, and nothing when the grid is the same                                                     | `923b2395`                         |
+| `marbles-resize-resets-game`                       | Marbles keeps its game through a resize that leaves the board as it was                                                 | `bfa42edd`                         |
+| `webgpu-c-3`                                       | Glass, Slime and Mirror keep their work when the grid comes out the same; Marble carries a finished sheet               | `ea3a698c`, `45174241`             |
+| `webgpu-c-2`                                       | Slime, Clay, Mirror, Loom and Black hole redraw from an effect on the state their picture reads                         | `d9526783`                         |
+| `webgpu-c-5`                                       | Marble no longer starts a still room when it opens                                                                      | `9cd869ad`                         |
+| `B5`                                               | Growth carries its dish to a new grid; Kaleido keeps its painting; Lightning keeps its rods                             | `60505f5f`, `8789a16b`, `b83274fc` |
+| `B3`                                               | A paused Pond and Snowflake draw the setting just pressed                                                               | `19eff033`                         |
+| `B4`, `make-starts-motion`                         | Pond, Kaleido, Fluid, Bubbles, Harmonograph and Lightning start nothing under reduced motion                            | `8c973731`, `b83274fc`, `847b5427` |
+| `B7`                                               | Jigsaw's arming timer is kept and cleared; Skip prunes its note timers; Lightning's dead ref is gone                    | `662d8f11`                         |
+| `games-c-1`                                        | A second press of Let it guess cannot start a second chain                                                              | `f5f4f4cf`                         |
+| `games-c-3`                                        | A hint that fills Sudoku's last cell finishes the puzzle                                                                | `4993f6d6`                         |
+| `games-c-2`                                        | Towers measures against the record kept now, under its field's day                                                      | `c5f1b06f`                         |
+| `games-b-3`                                        | Curling draws the aim for whoever is to throw                                                                           | `1989ba4b`                         |
+| `games-b-4`                                        | Your own curling stone slides in the same seconds at any refresh rate                                                   | `61ab96a5`                         |
+| `games-b-9`                                        | Rocks keeps outlines only for the rocks on the field                                                                    | `bcc9d439`                         |
+| `games-b-1`                                        | Four in a row, Dots and Light trails repaint a board that has been replaced                                             | `c7ef8721`                         |
+| `games-b-2`                                        | In two players, player two sees their column                                                                            | `879c568b`                         |
+| `games-b-5`                                        | Level maker, Peg drop, Lander and Time trial stop repainting a picture that has not changed                             | `a7cc98d4`                         |
+| `games-a-4`                                        | A swaying bonsai builds no redraw key                                                                                   | `c0bcd60e`                         |
+| `games-b-10`                                       | Light trails loses a timer it never set                                                                                 | `956f59dd`                         |
+| `lab-score-sentence-widens-toy-on-phones`          | `.lab-score.lab-sentence` wraps, on the nine toys measured past the room at 320 px                                      | `0017348a`                         |
+| `crossing-helm-wider-than-room-at-320`             | Crossing's helm goes two pads a row below 375 px                                                                        | `19968f11`                         |
+
+### Found and not confirmed, or confirmed only in part
+
+- **`games-b-8`, refuted.** The claim was that a Peg drop ball's 160 ms `noteOff` could silence a
+  later ball's note on the same id. Peg drop only ever plays `bell`, a one-shot shape (`s: 0` in
+  `SHAPES.bell`), and a `noteOff` without `force` returns before it touches a one-shot voice.
+  Nothing to fix.
+- **Narrower than written:** `focusrescue-checkvisibility-unguarded` throws only once focus has
+  moved inside the toy region, not on almost every focus change. `marbles-resize-resets-game`'s
+  scrollbar example usually does change the board, so a same-board guard cannot stop that reset
+  (81l), and its URL-bar example is unverified. `palette-paint-unhandled-rejection` is a nit: with
+  the toy still open, a lost device already raises the stage's own veil, so the cost is the
+  unhandled rejection and no word for a readback that fails while the device survives.
+- **Confirmed by code, consequence reasoned:** the blank frame `stage-resize-while-running` would
+  paint; that a real Chrome hands back no adapter just after a GPU crash
+  (`stage-no-adapter-dead-end-after-retry`); a really hidden tab for the fps badge (a main-thread
+  stall stood in).
+- **A tool finding worth keeping.** In this headless Chromium a DevTools device-metrics override
+  that changes only the density moves `devicePixelRatio` and fires **neither** a resolution
+  media-query change nor a resize. So a density-only move cannot be shown here at all: the
+  verifiers' 1× to 2× reproductions tested only the observer's half, and a fixed stage reads the
+  same under them. The canvas group measured its fix through zoom emulation (width and density
+  together); `LabStage`'s is covered by a unit test with a stubbed `matchMedia`.
+
+### Deferred: small, known, and not done here
+
+- **Putt after a lost context** keeps its tiles on a detached canvas in a component ref, which also
+  comes back blank: one line, `tileCache.current = null` at the top of Putt's `make`. Measured by
+  serving that line through request interception: 218,886 of 218,886 pixels came back.
+- **Paused edits that never render**, which the stage's fix cannot see because nothing re-renders:
+  Growth's Reseed (button and R) and Kaleido's Clear, measured stale while paused; Kaleido's C key,
+  Ferro's C key and Fluid's Clear and C key, by reading. Each is one line: call the toy's redraw,
+  or bump a state.
+- **Light gathers 24 more path-trace passes on every still frame** (`room.draw(STILL_PASSES)` in
+  `LightDemo`'s frame), so each render of a paused Light, a filter click in the room included, is
+  24 passes of work. It is a running average, so the picture only converges: read back on this
+  branch over eight filter clicks, the mean change per channel was 0.574 on the first, falling to
+  0.229 by the eighth. Harmless; it costs work. The alternative is a still frame that gathers
+  nothing once the room has settled.
+- **`here` refs never reset under StrictMode** in Ferro, Rain and Snowflake, as Music's and
+  Voiceprint's were: dev only, reasoned.
+- **A `make` that resolves after Try again** is destroyed late, and in toys whose `destroy` sets
+  `engine.current = null` that can clear the new build's engine. Reasoned, many toys.
+- **A throwing `demo.destroy()`** skips `context.unconfigure()` and `device.destroy()`
+  (pre-existing).
+- **Light trails' pillars** inherit the alpha of the rider trail drawn before them: 0.85 measured,
+  0.35 after that rider crashes reasoned. `globalAlpha = 1` would make them look more solid than
+  anybody has seen them, so it is a design call.
+- **Lightning's Clear rods** leaves the drawn rods until the next sky reset (pre-existing).
+- **Lander's ghost flame** now holds still with the rest of a finished picture, a side effect of
+  `games-b-5`.
+- **Topple's bell on a paused edit**, above.
+- **The cut-off sweeps** did not reach 34 of the 68 WebGPU toys, for the lifecycle and the
+  device-loss questions both. The recheck loaded all 68 at two sizes and took the device from 10,
+  which is not the same churn.
+
+### Not verified
+
+- **Firefox and Safari: none of it was run there; all of it needs a look.** In particular the
+  `(resolution: Ndppx)` watches, `place-content: safe center` (older Safari falls back to plain
+  `center`), focus rescue's fallback in Safari 17.0–17.3, Web Audio timing in Voiceprint,
+  Harmonograph and Skip, WebGPU copies and readbacks on a real driver, and 2D context loss and
+  restore.
+- A real move between screens of different density; a real GPU, where the blank-frame flash on a
+  running resize and a real `chrome://gpucrash` would show; a really hidden tab; a real phone's
+  fonts at 360 and 375 for Crossing's helm; two real tabs for Curling's seats.
+- Studio's resize during Save (a fake device only: SwiftShader's `mapAsync` never resolves on its
+  print), Sand's and Marbles' same-grid keep, Mirror's same-shape keep, and Towers: unit tests only.
+- Only the dev server was used, never the production build (`yaya-prod`), and `npm run build` and
+  the full suite were not run in the integration.
+
+### Corrections to the record
+
+The fix branches' commits cannot be amended, so four of their messages are corrected here:
+
+- `bfa42edd` says "the score went from 118 marbles to 49"; it is the marble count (0 of 118
+  became 0 of 49).
+- `879c568b` quotes "219 canvas calls", the verifier's figure; the fixer's own red run read 0
+  waiting discs and 0 frames.
+- `235158d0` is the sound group's `e3093020` with two colours no longer written as a hash and hex
+  digits, which the commit rules forbid. It and the three commits after it were picked again onto
+  `5c92b4d2`; the tree is the original branch's own (`eb0427b5`).
+- `8c973731` says Fluid's opening bursts "land on Run". On its own branch they did; on the merged
+  stage, which draws a still frame after every render of a paused toy, they landed one a render
+  until `847b5427`.
+
+### After the recheck
+
+An independent agent rechecked the merged branch at `957efd95` by rerunning its claims rather than
+reading them. By its own count: 36 perturbations (a fix put back and its test watched go red), all
+68 WebGPU toys loaded at 1440 px and at 320 px with touch, a lost device and Try again on 10 of
+them, 18 of the canvas toys, every commit message against the commit rules, and every file
+against the audit's scope. It found two regressions that only the merge could make (each fix was
+right for the stage it was written against; the stage group's paused redraw asked them something
+they had never been asked), one wrong hash and one stale comment.
+
+- **Fluid's opening bursts landed without Run.** The motion group (`8c973731`) queued five bursts
+  without waking the room, relying on the old stage drawing one still frame at the opening; the
+  stage group (`375983a0`) draws one after every render of a paused toy, and Fluid's frame took a
+  queued burst on every call. Under reduced motion the pool opened with three dots, and each filter
+  click or Swirl nudge added one until all five were down with the button still on Run. Fixed in
+  `847b5427`: a still frame takes no queued burst but the very first; a finger's stroke still
+  lands at once.
+- **Strut's camera panned on unrelated renders.** Its follow camera eased about 6% on every
+  frame, `dt = 0` included, so every render of a paused Strut panned it: ten presses of its own
+  Sound moved the creature about 40 px left (39.7 by the recheck, 42.1 measured here). Fixed in
+  `3b7caf0b`: the camera eases only as time passes, and ✏️ Body still snaps it. The paused
+  opening is 5.9 px right of the base's (`177d306c`, stage and toy: joint mean x 535.1 against
+  541.0), because base's one opening still frame eased the camera 6% of its lead and a still frame
+  no longer does.
+- **A guard for the contract**, `c00bb2cb`: `stillFrame.test.tsx` builds all 68 toys on LabStage
+  with their real engines on a recording device and asks each for two still frames in a row; what
+  the toy asks of its engine must be the same both times. Red with either fix taken out, green
+  with both. It compares at the engine's door, not the device's, and its header says why.
+- **`webgpu-c-5`** was credited to `9cb8c929`, an unrelated older merge; it is `9cd869ad`,
+  corrected in the table. **LabStage's header** still called a lost device "the one case worth a
+  Try again button"; no adapter, lost and failed all offer one, and only no WebGPU does not
+  (`6d3e4846`).
+- **Pond's own redraw** (`19eff033`'s effect on its floor and depth) no longer has a test that goes
+  red alone: with it removed, `stageToys.test.tsx` stays green, 18 of 18, because LabStage's paused
+  redraw draws the same press a frame later. Both are kept on purpose, as for the seven toys drawn
+  twice above.
+- **Measured after the fixes**, headless Chromium on the dev server, canvas read back: under
+  reduced motion Fluid opens with one burst; six filter clicks and six Swirl nudges each drew a
+  still frame and changed 0 pixels; Run brought the other four down and the room moving. With
+  motion allowed it opens running with all five, as on `957efd95`. A paused Strut: 10 Sound presses
+  and 8 filter clicks moved nothing; with motion allowed it walks 3.6 m in 3 s with the camera on
+  it, and a pause holds. All 68 WebGPU toys under reduced motion, two filter clicks each: 65 drew a
+  still frame per click and Fold, Printshop and Palette drew none (they draw only on a change, as
+  on `957efd95`); only Light's picture changed (deferred, above), as on `957efd95`, where Fluid's
+  and Strut's did too. No page errors.
+- **The fixes were verified in turn**, by another agent putting each back and measuring again, and
+  it found one more thing the camera fix left behind. A Strut paused after a walk, with ✏️ Body
+  opened and closed and nothing changed, was drawn with the camera still on the start, where the
+  editor had put it: 0 of the creature's pixels on the stage until Play (on `957efd95` the same,
+  until each unrelated render panned it back 6%). From the start while paused, which this section
+  had first deferred as a design call, was the same shape. Fixed together in `e456ee79`: a still
+  frame whose target has moved since the frame before goes straight to it; asked again, the target
+  has not moved, so the picture is the same; a running frame still eases, so a running From the
+  start still pans back (a test holds that too). Measured: editor closed after a 6 s walk, 2,863
+  joint pixels at mean x 446.1, unchanged after four Sound presses; From the start after a 3 s walk,
+  2,894 at 446.0. It also corrected two figures here: five TypeScript files were touched, not four,
+  and how far out of view From the start left the creature depended on how far it had walked.
+- **Gates on this head**: `npm run typecheck` clean; `eslint --max-warnings 0` on the five
+  TypeScript files touched and `prettier --check` on those and this file, clean; Vitest on the
+  eight files that mount Fluid, Strut or the stage or test their modules, 97 passed. The full
+  suite and `npm run build` run in the pre-push hook.
+
+### The product calls
+
+Each one took the default in the third column. None is urgent: every default is today's
+behaviour, or a rule the code already states.
+
+| #   | What                                                                                                         | Default taken                                                                                                                                                            | Alternatives                                                                                                                                                                                                                                                             |
+| --- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 81a | A running toy scrolled out of view                                                                           | Keeps running, as today                                                                                                                                                  | (a) `LabStage` skips frames while offscreen and resumes with `dt = 0`, which silences frame-driven sound in Harp and Loom, so it needs an opt-out; (b) the same only for toys that declare themselves silent; (c) pause the room, which changes the Run/Pause people see |
+| 81b | The no-adapter veil reached by Try again after a lost GPU                                                    | Try again added, copy unchanged                                                                                                                                          | Its own wording there, such as "The GPU has not come back yet"                                                                                                                                                                                                           |
+| 81c | A throw while running uses the failed veil, "Something went wrong setting it up"                             | Kept                                                                                                                                                                     | A separate phase or wording for a fault mid-run, such as "Something went wrong while it ran"                                                                                                                                                                             |
+| 81d | Tunnel's `maxDpr` follows the live pointer-kind query                                                        | Still follows it, by re-fitting the canvas rather than rebuilding the device                                                                                             | Pin the cap at its first value for the life of the stage                                                                                                                                                                                                                 |
+| 81e | What a 2D stage shows when a game throws                                                                     | Nothing visible: the loop goes on, one console line; a `make` that throws leaves an empty stage and the page                                                             | (a) a veil with Try again as `LabStage` has, which would likely throw again since the state lives in the toy's refs; (b) keep the loop and add a small notice; (c) for a throwing `make`, a sentence on the empty stage                                                  |
+| 81f | Voiceprint's render fails (device lost, toy left)                                                            | Quiet: nothing plays, Play stays usable                                                                                                                                  | A note like Colour sight's "could not be played just now — try it again"                                                                                                                                                                                                 |
+| 81g | Palette's and Colour sight's "try it again" note after Try again                                             | Stays until the next action, in both                                                                                                                                     | Clear the note in `make`, or reword it                                                                                                                                                                                                                                   |
+| 81h | Palette's failure sentence                                                                                   | Colour sight's: "That picture could not be painted just now — try it again."                                                                                             | A GPU-specific sentence like Studio's "could not be read back from the GPU"                                                                                                                                                                                              |
+| 81i | Orbit: a burn held with the pointer when the window loses focus                                              | Not let go: each source stops only its own                                                                                                                               | Let every burn go on window blur, or on `pointercancel`/`lostpointercapture`                                                                                                                                                                                             |
+| 81j | Marble in a still room                                                                                       | Shows the finished sheet at once (also when somebody paused rather than chose reduced motion); no Run of its own; a held drop grows a frame at a time; the hint reworded | Play back on an internal clock without starting the room; give Marble its own Run/Pause; make a press count as asking, as Sand, Slime and Mirror do                                                                                                                      |
+| 81k | Marble's sheet carried into a new size                                                                       | A uv resample: it stretches to the new aspect, and repeated resizes soften it (contrast 4.57 → 3.75)                                                                     | Crop or pad keeping the aspect (a `marble.wgsl` change); keep a full-resolution master and carry from that                                                                                                                                                               |
+| 81l | Marbles when the board really changes (a scrollbar, 240×134 to 240×136)                                      | Resets the game, as today                                                                                                                                                | Tolerate a small aspect drift and keep the board; resample the kind grid on the GPU                                                                                                                                                                                      |
+| 81m | Stained glass, Slime, Mirror and Sand at a really new size                                                   | Start again, as today (for Mirror and Slime that is most resizes)                                                                                                        | Resample each: Glass's lead and colour plus a relabel; Slime's agents and grids in its WGSL; Mirror's delay map by readback or a WGSL pass. Sand cannot conserve grains under a resample                                                                                 |
+| 81n | Growth's dish at a new grid                                                                                  | Carried centred and wrapped round the torus, a cell for a cell                                                                                                           | Reseed as Life does; stretch it, which brings back the blur; pad with bare dish and crop                                                                                                                                                                                 |
+| 81o | With motion allowed, opening Pond, Kaleido, Fluid, Bubbles or Harmonograph                                   | Starts the room, lifting a pause carried over from the toy before; Harmonograph plays its two notes on open                                                              | (1) never wake the room from `make`, so a carried-over pause holds; (2) keep the wake, drop Harmonograph's notes                                                                                                                                                         |
+| 81p | Under reduced motion, the opening drops, doodle, bursts and bubbles                                          | Wait, silently, for Run (Fluid's first burst shows, still, and the other four land on Run); Harmonograph's paper stays blank until the first flick, key or ratio         | Pre-step a still first frame; for Harmonograph, show the opening figure drawn out in full                                                                                                                                                                                |
+| 81q | Kaleido's painting at a new size                                                                             | Carried centred at pixel scale: narrower crops the sides, wider gains a black border                                                                                     | Rescale with a shader pass, keeping the whole picture but softening or stretching it                                                                                                                                                                                     |
+| 81r | Lightning's bolt in flight on a resize                                                                       | Lost; a fresh one grows once the room moves                                                                                                                              | Go idle after a resize until the next strike                                                                                                                                                                                                                             |
+| 81s | Stackfall in a window that is visible but not focused                                                        | Keeps playing; held keys are let go on blur (measured: 0 shifts after against 13)                                                                                        | (a) pause a live game on window blur, as Keepy does; (b) pause only on a hidden tab, which changes little since frames stop there anyway; (c) both                                                                                                                       |
+| 81t | A Towers game on Today's field that runs past midnight                                                       | Kept under the field's day, as base did, while "Best here" reads the calendar day, so it can say "a new best here!" beside Best here 0                                   | (a) leave it; (b) "Best here" reads the day of the field on screen; (c) keep it under the day it ended                                                                                                                                                                   |
+| 81u | Lander has no pause                                                                                          | None: a hidden tab freezes the descent and it carries on when shown, with no jump                                                                                        | (a) say so in the hint; (b) a paused phase on `visibilitychange`, as Time trial has; (c) also on Escape or when the landing area loses focus                                                                                                                             |
+| 81v | Bridges, Cages and Pipes time a solve by the wall clock (Sudoku, Tents, Tiles and Mines are said to as well) | Kept: time on another tab counts, toward today's best and challenges too                                                                                                 | (a) say so in each hint; (b) subtract hidden spans, which changes what a challenge time means between two people; (c) stop the clock and cover the board while hidden                                                                                                    |
+| 81w | Crossing's helm breakpoint                                                                                   | Below 375 px, where four pads first hold "Starboard"; 360-wide Android phones now see two rows (+64 px)                                                                  | (a) the usual 360, accepting about 4 px of overflow at 360–374; (b) less inline padding, so one row fits from about 340; (c) about 390, which changes 375-wide iPhones; or shorten the word, or show only the glyph                                                      |
+| 81x | The helm's order below 375                                                                                   | DOM order: Port and Full ahead over Slow and Starboard, so focus order matches the screen                                                                                | Port and Starboard over Full ahead and Slow, which keeps each thumb on the same two pads but zigzags the tab order                                                                                                                                                       |
+| 81y | Where `.lab-sentence` applies                                                                                | The nine toys measured past the room                                                                                                                                     | Make `.lab-score` wrap everywhere, which also covers lines nobody measured but lets a figure and its unit part                                                                                                                                                           |
+
+---
+
+## 82. The Lenia toy (22 Dec 2026)
+
+Evan asked for "one new interactive WebGPU creative toy for Lab (e.g. a real-time
+Reaction-Diffusion / Gray-Scott coral & pattern painter with brush presets, color palettes,
+pause/step/reset, and clean fallback notice) matching Lab's architecture and 320px layout", with
+unit tests. The Lab already had a Gray-Scott painter, Growth, so this is Lenia: Bert Chan's
+continuous Game of Life, where blobs hatch from painted noise and swim, pulse or spread. The code
+is `src/gpu/lenia.ts` (the arithmetic and a CPU copy of one step), `lenia-*.wgsl`,
+`leniaEngine.ts` and `LeniaDemo.tsx`. Every call below was taken by default so the work could
+finish; each is Evan's to change.
+
+| #   | What                                                          | State                                                                                                   |
+| --- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 82a | Which toy: Lenia, a second Gray-Scott toy, or a better Growth | **Default kept: Lenia**, a new toy in the same spirit. Evan's call; see below.                          |
+| 82b | Its name                                                      | **Default kept: "Lenia"**, the field's own word, and unique among the Lab's names.                      |
+| 82c | Which four species, and no Orbium                             | **Default kept: Drifters, Cogs, Knots, Coral**, each measured. The famous single-ring rule is left out. |
+| 82d | The field is fixed for the device's life                      | **Default kept: a resize stretches the cells**; leaving the toy and coming back makes a new field.      |
+| 82e | Choosing a species scatters fresh seeds                       | **Default kept: yes**, and painting is lost; it says so. Pressing the one already chosen does nothing.  |
+| 82f | Step only while paused                                        | **Default kept: yes**, as Life does.                                                                    |
+| 82g | How hard it works a GPU                                       | **Default kept: 65,536 cells at most, 2 steps a frame**, up to 6; one frame on the GPU at a time.       |
+| 82h | "133 toys" in three files outside this change                 | **Left alone (out of scope)**; two short now. See below.                                                |
+| 82i | The fps badge, on a GPU that cannot keep up                   | **Fixed, additively**: a toy may say a frame was skipped; only Lenia does. See below.                   |
+
+**82a.** The brief's example was a Gray-Scott coral painter, and Growth already is one: coral,
+cells, worms and mazes, a feed/kill map, palettes, seed and erase dabs. A second would duplicate
+it, and upgrading Growth would change a toy people already have. Lenia keeps what the brief asked
+for (brushes, palettes, pause, step, reset, a clean notice with no WebGPU, 320 px) and adds
+something the Lab did not have: creatures that move. The alternatives were (1) a second
+Gray-Scott toy and (2) upgrading Growth with presets and Step.
+
+**82b.** "Lenia" is what the thing is called, and searching for it finds Chan's work. A plainer
+word ("Blobs", "Soft life") would explain itself better to somebody who has never heard of it. The
+catalog line does the explaining: "paint noise onto a living field and watch soft creatures hatch
+from it".
+
+**82c. The species are measured, not remembered.** No published creature is copied. Every species
+hatches from the Seed brush or from Scatter, and each was found by planting patches of seed noise
+and counting what became of them (dead, burst into a lattice that fills the field, travelling, or
+sitting). Each count is the real brush (`applyDabs`) on a 128 × 128 field over 300 steps.
+
+The single-ring Orbium rule (R 13, T 10, mu 0.15, sigma 0.015) was tried first. From noise it is
+knife-edge: of 40 patches of radius 29, 34 died, 2 burst and 4 became gliders. Smaller patches die
+and larger ones burst. A visitor would mostly see nothing, or a field-filling lattice.
+The four kept, all R 13, T 10:
+
+| Species  | Rings (beta)  | mu   | sigma  | Seed radius | What a patch does (CPU, measured)                                               |
+| -------- | ------------- | ---- | ------ | ----------- | ------------------------------------------------------------------------------- |
+| Drifters | 0.5, 1, 0.667 | 0.13 | 0.0117 | 23          | of 80 patches: 35 travelled, 10 sat, 35 died, none burst                        |
+| Cogs     | 0.5, 1, 0.667 | 0.16 | 0.018  | 24          | of 40: 20 sat and pulse, 9 rolled away, 10 died, 1 burst                        |
+| Knots    | 1, 0.5        | 0.3  | 0.039  | 22          | of 60: 44 sat and slowly turned over (mass about 120), 16 died, none burst      |
+| Coral    | 0.5, 1        | 0.25 | 0.046  | 28          | always spreads: 36% of an 80 × 64 field lit at 300 steps, mass steady within 2% |
+
+`lenia.test.ts` holds each to its claim from one pinned seed over 300 steps on the CPU (mass
+bounded, travelling or staying). About half of all patches die, so Scatter plants several. The
+copy does not promise that every seed hatches.
+
+**On a phone's field, three patches, not two.** Scatter plants one patch for every (4 × seed)²
+cells, at least two, and keeps them far enough apart that no cell of one feels another. A 320 px
+phone's 90 × 131 field holds only two Drifters patches that far apart, and a review saw one of six
+Scatters there hatch nothing at all on the GPU, under a hint promising creatures. So a field that
+takes fewer than three at arm's length now takes the rest closer, as near as rim to rim. Measured
+on the CPU (`applyDabs` then `leniaStep`, 200 steps), the same seeded fields under each rule:
+
+| Species  | Fields | Two at arm's length                  | Three, the third as near as rim to rim |
+| -------- | ------ | ------------------------------------ | -------------------------------------- |
+| Drifters | 16     | 1 empty; 11 with one creature, 4 two | none empty; 8 one, 6 two, 2 three      |
+| Cogs     | 12     | 1 empty, none burst                  | none empty, 1 burst (13% of the field) |
+| Knots    | 8      | not run                              | none empty, none burst                 |
+
+The Cogs burst is the cost, and one in twelve is too few to say whether the nearer patch caused it
+or it is the one patch in forty that bursts anyway. Clear or Scatter recovers it. A field of more
+than about 2.5 × (4 × seed)² cells (21,000 for Drifters; a 1440 room has 65,000) already asks for
+three or more at arm's length, and the nearer rule applies only if fewer than three fit.
+
+On the GPU (headless Chromium, SwiftShader) the engine agreed with the CPU step to **4.8e-7 after
+one step and 2.8e-6 after ten**. That was Cogs on a 183 × 156 field from a known state, with one
+patch straddling the corner and a blob across the left edge. One press of Step made exactly one
+grow dispatch, and nine presses of N made nine. Each species from Scatter, on the GPU, read back:
+
+| Species  | Field     | Mass at the samples          | Lit (above 0.1) | Notes                                          |
+| -------- | --------- | ---------------------------- | --------------- | ---------------------------------------------- |
+| Drifters | 265 × 168 | 163, 169, 158 at 156/372/660 | 0.5–0.7%        | 2 of 5 patches hatched; both moved 17–23 cells |
+| Cogs     | 90 × 131  | 98, 97 at 354/666            | 0.9–1.0%        | a 320 px phone                                 |
+| Knots    | 90 × 131  | 240, 239 at 360/666          | 2.3%            | two knots, one sitting across an edge          |
+| Coral    | 90 × 131  | 3923, 3916 at 348/654        | 36%             | worms and cells over the whole field           |
+
+**Not measured:** what a Seed dab much bigger than a species' own seed radius does. The brush goes
+to 36 cells and a big patch may burst into a lattice under Drifters or Cogs. Clear or Scatter
+recovers it.
+
+**82d.** The field's size comes from the canvas when the toy starts: a cell every 3 CSS px, at
+most 65,536 cells. A resize (a phone turning) stretches the same cells over the new box instead
+of making a new field, which would throw away every creature somebody grew. The cost is
+oblong cells until the toy is reopened. Life makes a new board on resize; Growth stretches.
+
+**82e.** A field grown under one rule is only noise to another. It mostly dies within a second or
+bursts, and either way it says nothing about the species just picked. So choosing a species clears
+the field and plants fresh seeds sized for it. The cost is that painting is lost on a switch. The
+alternative is to keep the field, which reads as "this species does nothing".
+
+Two things a review found make the wipe less of a surprise. The live region used to announce only
+the species' sentence, so somebody listening was not told their field had gone. It now says "the
+field is wiped and fresh seeds scattered", and the hint says "Picking another species starts the
+field afresh." And pressing the species already chosen, by its button or its number key, used to
+wipe the field as well. That button looks like a toggle that is already on, so it now does
+nothing. Scatter is the one way to re-seed on purpose.
+
+**82f.** As Life: while running, Step is disabled and the hint says to pause first. The N key does
+nothing while running.
+
+**82g. How hard it works a GPU.** Every cell reads every tap (about 530 for these kernels) every step. At 65,536 cells
+that is about 35 million reads a step, 70 million a frame at the default speed and 210 million at 6. The cell budget is what keeps a 1440-wide room at that size. Only SwiftShader was measured
+here, so a weak integrated GPU may drop frames at full speed. The default is 2.
+
+SwiftShader's figures are relative only: a CPU pretending to be a GPU, on a machine shared with two
+other jobs. At 1440 (393 × 166 cells) it finished a frame of 2 steps in about 1.3 s. At 1000 wide
+(297 × 185) a single step and its draw took 393 ms. What those numbers did show is a real hazard.
+With nothing holding the loop back, two seconds of running queued more than six and a half minutes
+of work. After leaving the toy, the next toy's `requestAdapter` waited behind all of it for longer
+than 8 s. So the engine now keeps one frame in flight at most (`onSubmittedWorkDone`):
+after two seconds the same queue drained in 1.6 s, and leaving and coming back gives a working
+toy. A real browser presenting a canvas is expected to hold the loop back as well. That is
+reasoned, not measured here.
+
+That first gate held back only RUNNING frames, and a review found the paused half: every press
+is a frame, and a held N repeats at about 30 a second. 90 presses in 10 s left 62 s of work queued
+on SwiftShader. Paused frames now wait for the GPU too. A press while one is in flight is owed,
+not dropped: when the GPU frees, one frame carries everything owed, so a held key costs one
+frame per GPU frame however fast it repeats. That frame carries at most 6 steps (Speed's top),
+so presses beyond that, while the GPU is behind, are not kept. Otherwise each catch-up frame
+would grow with the backlog. On a GPU that keeps up, one press is still exactly one step. The
+same landing also keeps a paused room drawing until its brush queue is empty. A frame takes 32
+dabs, a fast swipe at a small brush can lay more, and the tail used to wait, undrawn, for some
+unrelated press to draw it.
+
+Measured after, in the same headless Chromium at 1440 (393 × 166 cells; load average near 5 rather
+than the review's 18, so relative only): 90 presses of N in 9.8 s made 10 submits carrying 46
+steps, and the GPU was idle 2.3 s after the last press. A 600 px swipe at brush 6, in two pointer
+moves, drew to its end in 4 frames, with none of 101 samples along it left dark. The "nine presses
+of N made nine" in 82c was with the GPU keeping up. Pressed faster than SwiftShader frees,
+presses now share a frame, 6 at most.
+
+**82h.** `src/lab/names.ts` said `labDemos.tsx` imports "all 133 toys". It now says "every toy",
+so the next toy cannot make it wrong. Three more sentences call the Lab "a 133-button picker" or
+"the 133-toy catalog": `src/lab/social/BusPanel.tsx`, `src/lab/social/TourStrip.tsx` and
+`src/lab/social/gate.ts`. They are outside this change's scope and are now two short, with Morph
+(78) merged before it. The Lab's own "All" button counts for itself and reads 135.
+
+**82i.** LabStage's fps badge counted how often its loop called the toy, and since 82g a running
+frame is skipped while the last is still on the GPU. On a GPU that cannot keep up, the badge
+therefore read high: on SwiftShader it said 28 fps while 4 frames reached the GPU in 5 s, and 19
+fps at 1440 and 2x while 24 frames reached it in 30 s. That misleads anybody judging whether Speed
+is set too high. A review pointed out the fix needs no other toy to change. A toy's `frame` may now
+answer `false` for a frame it skipped, and the badge counts only the rest. Every other toy answers
+nothing and is counted exactly as before. A temporary type that refused any answer but nothing or
+`false` showed only Lenia's `frame` answering anything at all. Measured after, at 1440 on
+SwiftShader: 16 frames reached the GPU in 10.4 s, 1.5 a second, and the badge read 0 to 2 fps.
+
+---
+
+## 83. The Lab on a phone: the filter hides, and the toy comes to you (24 Dec 2026, Part A)
+
+From the Gemini playtest at 360×800, on `claude/lab-mobile-filter`. Its own number was 51 until it
+was merged.
+
+What was found on `main`, measured in headless Chromium:
+
+- The filter faded the other kinds and left their buttons in place, so Sand's stage started
+  2,349px down the page whichever kind was chosen. It hides them now: under Poke at nature Sand's
+  stage starts at 685px.
+- Sand's own controls do fit above the bottom nav (last one 730px, nav at 734px), but only with
+  the toy's line exactly at the top of the screen, and nothing put it there. Scrolled by hand to
+  the middle of the stage, Hourglass, Shelves and Empty box were under the nav.
+- Every toy, line at the top, counting toys with all their controls clear of the nav:
+
+  | screen  | `main`    | this branch | controls under the nav |
+  | ------- | --------- | ----------- | ---------------------- |
+  | 360×800 | 14 of 133 | 42 of 133   | 1,450 → 1,203          |
+  | 320×640 | 3 of 133  | 6 of 133    | 2,791 → 2,596          |
+
+  No toy got worse at either size. A 1440×900 desktop draws the same sizes as before.
+
+A review of the first version found that it broke things `main` did not, all fixed on this branch:
+
+- The stage's height followed the call dock, and about fifteen of the drawing and simulation toys
+  start again when their stage changes size, so a friend pressing Share wiped your drawing. Now
+  nothing that moves in a call resizes a stage. The window and the site's text size still do, as
+  on `main`.
+- Putt, the lander, darts, bowling and keepy-uppy had no smallest size, and on a phone held
+  sideways Putt was 109px wide. All five have the 240px-tall floor the shared stage has.
+- Reload and Back were thrown down to the toy. They leave the page where the browser puts it, as on
+  `main`: only following a link moves it, so reloading one opens at the top.
+- A toy chosen by keyboard left the focus on its button, off the top of the screen, and Tab threw
+  the page back up. The focus goes to the toy's line now, and Tab goes on into the toy. Back
+  returns it to the link that was pressed.
+
+Defaults taken, each easy to change:
+
+- **83a. Two buttons stay under a filter that does not match them, faded.** The toy on screen,
+  because its pressed button is what says which toy you are looking at; and any toy a friend in
+  the call is on, because Go moves the keyboard focus to that button first. The other choice is to
+  hide those too, and give Go somewhere else to put the focus.
+- **83b. On a phone, choosing a toy scrolls to it, and so does opening a link that names one.** This
+  was not asked for by name. It is what clears Sand's controls: hiding buttons does nothing for a
+  link, or for a pick under All. It happens only where the bottom nav is showing, never when a
+  follow or the bus moves you, not on Back or a reload, and stops the moment you touch, scroll or
+  type. To take it out, delete `bringToy` in GpuLab.tsx, and `arrival.ts` with it.
+- **83c. All still puts every button above the toy**, 2,299px of them at 360×800. Seeing every toy
+  at once was the point of All (9 Nov), so it is left. Opening the Lab on the last kind used
+  already works, since the choice is remembered.
+- **83d. 91 toys are still taller than a phone** (their controls, not their stage) and scroll as
+  before. Fitting those means changing each toy's own controls. A cheaper general answer would be
+  controls that stick above the nav, which is a design choice for all of them at once.
+- **83e. A phone's stage is smaller: 496px to 425px at 360×800.** It is now 62% of the space
+  between the two bars rather than of the whole window. Tablets below 820px wide change too,
+  because they have the same nav.
+- **83f. In a call on a phone, more of a toy's controls start under the dock**, as they do on `main`,
+  and have to be scrolled to. Making the stage smaller while a call is on would clear some of
+  them, but it would start about fifteen toys again each time the dock changed. The other way is
+  to teach those fifteen to keep their picture through a resize.
+
+Needs a look on a real phone, and in Firefox and Safari: the stage is sized from `svh`, and the
+scroll on arrival is corrected while the page is still loading. Only Chromium was measured. A
+browser without `svh` keeps the old sizes.
+
+---
+
+## 84. The Lab's toy count, and quick wins from the audit (24 Dec 2026, Part B)
+
+On `claude/lab-quick-wins`, cut from `main`. "The audit" is the Lab WebGPU audit (PR 591), whose
+parked calls are the table in 81. This settles two of them. Its own number was 52 until it was
+merged.
+
+**The count.** No page said "133 toys": the only count on screen is the filter's "All 133", and it
+and the count beside each kind were already added up from the catalog. Five comments had the number
+written in and now have none; dated measurements ("61 of 133, 13 Nov") are left as records. One
+undated comment still says 133, in `src/party/whereEveryone.ts`, which is outside the Lab. A new
+test adds a toy to the list and watches the number go up, and fails on a line of copy like "133
+toys" or "130+ little experiments". Other wordings are not caught.
+
+**From the audit, brought to `main`'s code:**
+
+- Night crossing's helm goes two pads a row below 375px. On `main` "Starboard" runs 11px out of its
+  pad at 320 and 4px at 360.
+- Pond, Kaleidoscope, Fluid, Bubbles and Harmonograph no longer start themselves moving when
+  reduced motion is on, and Harmonograph no longer plays two notes. Turning the phone no longer
+  starts Lightning, or pulls up its rods, whatever the motion setting.
+- New here, and further than the audit went (its 81p): three of those toys open on a finished
+  still picture. Pond's rings have spread, Kaleidoscope shows a whole doodle, and Harmonograph
+  shows its whole figure. Without that they would open on flat water, a black square and blank
+  paper, and Harmonograph has no Run button to say there is more.
+- A room that opens still has to answer when it is pressed, and a review found it did not. Clear
+  shows at once in Kaleidoscope, Fluid and Harmonograph, and so do a new floor or depth in Pond,
+  and Kaleidoscope's repeats and mirror. Popping a bubble, or switching Pond's rain on, starts the
+  room. Turning the phone before anything is run leaves a picture in all five, and one that was
+  cleared stays clear. After a run, a paused Fluid empties on a turn and Harmonograph draws its
+  last figure again, cleaned or not, as on `main`.
+
+Marbling also starts itself under reduced motion, and is left to PR 591 (81j): it has no Run button
+either, so it needs its finished sheet laid as well, which 591 does.
+
+Defaults taken, each easy to change:
+
+- **84a. The helm changes at 375px** (the audit's 81w), so a 360-wide phone gets two rows, 64px
+  taller, with pads twice as wide. One row there would need smaller padding or a shorter word.
+- **84b. The helm keeps its order** (81x): Port and Full ahead, then Slow and Starboard. The keyboard
+  order matches the screen. Port and Starboard side by side would suit two thumbs better.
+- **84c. Fluid opens on one still burst**, not all five. They land one a frame once it runs.
+- **84d. With reduced motion on, Kaleidoscope's Run draws a second doodle** over the first, since a
+  finished one has nothing left to move. Clear takes that away too, so it is not drawn over
+  something you have drawn yourself.
+- **84e. With motion allowed, these toys still lift a pause carried over from the toy before**, and
+  Harmonograph still plays its two notes on opening (81o). Not changed here.
+
+**How it was merged with PR 591.** Both changed the same toys. Pond, Kaleidoscope, Harmonograph,
+Fluid and Bubbles are this branch's, which has 591's fix for each. Everything else in 591 is 591's.
+
+Needs a look on a real phone with reduced motion on, and in Firefox and Safari.
+
+---
+
 ## 85. The Lab's arrow keys, and links past the grid (25 Dec 2026)
 
 Two things a Gemini playtest found, both confirmed on `main` in headless Chromium and fixed on
@@ -5113,9 +6272,9 @@ Defaults taken, each easy to change:
   so nobody who has not touched a key gets a focus ring, and the first Tab still goes to "Skip to
   content" at the top of the site, taking the page up with it. Followed from inside the site, the
   focus goes to the row at the top of the screen, and Tab goes on into the toy.
-- **85g. A toy picked from the grid leaves you at the grid.** The playtest was about links, and
-  somebody trying toys one after another wants the buttons to stay put. PR 605 (its §83, not merged
-  yet) brings a picked toy on a phone.
+- **85g. A toy picked from the grid leaves you at the grid, except on a phone.** The playtest was about
+  links, and somebody trying toys one after another wants the buttons to stay put. On a phone the toy
+  starts two screens below them, so there a picked one is brought too (83b).
 - **85h. A reloaded link still opens on the grid**, because the site puts a room at its top as it
   opens. Back to one from another room is as on `main` too: where you were, on a desktop with motion
   on, and otherwise the grid. Should a reloaded challenge go to its board again? It could, but PR 605

@@ -99,6 +99,9 @@ export type RatioId = keyof typeof RATIOS
 /** the swing: how fast a pendulum of ratio 1 goes, radians a second */
 export const BASE = 2.2
 
+/** the pen time at which a swing with this fade has died to three hundredths, and the pen stops */
+export const swingEnds = (fade: number) => Math.log(1 / 0.03) / (fade * 0.9)
+
 /**
  * Pendulums for a ratio, a detune (fraction), a fade (decays a second) and a flick — the flick's
  * direction sets the phases and its strength the swing.

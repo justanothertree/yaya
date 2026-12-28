@@ -14,13 +14,30 @@ export type KaleidoInput = {
 }
 
 export type Kaleido = {
-  frame(dt: number, input: KaleidoInput): void
+  /** paint `dt` seconds on, and show it; not shown, the screen keeps the frame before */
+  frame(dt: number, input: KaleidoInput, shown?: boolean): void
   clear(): void
   resize(): void
   destroy(): void
 }
 
 const FORMAT: GPUTextureFormat = 'rgba16float'
+
+/**
+ * Where a picture `from` pixels big goes in one `to` pixels big, centre on centre and unscaled:
+ * the rectangle both share, its corner in each. Odd leftovers fall to the right and bottom.
+ */
+export function centredCopy(
+  from: readonly [number, number],
+  to: readonly [number, number],
+): { from: [number, number]; to: [number, number]; size: [number, number] } {
+  const size: [number, number] = [Math.min(from[0], to[0]), Math.min(from[1], to[1])]
+  const corner = (whole: readonly [number, number]): [number, number] => [
+    Math.floor((whole[0] - size[0]) / 2),
+    Math.floor((whole[1] - size[1]) / 2),
+  ]
+  return { from: corner(from), to: corner(to), size }
+}
 
 export async function createKaleido(
   device: GPUDevice,
@@ -60,18 +77,47 @@ export async function createKaleido(
   let read: GPUTexture | null = null
   let write: GPUTexture | null = null
   let needsClear = true
+  const black = (t: GPUTexture): GPURenderPassColorAttachment => ({
+    view: t.createView(),
+    clearValue: { r: 0, g: 0, b: 0, a: 1 },
+    loadOp: 'clear',
+    storeOp: 'store',
+  })
+  /**
+   * Textures the canvas's size. ⚠️ A NEW SIZE KEEPS THE PAINTING: it is copied across centre on
+   * centre, at the size it was drawn, so a turned phone or a resized window crops or borders it
+   * rather than wiping it (the symmetry turns about the middle, so it still lines up). It used to
+   * start blank, paused or not. A Clear still owed is honoured instead.
+   */
   function build() {
-    read?.destroy()
+    const painting = needsClear ? null : read
+    if (!painting) read?.destroy()
     write?.destroy()
     const make = () =>
       device.createTexture({
         size: [Math.max(1, canvas.width), Math.max(1, canvas.height)],
         format: FORMAT,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+        usage:
+          GPUTextureUsage.RENDER_ATTACHMENT |
+          GPUTextureUsage.TEXTURE_BINDING |
+          GPUTextureUsage.COPY_SRC |
+          GPUTextureUsage.COPY_DST,
       })
     read = make()
     write = make()
-    needsClear = true
+    needsClear = !painting
+    if (!painting) return
+    const c = centredCopy([painting.width, painting.height], [read.width, read.height])
+    const e = device.createCommandEncoder({ label: 'kaleido carry' })
+    e.beginRenderPass({ colorAttachments: [black(read)] }).end()
+    e.copyTextureToTexture(
+      { texture: painting, origin: c.from },
+      { texture: read, origin: c.to },
+      c.size,
+    )
+    device.queue.submit([e.finish()])
+    /* the copy is queued, so the painting can go: the queue finishes with it first */
+    painting.destroy()
   }
   build()
 
@@ -85,7 +131,7 @@ export async function createKaleido(
       ],
     })
 
-  function frame(dt: number, input: KaleidoInput) {
+  function frame(dt: number, input: KaleidoInput, shown = true) {
     if (!read || !write || canvas.width === 0 || canvas.height === 0) return
     const stroke = input.stroke
     input.stroke = null
@@ -109,19 +155,7 @@ export async function createKaleido(
     )
     const encoder = device.createCommandEncoder({ label: 'kaleido frame' })
     if (needsClear) {
-      for (const t of [read, write])
-        encoder
-          .beginRenderPass({
-            colorAttachments: [
-              {
-                view: t.createView(),
-                clearValue: { r: 0, g: 0, b: 0, a: 1 },
-                loadOp: 'clear',
-                storeOp: 'store',
-              },
-            ],
-          })
-          .end()
+      for (const t of [read, write]) encoder.beginRenderPass({ colorAttachments: [black(t)] }).end()
       needsClear = false
     }
     const pass = (pipe: GPURenderPipeline, target: GPUTextureView, from: GPUTexture) => {
@@ -135,7 +169,7 @@ export async function createKaleido(
     }
     pass(paint, write.createView(), read)
     ;[read, write] = [write, read]
-    pass(show, context.getCurrentTexture().createView(), read)
+    if (shown) pass(show, context.getCurrentTexture().createView(), read)
     device.queue.submit([encoder.finish()])
   }
 
