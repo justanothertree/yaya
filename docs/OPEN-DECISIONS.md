@@ -6039,7 +6039,8 @@ recovers it.
 **82d.** The field's size comes from the canvas when the toy starts: a cell every 3 CSS px, at
 most 65,536 cells. A resize (a phone turning) stretches the same cells over the new box instead
 of making a new field, which would throw away every creature somebody grew. The cost is
-oblong cells until the toy is reopened. Life makes a new board on resize; Growth stretches.
+oblong cells until the toy is reopened. Life makes a new board on resize. Growth carries its dish
+across a cell for a cell (81n), which Lenia could do too: that is the alternative here.
 
 **82e.** A field grown under one rule is only noise to another. It mostly dies within a second or
 bursts, and either way it says nothing about the species just picked. So choosing a species clears
