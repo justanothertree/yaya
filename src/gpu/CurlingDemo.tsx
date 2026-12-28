@@ -128,6 +128,8 @@ type Live = {
   mine?: boolean
   /** steps slid so far, and the swept ones, for sending a throw to the call */
   k?: number
+  /** time not yet slid: less than a step, carried to the next frame */
+  acc?: number
   spans?: Spans
   /** in a match, the most sweeps this throw may carry (curlingRoom.ts's MATCH_SPANS) */
   cap?: number
@@ -160,8 +162,8 @@ export function CurlingDemo() {
   gameRef.current = game
   const lieRef = useRef(lie)
   lieRef.current = lie
-  const aimRef = useRef({ mark, spin, weight, busy })
-  aimRef.current = { mark, spin, weight, busy }
+  /** what the frame draws the aim from — set below, once whose turn it is is known */
+  const aimRef = useRef({ mark, spin, weight, yourTurn: false })
   const savedRef = useRef(saved)
   savedRef.current = saved
   const live = useRef<Live | null>(null)
@@ -202,6 +204,7 @@ export function CurlingDemo() {
     : room
       ? lab.live && myTurn(curlingRules, room) && !busy && !game.over
       : mode === 'bot' && !busy && !game.over && toThrow(game) === 0
+  aimRef.current = { mark, spin, weight, yourTurn }
   const callName = (t: Team) =>
     inMatch && lm.view
       ? lm.view.mode === 'together'
@@ -772,8 +775,14 @@ export function CurlingDemo() {
                       else restedRef.current(lv.final ?? lv.stones, 1)
                     }
                   } else {
-                    const n = Math.min(30, Math.round(dt / STEP))
-                    for (let k = 0; k < n && moving(lv.stones); k++) {
+                    /* ⚠️ THE REMAINDER IS CARRIED, so a slide takes the same seconds on any screen.
+                       It was `Math.round(dt / STEP)` steps a frame with the rest thrown away: 1 at
+                       90 Hz (1.33 rounded), so the same throw slid for 8.33 s where 60 Hz took
+                       6.25, and 1 at 144 Hz (0.83), 5.21 s. Where it stopped was the same — the
+                       slide is counted in steps — but not the time there was to sweep it. */
+                    lv.acc = (lv.acc ?? 0) + dt
+                    for (let k = 0; k < 30 && lv.acc >= STEP && moving(lv.stones); k++) {
+                      lv.acc -= STEP
                       const last = lv.spans?.[lv.spans.length - 1]
                       // in a match the sweepers are spent after MATCH_SPANS sweeps: a new one
                       // does not start, so the throw sent is the one that slid here
@@ -815,7 +824,8 @@ export function CurlingDemo() {
                 const sv = savedRef.current
                 const a = aimRef.current
                 const stones = now ? now.stones : lieRef.current
-                const key = `${c.width}x${c.height}|${sv.ice}|${sv.line}|${a.mark.x},${a.mark.y},${a.spin},${a.weight},${a.busy}|${cam.current.toFixed(3)}|${sweepRef.current}|${stones.map((s) => `${s.x.toFixed(3)},${s.y.toFixed(3)}`).join(';')}`
+                // every stone's side too: carrying on from red turns them all round, moving none
+                const key = `${c.width}x${c.height}|${sv.ice}|${sv.line}|${a.mark.x},${a.mark.y},${a.spin},${a.weight},${a.yourTurn}|${cam.current.toFixed(3)}|${sweepRef.current}|${stones.map((s) => `${s.team}:${s.x.toFixed(3)},${s.y.toFixed(3)}`).join(';')}`
                 if (key === last) return
                 last = key
                 const w = c.width
@@ -856,8 +866,12 @@ export function CurlingDemo() {
                 ctx.moveTo(X(HOG), 0)
                 ctx.lineTo(X(HOG), h)
                 ctx.stroke()
-                // where you are aiming, and where it would rest on an empty sheet
-                if (!a.busy && !gameRef.current.over && toThrow(gameRef.current) === 0) {
+                /* where you are aiming, and where it would rest on an empty sheet — drawn when the
+                   mark can be moved, which is your turn. ⚠️ NOT `toThrow(game) === 0`: that was
+                   the solo toy's rule (you are always yellow there), and a match or a call keeps
+                   its seats as they are, so the player in red aimed blind on every turn of theirs
+                   and on yellow's saw a mark that was not theirs. */
+                if (a.yourTurn) {
                   const shot = shotFor(a.mark, a.spin, a.weight)
                   if (sv.line) {
                     const pts = lineOf(shot)

@@ -128,10 +128,10 @@ export function FluidDemo({ running, setRunning, onAdapter }: Props) {
              carried over from the toy before, and the splash lifts it as it always has */
           splash(5, !motionReduced())
           /* ⚠️ A STILL FRAME TAKES NO QUEUED BURST, BAR THE VERY FIRST. LabStage asks a paused
-             toy for frame(0) whenever its picture may be out of date, a phone turned over among
-             them, and one burst a still frame put the whole splash down, a dot at a time, on a
-             pool that was not moving, with the button still reading Run. A finger's stroke
-             still lands at once, moving or not: somebody asked for that one */
+             toy for frame(0) after every render of it — a colour, the Swirl slider, a filter
+             click in the room — and one burst a still frame put the whole splash down, a dot
+             at a time, on a pool that was not moving, with the button still reading Run. A
+             finger's stroke still lands at once, moving or not: somebody asked for that one */
           let first = true
           return {
             frame: (dt) => {

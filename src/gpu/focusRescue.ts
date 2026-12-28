@@ -63,14 +63,22 @@ const ASIDE = '[data-focus-aside]'
 const REST = '[data-focus-rest]'
 /** on a resting place: the toy is the viewer's to press again (a match's line, on their turn) */
 const BACK = 'data-focus-back'
+/* ⚠️ checkVisibility IS SAFARI 17.4 AND LATER. Called bare, every focus move inside a toy threw on
+   17.0–17.3, and the rescue never moved anything there; without it, a box that draws nothing is
+   the same question asked the older way (display: none, and a closed fold's insides, have none) */
+const seen = (el: HTMLElement) =>
+  typeof el.checkVisibility === 'function' ? el.checkVisibility() : el.getClientRects().length > 0
 const usable = (el: HTMLElement) =>
   el.isConnected &&
   !(el as HTMLButtonElement).disabled &&
   el.getAttribute('aria-disabled') !== 'true' &&
-  el.checkVisibility()
+  seen(el)
 
-/** Watch a region; returns the function that stops watching */
-export function rescueFocus(region: HTMLElement): () => void {
+/**
+ * Watch a region; returns the function that stops watching. `how` is for a region that may be off
+ * the screen when a control in it goes, where moving the focus must not move the page with it.
+ */
+export function rescueFocus(region: HTMLElement, how?: FocusOptions): () => void {
   let last: HTMLElement | null = null
   let around: HTMLElement[] = []
   let hints: string[] = []
@@ -96,7 +104,7 @@ export function rescueFocus(region: HTMLElement): () => void {
   }
   const resting = () => [...region.querySelectorAll<HTMLElement>(REST)].find(usable) ?? null
   const put = (next: HTMLElement) => {
-    next.focus()
+    next.focus(how)
     if (next.matches(REST)) rested = next
   }
 
@@ -133,7 +141,7 @@ export function rescueFocus(region: HTMLElement): () => void {
     // the toy is yours again while the focus still rests where the rescue put it: back to the board
     if (rested && active === rested && rested.hasAttribute(BACK) && document.hasFocus()) {
       const back = controls(null)[0]
-      if (back) back.focus()
+      if (back) back.focus(how)
       return
     }
     if (waiting) {

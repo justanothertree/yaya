@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import registry from '../sections/labDemos.tsx?raw'
 import draft from '../../supabase/migrations/20261109030613_lab_catalog_and_feedback.sql?raw'
-import { CATEGORIES, META, entries, listed, readFilter, readFlags, type Flags } from './catalog'
+import {
+  CATEGORIES,
+  META,
+  entries,
+  inPicker,
+  listed,
+  readFilter,
+  readFlags,
+  type Category,
+  type Flags,
+} from './catalog'
 
 /** the DEMOS registry as the source has it: read as text, so this test needs no GPU module */
 const DEMO_IDS = [...registry.matchAll(/^ {4}id: '([a-z0-9-]+)',$/gm)].map((m) => m[1])
@@ -164,5 +174,43 @@ describe('the picker’s filter, kept in this browser', () => {
   })
   it('every kind the filter offers has a short name before its description', () => {
     for (const c of CATEGORIES) expect(c.label.split(' — ')[0].length).toBeLessThan(20)
+  })
+})
+
+describe('which toys the picker shows under a filter', () => {
+  const ids = Object.keys(META)
+  const kindOf = (id: string) => META[id]?.category
+  const nobody = () => 0
+  const ofKind = (c: Category) => ids.filter((id) => META[id].category === c)
+  const shows = (
+    filter: Category | 'all',
+    current: string,
+    friendsOn: (id: string) => number = nobody,
+  ) =>
+    inPicker(
+      ids.map((id) => ({ id })),
+      filter,
+      kindOf,
+      current,
+      friendsOn,
+    ).map((t) => t.id)
+
+  it('all shows every toy, in the order it was given', () => {
+    expect(shows('all', ids[0])).toEqual(ids)
+  })
+  it('a kind shows that kind and nothing else, when the toy on screen is one of them', () => {
+    for (const c of CATEGORIES) expect(shows(c.id, ofKind(c.id)[0])).toEqual(ofKind(c.id))
+  })
+  it('keeps the toy on screen when it is another kind, in its own place in the order', () => {
+    expect(kindOf('sand')).toBe('nature')
+    const shown = shows('board', 'sand')
+    expect(shown.filter((id) => id !== 'sand')).toEqual(ofKind('board'))
+    expect(shown).toEqual(ids.filter((id) => kindOf(id) === 'board' || id === 'sand'))
+  })
+  it('keeps a toy a friend is on, so Go has a button to hand the focus to', () => {
+    expect(kindOf('fluid')).not.toBe('board')
+    const on = (id: string) => (id === 'fluid' ? 2 : 0)
+    expect(shows('board', ofKind('board')[0], on)).toContain('fluid')
+    expect(shows('board', ofKind('board')[0])).not.toContain('fluid')
   })
 })

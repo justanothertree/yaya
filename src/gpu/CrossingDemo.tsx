@@ -336,7 +336,7 @@ export function CrossingDemo({ running, setRunning, onAdapter }: Props) {
 
       {live && (
         <div className="lab-controls">
-          <span className="lab-score" aria-live="polite">
+          <span className="lab-score lab-sentence" aria-live="polite">
             {status}
           </span>
           <button className="btn" onClick={() => (sailing ? setSailing(false) : castOff())}>

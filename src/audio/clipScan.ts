@@ -35,8 +35,11 @@ export type ClipScan = {
  * ⚠️ `was` is a PEAK TO BEAT, not a starting value to add to. Counting is the caller's job for
  * the same reason: a total that only climbs and a window that resets are different lifetimes,
  * and folding them together here is how one of them silently becomes the other.
+ *
+ * `full` is where full scale sits in THIS signal: a volume of 0.7 still to come means a sample has
+ * to be past 1/0.7 before it is flattened anywhere.
  */
-export function clipScan(buf: ArrayLike<number>, was = 0): ClipScan {
+export function clipScan(buf: ArrayLike<number>, was = 0, full = FULL_SCALE): ClipScan {
   let peak = was
   let over = 0
   for (let i = 0; i < buf.length; i++) {
@@ -45,7 +48,7 @@ export function clipScan(buf: ArrayLike<number>, was = 0): ClipScan {
        is the right answer rather than a lucky one. A NaN in the graph is silence at the
        output, and reporting it as a 0 peak says exactly that. */
     if (v > peak) peak = v
-    if (v > FULL_SCALE) over++
+    if (v > full) over++
   }
   return { peak, over }
 }

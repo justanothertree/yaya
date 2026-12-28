@@ -26,6 +26,11 @@ export type TapInfo = {
    * "live" cannot answer "is anything playing". See `countsAsPlaying`.
    */
   standing?: true
+  /**
+   * In the registry long after it has gone quiet, so "live" does not mean "playing" for this one
+   * either — but it really does play, so it is listened to. See `usePlayingTaps`.
+   */
+  lingers?: true
 }
 
 /** Every source a consumer could offer, whether or not it is live right now. */
@@ -44,8 +49,8 @@ export const TAPS: TapInfo[] = [
   // Whatever another tab or window is playing, via screen share with audio ticked.
   { id: 'shared', label: 'Tab audio' },
   // The instrument room's synth — registers itself the moment a note is played, in that room or
-  // any other, and goes only when the Instrument room unmounts (see `countsAsPlaying`).
-  { id: 'instrument', label: 'Instrument' },
+  // any other, and goes only when the Instrument room unmounts (see `lingers`).
+  { id: 'instrument', label: 'Instrument', lingers: true },
 ]
 
 const sources = new Map<TapId, AnalyserNode>()
@@ -82,17 +87,23 @@ export function liveTaps(): TapId[] {
  * took its own button away before the click arrived. A picker may still list it, because it can
  * be chosen and read, but "is anything on" must not count it.
  *
- * ⚠️ AND "TRUE" IS ONLY AS GOOD AS THE PRODUCER'S UNREGISTER, which is not good for the
- * instrument. A call, a mic and a track are taken away when they are stopped (a PAUSED track is
- * not, the same question in miniature). The synth registers at its first note anywhere — the
- * home page's keys, its sequencer, the demos — and only `closeSynth`, when the Instrument room
- * unmounts, takes it away, so after a note played outside that room this answers true over
- * silence. It is not standing, because it may really be sounding while somebody watches; telling
- * the two apart needs a level or the synth's own voices, and that is an open decision
- * (OPEN-DECISIONS §30e).
+ * ⚠️ AND "TRUE" IS ONLY AS GOOD AS THE PRODUCER'S UNREGISTER. A call, a mic and a track are taken
+ * away when they are stopped (a PAUSED track is not, the same question in miniature). The
+ * instrument is not, which is what `lingers` says; ask `usePlayingTaps` rather than this alone.
  */
 export function countsAsPlaying(id: string): boolean {
   return !TAPS.some((t) => t.id === id && t.standing)
+}
+
+/**
+ * Whether a source stays registered after it has gone quiet, so it has to be listened to.
+ *
+ * The synth registers at its first note anywhere — the home page's keys, its sequencer, the demos
+ * — and only `closeSynth`, when the Instrument room unmounts, takes it away. It is not `standing`,
+ * because it may really be sounding while somebody watches.
+ */
+export function lingers(id: string): boolean {
+  return TAPS.some((t) => t.id === id && t.lingers)
 }
 
 export function subscribeTaps(fn: () => void): () => void {

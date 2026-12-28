@@ -34,6 +34,9 @@ export function ClayDemo({ running, setRunning, onAdapter }: Props) {
   const fingers = useRef(new Map<number, { at: Pt; last: Pt }>())
   const wrap = useRef<HTMLDivElement | null>(null)
   const redraw = useRef<() => void>(() => {})
+  /* ⚠️ A STILL LUMP REDRAWS ONCE THE GLAZE HAS RENDERED: a redraw in the click itself reads `now`
+     before the render that refreshes it and drew the glaze before last, and the keys drew none */
+  useEffect(() => redraw.current(), [glaze])
 
   /* the wheel comes closer or backs off; it must be able to refuse the page's own scroll */
   useEffect(() => {
@@ -213,10 +216,7 @@ export function ClayDemo({ running, setRunning, onAdapter }: Props) {
                 key={g}
                 className="btn btn-ghost"
                 aria-pressed={glaze === g}
-                onClick={() => {
-                  setGlaze(g)
-                  redraw.current()
-                }}
+                onClick={() => setGlaze(g)}
               >
                 {GLAZES[g]}
               </button>

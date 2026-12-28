@@ -183,11 +183,16 @@ export function OrbitDemo({ running, setRunning, onAdapter }: Props) {
         : 'escape: an orbit that never comes back'
   const best = bests[l.name]
   return (
+    /* ⚠️ A KEY'S KEYUP GOES WHEREVER FOCUS IS WHEN IT COMES UP, so an arrow held here and then
+       Tabbed away from, or a window switched mid-burn, was never let go: the engine burned on
+       through the fuel with nothing held, and the hum held with it. Losing focus lets go of the
+       stage keys' burn — only theirs, as every source stops only its own. */
     <div
       className="lab-keys"
       tabIndex={0}
       onKeyDown={(e) => onKey(e, true)}
       onKeyUp={(e) => onKey(e, false)}
+      onBlur={() => setBurn(0, 'key')}
       aria-label="Orbit"
     >
       <LabStage
@@ -303,7 +308,7 @@ export function OrbitDemo({ running, setRunning, onAdapter }: Props) {
           <button className="btn" aria-keyshortcuts="ArrowLeft" {...hold(-1)}>
             ◀ Slow down
           </button>
-          <span className="lab-score" aria-live="off">
+          <span className="lab-score lab-sentence" aria-live="off">
             Δv left {shown.fuel.toFixed(3)} · orbit {f3(shown.peri)}–{f3(shown.apo)}
             {shown.met ? ' · on target' : ''}
           </span>

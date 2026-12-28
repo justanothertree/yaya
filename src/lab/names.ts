@@ -141,4 +141,6 @@ export const TOY_NAMES: Readonly<Record<string, string>> = {
   tents: 'Tents',
   rocks: 'Rocks',
   shut: 'Shut the box',
+  morph: 'Morph',
+  lenia: 'Lenia',
 }

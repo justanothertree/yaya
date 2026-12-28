@@ -20,6 +20,7 @@ import {
 } from '../audio/looper'
 import { setSongName } from './songName'
 import { isFresh, startNewSong } from './newSong'
+import { NameRow } from './NameRow'
 import { ProfileSong } from './ProfileSong'
 import { library, removeFromLibrary, subscribeLibrary, type LibraryItem } from '../audio/library'
 import { songNotes, songToLayers } from '../audio/songFile'
@@ -75,9 +76,8 @@ export function SongTools({
   setTool,
   loop,
   setEditing,
-  keep,
+  keepSong,
   username,
-  askName,
   confirmIt,
   beats,
   showLyrics,
@@ -86,12 +86,11 @@ export function SongTools({
   setTool: Dispatch<SetStateAction<Tool | null>>
   loop: Loop
   setEditing: Dispatch<SetStateAction<string | null>>
-  keep: (kind: 'song' | 'loop', layerId?: string) => void
+  /** keep the whole song under this name: true, or why the library would not have it */
+  keepSong: (name: string) => true | string
   /** the member's username, for 🎵 Put it on my profile; null hides it */
   username: string | null
-  /** the room's name prompt, which lets go of every sounding note first */
-  askName: (question: string, offered?: string) => string
-  /** the room's yes-or-no, which does the same */
+  /** the room's yes-or-no, which lets go of every sounding note first */
   confirmIt: (question: string) => boolean
   /** the beats panel, built by the room, which owns the backing's picks */
   beats: ReactNode
@@ -186,10 +185,9 @@ export function SongTools({
         <Songs
           loop={loop}
           takes={takes}
-          keep={keep}
+          keepSong={keepSong}
           setEditing={setEditing}
           username={username}
-          askName={askName}
           confirmIt={confirmIt}
         />,
       )}
@@ -342,18 +340,16 @@ function Mix({ loop }: { loop: Loop }) {
 function Songs({
   loop,
   takes,
-  keep,
+  keepSong,
   setEditing,
   username,
-  askName,
   confirmIt,
 }: {
   loop: Loop
   takes: ReturnType<typeof useTakes>
-  keep: (kind: 'song' | 'loop', layerId?: string) => void
+  keepSong: (name: string) => true | string
   setEditing: Dispatch<SetStateAction<string | null>>
   username: string | null
-  askName: (question: string, offered?: string) => string
   confirmIt: (question: string) => boolean
 }) {
   const saved = useSyncExternalStore(subscribeLibrary, library, library)
@@ -369,48 +365,53 @@ function Songs({
   useEffect(() => () => stemUrls.forEach((u) => URL.revokeObjectURL(u)), [stemUrls])
   return (
     <div className="inst-songs">
-      <div className="inst-row">
-        <button
-          className="btn"
-          disabled={!loop.layers.length}
-          onClick={() => keep('song')}
-          title="Keep this whole arrangement"
-        >
-          ⬇ Keep this song
-        </button>
-        {/* ✚ New song: an empty song at the starting tempo, asking first when that would lose
-            something you have not kept — newSong.ts says what "kept" means and what stays */}
-        <button
-          className="btn btn-ghost"
-          disabled={isFresh(loop) || jamOn}
-          onClick={() => {
-            if (startNewSong({ saved, confirm: confirmIt })) setEditing(null)
-          }}
-          title="Start an empty song: no parts, and the starting tempo"
-        >
-          ✚ New song
-        </button>
-        {/* ⚠️ A FIRST VISIT HAS NOTHING TO BOUNCE, so it is not offered — see `parts` in useTakes */}
-        {parts > 0 && (
-          <button
-            className="btn btn-ghost"
-            disabled={!!bouncing || exporting}
-            onClick={() => void doBounce(singOneLap)}
-            title="Bounce every part, every take and the sung words to its own WAV, in real time"
-          >
-            {bouncing
-              ? `Bouncing ${bouncing.doing || '…'} (${bouncing.done}/${bouncing.of})`
-              : '⬇ Stems'}
-          </button>
-        )}
-      </div>
+      <NameRow
+        className="btn"
+        title="Keep this whole arrangement"
+        label="Name this song"
+        disabled={!loop.layers.length}
+        /* a refusal is about room in the library, or about the notes there are to keep */
+        about={`${saved.length}:${loop.layers.reduce((n, l) => n + l.events.length, 0)}`}
+        onSave={keepSong}
+        beside={
+          <>
+            {/* ✚ New song: an empty song at the starting tempo, asking first when that would lose
+                something you have not kept — newSong.ts says what "kept" means and what stays */}
+            <button
+              className="btn btn-ghost"
+              disabled={isFresh(loop) || jamOn}
+              onClick={() => {
+                if (startNewSong({ saved, confirm: confirmIt })) setEditing(null)
+              }}
+              title="Start an empty song: no parts, and the starting tempo"
+            >
+              ✚ New song
+            </button>
+            {/* ⚠️ A FIRST VISIT HAS NOTHING TO BOUNCE, so it is not offered — see `parts` in useTakes */}
+            {parts > 0 && (
+              <button
+                className="btn btn-ghost"
+                disabled={!!bouncing || exporting}
+                onClick={() => void doBounce(singOneLap)}
+                title="Bounce every part, every take and the sung words to its own WAV, in real time"
+              >
+                {bouncing
+                  ? `Bouncing ${bouncing.doing || '…'} (${bouncing.done}/${bouncing.of})`
+                  : '⬇ Stems'}
+              </button>
+            )}
+          </>
+        }
+      >
+        ⬇ Keep this song
+      </NameRow>
       {jamOn && !isFresh(loop) && (
         <p className="muted inst-note">
           Leave the jam to start a new song — it would clear everyone’s.
         </p>
       )}
       <ExportSong loop={loop} busy={!!bouncing} setBusy={setExporting} member={!!username} />
-      <ProfileSong loop={loop} username={username} askName={askName} confirmIt={confirmIt} />
+      <ProfileSong loop={loop} username={username} confirmIt={confirmIt} />
       {stems.length > 0 && (
         <div className="inst-row inst-takes-stems">
           {stems.map((st, k) => (

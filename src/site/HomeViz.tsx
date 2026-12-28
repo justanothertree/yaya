@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { hasTap, readSpectrum, subscribeTaps, tapFormat } from '../audio/audioTap'
 import { TileArt } from './TileArt'
+import { onThemeChange } from './toyInk'
 
 /**
  * The same sound the hero is making, seen instead of heard.
@@ -27,10 +28,10 @@ import { TileArt } from './TileArt'
  * of it. Under the hero it is not a separate demo at all: it is the other half of one. You press,
  * the strings ring, the line plays, and this is what the visualiser does with it.
  *
- * ⚠️ NOTHING RUNS UNTIL SOMETHING SOUNDS, and the cheap states are the common ones: with no synth
- * loaded there are no timers at all and the CSS art is what you see; once a tap exists an 8Hz poll
- * watches for signal; only actual sound starts a requestAnimationFrame. A visitor who presses
- * nothing pays exactly what they paid before this file existed.
+ * ⚠️ NOTHING IS DRAWN UNTIL SOMETHING SOUNDS, and the cheap states are the common ones: with no
+ * synth there is one look every two seconds at whether it has come, and the CSS art is what you
+ * see; once a tap exists an 8Hz poll watches for signal; only actual sound starts a
+ * requestAnimationFrame.
  */
 
 /** the tap every home toy feeds — see synth.ts registerTap */
@@ -187,9 +188,9 @@ export function HomeViz() {
   /**
    * Watch for sound, cheaply, and only while there is something to watch.
    *
-   * ⚠️ NO TIMER AT ALL BEFORE THE SYNTH EXISTS. subscribeTaps says the moment one registers —
-   * which on this page is the moment somebody presses a key just above — so the common visit,
-   * where nobody touches anything, runs nothing whatsoever.
+   * ⚠️ NO POLL BEFORE THE SYNTH EXISTS. subscribeTaps says the moment one registers — which on
+   * this page is the moment somebody presses a key just above — so on the common visit, where
+   * nobody touches anything, the only thing running is the slow look below.
    */
   useEffect(() => {
     let poll = 0
@@ -236,12 +237,15 @@ export function HomeViz() {
     if (ro && cv.current) ro.observe(cv.current)
     /* a window listener as well: ResizeObserver does not fire in every embedded context */
     window.addEventListener('resize', fit)
-    /* savePalette announces itself — see customTheme.ts — so the bars follow a theme change */
-    window.addEventListener('yaya:palette', fit)
+    /* ⚠️ THE THEME, WHOEVER CHOSE IT. This listened for `yaya:palette`, which is sent for colours
+       somebody made themselves and not for the site's own three, so going from dark to alt while
+       the line was playing left the bars green under violet strings for as long as it played
+       (seen in Chrome, 25 Dec 2026). Between sounds it never showed: `wake` asks again. */
+    const offTheme = onThemeChange(fit)
     return () => {
       ro?.disconnect()
       window.removeEventListener('resize', fit)
-      window.removeEventListener('yaya:palette', fit)
+      offTheme()
     }
   }, [fit])
 

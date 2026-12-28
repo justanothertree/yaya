@@ -210,13 +210,14 @@ export function Circuit({
 
   const doUndo = () => {
     if (!circuitStore.getHistoryState().canUndo) return
-    void circuitStore.undo()
+    /* said first: the store may answer at once that it was not, and the last message is the one shown */
     showToast('Undone')
+    void circuitStore.undo()
   }
   const doRedo = () => {
     if (!circuitStore.getHistoryState().canRedo) return
-    void circuitStore.redo()
     showToast('Redone')
+    void circuitStore.redo()
   }
 
   useEffect(() => {
@@ -245,16 +246,20 @@ export function Circuit({
    * Circuit. Listening only while active is what stops that; `defaultPrevented` is for a room
    * that answered the key first.
    *
-   * ⚠️ AND ON THE CIRCUIT'S OWN PAGE THE CANVAS CAN STILL HOLD SOMEBODY ELSE'S WINDOW. Paint pinned
-   * beside the Log is two Ctrl+Z listeners on one window again, and `defaultPrevented` cannot
-   * settle it: Paint and the Instrument take every Ctrl+Z they hear, so which of us ran first is
-   * decided by which effect was bound last, and Paint re-binds on every render. So the key is
+   * ⚠️ AND ON THE CIRCUIT'S OWN PAGE THE CANVAS CAN STILL HOLD SOMEBODY ELSE'S WINDOW. The
+   * Instrument pinned beside the Log is two Ctrl+Z listeners on one window again, and
+   * `defaultPrevented` cannot settle it: the Instrument takes a Ctrl+Z meant for its own window
+   * whoever answered first, and which of us runs first is only which was bound last — its
+   * listener once, when its window opens, and this one each time the Circuit becomes the page.
+   * (It and Paint both took every Ctrl+Z they heard, until each began asking this same question
+   * back: keyOwner.ts in src/instrument, and ownsKey in PaintRoom.) So the key is
    * judged by where the hands are, the way the profile editor does (ownsKeys in ProfileBlocks):
    * a key from inside another room's window, or from nowhere just after a press in one, is not
    * ours and is left untouched. One from inside a window of ours is ours whatever another room
    * did with it — the canvas draws no undo buttons, so this is the only undo there is. Only a
-   * key from nowhere in particular defers to a room that answered first. Off the canvas there
-   * are no windows and none of this is asked.
+   * key from nowhere in particular defers to a room that answered first — and Paint defers the
+   * same way after a press that landed in no window, which is what keeps the two of us from
+   * both taking one key. Off the canvas there are no windows and none of this is asked.
    */
   const ownPanes = useRef<string[]>([])
   useEffect(() => {
