@@ -1,0 +1,191 @@
+/* ── the Tree of Life, the keyboard's tree, the outline, the search and the seasons moving ─────────
+ *
+ * Imported by TreeOfLife.tsx, so it arrives with the room. The tree's first rules are in index.css
+ * (search it for "the Tree of Life"); these come after them, and where one changes a rule from
+ * there it says which.
+ *
+ * ⚠️ REDUCE MOTION NEEDS NOTHING HERE, AS IN THE CHRONICLE'S OWN FEEDBACK (index.css, "Feedback
+ * you can see"): `:root[data-motion='reduce']` flattens every animation and transition on the site
+ * to 1ms, and motion.ts sets it from the system's prefers-reduced-motion as well as from the site's
+ * own switch. So these are plain transitions and keyframes, and that blanket rule is the guard. A
+ * second copy here would be the one that drifts.
+ */
+
+/* the filter strip and the view switch share a row, and wrap as one on a phone */
+.tree-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.35rem 0.8rem;
+}
+
+/* ── the list as a tree view: the item takes the focus, the line inside it is what is drawn ── */
+/**
+ * ⚠️ EVERY BOX FROM THE SIDE DOWN TO A BRANCH'S LINE MAY SHRINK, OR ONE LONG NAME WIDENS THE PAGE.
+ * A grid item's `min-width: auto` is its content's width, and a branch's name does not wrap, so a
+ * 60-letter name three levels down made the list 568px wide inside a 272px column: the whole tree
+ * scrolled sideways on a phone (measured at 320px, 22 Dec 2026). The name already had its ellipsis
+ * and its 60px floor in index.css; nothing above it was letting it use them.
+ */
+.tree-branches,
+.tree-node {
+  min-width: 0;
+}
+.tree-node {
+  border-radius: 8px;
+}
+/* where the name's floor and the count cannot share a line, the count goes under the name:
+   four levels in on a 320px screen there is not room for both, and the name is what must show */
+.tree-list .tree-item {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.tree-list .tree-item-name {
+  flex: 1 1 0;
+}
+.tree-list .tree-item-meta {
+  margin-left: auto;
+}
+/* the site's own ring would go round the branch AND everything inside it, so it goes on the line */
+.tree-node:focus-visible {
+  outline: none;
+}
+.tree-node:focus-visible > .tree-item {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* the mouse's way to open and close a branch; the keyboard's is Right and Left */
+.tree-twisty {
+  flex: none;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  margin: -0.35rem 0 -0.35rem -0.35rem;
+  color: var(--muted);
+}
+.tree-twisty.is-still {
+  cursor: inherit;
+}
+/* a branch shown only because something inside it matched the search */
+.tree-item.is-above .tree-item-name {
+  color: var(--muted);
+}
+.tree-find {
+  display: grid;
+  gap: 0.2rem;
+}
+.tree-find input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* ── the outline: the picture in words, the list in its place ── */
+.tree-body.is-outline {
+  grid-template-columns: minmax(0, 1fr);
+}
+.is-outline .tree-item {
+  flex-wrap: wrap;
+}
+.tree-item-more {
+  flex: 1 1 100%;
+  padding-left: 24px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+/* from a laptop's width the open branch sits beside the outline, as it sits beside the picture */
+@media (min-width: 900px) {
+  .tree-body.is-outline .tree-side {
+    grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+    align-items: start;
+  }
+  .tree-body.is-outline .tree-side > :not(.tree-branches) {
+    grid-column: 2;
+    grid-row: 1;
+    position: sticky;
+    top: calc(var(--nav-h, 56px) + 0.5rem);
+  }
+}
+
+/* ── the picture: where the keyboard is, and what a search did not find ── */
+.tree-limb-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+.tree-pot.is-ring .tree-rim {
+  stroke: var(--accent);
+  stroke-width: 4;
+}
+.tree-limb {
+  transition: opacity 0.3s ease;
+}
+.tree-limb.is-faint {
+  opacity: 0.25;
+}
+
+/* ── the seasons, moving: a branch that wakes up greens over a moment rather than at once ── */
+.tree-trunk,
+.tree-wood {
+  transition: stroke 0.8s ease;
+}
+.tree-leaf {
+  transition: fill 0.8s ease;
+  /* opacity, never transform: a leaf's turn is its `transform` attribute, and CSS would replace it */
+  animation: tree-leaf-in 0.5s ease-out both;
+}
+@keyframes tree-leaf-in {
+  from {
+    opacity: 0;
+  }
+}
+.tree-limb-halo,
+.tree-limb-ring {
+  animation: tree-fade-in 0.2s ease-out both;
+}
+@keyframes tree-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── touch: every button, pill and suggestion a thumb's height ──
+   index.css draws them 32–36px for a mouse. The site's own touch line is 44px, and a width query
+   is not a pointer (CLAUDE.md §6), so a tablet held in the hand gets the same. */
+@media (max-width: 640px), (pointer: coarse) {
+  /* every button in the room: Plant, Grow it, File and the Root Bed's own were 34px. Not the ✕
+     on a word chip, which is 32px beside its word on purpose: twenty of those at 44px is a wall */
+  .tree .btn:not(.tree-chip-x),
+  .tree .tree-pill {
+    min-height: 44px;
+  }
+  /* 32px by the row's full 44: a thumb's target, without pushing every name 40px in at 320px */
+  .tree .tree-twisty {
+    width: 32px;
+    margin-right: -0.25rem;
+  }
+}
+
+/**
+ * On a phone the File button stays in reach while the Root Bed is scrolled: a page of twenty
+ * choices is several screens at 320px, and File was under the last of them.
+ *
+ * ⚠️ PINNED ABOVE THE SITE'S BOTTOM BAR, NOT AT THE BOTTOM OF THE SCREEN. `bottom: 0` put it behind
+ * the bar: its box measured in view (top 639 of 700) and a screenshot showed no button, because
+ * the bar is drawn over the last 60px. --bottom-guard is that bar's measured height, or the safe
+ * area where there is no bar, and --dock-h is the call dock's when there is a call (index.css,
+ * "the bottom bar, measured by MobileNav").
+ */
+@media (max-width: 640px) {
+  .tree-triage .tree-file-bar {
+    position: sticky;
+    bottom: calc(var(--bottom-guard, 0px) + var(--dock-h, 0px));
+    z-index: 1;
+    margin-inline: -0.7rem;
+    padding: 0.5rem 0.7rem;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+  }
+}
