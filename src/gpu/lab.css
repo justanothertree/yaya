@@ -40,10 +40,10 @@ html:has(.lab) {
    It counts from svh, the window with the browser's own toolbar showing, because that is how a
    page opens and vh is the window without it. The nav's own breakpoint: a desktop has no nav
    and keeps 1vh.
-   ⚠️ THE BARS ARE A NUMBER HERE, NOT THE HEIGHTS THE SITE PUBLISHES, because about fifteen of the
-   drawing and simulation toys start again when their stage changes size: a finished marbling goes
-   back to blank paper. Read live, this followed the call dock, and somebody ELSE pressing Share
-   grew the dock by a row and wiped what you were drawing (24 Dec, two tabs, 360×800). Now nothing
+   ⚠️ THE BARS ARE A NUMBER HERE, NOT THE HEIGHTS THE SITE PUBLISHES, because some of the simulation
+   toys start again when their stage changes size: Life gets a new board. Read live, this followed
+   the call dock, and somebody ELSE pressing Share grew the dock by a row and wiped what you were
+   drawing (24 Dec, two tabs, 360×800; Marbling, for one, has kept its sheet since §81). Now nothing
    that moves in a call resizes a stage; the window and the site's text size still do. At the
    ordinary text size the two bars are 114 px from 320 to 430 wide and 121 by 819, and a stage
    takes 62% of any difference.
@@ -8223,7 +8223,7 @@ html:has(.lab-chat.is-floating) .match-send {
 }
 /* a little shorter than the Lab's stage, so the pads are not a long scroll away on a laptop */
 .morph .lab-stage {
-  height: min(48vh, 440px);
+  height: min(48 * var(--lab-vh, 1vh), 440px);
   min-height: 220px;
 }
 /* ⚠️ THE STAGE IS ONLY WATCHED HERE. `.lab-canvas` takes every touch, for toys drawn on, and on a
