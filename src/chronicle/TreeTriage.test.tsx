@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
@@ -142,7 +142,10 @@ describe('a shared thing going into a private branch', () => {
     )
     expect(filedIn('activity', quiet)).toBe(branch('Work').id)
     expect(filedIn('activity', shared)).toBe(null)
-    expect(document.activeElement?.id).toBe(ask.getAttribute('aria-labelledby'))
+    /* the focus moves in an effect, which on a busy machine is after the question is on the page */
+    await waitFor(() =>
+      expect(document.activeElement?.id).toBe(ask.getAttribute('aria-labelledby')),
+    )
     /* the other controls wait for the answer */
     expect((where('Triage shared thing') as HTMLSelectElement).disabled).toBe(true)
     fireEvent.click(within(ask).getByRole('button', { name: 'Leave it' }))

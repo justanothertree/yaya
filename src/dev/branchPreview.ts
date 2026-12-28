@@ -21,7 +21,14 @@ import {
   type PrivateResult,
 } from '../chronicle/branches'
 import type { Putback } from '../chronicle/cloud'
-import { pvActivities, pvDayNotes, pvEntries, pvGoals, pvRoutines } from './chroniclePreview'
+import {
+  pvActivities,
+  pvDayNotes,
+  pvEntries,
+  pvGoals,
+  pvHasDayNote,
+  pvRoutines,
+} from './chroniclePreview'
 
 /**
  * The branch RPCs for the dev member preview, which has no session (see chroniclePreview.ts, whose
@@ -79,8 +86,24 @@ const db = (): Store =>
 const mint = (): string => `pv-b-new-${db().next++}`
 const key = (kind: FileKind, id: string) => `${kind}:${id}`
 
+/**
+ * A thing that is gone is filed nowhere. On the server that needs no rule: where a thing is filed is
+ * a column on its own row, so dropping the row drops the filing. Here the two are apart, so a goal
+ * dropped in the Goals tab stayed filed and the tree went on counting it and listing it.
+ */
+const forget = () => {
+  const there = new Set([
+    ...pvActivities().map((a) => key('activity', a.id)),
+    ...pvGoals().map((g) => key('goal', g.id)),
+    ...pvRoutines().map((r) => key('routine', r.id)),
+  ])
+  for (const k of [...db().filed.keys()])
+    if (!there.has(k) && !(k.startsWith('note:') && pvHasDayNote(k.slice(5)))) db().filed.delete(k)
+}
+
 /** the rows with `hidden` and `filed` as the reader computes them */
 const read = (): ChronicleBranch[] => {
+  forget()
   const s = db()
   const bare = s.rows.map((r) => ({
     ...r,
@@ -119,13 +142,15 @@ export const pvBranchesMine = (): ChronicleBranch[] => {
   return flatten(branchTree(all)).map((n) => by.get(n.id)!)
 }
 
-export const pvFiledMine = (): Filing[] =>
-  [...db().filed]
+export const pvFiledMine = (): Filing[] => {
+  forget()
+  return [...db().filed]
     .map(([k, branch]) => {
       const [kind, id] = k.split(':') as [FileKind, string]
       return { kind, id, branch }
     })
     .sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id))
+}
 
 /** The downhill trigger: a private branch makes everything inside it private. */
 const closeDown = (id: string) => {
@@ -230,10 +255,9 @@ const thing = (kind: FileKind, id: string): { tier: string } | { why: string } =
     return pvRoutines().some((r) => r.id === id)
       ? { tier: 'private' }
       : { why: `no such ${kind} to file` }
+  /* any day note of yours, however old: chronicle_file looks one up by its id and nothing else */
+  if (pvHasDayNote(id)) return { tier: 'private' }
   const now = Date.now()
-  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
-  if (pvDayNotes(day(now - 399 * 86_400_000), day(now + 86_400_000)).some((n) => n.id === id))
-    return { tier: 'private' }
   const sittings = pvEntries(
     new Date(now - 399 * 86_400_000).toISOString(),
     new Date(now + 86_400_000).toISOString(),

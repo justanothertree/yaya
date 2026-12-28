@@ -10,7 +10,17 @@ import {
   pvFile,
   pvFiledMine,
 } from './branchPreview'
-import { pvDayNoteAdd, pvDayNotes, pvGoals, pvReseed, pvSaveActivity } from './chroniclePreview'
+import {
+  pvDayNoteAdd,
+  pvDayNotes,
+  pvDropGoal,
+  pvDropRoutine,
+  pvGoals,
+  pvNoteEdit,
+  pvReseed,
+  pvSaveActivity,
+  pvSaveRoutine,
+} from './chroniclePreview'
 import { SAYS } from '../chronicle/branches'
 
 /**
@@ -240,5 +250,33 @@ describe('dropping', () => {
     pvBranchSetPrivate(work, false, true)
     pvFile('goal', shared, work, false)
     expect(pvBranchDrop(work, false)).toEqual({ ok: true, widens: 0 })
+  })
+})
+
+describe('a thing that is gone', () => {
+  it('is filed nowhere and counted nowhere, as when the filing is a column on its own row', () => {
+    const work = branch('Work').id
+    const goal = pvGoals().find((g) => !g.done)!.id
+    const routine = idOf(pvSaveRoutine('Tidy', [{ activity: journal, mins: null }]))
+    /* years back, further than any one read of the day notes goes, and filed all the same */
+    pvDayNoteAdd('2020-02-03', 'an old day')
+    pvDayNoteAdd('2020-02-04', 'an old day, kept')
+    const [kept, note] = pvDayNotes('2020-02-01', '2020-03-01').map((n) => n.id)
+    pvFile('goal', goal, work, true)
+    pvFile('routine', routine, work, true)
+    pvFile('activity', journal, work, true)
+    pvFile('note', note, work, true)
+    pvFile('note', kept, work, true)
+    expect(branch('Work').filed).toEqual({ activities: 1, goals: 1, routines: 1, notes: 2 })
+
+    pvDropGoal(goal)
+    pvDropRoutine(routine)
+    pvNoteEdit(note, '')
+    /* the count is asked first: either read forgets what is gone, so the second always agrees */
+    expect(branch('Work').filed).toEqual({ activities: 1, goals: 0, routines: 0, notes: 1 })
+    expect(pvFiledMine()).toEqual([
+      { kind: 'activity', id: journal, branch: work },
+      { kind: 'note', id: kept, branch: work },
+    ])
   })
 })
