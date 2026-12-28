@@ -11,7 +11,7 @@
 // and a fourth for one look: splat + pool, then field + liquid, GLIDE IN LIQUID (morphLook.ts).
 // Every other look is a branch on M.look inside the entry points above, and SOFT's branch is the
 // code this file ran before there was a choice — and the stage was read back opening on the same
-// bytes (38h). What each look draws is scripts/morph-looks-readback.mjs's to check, since nothing
+// bytes (80h). What each look draws is scripts/morph-looks-readback.mjs's to check, since nothing
 // in vitest runs this file: run it before changing anything a look is made of.
 //
 // ⚠️ DRAWING SPACE HAS y DOWN (morph.ts): x and y from -1 to 1, (0, 0) the middle, as on a pad.
@@ -131,7 +131,7 @@ fn glowReach() -> f32 {
 
 // The colour a spot `d` from the ink's edge is in the look on show, `ink` of the way in.
 // ⚠️ SOFT IS colour · (shade · ink), BRACKETED AS IT ALWAYS WAS — as insurance, not as the proof.
-// What shows the stage opens on the bytes it did before the looks is reading it back (38h). Here,
+// What shows the stage opens on the bytes it did before the looks is reading it back (80h). Here,
 // on SwiftShader, (colour · shade) · ink read back identical too, over all 66 frames: at the
 // opening the ink is exactly 1, and a last bit mid-step is lost in the 8-bit canvas. Another GPU
 // may round differently, so the brackets stay — and the readback is what to trust.
@@ -481,7 +481,7 @@ fn liquid(v: Cover) -> @location(0) vec4f {
   // whole square (the engine cuts it to that), where the ink in every other look covers only
   // itself, and most of the square is far from any stroke: one read there, not five. Where the
   // pool is 0 its slope is a kernel's last whisper, so the edge is pixels away and the bead below
-  // would be 0 too — the same bytes, read back (38m).
+  // would be 0 too — the same bytes, read back (80m).
   if (puddleAt(p) <= 0.0) {
     return vec4f(0.0, 0.0, 0.0, 1.0);
   }

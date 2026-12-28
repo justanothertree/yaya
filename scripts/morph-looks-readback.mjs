@@ -1,5 +1,5 @@
 // The Morph's stage looks, read back from the GPU: the check to run before changing anything in
-// src/gpu/morph.wgsl that makes a look what it is (OPEN-DECISIONS 38h, 38l).
+// src/gpu/morph.wgsl that makes a look what it is (OPEN-DECISIONS 80h, 80l).
 //
 // Why it exists: what makes each look itself lives only in WGSL, and vitest cannot run WGSL.
 // morph.test.ts pins the lines as text and morphLook.test.ts asks a CPU copy of Liquid's pool,

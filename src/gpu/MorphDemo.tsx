@@ -164,7 +164,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const ids = useRef(OPENING.shapes.length)
   const [brush, setBrush] = useState<Brush>('Medium')
   const [style, setStyle] = useState<Style>('glide')
-  /* how the stage draws: Soft, the stage as it always was, until another is chosen (38h) */
+  /* how the stage draws: Soft, the stage as it always was, until another is chosen (80h) */
   const [look, setLook] = useState<Look>('soft')
   const [easing, setEasing] = useState<Easing>('smooth')
   const [playback, setPlayback] = useState<Playback>(START)
@@ -173,7 +173,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
   const [clock] = useState(() => openingClock(running))
   const [at, setAt] = useState(clock.frame)
   const [strip, setStrip] = useState(false)
-  /* the pads' two drawing aids, both off: the room opens as it always has (38a, 38b) */
+  /* the pads' two drawing aids, both off: the room opens as it always has (80a, 80b) */
   const [onion, setOnion] = useState(false)
   const [mirror, setMirror] = useState(false)
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' })
@@ -446,7 +446,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
       setKeys((ks) => ks.map((k) => (k.id === id ? { ...k, pad: f(k.pad) } : k)))
     /**
      * Why a pad will not take what is being drawn: it is full, or — Mirror on — it has room for
-     * one stroke and a mirrored stroke is two. ⚠️ EVERY REFUSAL IS SAID ALOUD, EACH TIME (38c).
+     * one stroke and a mirrored stroke is two. ⚠️ EVERY REFUSAL IS SAID ALOUD, EACH TIME (80c).
      * The second refuses a pad that is not full, which nothing on the pad explains; and a pad
      * found full — by a press, or at a second finger's lift after the first filled it — said so
      * only in its label, which nobody is told has changed.
@@ -599,7 +599,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
           </button>
         </div>
         {/* ⚠️ OFF WITHOUT A STAGE, AND SAYS WHY: a look is only how the stage draws, and the
-            filmstrip and the export draw plain ink whichever it is (38i) */}
+            filmstrip and the export draw plain ink whichever it is (80i) */}
         <div className="lab-group morph-looks" role="group" aria-labelledby="morph-look-word">
           <span className="muted" id="morph-look-word">
             Look
@@ -650,7 +650,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
             THERE IS NO STAGE: a browser without WebGPU, or with no GPU to give it, will never
             show one, and "waits for the stage" promised one beside a notice saying to open the
             page somewhere else; a stage that failed or was lost can come back with Try again.
-            Each sentence names the looks first, since at 375 it wraps to under Filmstrip (38i) */}
+            Each sentence names the looks first, since at 375 it wraps to under Filmstrip (80i) */}
         {noGpu && (
           <span className="muted morph-why" id="morph-look-why">
             {phase.kind === 'no-webgpu' || phase.kind === 'no-adapter'
@@ -741,7 +741,7 @@ export function MorphDemo({ running, setRunning, onAdapter }: Props) {
             setMirror((v) => !v)
             /* ⚠️ A NOTE ANSWERS THE PRESS BEFORE IT, and this switch changes what a press does:
                "turn Mirror off to draw it there" stayed up, on screen and in the live region,
-               once Mirror was off (38c) */
+               once Mirror was off (80c) */
             if (note) {
               setNote(null)
               setSaid('')
@@ -864,7 +864,7 @@ function hintFor(keys: readonly Key[], pairs: readonly Pair[]): string {
             ? 'Shape B is empty, so Shape A fades out as it plays — draw in B to morph into something.'
             : 'Draw in either pad: each stroke you finish joins the morph, and a pad’s Undo takes back its own last change — a stroke, a Clear, or its half of a pair or a swap. Glide slides the ink from one drawing to the other; Melt blends one outline into the other.'
     /* the row under each pad is drawn at two as well, and its arrows act there — so it is
-       explained there too (37s); its ✕ is off until a third drawing, so it goes unmentioned */
+       explained there too (79s); its ✕ is off until a third drawing, so it goes unmentioned */
     return (
       hint +
       ' Under each pad, ← and → move that drawing, with its tint and its Undo, to the other place.'
@@ -879,7 +879,7 @@ function hintFor(keys: readonly Key[], pairs: readonly Pair[]): string {
         : 'Draw in any pad: each stroke you finish joins the morph, and a pad’s Undo takes back its own last change — a stroke, a Clear, or its part of a preset or a reverse. Glide slides the ink from each drawing to the next; Melt blends each outline into the next.') +
     /* ⚠️ SAID ON SCREEN ONCE, NOT PER BUTTON: the row under each pad is three glyphs in a column
        too narrow for a word on a phone, its names are for a screen reader only, a title is no
-       help to a finger — and this very hint uses ← and → for stepping a frame (37s) */
+       help to a finger — and this very hint uses ← and → for stepping a frame (79s) */
     ' Under each pad, ← and → move that drawing earlier or later, and ✕ takes it out (Put it back brings it back).'
   )
 }
@@ -1415,7 +1415,7 @@ const PadView = memo(function PadView({
             if (e.pointerType === 'mouse' && e.button !== 0) return
             /* ⚠️ A FULL PAD SAYS SO AT THE TOUCH. Refused only at the lift, a stroke was painted
                segment by segment, refused, and left on the pad as ink the morph did not have — and
-               a mirrored stroke is two strokes, so it needs room for two (38c) */
+               a mirrored stroke is two strokes, so it needs room for two (80c) */
             const need = mirror ? 2 : 1
             if (roomIn(pad) < need) {
               onFull(id, need)

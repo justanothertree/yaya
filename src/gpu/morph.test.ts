@@ -936,7 +936,7 @@ describe('what the GPU is handed', () => {
    * and a line's left end 13 px short. So the lines that make each look what it is are held here as
    * text, and the claims made of Neon's numbers as numbers. What they DRAW is
    * scripts/morph-looks-readback.mjs's to measure, and it is the check to run before changing any
-   * of them (38h, 38l).
+   * of them (80h, 80l).
    */
   it('keeps Clean to the ink’s own edge, and Neon a white core in a halo well past Soft’s', () => {
     const clean = branch('paint', 'CLEAN')
@@ -953,7 +953,7 @@ describe('what the GPU is handed', () => {
     expect(neon).toContain('let g = 1.0 - clamp(d / NEON_REACH, 0.0, 1.0);')
     expect(neon).toContain('M.colour.rgb * (NEON_GLOW * g * g)')
     expect(branch('glowReach', 'NEON')).toContain('return NEON_REACH;')
-    /* what the shader's note and 38h say of them: twice as bright as Soft's glow at the ink's
+    /* what the shader's note and 80h say of them: twice as bright as Soft's glow at the ink's
        edge, nearly three times as far, and a core most of the way to white */
     expect(num('NEON_GLOW')).toBeGreaterThanOrEqual(2 * num('GLOW'))
     expect(num('NEON_REACH')).toBeGreaterThanOrEqual(2.5 * num('REACH'))
@@ -980,7 +980,7 @@ describe('what the GPU is handed', () => {
     expect(loose.endsWith('return vec2f(1.0 - met, met * (1.0 - smoothstep(0.0, r, len)));')).toBe(
       true,
     )
-    /* and Melt in Liquid's light takes the field's slope three texels either side (38j) */
+    /* and Melt in Liquid's light takes the field's slope three texels either side (80j) */
     expect(body('melt')).toContain('let e = vec2f(3.0 * FIELD_TEXEL, 0.0);')
   })
 

@@ -104,7 +104,7 @@ export const onAxis = (s: Stroke) => s.points.every(([x]) => Math.abs(x) < MIN_S
  * and the points travel further; each copy gets half the points; fading to an empty pad, every
  * segment of the copy lies on the original at part ink, which the filmstrip and the export stack
  * (the stage blends with max and does not); and it spends one of the pad's MAX_STROKES on nothing.
- * Measured 22 Dec 2026: docs/OPEN-DECISIONS.md, 38b.
+ * Measured 22 Dec 2026: docs/OPEN-DECISIONS.md, 80b.
  */
 export const withMirror = (s: Stroke): Drawing => (onAxis(s) ? [s] : [s, mirrorStroke(s)])
 

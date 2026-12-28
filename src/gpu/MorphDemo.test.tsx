@@ -238,7 +238,7 @@ describe('with no WebGPU', () => {
   })
 
   /**
-   * ⚠️ OFF, NOT GONE (38i): a look is how the stage draws, and there is no stage — but a visitor
+   * ⚠️ OFF, NOT GONE (80i): a look is how the stage draws, and there is no stage — but a visitor
    * who reads about the looks should find them, see that they wait for something, and be told
    * what in words, not by a tooltip a phone never shows. And the room under them still works.
    */
@@ -419,7 +419,7 @@ describe('the pads', () => {
     expect(marks(a)).toHaveLength(128)
 
     fireEvent.pointerDown(a, at(1, 30, 50))
-    /* on the page, and said aloud (38c) */
+    /* on the page, and said aloud (80c) */
     expect(document.querySelector('.morph .lab-warn')!.textContent).toMatch(/Shape A is full/)
     expect(said()).toMatch(/Shape A is full/)
     fireEvent.pointerMove(a, at(1, 50, 50))

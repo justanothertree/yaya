@@ -1,13 +1,13 @@
 /**
  * How the stage draws the ink. Four looks, one at a time, chosen under the stage; the drawings,
  * the timing and the tints are the same in every look, and only the stage changes. Soft, Clean and
- * Neon draw the same shape; Liquid runs close strokes together and rounds corners (38l). The
- * filmstrip and the exports keep the one look they have always had (OPEN-DECISIONS 37n), drawn on
+ * Neon draw the same shape; Liquid runs close strokes together and rounds corners (80l). The
+ * filmstrip and the exports keep the one look they have always had (OPEN-DECISIONS 79n), drawn on
  * the CPU.
  *
  *   - Soft: the stage as it was before there was a choice — ink with a faint glow round it. The
  *     default, so the room opens as it always has, and its code in morph.wgsl is the code the
- *     stage always ran (38h).
+ *     stage always ran (80h).
  *   - Clean: the ink alone, anti-aliased, no glow — the stage drawn the way the filmstrip is.
  *   - Neon: a near-white core with a wide halo in the tint, a tube of light.
  *   - Liquid: ink as a liquid, which runs together where strokes come close, lit from the top left.
@@ -18,13 +18,13 @@
  * additive blend) and inks wherever the total reaches 1. Two strokes near each other each bring
  * the gap between them part of the way, together over the line, and the gap fills: the strokes
  * merge, as two drops of water do. Melt's fields are distances, so Melt in Liquid is Melt's own
- * shape lit as a liquid and does not merge (38j).
+ * shape lit as a liquid and does not merge (80j).
  *
  * ⚠️ AND A DRAWING'S FADE IS ITS COLOUR, NOT ITS SHARE. Inked where the pool reaches 1, a pool
  * scaled by a fade dries up long before the fade ends — a lone line's peaks at about 1.34, so it
  * is gone below 0.75 — and a drawing fading to an empty pad left the stage blank for most of the
  * step. So the whole drawing dims, as in every look; only a stroke whose pen lifts in the other
- * drawing shares less as it fades, so a bridge between two strokes thins and parts (38k).
+ * drawing shares less as it fades, so a bridge between two strokes thins and parts (80k).
  *
  * Pure: the numbers the shader is given and a CPU copy of the pool, so morphLook.test.ts can ask
  * how fat a stroke is, where its end is and when two merge without a GPU.
