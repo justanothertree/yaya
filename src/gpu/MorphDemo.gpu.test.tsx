@@ -88,13 +88,17 @@ vi.mock('./morphEngine', async (importActual) => {
  * `uncapturederror`, the event LabStage puts the "Something went wrong" veil up for.
  */
 function fakeGpu() {
-  /* a device that is only taken away when a test says so */
+  /* a device that is only taken away when a test says so, and a new one each time one is asked for,
+     as a browser gives: the stage remembers the loss of a device it has seen go */
   let lose: (info: { reason: string; message: string }) => void = () => {}
-  const device = Object.assign(new EventTarget(), {
-    lost: new Promise<{ reason: string; message: string }>((r) => (lose = r)),
-    destroy() {},
-  })
-  const adapter = { requestDevice: async () => device }
+  let device = new EventTarget()
+  const adapter = {
+    requestDevice: async () =>
+      (device = Object.assign(new EventTarget(), {
+        lost: new Promise<{ reason: string; message: string }>((r) => (lose = r)),
+        destroy() {},
+      })),
+  }
   Object.defineProperty(navigator, 'gpu', {
     configurable: true,
     value: { requestAdapter: async () => adapter, getPreferredCanvasFormat: () => 'rgba8unorm' },
