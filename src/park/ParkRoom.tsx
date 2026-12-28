@@ -45,7 +45,7 @@ import { NOTICE, hunted, stepWatch, wary } from './notice'
 import type { Stance } from '../pets/rig'
 import { PART_BASE, inPlay, partsAllowed } from '../pets/budget'
 import { groundAt } from './ground'
-import { canSee, slideAround } from './solid'
+import { canSee, carried, clearOf, slideAround } from './solid'
 import { mapOf } from './mapOf'
 import {
   markAt,
@@ -73,7 +73,6 @@ import {
   type Mark,
   type Spot,
   type Steer,
-  type Way,
 } from './walk'
 import { useMotionReduced } from '../ui/useMotion'
 import {
@@ -158,6 +157,19 @@ import {
   type Boss,
 } from './boss'
 import { saysOf, temperOf, type Temper } from './temper'
+import { isTypingTarget } from '../nav/typing'
+import {
+  frameRead,
+  keyCameUp,
+  keyName,
+  keyWentDown,
+  noTaps,
+  owedNow,
+  PARK_KEYS,
+  parkKey,
+  type Hold,
+  type Taps,
+} from './keys'
 
 /**
  * A park you walk into and find people in.
@@ -175,80 +187,10 @@ import { saysOf, temperOf, type Temper } from './temper'
 export type ParkPet = { name: string; art: Drawing }
 
 /**
- * ⚠️ THE SAME BUTTONS AS A SCRAP, on purpose. Somebody who has learned that F is quick and G is
- * heavy in the ring should not have to learn a second pair for the park — and the moves behind
- * them are the same six read from the same drawing, so a different key would be a different name
- * for exactly the same thing.
+ * ⚠️ THE KEY TABLES ARE IN keys.ts NOW — PARK_KEYS, HITS, KEYS and keyName, with the notes that
+ * explain each of them. They moved so the question the handler asks ("what does this key mean
+ * here") could be asked without a park; see that file's header.
  */
-/**
- * The keys that are not already in a table, in one place.
- *
- * ⚠️ BECAUSE THE HANDLER AND THE HELP BOTH HAVE TO NAME THEM. Walking and swinging were
- * already tables and so could never disagree with a list; rolling, guarding, jumping and
- * casting were four string literals in the key handler and four more in a paragraph of prose,
- * which is exactly the hand-maintained list this repository has learned not to keep. Now the
- * reference below is rendered FROM the thing the handler tests.
- */
-/**
- * ⚠️ C FOR CREEPING, because it is the one key near the walking hand that nothing else
- * here wants — WASD walks, F and G swing, Q guards, Shift rolls, Space jumps and E123 cast.
- */
-/**
- * ⚠️ Q AND E ARE BOTH ABILITIES NOW, and the guard moved off Q to make room. Asked for
- * exactly that way — block stayed where it was liked, on the right mouse button, and the two
- * keys under the fingers that were already on WASD became the two things you throw. It is the
- * arrangement every game with abilities on a keyboard has settled on, and the reason is the
- * same one: those are the keys your hand is already touching.
- *
- * ⚠️ E STILL THROWS THE FIRST, which is the promise the old note made and this keeps.
- * Q takes the second, and 1 2 3 go on meaning what they meant — nothing anybody learned has
- * stopped working, and the number row is still the full list.
- *
- * ⚠️ AND THE GUARD KEEPS A KEY, on V. Right-click is the one to reach for and the one
- * the legend leads with, but taking the only keyboard guard away would leave a trackpad with
- * no block at all — a control that exists on one input device and not the other.
- */
-const PARK_KEYS = {
-  roll: 'shift',
-  guard: 'v',
-  jump: ' ',
-  cast: 'e',
-  cast2: 'q',
-  sneak: 'c',
-} as const
-
-/**
- * What a key is called on screen.
- *
- * ⚠️ THE TABLE HOLDS WHAT e.key.toLowerCase() PRODUCES, so 'shift' comes out of it in lower
- * case and went on screen that way — the cost of deriving the reference from the thing the
- * handler tests is that the thing the handler tests is not spelt for reading. A space has to
- * be named outright for the same reason.
- */
-const keyName = (k: string): string =>
-  k === ' ' ? 'Space' : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1)
-
-const HITS: Record<string, 'quick' | 'heavy'> = {
-  f: 'quick',
-  F: 'quick',
-  g: 'heavy',
-  G: 'heavy',
-}
-
-const KEYS: Record<string, Way> = {
-  ArrowLeft: 'left',
-  ArrowRight: 'right',
-  ArrowUp: 'up',
-  ArrowDown: 'down',
-  a: 'left',
-  A: 'left',
-  d: 'right',
-  D: 'right',
-  w: 'up',
-  W: 'up',
-  s: 'down',
-  S: 'down',
-}
 
 /**
  * How long a beaten boss stays standing before its owner puts it away.
@@ -443,6 +385,33 @@ const SPAR_LOW_EVERY = 3
 
 /** The field is 16:10, and a screen-height is its height — see SwipePatch. */
 const FIELD_ASPECT = 16 / 10
+
+/**
+ * Open ground for a creature that is being PUT somewhere, rather than walking there.
+ *
+ * ⚠️ EVERYWHERE THE ROOM SETS SOMEBODY DOWN ASKS THIS, AND AT FIRST ONLY YOUR OWN START DID.
+ * Four things put a creature on the map without it walking there: your start point, a boss
+ * somebody stamped, a boss you call out (it stands at the nearest landmark, and a hedge is a
+ * landmark), and Join the fight. A wall used to tidy up after all four by pushing out whoever it
+ * found inside it. It no longer does, so that a creature a map starts inside a painted zone can
+ * walk out (see slideAround), and that left the other three where they were put. Measured on
+ * this tree before this existed: Call a boss beside a stamped hedge stood the boss in the middle
+ * of the hedge, where it stayed for as long as anybody cared to wait. A spot inside a wall
+ * cannot see out of it (see canSee), so it never noticed you.
+ *
+ * ⚠️ THE SAME SPOT WHENEVER THAT SPOT IS OPEN, which is every map with no wall there and the
+ * whole of the shared park, which has no walls at all.
+ *
+ * @param edge how far in from the edge of the world the answer has to stay, if it has to
+ */
+const putDown = (at: Spot, edge?: number): Spot =>
+  clearOf(
+    at,
+    worldWalls(),
+    /* one unit across the world is this many times one unit down it, to look at */
+    (PARK.across / PARK.down) * FIELD_ASPECT,
+    edge === undefined ? undefined : { x0: edge, y0: edge, x1: 1 - edge, y1: 1 - edge },
+  )
 
 /**
  * World units out of screen-heights and back.
@@ -909,7 +878,10 @@ function MiniMap({
   others,
   strolling,
   boss,
+  big = false,
 }: {
+  /** the whole map rather than the thumbnail a phone starts with — see .park-map-tap */
+  big?: boolean
   cam: Spot
   me: Spot
   others: Array<Spot & { id: string }>
@@ -932,7 +904,7 @@ function MiniMap({
      that must never disagree with the field about where the places are — see setWorld */
   const shownMarks = useSyncExternalStore(subscribeWorld, worldMarks, worldMarks)
   return (
-    <div className="park-map" aria-hidden>
+    <div className={'park-map' + (big ? ' is-big' : '')} aria-hidden>
       {/* ⚠️ THE PLACES FIRST, so the window and the dots sit on top of them rather than
           under — the map is for finding people, and a landmark is the thing you find them BY. */}
       {shownMarks.map((m) => (
@@ -1029,8 +1001,12 @@ export function ParkRoom({
   authed: boolean
 }) {
   const field = useRef<HTMLDivElement>(null)
+  /** the whole room, toolbar and all: how the key handler tells its own pickers from a text
+      box somewhere else on the page */
+  const rootEl = useRef<HTMLDivElement>(null)
   /** what goes fullscreen — the field and its map, not the whole page */
   const stage = useRef<HTMLDivElement>(null)
+  const padEl = useRef<HTMLDivElement>(null)
   const [full, setFull] = useState(false)
   const [size, setSize] = useState({ w: 0, h: 0 })
   /* ⚠️ the same measurement as a ref, so aimNow can be a stable callback. Reading the state
@@ -1233,6 +1209,8 @@ export function ParkRoom({
    * by the roster — see the relay's replay — so this only has to cover the people already here.
    */
   const [walking, setWalking] = useState(false)
+  /* the little map, pressed big on a phone — see .park-map-tap */
+  const [bigMap, setBigMap] = useState(false)
   /** bumped whenever the roster changes, so the render follows without owning the positions */
   const [roster, setRoster] = useState(0)
 
@@ -1748,6 +1726,21 @@ export function ParkRoom({
    * was the only way to find out, by which point you are in it.
    */
   const [waveDone, setWaveDone] = useState<{ no: number; were: number } | null>(null)
+  /**
+   * What the wave button just did, said on the field.
+   *
+   * ⚠️ BECAUSE CALLING ONE LOOKED EXACTLY LIKE NOTHING HAPPENING. The wave is real the moment
+   * the button is pressed, but it arrives as a ring more than a screen away, so for a couple of
+   * seconds the only thing that has changed anywhere is the button's own label, in a toolbar
+   * that on a phone is above the field. With a boss out that was reported as the button failing
+   * silently (live playtest on build 177d306, 22 Dec 2026): the eye is on the boss, nothing new
+   * is on screen, and a second press to "make it work" sends the wave away again.
+   *
+   * ⚠️ THE SAME LINE A DOOR GETS, for the same reason doorSaid gives: said over the field, where
+   * you are looking, and gone by itself after five seconds. And it says the boss is still there
+   * when one is, because "did calling a wave replace my boss" is the question that press raises.
+   */
+  const [waveSaid, setWaveSaid] = useState<string | null>(null)
 
   /**
    * Put the wave away, wherever it is being put away from.
@@ -1777,6 +1770,9 @@ export function ParkRoom({
        and the first wave after this one never updates the button — see mobsLeftRef */
     mobsLeftRef.current = 0
     setWaveDone(null)
+    /* what was said about calling it goes with it. The button that sends a wave away says so
+       itself, after this — see waveSaid */
+    setWaveSaid(null)
   }, [])
   const swarmCv = useRef<HTMLCanvasElement>(null)
   const waveSeed = useRef(1)
@@ -1919,6 +1915,12 @@ export function ParkRoom({
     const t = setTimeout(() => setDoorSaid(null), 5000)
     return () => clearTimeout(t)
   }, [doorSaid])
+  /* and so does the wave's: by the time five seconds have gone the wave itself is on screen */
+  useEffect(() => {
+    if (!waveSaid) return
+    const t = setTimeout(() => setWaveSaid(null), 5000)
+    return () => clearTimeout(t)
+  }, [waveSaid])
   const you = useRef<Striker>(restingStriker(restingWalker()))
   /**
    * Seconds left of being knocked out, 0 when you are on your feet.
@@ -2075,6 +2077,22 @@ export function ParkRoom({
     mouseCast.current = 0
   }
   /**
+   * Which cast a press on one of the CHIPS is holding down, or 0.
+   *
+   * ⚠️ A THIRD HOLDER, FOR THE SAME REASON mouseCast IS A SECOND ONE. A mouse has no implicit
+   * capture, so a chip pressed and slid off never hears the release and has to let go when the
+   * pointer leaves it. But pointerleave also fires for a mouse that was merely passing over, and
+   * for one that pressed the FIELD and was dragged across a chip. Either would cancel a bolt
+   * somebody else is winding: the keyboard's on 1, or the field's own. So the chip remembers
+   * what IT pressed, and leaving lets go of that and nothing else.
+   */
+  const beltCast = useRef(0)
+  const dropBeltCast = (slot: number) => {
+    if (beltCast.current !== slot) return
+    wantCast(slot, false)
+    beltCast.current = 0
+  }
+  /**
    * A slot let go of before the loop ever saw it pressed.
    *
    * ⚠️ BECAUSE A CLICK CAN BE SHORTER THAN A FRAME, and the primary ability now lives
@@ -2173,7 +2191,71 @@ export function ParkRoom({
   const held = useRef<Steer>({ ...STILL })
   const hitting = useRef<StrikeInput>({ quick: false, heavy: false, up: false, down: false })
   /**
-   * Where the pointer is in the field, as a fraction of it, or null until one is used here.
+   * Put one of the held things down, or let it go: the one place a key becomes a level.
+   *
+   * ⚠️ OUT HERE AND NOT INSIDE THE KEY HANDLER, BECAUSE THE LOOP LETS GO OF KEYS TOO NOW. A
+   * press shorter than a frame has its release held back until a frame has read it (see `taps`
+   * and letGoAt in keys.ts), and the frame is what gives that release. Two effects writing the
+   * same seven refs from two copies of this switch is how one of them ends up forgetting the
+   * aim.
+   *
+   * It only ever touches refs, so the copy an effect closed over is as good as this render's.
+   */
+  const setHold = (what: Hold, on: boolean) => {
+    switch (what) {
+      /**
+       * ⚠️ HELD, LIKE THE GUARD AND UNLIKE THE ROLL. Creeping is a way of going somewhere
+       * rather than a thing you do once, so it is a state for as long as you hold it — and it
+       * is the one movement key with no cooldown, because the cost is already that it is slow.
+       */
+      case 'sneak':
+        creeping.current = on
+        return
+      /* ⚠️ Shift, because it is the one key near the movement hand that nothing else here
+         wants — F and G are the swings and WASD is the walk */
+      case 'roll':
+        rolling.current = on
+        return
+      case 'jump':
+        hopping.current = on
+        return
+      /* ⚠️ V, HELD, AND NOT A SECOND JOB FOR SHIFT. Smash puts the roll on the shield button
+         and a direction, which works there because a shield is the default thing your thumb is
+         doing; here you are holding a direction almost the whole fight, so the same mapping
+         would mean you could never raise a guard while circling — the one moment you want one. */
+      case 'guard':
+        bracing.current = on
+        return
+      case 'quick':
+      case 'heavy':
+        hitting.current[what] = on
+        return
+      default:
+        held.current[what] = on
+        /* ⚠️ WHICH WAY YOU ASKED FOR LAST, so holding both does not mean standing still — see
+           Steer.lastX. It is only ever set on the way DOWN: a release says nothing about which
+           of the two you meant, and clearing it on the way up would hand the axis back to
+           whichever key happens to still be latched, which is the fault this exists to absorb. */
+        if (on) {
+          if (what === 'left' || what === 'right') held.current.lastX = what
+          else held.current.lastY = what
+        }
+        /* the aim is the same two keys you already hold — see the scrap's note on the same rule */
+        if (what === 'up' || what === 'down') hitting.current[what] = on
+    }
+  }
+  /**
+   * What the keyboard is in the middle of — see Taps in keys.ts.
+   *
+   * ⚠️ A REF BOTH THE KEY HANDLER AND THE LOOP WRITE, like castLetGo above and for the same
+   * job. Those two are different effects with different lifetimes, so what passes between them
+   * has to outlive either.
+   */
+  const taps = useRef<Taps>(noTaps())
+  /**
+   * Where the pointer is in the field, as a fraction of it, or null while there is none to aim
+   * with: until one is used here, and for as long as it is on one of the chips (see the field's
+   * onPointerMove).
    *
    * ⚠️ A FRACTION, NOT PIXELS, so the rect is read once per move rather than five times per
    * frame — every aim below asks this, and a getBoundingClientRect in the animation loop is a
@@ -2237,6 +2319,47 @@ export function ParkRoom({
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
   }, [])
+
+  /**
+   * ⚠️ WALKING IN ON A PHONE ENDS WITH THE PAD ON THE SCREEN. Measured at 360x800 on 22 Dec 2026:
+   * after Walk, the field's top was at y467 and the pad started at y740, which is under the nav —
+   * so the first thing somebody saw of the game they had just started was half a field and no
+   * controls, and every session began with a scroll. The pad is the LAST thing the game needs on
+   * screen, so bringing its end into view brings the field in above it; the stylesheet gives it
+   * a scroll margin that stops it above the nav.
+   *
+   * ⚠️ ONLY WHERE THERE IS A PAD. It is display: none for a mouse, where the field is already in
+   * view under the bar and a page that moved by itself on Walk would be a page that jumped.
+   *
+   * ⚠️ AND AGAIN WHILE THE ROOM IS STILL ARRIVING, which is what one call on its own got wrong.
+   * Measured in the pane on 23 Dec 2026: the first Walk after a load scrolled 28px where 92 were
+   * needed and left the pad under the nav, because the lines above the field (what your creature
+   * does, what it is as a boss) arrive a render after `walking` does and push everything down by
+   * 64px AFTER the page has been put in place. So the room is watched for a little over a second
+   * and the pad brought back each time it changes size — and the watching stops the moment a
+   * finger or a wheel touches the page, because from then on where the page sits is theirs.
+   */
+  useEffect(() => {
+    if (!walking) return
+    const pad = padEl.current
+    const room = rootEl.current
+    if (!pad || !room || getComputedStyle(pad).display === 'none') return
+    const bring = () => pad.scrollIntoView?.({ block: 'end' })
+    bring()
+    if (typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(bring)
+    watch.observe(room)
+    const stop = () => {
+      watch.disconnect()
+      window.clearTimeout(timer)
+      window.removeEventListener('pointerdown', stop, true)
+      window.removeEventListener('wheel', stop)
+    }
+    const timer = window.setTimeout(stop, 1200)
+    window.addEventListener('pointerdown', stop, true)
+    window.addEventListener('wheel', stop, { passive: true })
+    return stop
+  }, [walking])
 
   /* fullscreen can also be left with Escape, which fires no click of ours — so follow the
      browser rather than assuming our own button is the only way out (same as the visualiser) */
@@ -2306,13 +2429,25 @@ export function ParkRoom({
             { x: 0, y: 0 },
           )
         : null)
+    const wanted = heart
+      ? { x: Math.max(0.06, Math.min(0.94, heart.x)), y: Math.max(0.06, Math.min(0.94, heart.y)) }
+      : { x: 0.3 + Math.random() * 0.4, y: 0.35 + Math.random() * 0.4 }
+    /**
+     * ⚠️ BESIDE A NO-WALK ZONE, NEVER IN ONE. A start point can be put down inside a painted
+     * zone: nothing in the maker refuses it, and the maker hides the zone while the start is
+     * being placed. The average of the pieces can land in one as well. A creature that began
+     * there could jump and swing and not take a step, which was reported as the movement keys
+     * being broken (live playtest on build 177d306, 22 Dec 2026).
+     *
+     * slideAround lets a creature in that state walk out now, so this is not what frees it. It
+     * is what stops the walk beginning with a wall drawn over you. The answer is the nearest
+     * open ground to look at, inside the same margins the start was already kept to, and the
+     * very same spot whenever that spot was open, which is every map with no zone under its
+     * start and the whole of the shared park, which has no walls at all.
+     */
+    const start = putDown(wanted, 0.06)
     you.current = restingStriker(
-      heart
-        ? restingWalker(
-            Math.max(0.06, Math.min(0.94, heart.x)),
-            Math.max(0.06, Math.min(0.94, heart.y)),
-          )
-        : restingWalker(0.3 + Math.random() * 0.4, 0.35 + Math.random() * 0.4),
+      restingWalker(start.x, start.y),
       traitsRef.current.jump,
       traitsRef.current.glide,
       traitsRef.current.gravity,
@@ -2369,10 +2504,20 @@ export function ParkRoom({
     }
     const stamped0 = drawn?.lives().find((l) => l.as === 'boss')
     if (stamped0) {
-      boss.current = makeBoss(stamped0.art.name, stamped0.art, {
-        x: Math.max(0.05, Math.min(0.95, stamped0.at.x)),
-        y: Math.max(0.05, Math.min(0.95, stamped0.at.y)),
-      })
+      /* ⚠️ beside a wall and never in one, like you a few lines up — see putDown. A boss
+         stamped on a painted zone has never been able to take a step, for the reason you could
+         not, and one in a wall cannot see you to come and find you. */
+      boss.current = makeBoss(
+        stamped0.art.name,
+        stamped0.art,
+        putDown(
+          {
+            x: Math.max(0.05, Math.min(0.95, stamped0.at.x)),
+            y: Math.max(0.05, Math.min(0.95, stamped0.at.y)),
+          },
+          0.05,
+        ),
+      )
       bossDoneAt.current = 0
       setResult(null)
       setBossShown(boss.current)
@@ -2493,74 +2638,52 @@ export function ParkRoom({
   useEffect(() => {
     if (!walking) return
     const set = (e: KeyboardEvent, on: boolean) => {
-      /* ⚠️ Shift, because it is the one key near the movement hand that nothing else here
-         wants — F and G are the swings and WASD is the walk */
-      const low = e.key.toLowerCase()
       /**
-       * ⚠️ HELD, LIKE THE GUARD AND UNLIKE THE ROLL. Creeping is a way of going somewhere
-       * rather than a thing you do once, so it is a state for as long as you hold it — and it
-       * is the one movement key with no cooldown, because the cost is already that it is slow.
+       * ⚠️ SOMEBODY TYPING IS NOT WALKING. This listener is on the window, so until it asked,
+       * walking took w, a, s, d, e, q, c, v, f, g, 1, 2, 3 and the space bar out of every text
+       * box on the page: a chat pinned beside the park could not have those letters typed into
+       * it. The same question App's own key listeners ask, of the same helper.
+       *
+       * ⚠️ BUT NOT THE PARK'S OWN PICKERS, which is why it also asks where the field is. The one
+       * field the park draws while you walk is the dropdown for which drawing to fight. Picking
+       * from it with the mouse leaves it focused, and if it then kept its keys the next W would
+       * go to the dropdown and the creature would stand still, which is exactly how "the
+       * movement keys are broken" was reported in the first place. So inside the park the keys
+       * stay the park's, as they always were.
        */
-      if (low === PARK_KEYS.sneak) {
-        e.preventDefault()
-        creeping.current = on
-        return
-      }
-      if (low === PARK_KEYS.roll) {
-        e.preventDefault()
-        rolling.current = on
-        return
-      }
-      /* ⚠️ SPACE, WHICH IS THE ONE KEY EVERYBODY ALREADY GUESSES. It also scrolls the page,
-         so the preventDefault below is not tidiness — without it every jump scrolls the park
-         out from under the person jumping. */
-      if (low === PARK_KEYS.jump || e.key === 'Spacebar') {
-        e.preventDefault()
-        hopping.current = on
-        return
-      }
-      /* ⚠️ Q, HELD, AND NOT A SECOND JOB FOR SHIFT. Smash puts the roll on the shield button
-         and a direction, which works there because a shield is the default thing your thumb is
-         doing; here you are holding a direction almost the whole fight, so the same mapping
-         would mean you could never raise a guard while circling — the one moment you want one. */
-      if (low === PARK_KEYS.guard) {
-        e.preventDefault()
-        bracing.current = on
+      const typing =
+        isTypingTarget(e.target as HTMLElement | null) &&
+        !rootEl.current?.contains(e.target as Node)
+      if (typing && on) return
+      const means = parkKey(e)
+      if (!means) return
+      /**
+       * ⚠️ A KEY THAT COMES UP IN A TEXT BOX IS STILL LET GO, IF IT WENT DOWN OUT HERE. Hold D,
+       * click into a box, release: that keyup is the only one D will ever send, and refusing it
+       * is a direction stuck down until it is pressed again. The other way round is refused: a
+       * letter typed in the box from start to finish was never the park's, so its keyup lets go
+       * of nothing.
+       */
+      if (typing && 'hold' in means && !taps.current.down[means.hold]) return
+      /* ⚠️ SPACE IS THE ONE KEY EVERYBODY ALREADY GUESSES, AND IT ALSO SCROLLS THE PAGE. So
+         this is not tidiness — without it every jump scrolls the park out from under the
+         person jumping. On the way up as well as the way down. */
+      if (!typing) e.preventDefault()
+      if ('cast' in means) {
+        wantCast(means.cast, on)
         return
       }
       /**
-       * ⚠️ 1, 2 AND 3 PICK ONE, AND E IS STILL THE FIRST. The number row is where everybody
-       * already looks for a list of abilities, and keeping E means nothing anybody learned
-       * yesterday stopped working — it throws slot one, which is the one the drawing is best
-       * suited to and the one E always threw.
+       * ⚠️ A RELEASE WAITS UNTIL A FRAME HAS READ THE PRESS — see letGoAt in keys.ts. Everything
+       * setHold writes is read once a frame, so a key that went down and came up between two
+       * frames used to do nothing at all. A key held for longer than a frame is let go right
+       * here, exactly as before.
        */
-      const slot =
-        low === PARK_KEYS.cast ? 1 : low === PARK_KEYS.cast2 ? 2 : '123'.indexOf(e.key) + 1
-      if (slot > 0) {
-        e.preventDefault()
-        wantCast(slot, on)
-        return
-      }
-      const hit = HITS[e.key]
-      if (hit) {
-        e.preventDefault()
-        hitting.current[hit] = on
-        return
-      }
-      const k = KEYS[e.key]
-      if (!k) return
-      e.preventDefault()
-      held.current[k] = on
-      /* ⚠️ WHICH WAY YOU ASKED FOR LAST, so holding both does not mean standing still — see
-         Steer.lastX. It is only ever set on the way DOWN: a release says nothing about which of
-         the two you meant, and clearing it on the way up would hand the axis back to whichever
-         key happens to still be latched, which is the fault this exists to absorb. */
+      const now = performance.now()
       if (on) {
-        if (k === 'left' || k === 'right') held.current.lastX = k
-        else held.current.lastY = k
-      }
-      /* the aim is the same two keys you already hold — see the scrap's note on the same rule */
-      if (k === 'up' || k === 'down') hitting.current[k] = on
+        keyWentDown(taps.current, means.hold, now, e.repeat)
+        setHold(means.hold, true)
+      } else if (keyCameUp(taps.current, means.hold, now)) setHold(means.hold, false)
     }
     const down = (e: KeyboardEvent) => set(e, true)
     const up = (e: KeyboardEvent) => set(e, false)
@@ -2607,14 +2730,38 @@ export function ParkRoom({
       castWanted.current = 0
       bracing.current = false
       hopping.current = false
+      /* ⚠️ and the park stops waiting for those keys to come up. `held` is empty, so a keyup
+         it still expected would be let go of something ELSE that is holding the direction: the
+         pad, or the same letter typed into a text box, which is only let through when the park
+         saw it go down. This empties nothing a frame reads. */
+      taps.current = noTaps()
     }
-    window.addEventListener('keydown', down)
-    window.addEventListener('keyup', up)
+    /**
+     * ⚠️ IN THE CAPTURE PHASE, SO THE PARK HEARS A KEY BEFORE ANYTHING ELSE ON THE PAGE DOES.
+     * Two things depended on luck while these were ordinary listeners.
+     *
+     * App walks between sections on the arrow keys from a window listener of its own, and it
+     * steps aside when a key is already `defaultPrevented`. Two listeners on the same node run
+     * in the order they were added, and App's was added first, so it asked before the park had
+     * answered. On the workbench, which passes no onControlChange, ArrowRight walked the
+     * creature AND left the room (live playtest on build 177d306, 22 Dec 2026). The games room
+     * does raise onControlChange, so there it only worked because of a second mechanism.
+     *
+     * And anything between the window and the key's target that stops a key from bubbling
+     * took it away from the park without either side knowing.
+     *
+     * Capture runs window-first on the way DOWN to the target, before any of that.
+     */
+    window.addEventListener('keydown', down, true)
+    window.addEventListener('keyup', up, true)
     window.addEventListener('blur', drop)
     return () => {
-      window.removeEventListener('keydown', down)
-      window.removeEventListener('keyup', up)
+      window.removeEventListener('keydown', down, true)
+      window.removeEventListener('keyup', up, true)
       window.removeEventListener('blur', drop)
+      /* ⚠️ the loop stops with these listeners, so a release that was waiting for a frame is
+         given now. Only keys that have already come up: see owedNow. */
+      for (const what of owedNow(taps.current)) setHold(what, false)
     }
   }, [walking])
 
@@ -2884,9 +3031,28 @@ export function ParkRoom({
       const canDash = !inAir || (!dashedAloft.current && !you.current.dive)
       const wantRoll = rolling.current && !rolled.current && !iAmCasting && canDash
       rolled.current = rolling.current
+      /**
+       * ⚠️ AFTER THE LAST KEY THIS FRAME READS, AND NOWHERE EARLIER. The walk, the jump, the
+       * guard, the swings, the creep and the roll above are each asked once a frame, so a key
+       * that came up before this frame was held down until here: now it has been seen, it may
+       * go. A walking key also waits out TAP_MS, so a tap is a step you can see. Moving this
+       * above any of those reads brings back the press that does nothing — see letGoAt.
+       */
+      for (const what of frameRead(taps.current, performance.now())) setHold(what, false)
       const roll = stepDodge(you.current, wantRoll, aimNow({ x: you.current.facing, y: 0 }), dt)
       if (roll.went && inAir) dashedAloft.current = true
-      you.current = roll.s
+      /**
+       * ⚠️ A ROLL IS ASKED OF THE WALLS TOO, AND IT NEVER USED TO BE. stepDodge moves you and
+       * knows nothing about them. What kept a roll out of a hedge was the walk above, a frame
+       * later, finding you inside it and pushing you back. slideAround no longer pushes out
+       * somebody who is already inside (that is what frees a creature whose map started it in
+       * a painted zone), so without this one press of Shift at any wall put you in it and the
+       * walk carried you out of the far side. See `carried`.
+       *
+       * ⚠️ FROM WHERE THE WALK LEFT YOU, which is outside every wall, so it stops a roll the
+       * way it stops a step: against the wall, and still free to slide along it.
+       */
+      you.current = carried(you.current, roll.s, worldWalls())
       if (you.current.dodge > 0 !== dodgeShown.current) {
         dodgeShown.current = you.current.dodge > 0
         setDodging(dodgeShown.current)
@@ -2917,8 +3083,14 @@ export function ParkRoom({
       }
       if (you.current.parried <= 0) parryShown.current = false
 
-      /* ⚠️ and the move carries you, if it is one that does — see Attack.drive */
-      you.current = driven(you.current, myMoves[you.current.move], struck.hold > 0 ? 0 : dt)
+      /* ⚠️ and the move carries you, if it is one that does — see Attack.drive. As far as a
+         wall and no further, for the reason the roll above gives: a lunge is the other thing
+         that moves you without walking. */
+      you.current = carried(
+        you.current,
+        driven(you.current, myMoves[you.current.move], struck.hold > 0 ? 0 : dt),
+        worldWalls(),
+      )
       if (wasSwinging !== you.current.swing > 0) setSwingAt((n) => n + 1)
       /* ⚠️ THE RISING EDGE ONLY, and a ref rather than the swingAt counter beside it: that one
          is state, so it bumps a frame late and on both edges, and "which swing is this" has to
@@ -3619,8 +3791,17 @@ export function ParkRoom({
         /* ⚠️ cur first: stepStrike and stepWalker each return only the part they own, so
            spreading them alone would quietly drop the name, the art and the health */
         cur = { ...cur, ...struckBoss, ...walked, x: bPast.x, y: bPast.y, facing, turn: spun.turn }
-        /* the same rule a player travels by — see driven */
-        cur = { ...cur, ...driven(cur, bossKit.moves[cur.move], struckBoss.hold > 0 ? 0 : dt) }
+        /* the same rule a player travels by — see driven. ⚠️ AND THE SAME WALLS: a boss whose
+           lunge took it into a hedge would walk out of the far side of it, which is the hedge
+           not being between you after all. See `carried`. */
+        cur = {
+          ...cur,
+          ...carried(
+            cur,
+            driven(cur, bossKit.moves[cur.move], struckBoss.hold > 0 ? 0 : dt),
+            worldWalls(),
+          ),
+        }
 
         /**
          * ⚠️ IT CLIMBS, THROUGH THE SAME stepAir A PERSON DOES. A boss that walked through the
@@ -4509,7 +4690,7 @@ export function ParkRoom({
   if (!pets.length) return null
 
   return (
-    <div className="park">
+    <div className={'park' + (walking ? ' is-walking' : '')} ref={rootEl}>
       <div className="park-bar">
         {!walking ? (
           <button
@@ -4912,6 +5093,9 @@ ${parkLink(hostName)}`
                 /* ⚠️ ABANDONING, NOT CLEARING — so no line saying you cleared it, and wavesWon
                    is left alone, which means the next one you call is the same one again. */
                 dropWave()
+                /* ⚠️ after dropWave, which clears the line: this press is the one time a wave
+                   being put away has something to say */
+                setWaveSaid('Wave sent away.')
                 return
               }
               const art = (bossable[bossPick] ?? bossable[0])?.art
@@ -4955,6 +5139,13 @@ ${parkLink(hostName)}`
               }))
               setMobsLeft(n)
               mobsLeftRef.current = n
+              /* ⚠️ a boss that is beaten and only lingering is not one you are still fighting,
+                 and somebody else's counts as much as your own — see waveSaid */
+              const bossOut =
+                (!!boss.current && !beaten(boss.current)) || (!!theirBoss && theirBoss.hp > 0)
+              setWaveSaid(
+                `Wave ${no} called: ${n} on the way.` + (bossOut ? ' The boss is still here.' : ''),
+              )
             }}
           >
             {/* ⚠️ IT NAMES WHAT IT WILL CALL, because the escalation was only ever visible AFTER
@@ -5019,10 +5210,17 @@ ${parkLink(hostName)}`
                   ((spot.x - you.current.x) / VIEW.w) * 1.6,
                   (spot.y - you.current.y) / VIEW.h,
                 ) < 0.14
-              boss.current = makeBoss(art.name, art.art, {
-                x: Math.max(0.05, Math.min(0.95, onTop ? spot.x + 0.1 : spot.x)),
-                y: spot.y,
-              })
+              /* ⚠️ AND BESIDE THE PLACE WHEN THE PLACE IS A WALL. The nearest landmark can
+                 be a hedge somebody stamped, and its middle is the one spot on the map a boss
+                 cannot fight from — see putDown. */
+              boss.current = makeBoss(
+                art.name,
+                art.art,
+                putDown(
+                  { x: Math.max(0.05, Math.min(0.95, onTop ? spot.x + 0.1 : spot.x)), y: spot.y },
+                  0.05,
+                ),
+              )
               bossDoneAt.current = 0
               /* last fight's line goes when the next one starts, or it reads as this one's */
               setResult(null)
@@ -5131,11 +5329,16 @@ ${parkLink(hostName)}`
             onClick={() => {
               const b = state.current.boss
               if (!b) return
-              const spot = ringSpot(
-                b.shown,
-                others.length,
-                (echoKit.current?.by === b.by ? echoKit.current.moves[0]?.reach : 0) || 1,
-                echoKit.current?.by === b.by ? echoKit.current.temper.scale : undefined,
+              /* ⚠️ on open ground: a hosted map can have a hedge beside the boss, and the
+                 ring is worked out from the boss alone — see putDown */
+              const spot = putDown(
+                ringSpot(
+                  b.shown,
+                  others.length,
+                  (echoKit.current?.by === b.by ? echoKit.current.moves[0]?.reach : 0) || 1,
+                  echoKit.current?.by === b.by ? echoKit.current.temper.scale : undefined,
+                ),
+                0.02,
               )
               you.current = { ...you.current, x: spot.x, y: spot.y, vx: 0, vy: 0 }
               setShownYou(you.current)
@@ -5335,6 +5538,14 @@ ${parkLink(hostName)}`
               {doorSaid}
             </p>
           )}
+          {/* ⚠️ THE WAVE BUTTON'S ANSWER, where the door's is and for the door's reason: the
+               ring it calls starts off screen, so without this a press changed nothing you
+               could see. See waveSaid. */}
+          {walking && waveSaid && (
+            <p className="park-where" role="status">
+              {waveSaid}
+            </p>
+          )}
           {walking && whereIAm && (
             <p className="park-where" role="status">
               You are at <strong>{whereIAm.name}</strong>.
@@ -5381,6 +5592,20 @@ ${parkLink(hostName)}`
           ref={field}
           onPointerMove={(e) => {
             if (!walking) return
+            /**
+             * ⚠️ A POINTER ON A CHIP IS NOT AN AIM. The chips are children of the field, so
+             * their moves arrive here too, and aimNow prefers the pointer to the keys. To press
+             * a chip with a mouse the cursor has to be on it, in the bottom-left corner, so
+             * every move thrown from a chip ran down and to the left: the right move, sent
+             * away from whatever it was for, and a bolt let go on its chip the same. Over a
+             * chip there is no pointer to aim with, and the keys or the way you face decide,
+             * which is what a thumb on the same chip has always had. The pointer has the aim
+             * back the moment it is over the grass again.
+             */
+            if ((e.target as Element).closest('.park-belt, .park-map-tap')) {
+              point.current = null
+              return
+            }
             const r = e.currentTarget.getBoundingClientRect()
             if (r.width < 2) return
             point.current = {
@@ -5460,7 +5685,15 @@ ${parkLink(hostName)}`
                  * "a chip you can press on a phone would promise a control the rest of the
                  * fight does not have… pointer-events stays off until that is untrue". The pad
                  * below makes it untrue, so these are the three keys a phone has no room for.
-                 * They stay unpressable with a mouse — a keyboard has the number row.
+                 *
+                 * ⚠️ AND A MOUSE CAN PRESS THEM TOO, WHICH THIS NOTE USED TO REFUSE. It ended
+                 * "they stay unpressable with a mouse — a keyboard has the number row", and the
+                 * stylesheet kept pointer-events off for a fine pointer to match. What that did
+                 * was not nothing: a click aimed at a chip went through it to the field, and the
+                 * field throws slot one on a left click. So pressing "2 swell" or "3 fissure"
+                 * threw the bolt, every time (live playtest on build 177d306, 22 Dec 2026). A
+                 * thing drawn as three buttons that does the first one's job whichever you press
+                 * is worse than either a readout or a control. They are controls.
                  */
                 <button
                   key={k}
@@ -5482,12 +5715,27 @@ ${parkLink(hostName)}`
                   /* ⚠️ through wantCast like every other way of starting one, so a tap
                      shorter than a frame is not dropped here while it survives on the mouse */
                   onPointerDown={(e) => {
+                    /* ⚠️ the left button only. Right is the guard and the middle is the heavy
+                       swing anywhere on the field, and a chip is on the field: those two carry
+                       on to it, so a guard raised with the cursor here is still a guard. */
+                    if (e.pointerType === 'mouse' && e.button !== 0) return
                     e.preventDefault()
+                    /* ⚠️ and it stops here, or the field underneath throws slot one as well */
                     e.stopPropagation()
+                    /* ⚠️ and the press itself is not an aim either — see the field's own
+                       onPointerMove. A finger goes down with no move before it, so without
+                       this the move would go wherever a pointer was last seen on the grass. */
+                    point.current = null
                     wantCast(i + 1, true)
+                    beltCast.current = i + 1
                   }}
-                  onPointerUp={() => wantCast(i + 1, false)}
-                  onPointerCancel={() => wantCast(i + 1, false)}
+                  /* ⚠️ all three let go of what THIS chip pressed and nothing else — see
+                     beltCast. The leave is the one a mouse needs: it has no capture, so a
+                     button released off the chip is a release the chip never hears, and a bolt
+                     held that way would wind for ever. */
+                  onPointerUp={() => dropBeltCast(i + 1)}
+                  onPointerCancel={() => dropBeltCast(i + 1)}
+                  onPointerLeave={() => dropBeltCast(i + 1)}
                 >
                   <b>{i + 1}</b>
                   {CAST[k].short}
@@ -6082,103 +6330,132 @@ ${parkLink(hostName)}`
               others={others.map((o) => ({ id: o.id, x: o.shown.x, y: o.shown.y }))}
               strolling={strolling}
               boss={bossShown ?? theirBoss?.shown ?? null}
+              big={bigMap}
+            />
+          )}
+          {/**
+            ⚠️ THE MAP IS SMALL ON A PHONE, AND A PRESS MAKES IT BIG. At 132px it was a quarter of a
+            phone's field, over the corner the boss walks in from; at 48 it is a thumbnail that
+            says where the fight is and not much more. So it is a button there, and only there
+            (the stylesheet shows this below 640px): one press for the whole map, one to put it
+            away. Its own element, over the map, because the map itself is a picture and stays
+            hidden from a screen reader, which has "You are at the pond" instead.
+
+            ⚠️ AND THE PRESS STOPS HERE. The field under it casts on a mouse button, and aims at
+            wherever the pointer last was; a press on the map is neither.
+          */}
+          {walking && (
+            <button
+              type="button"
+              className="park-map-tap"
+              aria-pressed={bigMap}
+              aria-label={bigMap ? 'Make the map small' : 'Make the map bigger'}
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                point.current = null
+              }}
+              onClick={() => setBigMap((b) => !b)}
             />
           )}
         </div>
+        {/*
+          ⚠️ ON A PHONE YOU COULD WALK INTO THE PARK AND DO NOTHING ELSE. Four arrows and no way
+          to swing, roll, guard, jump or throw anything — every one of the eleven controls added
+          over the last month was a keyboard key, and "the park's existing line" was the excuse
+          each time. It is the wrong line for a site whose whole audience is somebody's family
+          opening it on a phone: they could watch a boss hit them and had no answer to it.
+
+          ⚠️ FIVE, NOT ELEVEN. A phone cannot hold the keyboard's whole hand, so this is the set
+          that makes the fight playable rather than complete: the quick swing you throw without
+          thinking, the heavy you mean, and the three answers. The aimed swings are the deliberate
+          omission — they need a direction held at the same time, which is a second thumb nobody
+          has, and the neutral pair covers the fight. The casts get the belt instead, which was
+          already on screen naming them.
+
+          ⚠️ AND GUARD IS A HOLD, like its key. The others fire on the way down; this one is down
+          for as long as your thumb is, which is the whole of what makes a parry a parry.
+        */}
+        {walking && (
+          <div className="park-pad" ref={padEl}>
+            <div className="park-pad-walk">
+              {(['left', 'up', 'down', 'right'] as const).map((k) => (
+                <button
+                  key={k}
+                  className="pet-play-key"
+                  aria-label={`Walk ${k}`}
+                  onPointerDown={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    held.current[k] = true
+                    /* ⚠️ a thumb can strand a pad button too — same resolution, same reason */
+                    if (k === 'left' || k === 'right') held.current.lastX = k
+                    else held.current.lastY = k
+                  }}
+                  onPointerUp={() => (held.current[k] = false)}
+                  onPointerCancel={() => (held.current[k] = false)}
+                  onPointerLeave={() => (held.current[k] = false)}
+                >
+                  {k === 'left' ? '◀' : k === 'right' ? '▶' : k === 'up' ? '▲' : '▼'}
+                </button>
+              ))}
+            </div>
+            <div className="park-pad-do">
+              {(
+                [
+                  ['quick', '✦', 'Quick swing', 'Swing'],
+                  ['heavy', '✸', 'Heavy swing', 'Heavy'],
+                  ['roll', '↻', 'Roll', 'Roll'],
+                  ['guard', '🛡', 'Guard — hold it', 'Guard'],
+                  ['jump', '⤒', 'Jump', 'Jump'],
+                ] as const
+              ).map(([k, glyph, label, word]) => (
+                <button
+                  key={k}
+                  className={'pet-play-key is-' + k}
+                  aria-label={label}
+                  onPointerDown={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    if (k === 'quick') hitting.current.quick = true
+                    else if (k === 'heavy') hitting.current.heavy = true
+                    else if (k === 'roll') rolling.current = true
+                    else if (k === 'guard') bracing.current = true
+                    else hopping.current = true
+                  }}
+                  onPointerUp={() => {
+                    if (k === 'quick') hitting.current.quick = false
+                    else if (k === 'heavy') hitting.current.heavy = false
+                    else if (k === 'roll') rolling.current = false
+                    else if (k === 'guard') bracing.current = false
+                    else hopping.current = false
+                  }}
+                  onPointerCancel={() => {
+                    if (k === 'quick') hitting.current.quick = false
+                    else if (k === 'heavy') hitting.current.heavy = false
+                    else if (k === 'roll') rolling.current = false
+                    else if (k === 'guard') bracing.current = false
+                    else hopping.current = false
+                  }}
+                  onPointerLeave={() => {
+                    if (k === 'quick') hitting.current.quick = false
+                    else if (k === 'heavy') hitting.current.heavy = false
+                    else if (k === 'roll') rolling.current = false
+                    else if (k === 'guard') bracing.current = false
+                    else hopping.current = false
+                  }}
+                >
+                  {/* ⚠️ A WORD UNDER THE MARK, because five glyphs nobody has been taught are five
+                      buttons to try in the middle of a fight. The label above is still the name. */}
+                  <span aria-hidden>{glyph}</span>
+                  <span className="park-key-word" aria-hidden>
+                    {word}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
-
-      {/*
-        ⚠️ ON A PHONE YOU COULD WALK INTO THE PARK AND DO NOTHING ELSE. Four arrows and no way
-        to swing, roll, guard, jump or throw anything — every one of the eleven controls added
-        over the last month was a keyboard key, and "the park's existing line" was the excuse
-        each time. It is the wrong line for a site whose whole audience is somebody's family
-        opening it on a phone: they could watch a boss hit them and had no answer to it.
-
-        ⚠️ FIVE, NOT ELEVEN. A phone cannot hold the keyboard's whole hand, so this is the set
-        that makes the fight playable rather than complete: the quick swing you throw without
-        thinking, the heavy you mean, and the three answers. The aimed swings are the deliberate
-        omission — they need a direction held at the same time, which is a second thumb nobody
-        has, and the neutral pair covers the fight. The casts get the belt instead, which was
-        already on screen naming them.
-
-        ⚠️ AND GUARD IS A HOLD, like its key. The others fire on the way down; this one is down
-        for as long as your thumb is, which is the whole of what makes a parry a parry.
-      */}
-      {walking && (
-        <div className="park-pad">
-          <div className="park-pad-walk">
-            {(['left', 'up', 'down', 'right'] as const).map((k) => (
-              <button
-                key={k}
-                className="pet-play-key"
-                aria-label={`Walk ${k}`}
-                onPointerDown={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  held.current[k] = true
-                  /* ⚠️ a thumb can strand a pad button too — same resolution, same reason */
-                  if (k === 'left' || k === 'right') held.current.lastX = k
-                  else held.current.lastY = k
-                }}
-                onPointerUp={() => (held.current[k] = false)}
-                onPointerCancel={() => (held.current[k] = false)}
-                onPointerLeave={() => (held.current[k] = false)}
-              >
-                {k === 'left' ? '◀' : k === 'right' ? '▶' : k === 'up' ? '▲' : '▼'}
-              </button>
-            ))}
-          </div>
-          <div className="park-pad-do">
-            {(
-              [
-                ['quick', '✦', 'Quick swing'],
-                ['heavy', '✸', 'Heavy swing'],
-                ['roll', '↻', 'Roll'],
-                ['guard', '🛡', 'Guard — hold it'],
-                ['jump', '⤒', 'Jump'],
-              ] as const
-            ).map(([k, glyph, label]) => (
-              <button
-                key={k}
-                className={'pet-play-key is-' + k}
-                aria-label={label}
-                onPointerDown={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  if (k === 'quick') hitting.current.quick = true
-                  else if (k === 'heavy') hitting.current.heavy = true
-                  else if (k === 'roll') rolling.current = true
-                  else if (k === 'guard') bracing.current = true
-                  else hopping.current = true
-                }}
-                onPointerUp={() => {
-                  if (k === 'quick') hitting.current.quick = false
-                  else if (k === 'heavy') hitting.current.heavy = false
-                  else if (k === 'roll') rolling.current = false
-                  else if (k === 'guard') bracing.current = false
-                  else hopping.current = false
-                }}
-                onPointerCancel={() => {
-                  if (k === 'quick') hitting.current.quick = false
-                  else if (k === 'heavy') hitting.current.heavy = false
-                  else if (k === 'roll') rolling.current = false
-                  else if (k === 'guard') bracing.current = false
-                  else hopping.current = false
-                }}
-                onPointerLeave={() => {
-                  if (k === 'quick') hitting.current.quick = false
-                  else if (k === 'heavy') hitting.current.heavy = false
-                  else if (k === 'roll') rolling.current = false
-                  else if (k === 'guard') bracing.current = false
-                  else hopping.current = false
-                }}
-              >
-                {glyph}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/*
         ⚠️ A RECORD YOU CANNOT LOOK AT IS A RECORD THAT ONLY EXISTS WHEN YOU HAPPEN TO PICK
