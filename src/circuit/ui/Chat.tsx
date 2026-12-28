@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getSupabaseClient } from '../../finance/client'
 import {
   previewMember,
@@ -180,6 +180,11 @@ export function Chat({
   const [challenging, setChallenging] = useState(false)
   /** the list's search box, which the empty pane's Find a friend puts you in */
   const search = useRef<HTMLInputElement>(null)
+  /** the list, the thread's Back, and where the press that swapped the panes wants the focus put
+   *  — see the layout effect under `useThread` */
+  const list = useRef<HTMLDivElement>(null)
+  const back = useRef<HTMLButtonElement>(null)
+  const refocus = useRef<{ view: 'thread' } | { view: 'list'; row: string | null } | null>(null)
   // Live occupancy for every conversation you can see, so a call in progress is visible from
   // the list without opening it. ⚠️ Handed down rather than subscribed here: the bell needs
   // the same presence to notify you about a call while you're on another page, and two
@@ -395,8 +400,60 @@ export function Chat({
   const thread = useThread(room?.id ?? null, room?.kind ?? '')
   const msgs = thread.msgs
 
+  /**
+   * ⚠️ A PRESS THAT SWAPS THE PANES TAKES ITS OWN BUTTON AWAY, and the focus went with it. Back and
+   * Leave unmount with the thread; where the panes take turns, the row just pressed is hidden with
+   * the list. Either way the focus fell to <body>: the next Tab started from the top of the page,
+   * and a screen reader lost its place.
+   *
+   * So the press says where the focus belongs, and the commit that redraws the panes puts it
+   * there. Closing goes back to the row of the conversation just closed, or to the list itself
+   * when that row is not there to take it. Opening goes to Back.
+   *
+   * ⚠️ BACK IS ASKED, NOT A BREAKPOINT. It is `display: none` wherever both panes show, and a
+   * button that is not drawn refuses the focus — so one call is right at every width, a canvas
+   * window's included, with no copy of the stylesheet's numbers here. Side by side, the row that
+   * was pressed is still on screen and keeps the focus; only a press whose own button has gone
+   * (the empty pane's Open the Lounge) is handed on, to that conversation's row.
+   *
+   * ⚠️ NEVER TO A TEXT BOX — a phone puts its keyboard up for one — and only after a press made
+   * here: a ?room= link or the bell opens a thread without moving anybody's focus.
+   */
+  useLayoutEffect(() => {
+    const want = refocus.current
+    // set by the press, spent by the commit that press was for
+    if (!want || (want.view === 'thread') !== !!room) return
+    refocus.current = null
+    const rowOf = (id: string | null) =>
+      [...(list.current?.querySelectorAll<HTMLElement>('[data-room]') ?? [])].find(
+        (el) => el.dataset.room === id,
+      )
+    /* the row is scrolled to if it has to be, the list is not: coming back to a conversation
+       should show it, and a whole pane has nowhere better to be */
+    const toList = (id: string | null) => {
+      const row = rowOf(id)
+      if (row) row.focus()
+      else list.current?.focus({ preventScroll: true })
+    }
+    if (want.view === 'list') {
+      /* ⚠️ NOT FROM SOMEBODY ALREADY IN THE LIST. Leave asks the server first, and Back and the
+         whole list stay live for that round trip — so the answer can land on somebody who has
+         gone back and is typing in the search box, and took the focus out from under the word.
+         A press that closed the thread unmounted its own button, which leaves the focus on the
+         page and not in the list; anything in the list got there on purpose. */
+      const at = document.activeElement
+      if (at && at !== list.current && list.current?.contains(at)) return
+      toList(want.row)
+      return
+    }
+    back.current?.focus()
+    const at = document.activeElement
+    if (!at || at === document.body) toList(room?.id ?? null)
+  })
+
   function openRoom(r: Overview) {
     follow.current = false // you chose a room: a list arriving later must not take you elsewhere
+    refocus.current = { view: 'thread' }
     setRoom(r)
     setErr(null)
     setListErr(null)
@@ -437,6 +494,9 @@ export function Chat({
     if (!sb || opening) return
     follow.current = false // you chose somebody: a list arriving later must not take you elsewhere
     setOpening(p.username)
+    /* ⚠️ taken down before the ask, as Join does: the same sentence set twice is no change at
+       all, so a second refused press was neither said again nor brought back into view */
+    setListErr(null)
     const { data, error } = await sb.rpc('open_dm', { p_username: p.username })
     if (error || !data) {
       setOpening(null)
@@ -469,6 +529,7 @@ export function Chat({
   }
 
   function backToList() {
+    refocus.current = { view: 'list', row: room?.id ?? null }
     setRoom(null)
     void loadOverview()
   }
@@ -526,7 +587,11 @@ export function Chat({
       loungeInAsk.current++
       setLoungeIn(false)
       setLoungeInFailed(false)
-      if (room?.kind === 'lounge') setRoom(null)
+      if (room?.kind === 'lounge') {
+        // to the list, not the Lounge's row: that row goes when the list below lands
+        refocus.current = { view: 'list', row: null }
+        setRoom(null)
+      }
       await loadOverview()
     }
     setLoungeBusy(false)
@@ -557,7 +622,10 @@ export function Chat({
       <div className="cz-chat" data-view={room ? 'thread' : 'list'}>
         {/* ── friends, rooms and the directory ──────────────────────────── */}
         <ChatList
-          ppl={listErr ? { ...ppl, err: ppl.err ?? listErr } : ppl}
+          ppl={ppl}
+          /* ⚠️ its own line in the list, beside the directory's: folded into `ppl.err` it was
+             `ppl.err ?? listErr`, and an error already standing there hid this one */
+          refused={listErr}
           rooms={rooms}
           openId={room?.id ?? null}
           voiceIn={voiceIn}
@@ -570,6 +638,7 @@ export function Chat({
             join: () => void joinTheLounge(),
           }}
           searchRef={search}
+          listRef={list}
           notice={
             <>
               {roomsRead === 'failed' && (
@@ -603,6 +672,7 @@ export function Chat({
             <>
               <div className="cz-thread-head">
                 <button
+                  ref={back}
                   className="cz-thread-back"
                   onClick={backToList}
                   aria-label="Back to messages"

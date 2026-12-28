@@ -102,7 +102,14 @@ export function Ratings({ authed = false }: { authed?: boolean }) {
    * share one choice. A member with one circuit could pick it in the Circuit and then find Reviews
    * here narrowed to it, with no picker to undo it and nothing saying it was on. Width rules as in
    * Circuit.tsx: a select cannot wrap, so a long name clips in it and is read in full on the line.
+   *
+   * ⚠️ ON THE POOL TOO, BUT SWITCHED OFF THERE (21 Dec 2026). It used to be left out of the Pool
+   * tab, because a pool has its own audience and a circuit picker there would visibly do nothing.
+   * Gemini read its vanishing as a fault — the title line changes shape under your thumb as you
+   * switch tabs — and Evan asked for it kept. Kept, and disabled, with the line under it saying
+   * why: a control that stays and does nothing would be the bug the old note warned about.
    */
+  const onPool = tab === 'watchlist'
   const groupPicker = groups.length > 0 && (
     <label
       className="muted"
@@ -113,13 +120,15 @@ export function Ratings({ authed = false }: { authed?: boolean }) {
         fontSize: '0.8rem',
         maxWidth: '100%',
       }}
-      title="Show just one of your circuits"
+      title={onPool ? undefined : 'Show just one of your circuits'}
     >
       👥
       <select
         value={activeGroup}
         onChange={(e) => pickGroup(e.target.value)}
         aria-label="Which circuit to show"
+        disabled={onPool}
+        aria-describedby={onPool ? 'ratings-pool-not-circuit' : undefined}
         style={{ padding: '0.25rem 0.4rem', minWidth: 0 }}
       >
         <option value="">All circuits</option>
@@ -152,23 +161,27 @@ export function Ratings({ authed = false }: { authed?: boolean }) {
           reviews &amp; pool
         </span>
         {/* filter sits on the title line, matching the Circuit */}
-        {/* ⚠️ Reviews only. The pool used to be scoped by this same circuit filter and is now
-            scoped by its own audience (see Watchlist.tsx), so leaving the picker up on that tab
-            would be a control that visibly does nothing. */}
+        {/* ⚠️ On both tabs, switched off on the Pool — see groupPicker. The pool used to be scoped
+            by this same circuit filter and is now scoped by its own audience (Watchlist.tsx). */}
         {/* no inline margin: the class pushes it right on a desktop and a phone rule packs it
             left, which an inline `marginLeft: 'auto'` here used to overrule (see .cz-head-filter) */}
-        {tab === 'reviews' && groupPicker && (
+        {groupPicker && (
           <span className="cz-head-filter" style={{ minWidth: 0 }}>
             {groupPicker}
           </span>
         )}
       </div>
-      {/* Reviews only, for the picker's reason: the pool has its own audience and ignores this */}
-      {tab === 'reviews' && groups.length > 0 && (
-        <p className="cz-viewing">
-          <span className="muted">Showing</span> <strong>{viewing}</strong>
-        </p>
-      )}
+      {/* on the Pool it says why the picker is off, where a phone can read it — not in a title */}
+      {groups.length > 0 &&
+        (onPool ? (
+          <p className="cz-viewing muted" id="ratings-pool-not-circuit">
+            Pools aren’t sorted by circuit — each one has its own people.
+          </p>
+        ) : (
+          <p className="cz-viewing">
+            <span className="muted">Showing</span> <strong>{viewing}</strong>
+          </p>
+        ))}
 
       <div
         className="cz-toolbar"
