@@ -4,6 +4,10 @@ Written 22 Dec 2026 (Wave 2, Part 3). One page for the day the tree goes live, a
 has to come back off. Every step that changes production or `main` needs Evan's yes, each on its
 own. Nothing here was applied, merged or deployed in writing it.
 
+**27 Dec 2026: Evan said yes to step 2, the candidate alone (#598)**, then to the tree's new picture
+(#604) and its panel (#609) after it. "Where things stand" below is the record of 22 and 23 Dec, from
+before that. Turning the tree on (step 5) is still its own yes.
+
 ## Where things stand
 
 Read from production on 22 Dec 2026 at 11:33 AM EST (the catalogue and four counts, nothing else).
@@ -20,8 +24,8 @@ These are figures with a date on them: run Check B below rather than trusting th
   `docs/OPEN-DECISIONS.md`, where `main` took sections 35 to 42 while this stack was using 35 to 38,
   and `.github/workflows/db-guards.yml`, where both added steps in the same place. No source,
   migration or test file conflicts.
-- **`chronicle/release-candidate` is this whole stack with `main` already brought in** (§46h): the
-  six drafts and Wave 2, the stack's sections renumbered 43 to 46, both sides' workflow steps kept.
+- **`chronicle/release-candidate` is this whole stack with `main` already brought in** (§72h): the
+  six drafts and Wave 2, the stack's sections renumbered (69 to 72 now), both sides' workflow steps kept.
   It is a branch of its own. None of the six drafts was changed to make it. `main` will move again,
   so ask before merging anything:
   `git fetch origin main && git merge-tree --write-tree --name-only FETCH_HEAD origin/chronicle/release-candidate`
@@ -177,9 +181,9 @@ Each numbered step is one yes.
    with it now (above):
    - **The candidate alone**, `chronicle/release-candidate`. It lands the six drafts and Wave 2 in
      one deploy, and GitHub then marks every PR whose head it contains as merged. Its conflicts are
-     settled as of `277726e`; its PR's checks say whether that still holds.
+     settled as of `c10871c`; its PR's checks say whether that still holds.
    - **#578 alone**, which lands the six without Wave 2 because its branch contains the other
-     five. Bring `main` into it the way the candidate did (§46h) and run the gates and `db guards`
+     five. Bring `main` into it the way the candidate did (§72h) and run the gates and `db guards`
      on the result.
    - **One at a time** in the order #564, #568, #571, #574, #576, #578, each its own deploy and
      each needing `main` brought in.
@@ -194,7 +198,7 @@ Each numbered step is one yes.
    candidate was what merged: it carries them.
 5. **Turn the tree on.** Its own PR and its own yes: `TREE_OPEN` becomes `true` in
    `src/chronicle/treeLink.ts`. Before it: Check B again, and the open calls in OPEN-DECISIONS
-   §43 to §46 read. After its deploy: the deploy check with the tree expected, then Check B once a
+   §69 to §72 read. After its deploy: the deploy check with the tree expected, then Check B once a
    member has made a branch (`open_under_private` must still be 0).
 6. **What only Evan can check.** The tree in production needs a signed-in member: make a branch,
    file one thing, open the branch, and look from a friend's account. Firefox and Safari have not
@@ -278,7 +282,7 @@ After step 4, Check A's expectations hold again (apart from the three row counts
   has the two counts to read first.
 - The rollback files leave `supabase_migrations.schema_migrations` alone, so the four rows stay.
   Putting a part back on later is a new migration with a new timestamp and its own line in
-  `supabase/migrations/applied.md5`, never an edit to an applied file (OPEN-DECISIONS §46).
+  `supabase/migrations/applied.md5`, never an edit to an applied file (OPEN-DECISIONS §72).
 
 ### What has been rehearsed
 
