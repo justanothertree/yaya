@@ -86,6 +86,13 @@ const press = async (name: string | RegExp) => {
   fireEvent.click(screen.getAllByRole('button', { name })[0])
   await settle()
 }
+/** the question that is up, answered with its own button, and a name first where it wants one */
+const answer = async (yes: string, name?: string) => {
+  const box = within(screen.getByRole(name === undefined ? 'alertdialog' : 'dialog'))
+  if (name !== undefined) fireEvent.change(box.getByLabelText('Name'), { target: { value: name } })
+  fireEvent.click(box.getByRole('button', { name: yes }))
+  await settle()
+}
 const undo = async () => {
   fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
   await settle()
@@ -402,15 +409,14 @@ describe('Guide layer', () => {
   })
 
   it('is still a guide after Keep and Open, and is nowhere in a minion', async () => {
-    window.confirm = () => true
-    const names = ['Trace', 'Rex']
-    window.prompt = () => names.shift() ?? null
     await open(page2)
     await makeGuide()
     await press('⬇ Keep')
+    await answer('Keep it', 'Trace')
     expect(gallery().map((a) => a.name)).toEqual(['Trace'])
 
     await press('✕ Clear')
+    await answer('Clear it')
     expect([page()?.strokes.length ?? 0, page()?.guide]).toEqual([0, undefined])
     await press('Open')
     expect(chip('sketch')?.textContent).toBe('sketch guide')
@@ -419,7 +425,9 @@ describe('Guide layer', () => {
     expect(document.querySelector('.paint-savebar')).toBeNull()
 
     await press('🐾 Make a minion')
+    await press('Keep drawing')
     await press(/Save minion/)
+    await answer('Save minion', 'Rex')
     const rex = pets().find((p) => p.name === 'Rex')!
     expect(rex.art.strokes.map((s) => s.c)).toEqual([RED])
     expect(JSON.stringify(rex.art)).not.toContain(SKETCH)
@@ -557,7 +565,6 @@ describe('Guide layer', () => {
   })
 
   it('that you deleted goes back between the same two layers, there as well as here', async () => {
-    window.confirm = () => true
     const { said, does } = friend()
     await open({
       strokes: [
@@ -569,6 +576,7 @@ describe('Guide layer', () => {
     })
     await makeGuide()
     await press('Delete sketch')
+    await answer('Delete layer')
     expect(page().layerNames).toEqual(['body', 'hat'])
     /* what they draw on the hat while it is one lower down */
     await does(line(GREEN, undefined, 0.1, 0.1, { l: 1, id: 'pal:1' }))
@@ -601,12 +609,28 @@ describe('Guide layer', () => {
     expect(chip('cat')).toBeTruthy()
   })
 
+  it('can be deleted when it is the only layer over the drawing', async () => {
+    await open({
+      strokes: [line(RED, undefined), line(SKETCH, undefined, 0.5, 0.5, { l: 1 })],
+      layerNames: ['body', 'sketch'],
+    })
+    await makeGuide()
+    await press('Delete sketch')
+    await answer('Delete layer')
+    expect([page().layerNames, page().guide, page().strokes.map((s) => s.c)]).toEqual([
+      ['body'],
+      undefined,
+      [RED],
+    ])
+  })
+
   it('is not in the parts a minion is said to have', async () => {
     await open({
       strokes: [line(RED, undefined), line(SKETCH, undefined, 0.5, 0.5, { l: 1 })],
       layerNames: ['body', 'wing'],
     })
     await press('🐾 Make a minion')
+    await press('Keep drawing')
     const sofar = () => screen.getByText(/^So far: /).textContent
     expect(sofar()).toMatch(/body .*, wing flaps/)
     await press(/^wing/)
@@ -797,11 +821,11 @@ describe('Open a shot file', () => {
 
 describe('a page with only a guide on it', () => {
   it('has nothing to download, and Keep says so rather than keeping an empty picture', async () => {
-    window.prompt = () => 'Trace'
     await open({ strokes: [line(SKETCH, undefined)] })
     await press('Guide layer')
     expect(grey('⤓ Download')).toBe(true)
     await press('⬇ Keep')
+    await answer('Keep it', 'Trace')
     expect(gallery()).toEqual([])
     expect(screen.getByText('Nothing to keep yet.')).toBeTruthy()
   })
@@ -847,9 +871,27 @@ describe('a minion that is only a sketch so far', () => {
     await press(/^Layer 1/)
     await press('Guide layer')
     await press('🐾 Make a minion')
+    await press('Keep drawing')
     expect(page().layerNames).toEqual(['', 'body', ''])
     expect(page().guide?.names).toEqual([''])
     expect(step()).not.toBe('1 · Draw the body.')
+  })
+
+  it('is not asked about, and an Undo that brings only the sketch back does not ask either', async () => {
+    await open({ strokes: [line(SKETCH, undefined)], layerNames: ['sketch', 'torso'] })
+    await press('Guide layer')
+    await press('🐾 Make a minion')
+    const asked = () => screen.queryByRole('button', { name: 'Keep drawing' })
+    expect(asked()).toBeNull()
+    await press('🐾 Make a minion')
+    await press('✕ Clear')
+    await answer('Clear it')
+    await press('🐾 Make a minion')
+    await undo()
+    expect(page().guide?.strokes).toHaveLength(1)
+    expect([asked(), step()]).toEqual([null, '1 · Draw the body.'])
+    /* and you are put on a layer that is in the picture, not on the sketch */
+    expect(on()).toContain('torso')
   })
 
   it('goes on waiting for a body while you are only sketching', async () => {

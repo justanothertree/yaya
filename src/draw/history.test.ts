@@ -356,6 +356,43 @@ describe('undo, with a friend on the page', () => {
  * for the same reason their lines on a layer you delete or pour do not come back to them. So each
  * hand here only deletes and pours what nobody else has drawn on.
  */
+describe('the list a step hands back', () => {
+  const line = (id: string): Stroke => ({
+    t: 'brush',
+    c: '#111111',
+    a: 1,
+    w: 0.02,
+    p: [0, 0, 1, 1],
+    id,
+  })
+  const board = (strokes: Stroke[], over: Partial<Board> = {}): Board => ({
+    strokes,
+    names: ['body'],
+    hidden: [],
+    layer: 0,
+    guides: [],
+    holds: {},
+    poses: {},
+    ids: freshIds(),
+    ...over,
+  })
+
+  /* a starter is told that its pick was undone by which list the page has turned into */
+  it('is the very one the step was made from, on the same page or another', () => {
+    const was = board([line('me:1')])
+    expect(stepTo(board([line('me:2')]), was).page.strokes).toBe(was.strokes)
+    expect(stepTo(board([line('me:2')], { ids: was.ids }), was).page.strokes).toBe(was.strokes)
+  })
+
+  it('and a new one, with theirs on the end, when a friend has drawn since', () => {
+    const was = board([line('me:1')])
+    const theirs = line('pal:1')
+    const { page } = stepTo(board([line('me:2'), theirs], { ids: was.ids }), was)
+    expect(page.strokes).toEqual([...was.strokes, theirs])
+    expect(was.strokes).toHaveLength(1)
+  })
+})
+
 describe('any two people, any presses', () => {
   /* the same runs every time: a run that fails is a run somebody can go back to */
   const rolls = (seed: number) => () => {

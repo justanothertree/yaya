@@ -17,6 +17,9 @@ import { packDrawing, packForAccount, readDrawing, type Drawing } from '../draw/
 
 const KEY = 'pets_v1'
 const MAX_PETS = 40
+/** the longest name a minion keeps. ⚠️ Shorter than a picture's (60, strokes.ts), so a field asking
+    for one has to say this: a longer name is cut here, and is then not the name that was typed. */
+export const PET_NAME_MAX = 40
 
 export type Pet = { id: string; name: string; at: number; art: Drawing }
 
@@ -38,7 +41,7 @@ export function readPet(v: unknown): { name: string; art: Drawing } | null {
   const art = readDrawing(o.a ?? o.art)
   if (!art || !art.strokes.length) return null
   const raw = typeof o.n === 'string' ? o.n : typeof o.name === 'string' ? o.name : ''
-  const name = raw.trim().slice(0, 40) || art.name || 'Minion'
+  const name = raw.trim().slice(0, PET_NAME_MAX) || art.name || 'Minion'
   return { name, art }
 }
 
@@ -160,7 +163,7 @@ export function savePet(name: string, art: Drawing): Pet | null {
 }
 
 export function renamePet(id: string, name: string) {
-  const to = name.trim().slice(0, 40)
+  const to = name.trim().slice(0, PET_NAME_MAX)
   if (!to) return
   write(pets().map((p) => (p.id === id ? { ...p, name: to, at: Date.now() } : p)))
 }

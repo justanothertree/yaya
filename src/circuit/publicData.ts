@@ -16,6 +16,7 @@
 // visitor sees for the first paint before the round trip lands.
 import type { CircuitState, DayLog, Movie, Person, WatchlistItem } from './types'
 import { emptyCircuitState } from './types'
+import { safeColor } from './catColors'
 import { getSupabaseClient } from '../finance/client'
 import { hasFinanceSupabaseEnv } from '../finance/env'
 import { todayISO } from './dates'
@@ -77,7 +78,17 @@ export async function fetchPublicCircuit(): Promise<{ state: CircuitState; live:
     return {
       state: {
         ...emptyCircuitState(),
-        people: [demoPerson, ...(slice.people ?? [])],
+        /**
+         * ⚠️ CHECKED HERE TOO, NOT ONLY WHERE A MEMBER'S BOARD LOADS. `circuit_people.color` is
+         * plain text the owner of a person can write anything into, and every place it is drawn
+         * is a style. rowToPerson has let only a hex colour through since 22 Dec, but that is
+         * the signed-in reader. This one hands circuit_public()'s rows to the same drawing code
+         * for everybody who is signed OUT, which is the larger audience of the two.
+         */
+        people: [
+          demoPerson,
+          ...(slice.people ?? []).map((p) => ({ ...p, color: safeColor(p.color) })),
+        ],
         logs: [...demoLogs, ...(slice.logs ?? [])],
         /**
          * ⚠️ BOTH SIDES OF THIS `??` ARE EMPTY NOW, AND THAT IS THE POINT RATHER THAN A BUG.

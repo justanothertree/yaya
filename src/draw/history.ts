@@ -369,7 +369,10 @@ export function stepTo(
     }
   }
 
-  const strokes = [...goal.strokes, ...since(base)]
+  /* ⚠️ THE STEP'S OWN LIST WHEN NOBODY HAS DRAWN SINCE, not a copy of it: a starter knows that its
+     pick was undone, or redone, by which list the page has turned into (see `picks` in PaintRoom) */
+  const added = since(base)
+  const strokes = added.length ? [...goal.strokes, ...added] : goal.strokes
   const page: Board = {
     ...goal,
     strokes,

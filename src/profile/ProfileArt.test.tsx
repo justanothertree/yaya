@@ -1,101 +1,99 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { packDrawing, type Drawing } from '../draw/strokes'
-import { ArtBlock } from './ProfileArt'
+import type { Drawing } from '../draw/strokes'
 
 /**
- * Somebody's animation on their page, with frames held for different lengths of time.
+ * A picture on somebody's page, drawing itself.
  *
- * ⚠️ EVERY FRAME IS A LINE IN ITS OWN COLOUR and the canvas remembers the last one it was given, so
- * what is asked is what a visitor sees at each tick of the drawing's own speed.
+ * It starts from its first stroke, which is often one nobody can see, so the card was blank for
+ * seconds at a time with a name under it. What is asked here is that the finished picture is always
+ * there underneath, that it is painted on a surface of its own (an eraser would cut holes in it),
+ * and that it is gone once the picture is finished.
  */
-let last = ''
-let painted = 0
-const noting = (): CanvasRenderingContext2D => {
-  const state: Record<string, unknown> = { strokeStyle: '' }
-  return new Proxy(state, {
-    get: (t, k: string) =>
-      k === 'stroke'
-        ? () => {
-            last = String(t.strokeStyle)
-            painted++
-          }
-        : k in t
-          ? t[k]
-          : () => undefined,
-    set: (t, k: string, v) => ((t[k] = v), true),
-  }) as unknown as CanvasRenderingContext2D
-}
+
+/** every painting of a drawing: which canvas, and how many of its strokes */
+let painted: { on: unknown; strokes: number }[] = []
+vi.mock('../draw/strokes', async (original) => ({
+  ...(await original<typeof import('../draw/strokes')>()),
+  paintDrawing: (on: unknown, d: Drawing) => void painted.push({ on, strokes: d.strokes.length }),
+}))
+
+const { ArtBlock } = await import('./ProfileArt')
+
+/** what the card's own canvas was given, in order: the ghost, if there was one, and how strong */
+let laid: { alpha: number; under: boolean }[] = []
 
 beforeEach(() => {
-  last = ''
-  painted = 0
   vi.useFakeTimers()
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-    () => noting() as unknown as ReturnType<HTMLCanvasElement['getContext']>,
-  )
+  painted = []
+  laid = []
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300)
+  const mine = new WeakMap<HTMLCanvasElement, unknown>()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+    this: HTMLCanvasElement,
+  ) {
+    const known = mine.get(this)
+    if (known) return known as never
+    const ctx = {
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      setTransform() {},
+      clearRect() {},
+      translate() {},
+      save() {},
+      restore() {
+        ctx.globalAlpha = 1
+        ctx.globalCompositeOperation = 'source-over'
+      },
+      drawImage: () =>
+        void laid.push({
+          alpha: ctx.globalAlpha,
+          under: ctx.globalCompositeOperation === 'destination-over',
+        }),
+    }
+    mine.set(this, ctx)
+    return ctx as never
+  })
 })
 afterEach(() => {
   cleanup()
-  vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
-const NAMES: Record<string, string> = { '#ff0000': 'red', '#00ff00': 'green', '#0000ff': 'blue' }
-const art = (over: Partial<Drawing>): Drawing => ({
-  v: 1,
-  name: 'blink',
-  ratio: 1.5,
-  bg: '#ffffff',
-  fps: 10,
-  strokes: Object.keys(NAMES).map((c, f) => ({
-    t: 'line',
-    c,
-    a: 1,
-    w: 0.1,
-    p: [0.1, 0.1, 0.9, 0.9],
-    f,
-  })),
-  ...over,
-})
-/** what is up now and after each of the next `n` ticks */
-const watch = (d: Drawing, n: number): string[] => {
-  render(<ArtBlock cfg={{ art: [packDrawing(d)] }} />)
-  const out = [NAMES[last]]
-  for (let i = 0; i < n; i++) {
-    act(() => void vi.advanceTimersByTime(100))
-    out.push(NAMES[last])
-  }
-  return out
-}
+const line = (x: number) => ({ t: 'brush', c: '#ffffff', a: 1, w: 0.02, p: [x, 0.1, x, 0.9] })
+const picture = { v: 1, name: 'Three lines', ratio: 1.5, strokes: [0.2, 0.5, 0.8].map(line) }
+const step = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
 
-describe('an animation on a profile', () => {
-  it('keeps a held frame up for as long as it was held', () => {
-    expect(watch(art({ holds: { '0': 3, '2': 2 } }), 7)).toEqual([
-      'red',
-      'red',
-      'red',
-      'green',
-      'blue',
-      'blue',
-      'red',
-      'red',
-    ])
+describe('a picture drawing itself on a page', () => {
+  it('has the finished picture faintly under it from the first stroke, and not once it is done', () => {
+    render(<ArtBlock cfg={{ art: [picture], replay: true, replaySpeed: 10 }} />)
+    const card = document.querySelector<HTMLCanvasElement>('.profile-art canvas')!.getContext('2d')
+    const last = () => painted.filter((p) => p.on === card).at(-1)?.strokes
+
+    expect(last()).toBe(1)
+    expect(laid.at(-1)?.under).toBe(true)
+    expect(laid.at(-1)?.alpha).toBeGreaterThan(0.1)
+    expect(laid.at(-1)?.alpha).toBeLessThan(0.4)
+    /* the whole of it, and never on the card itself, where its eraser would reach */
+    const ghost = painted.filter((p) => p.on !== card)
+    expect(ghost.map((p) => p.strokes)).toEqual([3])
+
+    step(100)
+    expect(last()).toBe(2)
+    /* laid in again, and not painted again */
+    expect(painted.filter((p) => p.on !== card)).toHaveLength(1)
+
+    const before = laid.length
+    step(100)
+    expect(last()).toBe(3)
+    expect(laid).toHaveLength(before)
   })
 
-  it('and plays one with nothing held as it always has', () => {
-    expect(watch(art({}), 4)).toEqual(['red', 'green', 'blue', 'red', 'green'])
-  })
-
-  /* ⚠️ somebody else's page, painting the same picture over and over on a visitor's battery */
-  it('and paints nothing at all while one frame is being held', () => {
-    render(<ArtBlock cfg={{ art: [packDrawing(art({ holds: { '0': 5 } }))] }} />)
-    const before = painted
-    act(() => void vi.advanceTimersByTime(300))
-    expect(painted).toBe(before)
-    act(() => void vi.advanceTimersByTime(200))
-    expect(NAMES[last]).toBe('green')
+  it('has nothing under a picture that is simply shown', () => {
+    render(<ArtBlock cfg={{ art: [picture] }} />)
+    expect(painted.at(-1)?.strokes).toBe(3)
+    expect(laid).toEqual([])
   })
 })

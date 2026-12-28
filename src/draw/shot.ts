@@ -68,7 +68,7 @@ export const PIECES: Partial<Record<Tool, number>> = {
   vine: 6,
   comet: 11,
   crayon: 3,
-  neon: 2,
+  neon: 29,
   drip: 2,
   fur: 2,
 }
