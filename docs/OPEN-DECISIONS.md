@@ -3608,7 +3608,8 @@ properly already, and the room itself is tested for each now. These did not:
   end of the loop.
 - **H and F belong to the Visualiser, and it sits beside the keys.** H is a note, so playing it
   folded the Visualiser's controls away; F plays nothing, and a slip onto it went fullscreen. Neither
-  does anything while the Instrument is on the page.
+  does anything while the Instrument is on the page. (On the canvas they do now, with your hands in
+  the Visualiser's own window: §77a.)
 - **Escape on a sheet** also closed the note editor under it.
 
 What the loudness check found: the figures were right and the words were not.
@@ -3836,6 +3837,48 @@ you type. A refused save leaves the box open with the name in it, and the reason
 **Not covered:** Safari and Firefox, and a real account. The profile half was run in the browser and
 in tests against the stand-in for the server, not against the live one. The box's text is 16px on a
 phone, because an iPhone zooms the page into anything smaller. That wants a look on one.
+
+---
+
+## 77. Shortcuts and a stopped export, from the audit of 28 Dec 2026
+
+Built on `instrument/two-windows`. Three small fixes, all in the Instrument and the Visualiser.
+
+### 77a. A window's shortcuts ask about their own window
+
+- **H and F** did nothing in a Visualiser window while an Instrument window was open beside it. They
+  work now when your hands are in the Visualiser's window: the last place you pressed or focused.
+- **Ctrl+Z** in one Instrument would have been switched off by a note editor open in another.
+
+**Defaults to overturn if you disagree:**
+
+- With your hands in the Instrument, H and F still leave the Visualiser alone. Asking only "are the
+  keys in my window" would have brought back the bug in §66, where playing H folded its controls.
+- Before anything has been pressed, H and F count as notes.
+- The panel beside the keys and the ⧉ pop-out are as they were: H and F do nothing there while the
+  Instrument is on the page.
+- H pressed in the Visualiser's window folds the controls and also plays a G♯, because the
+  Instrument's letters play from every window. That is §74f, still open. Held as a long note, it
+  folds them once.
+
+### 77b. Two Instruments can share the watcher
+
+What remembers where your hands are (§74) belonged to one room, so a second would have wiped it by
+opening and stopped it by closing. They share it now, until the last one closes.
+
+**The canvas opens one window for each room, so nobody can have two Instruments open today.** This
+and the Ctrl+Z half of 77a are ready for the day it can, and are checked in tests only.
+
+### 77c. A stopped export asks for the sound once a second
+
+A phone call stops the browser's sound for as long as it lasts. The export asked for it back a hundred
+times a second until then. It asks at once now, and then once a second. Stop still answers straight
+away. Bouncing the parts to WAV waits the same way: it asked four times a second, and up to two
+hundred near the end of a part.
+
+- The one cost: a song can stand still for about a second after the call ends.
+
+**Not covered:** Safari and Firefox, and a real call during an export on an iPhone.
 
 ---
 

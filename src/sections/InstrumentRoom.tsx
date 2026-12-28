@@ -105,7 +105,7 @@ import { benchTroubleText, openWorkbench } from '../audio/workbench'
 import { useNoPullToRefresh } from '../hooks/useNoPullToRefresh'
 import { redo, startHistory, undo } from '../audio/history'
 import { InCanvasWindow } from '../circuit/ui/canvasContext'
-import { handsAreOn, watchHands } from '../instrument/keyOwner'
+import { handsAreOn, inPane, watchHands } from '../instrument/keyOwner'
 import { familyOf } from '../audio/families'
 import { AudioHealthStrip } from '../instrument/AudioHealthStrip'
 import { Why } from '../instrument/rowParts'
@@ -958,10 +958,10 @@ export function InstrumentRoom({
       hands.sense(e)
       /**
        * ⚠️ CTRL+Z AND ITS REDOS, BEFORE THE MODIFIER RETURN BELOW and allowed to repeat, as undo
-       * does everywhere. Not while typing — a field has its own undo — and not while the note
-       * editor is open, whose own listener takes these keys for its notes (see PianoRoll). And on
-       * the canvas, not when the hands are in another room's window: that key is left for the room
-       * it belongs to (see keyOwner.ts).
+       * does everywhere. Not while typing — a field has its own undo — and not while this room's
+       * note editor is open, whose own listener takes these keys for its notes (see PianoRoll). And
+       * on the canvas, not when the hands are in another room's window: that key is left for the
+       * room it belongs to (see keyOwner.ts).
        */
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !typing(e)) {
         const k = e.key.toLowerCase()
@@ -969,7 +969,7 @@ export function InstrumentRoom({
         const fwd = (k === 'z' && e.shiftKey) || k === 'y'
         if (
           (back || fwd) &&
-          !document.querySelector('.inst-roll-host') &&
+          !inPane(paneRef.current, '.inst-roll-host') &&
           handsAreOn(e, paneRef.current)
         ) {
           e.preventDefault()

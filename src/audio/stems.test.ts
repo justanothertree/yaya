@@ -85,6 +85,8 @@ beforeEach(async () => {
   disk.clear()
   fake.synth.to = []
   fake.takes.to = []
+  /* every test from the same moment, so none of them depends on what ran before it */
+  fake.ctx.currentTime = 10
   vi.stubGlobal('window', {
     setTimeout,
     clearTimeout,
@@ -219,6 +221,33 @@ describe('a phone call in the middle of a bounce', () => {
       expect(await got).toHaveLength(3)
     },
   )
+
+  /* it never waits longer than the part has left, so a clock that stopped ten milliseconds from
+     the end of one was asked for every fifteen */
+  it('asks for the clock once a second, even in a part’s last moment', async () => {
+    const ctl = new AbortController()
+    const got = bounce(undefined, undefined, ctl.signal)
+    const play = async (ms: number) => {
+      fake.ctx.currentTime += ms / 1000
+      await vi.advanceTimersByTimeAsync(ms)
+    }
+    /* how long one part takes, to the millisecond, read off the first */
+    const onSecond = () => !mutes()[1]
+    let took = 0
+    for (; !onSecond(); took += took < 3800 ? 50 : 1) await play(took < 3800 ? 50 : 1)
+    expect(took).toBeGreaterThan(3800)
+    /* `took` has the loop's own last five in it, so ten from the end is twenty short of it */
+    for (let ms = 0; ms < took - 20; ms += 10) await play(10)
+    expect(onSecond()).toBe(true)
+
+    woken.mockClear()
+    await stopped(10, 'interrupted')
+    expect(onSecond()).toBe(true)
+    expect(woken.mock.calls.length).toBeGreaterThanOrEqual(9)
+    expect(woken.mock.calls.length).toBeLessThanOrEqual(11)
+    ctl.abort()
+    await got
+  })
 
   it('can still be stopped while the clock is', async () => {
     const ctl = new AbortController()

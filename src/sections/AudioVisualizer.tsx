@@ -63,6 +63,7 @@ import { bakeSize, bakeSprite, type Sprite } from '../audio/artSprite'
 import { useSharedWindow } from '../party/useSharedWindow'
 import { motionReduced, onMotionChange } from '../ui/motion'
 import { InCanvasWindow } from '../circuit/ui/canvasContext'
+import { handsAreOn, inPane } from '../instrument/keyOwner'
 import { storedNumber } from '../ui/storedNumber'
 import {
   musicName,
@@ -746,7 +747,7 @@ export function AudioVisualizer({
     pushViz,
   ])
   // a canvas window sizes itself; see the note on the wrapper's class below
-  const { inWindow } = useContext(InCanvasWindow)
+  const { inWindow, paneId } = useContext(InCanvasWindow)
   const [micBusy, setMicBusy] = useState(false)
   const [micDenied, setMicDenied] = useState(false)
   // ⚠️ Never restored from storage: a playback-of-your-own-mic setting that came back on by
@@ -973,11 +974,24 @@ export function AudioVisualizer({
    * row, so playing it folded the controls away and back; F sits between two black keys and plays
    * nothing, so a slip between them threw the room into fullscreen in the middle of a phrase. Both
    * are buttons here as well. Asked at the press, because the pop-out outlives the room.
+   *
+   * ⚠️ EXCEPT IN A CANVAS WINDOW OF ITS OWN, WHEN THE HANDS ARE IN IT (28 Dec 2026). The keys being
+   * anywhere on the page used to turn both off, so an Instrument in the next window left H and F
+   * dead here. Its own window is not enough to ask about on its own: the Instrument's letters play
+   * from every window, so playing H over there would fold this one's controls again. So it is the
+   * hands that are asked for (keyOwner.ts), and the room with the keys is the one watching them.
+   *
+   * ⚠️ ONCE A PRESS, NOT ONCE A REPEAT: a letter held in this window is also a long note over there,
+   * and the controls would flap open and shut for as long as it rang.
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (document.querySelector('.inst-keys')) return
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
+      if (
+        document.querySelector('.inst-keys') &&
+        (paneId === null || inPane(paneId, '.inst-keys') || !handsAreOn(e, paneId))
+      )
+        return
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
       if (e.key === 'h' || e.key === 'H') setPanel((v) => !v)
@@ -986,7 +1000,7 @@ export function AudioVisualizer({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [paneId])
 
   /**
    * The controls step out of the way when you stop moving, and come back the moment you do.

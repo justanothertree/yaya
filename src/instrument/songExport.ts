@@ -1,4 +1,4 @@
-import { resumeAudio, sharedCtx } from '../audio/context'
+import { sharedCtx } from '../audio/context'
 import {
   endPassAt,
   loopLength,
@@ -19,6 +19,7 @@ import {
 } from '../audio/mixdown'
 import { roomVisit } from '../audio/roomVisit'
 import { tapAll, untap } from '../audio/stems'
+import { clockWaker } from '../audio/wakeClock'
 import { toWav } from '../audio/wav'
 import { singOneLap } from './singAlong'
 
@@ -105,12 +106,14 @@ const pause = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
  *
  * ⚠️ AND IT ASKS FOR THE CLOCK BACK WHILE IT IS STOPPED (22 Dec 2026). A phone call or a sleeping
  * screen stops it, and nobody presses a key during an export to start it again, so the bar stood
- * still until somebody pressed Stop.
+ * still until somebody pressed Stop. Once a second, not every time round (wakeClock.ts); a cancel
+ * is still looked for every time.
  */
 async function until(c: AudioContext, t: number, tick: () => void, signal?: AbortSignal) {
+  const wake = clockWaker()
   while (c.currentTime < t) {
     if (signal?.aborted) return false
-    if (c.state !== 'running') resumeAudio()
+    wake(c)
     tick()
     await pause(10)
   }

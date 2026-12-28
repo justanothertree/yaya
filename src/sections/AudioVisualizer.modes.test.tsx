@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
@@ -49,6 +50,8 @@ vi.mock('../party/useSharedWindow', () => ({
 }))
 
 const { registerTap } = await import('../audio/audioTap')
+const { InCanvasWindow } = await import('../circuit/ui/canvasContext')
+const { watchHands } = await import('../instrument/keyOwner')
 const { AudioVisualizer } = await import('./AudioVisualizer')
 
 let clips = 0
@@ -379,6 +382,95 @@ describe('H and F', () => {
     expect(full).not.toHaveBeenCalled()
     /* and it does not say it answers to them */
     expect(document.querySelector('[title*="(H)"], [title*="(F)"]')).toBeNull()
+  })
+
+  describe('on the canvas, with the Instrument in the next window', () => {
+    let stop = () => {}
+    /* the room with the keys is the one that watches the hands */
+    beforeEach(() => void (stop = watchHands()))
+    afterEach(() => stop())
+
+    /** the keys in their own window, and the Visualiser wherever `where` puts it */
+    const beside = (where: 'own window' | 'with the keys' | 'popped out') => {
+      const full = vi.fn(async () => {})
+      const viz = <AudioVisualizer embedded={where === 'with the keys'} />
+      const inWindow = (id: string, inside: ReactNode) => (
+        <div data-czid={id} data-testid={id}>
+          <button>{id} button</button>
+          <InCanvasWindow.Provider value={{ inWindow: true, paneId: id }}>
+            {inside}
+          </InCanvasWindow.Provider>
+        </div>
+      )
+      render(
+        <>
+          <div data-testid="empty canvas" />
+          {inWindow(
+            'instrument',
+            <>
+              <div className="inst-keys" />
+              {where === 'with the keys' && viz}
+            </>,
+          )}
+          {where === 'own window' && inWindow('visualizer', viz)}
+          {where === 'popped out' && <div data-testid="visualizer">{viz}</div>}
+        </>,
+      )
+      document.querySelector<HTMLElement>('.viz-stage')!.requestFullscreen = full
+      /** press H then F, and say which of the two did anything */
+      const pressed = () => {
+        const was = shut()
+        full.mockClear()
+        const at = document.activeElement ?? document.body
+        fireEvent.keyDown(at, { key: 'h' })
+        fireEvent.keyDown(at, { key: 'f' })
+        return [shut() !== was, full.mock.calls.length === 1]
+      }
+      return pressed
+    }
+    const press = (id: string) => fireEvent.pointerDown(screen.getByTestId(id))
+
+    it('answer in its own window, and leave a letter played in the other to the keys', () => {
+      const pressed = beside('own window')
+      /* nothing pressed anywhere yet, so a letter is a note */
+      expect(pressed()).toEqual([false, false])
+      press('visualizer')
+      expect(pressed()).toEqual([true, true])
+      press('instrument')
+      expect(pressed()).toEqual([false, false])
+      press('visualizer')
+      expect(pressed()).toEqual([true, true])
+      /* in no window, they go with the focus */
+      press('empty canvas')
+      expect(pressed()).toEqual([false, false])
+      act(() => screen.getByRole('button', { name: 'visualizer button' }).focus())
+      press('empty canvas')
+      expect(pressed()).toEqual([true, true])
+    })
+
+    it('held, answer once: it is a long note as well', () => {
+      const pressed = beside('own window')
+      press('visualizer')
+      const was = shut()
+      const full = document.querySelector<HTMLElement>('.viz-stage')!.requestFullscreen
+      for (const key of ['h', 'f']) {
+        fireEvent.keyDown(document.body, { key })
+        for (let i = 0; i < 4; i++) fireEvent.keyDown(document.body, { key, repeat: true })
+      }
+      expect(shut()).toBe(!was)
+      expect(full).toHaveBeenCalledTimes(1)
+      /* and the next press is a press of its own */
+      expect(pressed()).toEqual([true, true])
+      expect(shut()).toBe(was)
+    })
+
+    it.each(['with the keys', 'popped out'] as const)('are still left alone %s', (where) => {
+      const pressed = beside(where)
+      for (const id of where === 'popped out' ? ['visualizer', 'instrument'] : ['instrument']) {
+        press(id)
+        expect(pressed()).toEqual([false, false])
+      }
+    })
   })
 })
 

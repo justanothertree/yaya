@@ -140,8 +140,8 @@ export function PartPanel({
       <div className="inst-part-pane">
         {tab === 'notes' && (
           <>
-            {/* ⚠️ `.inst-roll-host` STAYS ON IT: the room's Ctrl+Z asks for that class to know the
-                editor has the key — see InstrumentRoom's keyboard handler */}
+            {/* ⚠️ `.inst-roll-host` STAYS ON IT: the room's Ctrl+Z asks for that class, in its own
+                window, to know the editor has the key — see InstrumentRoom's keyboard handler */}
             <div className="inst-roll-host">
               <PianoRoll
                 layer={l}

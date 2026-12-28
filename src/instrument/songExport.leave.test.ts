@@ -113,3 +113,39 @@ it('an export whose clock stops asks for it back, and stops asking once it runs'
   await pass(0.2)
   expect(await got).toBeNull()
 })
+
+describe('an export whose clock stays stopped', () => {
+  beforeEach(() => void (fake.ctx.state = 'interrupted'))
+  afterEach(() => void (fake.ctx.state = 'running'))
+
+  it('asks for it at once, then once a second', async () => {
+    const ctl = new AbortController()
+    fake.ctx.state = 'running'
+    const got = exportSong(undefined, ctl.signal)
+    await pass(0.5)
+    woken.mockClear()
+    fake.ctx.state = 'interrupted'
+    await vi.advanceTimersByTimeAsync(20)
+    expect(woken).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(woken.mock.calls.length).toBeGreaterThanOrEqual(10)
+    expect(woken.mock.calls.length).toBeLessThanOrEqual(11)
+    ctl.abort()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(await got).toBeNull()
+  })
+
+  it('is cancelled straight away, not at the next ask', async () => {
+    const ctl = new AbortController()
+    let over = false
+    const got = exportSong(undefined, ctl.signal).then((x) => ((over = true), x))
+    await vi.advanceTimersByTimeAsync(1300)
+    expect(over).toBe(false)
+    woken.mockClear()
+    ctl.abort()
+    await vi.advanceTimersByTimeAsync(20)
+    expect(over).toBe(true)
+    expect(woken).not.toHaveBeenCalled()
+    expect(await got).toBeNull()
+  })
+})
