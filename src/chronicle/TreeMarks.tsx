@@ -7,7 +7,7 @@ import type { Season } from './vitality'
  * screen reader is given, so they are hidden from it here rather than said twice.
  *
  * ⚠️ A SEASON IS A SHAPE FIRST AND A COLOUR SECOND, by the picture's own rule (canopy leaves, and
- * OPEN-DECISIONS §47a: summer is whatever the theme's accent is, red included). Three leaves, one,
+ * OPEN-DECISIONS §73a: summer is whatever the theme's accent is, red included). Three leaves, one,
  * one half gone, and one that is only its outline are four things in black and white as well. The
  * colour is `currentColor`, set by treePanel.css, which is also what lets a high-contrast theme put
  * its own in.

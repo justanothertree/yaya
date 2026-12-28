@@ -10,7 +10,7 @@
 
 /* ── the small drawings (TreeMarks.tsx) ──────────────────────────────────────────────────────────
  *
- * ⚠️ THE SEASONS ARE MIXED THE WAY THE PICTURE MIXES THEM (tree.css on #604, OPEN-DECISIONS §47a and
+ * ⚠️ THE SEASONS ARE MIXED THE WAY THE PICTURE MIXES THEM (tree.css on #604, OPEN-DECISIONS §73a and
  * §48e), so a branch is one colour in the tree and beside its name. Everything is `currentColor`,
  * so a drawing is recoloured by its `color` alone. A high-contrast theme does not do that by
  * itself: it leaves an <svg>'s colour as the page set it, so it is named at the end of this part.
