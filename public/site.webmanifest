@@ -1,6 +1,8 @@
 {
   "name": "Evan Cook — tools and toys",
   "short_name": "evancook.dev",
+  "description": "Tools and toys I build for my friends and family: a workout league, film ratings, a paint studio, a synth, minions you draw, and a lab of toys. Most of it works without an account.",
+  "lang": "en",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0b0f19",
