@@ -101,9 +101,29 @@ export type AudioHealth = {
   reductionWorst: number
   /** the worst thing seen since the strip started, not just in the last second */
   worst: 'clean' | 'DROPOUTS' | 'CLIPPING' | 'LIMITING'
+  /** the limiter is leaning on the mix as it is NOW, or was a few seconds ago — see SQUASH_FOR_MS */
+  squashed: boolean
+}
+
+/** this much reduction is being leant on; -1dB is nothing and happens on any loud chord */
+export const SQUASH_DB = -3
+/**
+ * How long one squash is worth mentioning.
+ *
+ * ⚠️ THE ADVICE IS TO PULL A PART DOWN, SO PULLING ONE DOWN HAS TO END IT. The sentence was shown
+ * from `worst`, which only ever climbs, so it stayed for the rest of the visit whatever the faders
+ * did, and came back with the room when nothing was playing at all. Long enough that a song with
+ * one loud place in its loop does not blink it on and off.
+ */
+export const SQUASH_FOR_MS = 8000
+
+export function stillSquashed(at: number | null, now: number): boolean {
+  return at !== null && now - at < SQUASH_FOR_MS
 }
 
 let reductionWorst = 0
+/** when the limiter last pulled SQUASH_DB or more, or null if it has not */
+let squashedAt: number | null = null
 /**
  * ⚠️ SAMPLED FAST, NOT ONCE A SECOND. readHealth is polled at 1Hz, so it saw the limiter at one
  * instant per second and missed everything between — and limiting on a note lasts tens of
@@ -246,6 +266,17 @@ export function healthOn(): boolean {
 
 /** the start in flight, so a second caller waits on it rather than starting another */
 let starting: Promise<boolean> | null = null
+/** somebody has the strip open; a start that finishes after they left must not build anything */
+let wanted = false
+/**
+ * The context the worklet has been loaded into.
+ *
+ * ⚠️ ONCE PER CONTEXT, NOT ONCE PER VISIT. The context is the whole site's and outlives the room
+ * (context.ts), and a name can be registered in it once. Every visit after the first loaded the
+ * module again from a new blob, its `registerProcessor` threw inside the worklet, and the console
+ * got a bare "Uncaught" pointing at a blob: address.
+ */
+let loadedInto: AudioContext | null = null
 
 /**
  * Start measuring. Safe to call twice, at once as well as one after the other; does nothing
@@ -258,20 +289,33 @@ let starting: Promise<boolean> | null = null
  * twice is enough to cause it. A second caller now waits on the first.
  */
 export function startHealth(): Promise<boolean> {
-  if (node || !healthOn()) return Promise.resolve(!!node)
+  if (!healthOn()) return Promise.resolve(!!node)
+  wanted = true
+  if (node) return Promise.resolve(true)
   starting ??= begin().finally(() => {
     starting = null
   })
-  return starting
+  /* a start that was stopped as soon as it had built is no meter for whoever asked after that */
+  return starting.then((ok) => (ok && wanted && !node ? startHealth() : !!node))
 }
 
 async function begin(): Promise<boolean> {
   try {
     /* inside the try: where there is no Web Audio, building the context is what throws */
     const ctx = sharedCtx()
-    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }))
-    await ctx.audioWorklet.addModule(url)
-    URL.revokeObjectURL(url)
+    if (loadedInto !== ctx) {
+      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }))
+      try {
+        await ctx.audioWorklet.addModule(url)
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+      loadedInto = ctx
+    }
+    /* left while it was loading: a meter built now would run its timer for the rest of the visit */
+    if (!wanted) return false
+    /* the totals are "since the strip started", and this is it starting */
+    resetHealth()
     node = new AudioWorkletNode(ctx, 'audio-health')
     /**
      * ⚠️ Connected to the destination through a SILENT gain, because a node whose output reaches
@@ -289,6 +333,10 @@ async function begin(): Promise<boolean> {
      * "squash -16.5dB" beside "in 0.341", which cannot both be true: the threshold is 0.708, so
      * an input peaking at 0.341 causes no reduction at all. The number was the compressor waking
      * up, and it made a working meter look broken and a broken one look meaningful.
+     *
+     * ⚠️ AND THIS SECOND IS THE STRIP'S, NOT THE COMPRESSOR'S, so it never covered the case it was
+     * written for: the synth makes its limiter at the first note, which is later than that. The
+     * limiter's own first second is left out where the figure is read, in `limiterReduction`.
      */
     const armedAt = performance.now() + 1000
     fastTimer = window.setInterval(() => {
@@ -314,6 +362,7 @@ async function begin(): Promise<boolean> {
       if (performance.now() < armedAt) return
       const r = limiterReduction()
       if (p > 0.02 && r < reductionWorst) reductionWorst = r
+      if (p > 0.02 && r <= SQUASH_DB) squashedAt = performance.now()
     }, SCAN_EVERY_MS)
     node.port.onmessage = (e: MessageEvent) => {
       const d = e.data as { n: number; elapsed: number; gaps: number }
@@ -335,6 +384,7 @@ export function resetHealth() {
   clippedTotal = 0
   peakMax = 0
   reductionWorst = 0
+  squashedAt = null
   driftWorst = 0
   preMax = 0
   baseWall = 0
@@ -342,6 +392,7 @@ export function resetHealth() {
 }
 
 export function stopHealth() {
+  wanted = false
   if (fastTimer) {
     window.clearInterval(fastTimer)
     fastTimer = 0
@@ -403,7 +454,10 @@ export function readHealth(): AudioHealth | null {
     baseAudio = audio
   } else {
     const behind = wall - baseWall - (audio - baseAudio) * 1000
-    if (behind > DRIFT_FLOOR_MS && behind > driftWorst) driftWorst = behind
+    /* ⚠️ a window left open for longer than a window says nothing: a sleeping laptop stops one
+       clock and not the other, a hidden tab reads once a minute, and both came back as DROPOUTS */
+    const stale = wall - baseWall > DRIFT_WINDOW_MS * 3
+    if (!stale && behind > DRIFT_FLOOR_MS && behind > driftWorst) driftWorst = behind
     if (wall - baseWall > DRIFT_WINDOW_MS) {
       baseWall = wall
       baseAudio = audio
@@ -446,9 +500,10 @@ export function readHealth(): AudioHealth | null {
              honest; shouting DROPOUTS at it is not. */
           driftWorst > 40
           ? 'DROPOUTS'
-          : reductionWorst <= -3
+          : reductionWorst <= SQUASH_DB
             ? 'LIMITING'
             : 'clean',
+    squashed: stillSquashed(squashedAt, wall),
   }
   node?.port.postMessage('read')
   peak = 0

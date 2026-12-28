@@ -153,13 +153,25 @@ function useBeside(enabled: boolean) {
     }
     fit()
     window.addEventListener('resize', fit)
-    /* the visuals shown or hidden changes which of the two this is */
+    /**
+     * The visuals shown or hidden changes which of the two this is.
+     *
+     * ⚠️ ON THE NEXT FRAME, NEVER IN THE OBSERVER'S OWN CALLBACK. `fit` moves the page's padding,
+     * which resizes the visuals being watched, and a box that changes size while its own change is
+     * being delivered is "ResizeObserver loop completed with undelivered notifications" in the
+     * console. A frame later the page has settled, the same fit gives the same answer, and it ends.
+     */
     const theatre = document.querySelector('.inst-theatre')
-    const ro = new ResizeObserver(fit)
+    let frame = 0
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fit)
+    })
     if (theatre) ro.observe(theatre)
     return () => {
       window.removeEventListener('resize', fit)
       ro.disconnect()
+      cancelAnimationFrame(frame)
       root.style.removeProperty('--inst-panel-w')
       if (main) main.style.paddingRight = ''
     }

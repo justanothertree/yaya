@@ -94,6 +94,9 @@ export function AudioHealthStrip() {
    */
   if (!bad && !lab) return null
   const onlyLoud = !lab && h.worst === 'LIMITING'
+  /* ⚠️ `squashed` AND NOT `worst`, which is latched: this is advice about the mix, so it goes once
+     the mix has been turned down, or has stopped */
+  if (onlyLoud && !h.squashed) return null
   if (onlyLoud)
     return (
       <p className="muted inst-health-soft">
