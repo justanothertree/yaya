@@ -2453,9 +2453,9 @@ fails on a null player. Measured read-only in production on 21 Dec: under `searc
 `'Abc'::extensions.citext = 'abc'::extensions.citext` is false. The client then fell through to
 its copy on this device and told the run as saved.
 
-### 36a. Apply the name-in-any-case draft — ⏸ needs Evan's yes
+### 36a. Apply the name-in-any-case draft — ✅ applied 27 Dec 2026
 
-`docs/2026-12-21-a-name-in-any-case.DRAFT.sql` names the operator's schema in `submit_score`'s two
+`docs/applied/2026-12-21-a-name-in-any-case.DRAFT.sql` names the operator's schema in `submit_score`'s two
 lookups, refuses cleanly if a run still has no player, and fixes `rename_my_handle` the same way.
 **That one is worse than Snake: it casts to `citext` under `search_path = public, pg_temp`, where
 the type cannot be found, so every handle rename raises `type "citext" does not exist`.** Measured
@@ -2464,10 +2464,13 @@ functions (red), the draft (green), three wrong versions of the draft (each red 
 reason) and the rollback (both functions back byte for byte), in its throwaway database.
 
 The draft edits the live text and refuses if the text is not what it expects, so it cannot
-half-apply over a function that has moved on. Until it is applied, the game now says "Score not
+half-apply over a function that has moved on. Until it was applied, the game said "Score not
 saved — the board refused it." for this case instead of "Score saved!".
 
-**The ask:** apply it (recommended).
+✅ **APPLIED to production, 27 Dec 2026 at 6:37 PM EST**, as `a_name_in_any_case` (version
+20261227233733), with Evan's yes that day. Both functions came out as computed beforehand, with the
+same owner, grants and search path, and no player or score moved. A name in another case now posts
+to the same player, and a handle can be renamed again.
 
 ### 36b. Other functions with the same shape — none found
 
@@ -2727,6 +2730,8 @@ Defaults taken, each easy to change:
   `chronicle_activities_colour_check`) would close it at the source and protect any other client.
   That is a migration, so it waits for a yes. Before writing one, count the rows that would fail
   it: `select count(*) from circuit_people where color !~* '^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$'`.
+  **Later on 22 Dec: the CHECK is drafted and the count is 0 of 11. See §62; it was applied on 27
+  Dec, after a yes.**
 - **42b. There is no Content-Security-Policy.** Neither index.html nor `public/` sets one, which
   is why a stored `url()` could reach another origin at all. An `img-src` and `style-src` policy
   would be a second lock on this whole class. It can break things that work today (picture hosts,
@@ -2744,10 +2749,31 @@ Defaults taken, each easy to change:
   Circuit is mounted on every page, and Ctrl+Z in Paint was also reverting the last workout
   logged. It now listens only while the Circuit is the page, and on its own canvas it leaves a
   key that comes from another room's window (or from nowhere just after a press in one).
-  **What is left:** Paint and the Instrument still take every Ctrl+Z they hear. After a press
-  inside a Circuit window with Paint pinned beside it, the Circuit undoes and Paint may undo a
-  stroke as well. Closing that needs their listeners to ask the same question; Paint's is one
-  small change and the Instrument was out of scope.
+  **Paint's side is done (23 Dec 2026, on `fix/paint-undo-ownership`).** In a canvas window
+  Paint now acts on a key only when it comes from inside its own window, or from nowhere in
+  particular while its window is the last one pressed or focused. That covers Paint's own keys
+  (Ctrl+Z, Ctrl+Shift+Z, Escape, Delete, Backspace, Ctrl+C/X/V/A), the Try field's keys (W A S D,
+  the arrows, F, G, 1 2 3) and the morph studio's Escape. As a page of its own nothing changed.
+  Driven in the pane with Paint beside the Log: Ctrl+Z after a press in the Log left the stroke;
+  after a press on Paint's title bar it took the stroke; after a press on the bare canvas it took
+  the stroke.
+  Defaults taken, each a small change:
+  - Dragging the bare canvas does not take the keys away from Paint. After a press like that,
+    Paint leaves a key another room already answered, so the two do not both undo.
+  - A key pressed with the focus on a control outside every window (Tile, Fit all, a nav link)
+    is not Paint's.
+  - Paint still acts on keys while its window is minimised, until a press in another window.
+
+  **What is left:**
+  - The Instrument still takes every Ctrl+Z it hears. It was out of scope both times.
+  - The Try field has no typing guard: with it open, W A S D, F, G and 1 2 3 typed into a field
+    inside Paint's own window, or into any field when Paint is a page of its own, do not arrive.
+  - After dragging the bare canvas on the Circuit's own page, which of Paint and the Circuit
+    takes the next Ctrl+Z depends on which listener runs first. Making it follow the last window
+    used needs the Circuit to remember that too.
+  - Not checked on a touch screen: a finger stroke may leave the focus on a button in another
+    window, and the next key then goes to that window.
+
 - **42f. Typing a number in the Log and changing day within 600ms saves it to the day it was
   typed on.** Before, it was saved to the new day, or dropped. The same save now also runs when
   you leave the Log within 600ms of typing.
@@ -3479,6 +3505,173 @@ except where one of them says so:
   with the rules above, because the pill was never in the bar there.
 - On a short phone the Appearance dialog opens with its top behind the bar, and nearly half of its
   Close button with it (320 by 454).
+
+---
+
+## 62. A person's colour, checked by the table: applied (22 to 27 Dec 2026)
+
+This is the CHECK that 42a said was missing. **It was applied to production on 27 Dec 2026** as
+`a_colour_is_a_hex_colour` (version 20261227235711). The draft is
+`docs/applied/2026-12-22-a-colour-is-a-hex-colour.DRAFT.sql`; the way back is
+`docs/2026-12-22-a-colour-is-a-hex-colour.ROLLBACK.sql`.
+
+- **The rule.** `circuit_people.color` is either empty or `#` followed by 3, 4, 6 or 8 hex
+  digits. That is exactly what the client's `safeColor` lets through.
+- **Nothing stored today breaks it.** Counted on production on 22 Dec with a SELECT: there are
+  11 people, every one has a colour, and all 11 are `#rrggbb`. It was the same on 27 Dec, just
+  before the rule went on.
+- **One list, two askers.** `supabase/tests/hex-colour-cases.json` holds 29 strings, each marked
+  kept or refused. The `db guards` job puts every one to the table, as the owner's own update;
+  vitest puts the same file to `safeColor`. If the two rules ever part, one of them goes red.
+  The job also runs the test against today's table (it must fail), against four wrong rules (each
+  must fail), and checks that the way back leaves the table's rules as they were.
+- **The signed-out Circuit board had the same hole, and that is fixed in this PR.** #594 checked
+  the colour where a member's board loads. The board a signed-out visitor sees comes from a
+  different call and drew the colour unchecked. It now goes through `safeColor` as well. That
+  part is client code and goes live when the PR merges; it needs no migration.
+
+### 62a. Apply the draft — ✅ applied 27 Dec 2026 at 6:57 PM EST
+
+One `alter table … add constraint` on a table of 11 rows, with Evan's yes that day. The two client
+checks are no longer the only lock: a value that is not a hex colour is refused whoever sends it.
+
+### 62b. Three, four, six or eight digits, not six only — default taken
+
+`chronicle_activities_colour_check` allows six digits only. The Circuit cannot use that rule: a
+person with no colour is drawn in `#888`, and the client sends that grey back as their colour on
+every edit of their grid, so a six-digit rule would refuse those saves. The other way to get to
+six digits is to change the client's grey to `#888888` first and tighten the CHECK afterwards.
+
+### 62c. Two old pairs of section numbers in this file — left alone
+
+There are two sections numbered 9 and two numbered 14, both from before November. Everything
+from 35 on is in order with no repeats. Renumbering the old ones would move every later number,
+and code comments and PRs cite those numbers. Say if you want the second of each pair renamed
+(9b, 14b), which moves nothing else.
+
+---
+
+## 57. A new review or a new pool, saved by somebody who is not an admin (25 Dec 2026)
+
+Josh could not add a review: it appeared and vanished. The database was refusing it, for everybody
+except you. It happened once before, in September. That fix was undone on 3 November by a change to
+the same rule for another reason, and it kept working for you, so nothing showed.
+
+Both halves are done: the app's in #612, and the database's on 27 Dec 2026.
+
+### 57a. The app stops asking the question that was refused — default taken
+
+A new review is now sent as "add this" and no longer as "add this, or change it if it is there". The
+database only refused the second kind. That half was enough to fix it for Josh by itself, with no
+change to the database.
+
+### 57b. The rule in the database — ✅ applied 27 Dec 2026 at 6:57 PM EST
+
+The rule itself was still written in the way that refuses. The corrected one was tested in a
+throwaway database, with a way back, and is on production as `new_reviews_and_pools_can_be_saved`
+(version 20261227235735), with Evan's yes that day. Nobody sees anything they could not see before:
+three people were asked about every review, before and after, in the throwaway database. It covers
+anybody whose tab is still running the old version, and anything built later that saves the other
+way. The draft is `docs/applied/2026-12-25-new-reviews-and-pools-can-be-saved.DRAFT.sql`.
+
+### 57c. Pools had the same fault — default taken
+
+You asked about reviews. Making a new pool from the same page is refused in the same way, for the
+same reason, so both halves of this cover pools too. Say so if you want the pools half left out.
+
+---
+
+## 63. Numbers typed quickly into the Circuit log (25 Dec 2026)
+
+On `fix/circuit-rapid-entry`. Typing one number after another into your own day could answer "Not
+saved: that day changed while you were typing", with nobody else there. Each save was compared with
+this device's copy of the server, and that copy was out of date for about a second after the save
+before it. The same comparison, of a whole day where one number had been typed, was also behind
+wrong writes in undo, in Clear and on imported days. Now a save is only the numbers typed.
+
+**Nothing here changes the database, and nothing needs applying.** Each choice below has a default
+already built.
+
+### 63a. An imported total and typed numbers on the same day: decided 25 Dec, they add up
+
+Some old days hold one imported total and no exercises. For somebody with an account, typing a
+number on such a day used to say "Entering values below will replace it", and it never did: the
+server's function has no way to take the total off. The page now says what happens: "Numbers typed
+below are added to it." The total goes only when Clear leaves the day empty. Evan: keep adding to
+the imported total, with no change to the database. For a person nobody has claimed, typing still
+replaces it, as before.
+
+### 63b. Clear is refused when the day holds something you were not shown: default taken
+
+Clear deletes the day's row, and its photograph, comments and reactions go with it. It is now asked
+of the server in one step: the row goes only if it holds nothing but the numbers that were on your
+screen, and no photograph. Otherwise nothing is deleted, you are told the day changed, and you see
+what it holds. The other choice is to clear whatever is there, which is how another device's number
+could go with nothing said.
+
+### 63c. Undo moves one cell, not the day: default taken
+
+Undo and redo put back the cell that edit moved and leave the rest of the day alone. If somebody has
+changed that same cell since, nothing is written, the page says "Not undone — that day has changed
+since", and the step is dropped. The other choice is to write the old number over the new one.
+
+### 63d. Fifteen seconds without an answer is a failed save: default taken
+
+The day's next save waits for the one before it, so one that is never answered would hold up every
+number typed after it. After 15 seconds it fails with "Not saved — check your connection" and the
+next has its turn. Another day, or another person, never waits.
+
+### 63e. Numbers for an exercise taken off the sheet are kept: default taken
+
+Such a number has no box on the page, so nothing you type or Clear could have meant it. It used to
+make every later save on that day fail, or go with a Clear. It stays on the day, unseen.
+
+### 63f. What was not checked
+
+- **The conditional delete has not run against the live server.** How the filters are sent comes from
+  reading the client library. If the server refused them, Clear would fail with a message and delete
+  nothing. The first thing to try live: type two numbers half a second apart, clear the day, undo.
+- Two real devices, and an imported day, were not tried by hand. Both rest on tests with a stand-in
+  server. The preview has no imported day and no second device.
+- Two admins saving the same unclaimed person's day within a second of each other is still last write
+  wins. Those days are saved as whole rows.
+- The preview's own stand-in for the server (`pvCellSet` in `src/dev/chroniclePreview.ts`) subtracts
+  decimals less exactly than the server does, so the preview can refuse a decimal the live site
+  takes. That file is shared with Chronicle and was left alone.
+- Firefox, Safari and a real phone.
+
+---
+
+## 47. Snake: Space, the board, and what the page is told (24 Dec 2026)
+
+On `fix/snake-space-scroll`. From the 22 Dec playtest: pressing Space pushed the top of the board
+off the screen. Seen again in the Browser pane in a short window (1280×620), and gone after the
+fix. Not checked in Firefox, Safari, on a real phone, or in a live multiplayer round.
+
+It was not Space scrolling the page. When the board takes the keyboard, the browser scrolls it
+into view by its nearest edge and does not know the menu bar covers the top. The game decides the
+scroll itself now.
+
+The other report, "Debug refreshed" over the menu bar, was already fixed on main after the build
+that was tested. A test holds it in place now.
+
+### 47a. When the board does not fit, its bottom is cut — default taken
+
+The score row goes right under the menu bar and the bottom of the board is off the screen. The
+other choice is to shrink the board to the window. When it does fit, the page moves only as far as
+it has to, or not at all.
+
+### 47b. A click on the board can move the page once — default taken
+
+Only on the click that gives the board the keys, and by the same rule. Clicks after that never
+move the page. Before, that first click could hide the score row.
+
+### 47c. Left as they were
+
+- Space still scrolls the page when the board does not have the keys. That is what Space does on
+  any page.
+- Pressing Tab until the board is selected still uses the browser's own scroll, so in a short
+  window it can still hide the score row.
 
 ---
 
