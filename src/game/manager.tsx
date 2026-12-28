@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Filter } from 'bad-words'
 import './game.css'
 import { moveTab } from '../ui/tabStrip'
+import { motionReduced } from '../ui/motion'
 import { GameEngine } from './engine'
 import { GameRenderer } from './renderer'
 import { NetClient } from './net'
@@ -33,6 +34,10 @@ import { autoPlayerName } from './playerId'
 import { getSupabaseClient } from '../finance/client'
 import { SpectatorView } from './SpectatorView'
 import { drainFor, hungerLabel, stageFor, type HungerState } from './hunger'
+import { boardScrollTarget, pxOr } from './boardScroll'
+import { readGameKey, STEP, WIRE_KEY } from './keys'
+import { ControlsHint } from './ControlsHint'
+import { SnakeToast } from './SnakeToast'
 
 /** The panel beside the board. Room is the lobby; Players is who's here and how they're doing. */
 type SideTab = 'players' | 'settings' | 'room'
@@ -710,43 +715,48 @@ export function GameManager({
     return ROOM_WORDS[Math.floor(Math.random() * ROOM_WORDS.length)]
   }, [ROOM_WORDS])
 
-  // Focus game and scroll so canvas + previews are visible
-  const focusCanvasAndScrollPreviews = useCallback(() => {
+  /**
+   * Give the board the keyboard, and keep it on screen.
+   *
+   * ⚠️ `preventScroll`, THEN OUR OWN SCROLL. A bare `focus()` lets the browser bring the board
+   * into view by its nearest edge, and the browser does not know the nav covers the top of the
+   * window: boardScroll.ts has what that did in a short one. Every place the game takes focus
+   * for itself goes through here or passes `preventScroll`. `withPreviews` also asks for the
+   * versus previews card, as Ready and the start of a round always have.
+   */
+  const focusBoard = useCallback((withPreviews = false) => {
+    const canvas = canvasRef.current
+    if (!canvas) return
     try {
-      canvasRef.current?.focus()
-      capturedRef.current = true
-      setCaptured(true)
-      onControlChange?.(true)
-    } catch {
-      /* noop */
-    }
-    try {
-      const wrap = wrapRef.current
-      const prev = previewsRef.current
-      const statusEl =
-        statusRef.current || (document.querySelector('.snake-status') as HTMLElement | null)
-      if (!wrap || !prev) return
-      const rectCanvas = wrap.getBoundingClientRect()
-      const rectPrev = prev.getBoundingClientRect()
-      const rectStatus = statusEl ? statusEl.getBoundingClientRect() : null
-      const canvasTopAbs = window.pageYOffset + rectCanvas.top
-      const previewsTopAbs = window.pageYOffset + rectPrev.top
-      const statusTopAbs = rectStatus ? window.pageYOffset + rectStatus.top : canvasTopAbs
-      // current scroll position not needed with centered targeting
-      // Center the canvas vertically, so status sits above and previews fit below
-      const canvasCenterDesiredTop = canvasTopAbs - (window.innerHeight / 2 - rectCanvas.height / 2)
-      // Keep previews visible near the bottom edge, and status just above the top edge
-      const previewsLowerBound = previewsTopAbs - (window.innerHeight - 150)
-      const statusUpperBound = statusTopAbs - 8
-      const target = Math.min(
-        Math.max(canvasCenterDesiredTop, previewsLowerBound),
-        statusUpperBound,
-      )
-      window.scrollTo({ top: Math.max(0, target), behavior: 'smooth' })
+      canvas.focus({ preventScroll: true })
+      const board = canvas.getBoundingClientRect()
+      const status = statusRef.current?.getBoundingClientRect()
+      const previews = withPreviews ? previewsRef.current?.getBoundingClientRect() : undefined
+      const root = getComputedStyle(document.documentElement)
+      const top = boardScrollTarget({
+        scrollY: window.scrollY,
+        viewportH: window.innerHeight,
+        navH: pxOr(root.getPropertyValue('--nav-h'), 54),
+        bottomH: pxOr(root.getPropertyValue('--mnav-h'), 0),
+        statusTop: status ? status.top : board.top,
+        boardTop: board.top,
+        boardH: board.height,
+        previewsTop: previews ? previews.top : null,
+      })
+      /* a glide is motion, so not for somebody who asked for less of it (ui/motion.ts) */
+      if (top !== null) window.scrollTo({ top, behavior: motionReduced() ? 'auto' : 'smooth' })
     } catch {
       /* ignore */
     }
-  }, [onControlChange])
+  }, [])
+
+  // Focus game and scroll so canvas + previews are visible
+  const focusCanvasAndScrollPreviews = useCallback(() => {
+    focusBoard(true)
+    capturedRef.current = true
+    setCaptured(true)
+    onControlChange?.(true)
+  }, [focusBoard, onControlChange])
 
   // Register a player finishing the round; when all done, host awards trophies
   const tryFinalizeRound = useCallback(() => {
@@ -1012,7 +1022,8 @@ export function GameManager({
   // Focus canvas on mount when requested; inform parent that controls are captured
   useEffect(() => {
     if (autoFocus) {
-      canvasRef.current?.focus?.()
+      /* arriving does not move the page: the effect that reads the hash wants it at the top */
+      canvasRef.current?.focus?.({ preventScroll: true })
       capturedRef.current = true
       onControlChange?.(true)
       return () => {
@@ -1437,27 +1448,20 @@ export function GameManager({
           e.preventDefault()
           canvasRef.current?.blur()
           capturedRef.current = false
+          /* said here as well as in onBlur: a blur that fires no event (the board was never the
+             focused element) would leave the hint saying the keys are still taken */
+          setCaptured(false)
           onControlChange?.(false)
         }
         return
       }
-      const isArrow =
-        key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight'
-      const isWASD =
-        key === 'w' ||
-        key === 'W' ||
-        key === 'a' ||
-        key === 'A' ||
-        key === 's' ||
-        key === 'S' ||
-        key === 'd' ||
-        key === 'D'
-      const isSpace = key === ' '
-      if (!(isArrow || isWASD || isSpace)) return
+      /* which game key this is, if any: keys.ts, where every one of them is tested */
+      const what = readGameKey(e)
+      if (!what) return
       // Only handle keys when game has focus/captured
       if (!capturedRef.current) return
       e.preventDefault()
-      if (isSpace) {
+      if (what === 'pause') {
         // No manual pause/play in versus mode
         if (mode === 'versus') return
         if (!alive) doRestart()
@@ -1467,12 +1471,8 @@ export function GameManager({
       if (paused) return
       const eng = engineRef.current
       if (!eng) return
-      let next: Point | null = null
-      if (key === 'ArrowUp' || key === 'w' || key === 'W') next = { x: 0, y: -1 }
-      if (key === 'ArrowDown' || key === 's' || key === 'S') next = { x: 0, y: 1 }
-      if (key === 'ArrowLeft' || key === 'a' || key === 'A') next = { x: -1, y: 0 }
-      if (key === 'ArrowRight' || key === 'd' || key === 'D') next = { x: 1, y: 0 }
-      if (!next) return
+      /* a copy: the buffer's steps are handed on to the engine, and the table is shared */
+      const next: Point = { ...STEP[what] }
       const buf = dirBufferRef.current
       const baseDir = currentDirRef.current || eng.snapshot().dir
       const last = buf.length > 0 ? buf[buf.length - 1] : baseDir
@@ -1481,16 +1481,7 @@ export function GameManager({
       if (buf.length >= MAX_DIR_BUFFER) return
       buf.push(next)
       if (mode === 'versus' && netRef.current) {
-        const k = key
-        const norm: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' =
-          k === 'ArrowUp' || k === 'w' || k === 'W'
-            ? 'ArrowUp'
-            : k === 'ArrowDown' || k === 's' || k === 'S'
-              ? 'ArrowDown'
-              : k === 'ArrowLeft' || k === 'a' || k === 'A'
-                ? 'ArrowLeft'
-                : 'ArrowRight'
-        netRef.current.send({ type: 'input', key: norm })
+        netRef.current.send({ type: 'input', key: WIRE_KEY[what] })
       }
     }
     canvas.addEventListener('pointerdown', onDown)
@@ -2416,8 +2407,8 @@ export function GameManager({
             for (const [pid, info] of Object.entries(map)) next[pid] = { ...info, ready: false }
             return next
           })
-          // capture focus on start
-          canvasRef.current?.focus()
+          // capture focus on start (the scroll was decided above; a bare focus() would redo it)
+          canvasRef.current?.focus({ preventScroll: true })
           capturedRef.current = true
           setCaptured(true)
           onControlChange?.(true)
@@ -2772,40 +2763,8 @@ export function GameManager({
           </div>
         </div>
       )}
-      {/* Live region stays mounted; only the card inside comes and goes. Assistive tech watches
-          an EXISTING region for changes — one that appears already-populated is usually missed,
-          which is what would have happened here. These messages are worth hearing: "Score
-          saved!", every "Score not saved", and both "continuing solo" warnings. */}
-      {createPortal(
-        <div
-          role="status"
-          aria-live="polite"
-          /* ⚠️ BELOW THE NAV, NOT AT THE WINDOW'S CORNER. It sat at top 12 / right 12, which is
-             where the nav keeps the bell and the account menu, and covered them for as long as it
-             was up — five seconds for anything that is not a save. `--nav-h` is kept exact by
-             App. ⚠️ AND UNDER WHAT THE NAV OPENS: the bell's panel and the account menu are drawn
-             inside the nav's z-index 100, at this same height on a phone, so the toast sits at
-             99 and anything opened from the nav covers it rather than the other way round.
-             Portalled to the body because the games card lifts on hover with a transform, and a
-             transformed ancestor makes `fixed` mean "fixed to the card" (found in review). */
-          style={{
-            position: 'fixed',
-            top: 'calc(var(--nav-h, 54px) + 8px)',
-            right: 12,
-            zIndex: 99,
-            pointerEvents: 'none',
-          }}
-        >
-          {toast && (
-            <div className="card" style={{ padding: '6px 10px' }}>
-              <div className="muted" style={{ fontWeight: 600 }}>
-                {toast}
-              </div>
-            </div>
-          )}
-        </div>,
-        document.body,
-      )}
+      {/* Always mounted, portalled to the body, under the nav: SnakeToast.tsx has why. */}
+      <SnakeToast toast={toast} />
       {/* You came here from someone's profile to beat their score. Stays up while it stands, so
           the number you're chasing is on screen rather than remembered. */}
       {beatTarget && !beatWon && (
@@ -3386,7 +3345,7 @@ export function GameManager({
                 pushChat(playerName.trim() || 'You', text, true)
                 setChatDraft('')
                 // Hand control back to the game: Enter, type, Enter, still playing.
-                canvasRef.current?.focus()
+                focusBoard()
               }}
             >
               <input
@@ -3406,7 +3365,7 @@ export function GameManager({
                     // <body> — so Escape got you out of chat but not back into the game.
                     e.stopPropagation()
                     setChatDraft('')
-                    canvasRef.current?.focus()
+                    focusBoard()
                   }
                 }}
                 maxLength={300}
@@ -3567,18 +3526,12 @@ export function GameManager({
                   onPointerDown={() => {
                     // focus on first interaction, capture controls
                     userInitiatedFocusRef.current = true
-                    canvasRef.current?.focus()
+                    /* only when the board is TAKING the keys: a press on one that already has
+                       them must not move a page the player has scrolled to suit themselves */
+                    if (document.activeElement !== canvasRef.current) focusBoard()
                   }}
                 />
-                {!isCoarseRef.current && (
-                  <div
-                    className="snake-hint"
-                    aria-live="polite"
-                    data-show={hintVisible || undefined}
-                  >
-                    Game controls active — Esc to release
-                  </div>
-                )}
+                {!isCoarseRef.current && <ControlsHint captured={captured} show={hintVisible} />}
                 {/* Joystick removed; swipe and keys remain */}
               </div>
               {/* Opponent canvas removed for now; previews serve as spectator UI */}

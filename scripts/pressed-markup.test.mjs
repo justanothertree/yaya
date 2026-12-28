@@ -1095,7 +1095,9 @@ describe('a label that names a state, decided one button at a time', () => {
     {
       file: 'src/sections/PaintRoom.tsx',
       name: '🐾 Make a minion',
-      expanded: '!!petStep',
+      /* `guideUp` is the guide or the question it asks first over a drawing (22 Dec 2026): both
+         stand where the button opens them, and it was `!!petStep` while there was only the guide */
+      expanded: 'guideUp',
       why: 'it opens the minion guide and closes it again, leaving the drawing as it is',
     },
     {
