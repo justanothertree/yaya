@@ -52,6 +52,7 @@ import {
   pvDayNotes,
   pvNoteEdit,
 } from '../dev/chroniclePreview'
+import { pvBranchExport, pvBranchImport } from '../dev/branchPreview'
 import { inBatches } from './goal'
 import { SPANS_AT_ONCE } from './year'
 import type { Goal, Scope } from './goal'
@@ -1108,7 +1109,7 @@ export async function recordVisit(room: string, secs: number): Promise<void> {
  * row cannot be truncated by a row limit. See docs/2026-10-13-chronicle-export.sql.
  */
 export async function exportMine(): Promise<Record<string, unknown> | null> {
-  if (previewMember) return pvExport()
+  if (previewMember) return pvBranchExport(pvExport())
   const { data, error } = await getSupabaseClient().rpc('chronicle_export')
   if (error || !data || typeof data !== 'object') return null
   return data as Record<string, unknown>
@@ -1131,6 +1132,15 @@ export type Putback = {
   sets: number
   /** exercise-to-activity links put back, only where the units agree here — see units.ts */
   links: number
+  /** branches put back, parents first, under the writer's rules (Part 4E) */
+  branches: number
+  /**
+   * activities and goals put back Only me, because the file had them in a private branch that did
+   * not come back (its name taken, the ceiling, a hand-edited file). Unfiled at their own level
+   * they would have started showing; see chronicle_import after Part 4E. A server from before 4E
+   * answers neither of these, so both read 0.
+   */
+  held: number
   skipped: number
 }
 
@@ -1149,7 +1159,7 @@ export type Putback = {
  * chronicle_import at all. See docs/2026-10-13-chronicle-import.sql.
  */
 export async function importMine(doc: unknown): Promise<Putback | { why: string }> {
-  if (previewMember) return pvImport(doc)
+  if (previewMember) return pvBranchImport(doc, pvImport)
   const { data, error } = await getSupabaseClient().rpc('chronicle_import', { p_doc: doc })
   if (error) return { why: error.message || 'that file could not be put back' }
   if (!data || typeof data !== 'object') return { why: 'that file could not be put back' }
@@ -1166,6 +1176,8 @@ export async function importMine(doc: unknown): Promise<Putback | { why: string 
     notes: n('notes'),
     sets: n('sets'),
     links: n('links'),
+    branches: n('branches'),
+    held: n('held'),
     skipped: n('skipped'),
   }
 }

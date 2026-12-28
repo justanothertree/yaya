@@ -1,6 +1,7 @@
 import { sharedCtx } from './context'
 import { readFloatWave } from './audioTap'
 import { clipScan, coverage } from './clipScan'
+import { volume } from './mixer'
 import { limiterReduction, liveVoices, noteCounts, preLimitPeak, resetNoteCounts } from './synth'
 
 /**
@@ -78,6 +79,11 @@ export type AudioHealth = {
    * clips. Left that way deliberately: a limiter overshooting is a fact about the signal chain
    * and worth seeing, while a figure that moved when you touched the volume slider would be a
    * latched total nobody could reason about.
+   *
+   * ⚠️ AND THE VERDICT IS NOT THIS NUMBER ANY MORE (22 Dec 2026). Four notes struck together on
+   * Keys leave the limiter at 1.01, so one ordinary chord put CLIPPING over the room in red for the
+   * rest of the visit, about a sound that reached the speakers at 0.71. This still counts what it
+   * always counted; `worst` says CLIPPING for `clippedHeard`.
    */
   clipped: number
   /** notes actually started and stopped at the synth since the last read */
@@ -90,6 +96,8 @@ export type AudioHealth = {
    *  sure" means. These only ever climb, so a glance after the fact still tells the story. */
   droppedTotal: number
   clippedTotal: number
+  /** the ones still past full scale once your volume has been applied, as it stood at the time */
+  clippedHeard: number
   peakMax: number
   /** ms the audio clock has fallen behind the wall clock since the strip started — real dropouts */
   driftMs: number
@@ -101,9 +109,29 @@ export type AudioHealth = {
   reductionWorst: number
   /** the worst thing seen since the strip started, not just in the last second */
   worst: 'clean' | 'DROPOUTS' | 'CLIPPING' | 'LIMITING'
+  /** the limiter is leaning on the mix as it is NOW, or was a few seconds ago — see SQUASH_FOR_MS */
+  squashed: boolean
+}
+
+/** this much reduction is being leant on; -1dB is nothing and happens on any loud chord */
+export const SQUASH_DB = -3
+/**
+ * How long one squash is worth mentioning.
+ *
+ * ⚠️ THE ADVICE IS TO PULL A PART DOWN, SO PULLING ONE DOWN HAS TO END IT. The sentence was shown
+ * from `worst`, which only ever climbs, so it stayed for the rest of the visit whatever the faders
+ * did, and came back with the room when nothing was playing at all. Long enough that a song with
+ * one loud place in its loop does not blink it on and off.
+ */
+export const SQUASH_FOR_MS = 8000
+
+export function stillSquashed(at: number | null, now: number): boolean {
+  return at !== null && now - at < SQUASH_FOR_MS
 }
 
 let reductionWorst = 0
+/** when the limiter last pulled SQUASH_DB or more, or null if it has not */
+let squashedAt: number | null = null
 /**
  * ⚠️ SAMPLED FAST, NOT ONCE A SECOND. readHealth is polled at 1Hz, so it saw the limiter at one
  * instant per second and missed everything between — and limiting on a note lasts tens of
@@ -168,6 +196,8 @@ export function scanCoverage(rate: number): number {
 }
 
 let node: AudioWorkletNode | null = null
+/** what plugs it into the speakers, silently: see startHealth */
+let mute: GainNode | null = null
 let expectedFrom = 0
 let counted = 0
 let gapCount = 0
@@ -176,6 +206,7 @@ let clipped = 0
 let scratch: Float32Array | null = null
 let droppedTotal = 0
 let clippedTotal = 0
+let clippedHeard = 0
 let peakMax = 0
 
 /**
@@ -184,17 +215,23 @@ let peakMax = 0
  * says should have is the only honest measure of a missed deadline, and it cannot be faked by a
  * main thread that is itself stuttering.
  */
-const WORKLET = `
+/* ⚠️ AND IT HAS TO BE TOLD TO STOP (21 Dec 2026). A processor whose process() answers true is kept
+   running by the browser whether or not anything still holds or hears its node, so disconnecting it
+   was not enough: after five mounts of the room, five of these were still counting every block on
+   the home page. Answering false is the only way one ends. */
+export const WORKLET = `
 class H extends AudioWorkletProcessor {
   constructor () { super(); this.n = 0; this.t0 = currentTime; this.gaps = 0; this.last = currentTime
-    this.port.onmessage = () => {
+    this.on = true
+    this.port.onmessage = (e) => {
+      if (e.data === 'stop') { this.on = false; return }
       this.port.postMessage({ n: this.n, elapsed: currentTime - this.t0, gaps: this.gaps })
       this.n = 0; this.gaps = 0; this.t0 = currentTime
     } }
   process () {
     const dt = currentTime - this.last; this.last = currentTime
     if (this.n > 0 && dt > (128 / sampleRate) * 1.5) this.gaps++
-    this.n++; return true
+    this.n++; return this.on
   }
 }
 registerProcessor('audio-health', H)
@@ -246,6 +283,17 @@ export function healthOn(): boolean {
 
 /** the start in flight, so a second caller waits on it rather than starting another */
 let starting: Promise<boolean> | null = null
+/** somebody has the strip open; a start that finishes after they left must not build anything */
+let wanted = false
+/**
+ * The context the worklet has been loaded into.
+ *
+ * ⚠️ ONCE PER CONTEXT, NOT ONCE PER VISIT. The context is the whole site's and outlives the room
+ * (context.ts), and a name can be registered in it once. Every visit after the first loaded the
+ * module again from a new blob, its `registerProcessor` threw inside the worklet, and the console
+ * got a bare "Uncaught" pointing at a blob: address.
+ */
+let loadedInto: AudioContext | null = null
 
 /**
  * Start measuring. Safe to call twice, at once as well as one after the other; does nothing
@@ -258,27 +306,40 @@ let starting: Promise<boolean> | null = null
  * twice is enough to cause it. A second caller now waits on the first.
  */
 export function startHealth(): Promise<boolean> {
-  if (node || !healthOn()) return Promise.resolve(!!node)
+  if (!healthOn()) return Promise.resolve(!!node)
+  wanted = true
+  if (node) return Promise.resolve(true)
   starting ??= begin().finally(() => {
     starting = null
   })
-  return starting
+  /* a start that was stopped as soon as it had built is no meter for whoever asked after that */
+  return starting.then((ok) => (ok && wanted && !node ? startHealth() : !!node))
 }
 
 async function begin(): Promise<boolean> {
   try {
     /* inside the try: where there is no Web Audio, building the context is what throws */
     const ctx = sharedCtx()
-    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }))
-    await ctx.audioWorklet.addModule(url)
-    URL.revokeObjectURL(url)
+    if (loadedInto !== ctx) {
+      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }))
+      try {
+        await ctx.audioWorklet.addModule(url)
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+      loadedInto = ctx
+    }
+    /* left while it was loading: a meter built now would run its timer for the rest of the visit */
+    if (!wanted) return false
+    /* the totals are "since the strip started", and this is it starting */
+    resetHealth()
     node = new AudioWorkletNode(ctx, 'audio-health')
     /**
      * ⚠️ Connected to the destination through a SILENT gain, because a node whose output reaches
      * nothing is never pulled and its process() is never called — the first version of this
      * measured a flat zero for exactly that reason and looked like perfect health.
      */
-    const mute = ctx.createGain()
+    mute = ctx.createGain()
     mute.gain.value = 0
     node.connect(mute).connect(ctx.destination)
     /* 20Hz: often enough to catch a note's worth of limiting, far too cheap to notice */
@@ -289,6 +350,10 @@ async function begin(): Promise<boolean> {
      * "squash -16.5dB" beside "in 0.341", which cannot both be true: the threshold is 0.708, so
      * an input peaking at 0.341 causes no reduction at all. The number was the compressor waking
      * up, and it made a working meter look broken and a broken one look meaningful.
+     *
+     * ⚠️ AND THIS SECOND IS THE STRIP'S, NOT THE COMPRESSOR'S, so it never covered the case it was
+     * written for: the synth makes its limiter at the first note, which is later than that. The
+     * limiter's own first second is left out where the figure is read, in `limiterReduction`.
      */
     const armedAt = performance.now() + 1000
     fastTimer = window.setInterval(() => {
@@ -310,10 +375,12 @@ async function begin(): Promise<boolean> {
         const s = clipScan(scratch, peak)
         peak = s.peak
         clipped += s.over
+        if (s.over) clippedHeard += clipScan(scratch, 0, 1 / volume('instrument')).over
       }
       if (performance.now() < armedAt) return
       const r = limiterReduction()
       if (p > 0.02 && r < reductionWorst) reductionWorst = r
+      if (p > 0.02 && r <= SQUASH_DB) squashedAt = performance.now()
     }, SCAN_EVERY_MS)
     node.port.onmessage = (e: MessageEvent) => {
       const d = e.data as { n: number; elapsed: number; gaps: number }
@@ -333,8 +400,10 @@ async function begin(): Promise<boolean> {
 export function resetHealth() {
   droppedTotal = 0
   clippedTotal = 0
+  clippedHeard = 0
   peakMax = 0
   reductionWorst = 0
+  squashedAt = null
   driftWorst = 0
   preMax = 0
   baseWall = 0
@@ -342,16 +411,22 @@ export function resetHealth() {
 }
 
 export function stopHealth() {
+  wanted = false
   if (fastTimer) {
     window.clearInterval(fastTimer)
     fastTimer = 0
   }
   try {
+    node?.port.postMessage('stop')
     node?.disconnect()
+    /* ⚠️ THE SILENT GAIN TOO: it is the one plugged into the speakers, and the context is the site's
+       own and never closes, so each visit to the room left another for the browser to keep pulling */
+    mute?.disconnect()
   } catch {
     /* already gone */
   }
   node = null
+  mute = null
 }
 
 /**
@@ -403,7 +478,10 @@ export function readHealth(): AudioHealth | null {
     baseAudio = audio
   } else {
     const behind = wall - baseWall - (audio - baseAudio) * 1000
-    if (behind > DRIFT_FLOOR_MS && behind > driftWorst) driftWorst = behind
+    /* ⚠️ a window left open for longer than a window says nothing: a sleeping laptop stops one
+       clock and not the other, a hidden tab reads once a minute, and both came back as DROPOUTS */
+    const stale = wall - baseWall > DRIFT_WINDOW_MS * 3
+    if (!stale && behind > DRIFT_FLOOR_MS && behind > driftWorst) driftWorst = behind
     if (wall - baseWall > DRIFT_WINDOW_MS) {
       baseWall = wall
       baseAudio = audio
@@ -422,6 +500,7 @@ export function readHealth(): AudioHealth | null {
     voices: liveVoices(),
     droppedTotal,
     clippedTotal,
+    clippedHeard,
     peakMax: +peakMax.toFixed(3),
     driftMs: Math.round(driftWorst),
     preMax: +preMax.toFixed(3),
@@ -432,7 +511,7 @@ export function readHealth(): AudioHealth | null {
        the one that produced a year of "it crackles" with a strip that said everything was fine.
        -1dB is nothing and happens on any loud chord; -3 is being leant on. */
     worst:
-      clippedTotal > 0
+      clippedHeard > 0
         ? 'CLIPPING'
         : /* ⚠️ droppedTotal is NOT consulted, deliberately. It comes from the worklet counter
              that compares currentTime against itself and is therefore always zero — but it was
@@ -446,9 +525,10 @@ export function readHealth(): AudioHealth | null {
              honest; shouting DROPOUTS at it is not. */
           driftWorst > 40
           ? 'DROPOUTS'
-          : reductionWorst <= -3
+          : reductionWorst <= SQUASH_DB
             ? 'LIMITING'
             : 'clean',
+    squashed: stillSquashed(squashedAt, wall),
   }
   node?.port.postMessage('read')
   peak = 0

@@ -12,7 +12,7 @@
  *
  * ⚠️ AND IT NEVER CHANGES THE DRAWING. A morph reads the frames you drew and makes new strokes for
  * the pictures between them; the frames themselves are handed back untouched at t = 0 and t = 1.
- * Writing the in-betweens INTO the drawing is a separate decision — see docs/OPEN-DECISIONS.md §40.
+ * Writing the in-betweens INTO the drawing is one press, Bake to frames, and one file: morphBake.ts.
  */
 import { isFreehand, type Drawing, type Stroke, type Tool } from './strokes'
 
@@ -314,7 +314,7 @@ export function tweenStrokes(a: Stroke[], b: Stroke[], t: number): Stroke[] {
 }
 
 /** An in-between stroke, and the drawn stroke whose place in the drawing it takes. */
-type Ranked = [stroke: Stroke, from: Stroke]
+export type Ranked = [stroke: Stroke, from: Stroke]
 
 function tweenRanked(a: Stroke[], b: Stroke[], t: number): Ranked[] {
   if (t <= 0) return a.map((s) => [s, s])
@@ -415,10 +415,20 @@ export function keysOf(d: Drawing, frames: number[]): MorphKeys {
 }
 
 /**
+ * What moves in one picture: its strokes, each with the drawn stroke whose place it takes.
+ *
+ * ⚠️ THE PREVIEW AND THE BAKE BOTH ASK THIS, so a baked frame is the picture you were watching.
+ * Two copies of "ease it, unless both ends are the same frame" is one of them forgetting the ease.
+ */
+export function stepPicture(a: Stroke[], b: Stroke[], step: MorphStep, eased: boolean): Ranked[] {
+  if (step.from === step.to) return a.map((s) => [s, s])
+  return tweenRanked(a, b, eased ? ease(step.t) : step.t)
+}
+
+/**
  * The drawing to paint for one picture of a morph.
  *
- * ⚠️ A FLAT DRAWING, with no frame on any stroke, so paintDrawing paints all of it and the onion
- * skin has nothing to reach for.
+ * ⚠️ A FLAT DRAWING, with no frame on any stroke, so paintDrawing paints all of it.
  *
  * ⚠️ AND STACKED IN THE DRAWING'S OWN ORDER, which is what the room paints on any frame: every
  * stroke for that frame, frameless or not, in the order it was drawn. This used to put the still
@@ -434,8 +444,7 @@ export function morphPicture(
 ): Drawing {
   const a = m.keys[step.from] ?? []
   const b = m.keys[step.to] ?? []
-  const t = eased ? ease(step.t) : step.t
-  const moving: Ranked[] = step.from === step.to ? a.map((s) => [s, s]) : tweenRanked(a, b, t)
+  const moving = stepPicture(a, b, step, eased)
   const flat = (s: Stroke): Stroke => {
     if (s.f === undefined) return s
     const c = { ...s }

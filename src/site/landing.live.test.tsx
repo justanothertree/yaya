@@ -375,14 +375,18 @@ describe('the bubbles, with a finger', () => {
     expect(inTheAir()).toBe(SKY_BUBBLES.length + 1)
   })
 
-  it('are played with the main button only: a right-click is the browser’s', () => {
+  it.each([
+    ['the right button', { button: 2 }],
+    ['the middle one', { button: 1 }],
+    ['the main one with Ctrl held, which is a right click on a Mac', { ctrlKey: true }],
+  ])('are not played with %s: that press is the browser’s', (_what, press) => {
     browser()
     bubbles()
     const first = SKY_BUBBLES[0]
-    fireEvent.pointerDown(sky(), { ...at(first.x, first.y), button: 2 })
-    fireEvent.pointerUp(sky(), { ...at(first.x, first.y), button: 2 })
-    fireEvent.pointerDown(sky(), { ...at(0.97, 0.92), button: 1 })
-    fireEvent.pointerUp(sky(), { ...at(0.97, 0.92), button: 1 })
+    fireEvent.pointerDown(sky(), { ...at(first.x, first.y), ...press })
+    fireEvent.pointerUp(sky(), { ...at(first.x, first.y), ...press })
+    fireEvent.pointerDown(sky(), { ...at(0.97, 0.92), ...press })
+    fireEvent.pointerUp(sky(), { ...at(0.97, 0.92), ...press })
     frames(POP_TIME + 0.1)
     expect(inTheAir()).toBe(SKY_BUBBLES.length)
     /* the control: the same two presses with the main button burst one and blow one */
@@ -643,6 +647,39 @@ describe('the bubbles cost nothing while nobody is looking', () => {
     const asked = browser({ top: 4000 })
     bubbles()
     expect(asked).not.toHaveBeenCalled()
+  })
+
+  it('but a key pressed on a button scrolled out of sight still changes the picture', () => {
+    /* scrolling away takes the page from a button and leaves the keyboard on it. The clock has
+       stopped by then, and the press used to wait for it: the number changed and the sky did not. */
+    const asked = browser()
+    bubbles()
+    /* one painting of the six is all there has been, so this is what one bubble leaves behind */
+    const each = alphas.length / SKY_BUBBLES.length
+    expect(each).toBeGreaterThan(0)
+    const scrollTo = (top: number) => {
+      vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(rect(top))
+      fireEvent.scroll(window)
+    }
+    scrollTo(-4000)
+    asked.mockClear()
+    alphas.length = 0
+    fireEvent.click(screen.getByRole('button', { name: 'Blow a bubble' }))
+    expect(inTheAir()).toBe(SKY_BUBBLES.length + 1)
+    expect(alphas.length).toBe((SKY_BUBBLES.length + 1) * each)
+    alphas.length = 0
+    fireEvent.click(screen.getByRole('button', { name: 'Pop one' }))
+    expect(inTheAir()).toBe(SKY_BUBBLES.length)
+    expect(alphas.length).toBe(SKY_BUBBLES.length * each)
+    /* and it is still not worth a clock */
+    expect(asked).not.toHaveBeenCalled()
+    /* back again: it carries on from there, with no burst left over from a press made a while ago */
+    alphas.length = 0
+    scrollTo(SKY.top)
+    frames(0.05)
+    expect(alphas.length).toBeGreaterThan(0)
+    expect(alphas.filter((a) => a !== 1)).toEqual([])
+    expect(inTheAir()).toBe(SKY_BUBBLES.length)
   })
 })
 

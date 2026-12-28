@@ -20,7 +20,8 @@ import { describe, expect, it } from 'vitest'
  *     and not what it is called: `localStorage.getItem('pets_v1')` typed straight into a file on
  *     this page passed every rule this file used to have.
  *   - NOTHING IS HANDED IN. The page takes one prop, a yes or no, and reads no context.
- *   - WHAT IT ADDS IS SMALL. Its own files are held to a size, in code rather than in comments.
+ *   - WHAT IT ADDS IS SMALL. The files that are in the first download because of this page,
+ *     wherever they are filed, are held to a size, in code rather than in comments.
  *   - AND THE PAINTER WAITS. Nothing that draws a minion is imported by name: the stroke painter,
  *     the rig and `PetView` are fetched on their own, through one file (drawn.tsx). The app
  *     keeps them out of the first download (scripts/boot-graph.test.mjs holds two of them by
@@ -171,7 +172,8 @@ function closureOf(entry: string): Promise<Closure> {
   return walk
 }
 
-async function walkFrom(entry: string): Promise<Closure> {
+/** `without` is one file the walk does not enter, as though nothing imported it */
+async function walkFrom(entry: string, without?: string): Promise<Closure> {
   const out: Closure = {
     files: new Set(),
     packages: new Map(),
@@ -184,7 +186,7 @@ async function walkFrom(entry: string): Promise<Closure> {
   const queue = [entry]
   while (queue.length) {
     const path = queue.pop()!
-    if (out.files.has(path)) continue
+    if (out.files.has(path) || path === without) continue
     out.files.add(path)
     const found = read(path, await sources[path]())
     if (found.reach.length) out.reach.set(path, found.reach)
@@ -228,6 +230,12 @@ async function laterOf(entry: string): Promise<Map<string, Closure>> {
 }
 
 const ENTRY = '/src/sections/EvanCook.tsx'
+/** where the app starts: what this reaches by name is the first download */
+const APP = '/src/main.tsx'
+
+/** the first download as it would be with the front door left out of it */
+let shell: Promise<Closure> | undefined
+const withoutThePage = () => (shell ??= walkFrom(APP, ENTRY))
 
 /**
  * Rooms and stores that belong to somebody with an account, or that are a room's worth of code.
@@ -538,25 +546,61 @@ describe('what the front door brings in by name', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(10 * files.size)
   })
 
-  it('and its own files stay small in code, which a count of files cannot see', async () => {
-    /* ⚠️ THE PAGE'S OWN, BECAUSE THAT IS WHAT THE PAGE ADDS. The rest of what it imports by
-       name is the app's and is in the first download whether this page uses it or not (the
-       navigation's list of rooms, the icons, the retry); what is here because of the front
-       door is `src/site/` and the page itself.
+  it('and what it adds to the first download stays small in code, which a count of files cannot see', async () => {
+    /* ⚠️ WHAT THE PAGE ADDS IS WHAT WOULD LEAVE IF THE PAGE DID. The first download is
+       everything main.tsx reaches by name. Walk it again with this page left out, and whatever
+       is on the page's own walk and not on that one is in the first download because of the
+       front door, wherever it is filed. The rest of what the page imports by name is the app's,
+       and arrives whether this page uses it or not (the navigation's list of rooms, the icons,
+       the retry).
+
+       ⚠️ IT USED TO BE COUNTED BY FOLDER: `src/site/` and the page itself. Four files the page
+       is the only reason for are filed somewhere else (its write-ups in work.ts, the bubbles'
+       rules, the tab strip, the motion hook), so the budget had never seen them, and one more
+       added outside that folder would have gone uncounted the same way (found 24 Dec 2026).
 
        ⚠️ IN CODE, NOT IN BYTES ON DISK. Comments are stripped by the build and this codebase
        explains itself at length: more than half of these files, on disk, is explanation. A
        budget on that number would be a budget on explaining.
 
-       80,488 on 23 Dec 2026. The bound is a quarter over: room for two or three more toys the
-       size of the bubbles (6 kB), and not for a room. */
+       98,731 bytes over 27 files on 25 Dec 2026, read out of this test by making its upper
+       bound impossible once. Counted by folder the same tree is 87,836 over 23: the four it
+       missed are 10,895. The backdrop behind every page asks the motion hook now, so that one
+       arrives with the app and is one of the controls below: 98,946 over 26 (26 Dec 2026, read
+       the same way). The bound leaves about a sixth to grow into, so a new toy passes and a
+       room's worth of code does not: five of the Lab's larger modules imported here by name take
+       it past 115,000 (tried once). */
     const { files } = await closureOf(ENTRY)
-    const own = [...files].filter((p) => p.startsWith('/src/site/') || p === ENTRY)
-    expect(own.length).toBeGreaterThan(15)
+    const rest = (await withoutThePage()).files
+    /* the walk from the app is a walk, the page is on it, and it was left out of the second */
+    expect((await closureOf(APP)).files.has(ENTRY)).toBe(true)
+    expect(rest.has(ENTRY)).toBe(false)
+    expect(rest.size).toBeGreaterThan(50)
+    const added = [...files].filter((p) => !rest.has(p))
+    /* the page, a piece from its own folder, and three a count by folder missed */
+    expect(added).toEqual(
+      expect.arrayContaining([
+        ENTRY,
+        '/src/site/HomeSnake.tsx',
+        '/src/sections/work.ts',
+        '/src/gpu/bubbles.ts',
+        '/src/ui/tabStrip.ts',
+      ]),
+    )
+    /* and the control: what the app reaches anyway is on the page's walk and is not counted */
+    for (const path of [
+      '/src/nav/places.ts',
+      '/src/ui/motion.ts',
+      '/src/ui/useMotion.ts',
+      '/src/lazyRetry.tsx',
+    ]) {
+      expect(files.has(path), path).toBe(true)
+      expect(added, path).not.toContain(path)
+    }
     let bytes = 0
-    for (const path of own) bytes += codeBytes(path, await sources[path]())
-    expect(bytes).toBeGreaterThan(40_000)
-    expect(bytes).toBeLessThan(100_000)
+    for (const path of added) bytes += codeBytes(path, await sources[path]())
+    expect(bytes).toBeGreaterThan(45_000)
+    expect(bytes).toBeLessThan(115_000)
   })
 })
 
@@ -603,7 +647,8 @@ describe('what the front door fetches only when somebody asks', () => {
   it('is a short list, and every entry is on it on purpose', async () => {
     const { later, laterPackages } = await closureOf(ENTRY)
     expect([...later.keys()].sort()).toEqual([
-      /* the synth, when a key is pressed: homeSynth.ts says why it waits */
+      /* the synth, asked for when a toy is first played: homeSynth.ts says what that does and
+         does not keep, since the app's own dock asks for the same file on every page */
       '/src/audio/synth.ts',
       /* the pictures: the creatures, the park's ground, and the measuring ahead of a press.
          One file, so the page asks once: drawn.tsx says why it is not in the first download */

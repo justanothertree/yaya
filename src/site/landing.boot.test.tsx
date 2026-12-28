@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 /**
- * What the front door does NOT do while it is being drawn.
+ * What the front door does NOT do while it is being drawn, and what it draws first.
  *
  * A minion has to be measured before it can be painted: the painter walks every stance of a
  * creature it has not seen (`poseRoom`, src/pets/paint.ts). That is the most expensive single
  * thing this page asks of a browser, and it used to be asked inside the first render — for
  * creatures a screen below the fold. These tests hold the order the page keeps now: draw the
  * page, then measure one creature in each idle moment.
+ *
+ * And the page itself is drawn in two goes, what can be seen first (Later.tsx). The last tests
+ * here look at it between them.
  *
  * ⚠️ `poseRoom` IS WATCHED, NOT REPLACED. The real function still runs, so everything after it is
  * the real page; the wrapper only writes down which drawing was asked about, and when.
@@ -20,11 +23,14 @@
  * the Browser pane (docs/2026-12-22-landing-front-door.md).
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Drawing } from '../draw/strokes'
 import { petBox } from '../pets/rig'
 import { EvanCook } from '../sections/EvanCook'
 import { picturesFetched } from './__fixtures__/pictures'
+import { HOME } from './homeContent'
 import { HomeMinion } from './HomeMinion'
 import { MinionParts } from './MinionParts'
 import { hideLayers, minionSize, SAMPLE_MINION } from './sampleMinion'
@@ -42,6 +48,9 @@ vi.mock('../pets/paint', async (original) => {
     },
   }
 })
+
+/** pages put up by hand, each taken down after its test */
+const up: Array<() => void> = []
 
 /** the drawings asked about so far, once each */
 const measured = () => new Set(watch.asked)
@@ -95,6 +104,7 @@ beforeEach(() => {
   watch.asked.length = 0
 })
 afterEach(() => {
+  while (up.length) up.pop()!()
   cleanup()
   /* ⚠️ THE QUEUE IS ONE LIST FOR THE WHOLE PAGE, so it is left empty and stopped. A callback
      still pending here would be thrown away with this test's list, and the queue — which believes
@@ -259,5 +269,75 @@ describe('the pictures one press away from the one showing', () => {
     unmount()
     settle()
     for (const d of oneAway([])) expect(measured().has(d)).toBe(false)
+  })
+})
+
+describe('the two goes the page is drawn in', () => {
+  /**
+   * The page as its first go leaves it, before the second has had a turn.
+   *
+   * ⚠️ NOT WITH `render`, WHICH HIDES THE DIFFERENCE. It wraps the page in `act`, and `act` does
+   * everything React still means to do before it hands the page back: both goes are over before
+   * anybody can look. This is what main.tsx does, a root and a render, with the first go made to
+   * happen now and the second left to come whenever React gets to it.
+   */
+  function firstGo() {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+    const host = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(host)
+    up.push(() => {
+      flushSync(() => root.unmount())
+      host.remove()
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    })
+    flushSync(() => root.render(<EvanCook />))
+    return host
+  }
+  const pieces = (el: Element | null) => [...(el?.children ?? [])].map((c) => c.className)
+
+  it('first the hero and the heading after it, and nothing else', () => {
+    browser()
+    const host = firstGo()
+    /* the hero is whole: its words, its buttons, its keys and the bars under them */
+    expect(host.querySelector('.home-h1')?.textContent).toBe(HOME.hero.heading)
+    expect(host.querySelectorAll('.home-cta button, .hero-keys button').length).toBeGreaterThan(6)
+    expect(host.querySelector('.hero-seen canvas')).not.toBeNull()
+    /* …and this is ALL there is. Anything more is something a slow phone lays out before it has
+       shown anybody the heading. */
+    expect(pieces(host.querySelector('.home-page'))).toEqual(['home-hero', 'demos'])
+    expect(pieces(host.querySelector('.demos'))).toEqual([
+      'section-title',
+      'muted demos-lede',
+      'home-wait',
+    ])
+  })
+
+  it('then the rest, by itself, and the hero left alone', async () => {
+    browser()
+    const host = firstGo()
+    const hero = host.querySelector('.home-hero')
+    /* no scroll, no press, no idle moment: `idle` has not been run once */
+    await vi.waitFor(() => expect(host.querySelector('.home-end')).not.toBeNull(), 4000)
+    expect(host.querySelector('.home-hero')).toBe(hero)
+    expect(host.querySelector('.home-wait')).toBeNull()
+    expect(host.querySelectorAll('.demo').length).toBeGreaterThan(4)
+    /* the same page, word for word, that every other test here is given in one piece */
+    expect(host.textContent).toBe(render(<EvanCook />).container.textContent)
+  })
+
+  it('and between the two, “See my work” already has somewhere to go', () => {
+    browser()
+    const went: string[] = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      went.push(this.id)
+    })
+    const host = firstGo()
+    const button = [...host.querySelectorAll('button')].find((b) => b.textContent === 'See my work')
+    /* the browser's own click: Testing Library's is wrapped in `act` as well */
+    button?.click()
+    expect(host.querySelector('.demo')).toBeNull()
+    expect(went).toEqual(['projects-showcase'])
+    expect(document.activeElement).toBe(host.querySelector('#projects-showcase h2'))
+    expect(document.activeElement?.textContent).toBe('What I have built')
   })
 })

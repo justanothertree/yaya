@@ -13,9 +13,9 @@
  * (a call, a track left playing) is something to watch, so the stage is not the place to start
  * another one — the line under it already says which source is silent.
  *
- * ⚠️ THE INSTRUMENT IS ONLY A WAY OUT WHERE IT WOULD BE WATCHED. That door leaves for the
- * Instrument room, whose own visuals read the same chosen source: with the mic or Music chosen,
- * playing the keys draws nothing there either, so the door would lead to a second empty stage.
+ * ⚠️ THE INSTRUMENT IS ONLY A WAY OUT WHERE IT WOULD BE WATCHED. With the mic or Music chosen,
+ * playing the keys draws nothing on this stage, so it is no way out of this one. (The Instrument
+ * room's own visuals watch the keys whatever is chosen here: SRC_KEYS_KEY in AudioVisualizer.)
  *
  * ⚠️ NOT IN THE INSTRUMENT ROOM'S OWN PANEL (`embedded`), where the keys are an inch away and
  * "Play the instrument" is the room you are standing in. NOT WITH MOTION REDUCED either: the

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- an address that is not a page should not turn up in a search as one -->
+    <meta name="robots" content="noindex" />
+    <title>Page not found · Evan Cook</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <!--
+      ⚠️ WHAT A MISTYPED ADDRESS GETS. Every room on this site is a #fragment of one page, so an
+      address with a path on the end is nearly always a mistake, and the host answers those
+      itself. Asked on 24 Dec 2026,
+      evancook.dev/resume came back 404 with the host's own "Page not found · GitHub Pages": grey,
+      somebody else's name on it, and no way on to the site but editing the address. A file with
+      this name at the top of the site is what the host serves instead.
+
+      ⚠️ EVERY ADDRESS IN HERE STARTS WITH A SLASH. This one file answers for a wrong address at
+      any depth, /a and /a/b/c alike, and a relative link would be relative to wherever the typo
+      was. src/site/landing.meta.test.ts holds that, and that it needs no script to be read.
+
+      The colours are index.html's own for scripts off, with a light pair for a browser set to
+      light. No theme is known here: the app keeps that, and the app is not running.
+    -->
+    <style>
+      html {
+        color-scheme: dark light;
+      }
+      body {
+        margin: 0;
+        color: #eeeef8;
+        background: #08080f;
+      }
+      .lost {
+        max-width: 40rem;
+        margin: 0 auto;
+        padding: 2.5rem 1.25rem;
+        font:
+          1rem/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+      .lost h1 {
+        font-size: 2rem;
+        line-height: 1.1;
+        margin: 0.4rem 0 0.8rem;
+      }
+      .lost a {
+        /* the one thing to press on the page, so it is given a thumb's height and not a line's */
+        display: inline-block;
+        padding: 0.6rem 0;
+        color: #4ade80;
+        font-weight: 700;
+      }
+      .lost-name {
+        margin: 0;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        font-size: 0.75rem;
+        color: #a3a3c2;
+      }
+      @media (prefers-color-scheme: light) {
+        body {
+          color: #0f172a;
+          background: #ffffff;
+        }
+        .lost a {
+          color: #15803d;
+        }
+        .lost-name {
+          color: #475569;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="lost">
+      <header>
+        <p class="lost-name">Evan Cook</p>
+      </header>
+      <main>
+        <h1>That page is not here.</h1>
+        <p>
+          The address may have a typo in it. Everything on this site starts from the front page.
+        </p>
+        <p><a href="/">Go to the front page</a></p>
+      </main>
+    </div>
+  </body>
+</html>

@@ -1,4 +1,4 @@
-import { sharedCtx } from '../audio/context'
+import { resumeAudio, sharedCtx } from '../audio/context'
 import {
   endPassAt,
   loopLength,
@@ -17,7 +17,8 @@ import {
   type Captured,
   type MixStats,
 } from '../audio/mixdown'
-import { tapAll } from '../audio/stems'
+import { roomVisit } from '../audio/roomVisit'
+import { tapAll, untap } from '../audio/stems'
 import { toWav } from '../audio/wav'
 import { singOneLap } from './singAlong'
 
@@ -99,10 +100,17 @@ export function smallFormat(): { type: string; ext: string } | null {
 
 const pause = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 
-/** wait for the audio clock to reach `t`, saying how far along it is; false when cancelled */
+/**
+ * Wait for the audio clock to reach `t`, saying how far along it is; false when cancelled.
+ *
+ * ⚠️ AND IT ASKS FOR THE CLOCK BACK WHILE IT IS STOPPED (22 Dec 2026). A phone call or a sleeping
+ * screen stops it, and nobody presses a key during an export to start it again, so the bar stood
+ * still until somebody pressed Stop.
+ */
 async function until(c: AudioContext, t: number, tick: () => void, signal?: AbortSignal) {
   while (c.currentTime < t) {
     if (signal?.aborted) return false
+    if (c.state !== 'running') resumeAudio()
     tick()
     await pause(10)
   }
@@ -113,7 +121,8 @@ async function until(c: AudioContext, t: number, tick: () => void, signal?: Abor
  * Play the song once and record it. Null when there is nothing to play, when it was cancelled,
  * or when the recording never saw the song start.
  *
- * ⚠️ AND EVERYTHING IS PUT BACK, as stems.ts does: the click, and the loop if it was running.
+ * ⚠️ AND EVERYTHING IS PUT BACK, as stems.ts does: the click, and the loop if it was running —
+ * unless the room has been left since, when starting it would play the song over another page.
  */
 export async function exportSong(
   say?: (p: ExportProgress) => void,
@@ -126,6 +135,7 @@ export async function exportSong(
   if (!(len > 0)) return null
   const wasPlaying = st.playing
   const wasMetronome = st.metronome
+  const visit = roomVisit()
   stopLoop()
   if (wasMetronome) setMetronome(false)
 
@@ -212,10 +222,11 @@ export async function exportSong(
       } catch {
         /* already apart */
       }
+    untap(sum)
     hush?.()
     stopLoop()
     if (wasMetronome) setMetronome(true)
-    if (wasPlaying) startLoop()
+    if (wasPlaying && visit === roomVisit()) startLoop()
   }
   if (!finished) return null
 
