@@ -84,6 +84,11 @@ async function inPaint(hash: string, canvas: boolean) {
   await settle()
   render(<Site canvas={canvas} />)
   await settle()
+  /* the guide asks before it takes a drawing over (PaintRoom.guide.test.tsx); these are about what
+     comes after the save, so the answer is always this one */
+  if (hash.endsWith('make=minion')) {
+    fireEvent.click(screen.getByRole('button', { name: 'Keep drawing' }))
+  }
 }
 
 const saveMinion = () => fireEvent.click(screen.getAllByRole('button', { name: /Save minion/ })[0])

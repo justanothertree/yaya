@@ -21,9 +21,11 @@ import { exploreNext } from './handoff'
  * ⚠️ A LINK THROUGH followHere, LIKE THE PAINT NOTE'S, and for the same reason: on the canvas the
  * bar very often names Games already, and only App being told brings that window forward.
  *
- * ⚠️ AND IT COMES TO WHOEVER PRESSED KEEP. The maker says what happened under the field, and on a
- * phone Keep the map is a screen and more above that — measured at 360x800, the button at y142
- * and this door at about y880 — so the press changed nothing anybody could see. See comeIntoView.
+ * ⚠️ AND IT COMES TO WHOEVER PRESSED KEEP. On a wide page the maker says what happened under the
+ * field, with Keep the map above it; on a phone that was a screen and more apart, measured at
+ * 360x800 with the button at y142 and this door at about y880, so the press changed nothing anybody
+ * could see. The phone puts the field first now and the bar under the tools, which leaves this door
+ * straight under the bar Keep is in, and it still has to be on the screen. See comeIntoView.
  */
 export function ExploreDoor({ map }: { map: string }) {
   const minions = useSyncExternalStore(subscribePets, pets, pets)
