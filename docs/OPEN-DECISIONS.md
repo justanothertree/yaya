@@ -3935,3 +3935,38 @@ The bell cannot see that one, so it still counts it.
 It already steps aside for anything you can press. It was asked again at 1280 and 360 wide, from the
 top to the bottom of Paint, Chat, Circuit and Profile (editing), and at 1280 on the Instrument: it was
 never over a control. It has not been made draggable. Say if you would still like that.
+
+---
+
+## 58. Playtest catches: the pen, Reduce motion, Snake, Appearance, Profile (25 Dec 2026)
+
+### 58a. A hand resting on the paper — default taken
+
+In Paint, while a pen is on the paper every touch is taken for the hand holding it and does nothing,
+until all of it has been lifted. A touch within half a second of the pen lifting is the hand as well.
+So with a pen in use you cannot pinch to zoom until the pen has been off the paper for half a second.
+A pen held over the paper without touching it does not count: fingers draw and pinch under it. If the
+hand lands before the pen it draws until the pen lands, and then the line it was drawing is taken
+back. Only a line still being drawn is: a bucket fill, a change of zoom, or a dot from a hand that
+lifted again before the pen landed stays, and Undo takes the marks away. That was already so for a
+pen that does not report being held over the paper. Fingers with no pen about draw and pinch as
+before.
+
+### 58b. A picture that draws itself on a profile — default taken
+
+It starts from its first stroke, which on Evan's page was often one that cannot be seen: three of the
+four pictures watched showed an empty card for 2 to 3 of their 7 seconds. The finished picture now
+shows faintly underneath while it draws. The other choice was to start with the finished picture and
+draw it again afterwards, which still leaves an empty card in the middle.
+
+### 58c. The footer on a page with almost nothing on it — decided 25 Dec: every page
+
+A profile with one sentence on it had the footer straight under the sentence, near the top of the
+window, and so did Ratings with nothing in it and every room that asks you to sign in. Evan: pin it
+to the bottom of the screen on short pages. It is there on every page now, and a page longer than
+the window is as it was. In a call it sits just above the call's bar.
+
+### 58d. Already right, so nothing changed
+
+"Surprise me" and "Page" do not overlap in the profile editor (measured at 1280 and 360 wide), and
+Snake's messages already sit below the nav. Both were fixed on main after the playtest.
