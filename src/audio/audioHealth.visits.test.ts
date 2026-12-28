@@ -18,13 +18,22 @@ vi.mock('./synth', () => ({
 
 /** the site's one context: a name can be registered in it once, as in a browser */
 const site = vi.hoisted(() => ({
+  /** gains plugged into the speakers at this moment */
+  plugged: new Set<object>(),
   ctx: {
     state: 'running',
     currentTime: 0,
     baseLatency: 0.01,
     sampleRate: 48000,
     destination: {},
-    createGain: () => ({ gain: { value: 1 }, connect: () => {} }),
+    createGain: () => {
+      const g = {
+        gain: { value: 1 },
+        connect: () => void site.plugged.add(g),
+        disconnect: () => void site.plugged.delete(g),
+      }
+      return g
+    },
     audioWorklet: { addModule: vi.fn(async () => {}) },
   },
 }))
@@ -69,6 +78,7 @@ beforeEach(async () => {
   vi.stubGlobal('window', globalThis)
   vi.stubGlobal('AudioWorkletNode', Worklet)
   site.ctx.audioWorklet.addModule.mockClear()
+  site.plugged.clear()
   built.mockClear()
   told = []
   site.ctx.currentTime = 5
@@ -101,6 +111,15 @@ describe('coming back to the room', () => {
       health.stopHealth()
     }
     expect(told.filter((m) => m === 'stop')).toHaveLength(3)
+  })
+
+  it('leaves nothing plugged into the speakers behind it', async () => {
+    for (let visit = 0; visit < 5; visit++) {
+      await health.startHealth()
+      expect(site.plugged.size).toBe(1)
+      health.stopHealth()
+      expect(site.plugged.size).toBe(0)
+    }
   })
 
   it('leaving while it loads builds nothing and leaves no timer running', async () => {

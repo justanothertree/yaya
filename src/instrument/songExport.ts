@@ -1,4 +1,4 @@
-import { sharedCtx } from '../audio/context'
+import { resumeAudio, sharedCtx } from '../audio/context'
 import {
   endPassAt,
   loopLength,
@@ -100,10 +100,17 @@ export function smallFormat(): { type: string; ext: string } | null {
 
 const pause = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 
-/** wait for the audio clock to reach `t`, saying how far along it is; false when cancelled */
+/**
+ * Wait for the audio clock to reach `t`, saying how far along it is; false when cancelled.
+ *
+ * ⚠️ AND IT ASKS FOR THE CLOCK BACK WHILE IT IS STOPPED (22 Dec 2026). A phone call or a sleeping
+ * screen stops it, and nobody presses a key during an export to start it again, so the bar stood
+ * still until somebody pressed Stop.
+ */
 async function until(c: AudioContext, t: number, tick: () => void, signal?: AbortSignal) {
   while (c.currentTime < t) {
     if (signal?.aborted) return false
+    if (c.state !== 'running') resumeAudio()
     tick()
     await pause(10)
   }

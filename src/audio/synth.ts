@@ -1872,7 +1872,12 @@ function impulse(c: AudioContext, seconds: number): AudioBuffer {
   return buf
 }
 
-type Voice = { stop(at: number, force?: boolean): void; ends: number }
+type Voice = {
+  stop(at: number, force?: boolean): void
+  ends: number
+  /** where a tap that started while the clock stood still is due — see `waking` */
+  tap?: number
+}
 const voices = new Map<string, Voice>()
 
 /** More than this many at once and the oldest is cut — see the note in noteOn. */
@@ -2408,8 +2413,13 @@ export function noteOn(
   /* ⚠️ a one-shot returns early from stop(), so nothing there would ever close its entry —
      bell rings for over two seconds and would have held the headroom down for ever. */
   if (sh.s <= 0) mine.until = ends
+  /* due at once, not later in a rolled chord: one of those let go of early is meant to be silent */
+  const tap = isHand(id) && (when ?? 0) <= c.currentTime + SAFE_START ? at : undefined
+  if (tap !== undefined && waking.clock !== c.currentTime)
+    waking = { clock: c.currentTime, since: performance.now() }
   const voice: Voice = {
     ends,
+    tap,
     stop(t: number, force = false) {
       /**
        * ⚠️ A STRUCK NOTE RINGS OUT. Lifting your finger off a marimba bar does not stop the bar,
@@ -2655,13 +2665,33 @@ export function resetNoteCounts() {
   noteCounts.off = 0
 }
 
+/**
+ * ⚠️ THE FIRST TAP OF A VISIT WAS SILENT (measured 22 Dec 2026). A browser keeps the audio clock
+ * stopped until you touch something, and starting it takes a moment: 17 to 21ms here, longer on a
+ * phone. A tap shorter than that starts and ends while the clock says one time, so it was let go of
+ * at the instant it began, and Keys came out at 0.002 where the same tap a second later is 0.38.
+ * It gets TAP_S of sound instead, once the clock moves.
+ *
+ * ⚠️ YOUR OWN HANDS ONLY, AND ONLY FOR THE FIRST WAKING_MS. Every note played against a stopped clock
+ * is due at the same instant, so one that stays stopped, through a phone call or before you have
+ * touched the page in a jam, would play everything since as one chord.
+ */
+const TAP_S = 0.08
+const WAKING_MS = 500
+/** the time the clock was last seen stopped at by a tap, and when that was first noticed */
+let waking = { clock: -1, since: 0 }
+const isHand = (id: string) => id.startsWith('k:') || id.startsWith('p:')
+
 export function noteOff(id: string, when?: number) {
   noteCounts.off++
   const c = ctx
   if (!c) return
   const v = voices.get(id)
   if (!v) return
-  v.stop(Math.max(when ?? 0, c.currentTime + SAFE_START))
+  let at = Math.max(when ?? 0, c.currentTime + SAFE_START)
+  if (v.tap !== undefined && at <= v.tap && performance.now() - waking.since < WAKING_MS)
+    at = v.tap + TAP_S
+  v.stop(at)
   voices.delete(id)
   applyPoly(c)
 }
@@ -2712,7 +2742,7 @@ export function stopLive() {
   const c = ctx
   if (!c) return
   for (const [id, v] of [...voices]) {
-    if (!id.startsWith('k:') && !id.startsWith('p:')) continue
+    if (!isHand(id)) continue
     v.stop(c.currentTime + SAFE_START, true)
     voices.delete(id)
   }

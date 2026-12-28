@@ -196,6 +196,8 @@ export function scanCoverage(rate: number): number {
 }
 
 let node: AudioWorkletNode | null = null
+/** what plugs it into the speakers, silently: see startHealth */
+let mute: GainNode | null = null
 let expectedFrom = 0
 let counted = 0
 let gapCount = 0
@@ -337,7 +339,7 @@ async function begin(): Promise<boolean> {
      * nothing is never pulled and its process() is never called — the first version of this
      * measured a flat zero for exactly that reason and looked like perfect health.
      */
-    const mute = ctx.createGain()
+    mute = ctx.createGain()
     mute.gain.value = 0
     node.connect(mute).connect(ctx.destination)
     /* 20Hz: often enough to catch a note's worth of limiting, far too cheap to notice */
@@ -417,10 +419,14 @@ export function stopHealth() {
   try {
     node?.port.postMessage('stop')
     node?.disconnect()
+    /* ⚠️ THE SILENT GAIN TOO: it is the one plugged into the speakers, and the context is the site's
+       own and never closes, so each visit to the room left another for the browser to keep pulling */
+    mute?.disconnect()
   } catch {
     /* already gone */
   }
   node = null
+  mute = null
 }
 
 /**

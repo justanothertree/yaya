@@ -232,6 +232,13 @@ describe('an empty stage', () => {
     expect(document.body.textContent!.match(/Nothing playing/g)).toHaveLength(1)
   })
 
+  it('the line is on the picture, not over the tray under it', () => {
+    render(<AudioVisualizer embedded />)
+    const line = document.querySelector('.viz-still')!
+    expect(document.querySelector('.viz-controls')).not.toBeNull()
+    expect(line.closest('.viz-surface')).not.toBeNull()
+  })
+
   it('the Instrument room’s own panel keeps its one line and gets no buttons', () => {
     render(<AudioVisualizer embedded />)
     expect(stage()).toBeNull()

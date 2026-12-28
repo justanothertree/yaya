@@ -2,6 +2,9 @@ import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useDialogContract } from '../ui/dialogContract'
 
+/** Escape is the sheet's own business, not the shared contract's: see Sheet */
+const stay = () => {}
+
 /**
  * A sheet for the instrument's set-once settings: ⚙ Sound and the song's speed and length — the
  * #311 layout, 14 Nov 2026. From the floor on a phone, a centred card wider up. (A part's ⋯ was a
@@ -17,8 +20,6 @@ import { useDialogContract } from '../ui/dialogContract'
  * the echo up and press Z to hear it, which is how the effects were tuned when they sat inline.
  * Typing into a text box in here does not play, by the room's own rule about text entry.
  */
-const stay = () => {}
-
 export function Sheet({
   title,
   onClose,
