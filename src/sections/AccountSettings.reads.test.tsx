@@ -129,6 +129,21 @@ describe('your circuits', () => {
     await settle()
     expect(screen.getByText('Tuesday crew')).toBeTruthy()
   })
+
+  /* ⚠️ A CIRCUIT'S NAME HAS NO LENGTH LIMIT AND NEEDS NO SPACE, and its owner picks it for
+     everybody in it. Unbreakable, it set the least width of the page's one column, and every card
+     on Account ran off a phone's right edge. `anywhere` and not `break-word`: only `anywhere`
+     lowers the least width a column is sized from. happy-dom lays nothing out, so the rule is
+     asked here and the width is the Browser pane's question at 320px. */
+  it('lets a long circuit name with no spaces break, rather than widen the page', async () => {
+    const name = 'TheCookFamilyFantasyLeague2026Season'.repeat(2)
+    answers.my_circuits = [
+      ok([{ id: 'g1', name, role: 'member', member_count: 2, is_owner: false, nickname: null }]),
+    ]
+    render(<CircuitsCard />)
+    await settle()
+    expect(screen.getByText(name).style.overflowWrap).toBe('anywhere')
+  })
 })
 
 /**
@@ -311,6 +326,17 @@ describe('the Account page', () => {
     expect(screen.getByText('@ada2')).toBeTruthy()
     expect(link()).toBe('#profile?u=ada2')
     expect(told).toHaveBeenCalledWith('ada2')
+  })
+
+  /* ⚠️ AN EMAIL ADDRESS IS ONE UNBREAKABLE RUN — neither '.' nor '@' is a place a line may break
+     — so a long sign-in email did to the page what a long circuit name did. The rule is on the
+     address itself; how wide it is drawn is the Browser pane's question, as above. */
+  it('lets the email you are signed in as break, rather than widen the page', async () => {
+    render(<AccountSettings canFinance={false} username="ada1" onRenamed={vi.fn()} />)
+    await settle()
+    const email = screen.getByText('ada@example.test')
+    expect(email.parentElement?.textContent).toBe('Signed in as ada@example.test')
+    expect(email.style.overflowWrap).toBe('anywhere')
   })
 })
 

@@ -312,6 +312,8 @@ let tell: ((t: BenchTrouble) => void) | null = null
 /** so a disk that stays full says so once, not on every change */
 let toldUnsaved = false
 let timer = 0
+/** how many things are borrowing the bench — see holdBench */
+let held = 0
 /* ⚠️ IDENTITIES, NOT A SERIALISATION. `set` notifies on every scheduler tick while the loop
    plays, because `position` lives in the same object — so this subscriber runs tens of times a
    second and has to answer "did anything I write down change" without touching the layers. Every
@@ -352,8 +354,29 @@ function write() {
   }
 }
 
+/**
+ * Write nothing until this is let go, because what is on the bench for now is not the song.
+ *
+ * ⚠️ FOR THE STEM BOUNCE (21 Dec 2026), which mutes every part but one to record it and puts them
+ * back afterwards. The mutes were written down as they changed, so a reload in the middle of a
+ * bounce opened the song with all but one part silent. What was waiting goes to disk first.
+ *
+ * @returns the release, which writes whatever the bench is by then.
+ */
+export function holdBench(): () => void {
+  flush()
+  held++
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    held--
+    schedule()
+  }
+}
+
 function schedule() {
-  if (frozen) return
+  if (frozen || held) return
   if (timer) window.clearTimeout(timer)
   timer = window.setTimeout(() => {
     timer = 0

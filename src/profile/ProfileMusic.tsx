@@ -356,6 +356,13 @@ const dial = (v: unknown, lo: number, hi: number, fallback: number) =>
 export function VisualBlock({ cfg }: { cfg: Record<string, unknown> }) {
   const box = useRef<HTMLDivElement>(null)
   const cv = useRef<HTMLCanvasElement>(null)
+  /**
+   * ⚠️ SILENT, IT WAS AN EMPTY DARK CARD. The loop draws nothing until it hears something — rightly,
+   * see the note above — so a page nobody had pressed play on showed a blank box straight under
+   * its header, which Gemini reported as a rendering fault on a real page. True until a sound is
+   * actually heard, and true again once the quiet has settled; a caption says what the box is for.
+   */
+  const [idle, setIdle] = useState(true)
 
   /**
    * ⚠️ THE PLAYING TRACK'S LOOK WINS, field by field, over this block's own settings.
@@ -468,6 +475,8 @@ export function VisualBlock({ cfg }: { cfg: Record<string, unknown> }) {
     let raf = 0
     let last = performance.now()
     let quiet = 0
+    /* what the caption was last told, so the loop only sets state when it changes */
+    let saidIdle = true
 
     const ink = (): Ink => {
       const s = getComputedStyle(el)
@@ -551,6 +560,13 @@ export function VisualBlock({ cfg }: { cfg: Record<string, unknown> }) {
        * anything.
        */
       quiet = rms > 0.005 ? 0 : quiet + dt
+      /* the caption goes when sound is HEARD, not when the loop wakes: a freshly started loop has
+         quiet at 0 and would otherwise hide it for the second it takes to fall silent again */
+      const nowIdle = saidIdle ? rms <= 0.005 : quiet > 1.2
+      if (nowIdle !== saidIdle) {
+        saidIdle = nowIdle
+        setIdle(nowIdle)
+      }
       if (quiet > 1.2) return
 
       const f = features.read(spec, Math.max(1, bins), rms, dt)
@@ -676,6 +692,7 @@ export function VisualBlock({ cfg }: { cfg: Record<string, unknown> }) {
   return (
     <div className="card profile-block profile-visual" ref={box}>
       <canvas ref={cv} aria-hidden />
+      {idle && <span className="profile-visual-idle muted">♪ Moves when music plays</span>}
     </div>
   )
 }

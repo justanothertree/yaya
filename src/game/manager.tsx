@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Filter } from 'bad-words'
 import './game.css'
 import { moveTab } from '../ui/tabStrip'
+import { motionReduced } from '../ui/motion'
 import { GameEngine } from './engine'
 import { GameRenderer } from './renderer'
 import { NetClient } from './net'
@@ -27,10 +28,16 @@ import {
 import type { LeaderboardEntry, Mode, Point, Settings, TrophyCounts } from './types'
 import { ChallengeFriend } from './ChallengeFriend'
 import { beatTargetOf, tellBeat } from './challenge'
+import { afterRun, type Placed } from './scoreSaid'
+import { BeatWonBanner } from './BeatWonBanner'
 import { autoPlayerName } from './playerId'
 import { getSupabaseClient } from '../finance/client'
 import { SpectatorView } from './SpectatorView'
 import { drainFor, hungerLabel, stageFor, type HungerState } from './hunger'
+import { boardScrollTarget, pxOr } from './boardScroll'
+import { readGameKey, STEP, WIRE_KEY } from './keys'
+import { ControlsHint } from './ControlsHint'
+import { SnakeToast } from './SnakeToast'
 
 /** The panel beside the board. Room is the lobby; Players is who's here and how they're doing. */
 type SideTab = 'players' | 'settings' | 'room'
@@ -153,7 +160,7 @@ export function GameManager({
   const startRef = useRef<number | null>(null)
   const [leaders, setLeaders] = useState<LeaderboardEntry[]>([])
   const [trophyMap, setTrophyMap] = useState<Record<number, TrophyCounts>>({})
-  const [myRank, setMyRank] = useState<number | null>(null)
+  const [myRank, setMyRank] = useState<Placed | null>(null)
   const [period, setPeriod] = useState<LeaderboardPeriod>('all')
   /**
    * Which board is on screen. Race and tron are not comparable with survival — a race ends the
@@ -591,32 +598,29 @@ export function GameManager({
     try {
       // Tag the run with the mode it was actually played in, so a race or a tron round stops
       // being filed onto the classic board alongside runs it can't be compared with.
+      const filed = modeKeyFor(settingsRef.current)
       const outcome = await submitScore({
         username: nm,
         score: sc,
         date: new Date().toISOString(),
-        gameMode: modeKeyFor(settingsRef.current),
+        gameMode: filed,
       })
-      const [top, rank] = await Promise.all([
+      // Only a save is "Score saved!" and only a save has a place, on the board it was filed on —
+      // see afterRun. Silence here is how a forged-score fix turns into "the game lost my run",
+      // and a toast that says saved over a refusal is how a 400 turns into a run that vanishes
+      // from Today.
+      if (outcome.outcome === 'refused')
+        console.warn('[snake] the board refused a run: ' + outcome.why)
+      const [top, said] = await Promise.all([
         fetchLeaderboard(periodRef.current, 15, boardRef.current),
-        fetchRankForScore(sc, periodRef.current, boardRef.current),
+        afterRun(nm, outcome, filed, (b) => fetchRankForScore(sc, periodRef.current, b)),
       ])
       setLeaders(top)
-      setMyRank(rank)
-      // A claimed name belongs to whoever claimed it — say so rather than showing "Score saved!"
-      // over a score the server refused. Silence here is how a forged-score fix turns into
-      // "the game lost my run".
-      setToast(
-        outcome === 'claimed'
-          ? `"${nm}" belongs to a member — sign in as them to post under it.`
-          : 'Score saved!',
-      )
+      setMyRank(said.placed)
+      setToast(said.text)
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
       // "your run wasn't recorded" needs longer on screen than "saved!" does
-      toastTimerRef.current = window.setTimeout(
-        () => setToast(null),
-        outcome === 'claimed' ? 5000 : 2000,
-      ) as unknown as number
+      toastTimerRef.current = window.setTimeout(() => setToast(null), said.ms) as unknown as number
     } catch {
       /* ignore */
     }
@@ -711,43 +715,48 @@ export function GameManager({
     return ROOM_WORDS[Math.floor(Math.random() * ROOM_WORDS.length)]
   }, [ROOM_WORDS])
 
-  // Focus game and scroll so canvas + previews are visible
-  const focusCanvasAndScrollPreviews = useCallback(() => {
+  /**
+   * Give the board the keyboard, and keep it on screen.
+   *
+   * ⚠️ `preventScroll`, THEN OUR OWN SCROLL. A bare `focus()` lets the browser bring the board
+   * into view by its nearest edge, and the browser does not know the nav covers the top of the
+   * window: boardScroll.ts has what that did in a short one. Every place the game takes focus
+   * for itself goes through here or passes `preventScroll`. `withPreviews` also asks for the
+   * versus previews card, as Ready and the start of a round always have.
+   */
+  const focusBoard = useCallback((withPreviews = false) => {
+    const canvas = canvasRef.current
+    if (!canvas) return
     try {
-      canvasRef.current?.focus()
-      capturedRef.current = true
-      setCaptured(true)
-      onControlChange?.(true)
-    } catch {
-      /* noop */
-    }
-    try {
-      const wrap = wrapRef.current
-      const prev = previewsRef.current
-      const statusEl =
-        statusRef.current || (document.querySelector('.snake-status') as HTMLElement | null)
-      if (!wrap || !prev) return
-      const rectCanvas = wrap.getBoundingClientRect()
-      const rectPrev = prev.getBoundingClientRect()
-      const rectStatus = statusEl ? statusEl.getBoundingClientRect() : null
-      const canvasTopAbs = window.pageYOffset + rectCanvas.top
-      const previewsTopAbs = window.pageYOffset + rectPrev.top
-      const statusTopAbs = rectStatus ? window.pageYOffset + rectStatus.top : canvasTopAbs
-      // current scroll position not needed with centered targeting
-      // Center the canvas vertically, so status sits above and previews fit below
-      const canvasCenterDesiredTop = canvasTopAbs - (window.innerHeight / 2 - rectCanvas.height / 2)
-      // Keep previews visible near the bottom edge, and status just above the top edge
-      const previewsLowerBound = previewsTopAbs - (window.innerHeight - 150)
-      const statusUpperBound = statusTopAbs - 8
-      const target = Math.min(
-        Math.max(canvasCenterDesiredTop, previewsLowerBound),
-        statusUpperBound,
-      )
-      window.scrollTo({ top: Math.max(0, target), behavior: 'smooth' })
+      canvas.focus({ preventScroll: true })
+      const board = canvas.getBoundingClientRect()
+      const status = statusRef.current?.getBoundingClientRect()
+      const previews = withPreviews ? previewsRef.current?.getBoundingClientRect() : undefined
+      const root = getComputedStyle(document.documentElement)
+      const top = boardScrollTarget({
+        scrollY: window.scrollY,
+        viewportH: window.innerHeight,
+        navH: pxOr(root.getPropertyValue('--nav-h'), 54),
+        bottomH: pxOr(root.getPropertyValue('--mnav-h'), 0),
+        statusTop: status ? status.top : board.top,
+        boardTop: board.top,
+        boardH: board.height,
+        previewsTop: previews ? previews.top : null,
+      })
+      /* a glide is motion, so not for somebody who asked for less of it (ui/motion.ts) */
+      if (top !== null) window.scrollTo({ top, behavior: motionReduced() ? 'auto' : 'smooth' })
     } catch {
       /* ignore */
     }
-  }, [onControlChange])
+  }, [])
+
+  // Focus game and scroll so canvas + previews are visible
+  const focusCanvasAndScrollPreviews = useCallback(() => {
+    focusBoard(true)
+    capturedRef.current = true
+    setCaptured(true)
+    onControlChange?.(true)
+  }, [focusBoard, onControlChange])
 
   // Register a player finishing the round; when all done, host awards trophies
   const tryFinalizeRound = useCallback(() => {
@@ -1013,7 +1022,8 @@ export function GameManager({
   // Focus canvas on mount when requested; inform parent that controls are captured
   useEffect(() => {
     if (autoFocus) {
-      canvasRef.current?.focus?.()
+      /* arriving does not move the page: the effect that reads the hash wants it at the top */
+      canvasRef.current?.focus?.({ preventScroll: true })
       capturedRef.current = true
       onControlChange?.(true)
       return () => {
@@ -1286,13 +1296,17 @@ export function GameManager({
             if (epoch === sessionEpochRef.current) loop()
           }, sp)
         }
-      } else {
+      } else if (!deathAnimatedRef.current) {
+        /**
+         * ⚠️ ONCE A RUN, AND THE FLAG NOW DECIDES IT. It was set here and never read, and this
+         * effect runs again whenever anything it depends on changes: a pause and a resume after
+         * the end, a new speed, a name. Each of those ticked the dead snake, played its death again
+         * and saved the same score again.
+         */
         const token = ++deathAnimTokenRef.current
         const modeAtDeath = mode
         if (epoch === sessionEpochRef.current) {
-          if (!deathAnimatedRef.current) {
-            deathAnimatedRef.current = true
-          }
+          deathAnimatedRef.current = true
           rendererRef
             .current!.animateDeath(state)
             .then(() => {
@@ -1438,27 +1452,20 @@ export function GameManager({
           e.preventDefault()
           canvasRef.current?.blur()
           capturedRef.current = false
+          /* said here as well as in onBlur: a blur that fires no event (the board was never the
+             focused element) would leave the hint saying the keys are still taken */
+          setCaptured(false)
           onControlChange?.(false)
         }
         return
       }
-      const isArrow =
-        key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight'
-      const isWASD =
-        key === 'w' ||
-        key === 'W' ||
-        key === 'a' ||
-        key === 'A' ||
-        key === 's' ||
-        key === 'S' ||
-        key === 'd' ||
-        key === 'D'
-      const isSpace = key === ' '
-      if (!(isArrow || isWASD || isSpace)) return
+      /* which game key this is, if any: keys.ts, where every one of them is tested */
+      const what = readGameKey(e)
+      if (!what) return
       // Only handle keys when game has focus/captured
       if (!capturedRef.current) return
       e.preventDefault()
-      if (isSpace) {
+      if (what === 'pause') {
         // No manual pause/play in versus mode
         if (mode === 'versus') return
         if (!alive) doRestart()
@@ -1468,12 +1475,8 @@ export function GameManager({
       if (paused) return
       const eng = engineRef.current
       if (!eng) return
-      let next: Point | null = null
-      if (key === 'ArrowUp' || key === 'w' || key === 'W') next = { x: 0, y: -1 }
-      if (key === 'ArrowDown' || key === 's' || key === 'S') next = { x: 0, y: 1 }
-      if (key === 'ArrowLeft' || key === 'a' || key === 'A') next = { x: -1, y: 0 }
-      if (key === 'ArrowRight' || key === 'd' || key === 'D') next = { x: 1, y: 0 }
-      if (!next) return
+      /* a copy: the buffer's steps are handed on to the engine, and the table is shared */
+      const next: Point = { ...STEP[what] }
       const buf = dirBufferRef.current
       const baseDir = currentDirRef.current || eng.snapshot().dir
       const last = buf.length > 0 ? buf[buf.length - 1] : baseDir
@@ -1482,16 +1485,7 @@ export function GameManager({
       if (buf.length >= MAX_DIR_BUFFER) return
       buf.push(next)
       if (mode === 'versus' && netRef.current) {
-        const k = key
-        const norm: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' =
-          k === 'ArrowUp' || k === 'w' || k === 'W'
-            ? 'ArrowUp'
-            : k === 'ArrowDown' || k === 's' || k === 'S'
-              ? 'ArrowDown'
-              : k === 'ArrowLeft' || k === 'a' || k === 'A'
-                ? 'ArrowLeft'
-                : 'ArrowRight'
-        netRef.current.send({ type: 'input', key: norm })
+        netRef.current.send({ type: 'input', key: WIRE_KEY[what] })
       }
     }
     canvas.addEventListener('pointerdown', onDown)
@@ -2296,9 +2290,6 @@ export function GameManager({
   const beatTargetRef = useRef<{ score: number; who: string } | null>(null)
   /** set when a run actually beats it, so the celebration can offer to tell them */
   const [beatWon, setBeatWon] = useState<{ mine: number; theirs: number; who: string } | null>(null)
-  const [beatTold, setBeatTold] = useState(false)
-  /** why the last Tell them did not go, said beside the button */
-  const [beatTellErr, setBeatTellErr] = useState<string | null>(null)
   useEffect(() => {
     const t = beatTargetOf(window.location.hash || '')
     if (t) {
@@ -2306,23 +2297,6 @@ export function GameManager({
       beatTargetRef.current = t
     }
   }, [])
-
-  /**
-   * Tell them you beat it — a button, never automatic.
-   *
-   * Firing a message the instant someone beats a score would make the site something that
-   * messages your friends on your behalf, which is exactly the kind of thing this site is
-   * deliberately not. Reuses the paths a challenge already takes, so it can only reach people
-   * you could already message.
-   */
-  const tellThem = useCallback(async () => {
-    if (!beatWon) return
-    setBeatTellErr(null)
-    /* ⚠️ the tick is for a message the server took — see tellBeat */
-    const why = await tellBeat(getSupabaseClient(), beatWon)
-    if (why) return setBeatTellErr(why)
-    setBeatTold(true)
-  }, [beatWon])
 
   // Parse room from hash (e.g., #snake?room=abc123) on mount
   useEffect(() => {
@@ -2437,8 +2411,8 @@ export function GameManager({
             for (const [pid, info] of Object.entries(map)) next[pid] = { ...info, ready: false }
             return next
           })
-          // capture focus on start
-          canvasRef.current?.focus()
+          // capture focus on start (the scroll was decided above; a bare focus() would redo it)
+          canvasRef.current?.focus({ preventScroll: true })
           capturedRef.current = true
           setCaptured(true)
           onControlChange?.(true)
@@ -2793,29 +2767,8 @@ export function GameManager({
           </div>
         </div>
       )}
-      {/* Live region stays mounted; only the card inside comes and goes. Assistive tech watches
-          an EXISTING region for changes — one that appears already-populated is usually missed,
-          which is what would have happened here. These messages are worth hearing: "Score
-          saved!", the name-belongs-to-a-member refusal, and both "continuing solo" warnings. */}
-      <div
-        role="status"
-        aria-live="polite"
-        style={{
-          position: 'fixed',
-          top: 12,
-          right: 12,
-          zIndex: 400,
-          pointerEvents: 'none',
-        }}
-      >
-        {toast && (
-          <div className="card" style={{ padding: '6px 10px' }}>
-            <div className="muted" style={{ fontWeight: 600 }}>
-              {toast}
-            </div>
-          </div>
-        )}
-      </div>
+      {/* Always mounted, portalled to the body, under the nav: SnakeToast.tsx has why. */}
+      <SnakeToast toast={toast} />
       {/* You came here from someone's profile to beat their score. Stays up while it stands, so
           the number you're chasing is on screen rather than remembered. */}
       {beatTarget && !beatWon && (
@@ -2835,33 +2788,12 @@ export function GameManager({
         </div>
       )}
       {beatWon && (
-        <div className="snake-beat-banner is-won">
-          🎉 You beat <strong>{beatWon.who}</strong>&apos;s {beatWon.theirs} with{' '}
-          <strong>{beatWon.mine}</strong>
-          {/* Telling them is a BUTTON. A site that messages your friends for you is a different
-              kind of site than this one. */}
-          {beatTold ? (
-            <span className="muted"> · told them ✓</span>
-          ) : (
-            <button className="btn" onClick={() => void tellThem()} title={`Tell ${beatWon.who}`}>
-              Tell them
-            </button>
-          )}
-          <button
-            className="btn snake-beat-x"
-            onClick={() => setBeatWon(null)}
-            aria-label="Dismiss"
-          >
-            ✕
-          </button>
-          {/* a message that did not go says so, on its own line, and Tell them is still there to
-              press. After the ✕ so the row above it keeps its shape. */}
-          {beatTellErr && !beatTold && (
-            <span className="snake-beat-err" role="alert">
-              {beatTellErr}
-            </span>
-          )}
-        </div>
+        <BeatWonBanner
+          key={`${beatWon.who}-${beatWon.theirs}-${beatWon.mine}`}
+          won={beatWon}
+          tell={(won) => tellBeat(getSupabaseClient(), won)}
+          onDismiss={() => setBeatWon(null)}
+        />
       )}
       {/* Settings & Mode */}
       <div className="snake-toolbar">
@@ -2937,7 +2869,8 @@ export function GameManager({
                   className="btn btn--stable"
                   /* a switch: "Spectating" said what was true rather than what pressing does, so
                      the name stays "Spectate" and pressed says whether; the toolbar's own
-                     `data-active` is what fills it while you watch */
+                     `data-active` tints it while you watch, as a chosen option rather than an
+                     action (game.css) */
                   aria-pressed={spectate}
                   onClick={() => {
                     const next = !spectate
@@ -3416,7 +3349,7 @@ export function GameManager({
                 pushChat(playerName.trim() || 'You', text, true)
                 setChatDraft('')
                 // Hand control back to the game: Enter, type, Enter, still playing.
-                canvasRef.current?.focus()
+                focusBoard()
               }}
             >
               <input
@@ -3436,7 +3369,7 @@ export function GameManager({
                     // <body> — so Escape got you out of chat but not back into the game.
                     e.stopPropagation()
                     setChatDraft('')
-                    canvasRef.current?.focus()
+                    focusBoard()
                   }
                 }}
                 maxLength={300}
@@ -3597,18 +3530,12 @@ export function GameManager({
                   onPointerDown={() => {
                     // focus on first interaction, capture controls
                     userInitiatedFocusRef.current = true
-                    canvasRef.current?.focus()
+                    /* only when the board is TAKING the keys: a press on one that already has
+                       them must not move a page the player has scrolled to suit themselves */
+                    if (document.activeElement !== canvasRef.current) focusBoard()
                   }}
                 />
-                {!isCoarseRef.current && (
-                  <div
-                    className="snake-hint"
-                    aria-live="polite"
-                    data-show={hintVisible || undefined}
-                  >
-                    Game controls active — Esc to release
-                  </div>
-                )}
+                {!isCoarseRef.current && <ControlsHint captured={captured} show={hintVisible} />}
                 {/* Joystick removed; swipe and keys remain */}
               </div>
               {/* Opponent canvas removed for now; previews serve as spectator UI */}
@@ -4423,7 +4350,8 @@ export function GameManager({
         </div>
         {myRank != null && (
           <div className="muted" style={{ marginTop: 6 }}>
-            Your rank: <strong style={{ color: 'var(--text)' }}>{myRank}</strong>
+            This run would place <strong style={{ color: 'var(--text)' }}>#{myRank.n}</strong>
+            {myRank.board !== board ? ` on the ${myRank.board} board` : ''}
           </div>
         )}
         {!showMine &&

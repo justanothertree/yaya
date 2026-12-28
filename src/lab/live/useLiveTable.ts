@@ -91,7 +91,7 @@ import type { Body } from './wire'
  * socket of mine this round; a move then has nothing to resume from and the round is reported
  * lost, as when another account takes over with no snapshot. Before that it is a first run: under
  * the `go` it believed, or, believing none and having followed no socket of mine, with a `go` of
- * its own (OPEN-DECISIONS 35c). A tab that hides while it runs, with no other socket of mine to
+ * its own (OPEN-DECISIONS 77c). A tab that hides while it runs, with no other socket of mine to
  * take the round, keeps its game and goes on in place when shown again, as after its own link
  * blips. ⚠️ ONE EDGE: WITH NOBODY ELSE'S ACCOUNT IN THE ROOM (one person alone with computers),
  * the relay forwards nothing between that person's tabs (labDoor.mjs's reachesAnother), so no away
@@ -281,7 +281,7 @@ type Ref = {
   runner: string | null
   /**
    * the round in which this tab followed another socket of mine, with somebody else in the room,
-   * whether or not that socket had started the game yet (OPEN-DECISIONS 35c); kept by round,
+   * whether or not that socket had started the game yet (OPEN-DECISIONS 77c); kept by round,
    * since `runner` is reset at a round's start, at a claim and at every claim heard
    */
   sibling: number
@@ -687,7 +687,7 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
        was reported or said. A tab that had not believed the `go` sent a second one as well, and
        every tab counted down again (Evan's audit, catch 2). So the game has begun once the `go`
        this tab believed is over, or, believing none, once this tab has followed another socket
-       of mine this round, which may not have started it yet (OPEN-DECISIONS 35c). A move with
+       of mine this round, which may not have started it yet (OPEN-DECISIONS 77c). A move with
        nothing to resume from is then lost, as when another account takes over. ⚠️ NEVER WITH
        NOBODY ELSE IN THE ROOM: then nothing crosses between my tabs, each runs a copy of its own,
        and a tab that starts running is starting its own copy, not taking the game over. Counted
@@ -789,7 +789,7 @@ export function useLiveTable<O>(rules: LiveRules<O>, game?: LiveGame): LiveTable
            refuses with it is a third party's honest relay of somebody's claim: the one repair
            when the relay had dropped that claim to me, or when my link was out of the room as
            it was made and my start then claims at once (the doc's step 6, For Evan 33;
-           OPEN-DECISIONS 35a, 35g) */
+           OPEN-DECISIONS 77a, 77g) */
         if (uid !== b.by) return
         /* each claimant's highest epoch; one of 0 is UNCLAIMED's, kept by nobody */
         const by = r.heard.get(b.r) ?? new Map<string, number>()

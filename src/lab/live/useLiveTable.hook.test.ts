@@ -1785,7 +1785,7 @@ describe('a game moving inside one account after its countdown, before any snaps
   })
 
   /* the snapshot on its own: a new tab of the account, opened while the runner was hidden, plays
-     on under the same claim. ⚠️ Once the first tab is shown again both run (OPEN-DECISIONS 35e),
+     on under the same claim. ⚠️ Once the first tab is shown again both run (OPEN-DECISIONS 77e),
      which this does not assert; what it asserts is that the first goes on from the newer game */
   it('a runner that hid with nobody to take over, while a newer tab of its account played on and snapshotted: shown again, it resumes from that snapshot, never its own paused copy', async () => {
     const { bo, ann, cy, dee } = await sat()

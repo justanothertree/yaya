@@ -84,6 +84,26 @@ describe('the Circuit opening again', () => {
     expect(s.getHistoryState().canUndo).toBe(true)
   })
 
+  /* on an invite link the join's own refresh brings a board first, and something is typed on it
+     while the room's first load is still out */
+  it('puts a write made while the first load was out back over it', async () => {
+    const s = createCircuitStore()
+    const t = stand()
+    const load = t.a.load
+    let land!: () => void
+    const slow = new Promise<void>((r) => (land = r))
+    t.a.load = async () => {
+      const read = await load()
+      await slow
+      return read
+    }
+    const opened = s.init(t.a)
+    await s.saveLog(day(20, 'l-2'))
+    land()
+    await opened
+    expect(s.getState().logs.map((l) => l.id)).toEqual(['l-1', 'l-2'])
+  })
+
   it('puts a write of the last few seconds back over a board fetched before it landed', async () => {
     const s = createCircuitStore()
     const t = stand()
