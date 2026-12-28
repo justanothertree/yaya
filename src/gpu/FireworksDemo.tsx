@@ -181,6 +181,7 @@ export function FireworksDemo() {
     <div
       className="lab-keys fw-room"
       tabIndex={-1}
+      data-keys=""
       ref={roomRef}
       onKeyDown={(e) => {
         if ((e.target as HTMLElement).closest('input, textarea, select')) return

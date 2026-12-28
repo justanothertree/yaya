@@ -3,9 +3,9 @@
  *
  * ⚠️ THE ADDRESS ALONE CANNOT SAY, BECAUSE THE LAB WRITES IN IT. A plain `#lab` becomes
  * `#lab?demo=<toy>` as it opens, so that a call can tell which toy you are on; reloaded, it reads
- * exactly like a link that named one. And Back fires the same hashchange a pressed link does. On a
- * phone, where a link brings its toy to the top of the screen, both threw the page two screens down
- * past the place it had just been put back to (measured 24 Dec, 360×800).
+ * exactly like a link that named one. And Back fires the same hashchange a pressed link does. A link
+ * brings its toy to the top of the screen, so both threw the page two screens down past the place it
+ * had just been put back to (measured 24 Dec, 360×800).
  *
  * So the Lab leaves a mark in each history entry it is shown in. A link that is followed makes a
  * new entry, which has none; Back, Forward and a reload return to an entry that has one. Every

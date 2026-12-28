@@ -6148,8 +6148,9 @@ A review of the first version found that it broke things `main` did not, all fix
 - Reload and Back were thrown down to the toy. They leave the page where the browser puts it, as on
   `main`: only following a link moves it, so reloading one opens at the top.
 - A toy chosen by keyboard left the focus on its button, off the top of the screen, and Tab threw
-  the page back up. The focus goes to the toy's line now, and Tab goes on into the toy. Back
-  returns it to the link that was pressed.
+  the page back up. The focus goes to the row at the top of the screen now (the toy's line, or since
+  85 one of its own rows), and Tab goes on into the toy. Back returns it to the link that was
+  pressed.
 
 Defaults taken, each easy to change:
 
@@ -6159,9 +6160,10 @@ Defaults taken, each easy to change:
   hide those too, and give Go somewhere else to put the focus.
 - **83b. On a phone, choosing a toy scrolls to it, and so does opening a link that names one.** This
   was not asked for by name. It is what clears Sand's controls: hiding buttons does nothing for a
-  link, or for a pick under All. It happens only where the bottom nav is showing, never when a
-  follow or the bus moves you, not on Back or a reload, and stops the moment you touch, scroll or
-  type. To take it out, delete `bringToy` in GpuLab.tsx, and `arrival.ts` with it.
+  link, or for a pick under All. It never happens when a follow or the bus moves you, nor on Back or
+  a reload, and stops the moment you touch, scroll or type. A link goes to its toy on every screen
+  since 85; a pick does only where the bottom nav is showing. To take the pick out, leave `pick` in
+  GpuLab.tsx with its first two lines, `follows.set(null)` and `show(id)`, and delete `underTheBar`.
 - **83c. All still puts every button above the toy**, 2,299px of them at 360×800. Seeing every toy
   at once was the point of All (9 Nov), so it is left. Opening the Lab on the last kind used
   already works, since the choice is remembered.
@@ -6234,3 +6236,75 @@ Defaults taken, each easy to change:
 Fluid and Bubbles are this branch's, which has 591's fix for each. Everything else in 591 is 591's.
 
 Needs a look on a real phone with reduced motion on, and in Firefox and Safari.
+
+---
+
+## 85. The Lab's arrow keys, and links past the grid (25 Dec 2026)
+
+Two things a Gemini playtest found, both confirmed on `main` in headless Chromium and fixed on
+`claude/lab-keys-and-links`. Numbered 85: the Lab branches merged with it are 77 to 84.
+
+**The arrows.** ← and → walk between the site's rooms unless something has answered them, and a toy
+answered only while its own playing surface had the focus. On `main` an arrow pressed after opening
+a toy's link left the page from all 133 toys, 80 of which play with the arrows, and from at least one
+of the toy's own buttons in 128. In the lander, Launch goes away as it is pressed and the focus moved
+on to "Copy a link", so the first → of the flight opened the account page. One rule for all of them
+now (`src/lab/toyKeys.ts`): asked again of every toy, from nothing and from up to five of its buttons
+each, no arrow left the page, and none was lost by a toy that could have used it.
+
+**The links.** At 1280×800 the toy began 788 px down, under a button for every toy. A link to Chess,
+or a challenge, opened with all 76 of the board's controls below the fold, and the lander with all
+17 of its own. The page is now brought to the toy: all of the board, table or stage is on screen for
+all 133 at 1280×800, 1366×768, 1920×1080, 820×1180 and 375×812. A phone held sideways is too short
+for about a third of them (41 of 133 at 667×375), and those start at the board. With Morph and Lenia
+merged in, all 135 at 1280×800, 1366×768 and 360×800, and 36 of them too tall at 667×375, since 83
+made a phone's stage shorter (28 Dec 2026).
+
+Defaults taken, each easy to change:
+
+- **85a. Once a toy is yours, ← and → never leave the page**, whether or not that toy uses them.
+  Somebody stirring Fluid, or waiting for a friend's move, is not asking for the next room. A toy is
+  yours when you followed a link to it or pressed anything in the Lab, by hand or by key, and it still
+  is after a reload or Back. You leave by the nav. It is two lines in `useToyKeys`. One exception, and
+  not the Lab's: behind an open dialog the arrows walk the site, as they do in every other room. The
+  place to change that is `App.tsx`.
+- **85b. Until then they still walk**, so going from room to room by arrow passes the Lab as before.
+  If you have scrolled until the toy fills enough of the screen to play, it is offered the key first.
+- **85c. ↑ and Space are taken early for the lander alone.** With nothing focused they scroll the page
+  in the other action games (Rocks, Bricks, Hockey and the like) until the game has the focus, which
+  one ← or → or a press on it gives it. The lander asks for them by name in `aria-keyshortcuts`, and
+  another game can do the same with that one attribute.
+- **85d. The page scrolls past the grid; the grid is not folded away.** Back and Forward between two
+  toys put the page back by how far down it was, so a page of a different height would be put back
+  somewhere else.
+- **85e. On a short window a link can go past the toy's one-line description** to the row from which
+  the whole board fits: 25 toys at 1280×800, the lander among them. It never passes the bar of a
+  friend's challenge, with Accept and Decline in it, or the banner of a run to beat: there the bottom
+  of the board is cut instead. The button that starts the toy stays too where the board still fits
+  with it. Where it does not (Bricks on a laptop; Hockey and Sea battle on a phone, and Time trial on a small one) the
+  board wins and the button is a flick above. The other choice is the button, and a cut board.
+- **85f. A link brings the toy and starts nothing.** Opened as its own page, the focus is left alone,
+  so nobody who has not touched a key gets a focus ring, and the first Tab still goes to "Skip to
+  content" at the top of the site, taking the page up with it. Followed from inside the site, the
+  focus goes to the row at the top of the screen, and Tab goes on into the toy.
+- **85g. A toy picked from the grid leaves you at the grid, except on a phone.** The playtest was about
+  links, and somebody trying toys one after another wants the buttons to stay put. On a phone the toy
+  starts two screens below them, so there a picked one is brought too (83b), to the same row a link
+  would go to.
+- **85h. A reloaded link still opens on the grid**, because the site puts a room at its top as it
+  opens. Back to one from another room is as on `main` too: where you were, on a desktop with motion
+  on, and otherwise the grid. Should a reloaded challenge go to its board again? It could, but PR 605
+  tried exactly that for phones and took it out: an address cannot say whether it was a link or a toy
+  you picked, and Back to an older link was then taken for one. Pressing the challenge again, in "Your
+  games" at the top of the Lab, does go to it.
+- **85i. In canvas mode a link does not scroll, and only a key pressed with the focus somewhere in the
+  Lab is the toy's.** Scrolling to a toy moved the canvas under its windows and hid their title bars, and a key pressed
+  on nothing may belong to a game in another window. So there the arrows still walk with nothing
+  focused, as on `main`. Doing better means asking `App.tsx` which window is in use.
+- **85j. Five toys do not hear a shared link while they are already open**, as on `main`: a hole in
+  Putt, a wall in Bricks, a room in Level maker, a font in Type foundry and a tree in Bonsai. The page goes to the toy, which
+  still shows its own; opened from anywhere else, the same link is right. The lander had the same gap
+  with its terrain and is fixed here. The others are one small listener each, not written yet.
+
+**Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
+can run them.

@@ -346,6 +346,11 @@ function LiarsAlone() {
         <div
           className="lr-picker"
           role="group"
+          tabIndex={-1}
+          data-keys=""
+          /* the round ends and this goes: Enter is then for the next one, and not for whatever is
+             first in the toy, which is the computers' level */
+          data-focus-next=".lr-go || .lr-picker button:not(:disabled)"
           aria-label="Your bid. Up and down change how many, 1 to 6 choose the face, Enter bids, L calls a lie."
           onKeyDown={onKey}
         >
@@ -404,12 +409,12 @@ function LiarsAlone() {
       )}
       <div className="lab-controls">
         {paused && g.winner === null && (
-          <button className="btn" onClick={nextRound}>
+          <button className="btn lr-go" data-focus-next=".lr-picker" onClick={nextRound}>
             ▶ Next round
           </button>
         )}
         {g.winner !== null && (
-          <button className="btn" onClick={() => fresh()}>
+          <button className="btn lr-go" data-focus-next=".lr-picker" onClick={() => fresh()}>
             ↻ Play again
           </button>
         )}

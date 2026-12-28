@@ -67,16 +67,29 @@ const CRAFT: Record<Saved['craft'], { name: string; body: string; trim: string }
   teal: { name: 'Teal', body: '#3fd0c0', trim: '#11605a' },
 }
 const today = () => daySeed(new Date())
+/** the terrain a link names, or null */
+const linkedTerrain = () => {
+  const t = Number(hashParam('terrain'))
+  return Number.isInteger(t) && t > 0 ? t : null
+}
 type Phase = 'ready' | 'flying' | 'done'
 type Gauges = { alt: number; vx: number; vy: number; tilt: number; fuel: number }
 
 export function LanderDemo() {
   const [saved, setSaved] = useKept(LANDER_KEY, readSaved)
-  const linked = useMemo(() => {
-    const t = Number(hashParam('terrain'))
-    return Number.isInteger(t) && t > 0 ? t : null
-  }, [])
+  const [linked, setLinked] = useState(linkedTerrain)
   const [terrain, setTerrain] = useState<number>(() => linked ?? today())
+  // and a link to another followed with the lander already open, which changes only the address
+  useEffect(() => {
+    const on = () => {
+      const t = linkedTerrain()
+      if (t === null) return
+      setLinked(t)
+      setTerrain(t)
+    }
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
   const world = useMemo(() => makeWorld(terrain), [terrain])
   const [level, setLevel] = useState<Level>(saved.level)
   const toBeat = useMemo(() => autoland(world, level).done?.score ?? 0, [world, level])
@@ -106,6 +119,8 @@ export function LanderDemo() {
   })
   const keys = useRef<Input>({ ...IDLE })
   const buttons = useRef<Input>({ ...IDLE })
+  /** the hold buttons held down from the keyboard, by the key that is holding each */
+  const pressed = useRef<Record<string, keyof Input>>({})
   const savedRef = useRef(saved)
   savedRef.current = saved
 
@@ -121,6 +136,7 @@ export function LanderDemo() {
     }
     keys.current = { ...IDLE }
     buttons.current = { ...IDLE }
+    pressed.current = {}
     setLevel(lv)
     setPhase('ready')
     setResult(null)
@@ -171,11 +187,11 @@ export function LanderDemo() {
   const finishRef = useRef(finish)
   finishRef.current = finish
 
-  const control = (): Input => ({
-    left: keys.current.left || buttons.current.left,
-    right: keys.current.right || buttons.current.right,
-    thrust: keys.current.thrust || buttons.current.thrust,
-  })
+  const control = (): Input => {
+    const on = (k: keyof Input) =>
+      keys.current[k] || buttons.current[k] || Object.values(pressed.current).includes(k)
+    return { left: on('left'), right: on('right'), thrust: on('thrust') }
+  }
   const keyOf = (k: string): keyof Input | null =>
     k === 'ArrowLeft' || k === 'a' || k === 'A'
       ? 'left'
@@ -185,9 +201,13 @@ export function LanderDemo() {
           ? 'thrust'
           : null
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Alt and ← is the browser's Back, not a lean
+    if (e.altKey || e.ctrlKey || e.metaKey) return
     const k = keyOf(e.key)
     if (!k) {
       if (e.key === 'Enter' && sim.current.phase === 'done') reset()
+      // ↓ does nothing here, and in the air it must not scroll the ground off the screen
+      else if (e.key === 'ArrowDown' && sim.current.phase === 'flying') e.preventDefault()
       return
     }
     e.preventDefault()
@@ -201,7 +221,15 @@ export function LanderDemo() {
     e.preventDefault()
     keys.current = { ...keys.current, [k]: false }
   }
-  /** a hold-down button: the control is on while a pointer is down on it */
+  /* ⚠️ A FLIGHT STARTED BY A BUTTON IS FLOWN WITH THE KEYS, and the button goes away when it is
+     pressed. The focus went on to the next control, "Copy a link", so the first → was not Lander's
+     at all: the site walked to the next room (Gemini's playtest, 25 Dec). It goes to the stage */
+  const stage = useRef<HTMLDivElement>(null)
+  const takeOff = (go: () => void) => () => {
+    go()
+    stage.current?.focus({ preventScroll: true })
+  }
+  /** a hold-down button: the control is on while a pointer, Enter or Space is down on it */
   const holdable = (k: keyof Input) => ({
     onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
       buttons.current = { ...buttons.current, [k]: true }
@@ -215,6 +243,14 @@ export function LanderDemo() {
     onPointerUp: () => (buttons.current = { ...buttons.current, [k]: false }),
     onPointerCancel: () => (buttons.current = { ...buttons.current, [k]: false }),
     onLostPointerCapture: () => (buttons.current = { ...buttons.current, [k]: false }),
+    onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return
+      e.preventDefault()
+      /* until that key comes up, wherever the focus is by then: → while Space holds Thrust takes the
+         focus to the stage, and the engine is to go on */
+      pressed.current[e.key] = k
+      begin()
+    },
     onContextMenu: (e: { preventDefault(): void }) => e.preventDefault(),
   })
 
@@ -226,7 +262,14 @@ export function LanderDemo() {
     : `Try this Lander terrain:\n${here()}#lab?demo=lander&terrain=${terrain}`
 
   return (
-    <div className={`lab-keys ld-room is-${saved.look}`}>
+    <div
+      className={`lab-keys ld-room is-${saved.look}`}
+      onKeyUp={(e) => void delete pressed.current[e.key]}
+      onBlur={(e) => {
+        // out of the toy, or out of the window, where the key coming up is not heard
+        if (!e.currentTarget.contains(e.relatedTarget)) pressed.current = {}
+      }}
+    >
       <div className="lab-controls">
         <div className="lab-group" role="group" aria-label="Which autopilot to beat">
           {LEVELS.map((l) => (
@@ -279,7 +322,9 @@ export function LanderDemo() {
 
       <div
         className="ld-wrap"
+        ref={stage}
         tabIndex={0}
+        aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp Space A D W"
         role="group"
         aria-label="The landing. Left and right arrows (or A and D) lean the craft, up or Space fires the engine; Enter flies again."
         onKeyDown={onKeyDown}
@@ -487,12 +532,12 @@ export function LanderDemo() {
       </div>
       <div className="lab-controls">
         {phase === 'ready' && (
-          <button className="btn" onClick={begin}>
+          <button className="btn" onClick={takeOff(begin)}>
             🚀 Launch
           </button>
         )}
         {phase === 'done' && (
-          <button className="btn" onClick={() => reset()}>
+          <button className="btn" onClick={takeOff(() => reset())}>
             ↻ Fly again
           </button>
         )}

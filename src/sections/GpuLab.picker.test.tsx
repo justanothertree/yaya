@@ -15,7 +15,18 @@ vi.mock('./labDemos', () => ({
     id,
     name: id,
     line: `the line of ${id}`,
-    Demo: () => <button>{id} control</button>,
+    // Go is the one with a stage, for the tests that lay it out taller than the screen
+    Demo: () =>
+      id === 'go' ? (
+        <div>
+          <div className="levels">
+            <button>go control</button>
+          </div>
+          <div className="lab-stage" />
+        </div>
+      ) : (
+        <button>{id} control</button>
+      ),
   })),
 }))
 vi.mock('../lab/feedback', async (orig) => ({ ...(await orig<object>()), labApi: () => null }))
@@ -179,10 +190,11 @@ describe('on a phone, the toy you choose is brought to you', () => {
     expect(location.hash).toBe('#lab?demo=sand')
     expect(brought).toEqual([])
   })
-  it('and for a link pressed while the Lab is open, which changes only the address', () => {
+  it('and for a link pressed while the Lab is open, which changes only the address', async () => {
     onAPhone()
     render(<GpuLab />)
     linkPressed('#lab?demo=fluid')
+    await frame()
     expect(brought[0]).toEqual({ on: 'lab-line', how: 'auto' })
     expect(document.querySelector('.lab-line')?.textContent).toContain('the line of fluid')
   })
@@ -194,7 +206,6 @@ describe('on a phone, the toy you choose is brought to you', () => {
     expect(brought).toEqual([])
   })
   it('never on a desktop, where there is no bottom nav, and the focus stays where it was', async () => {
-    at('#lab?demo=sand')
     render(<GpuLab />)
     await frame()
     pill('go').focus()
@@ -234,7 +245,7 @@ describe('and the focus goes with it, so the next Tab is into the toy', () => {
   it.each([
     ['the toy', 'chess control'],
     ['a control outside the Lab', 'elsewhere'],
-  ])('but never out of %s', (_, name) => {
+  ])('but never out of %s', async (_, name) => {
     onAPhone()
     render(
       <>
@@ -245,6 +256,7 @@ describe('and the focus goes with it, so the next Tab is into the toy', () => {
     const had = screen.getByRole('button', { name })
     had.focus()
     linkPressed('#lab?demo=chess')
+    await frame()
     expect(brought.length).toBeGreaterThan(0)
     expect(document.activeElement).toBe(had)
   })
@@ -255,6 +267,71 @@ describe('and the focus goes with it, so the next Tab is into the toy', () => {
     await frame()
     expect(brought.length).toBeGreaterThan(0)
     expect(document.activeElement).toBe(document.body)
+  })
+})
+
+/* a third of the toys, on a phone, do not rest on their line: the row at the top is one of their own,
+   and it goes when the toy does */
+describe('and from a toy that rests on one of its own rows', () => {
+  const line = () => document.querySelector('.lab-line')
+  const stage = () => document.querySelector('.lab-stage')
+  /** Go laid out so that the page rests on its stage, and every other toy on its line */
+  beforeEach(() => {
+    const at: Record<string, [number, number]> = { levels: [53, 89], 'lab-stage': [102, 860] }
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const [top, bottom] = at[this.className] ?? [0, 40]
+      return new DOMRect(0, top, 360, bottom - top)
+    })
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800)
+    onAPhone()
+  })
+  afterEach(() => void vi.restoreAllMocks())
+  const press = (id: string) => {
+    pill(id).focus()
+    fireEvent.click(pill(id))
+  }
+
+  it('goes to the row of the toy you picked, not of the one you left', () => {
+    render(<GpuLab />)
+    press('go')
+    expect(brought[0]).toEqual({ on: 'lab-stage', how: 'smooth' })
+    expect(document.activeElement).toBe(stage())
+  })
+  it('and to the line of the next one, never to its first button', async () => {
+    render(<GpuLab />)
+    press('go')
+    brought = []
+    press('chess')
+    await frame()
+    expect(brought.map((b) => b.on)).not.toContain('lab-stage')
+    expect(document.activeElement).toBe(line())
+  })
+  it('and Back gives it to the link that brought you, not to the toy', async () => {
+    rows = <a href="#lab?demo=go">a match</a>
+    render(<GpuLab viewer={MEMBER} />)
+    await frame()
+    const left = history.state as unknown
+    screen.getByText('a match').focus()
+    linkPressed('#lab?demo=go')
+    await frame()
+    expect(document.activeElement).toBe(stage())
+    press('chess')
+    backTo('#lab?demo=sand', left)
+    await frame()
+    expect(document.activeElement).toBe(screen.getByText('a match'))
+  })
+  it('or to the button you pressed, where nothing had it when the link came', async () => {
+    render(<GpuLab />)
+    await frame()
+    const left = history.state as unknown
+    linkPressed('#lab?demo=chess')
+    await frame()
+    press('go')
+    backTo('#lab?demo=sand', left)
+    await frame()
+    expect(document.activeElement).toBe(pill('go'))
   })
 })
 
@@ -328,6 +405,7 @@ describe('coming back to the Lab leaves the page where the browser puts it', () 
     await frame()
     const left = history.state as unknown
     linkPressed('#lab?demo=chess&match=1')
+    await frame()
     brought = []
     resized.forEach((r) => r())
     expect(brought).toHaveLength(1)
@@ -346,6 +424,7 @@ describe('coming back to the Lab leaves the page where the browser puts it', () 
     const row = screen.getByText('a match')
     row.focus()
     linkPressed('#lab?demo=go')
+    await frame()
     expect(document.activeElement).toBe(document.querySelector('.lab-line'))
     const focus = vi.spyOn(HTMLElement.prototype, 'focus')
     backTo('#lab?demo=chess', left)

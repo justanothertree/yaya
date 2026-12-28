@@ -387,11 +387,13 @@ export function MancalaDemo() {
           []),
       ]
       const i = buttons.indexOf(document.activeElement as HTMLButtonElement)
-      if (i < 0 || !buttons.length) return
+      if (!buttons.length) return
       e.preventDefault()
       e.stopPropagation()
       const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp'
-      buttons[(i + (back ? buttons.length - 1 : 1)) % buttons.length].focus()
+      // from outside the board, → is its first pit and ← its last
+      const from = i < 0 && back ? 0 : i
+      buttons[(from + (back ? buttons.length - 1 : 1)) % buttons.length].focus()
     }
   }
 
@@ -510,6 +512,7 @@ export function MancalaDemo() {
         style={{ '--n': n } as CSSProperties}
         role="group"
         aria-label="The board. Number keys sow from your pits; arrow keys move between them."
+        data-keys=""
         onKeyDown={onKey}
       >
         <span className="mc-side is-top" aria-hidden>
