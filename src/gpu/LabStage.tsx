@@ -38,11 +38,17 @@ export type Gpu = {
 
 /** What a demo hands back: something to draw a frame and something to let go. */
 export type Running = {
-  /** advance by `dt` seconds and draw; 0 draws where it stands — and is asked again whenever the
-      toy re-renders while paused, so it must be safe to ask any number of times: asked again,
-      it draws the same picture — no queued burst lands, no camera eases (stillFrame.test.tsx
-      asks every toy twice) */
-  frame(dt: number): void
+  /**
+   * advance by `dt` seconds and draw; 0 draws where it stands — and is asked again whenever the toy
+   * re-renders while paused, so it must be safe to ask any number of times: asked again, it draws
+   * the same picture — no queued burst lands, no camera eases (stillFrame.test.tsx asks every toy
+   * twice).
+   *
+   * `false` means nothing reached the GPU this time (a toy whose last frame is still on it skips
+   * one), and the fps badge does not count it; any other answer, nothing included, counts — so a
+   * toy that says nothing is counted on every frame, as it always was.
+   */
+  frame(dt: number): boolean | void
   /** the canvas changed size (its width and height are already the new ones) */
   resize?(): void
   destroy(): void
@@ -60,9 +66,10 @@ type Props = {
   /** every change of phase, for a demo with controls that work without a GPU and want to say so
    *  under the stage (the Morph's pads and filmstrip) */
   onPhase?: (phase: Phase) => void
-  /** the corner's frame rate, on unless a demo says otherwise. ⚠️ It counts this loop's ticks, which
-   *  is the drawing rate only for a demo that draws on every one; the Morph draws when its frame
-   *  changes, so on its stage it read "60 fps" beside a Speed control saying "12 fps". */
+  /** the corner's frame rate, on unless a demo says otherwise. ⚠️ It counts every tick of this loop
+   *  that the demo does not answer `false` to (`frame`, above). The Morph draws only when its frame
+   *  changes and answers nothing either way, so on its stage it read "60 fps" beside a Speed control
+   *  saying "12 fps". */
   showFps?: boolean
   onPointerDown?: PointerEventHandler<HTMLCanvasElement>
   onPointerMove?: PointerEventHandler<HTMLCanvasElement>
@@ -265,9 +272,8 @@ export function LabStage({
               frames = 0
               since = now
             }
-            made.frame(stepSeconds(prev, now))
+            if (made.frame(stepSeconds(prev, now)) !== false) frames++
             prev = now
-            frames++
             if (now - since >= 500) {
               setFps(Math.round((frames * 1000) / (now - since)))
               frames = 0

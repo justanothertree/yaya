@@ -302,7 +302,7 @@ afterEach(() => {
 
 /** the Lab's toys that put up a LabStage; those this double cannot build; those whose still
  *  frame asks for nothing at all */
-const ON_STAGE = 69
+const ON_STAGE = 70
 const NOT_BUILT = 0
 const SILENT = 1
 
