@@ -36,6 +36,7 @@ export type VisualId =
   | 'strings'
   | 'petals'
   | 'aurora'
+  | 'glow'
   | 'orbit'
   | 'constellation'
   | 'cells'
@@ -74,6 +75,7 @@ export const VISUALS: Array<[VisualId, string, string, number]> = [
   ['strings', '🎻', 'Strings', 0.3],
   ['petals', '🌸', 'Petals', 0.6],
   ['aurora', '🌠', 'Aurora', 0],
+  ['glow', '🔆', 'Glow', 0],
   ['orbit', '🪐', 'Orbit', 0.75],
   ['constellation', '✳️', 'Stars', 0.5],
   ['cells', '🧫', 'Cells', 0],
@@ -1217,6 +1219,106 @@ function aurora(): Visual {
         ctx.strokeStyle = hue(ink, Math.min(1, tone + 0.25), 0.35 + band * 0.65)
         ctx.stroke()
       }
+    },
+  }
+}
+
+/**
+ * Glow - soft pools of light, with a little dust hanging in them.
+ *
+ * ⚠️ THE ONE MODE THAT NEVER FLASHES, and that is its whole job. Every other mode answers an
+ * onset; this one ignores `f.beat` and eases toward the loudness over most of a second, so a
+ * kick drum moves it the way a kick drum moves a curtain. It is what to leave on in a room.
+ *
+ * ⚠️ PAINTED SMALL AND STRETCHED, like the bloom pass. A gradient fill costs about ten times a
+ * solid one per pixel (see Aurora above) and these pools cover the whole picture, so they are
+ * drawn into a buffer a quarter of the size and stretched: there is no edge in it to go soft. An
+ * eighth was tried first and the stretch showed, as a faint grid across the whole picture.
+ */
+function glow(): Visual {
+  /* where each pool drifts (fractions of the picture), its own slow clock, and its place on the
+     ramp. Bass sits low and wide, treble high and small, so a bright sound lights the top. */
+  const POOLS = [
+    { x: 0.3, y: 0.68, r: 0.62, rate: 0.11, tone: 0.15, band: 'bass' },
+    { x: 0.7, y: 0.6, r: 0.55, rate: 0.14, tone: 0.45, band: 'mid' },
+    { x: 0.5, y: 0.36, r: 0.5, rate: 0.17, tone: 0.7, band: 'mid' },
+    { x: 0.24, y: 0.28, r: 0.4, rate: 0.21, tone: 0.95, band: 'treble' },
+  ] as const
+  let motes: Array<{ x: number; y: number; s: number; rise: number; ph: number }> = []
+  let small: HTMLCanvasElement | null = null
+  let sctx: CanvasRenderingContext2D | null = null
+  const eased = { bass: 0, mid: 0, treble: 0, level: 0 }
+  let leanX = 0
+  let leanY = 0
+  return {
+    init() {
+      /* kept across a resize: these are fractions, so they fit whatever the picture becomes */
+      if (!motes.length)
+        motes = Array.from({ length: 36 }, () => ({
+          x: Math.random(),
+          y: Math.random(),
+          s: 0.6 + Math.random() * 1.4,
+          rise: 0.006 + Math.random() * 0.014,
+          ph: Math.random() * Math.PI * 2,
+        }))
+      if (!small) {
+        small = document.createElement('canvas')
+        sctx = small.getContext('2d')
+      }
+    },
+    draw({ ctx, w, h, dt, f, p, ink }) {
+      const ease = Math.min(1, dt * 1.8)
+      for (const k of ['bass', 'mid', 'treble', 'level'] as const)
+        eased[k] += (f[k] - eased[k]) * ease
+      /* it leans toward the pointer, no faster than it does anything else */
+      leanX += ((p.inside ? p.x / w - 0.5 : 0) - leanX) * ease
+      leanY += ((p.inside ? p.y / h - 0.5 : 0) - leanY) * ease
+
+      if (small && sctx) {
+        /* capped, because zooming out tells a mode its picture is several times the size */
+        const k = 1 / Math.max(4, Math.max(w, h) / 480)
+        const sw = Math.max(1, Math.round(w * k))
+        const sh = Math.max(1, Math.round(h * k))
+        if (small.width !== sw || small.height !== sh) {
+          small.width = sw
+          small.height = sh
+        }
+        sctx.clearRect(0, 0, sw, sh)
+        sctx.globalCompositeOperation = 'lighter'
+        const side = Math.min(sw, sh)
+        for (const q of POOLS) {
+          const v = eased[q.band]
+          const x = (q.x + Math.sin(f.t * q.rate * 2 + q.tone * 9) * 0.09 + leanX * 0.25) * sw
+          const y = (q.y + Math.cos(f.t * q.rate * 1.6 + q.tone * 5) * 0.07 + leanY * 0.25) * sh
+          const r = side * q.r * (0.9 + v * 0.8)
+          const g = sctx.createRadialGradient(x, y, 0, x, y, r)
+          /* never quite out, so a silent stage has something soft on it rather than nothing */
+          const a = 0.24 + Math.min(0.55, v * 0.9)
+          g.addColorStop(0, hue(ink, q.tone, a))
+          g.addColorStop(0.5, hue(ink, q.tone, a * 0.35))
+          g.addColorStop(1, hue(ink, q.tone, 0))
+          sctx.fillStyle = g
+          sctx.fillRect(x - r, y - r, r * 2, r * 2)
+        }
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(small, 0, 0, w, h)
+      }
+
+      const dot = Math.max(1, Math.min(w, h) / 420)
+      for (const m of motes) {
+        m.y -= dt * m.rise * (1 + eased.level * 2)
+        if (m.y < -0.02) {
+          m.y = 1.02
+          m.x = Math.random()
+        }
+        const x = (m.x + Math.sin(f.t * 0.23 + m.ph) * 0.018) * w
+        ctx.globalAlpha = 0.14 + Math.min(0.5, eased.treble * 0.9 + eased.level * 0.2)
+        ctx.fillStyle = hue(ink, 0.55 + m.s * 0.2)
+        ctx.beginPath()
+        ctx.arc(x, m.y * h, m.s * dot, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.globalAlpha = 1
     },
   }
 }
@@ -2412,6 +2514,7 @@ export const MAKERS: Record<VisualId, () => Visual> = {
   strings,
   petals,
   aurora,
+  glow,
   art,
   orbit,
   constellation,
