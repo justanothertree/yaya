@@ -21,8 +21,20 @@ export interface CircuitAdapter {
   savePerson(person: Person): Promise<void>
   deletePerson(id: ID): Promise<void>
 
-  saveLog(log: DayLog): Promise<void>
-  deleteLog(id: ID): Promise<void>
+  /**
+   * `shown` is the day the grid was showing when this one was typed, or when it was cleared, and
+   * null when it showed no such day. The store says it; a caller that does not know leaves it out.
+   *
+   * ⚠️ THE CELLS TYPED ARE THE ONES THAT DIFFER BETWEEN THE TWO. An adapter that saves a day cell by
+   * cell sends those and no others. The grid's copy of a cell nobody typed in can be older than the
+   * server's, and sent back it is a figure nobody typed, written over one somebody did.
+   *
+   * ⚠️ AND A DAY IS CLEARED ONLY WHILE IT IS STILL THAT DAY. Clearing removes the row, and with it
+   * whatever has reached it that was not on screen, so an adapter with a server behind it has the
+   * server ask.
+   */
+  saveLog(log: DayLog, shown?: DayLog | null): Promise<void>
+  deleteLog(id: ID, shown?: DayLog | null): Promise<void>
 
   saveMovie(movie: Movie): Promise<void>
   deleteMovie(id: ID): Promise<void>

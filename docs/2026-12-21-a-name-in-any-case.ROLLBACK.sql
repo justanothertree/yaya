@@ -1,5 +1,5 @@
--- The way back from docs/2026-12-21-a-name-in-any-case.DRAFT.sql: both functions to the text they
--- had before it, exactly. db-guards.yml runs this after the draft and requires each function's
+-- The way back from docs/applied/2026-12-21-a-name-in-any-case.DRAFT.sql (applied 27 Dec 2026 as
+-- `a_name_in_any_case`; this is not): both functions to the text they had before it, exactly. db-guards.yml runs this after the draft and requires each function's
 -- `pg_get_functiondef` md5 to equal what it was before the draft ran, so the way back is a tested
 -- one. Like the draft, it edits the live text, counts what it changed, and refuses if the text is
 -- not what it expects.

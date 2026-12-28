@@ -77,6 +77,17 @@ describe('Ctrl+Z while the Circuit is the page you are on', () => {
     expect(undo).not.toHaveBeenCalled()
   })
 
+  /* a day somebody has typed in since is not undone, and the room shows one message at a time */
+  it('leaves the last word to the store, which may say it was not', () => {
+    render(<Circuit isActiveTab />)
+    undo.mockImplementationOnce(async () => said('Not undone'))
+    ctrlZ()
+    expect(said.mock.lastCall).toEqual(['Not undone'])
+    redo.mockImplementationOnce(async () => said('Not redone'))
+    ctrlZ({ shiftKey: true, key: 'Z' })
+    expect(said.mock.lastCall).toEqual(['Not redone'])
+  })
+
   it('works on the canvas too, where the Circuit draws no buttons of its own', () => {
     render(<Circuit isActiveTab canvasMode />)
     ctrlZ()
@@ -104,7 +115,10 @@ describe('Ctrl+Z with another room’s window on the Circuit’s own canvas', ()
     document.body.appendChild(win)
     return inside
   }
-  /** another room that takes every Ctrl+Z it hears, as Paint and the Instrument do */
+  /**
+   * another room that takes every Ctrl+Z it hears, as the Instrument does — and as Paint did,
+   * until PaintRoom.undo.test.tsx asked it whose hands were on the keyboard
+   */
   const taken = (e: Event) => e.preventDefault()
   afterEach(() => {
     document.querySelectorAll('[data-czid]').forEach((n) => n.remove())
