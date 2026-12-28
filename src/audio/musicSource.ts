@@ -70,6 +70,9 @@ export function musicEl(): HTMLAudioElement | null {
   return el
 }
 
+/** which track was asked for last; every stop moves it on */
+let opened = 0
+
 /**
  * Load a local file and start playing it.
  *
@@ -78,8 +81,9 @@ export function musicEl(): HTMLAudioElement | null {
  * thing to hand a music player, not an exception.
  */
 export async function playFile(file: File): Promise<string | null> {
+  stopMusic()
+  const mine = ++opened
   try {
-    stopMusic()
     const a = new Audio()
     url = URL.createObjectURL(file)
     a.src = url
@@ -105,6 +109,10 @@ export async function playFile(file: File): Promise<string | null> {
     await a.play()
     return null
   } catch (e) {
+    /* ⚠️ STOPPED WHILE IT WAS STARTING IS NOT A FAILURE, and the track playing now is not this one's
+       to stop: a play() refused because another file was opened over it used to take that one
+       down with it, and say it would not play */
+    if (mine !== opened) return null
     stopMusic()
     return e instanceof Error && e.name === 'NotSupportedError'
       ? 'That file type will not play in this browser.'
@@ -113,6 +121,7 @@ export async function playFile(file: File): Promise<string | null> {
 }
 
 export function stopMusic() {
+  opened++
   registerTap('music', null)
   releaseGain('music')
   try {
