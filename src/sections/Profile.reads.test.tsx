@@ -153,6 +153,7 @@ vi.mock('../profile/pageWriterLive', () => ({
 }))
 
 const { Profile } = await import('./Profile')
+const { ratingsChanged } = await import('../profile/profileReads')
 
 /** an answer the test releases when it chooses */
 function held() {
@@ -2130,5 +2131,91 @@ describe('the line under the page', () => {
     await settle()
     expect(screen.getByText('Hi')).toBeTruthy()
     expect(line()).toMatch(/^Not here yet — /)
+  })
+
+  /* The owner, 30 Dec 2026: it still said "no ratings yet" after rating. `movies_rated` counts a
+     map that was emptied on 3 Nov, so it is 0 here whatever has been rated — as it is for every
+     member — and the achievements beside it count the rows. */
+  describe('about ratings', () => {
+    const rated = (have: number) =>
+      ok([
+        { module: 'reviewer', code: 'first_rating', label: 'Critic', note: '', goal: 1, have },
+        /* another count on the same list, so the right one has to be asked for */
+        { module: 'snake', code: 'first_score', label: 'Played', note: '', goal: 1, have: 9 },
+      ])
+    beforeEach(() => {
+      answers.get_member_profile = [ok(ME)]
+      answers.get_profile_blocks = [ok([])]
+    })
+
+    it('does not say "no ratings yet" to somebody who has rated', async () => {
+      answers.list_achievements = [rated(3)]
+      render(<Profile authed />)
+      await settle()
+      expect(line()).toBe(
+        'Nothing on your page yet — no circuits yet, no Snake score — go set one.',
+      )
+    })
+
+    it('says it to somebody who has not', async () => {
+      answers.list_achievements = [rated(0)]
+      render(<Profile authed />)
+      await settle()
+      expect(line()).toContain('no ratings yet')
+    })
+
+    it('says it only once that has been answered', async () => {
+      const theirs = held()
+      answers.list_achievements = [theirs.p]
+      render(<Profile authed />)
+      await settle()
+      expect(line()).toContain('no circuits yet')
+      expect(line()).not.toContain('ratings')
+      theirs.release(rated(0))
+      await settle()
+      expect(line()).toContain('no ratings yet')
+    })
+
+    it('says nothing about them when that could not be read', async () => {
+      answers.list_achievements = [refused]
+      render(<Profile authed />)
+      await settle()
+      expect(line()).toContain('no circuits yet')
+      expect(line()).not.toContain('ratings')
+    })
+
+    it('on a friend’s page, claims none only when that is the answer', async () => {
+      const theirLine = () => screen.getByText(/^Nothing in common yet — /).textContent
+      answers.get_member_profile = [ok({ ...BO, friend_status: 'friends' })]
+      answers.list_achievements = [rated(2)]
+      const view = render(<Profile authed />)
+      await settle()
+      expect(theirLine()).toBe('Nothing in common yet — no circuits together, no Snake score.')
+      view.unmount()
+      answers.list_achievements = [ok([])] // what a page you may not see answers
+      render(<Profile authed />)
+      await settle()
+      expect(theirLine()).toContain('no ratings you can see')
+    })
+
+    /* signed out nothing asks for achievements, and there movies_rated does count the rows */
+    it('signed out, takes the page’s own count', async () => {
+      answers.get_public_profile = [ok({ ...BO, blocks: [] })]
+      render(<Profile authed={false} />)
+      await settle()
+      expect(line()).toContain('no ratings you can see')
+    })
+
+    /* the canvas keeps a profile open beside Ratings, and it read this when it opened */
+    it('asks again when a rating is saved with the page open', async () => {
+      answers.list_achievements = [rated(0), rated(1)]
+      render(<Profile authed />)
+      await settle()
+      expect(line()).toContain('no ratings yet')
+      act(() => ratingsChanged())
+      await settle()
+      expect(line()).not.toContain('ratings')
+      expect(line()).toContain('no circuits yet')
+    })
   })
 })

@@ -115,6 +115,26 @@ export function onPublishingChanged(fn: () => void): () => void {
   return () => window.removeEventListener(PUBLISHING_EVT, fn)
 }
 
+/**
+ * "One of your ratings was just saved, or cleared" — so a profile open beside Ratings asks again.
+ *
+ * ⚠️ THE SAME GAP AS THE SWITCH ABOVE. Activity, trophies and achievements are read when the page
+ * opens, and on the canvas it stays open: rating something in the next window left it saying "no
+ * ratings yet" until it was closed and opened. Undoing a rating does not send this.
+ */
+const RATINGS_EVT = 'yaya:ratings-changed'
+
+/** call once the write has settled — the row is on the server, or it never will be */
+export function ratingsChanged() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(RATINGS_EVT))
+}
+
+/** subscribe; returns the unsubscriber, so it drops straight into a useEffect */
+export function onRatingsChanged(fn: () => void): () => void {
+  window.addEventListener(RATINGS_EVT, fn)
+  return () => window.removeEventListener(RATINGS_EVT, fn)
+}
+
 /** the page again, after a friend action — so the head shows the standing it now has */
 export const loadMemberProfile = (sb: Rpc, u: string): Promise<Read<ProfileData>> =>
   read(

@@ -6308,3 +6308,80 @@ Defaults taken, each easy to change:
 
 **Not checked:** Firefox, Safari and a real phone. The same rules should hold there, but nothing here
 can run them.
+
+---
+
+## 94. Ratings polish: the profile line, the pool's icon, and the pool sheet (30 Dec 2026)
+
+Five things you noted about Ratings, on `fix/ratings-polish`.
+
+**The profile.** The line under your own page said "no ratings yet" to everybody signed in, however
+much they had rated. The number it read (`movies_rated`, from `get_member_profile`) is counted from
+an old map of scores that was emptied on 3 Nov 2026, so it is 0 for every member. The page already
+gets a right count from another read, for the Critic achievement, and the line goes by that now. On
+the canvas a profile left open beside Ratings also asks again when you save a rating.
+
+**The pool.** The first thing typed into a new pool was kept as a movie, so a lunch pool's wheel said
+🎬 Sushi, and what came after it followed. It is kept as Other now unless you press a category. A
+pool that is already about something is followed, as before. Four options are written as one piece of
+text rather than "4", "option" and "s", and so are the two counts on the Circuits tab.
+
+**The pool sheet.** Save is the one filled button. Cancel is quiet, and Delete this pool is red. Once
+the delete is asking, "Keep it" stands clear of it: on a phone the two used to touch. The people list
+says "Loading who you can add…" and then draws everybody once, already ticked.
+
+Defaults taken, each easy to change:
+
+- **94a. The neutral icon is ⭐**, the one the site already uses for Other and for a category somebody
+  makes up. On the wheel it sits near "★ Rate it", so it can look like a rating. The other choice is
+  a label, 🏷️: two emoji in `src/circuit/reviewKinds.ts`, and it changes on Reviews as well.
+- **94b. Options already in a pool keep the icon they have.** One typed by mistake as a movie is
+  stored exactly as a real film is, so nothing can tell them apart, and a pool has no button to
+  change it. Take it out and type it again with another category pressed. That does not work while
+  another pool or a review still has it as a movie: the box offers that one, 🎬 and all.
+- **94c. A new film pool needs 🎬 pressed once**, on the first film. The RT% box and the RT% sort are
+  there from then on. The other choice is to guess from the pool's name, which would guess wrong.
+- **94d. A category or a filter pressed in one pool stays in that pool.** Both used to follow you to
+  the next one. The category put 🎬 on its first option again, and a filter could show a pool with
+  things in it as "0 options" with nothing to press to clear it.
+- **94e. Cancel is quiet on the other two Ratings sheets too**, Add a review and the rating sheet, so
+  the room matches itself. Two places elsewhere still have a loud one: the bug report
+  (`BugReport.tsx`) and the friend circles on Account (`CirclesCard.tsx`).
+- **94f. The people list waits for both of its reads**, who you could add and who is in. Drawn when the
+  first landed, everybody was unticked for a moment. The other choice is to fetch the list before the
+  sheet is opened, which would ask the server on every visit to the Pool.
+- **94g. On a friend's page the line goes by whether they have rated anything at all**, because that is
+  what the page can know. So it no longer says "no ratings you can see" of somebody whose ratings are
+  all on boards you are not on.
+- **94h. Undoing a rating does not tell an open profile.** The line there is right the next time it is
+  opened.
+
+**Parked, because it needs SQL.** `get_member_profile` should count rows in `circuit_ratings`. Until
+it does, the 🎬 Movies card ("12 movies rated in your shared circuits") is missing from every
+member's page, their own included. One way, where the old count is now:
+
+```sql
+select case when v_can then count(*)::int else 0 end into v_movies
+from public.circuit_ratings r
+join public.circuit_movies mv on mv.id = r.movie_id
+where r.user_id = v_target
+  and mv.group_id in (/* the circuits you both share, as it is now */);
+```
+
+The card comes back with no change to the site. Read from the repository's own copy of the function
+and its later migrations; the live one was not looked at. It should be, before this is written.
+
+**Left as they are:**
+
+- The same split "s" is in `src/game/manager.tsx` (two), `src/park/ParkRoom.tsx`,
+  `src/profile/ProfileMusic.tsx`, `src/sections/AccountSettings.tsx`, `src/sections/AdminPanel.tsx`,
+  the investments panels (`ReconcilePanel`, `TradeReview`, `ImportPanel`), and more in the Lab's toys,
+  the instrument and the Piano Roll. Each is one line.
+- "Leave this pool", on a pool somebody shared with you, is one press and looks like the main button.
+- The red words on Delete are the site's own red for a delete. In the dark theme they measure 3.9 to 1
+  against the button, a little under the 4.5 that small text is meant to have (5.5 in the light one).
+  Making that red lighter would change every red on the site, so it was not done here.
+- The people box still grows when the names arrive, from one line to a row each, and moves Delete down.
+
+**Not checked:** a real account, a real phone, a screen reader, Firefox and Safari. The profile line
+and the people list were tried in Chrome against a stand-in for the server on this machine.

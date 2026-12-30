@@ -129,6 +129,11 @@ export function Watchlist() {
   const choosePool = useCallback((id: string) => {
     setPoolId(id)
     setLanded(null)
+    /* ⚠️ WHAT WAS PRESSED IN THE LAST POOL STAYS IN THE LAST POOL. 🎬 pressed in Friday film went on
+       filing in the next pool made, which is 🎬 Sushi again by another road — and a filter left on
+       showed a pool with none of that kind as "0 options", with no chip there to take it off. */
+    setPickedKind('')
+    setKindFilter('')
     try {
       localStorage.setItem(POOL_KEY, id)
     } catch {
@@ -222,9 +227,12 @@ export function Watchlist() {
    *
    * ⚠️ Follows the pool rather than defaulting to 'movie' forever. A pool of eleven restaurants
    * asked you to press 🍽️ on the twelfth, every time, and filed it under Movie when you forgot.
+   *
+   * ⚠️ AND AN EMPTY POOL STARTS AT 'other', not 'movie'. The first thing typed into a new pool was
+   * filed as a film, so the wheel said 🎬 Sushi — and everything typed after it followed.
    */
   const dominantKind = useMemo(() => {
-    let best = 'movie'
+    let best = 'other'
     let bestN = 0
     for (const [k, n] of kindCounts)
       if (n > bestN) {
@@ -445,7 +453,8 @@ export function Watchlist() {
     </button>
   )
 
-  const moviesOnly = !multiKind && (kindCounts.has('movie') || kindCounts.size === 0)
+  /* an empty pool is not a film pool: there is nothing in it to sort by RT% */
+  const moviesOnly = !multiKind && kindCounts.has('movie')
   const face = spin ? spin.reel[Math.min(step, spin.reel.length - 1)] : null
 
   /**
@@ -513,7 +522,9 @@ export function Watchlist() {
           )}
         </h3>
         <span className="muted" style={{ fontSize: '0.85rem' }}>
-          {watchlist.length} option{watchlist.length === 1 ? '' : 's'}
+          {/* ⚠️ ONE STRING. Written as a number, a word and an "s" it is three pieces of text on the
+              page, and a tool that reads them one at a time says "4 option s" */}
+          {`${watchlist.length} option${watchlist.length === 1 ? '' : 's'}`}
         </span>
         {shareable && (
           <button

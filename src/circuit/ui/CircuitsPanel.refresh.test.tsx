@@ -305,3 +305,27 @@ describe('➕ Add me is offered only by a board that has answered', () => {
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 })
+
+/* 30 Dec 2026: "2", " member", "s" is three pieces of text on the page, and a tool that reads them
+   one at a time says "2 member s". Asked of the pieces: getByText joins them, and passes either way. */
+describe('the counts on the Circuits tab', () => {
+  const pieces = (el: Element) => [...el.childNodes].map((n) => n.textContent)
+  const YOURS = (id: string, name: string): Person => ({
+    id,
+    name,
+    color: '#7c6af7',
+    exercises: [],
+    colLabels: [],
+    ownerUserId: 'u1',
+    groupIds: ['g1'],
+  })
+
+  it('are each one piece of text', async () => {
+    const view = await open()
+    expect(pieces(screen.getByText(/^2 members ·/))).toContain('2 members')
+    await boardLands(view, { ...NO_BOARD, people: [YOURS('a', 'Quill')] })
+    expect(pieces(screen.getByText('Your Circuit'))).toEqual(['Your Circuit'])
+    await boardLands(view, { ...NO_BOARD, people: [YOURS('a', 'Quill'), YOURS('b', 'Pen')] })
+    expect(pieces(screen.getByText('Your Circuits'))).toEqual(['Your Circuits'])
+  })
+})
