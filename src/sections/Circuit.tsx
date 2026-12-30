@@ -19,6 +19,7 @@ import { useScrollFade } from '../hooks/useScrollFade'
 import { previewMember, PREVIEW_GROUPS } from '../dev/previewMember'
 import { hasJoinCodeInUrl, hasPendingJoinCode, parkJoinCode } from '../circuit/inviteLink'
 import { useViewGroup } from '../circuit/useViewGroup'
+import { watchCanvasHands, windowOfKey } from '../circuit/ui/canvasHands'
 
 type Tab = 'board' | 'log' | 'feed' | 'charts' | 'chat' | 'circuits'
 
@@ -248,53 +249,40 @@ export function Circuit({
    *
    * ⚠️ AND ON THE CIRCUIT'S OWN PAGE THE CANVAS CAN STILL HOLD SOMEBODY ELSE'S WINDOW. The
    * Instrument pinned beside the Log is two Ctrl+Z listeners on one window again, and
-   * `defaultPrevented` cannot settle it: the Instrument takes a Ctrl+Z meant for its own window
-   * whoever answered first, and which of us runs first is only which was bound last — its
-   * listener once, when its window opens, and this one each time the Circuit becomes the page.
-   * (It and Paint both took every Ctrl+Z they heard, until each began asking this same question
-   * back: keyOwner.ts in src/instrument, and ownsKey in PaintRoom.) So the key is
-   * judged by where the hands are, the way the profile editor does (ownsKeys in ProfileBlocks):
-   * a key from inside another room's window, or from nowhere just after a press in one, is not
-   * ours and is left untouched. One from inside a window of ours is ours whatever another room
-   * did with it — the canvas draws no undo buttons, so this is the only undo there is. Only a
-   * key from nowhere in particular defers to a room that answered first — and Paint defers the
-   * same way after a press that landed in no window, which is what keeps the two of us from
-   * both taking one key. Off the canvas there are no windows and none of this is asked.
+   * `defaultPrevented` cannot settle it: which of us runs first is only which was bound last. So
+   * the key is judged by the window the hands are in, and canvasHands.ts is where that is asked,
+   * for this room, Paint and the profile editor alike. A key that belongs to another room's window
+   * is left exactly as it was pressed.
+   *
+   * ⚠️ A PRESS IN NO WINDOW IS NOT A PRESS IN HERE. It was read as one, so a song changed in the
+   * Instrument, then Tile, then Ctrl+Z took back the last thing logged, with only "Undone" to say
+   * so. The last WINDOW used keeps the key now. Only while none has been used at all is it the
+   * Circuit's for being the page, and then it defers to a room that answered first.
+   *
+   * The canvas draws no undo buttons, so in the Circuit's own windows this is the only undo there
+   * is. Off the canvas there are no windows and none of this is asked.
    */
   const ownPanes = useRef<string[]>([])
+  /* for as long as the canvas is open, whichever page you are on: this stays mounted for all of it,
+     so a window used on another page is still the last one used when you come back to this one */
+  useEffect(() => (canvas ? watchCanvasHands() : undefined), [canvas])
   useEffect(() => {
     if (!isActiveTab) return
-    let lastPress: EventTarget | null = null
-    const mark = (e: Event) => {
-      lastPress = e.target
-    }
-    const whose = (n: EventTarget | null): 'ours' | 'theirs' | null => {
-      const win = n instanceof Element ? n.closest('[data-czid]') : null
-      if (!win) return null
-      return ownPanes.current.includes(win.getAttribute('data-czid') ?? '') ? 'ours' : 'theirs'
-    }
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return
       const t = e.target as HTMLElement | null
       const tag = t?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea' || t?.isContentEditable) return
-      const fromNowhere = !t || t === document.body || t === document.documentElement
-      const hands = whose(t) ?? (fromNowhere ? whose(lastPress) : null)
-      if (hands === 'theirs') return
-      if (hands !== 'ours' && e.defaultPrevented) return
+      const { pane, sure } = canvas ? windowOfKey(e) : { pane: null, sure: false }
+      if (pane !== null && !ownPanes.current.includes(pane)) return
+      if (!sure && e.defaultPrevented) return
       e.preventDefault()
       if (e.shiftKey) doRedo()
       else doUndo()
     }
-    window.addEventListener('pointerdown', mark, true)
-    window.addEventListener('focusin', mark, true)
     window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('pointerdown', mark, true)
-      window.removeEventListener('focusin', mark, true)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [isActiveTab])
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isActiveTab, canvas])
 
   useEffect(() => {
     const onResize = () => setDesktop(isDesktop())
