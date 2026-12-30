@@ -504,6 +504,85 @@ describe('✕ Clear', () => {
     expect(saveBar()).not.toBeNull()
   })
 
+  /**
+   * ⚠️ A POSE IS A NAME FOR A FRAME, AND THE FRAMES HAVE GONE. Left behind with the guide closed, "down"
+   * landed on the first frame of the next thing drawn. "Acts like" and the spell choice do stay when
+   * the guide is closed, so those two are how the two rows differ.
+   */
+  it.each([
+    ['open', undefined],
+    ['closed', { acts: { 0: 'wing' }, spells: { 0: 'bolt' } }],
+  ])(
+    'with the guide %s takes the names of the frames, and Undo has them back',
+    async (how, stays) => {
+      const kept = {
+        poses: { 0: 'down', 2: 'hurt' },
+        acts: { 0: 'wing' },
+        spells: { 0: 'bolt' },
+        holds: { 1: 4 },
+      }
+      const held = () => {
+        const { poses, acts, spells, holds } = paintSession.restore()!
+        return { poses, acts, spells, holds }
+      }
+      const frames = [0, 1, 2].map((f) => ({ ...stroke, f }))
+      await room({ ...DRAWN, strokes: frames, layerNames: ['body'], ...kept })
+      if (how === 'open') {
+        press('🐾 Make a minion')
+        press('Keep drawing')
+      }
+      const cleared = { poses: undefined, acts: undefined, spells: undefined, holds: undefined }
+
+      await clearIt()
+      expect(held()).toEqual({ ...cleared, ...stays })
+      fireEvent.click(undo())
+      await settle()
+      expect(held()).toEqual(kept)
+      fireEvent.click(redo())
+      await settle()
+      expect(held()).toEqual({ ...cleared, ...stays })
+    },
+  )
+
+  /* ⚠️ THE SAME CLEAR, SO THE SAME NAMES GO: a friend who clears the page takes yours, and a frame's
+     name is not something the room sends, so they cannot give it back. Your own Undo does. */
+  it("a friend's takes the names of your frames too, and your Undo has them back", async () => {
+    const poses = { 0: 'down' }
+    await room({ ...DRAWN, poses })
+    friendClears()
+    await settle()
+    expect([paintSession.restore()!.strokes, paintSession.restore()!.poses]).toEqual([
+      [],
+      undefined,
+    ])
+
+    fireEvent.click(undo())
+    await settle()
+    expect([paintSession.restore()!.strokes, paintSession.restore()!.poses]).toEqual([
+      [stroke],
+      poses,
+    ])
+  })
+
+  /* ⚠️ THE NEXT THING THEY SAY CAN ARRIVE BEFORE THIS HAS BEEN DRAWN, and it is worked out from the page
+     in hand rather than the last render — so what Clear took has to be gone from there as well. */
+  it("a friend's, with a new layer right behind it, does not put the names back", async () => {
+    const layered = vi.spyOn(drawParty, 'setLayerHandler')
+    await room({ ...DRAWN, poses: { 0: 'down' }, holds: { 0: 3 } })
+    const heard = <T,>(calls: [T][]) => calls.map(([fn]) => fn).filter((fn) => fn !== null)
+    act(() => {
+      heard(clearHandler.mock.calls).at(-1)!()
+      heard(layered.mock.calls).at(-1)!({ k: 'add', name: 'theirs' })
+    })
+    await settle()
+    const page = paintSession.restore()!
+    expect([page.layerNames.at(-1), page.poses, page.holds]).toEqual([
+      'theirs',
+      undefined,
+      undefined,
+    ])
+  })
+
   /* ⚠️ "Acts like" and the spell choice are kept by layer NUMBER and a pose by frame, so anything
      left behind lands on whatever the next creature draws in the same slot. Asked of the session
      because that is what the next Save is made from. */

@@ -272,6 +272,11 @@ export function starterOn(
  * So each of those is something already made: a colour, a second frame, a guide layer, or a first
  * frame that is held or named as a pose.
  *
+ * ⚠️ BUT A FRAME'S HOLD AND ITS NAME ARE ASKED ABOUT ONLY WHILE FRAMES IS OPEN. Both are set and shown
+ * there and nowhere else, so with Frames closed a hold hid the doodles and nothing on the screen said
+ * why: hold frame 1, press Make a minion, and there were none to pick. A pick keeps them instead —
+ * see keepFirst.
+ *
  * ⚠️ ONLY THE FIRST FRAME'S HOLD IS READ. A blank frame that was held and then went leaves its hold
  * behind on a number nothing is on (addFrameAfter clears it when that number comes round again),
  * and an empty page with no doodles and nothing to show why would be a worse fault than this one.
@@ -281,6 +286,7 @@ export function nothingMade(p: {
   paper: string | null
   /** how many frames the room says there are; 1 with Frames closed */
   reel: number
+  /** how long the frames stay up; empty with Frames closed */
   holds: Record<string, number>
   guides: readonly number[]
   /** the first frame is named as a pose, with Frames open to show it */
@@ -295,6 +301,16 @@ export function nothingMade(p: {
     !p.posed
   )
 }
+
+/**
+ * What a pick keeps of the frames' holds, or of their names: frame 1's, and nothing else.
+ *
+ * ⚠️ FRAME 1'S IS SOMEBODY'S AND THE REST ARE NOBODY'S. The doodle lands on one frame, so a number
+ * past it belongs to a blank frame that has gone. Left there, a hold on frame 2 would be the hold of
+ * the next picture brought in with + Layer that has a second frame.
+ */
+export const keepFirst = <T>(m: Record<string, T>): Record<string, T> =>
+  m['0'] === undefined ? {} : { '0': m['0'] }
 
 /**
  * Where the next stroke goes: the top layer, which on a minion is its head.

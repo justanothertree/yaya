@@ -70,7 +70,14 @@ import { notKept, notKeptLine, subscribeNotKept } from '../library/notKept'
 import { ArtThumb } from '../draw/ArtThumb'
 import { SaveArt } from '../draw/SaveArt'
 import { StarterStrip } from '../draw/StarterStrip'
-import { nothingMade, starterNote, starterOn, starterSteps, type Starter } from '../draw/starters'
+import {
+  keepFirst,
+  nothingMade,
+  starterNote,
+  starterOn,
+  starterSteps,
+  type Starter,
+} from '../draw/starters'
 import { MorphStudio } from '../draw/MorphStudio'
 import { copyFits, frameLine } from '../draw/frameBar'
 import { HOLD_MOST, holdOf, onFrame, stampReel, type Reel } from '../draw/frames'
@@ -422,9 +429,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    */
   /**
    * ⚠️ AND WHAT CLEAR TAKES BESIDES THE PICTURE, on the one step that takes it. Clear also empties
-   * the picture's name, its frame rate and its hit shapes, and with the minion guide open the
-   * layers' "acts like", the poses and the spell choices — none of which a step held, so undoing a
-   * Clear gave back a creature with its drawing and without its rig. That was survivable while
+   * the picture's name, its frame rate, its hit shapes and the names of its frames, and with the
+   * minion guide open the layers' "acts like" and the spell choices — none of which a step held, so
+   * undoing a Clear gave back a creature with its drawing and without its rig. That was survivable while
    * Clear closed the guide; it stays open now, and "Start fresh" in the guide's own question is a
    * Clear one press from Undo (live playtest on build 177d306, 22 Dec 2026). Only Clear's step
    * carries it: every other step leaves `rig` out and is restored exactly as before.
@@ -843,15 +850,17 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setLayerNames([])
     setHidden([])
     /* and what was said about layers and frames that are gone: a guide mark left on layer 2 would
-       take the next thing drawn there out of the picture */
+       take the next thing drawn there out of the picture, and a frame's name left behind would make
+       a pose of whatever is drawn on that frame next, as its hold would hold it */
     setGuides([])
     setHolds({})
+    setPoses({})
     setReelEnd(0)
     const blank = freshIds()
     setIds(blank)
     /* now rather than at the next render — see `landed`: what a friend says next is about this page */
-    const bare = { strokes: [], names: [], hidden: [], layer: 0, guides: [], holds: {}, ids: blank }
-    stackRef.current = { ...stackRef.current, ...bare }
+    const bare = { strokes: [], names: [], hidden: [], layer: 0, guides: [], ids: blank }
+    stackRef.current = { ...stackRef.current, ...bare, holds: {}, poses: {} }
     setLayer(0)
     /* an empty page has no proportions to protect — see freeAr — and is nothing's edit */
     setFreeAr(null)
@@ -867,10 +876,9 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
      * 177d306, 22 Dec 2026). Layer 0 because the lines above have just made that the only layer.
      *
      * ⚠️ AND WHAT IT WAS HOLDING ABOUT THE OLD CREATURE GOES WITH THE PARTS. "Acts like" and the
-     * spell choice are keyed by layer NUMBER and a pose by frame, so left behind they would land on
-     * whatever the next creature draws in the same slots; the field it was walking in and the
-     * swing it was being shown belong to a creature that is gone. Undo puts the three maps back
-     * with the drawing (see Rig).
+     * spell choice are keyed by layer NUMBER, so left behind they would land on whatever the next
+     * creature draws in the same slots; the field it was walking in and the swing it was being shown
+     * belong to a creature that is gone. Undo puts both maps back with the drawing (see Rig).
      *
      * ⚠️ THE QUESTION COUNTS AS THE GUIDE. Clearing while "Keep drawing / Start fresh" is up has
      * answered it, and Start fresh is this function — so both land on step 1 here.
@@ -886,12 +894,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
      * Nothing is sent to the room about the reel — a Clear that came off the wire must not go back
      * out, and after a Clear there is no frame left for anybody to be shown.
      *
-     * With the guide closed nothing in this block runs, so Clear is what it was. That includes
-     * leaving acts, poses and spells where they are, which is the owner's call and not this change.
+     * With the guide closed nothing in this block runs, so acts and spells stay where they are,
+     * which is the owner's call and not this change. The poses are not in here: they are names for
+     * frames, and go with the frames whichever it is.
      */
     if (rig.guide.step || rig.guide.ask) {
       setActs({})
-      setPoses({})
       setSpells({})
       setShownSwing(null)
       setTrying(false)
@@ -2635,15 +2643,17 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * (that question owns the paper), not while words are being typed onto it, and not while drawing
    * together: a stroke that was never given a name does not travel (see tellRoom), so a starter
    * would be on one screen and missing from everybody else's.
+   *
+   * ⚠️ FRAME 1'S HOLD AND ITS NAME COUNT ONLY WITH FRAMES OPEN, which is the only time either is on the
+   * screen to say why there are no doodles. With Frames closed they are offered, and a pick keeps both.
    */
   const blank =
     nothingMade({
       strokes: strokes.length,
       paper: bg,
       reel,
-      holds,
+      holds: frame !== null ? holds : {},
       guides,
-      /* only with Frames open: Clear leaves the poses of a creature that has gone behind it */
       posed: frame !== null && !!poses['0'],
     }) &&
     !offer &&
@@ -2656,8 +2666,12 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * The page looked empty and was not as it had been: the next line still went on the starter's
    * layer, over empty ones nobody had made; the guide a minion opened was still open, so a Crystal
    * Tree picked next — Undo and pick again is the only way to look through the six — arrived as a
-   * creature's body; and Clear, pick, Undo, Undo gave a minion back without its "acts like", its
-   * poses and its spells, which the pick had emptied.
+   * creature's body; and Clear, pick, Undo, Undo gave a minion back without its "acts like" and its
+   * spells, which the pick had emptied.
+   *
+   * ⚠️ THE FRAMES' HOLDS AND NAMES ARE NOT IN HERE, because every step has the reel stamped on it (see
+   * stampReel) and Undo and Redo put both back from that. Kept here as well, the names were a second
+   * copy, and the one that was put back last.
    *
    * ⚠️ KEPT BESIDE THE HISTORY, NOT IN IT, and found by the stroke list itself. Undo and Redo hand
    * back the very array the step was made from, so "this list has just turned into that one" means
@@ -2673,7 +2687,6 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     name: string
     hits: Record<string, string>
     acts: Record<string, string>
-    poses: Record<string, string>
     spells: Record<string, string>
     guide: PetStep | null
   }
@@ -2685,7 +2698,6 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     setDocName(a.name)
     setHits(a.hits)
     setActs(a.acts)
-    setPoses(a.poses)
     setSpells(a.spells)
   }, [])
   const strokesWere = useRef(strokes)
@@ -2724,8 +2736,10 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
    * ⚠️ THE PAGE'S SHAPE IS LEFT AS IT IS. It is a choice somebody made about this page before
    * picking, and starterOn fits the doodle to the page rather than the reverse.
    *
-   * ⚠️ AND NOTHING HERE TOUCHES THE FRAMES, THE HOLDS OR THE GUIDE LAYERS. It used to empty all
-   * three, for a page that still had them; the doodles are not offered on one now.
+   * ⚠️ AND WHAT FRAME 1 WAS GIVEN IS KEPT, its hold and its name, because with Frames closed the
+   * doodles are offered over both. A hold or a name past frame 1 goes: it is left over from a blank
+   * frame that has gone — see keepFirst. Frames and guide layers are not touched here at all, because
+   * the doodles are not offered on a page that has any.
    */
   const loadStarter = (s: Starter) => {
     const on = starterOn(s, drawingRef.current.ratio, !!petStep)
@@ -2737,7 +2751,6 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       name: docName,
       hits,
       acts,
-      poses,
       spells,
       guide: petStep,
     }
@@ -2749,7 +2762,6 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
       /* leftovers of whatever was on the page before it was emptied */
       hits: {},
       acts: {},
-      poses: {},
       spells: {},
       /* straight at its parts step: the body is already drawn, so the preview is moving and
          Walk it around works */
@@ -2762,6 +2774,8 @@ export function PaintRoom({ viewer }: { viewer: PaintViewer }) {
     strokesWere.current = on.strokes
     setSel([])
     setLayerNames(on.layerNames)
+    setHolds(keepFirst(holds))
+    setPoses(keepFirst(poses))
     setIds(freshIds())
     setAround(after)
     setStrokes(on.strokes)

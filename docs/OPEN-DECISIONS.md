@@ -4061,7 +4061,8 @@ first.
 
 ### 44f. Left as they were
 
-- With the guide closed, ✕ Clear still leaves a creature's moves and poses behind, as before.
+- With the guide closed, ✕ Clear still leaves a creature's moves behind, as before. Its poses go
+  since 30 Dec 2026 (88d).
 - While drawing together, Start fresh clears the page for everybody, as Clear does, and the
   line says so instead of promising Undo.
 - A status message long enough to wrap still moves the map maker's tool rows by one line.
@@ -6312,16 +6313,28 @@ can run them.
 ## 88. The starter doodles keep off an animation (30 Dec 2026)
 
 On `fix/starters-empty-page-only`. The six doodles were offered whenever nothing was drawn, and a new
-frame is a page with nothing drawn. Picking one there put you back on "1 / 1" with your frames, holds
-and guide layers gone. They are offered now only when nothing has been made at all: no lines, one
-frame, no paper colour, no guide layer, and a first frame that is not held or named as a pose. A pick
-no longer touches frames, holds or guide layers, so there is nothing of an animation for it to lose.
+frame is a page with nothing drawn. Picking one there put you back on "1 / 1" with your frames, holds,
+frame names and guide layers gone. They are offered now only on an empty page: no lines, one frame, no
+paper colour and no guide layer. With Frames open, a first frame that is held or named as a pose hides
+them too.
+
+With Frames closed nothing on the screen shows a hold or a name, so the doodles are offered over both,
+and a pick keeps both. The only holds and names a pick drops are on later frames that were blank and
+have gone, and one Undo gives those back. So there is nothing of an animation for it to lose.
+
+Picking a minion closes Frames, because its guide draws one picture. Frame 1's hold and name are still
+there when Frames is opened again.
 
 - **88a. A paper colour hides them** (asked for). Picking one never changed the paper, so this is about
   the offer: somebody who has chosen a colour has started a picture. None under Paper brings them back.
-- **88b. Named layers do not hide them** — default taken. The minion guide names a layer "body" on an
-  empty page and the doodles belong there, so a name alone cannot mean "started". A pick replaces the
+- **88b. Named layers do not hide them** — default taken. The minion guide names a layer as soon as you
+  press Head or Arms, on a page that is still empty, and the doodles belong there. A pick replaces the
   names and one Undo gives them back, as before.
-- **88c. After ✕ Clear with Frames open on a later frame, they wait** until you close Frames. The bar
-  still says "6 / 6" there. The other choice is for Clear to go to frame 1; what Clear does with the
-  guide closed has been left alone before (see the note on `wipe` in PaintRoom), so it is here too.
+- **88c. After ✕ Clear with Frames open on a later frame, they wait** until you go back to frame 1 or
+  close Frames. The bar still says "6 / 6" there. The other choice is for Clear to go to frame 1.
+- **88d. ✕ Clear takes the names of the frames with it** — default taken. "Frame 1 is the down pose"
+  used to stay behind when the minion guide was closed, and would have landed on the next doodle. A
+  frame's hold already went. Undo brings both back. What a layer acts like and which cast a spell layer
+  is for still stay when the guide is closed, as before.
+- **88e. A friend's Clear takes your frame names too.** It is the same Clear. Frame names are not sent
+  between people, so the friend's Undo does not bring yours back; your own Undo does.

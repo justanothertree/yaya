@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  keepFirst,
   nothingMade,
   STARTERS,
   STRIP_KEY,
@@ -476,16 +477,6 @@ describe('remembering that the strip was hidden', () => {
   })
 })
 
-/**
- * The authoring eye: each doodle as rows of letters, for redrawing one without a browser.
- *
- * ⚠️ SKIPPED, BECAUSE A PICTURE ACCEPTED BY EYE IS NOT A TEST. Change `it.skip` to `it`, run
- * `npx vitest run src/draw/starters.test.ts -t "prints the six" --silent=false`, read the
- * terminal, and put the skip back. The flag matters: vitest keeps a passing test's output to
- * itself, so without it this prints nothing at all. A minion prints its layers as l, B, a and H
- * (the topmost wins a cell, as it does on the page); a prop prints as #. Every other row is left
- * out because a terminal's letters are twice as tall as they are wide.
- */
 describe('an empty page', () => {
   const page = (over: Partial<Parameters<typeof nothingMade>[0]> = {}) =>
     nothingMade({ strokes: 0, paper: null, reel: 1, holds: {}, guides: [], posed: false, ...over })
@@ -510,6 +501,25 @@ describe('an empty page', () => {
   })
 })
 
+describe('what a pick keeps of the frames', () => {
+  it('is what the first one was given, and nothing of one that went', () => {
+    expect(keepFirst({ '0': 3, '1': 5 })).toEqual({ '0': 3 })
+    expect(keepFirst({ '0': 'down', '2': 'hit' })).toEqual({ '0': 'down' })
+    expect(keepFirst({ '1': 5 })).toEqual({})
+    expect(keepFirst({})).toEqual({})
+  })
+})
+
+/**
+ * The authoring eye: each doodle as rows of letters, for redrawing one without a browser.
+ *
+ * ⚠️ SKIPPED, BECAUSE A PICTURE ACCEPTED BY EYE IS NOT A TEST. Change `it.skip` to `it`, run
+ * `npx vitest run src/draw/starters.test.ts -t "prints the six" --silent=false`, read the
+ * terminal, and put the skip back. The flag matters: vitest keeps a passing test's output to
+ * itself, so without it this prints nothing at all. A minion prints its layers as l, B, a and H
+ * (the topmost wins a cell, as it does on the page); a prop prints as #. Every other row is left
+ * out because a terminal's letters are twice as tall as they are wide.
+ */
 describe('looking at them', () => {
   it.skip('prints the six', () => {
     for (const s of STARTERS) {
